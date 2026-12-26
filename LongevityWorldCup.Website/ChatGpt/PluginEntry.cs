@@ -10,12 +10,26 @@ internal static class PluginEntry
     internal const string Import = "#import-results";
     internal const string Next = "To apply, review one draw in the matching calculator, select Join the leaderboard, then add your profile and proof on LWC. No application has been submitted.";
     private static readonly IReadOnlyDictionary<string, string> Labels = ReadLabels();
+    private static string Rules => $"Use one draw per clock. Amateur is all-time. Pro requires a {SeasonFinalizerService.SeasonYear} draw while the season is open.";
 
     private static Dictionary<string, string> ReadLabels()
     {
         using var stream = typeof(PluginEntry).Assembly.GetManifestResourceStream("clock-units.json")!;
         using var values = JsonDocument.Parse(stream);
         return values.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value[0].GetString()!);
+    }
+
+    internal static string MarkerGuide()
+    {
+        static string Panel(string track, IReadOnlyList<BiomarkerPanelRequirements.Marker> markers, string calculator) =>
+            $"{track} · {markers.Count} markers\n" +
+            string.Join("\n", markers.Select(m => $"- {Labels[m.Id]} ({m.Id})")) +
+            $"\n[Import results]({calculator}{Import})";
+
+        return string.Join("\n\n", Rules,
+            Panel("Amateur entry · pheno age", BiomarkerPanelRequirements.Pheno, Amateur),
+            Panel("Pro entry · bortz age", BiomarkerPanelRequirements.Bortz, Pro) +
+            "\nThe Pro list includes WBC to derive monocyte and neutrophil counts for the 21-marker bortz model.");
     }
 
     internal static EntryResult Check(JsonElement args, DateTime utcNow)
@@ -42,7 +56,6 @@ internal static class PluginEntry
         return new("entry", PluginHost.Site + "/ruleset" + PluginHost.Campaign, season, open, SeasonFinalizerService.ClosesAtUtc, year,
             Track("Amateur", "pheno", BiomarkerPanelRequirements.Pheno, Amateur),
             Track("Pro", "bortz", BiomarkerPanelRequirements.Bortz, Pro),
-            $"Use one draw per clock. Amateur is all-time. Pro requires a {season} draw while the season is open.",
-            Next);
+            Rules, Next);
     }
 }

@@ -125,7 +125,7 @@ function getSavedSelectedAthleteName(): string {
 }
 
 function isValidSelectedAthlete(value: unknown): value is PlayAthlete {
-    if (!isPlayObject(value)) return false;
+    if (!isPlayObject(value) || Reflect.get(value, "Disqualification")) return false;
     const name = Reflect.get(value, "Name");
     return typeof name === "string" && name.trim().length > 0;
 }
@@ -149,43 +149,6 @@ function readRequiredSelectedAthlete(): PlayAthlete | null {
     }
 
     return athlete;
-}
-
-function clearStaleTempAthlete(selectedAthleteName: string): void {
-    const tempJson = getSessionItem("tempAthlete");
-    try {
-        const tempAthlete = tempJson ? JSON.parse(tempJson) : null;
-        if (isPlayObject(tempAthlete) && Reflect.get(tempAthlete, "Name") === selectedAthleteName) {
-            return;
-        }
-    } catch (_) {
-    }
-
-    removeSessionItem("tempAthlete");
-    removeSessionItem("tempAthleteEdits");
-}
-
-function persistSelectedAthlete(athlete: PlayAthlete | null): boolean {
-    if (!athlete || !athlete.Name) return false;
-
-    const prevName = getLocalItem("selectedAthleteName");
-    if (!isAthleteInputValue(athlete, prevName)) {
-        removeSessionItem("biomarkerData");
-        removeSessionItem("bioageClock");
-        removeSessionItem("chronoPhenoDifference");
-        removeSessionItem("chronoBortzDifference");
-        removeSessionItem("biomarkerDraftKey");
-        removeSessionItem("contactEmail");
-        removeLocalItem("contactEmail");
-    }
-
-    if (!setSessionItem("selectedAthlete", JSON.stringify(athlete))) {
-        return false;
-    }
-
-    clearStaleTempAthlete(athlete.Name);
-    setLocalItem("selectedAthleteName", athlete.Name);
-    return true;
 }
 
 function createAthleteOptionThumb(athlete: PlayAthlete): HTMLImageElement {
@@ -444,6 +407,16 @@ function replaceAthletePictureImmediately(frame: HTMLElement, image: HTMLImageEl
     let resolveReady: (value?: HTMLImageElement | void) => void = () => {};
     const readyPromise = new Promise<HTMLImageElement | void>(resolve => { resolveReady = resolve; });
     pictureReadyPromises.set(frame, readyPromise);
+    const previous = frame.querySelector<HTMLImageElement>("img");
+    if (previous?.parentElement === frame && frame.childElementCount === 1
+        && previous.getAttribute("src") === src && previous.complete && previous.naturalWidth > 0) {
+        previous.alt = image.alt;
+        resolveReady(previous);
+        return readyPromise;
+    }
+    if (previous && !previous.classList.contains("athlete-picture-placeholder")) {
+        frame.replaceChildren(createDefaultAthletePicture());
+    }
     let hasFinished = false;
     image.classList.remove("athlete-picture-next", "is-visible");
     function finishImageSwap(): void {
@@ -535,10 +508,8 @@ const divisionIcons = new Map([
 
 const SEARCH_ENTER_MS = 180;
 const SEARCH_EXIT_MS = 100;
-const SEARCH_MOVE_MS = 200;
 const SEARCH_EASE_ENTER = "cubic-bezier(0, 0, 0, 1)";
 const SEARCH_EASE_EXIT = "cubic-bezier(0.3, 0, 1, 1)";
-const SEARCH_EASE_STANDARD = "cubic-bezier(0.2, 0, 0, 1)";
 
 function searchMotionAllowed(): boolean {
     return typeof Element.prototype.animate === "function"
@@ -569,7 +540,19 @@ function createAthleteSelectionController(
     const autocompleteRootSelector = options.autocompleteRootSelector || null;
 
     let currentAthlete = options.initialAthlete || null;
+    let pendingPreview: PlayAthlete | null = null;
+    let directory: PlayAthlete[] = [];
     let athletes: PlayAthlete[] = [];
+    let searchDirectory: ReturnType<typeof searchEntry>[] = [];
+
+    function searchEntry(athlete: PlayAthlete) {
+        const name = getAthleteCanonicalName(athlete);
+        const displayName = getAthleteDisplayName(athlete);
+        const canonical = normalizeAthleteSearch(name);
+        const display = normalizeAthleteSearch(displayName);
+        const text = canonical + " " + display;
+        return { athlete, name, displayName, canonical, display, matches: (term: string) => text.includes(term) };
+    }
     let activeOption: HTMLDivElement | null = null;
     const sharedDisplayNames = new Set<string>();
     let athleteAutocompleteReady = false;
@@ -578,7 +561,10 @@ function createAthleteSelectionController(
     let resumeAthleteLoad = false;
     let isBound = false;
     let hasUserEditedInput = false;
-    const fitMatches = () => positionAthleteMatches(true);
+    let restoreSavedSelection = false;
+    // The keyboard may close while Back is still pressed. Fit the list, but
+    // don't scroll the search field back over the action under the finger.
+    const fitMatches = () => positionAthleteMatches(!window.LwcTouch?.isKeyboardTapActive());
     const geometryObserver = new ResizeObserver(fitMatches);
 
     const autocompleteListId = `${input.id}-autocomplete-list`;
@@ -629,6 +615,7 @@ function createAthleteSelectionController(
         const parent = input.parentElement;
         if (!list || !parent) return;
 
+        const active = activeOption && window.lwcVisibleOption?.(list);
         const viewport = window.visualViewport;
         const gap = 8;
         const visibleTop = (viewport?.offsetTop ?? 0) + gap;
@@ -644,8 +631,9 @@ function createAthleteSelectionController(
             window.scrollBy({ top, behavior: "instant" });
             inputBox = input.getBoundingClientRect();
         }
-        list.style.maxHeight = "";
-        const preferredHeight = list.getBoundingClientRect().height;
+        // Expanding the list to measure it can reset scrollTop before it shrinks again.
+        const preferredHeight = Math.min(parseFloat(getComputedStyle(list).maxHeight) || Infinity,
+            list.scrollHeight + list.offsetHeight - list.clientHeight);
         const desiredHeight = Math.min(preferredHeight,
             Math.max(0, visibleBottom - visibleTop - inputBox.height - gap));
         const headerBottom = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
@@ -666,22 +654,13 @@ function createAthleteSelectionController(
         const above = Math.max(0, inputBox.top - listTop - gap);
         const below = Math.max(0, visibleBottom - inputBox.bottom - gap);
         const openAbove = below < preferredHeight && above > below;
-        list.style.maxHeight = Math.min(preferredHeight, openAbove ? above : below) + "px";
+        const room = openAbove ? above : below;
         const inputTop = inputBox.top - parentBox.top - parent.clientTop + parent.scrollTop;
+        const bottom = openAbove ? parent.clientHeight - inputTop + gap + "px" : "auto";
+        list.style.height = room < preferredHeight ? room + "px" : "";
         list.style.top = openAbove ? "auto" : inputTop + inputBox.height + gap + "px";
-        list.style.bottom = openAbove ? parent.clientHeight - inputTop + gap + "px" : "auto";
-        keepActiveOptionVisible(list);
-    }
-
-    function keepActiveOptionVisible(list: HTMLElement): void {
-        const activeItem = list.querySelector<HTMLElement>('[aria-selected="true"]');
-        if (!activeItem) return;
-        const itemBox = activeItem.getBoundingClientRect();
-        const listBox = list.getBoundingClientRect();
-        const top = listBox.top + list.clientTop;
-        const bottom = top + list.clientHeight;
-        if (itemBox.top < top) list.scrollTop -= top - itemBox.top;
-        else if (itemBox.bottom > bottom) list.scrollTop += itemBox.bottom - bottom;
+        list.style.bottom = bottom;
+        if (active) window.lwcKeepPanelFocusVisible?.(list, active);
     }
 
     function activateOption(item: HTMLDivElement, scrollIntoView: boolean): void {
@@ -697,8 +676,9 @@ function createAthleteSelectionController(
         if (scrollIntoView && item.parentElement) {
             // The reader may have scrolled away from the field. A new key
             // selection can request space for a wrapped option again.
-            if (item.offsetHeight > item.parentElement.clientHeight) fitMatches();
-            keepActiveOptionVisible(item.parentElement);
+            const list = item.parentElement;
+            if (item.offsetHeight > list.clientHeight) fitMatches();
+            window.lwcKeepPanelFocusVisible?.(list, item);
         }
     }
 
@@ -748,11 +728,35 @@ function createAthleteSelectionController(
         }
     }
 
-    function hydrateStoredAthleteSelection(): boolean {
-        const storedAthlete = currentAthlete || getStoredSelectedAthlete();
-        if (!storedAthlete || !storedAthlete.Name) return false;
+    function getSavedAthlete(): PlayAthlete | null {
+        // Count names across the whole directory, including disqualifications.
+        return athleteAutocompleteReady ? window.resolveRememberedAthlete(directory) : null;
+    }
 
-        renderSelectedAthletePreview(storedAthlete, { transition: false });
+    function clearStoredPreview(): void {
+        currentAthlete = null;
+        input.value = "";
+        titleElement.textContent = defaultTitle;
+        confirmButton.disabled = true;
+        nextPictureTransitionToken(frameElement);
+        pictureReadyPromises.delete(frameElement);
+        frameElement.replaceChildren(createDefaultAthletePicture());
+    }
+
+    function hydrateStoredAthleteSelection(fromTitle = false): boolean {
+        const stored = getStoredSelectedAthlete();
+        let athlete = currentAthlete || stored;
+        if (fromTitle) {
+            // Don't carry an unconfirmed preview or another tab's old selection
+            // from the title into the picker.
+            const saved = getSavedSelectedAthleteName();
+            athlete = athleteAutocompleteReady ? getSavedAthlete()
+                : stored && stored.Name === saved ? stored : null;
+            pendingPreview = athleteAutocompleteReady ? null : athlete;
+            if (!athlete && currentAthlete) clearStoredPreview();
+        }
+        if (!athlete) return false;
+        renderSelectedAthletePreview(athlete, { transition: false });
         return true;
     }
 
@@ -827,11 +831,20 @@ function createAthleteSelectionController(
         if (currentAthlete && isAthleteInputValue(currentAthlete, input.value)) return closeMatches();
         if (!terms.length) return closeMatches();
 
-        const matches: PlayAthlete[] = [];
-        for (const athlete of athletes) {
-            if (matches.length >= maxItems) break;
-            if (!getAthleteCanonicalName(athlete)) continue;
-            if (terms.every(term => getAthleteSearchText(athlete).includes(term))) matches.push(athlete);
+        // A full name must still be offered if five partial matches came first.
+        const ordinary = searchDirectory.filter(person => terms.every(person.matches));
+        const exact = (person: typeof ordinary[number]) => person.canonical === query || person.display === query;
+        const matches = ordinary.filter(exact).concat(ordinary.filter(person => !exact(person)))
+            .slice(0, maxItems).map(person => person.athlete);
+        const similarWords = new Map<PlayAthlete, readonly string[]>();
+        if (!matches.length) {
+            const similar = window.findSimilarNames?.(query, searchDirectory) ?? [];
+            for (const { index, words } of similar.slice(0, maxItems)) {
+                const person = searchDirectory[index];
+                if (!person) continue;
+                matches.push(person.athlete);
+                similarWords.set(person.athlete, words);
+            }
         }
 
         if (matches.length === 0) {
@@ -846,13 +859,13 @@ function createAthleteSelectionController(
 
         clearSearchFeedback();
 
-        // Keep the open list and its rows across keystrokes: rows that still
-        // match slide to their new place, new rows fade in, and rows that no
-        // longer match fade out where they were instead of the list redrawing.
+        // Reuse matching options in their final positions. Moving an active
+        // option through another row can change which athlete a tap selects.
         const animate = searchMotionAllowed();
         activeOption = null;
         input.removeAttribute("aria-activedescendant");
         const list = existingList || document.createElement("div");
+        list.style.height = "";
         const isNewList = !existingList;
         if (isNewList) {
             list.setAttribute("id", autocompleteListId);
@@ -881,9 +894,12 @@ function createAthleteSelectionController(
             item.classList.remove("autocomplete-active");
             item.setAttribute("aria-selected", "false");
             const name = item.querySelector<HTMLElement>(".athlete-option-name");
-            if (name) {
+            const highlights = similarWords.get(athlete) ?? terms;
+            const key = highlights.join(" ");
+            if (name && name.dataset.highlights !== key) {
                 name.replaceChildren();
-                appendHighlightedText(name, getAthleteDisplayName(athlete), terms);
+                appendHighlightedText(name, getAthleteDisplayName(athlete), [...highlights]);
+                name.dataset.highlights = key;
             }
             return item;
         });
@@ -899,10 +915,9 @@ function createAthleteSelectionController(
         input.setAttribute("aria-expanded", "true");
         input.closest(".play-athlete-panel")?.classList.add("athlete-search-open");
         fitMatches();
-        const layout = ordered.map(item => ({ item, top: item.offsetTop, height: item.offsetHeight }));
-        const contentTop = layout[0]?.top ?? 0;
-        const last = layout.at(-1);
-        const contentBottom = last ? last.top + last.height : contentTop;
+        const contentTop = ordered[0]?.offsetTop ?? 0;
+        const last = ordered.at(-1);
+        const contentBottom = last ? last.offsetTop + last.offsetHeight : contentTop;
         const listWidth = list.clientWidth;
         leaving.forEach(item => {
             item.removeAttribute("role");
@@ -926,25 +941,11 @@ function createAthleteSelectionController(
             else item.remove();
         });
 
-        if (animate) {
-            layout.forEach(({ item, top, height }) => {
-                const before = previousBoxes.get(item)?.top;
-                if (before === undefined) {
-                    animateAthleteSearch(item, [
-                        { opacity: 0, transform: "translateY(-6px)" },
-                        { opacity: 1, transform: "none" }
-                    ], { duration: SEARCH_ENTER_MS, easing: SEARCH_EASE_ENTER, fill: "backwards" });
-                    return;
-                }
-                // A retained row can move only within the new content bounds;
-                // its old position may be below a now much shorter popup.
-                const startTop = Math.max(contentTop, Math.min(before, contentBottom - height));
-                const shift = startTop - top;
-                if (Math.abs(shift) < 1) return;
-                animateAthleteSearch(item, [
-                    { transform: `translateY(${shift}px)` },
-                    { transform: "none" }
-                ], { duration: SEARCH_MOVE_MS, easing: SEARCH_EASE_STANDARD });
+        if (animate && !isNewList) {
+            ordered.forEach(item => {
+                if (!previousBoxes.has(item)) animateAthleteSearch(item, [
+                    { opacity: 0 }, { opacity: 1 }
+                ], { duration: SEARCH_ENTER_MS, easing: SEARCH_EASE_ENTER });
             });
         }
 
@@ -957,13 +958,6 @@ function createAthleteSelectionController(
         document.querySelectorAll(".flow-action-stack, .flow-action-dock-placeholder").forEach(element => {
             geometryObserver.observe(element);
         });
-        if (isNewList && animate) {
-            const opensAbove = list.style.bottom !== "auto" && list.style.bottom !== "";
-            animateAthleteSearch(list, [
-                { opacity: 0, transform: `translateY(${opensAbove ? 6 : -6}px)` },
-                { opacity: 1, transform: "none" }
-            ], { duration: SEARCH_ENTER_MS, easing: SEARCH_EASE_ENTER, fill: "backwards" });
-        }
         return true;
     }
 
@@ -993,6 +987,7 @@ function createAthleteSelectionController(
     }
 
     function loadAthletes(loadOptions: AthleteSelectionLoadOptions = {}): Promise<PlayAthlete[]> {
+        if (!loadOptions.preload) restoreSavedSelection = true;
         if (athleteAutocompleteReady) return Promise.resolve(athletes);
         if (athleteLoadPromise) return athleteLoadPromise;
         errorElement.replaceChildren();
@@ -1007,13 +1002,21 @@ function createAthleteSelectionController(
         }, 30_000);
         const request = fetch(athleteApiPath, { signal: controller.signal })
             .then(response => response.ok ? response.json() : Promise.reject(new Error("Athlete list request failed")))
+            .finally(() => {
+                // The network deadline ends with the body, even if a finger is
+                // still down where the suggestions or retry button will appear.
+                window.clearTimeout(deadline);
+                return window.LwcTouch?.waitForPress?.();
+            })
             .then((data: unknown) => {
                 if (controller.signal.aborted) return athletes;
                 if (!Array.isArray(data)) {
                     throw new Error("Athlete list response was invalid");
                 }
 
-                athletes = data.filter(isValidSelectedAthlete);
+                directory = data;
+                athletes = directory.filter(isValidSelectedAthlete);
+                searchDirectory = athletes.filter(getAthleteCanonicalName).map(searchEntry);
                 const seen = new Set<string>();
                 for (const athlete of athletes) {
                     const name = normalizeAthleteSearch(getAthleteDisplayName(athlete));
@@ -1021,13 +1024,20 @@ function createAthleteSelectionController(
                     seen.add(name);
                 }
                 athleteAutocompleteReady = true;
-                const saved = getSavedSelectedAthleteName();
-                if (saved && !currentAthlete && !hasUserEditedInput) {
-                    const match = athletes.find(athlete => getAthleteCanonicalName(athlete) === saved) ?? findUniqueAthleteMatch(saved);
-                    if (match) {
-                        selectAthlete(match, { transition: loadOptions.savedSelectionTransition !== false });
-                    }
+                if (pendingPreview && currentAthlete === pendingPreview) {
+                    // The cached preview can beat the list. Never keep an
+                    // obsolete confirmation or replace a new search.
+                    const match = getSavedAthlete();
+                    if (match?.Name !== pendingPreview.Name) clearStoredPreview();
+                    else if (getAthleteDisplayName(match) !== getAthleteDisplayName(pendingPreview)
+                        || getAthletePictureImageSrc(match) !== getAthletePictureImageSrc(pendingPreview)) {
+                        renderSelectedAthletePreview(match, { transition: false });
+                    } else currentAthlete = match;
+                } else if (restoreSavedSelection && !currentAthlete && !hasUserEditedInput) {
+                    const match = getSavedAthlete();
+                    if (match) selectAthlete(match, { transition: loadOptions.savedSelectionTransition !== false });
                 }
+                pendingPreview = null;
 
                 if (!currentAthlete && document.activeElement === input) {
                     renderAthleteMatches();
@@ -1044,7 +1054,6 @@ function createAthleteSelectionController(
                 throw error;
             })
             .finally(() => {
-                window.clearTimeout(deadline);
                 if (athleteLoadPromise === request) athleteLoadPromise = null;
                 if (athleteLoadController === controller) athleteLoadController = null;
             });
@@ -1166,6 +1175,7 @@ function createAthleteSelectionController(
         renderAthleteMatches,
         hydrateStoredAthleteSelection,
         hasPendingSavedSelection: () => Boolean(getSavedSelectedAthleteName()) && !currentAthlete,
+        getSavedAthlete,
         getCurrentAthlete: () => currentAthlete,
         getPreviewReady: () => waitForAthletePictureFrameReady(frameElement),
         setCurrentAthlete,
@@ -1331,11 +1341,14 @@ function createGoProDiscountSummary(result: DiscountBreakdown): HTMLDivElement |
 
 function renderAthleteDashboardHeader(
     athlete: PlayAthlete,
-    { titleElement, frameElement }: AthletePictureTargets
+    { titleElement, frameElement, deferPortrait }: AthletePictureTargets & { deferPortrait?: boolean }
 ): Promise<HTMLImageElement | void> {
     const athleteDisplayName = getAthleteDisplayName(athlete);
-    titleElement.textContent = athleteDisplayName;
-    return renderAthletePicture(frameElement, athlete, `${athleteDisplayName} headshot`);
+    if (titleElement.textContent !== athleteDisplayName) titleElement.textContent = athleteDisplayName;
+    // The confirmed name is ready. A stalled image must not hold the commands
+    // behind a loading screen. The frame ignores superseded portrait loads.
+    const portrait = renderAthletePicture(frameElement, athlete, `${athleteDisplayName} headshot`);
+    return deferPortrait ? Promise.resolve() : portrait;
 }
 
 function refreshFlowActionDock(): void {
@@ -1348,22 +1361,29 @@ function refreshFlowActionDock(): void {
     dock?.refresh?.();
 }
 
+const dashboardCommandKeys = new WeakMap<HTMLElement, string>();
+
 function renderDashboardActions(
     athlete: PlayAthlete,
     options: AthleteDashboardActionsOptions
 ): Promise<void> {
     const dynamicActions = options.dynamicActionsElement;
     const discountElement = options.discountElement;
-    dynamicActions.replaceChildren();
-    discountElement?.replaceChildren();
     const ready = Promise.resolve(window.modulesReady || undefined).catch(() => {});
 
-    return ready.catch(() => {}).then(() => {
-        dynamicActions.replaceChildren();
-        discountElement?.replaceChildren();
-
+    return ready.then(() => {
         const isDemoPro = Boolean(options.demoPro);
         const isPro = isDemoPro || (window.isAthletePro ? window.isAthletePro(athlete) : false);
+        const goProDiscountResult = !isPro && typeof window.proDiscounts?.buildDiscountBreakdown === "function"
+            ? window.proDiscounts.buildDiscountBreakdown(athlete, { isOnLeaderboard: true })
+            : null;
+        const freePass = !isPro && window.hasFreePass?.();
+        // Back and reopen usually keep the same commands. Recheck the offer,
+        // excluding the full athlete record repeated in each badge component.
+        const key = JSON.stringify([athlete?.Name, isPro, freePass, goProDiscountResult?.finalPriceUsd,
+            goProDiscountResult?.components?.map(({ athlete: _, ...component }) => component)]);
+        if (dynamicActions.childElementCount && dashboardCommandKeys.get(dynamicActions) === key) return;
+
         const challengeButton = createDashboardButton(
             "<span class=\"dashboard-action-label flow-action__label\">Longevitymaxxing</span><i class=\"fas fa-calendar-check\" aria-hidden=\"true\"></i>",
             "option-button grey flow-action flow-action--secondary",
@@ -1384,7 +1404,9 @@ function renderDashboardActions(
                 "/bortz-age?update=1",
                 () => clearPendingPaymentOffer()
             );
-            dynamicActions.append(challengeButton, phenoButton, bortzButton);
+            dynamicActions.replaceChildren(challengeButton, phenoButton, bortzButton);
+            discountElement?.replaceChildren();
+            dashboardCommandKeys.set(dynamicActions, key);
             refreshFlowActionDock();
             return;
         }
@@ -1395,11 +1417,7 @@ function renderDashboardActions(
             "/pheno-age?update=1",
             () => clearPendingPaymentOffer()
         );
-        const goProDiscountResult =
-            window.proDiscounts && typeof window.proDiscounts.buildDiscountBreakdown === "function"
-                ? window.proDiscounts.buildDiscountBreakdown(athlete, { isOnLeaderboard: true })
-                : null;
-        const goProPriceHtml = window.hasFreePass && window.hasFreePass()
+        const goProPriceHtml = freePass
             ? "<span class=\"pro-new-price\">free</span>"
             : goProDiscountResult
                 ? (typeof window.proDiscounts.createPriceHtml === "function" ? window.proDiscounts.createPriceHtml(goProDiscountResult) : createPriceHtmlFallback(goProDiscountResult))
@@ -1425,11 +1443,11 @@ function renderDashboardActions(
             }
         );
 
-        dynamicActions.append(challengeButton, submitButton, goProButton);
+        dynamicActions.replaceChildren(challengeButton, submitButton, goProButton);
         const goProDiscountSummary = goProDiscountResult ? createGoProDiscountSummary(goProDiscountResult) : null;
-        if (goProDiscountSummary && discountElement) {
-            discountElement.append(goProDiscountSummary);
-        }
+        if (goProDiscountSummary) discountElement?.replaceChildren(goProDiscountSummary);
+        else discountElement?.replaceChildren();
+        dashboardCommandKeys.set(dynamicActions, key);
         refreshFlowActionDock();
     });
 }
@@ -1455,8 +1473,6 @@ window.playAthleteFlow = {
     getSavedSelectedAthleteName,
     isValidSelectedAthlete,
     readRequiredSelectedAthlete,
-    clearStaleTempAthlete,
-    persistSelectedAthlete,
     createDefaultAthletePicture,
     createDefaultAthleteImage,
     createAthletePictureImage,

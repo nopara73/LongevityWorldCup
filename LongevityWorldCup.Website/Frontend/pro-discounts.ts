@@ -246,7 +246,6 @@ function weightForBadge(badge: ServerBadge): number {
         return 0;
     }
 
-    if (label === "Podcast") return 100;
     if (label === "First applicants") {
         if (place === 1) return 100;
         if (place === 2) return 90;
@@ -330,6 +329,15 @@ function buildDiscountBreakdown(
         });
     }
 
+    if (options.isOnLeaderboard !== false && athlete?.ProUpgradeStoryId?.trim()) {
+        components.push({
+            label: "Podcast appearance",
+            percent: 100,
+            isBadge: false,
+            kind: "proUpgradeStory"
+        });
+    }
+
     if (hasPerfectGuessMarker()) {
         components.push({
             label: "discount for guessing an athlete's age perfectly",
@@ -392,6 +400,7 @@ function formatDiscountLine(percent: number, reason: unknown): string {
 function formatCompactDiscountLine(component: DiscountComponent | null | undefined): string {
     const percent = component?.percent ?? 0;
     if (component?.kind === "leaderboard") return `${percent}% leaderboard`;
+    if (component?.kind === "proUpgradeStory") return `${percent}% podcast appearance`;
     if (component?.kind === "personalLink") return `${percent}% personal page`;
     if (component?.kind === "perfectGuess") return `${percent}% perfect guess`;
     if (component?.kind === "discountCode") {
@@ -408,6 +417,7 @@ function describeDiscountReason(component: DiscountComponent | null | undefined)
 
     if (component.kind === "leaderboard") return "being on the leaderboard";
     if (component.kind === "discountCode") return component.code ? `using discount code ${component.code}` : "using a discount code";
+    if (component.kind === "proUpgradeStory") return "appearing on the Longevity World Cup podcast";
     if (component.kind === "personalLink") return "linking your personal page";
     if (component.kind === "perfectGuess") return "guessing an athlete's age perfectly";
 
@@ -461,7 +471,6 @@ function describeServerBadgeReason(badge: ServerBadge): string | null {
         return "being an early applicant";
     }
 
-    if (label === "Podcast") return "appearing on the Longevity World Cup podcast";
     if (label === "Host") return "hosting the Longevity World Cup";
     if (label === "Perfect application") return "submitting a perfect application";
     if (label === "Most submissions") return "having the most submissions";

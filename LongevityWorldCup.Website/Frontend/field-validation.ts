@@ -1,19 +1,18 @@
 (function () {
     const controllers = new WeakMap<HTMLElement, LwcFieldValidationController>();
     const pending = new Set<LwcFieldValidationController>();
-    let pointerDown = false;
+    // Standalone pages such as the event designer don't load touch.js.
+    let fallbackPointerDown = false;
 
     document.addEventListener('pointerdown', event => {
-        if (event.isPrimary) pointerDown = true;
+        if (event.isPrimary && !window.LwcTouch?.waitForPress) fallbackPointerDown = true;
     }, true);
 
     const finishPointer = (event: Event) => {
-        if (event instanceof PointerEvent && !event.isPrimary) return;
-        pointerDown = false;
-        // Inserting an error between pointerdown and click can move the next
-        // field or action away from the pointer. Let that gesture finish first.
+        if (!fallbackPointerDown || (event instanceof PointerEvent && !event.isPrimary)) return;
+        fallbackPointerDown = false;
         window.setTimeout(() => {
-            if (!pointerDown) Array.from(pending).forEach(controller => controller.flush());
+            if (!fallbackPointerDown) Array.from(pending).forEach(controller => controller.flush());
         }, 0);
     };
     document.addEventListener('pointerup', finishPointer, true);
@@ -31,6 +30,18 @@
         let finishedEditing = false;
         const canReveal = () => field.isConnected && !field.disabled && field.getClientRects().length > 0
             && document.activeElement !== field && !options.isRestoring?.();
+        function validateAfterPress(): void {
+            // Touch can blur the previous field after pointerup but before the
+            // native click. Inserting feedback then moves the pressed control.
+            if (pending.has(controller)) return;
+            const press = window.LwcTouch?.waitForPress?.();
+            if (!press && !fallbackPointerDown) {
+                controller.validate();
+                return;
+            }
+            pending.add(controller);
+            if (press) void press.then(controller.flush);
+        }
         const controller: LwcFieldValidationController = {
             validate() {
                 pending.delete(controller);
@@ -48,8 +59,7 @@
                 // Late constraints may update feedback for a completed edit,
                 // but never interrupt typing or reveal an untouched field.
                 if (!edited || !finishedEditing || !canReveal()) return;
-                if (pointerDown) pending.add(controller);
-                else controller.validate();
+                validateAfterPress();
             },
             flush() {
                 if (!pending.delete(controller)) return;
@@ -75,8 +85,7 @@
             // do not establish that the user has finished editing this field.
             if (!edited || options.isRestoring?.() || field.disabled || !field.getClientRects().length) return;
             finishedEditing = true;
-            if (pointerDown) pending.add(controller);
-            else controller.validate();
+            validateAfterPress();
         });
         field.form?.addEventListener('reset', () => controller.reset());
         controllers.set(field, controller);

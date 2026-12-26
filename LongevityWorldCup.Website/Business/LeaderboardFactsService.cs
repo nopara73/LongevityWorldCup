@@ -77,7 +77,7 @@ public sealed class LeaderboardFactsService(
             PublicGetCacheHeaders.BuildWeakJsonETag(source);
         if (_snapshotKey == key) return _snapshot!;
         var stats = PhenoStatsCalculator.BuildAll(source, day);
-        var leaderboard = LeaderboardSnapshotBuilder.Build(AthleteDataService.BuildRankingsOrder(source, stats), source, SiteBaseUrl);
+        var leaderboard = LeaderboardSnapshotBuilder.Build(AthleteDataService.BuildRankingsOrder(stats), source, SiteBaseUrl);
         _snapshot = new FactsSnapshot(source, leaderboard, stats, day);
         _snapshotKey = key;
         return _snapshot;

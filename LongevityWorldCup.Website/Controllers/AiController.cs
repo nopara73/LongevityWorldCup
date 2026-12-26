@@ -85,6 +85,14 @@ public sealed class AiController(LeaderboardFactsService facts) : Controller
 
         PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.AiFactsCacheControl, PublicGetCacheHeaders.AiFactsMaxAgeSeconds, eTag, document.LastModifiedUtc);
         Response.Headers["X-Robots-Tag"] = "index, follow";
+        // Keep both discovery formats available while identifying one URL for identical content.
+        var canonicalPath = Request.Path.Value switch
+        {
+            "/ai/index.md" => "/llms.txt",
+            McpDiscovery.WellKnownPath => McpDiscovery.ManifestPath,
+            _ => Request.Path.ToUriComponent()
+        };
+        Response.Headers.Append("Link", $"<{SitemapService.SiteBaseUrl}{canonicalPath}>; rel=\"canonical\"");
         if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, eTag))
             return StatusCode(StatusCodes.Status304NotModified);
 

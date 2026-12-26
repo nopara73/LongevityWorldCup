@@ -88,11 +88,11 @@ public sealed class TransactionalEmailFamilyTests
         Assert.Contains("@media (max-width:600px)", html);
         Assert.Contains("max-width:560px", html);
         Assert.Contains($"src=\"{TransactionalEmail.LogoUrl}\"", html);
-        Assert.Contains("class=\"lwc-email-masthead\" align=\"center\" bgcolor=\"#101820\"", html);
+        Assert.Contains("class=\"lwc-email-masthead\" bgcolor=\"#101820\"", html);
         Assert.Contains("class=\"lwc-email-card\"", html);
-        Assert.Contains("class=\"lwc-email-greeting", html);
+        Assert.Contains("class=\"lwc-email-headline", html);
         Assert.Contains("class=\"lwc-email-signoff\"", html);
-        Assert.Contains(">Longevity World Cup</p>", html);
+        Assert.Contains(">Longevity World Cup</font></td>", html);
         Assert.DoesNotContain("font-family:Arial,sans-serif;line-height:1.5", html);
     }
 
@@ -102,7 +102,7 @@ public sealed class TransactionalEmailFamilyTests
         var html = SubmissionHtml(checkoutLink: CheckoutUrl);
 
         Assert.Contains($"<a href=\"{CheckoutUrl}\" class=\"lwc-email-action-link\"", html);
-        Assert.Contains(">If you haven&#39;t paid yet, complete your payment here&nbsp;&rarr;</font></a>", html);
+        Assert.Contains(">If you haven&#39;t paid yet,</span> complete your payment here&nbsp;&rarr;</font></a>", html);
         Assert.DoesNotContain($">{CheckoutUrl}<", html);
         Assert.DoesNotContain($"{CheckoutUrl}<br", html);
         Assert.Contains("If you haven't paid yet, complete your payment here:\n" + CheckoutUrl, SubmissionText(checkoutLink: CheckoutUrl).Replace("\r\n", "\n"));
@@ -148,10 +148,9 @@ public sealed class TransactionalEmailFamilyTests
     {
         var html = SubmissionHtml();
 
-        Assert.Contains("class=\"lwc-email-rule\"", html);
-        Assert.Contains("class=\"lwc-email-reply lwc-email-muted\"", html);
+        Assert.Contains("class=\"lwc-email-closing\"", html);
+        Assert.Contains("class=\"lwc-email-reply lwc-email-ink\"", html);
         Assert.Contains(">Questions, concerns, or signs of aging? Reply to this email.</p>", html);
-        Assert.Contains("class=\"lwc-email-community-cell\"", html);
         Assert.Contains($"href=\"{SlackInviteUrl}\"", html);
         Assert.Contains(">TumbleBit Slack</a>!", html);
     }
@@ -162,8 +161,9 @@ public sealed class TransactionalEmailFamilyTests
         var content = SmtpLongevitymaxxingEmailSender.BuildDailyReminderEmailContent(
             Reminder(digest: Digest()), "https://longevityworldcup.com/longevitymaxxing?access=a", StopUrl);
 
-        Assert.Contains(">Day 3 is ready. Check in for <span style=\"white-space:nowrap;\">2026-10-20</span>&nbsp;&rarr;</font></a>", content.HtmlBody);
-        Assert.Contains(">Discussion activity: 1 new mention and 2 new replies</p>", content.HtmlBody);
+        Assert.Contains(">Day 3 is ready.</font></h1>", content.HtmlBody);
+        Assert.Contains(">Check in for <span style=\"white-space:nowrap;\">2026-10-20</span>&nbsp;&rarr;</font></a>", content.HtmlBody);
+        Assert.Contains(">Discussion activity: 1 new mention and 2 new replies</td>", content.HtmlBody);
         Assert.Contains(">Mention Max mentioned you in a Day 2 post (<span style=\"white-space:nowrap;\">2026-10-19</span>).</td>", content.HtmlBody);
         Assert.Contains(">Your Day 1 post (<span style=\"white-space:nowrap;\">2026-10-18</span>): 2 new replies from Reply Rae, Echo Eve.</td>", content.HtmlBody);
         Assert.DoesNotContain(">- ", content.HtmlBody);
@@ -234,7 +234,7 @@ public sealed class TransactionalEmailFamilyTests
             "Open it once on a browser and the page will remember you.\n\nLongevity World Cup",
             access.TextBody);
         Assert.Contains(">Confirm your Longevitymaxxing Challenge spot&nbsp;&rarr;</font></a>", confirmation.HtmlBody);
-        Assert.Contains(">Hi there,</h1>", confirmation.HtmlBody);
+        Assert.Contains(">Hi there,</font></h1>", confirmation.HtmlBody);
     }
 
     [Fact]
@@ -243,9 +243,9 @@ public sealed class TransactionalEmailFamilyTests
         var submission = SubmissionHtml(name: "Athlete <Ada & Co>", isPro: true);
         var lmx = SmtpLongevitymaxxingEmailSender.BuildAccessLinkEmailContent("<b>Ada</b>", "https://longevityworldcup.com/a?token=t");
 
-        Assert.Contains(">Hey Athlete &lt;Ada &amp; Co&gt;,</h1>", submission);
+        Assert.Contains(">Hey Athlete &lt;Ada &amp; Co&gt;,</font></p>", submission);
         Assert.DoesNotContain("<Ada & Co>", submission);
-        Assert.Contains(">Hi &lt;b&gt;Ada&lt;/b&gt;,</h1>", lmx.HtmlBody);
+        Assert.Contains(">Hi &lt;b&gt;Ada&lt;/b&gt;,</font></h1>", lmx.HtmlBody);
     }
 
     [Theory]
