@@ -1,0 +1,92 @@
+"""Check the responses downloaded by verify-production.sh without logging their contents."""
+
+from email.parser import BytesHeaderParser
+import json
+from pathlib import Path
+import sys
+
+
+def tokens(headers, name):
+    # HTTP methods are case-sensitive. Header names and directives are not.
+    values = {token.strip() for field in headers.get_all(name, []) for token in field.split(",")}
+    return values if name == "Access-Control-Allow-Methods" else {value.lower() for value in values}
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate JSON field")
+    return fields
+
+
+def verify_health(report, revision):
+    if not isinstance(report, dict) or report.get("status") != "Healthy":
+        raise ValueError("Expected a Healthy report")
+    checks = report.get("checks")
+    if not isinstance(checks, list) or not all(isinstance(check, dict) and check.get("status") == "Healthy"
+                                               for check in checks):
+        raise ValueError("Expected all health checks to be Healthy")
+    website = [check for check in checks if check.get("name") == "website"]
+    if len(website) != 1 or not isinstance(website[0].get("data"), dict):
+        raise ValueError("Expected one website check with dependency data")
+    data = website[0]["data"]
+    if data.get("revision") != revision:
+        raise ValueError(f"Running website did not report verified revision {revision}")
+    count = data.get("athleteCount")
+    if data.get("database") != "reachable" or type(count) is not int or count <= 0:
+        raise ValueError("Expected a reachable database and a nonempty athlete snapshot")
+
+
+def verify(method, path, status, headers, body, revision, requested_method=None):
+    if path != "/health" and not path.startswith("/api/"):
+        if status != "404" or "Location" in headers:
+            raise ValueError("Expected a 404 without redirection")
+        for name, token in (("X-Robots-Tag", "noindex"), ("Cache-Control", "no-store")):
+            if token not in tokens(headers, name):
+                raise ValueError(f"Missing {name} directive {token}")
+        if method == "GET" and b"<title>404 Not Found - Longevity World Cup</title>" not in body:
+            raise ValueError("The proxy replaced the application 404 page")
+        return
+
+    expected = "204" if method == "OPTIONS" else "200"
+    if status != expected:
+        raise ValueError(f"Expected HTTP {expected}")
+    if path == "/health":
+        if "Access-Control-Allow-Origin" in headers:
+            raise ValueError("Unexpected CORS origin on health check")
+        if "no-store" not in tokens(headers, "Cache-Control"):
+            raise ValueError("Health response is missing Cache-Control: no-store")
+    elif [value.strip() for value in headers.get_all("Access-Control-Allow-Origin", [])] != ["*"]:
+        raise ValueError("Expected exactly one wildcard Access-Control-Allow-Origin")
+
+    if method == "OPTIONS":
+        if requested_method not in tokens(headers, "Access-Control-Allow-Methods"):
+            raise ValueError(f"Preflight did not allow {requested_method}")
+        if "content-type" not in tokens(headers, "Access-Control-Allow-Headers"):
+            raise ValueError("Preflight did not allow content-type")
+        return
+
+    if headers.get_content_type() != "application/json":
+        raise ValueError("Expected an application/json response")
+    document = json.loads(body, object_pairs_hook=unique_fields)
+    if path == "/health":
+        verify_health(document, revision)
+    elif path == "/api/data/flags":
+        if not isinstance(document, list) or not document or not all(isinstance(item, str) and item for item in document):
+            raise ValueError("Expected a nonempty list of flag names")
+    elif path == "/api/events":
+        if not isinstance(document, list) or not all(isinstance(item, dict) and "Id" in item for item in document):
+            raise ValueError("Expected a public Event list")
+
+
+if __name__ == "__main__":
+    status, header_file, body_file, revision, method, path, *preflight = sys.argv[1:]
+    # A proxy CONNECT or informational response may precede the final headers.
+    raw = Path(header_file).read_bytes().replace(b"\r\n", b"\n").rstrip(b"\n")
+    block = raw.split(b"\n\n")[-1]
+    headers = BytesHeaderParser().parsebytes(block.partition(b"\n")[2])
+    body = Path(body_file).read_bytes() if method == "GET" else None
+    try:
+        verify(method, path, status, headers, body, revision, *preflight)
+    except ValueError as error:
+        sys.exit(f"Production probe failed for {method} {path} (HTTP {status}): {error}")

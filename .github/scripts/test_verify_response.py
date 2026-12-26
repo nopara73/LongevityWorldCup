@@ -1,0 +1,129 @@
+from email.message import Message
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from verify_response import verify
+
+
+SHA = "a" * 40
+DATA = dict(revision=SHA, database="reachable", athleteCount=1)
+WEBSITE = dict(name="website", status="Healthy", data=DATA)
+HEALTHY = dict(status="Healthy", checks=[WEBSITE])
+
+
+def headers(**fields):
+    result = Message()
+    for key, value in fields.items():
+        result[key.replace("_", "-")] = value
+    return result
+
+
+class HealthResponseTests(unittest.TestCase):
+    def check(self, report=HEALTHY, status="200", **overrides):
+        fields = dict(Content_Type="application/json; charset=utf-8", Cache_Control="no-cache, NO-STORE")
+        fields.update(overrides)
+        body = report if isinstance(report, bytes) else json.dumps(report, indent=2).encode()
+        verify("GET", "/health", status, headers(**fields), body, SHA)
+
+    def test_accepts_formatted_health_and_other_healthy_dependencies(self):
+        self.check(dict(HEALTHY, checks=[dict(name="other", status="Healthy"), WEBSITE]))
+
+    def test_a_healthy_substring_is_not_a_healthy_report(self):
+        for report in [
+            b'{"status":"Healthy",', b'{"status":"Unhealthy","status":"Healthy","checks":[]}',
+            b'<html>"status":"Healthy"</html>', [HEALTHY],
+            dict(HEALTHY, status="Degraded"), dict(HEALTHY, checks=[]),
+            dict(HEALTHY, checks=[dict(WEBSITE, name="another")]),
+            dict(HEALTHY, checks=[dict(WEBSITE, status="Unhealthy")]),
+            dict(HEALTHY, checks=[WEBSITE, dict(name="other", status="Degraded")]),
+            dict(HEALTHY, checks=[WEBSITE, WEBSITE]),
+        ]:
+            with self.subTest(report=report), self.assertRaises(ValueError):
+                self.check(report)
+
+    def test_requires_the_running_commit_and_real_dependency_evidence(self):
+        for data in [None, {}, dict(DATA, revision="b" * 40), dict(DATA, revision=None),
+                     dict(DATA, database="unreachable"), dict(DATA, athleteCount=0),
+                     dict(DATA, athleteCount=True), dict(DATA, athleteCount="1")]:
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                self.check(dict(HEALTHY, checks=[dict(WEBSITE, data=data)]))
+
+    def test_rejects_redirect_cacheable_health_html_and_arbitrary_cors(self):
+        for options in [dict(status="302"), dict(status="204"), dict(Cache_Control="x-no-store"),
+                        dict(Content_Type="text/html"), dict(Access_Control_Allow_Origin="*")]:
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.check(**options)
+
+    @unittest.skipUnless(os.name == "posix", "Production uses POSIX sh")
+    def test_release_script_stops_on_stale_or_redirected_health(self):
+        root = Path(__file__).resolve().parents[2]
+        script = root / ".github/scripts/verify-production.sh"
+        with tempfile.TemporaryDirectory() as directory:
+            # No network client, deployment tools or system services on this PATH.
+            work = Path(directory)
+            for tool in ("seq", "python3"):
+                (work / tool).symlink_to(shutil.which(tool))
+            curl = work / "curl"
+            curl.write_text(r"""#!/bin/sh
+set -eu
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -D) printf 'HTTP/2 103\r\n\r\nHTTP/2 %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n' "$CODE" > "$2" ;;
+    -o) printf '%s' "$REPORT" > "$2" ;;
+  esac
+  shift
+done
+printf '%s' "$CODE"
+""")
+            curl.chmod(0o700)
+            for code, target, reason in [("302", SHA, "Expected HTTP 200"), ("200", "b" * 40, "revision")]:
+                with self.subTest(code=code):
+                    result = subprocess.run(["/bin/sh", script, target, work, work, root],
+                                            env=dict(PATH=directory, CODE=code, REPORT=json.dumps(HEALTHY)),
+                                            timeout=10, capture_output=True, text=True)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn(f"GET /health (HTTP {code})", result.stderr)
+                    self.assertIn(reason, result.stderr)
+                    self.assertNotIn("athleteCount", result.stderr)
+
+
+class PublicProbeTests(unittest.TestCase):
+    def test_public_get_checks_json_and_status_in_addition_to_cors(self):
+        public = headers(Content_Type="application/json", Access_Control_Allow_Origin="*")
+        verify("GET", "/api/data/flags", "200", public, b'["Hungary"]', SHA)
+        verify("GET", "/api/events", "200", public, b'[]', SHA)
+        verify("GET", "/api/events", "200", public, b'[{"Id":"event"}]', SHA)
+        for path, status, body in [("/api/events", "301", b'[]'), ("/api/events", "200", b'{"error":true}'),
+                                   ("/api/events", "200", b'[{}]'), ("/api/data/flags", "200", b'[]'),
+                                   ("/api/data/flags", "200", b'<html/>')]:
+            with self.subTest(path=path, status=status, body=body), self.assertRaises(ValueError):
+                verify("GET", path, status, public, body, SHA)
+        public["Access-Control-Allow-Origin"] = "*"
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            verify("GET", "/api/events", "200", public, b'[]', SHA)
+
+    def test_preflight_requires_exact_tokens_and_status(self):
+        fields = dict(Access_Control_Allow_Origin="*", Access_Control_Allow_Methods="GET, POST",
+                      Access_Control_Allow_Headers="X-ID, Content-Type")
+        verify("OPTIONS", "/api/data/pheno-age", "204", headers(**fields), None, SHA, "POST")
+        for status, options in [("302", {}), ("204", dict(Access_Control_Allow_Methods="X-POST")),
+                                ("204", dict(Access_Control_Allow_Methods="post")),
+                                ("204", dict(Access_Control_Allow_Headers="x-content-type-options"))]:
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                verify("OPTIONS", "/api/data/pheno-age", status, headers(**dict(fields, **options)), None, SHA, "POST")
+
+    def test_404_directives_must_be_whole_tokens_on_get_and_head(self):
+        fields = dict(X_Robots_Tag="noindex, nofollow", Cache_Control="no-store")
+        body = b"<title>404 Not Found - Longevity World Cup</title>"
+        for method in ("HEAD", "GET"):
+            verify(method, "/missing", "404", headers(**fields), body if method == "GET" else None, SHA)
+            for options in [dict(X_Robots_Tag="noindexing"), dict(Cache_Control="x-no-store"), dict(Location="/")]:
+                with self.subTest(method=method, options=options), self.assertRaises(ValueError):
+                    verify(method, "/missing", "404", headers(**dict(fields, **options)), body, SHA)
+        with self.assertRaisesRegex(ValueError, "proxy replaced"):
+            verify("GET", "/missing", "404", headers(**fields), b"nginx", SHA)
