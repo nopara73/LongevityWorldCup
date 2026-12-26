@@ -21,47 +21,45 @@ const eventsPageAssets = document.currentScript.dataset;
         `).join("");
     }
 
-    function setEventsLoadingState(preserveExistingRows=false){
-        const root = document.getElementById('events-root');
+    function setEventsLoadingState(root, preserveExistingRows=false){
         if (root) root.setAttribute('aria-busy', 'true');
-        const status = document.getElementById('eventsStatus');
+        const status = root.querySelector('#eventsStatus');
         if (status) {
             status.setAttribute('role', 'status');
             status.textContent = 'Loading events...';
         }
 
-        const tbody = document.querySelector('#eventsTable tbody');
+        const tbody = root.querySelector('table tbody');
         if (!tbody) return;
         if (preserveExistingRows && tbody.querySelector('tr.main-row')) return;
         if (tbody.closest('.event-board-page')) window.highlightsCalendar?.showLoading();
-        rowObserver?.disconnect();
+        if (!root.closest('#events-embed-root')) rowObserver?.disconnect();
         resetFeedMore(tbody.closest('table'));
         [...tbody.closest('table').tBodies].slice(1).forEach(body=>body.remove());
         delete tbody.dataset.month;
         tbody.style.removeProperty('--event-month-height');
-        monthHeadingObserver?.disconnect();
+        if (tbody.closest('.event-board-page')) monthHeadingObserver?.disconnect();
         tbody.innerHTML = buildEventSkeletonRows();
     }
 
-    function clearEventsLoadingState(message='Events loaded.'){
-        const root = document.getElementById('events-root');
+    function clearEventsLoadingState(root, message='Events loaded.'){
         if (root) {
             root.setAttribute('aria-busy', 'false');
             root.removeAttribute('data-history-loading');
         }
-        const status = document.getElementById('eventsStatus');
+        const status = root.querySelector('#eventsStatus');
         if (status) status.textContent = message;
     }
 
-    function renderEventsLoadError(retry){
-        const tbody = document.querySelector('#eventsTable tbody');
+    function renderEventsLoadError(root, retry){
+        const tbody = root.querySelector('table tbody');
         if (!tbody) return;
-        rowObserver?.disconnect();
+        if (!root.closest('#events-embed-root')) rowObserver?.disconnect();
         resetFeedMore(tbody.closest('table'));
         [...tbody.closest('table').tBodies].slice(1).forEach(body=>body.remove());
         delete tbody.dataset.month;
         tbody.style.removeProperty('--event-month-height');
-        monthHeadingObserver?.disconnect();
+        if (tbody.closest('.event-board-page')) monthHeadingObserver?.disconnect();
         const row = document.createElement('tr');
         const cell = document.createElement('td');
         const recovery = document.createElement('div');
@@ -160,13 +158,15 @@ const eventsPageAssets = document.currentScript.dataset;
     }
     // A syndication link always addresses an individual event, even when
     // someone appends another parameter. Match the server's single-key rule.
+    // Opening a dialog pushes /athlete/... without navigating the underlying
+    // board. A late response or refresh still belongs to the original URL.
+    const boardSearch = location.search;
     function requestedHighlight() {
-        const params = [...new URLSearchParams(location.search)];
+        const params = [...new URLSearchParams(boardSearch)];
         const events = params.filter(([key]) => key.toLowerCase() === 'event');
         const ids = events.length ? events : params.filter(([key]) => key.toLowerCase() === 'badges');
         return { id: ids.length === 1 ? ids[0][1].trim() : '', group: !events.length && ids.length === 1 };
     }
-    function renderCustomMarkup(text){return window.CustomEventMarkup.renderWebpageMarkup(text, eventBoardMarkupOptions);}
     function permalink(path) {
         return `<a class="event-permalink" href="${esc(path)}" target="_top" aria-label="Copy link to this highlight" title="Copy link"><i class="fa-solid fa-link" aria-hidden="true"></i></a>`;
     }
@@ -195,14 +195,12 @@ const eventsPageAssets = document.currentScript.dataset;
         }, 1800);
     }
     // A group of badges shares as the group: its own link, card and sentence.
-    function shareGroup(id, title, usePageCard) {
-        const path = '/events?badges=' + encodeURIComponent(id);
+    function shareGroup(id, title, usePageCard, path) {
         // The matching server card already supplied og:image. Other rows and
         // corrected groups resolve their own version only on share intent.
         const preview = usePageCard ? '' : ' data-share-preview="' + esc('/og/badges/' + encodeURIComponent(id)) + '"';
         return `<a class="event-permalink" href="${esc(path)}" target="_top" data-lwc-share data-share-url="${esc(path)}" data-share-title="${esc(title)}"${preview} aria-label="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa-solid fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa-solid fa-check lwc-share-trigger__done" aria-hidden="true"></i></a>`;
     }
-    function renderCustomMarkupWithBreaks(text){return window.CustomEventMarkup.renderWebpageMarkupWithBreaks(text, eventBoardMarkupOptions);}
     function startOfLocalDay(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
     // The rocket travels with the last word, so it never wraps onto a line of its own.
     function withRocket(label){
@@ -340,7 +338,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const place = r.type === EVENT_TYPE.NewRank ? r.rank : r.type === EVENT_TYPE.SeasonFinalResult ? r.place : null;
         return `<span class="event-kind" data-kind="${kind[0]}"${lost ? ` data-lost="true"` : place >= 1 && place <= 3 ? ` data-place="${place}"` : ""} aria-hidden="true"><i class="fa-solid ${kind[1]}"></i></span>`;
     }
-    function setViewAllVisible(show){const link=document.getElementById("eventsViewAll"); if(link) link.style.display=show?"":"none";}
+    function setViewAllVisible(root, show){const link=root.querySelector("#eventsViewAll"); if(link) link.style.display=show?"":"none";}
     function parseTimeVar(varName, fallbackMs){
         const v=getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
         if(!v) return fallbackMs;
@@ -498,41 +496,6 @@ const eventsPageAssets = document.currentScript.dataset;
         return `<span class="event-rival"><img src="${esc(pic)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${esc(lead)}</span>${esc(rest.map(word=>` ${word}`).join(''))}`;
     }
 
-    // Everyone a row names besides its own athlete carries a face.
-    let rivalSubject=null;
-    function renderTextWithSlugLinks(text, linkNames, athletesIndex, afterSlug){
-        const s=String(text);
-        const rx=/slug\[(.+?)\]/g;
-        let out="", last=0, m;
-        while((m=rx.exec(s))!==null){
-            out += esc(s.slice(last, m.index));
-            const raw=m[1];
-            const key=slugifyLocal(normalizeLinkId(raw));
-            const a=athletesIndex.get(key);
-            const name=a?(athleteName(a)||raw):raw;
-            const href=a?makeAthleteUrlFromSlug(raw):"";
-
-            const isSelf = athletePageTargetSlug && key===athletePageTargetSlug;
-            const shouldLink = !!href && !isSelf && (linkNames || openLinksInNewTab);
-            const modalAttrs = (!openLinksInNewTab && key)
-                ? ` class="event-athlete-link" data-athlete-slug="${esc(key)}"`
-                : "";
-
-            const targetAttrs = openLinksInNewTab ? ` target="_blank" rel="noopener"` : ``;
-            const label=a && rivalSubject && key!==rivalSubject ? withRivalPortrait(name, athletePic(a)) : esc(name);
-            const piece=shouldLink
-                ? `<a href="${href}"${modalAttrs}${targetAttrs}>${label}</a>`
-                : `<span class="athlete-name-text">${label}</span>`;
-
-            const extra=typeof afterSlug==="function"?afterSlug(key,a):"";
-            const extraSeparator=extra ? "&nbsp;" : "";
-            out += `<span class="name-and-rank${isSelf ? ' is-self' : ''}">${piece}${extraSeparator}${extra}</span>`;
-            last=rx.lastIndex;
-        }
-        out += esc(s.slice(last));
-        return out;
-    }
-
     function findServerBadgeOnAthlete(athlete, label){
         if(!athlete || !label) return null;
         const map=lowerKeyMap(athlete);
@@ -614,17 +577,7 @@ const eventsPageAssets = document.currentScript.dataset;
         return fallback;
     }
 
-    let allowBadgeClicks = true;
-    let athletePageTargetSlug = null;
-    let openLinksInNewTab = false;
-    let eventBoardMarkupOptions = {};
-
-    function renderLeagueLink(label, slug){
-        const targetAttrs = openLinksInNewTab ? ` target="_blank" rel="noopener"` : ``;
-        return `<a href="/league/${esc(slug)}" class="event-league-link"${targetAttrs}>${esc(label)}</a>`;
-    }
-
-    function renderBadgeBubbleForLabel(label, athlete, leagueCategory=null, leagueValue=null, place=null, links=allowBadgeClicks){
+    function renderBadgeBubbleForLabel(label, athlete, leagueCategory=null, leagueValue=null, place=null, links=false){
         try{
             const ownedBadge = findServerBadgeOnAthleteStrict(athlete,label,leagueCategory,leagueValue,place);
             const ownedNow = !!ownedBadge;
@@ -650,14 +603,6 @@ const eventsPageAssets = document.currentScript.dataset;
         }catch(e){
             return `<span class="badge-chip"><strong>${esc(String(label))}</strong></span>`;
         }
-    }
-
-    function renderBadgeWithFrom(label, prevSlug, athletesIndex, linkNames, afterSlugFn, athlete, forceOpen=false, leagueCategory=null, leagueValue=null, place=null){
-        const iconHtml = renderBadgeBubbleForLabel(String(label||"badge"), athlete, leagueCategory, leagueValue, place);
-        const cls = forceOpen ? "badge-with-from show-from" : "badge-with-from";
-        if(!prevSlug) return `<span class="${cls}">${iconHtml}</span>`;
-        const donorHtml = renderTextWithSlugLinks(`slug[${prevSlug}]`, linkNames, athletesIndex, afterSlugFn);
-        return `<span class="${cls}">${iconHtml}<span class="badge-from"> from ${donorHtml}</span></span>`;
     }
 
     function badgeFamilyForItem(item){
@@ -710,6 +655,14 @@ const eventsPageAssets = document.currentScript.dataset;
                 restoredBadges:result.Badges, badgeBurstKey:event.id + "|restored", hasRank:!!(result.Rank || result.PhenoRank) });
         }
         return results;
+    }
+
+    // A new public response has a new identity. Parse each snapshot once,
+    // then copy only selected rows before assigning directions and tie breaks.
+    const parsedEvents = new WeakMap();
+    function sharedRows(events) {
+        if (!parsedEvents.has(events)) parsedEvents.set(events, toRows(events));
+        return parsedEvents.get(events);
     }
 
     function toRows(rawEvents){
@@ -907,7 +860,9 @@ const eventsPageAssets = document.currentScript.dataset;
             // In the newest-first public feed the batch has one publication
             // timestamp. The arrival tie-breaker must never join adjacent awards.
             if (timeline && (row.isSolo || !row.badgeLabel?.trim())) return;
-            const key = timeline ? row.primarySlug + '|' + batch(row) : row.badgeBurstKey || row.primarySlug;
+            // A single ruling can give an athlete one badge and take away another.
+            const stream = row.badgeBurstKey || row.primarySlug;
+            const key = timeline ? stream + '|' + batch(row) : stream;
             if (lastByKey.has(key)) nextAward.set(lastByKey.get(key), index);
             lastByKey.set(key, index);
         });
@@ -950,7 +905,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 if (timeline) {
                     // Extracting a linked award leaves a subset, with no group URL of its own.
                     const member = timeline.linkedBadge;
-                    const partial = member && member.primarySlug === r.primarySlug && batch(member) === batch(r)
+                    const partial = member && member.primarySlug === r.primarySlug && member.badgeDirection === r.badgeDirection && batch(member) === batch(r)
                         && !member.isSolo && normalizeBadgeKey(member.badgeLabel) !== 'podcast';
                     groupRow.shareable = !partial && idxs.every(index => {
                         const id = rows[index].id;
@@ -1612,11 +1567,11 @@ const eventsPageAssets = document.currentScript.dataset;
 
     // Relative labels ("joined 3 days ago") follow the clock, rolling to the
     // new value instead of waiting for a reload.
-    function tickRelativeLabels(){
+    function tickRelativeLabels(root = document){
         const now = Date.now();
-        document.querySelectorAll(':is(.event-board-page, #events-root-index, #events-embed-root) tr.main-row').forEach(row => updateHighlightFreshness(row, now));
+        root.querySelectorAll(':is(.event-board-page, #events-root-index, #events-embed-root) tr.main-row').forEach(row => updateHighlightFreshness(row, now));
         const reduced = prefersReducedMotion();
-        document.querySelectorAll('.event-rel[data-rel-at]').forEach(el => {
+        root.querySelectorAll('.event-rel[data-rel-at]').forEach(el => {
             const next = relativeDayLabel(el.dataset.relAt);
             const current = el.dataset.relHtml ?? el.innerHTML;
             el.dataset.relHtml = next;
@@ -1734,7 +1689,8 @@ const eventsPageAssets = document.currentScript.dataset;
 
     // Hovering (or pressing and holding) a name previews the athlete.
     const athletePreview = (function(){
-        const SELECTOR = '.events-board a[href*="/athlete/"]:not(.badge-clickable):not(.placement-link)';
+        // The profile dialog opens a named athlete in place instead of previewing them.
+        const SELECTOR = '.events-board:not(#athleteHighlights .events-board) a[href*="/athlete/"]:not(.badge-clickable):not(.placement-link)';
         let card = null, anchor = null, showTimer = 0, hideTimer = 0, pressTimer = 0, leaveTimer = 0;
         let pendingPreview = null;
         let pressing = false, pressStart = null, suppressClickFor = null;
@@ -1994,7 +1950,7 @@ const eventsPageAssets = document.currentScript.dataset;
     // carries over to where the profile's portrait appears.
     document.addEventListener('lwc:athlete-dialog-before-open', event => {
         const link = event.target;
-        if (!(link instanceof Element) || !link.closest('.events-board, .shared-highlight')) return;
+        if (!(link instanceof Element) || !link.closest('.events-board, .shared-highlight') || link.closest('#athleteHighlights')) return;
         const slug = slugifyLocal(normalizeLinkId(event.detail?.athleteSlug || slugFromAthleteLink(link)));
         const row = link.closest('tr, .shared-highlight');
         const source = athletePreview.portraitFor(slug)
@@ -2160,20 +2116,27 @@ const eventsPageAssets = document.currentScript.dataset;
     });
 
     function renderRows(rows, athletesIndex, linkNames, options){
-        const tbody = document.querySelector("#eventsTable tbody");
+        const tbody = options.root.querySelector("table tbody");
         const table=tbody.closest('table');
         // Reobserve only the surviving, unrevealed rows after reconciliation.
-        rowObserver?.disconnect();
+        if (!tbody.closest('#events-embed-root')) rowObserver?.disconnect();
         const chapters=!!tbody.closest('.event-board-page');
         let sharedDate = chapters && document.querySelector('.shared-highlight-date');
         const requested = options.requested;
         const requestedEventId = requested?.id;
         const homepage=!!tbody.closest('#events-root-index');
         const profile=!!tbody.closest('#events-embed-root');
-        const inDialog=profile && window.frameElement?.closest('#detailsModal');
+        const inDialog=profile && !!(window.frameElement?.closest('#detailsModal') || tbody.closest('#detailsModal'));
+        // Deferred rows must keep their own link policy even if another
+        // athlete's story renders before the next chapter mounts.
+        const { athletePageTargetSlug, openLinksInNewTab, allowBadgeClicks, eventBoardMarkupOptions } = options;
+        const story = !!tbody.closest('#athleteHighlights');
+        const prefix = (story || chapters) && athletePageTargetSlug
+            ? '/events?athlete=' + encodeURIComponent(athletePageTargetSlug) + '&' : '/events?';
+        const eventHref = row => prefix + (row.isGroup || row.totalBadgeCount > 1 ? 'badges=' : 'event=') + encodeURIComponent(row.id);
         if (chapters) table._joinedRows = [];
         const timelineRows = [...table.querySelectorAll('tr.main-row')];
-        const restoredFeed = !timelineRows.length && performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
+        const restoredFeed = !profile && !timelineRows.length && performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
             ? history.state?.lwcEventFeeds?.[historyFeedKey(table)] : null;
         const existingRows = new Map(timelineRows.map(row => [row.dataset.eventId, row]));
         const expandedEvents = new Set(timelineRows.filter(row => row.classList.contains('is-open')).map(row => row.dataset.eventId));
@@ -2203,7 +2166,8 @@ const eventsPageAssets = document.currentScript.dataset;
             const card = sharedDate.closest('.shared-highlight');
             const signature = item && JSON.stringify([item.type, item.text, item.items,
                 item.slugs.map(slug => options.snapshotFor(slug)?.slice(0, 2))]);
-            if (!item || Date.parse(item.displayOccurredAt || item.occurredAt) !== Date.parse(sharedDate.querySelector('time').dateTime)
+            if (!item || (requested.group && item.badgeDirection === 'lost')
+                || Date.parse(item.displayOccurredAt || item.occurredAt) !== Date.parse(sharedDate.querySelector('time').dateTime)
                 || (requested.group && card.querySelectorAll('.shared-highlight-awards li').length !== item.items.length)
                 || (card._eventSignature && card._eventSignature !== signature)) {
                 window.LwcShare?.discard(card.querySelector('[data-lwc-share]'));
@@ -2233,6 +2197,54 @@ const eventsPageAssets = document.currentScript.dataset;
 
         const longestGain = chapters ? rows.reduce((max, r) => Math.max(max, yearsGained(r) || 0), 0) : 0;
 
+        // Everyone a row names besides its own athlete carries a face.
+        let rivalSubject=null;
+        function renderTextWithSlugLinks(text, linkNames, athletesIndex, afterSlug){
+            const s=String(text);
+            const rx=/slug\[(.+?)\]/g;
+            let out="", last=0, m;
+            while((m=rx.exec(s))!==null){
+                out += esc(s.slice(last, m.index));
+                const raw=m[1];
+                const key=slugifyLocal(normalizeLinkId(raw));
+                const a=athletesIndex.get(key);
+                const name=a?(athleteName(a)||raw):raw;
+                const href=a?makeAthleteUrlFromSlug(raw):"";
+
+                const isSelf = athletePageTargetSlug && key===athletePageTargetSlug;
+                const shouldLink = !!href && !isSelf && (linkNames || openLinksInNewTab);
+                const modalAttrs = (!openLinksInNewTab && key)
+                    ? ` class="event-athlete-link" data-athlete-slug="${esc(key)}"`
+                    : "";
+
+                const targetAttrs = openLinksInNewTab ? ` target="_blank" rel="noopener"` : ``;
+                const label=a && rivalSubject && key!==rivalSubject ? withRivalPortrait(name, athletePic(a)) : esc(name);
+                const piece=shouldLink
+                    ? `<a href="${href}"${modalAttrs}${targetAttrs}>${label}</a>`
+                    : `<span class="athlete-name-text">${label}</span>`;
+
+                const extra=typeof afterSlug==="function"?afterSlug(key,a):"";
+                const extraSeparator=extra ? "&nbsp;" : "";
+                out += `<span class="name-and-rank${isSelf ? ' is-self' : ''}">${piece}${extraSeparator}${extra}</span>`;
+                last=rx.lastIndex;
+            }
+            out += esc(s.slice(last));
+            return out;
+        }
+
+        function renderLeagueLink(label, slug){
+            const targetAttrs = openLinksInNewTab ? ` target="_blank" rel="noopener"` : ``;
+            return `<a href="/league/${esc(slug)}" class="event-league-link"${targetAttrs}>${esc(label)}</a>`;
+        }
+
+        function renderBadgeWithFrom(label, prevSlug, athletesIndex, linkNames, afterSlugFn, athlete, forceOpen=false, leagueCategory=null, leagueValue=null, place=null){
+            const iconHtml = renderBadgeBubbleForLabel(String(label||"badge"), athlete, leagueCategory, leagueValue, place, allowBadgeClicks);
+            const cls = forceOpen ? "badge-with-from show-from" : "badge-with-from";
+            if(!prevSlug) return `<span class="${cls}">${iconHtml}</span>`;
+            const donorHtml = renderTextWithSlugLinks(`slug[${prevSlug}]`, linkNames, athletesIndex, afterSlugFn);
+            return `<span class="${cls}">${iconHtml}<span class="badge-from"> from ${donorHtml}</span></span>`;
+        }
+
         const afterNameWithCurrentRankFor = () => (slug, aObj) => {
             if (!aObj) return "";
             const placement = getCurrentPlacement(aObj);
@@ -2257,7 +2269,8 @@ const eventsPageAssets = document.currentScript.dataset;
             : iso => esc(formatListDate(new Date(iso), dateFormats));
         function renderRow(r, idx, tr) {
             const occurredAt = r.displayOccurredAt || r.occurredAt;
-            const dateLabel = occurredAt ? formatRowDate(occurredAt) : "";
+            const stamp = occurredAt ? formatRowDate(occurredAt) : "";
+            const dateLabel = stamp && story && r.id ? `<a class="event-stamp-link" href="${esc(eventHref(r))}">${stamp}</a>` : stamp;
             const rel = (r.type === EVENT_TYPE.Joined && occurredAt)
                 ? `<span class="event-rel" data-rel-at="${esc(occurredAt)}">${relativeDayLabel(occurredAt)}</span>`
                 : "";
@@ -2281,7 +2294,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 tr.removeAttribute('id');
                 tr.removeAttribute('tabindex');
             }
-            const detailsId = `custom-event-details-${encodeURIComponent(String(r.id || idx))}`;
+            const detailsId = (story ? "story-" : "") + `custom-event-details-${encodeURIComponent(String(r.id || idx))}`;
 
             const isCustomEvent = r.type === EVENT_TYPE.CustomEvent;
             const isLongevitymaxxingResult = r.type === EVENT_TYPE.LongevitymaxxingChallengeResult;
@@ -2373,7 +2386,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 const ruling = `<a href="/events?event=${encodeURIComponent(r.rulingId)}" target="_top">the ruling</a>`;
                 if (r.restoredBadges) {
                     const count = r.restoredBadges.length;
-                    const badges = r.restoredBadges.map(b => renderBadgeBubbleForLabel(b.BadgeLabel, a, b.LeagueCategory, b.LeagueValue, b.Place)).join(" ");
+                    const badges = r.restoredBadges.map(b => renderBadgeBubbleForLabel(b.BadgeLabel, a, b.LeagueCategory, b.LeagueValue, b.Place, allowBadgeClicks)).join(" ");
                     const label = count > 1 ? `<strong class="count-accent">${count}</strong> badges` : "a badge";
                     msgHtml = `${subject} regained ${label}${r.hasRank ? "" : " after " + ruling}: ${badges}`;
                 } else {
@@ -2424,7 +2437,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     const totalCount = Number.isFinite(r.totalBadgeCount) ? r.totalBadgeCount : orderedItems.length;
                     // The group someone shared arrives whole.
                     const visibleItems = r.linkedGroup ? orderedItems : pickRepresentativeBadgeItems(orderedItems, 4);
-                    const icons = visibleItems.map(it => renderBadgeBubbleForLabel(String(it.label || "badge"), a, it.leagueCategory||null, it.leagueValue||null, it.place??null)).join(" ");
+                    const icons = visibleItems.map(it => renderBadgeBubbleForLabel(String(it.label || "badge"), a, it.leagueCategory||null, it.leagueValue||null, it.place??null, allowBadgeClicks)).join(" ");
                     const moreCount = totalCount - visibleItems.length;
                     if (moreCount > 0) overflowBadgeHtml = orderedItems.filter(item => !visibleItems.includes(item))
                         .map(it => renderBadgeBubbleForLabel(String(it.label || 'badge'), a, it.leagueCategory || null, it.leagueValue || null, it.place ?? null, false)).join('');
@@ -2438,7 +2451,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     }else{
                         const awards = r.linkedGroup ? `<span class="linked-badges">${icons}</span>` : icons + moreLink;
                         msgHtml = `${nameWithRank} bagged <strong class="count-accent">${totalCount}</strong> new badges: ${awards}`;
-                        if (r.shareable && a) groupShare = shareGroup(r.id, `${name} bagged ${totalCount} new badges`, r.linkedGroup && !!sharedDate);
+                        if (r.shareable && a) groupShare = shareGroup(r.id, `${name} bagged ${totalCount} new badges`, r.linkedGroup && !!sharedDate, eventHref(r));
                     }
                 } else {
                     if(isSolo){
@@ -2693,7 +2706,7 @@ const eventsPageAssets = document.currentScript.dataset;
 
                 const headline = r.articlePath
                     ? `<a class="custom-event-headline" href="${esc(r.articlePath)}" target="_top">${esc(window.CustomEventMarkup.toPlainText(titleSingle, eventBoardMarkupOptions) || 'Longevity World Cup announcement')}</a>`
-                    : renderCustomMarkup(titleSingle);
+                    : window.CustomEventMarkup.renderWebpageMarkup(titleSingle, eventBoardMarkupOptions);
                 msgHtml = `<span class="custom-event-title">${headline}${
                     hasDetails
                         ? `<button class="custom-event-expander" type="button" aria-expanded="false" aria-controls="${esc(detailsId)}" aria-label="Show details" title="Show details"></button>`
@@ -2739,8 +2752,13 @@ const eventsPageAssets = document.currentScript.dataset;
             if (r.primarySlug) tr.dataset.primarySlug = String(r.primarySlug);
             if (r.homepageHighlightSelection) tr.dataset.highlightSelection = String(r.homepageHighlightSelection);
             if (r.crowd) msgHtml += `<button class="custom-event-expander" type="button" aria-expanded="false" aria-controls="${esc(detailsId)}" aria-label="Show details" title="Show details"></button>`;
-            if (chapters && r.id && !isCustomEvent)
-                msgHtml += r.totalBadgeCount > 1 ? groupShare : permalink('/events?event=' + encodeURIComponent(r.id));
+            if (chapters && r.id && !isCustomEvent) {
+                // A partial batch has no public group link. A loss belongs
+                // to the athlete's timeline, not the winner's award card.
+                const batch = r.isGroup || r.totalBadgeCount > 1;
+                if (!batch || (r.shareable && r.badgeDirection === "lost")) msgHtml += permalink(eventHref(r));
+                else msgHtml += groupShare;
+            }
             tr.innerHTML =
                 `<td class="col-avatar"><div class="athlete-td">${avatarHtml}</div></td>
          <td class="event-message"><div class="event-message-cell">${msgHtml}</div></td>
@@ -2791,7 +2809,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     return;
                 }
 
-                const contentHtml = renderCustomMarkupWithBreaks(contentTrim);
+                const contentHtml = window.CustomEventMarkup.renderWebpageMarkupWithBreaks(contentTrim, eventBoardMarkupOptions);
                 const artworkHtml = isSafeHttpUrl(r.artwork?.ImageUrl) && isSafeHttpUrl(r.artwork?.LinkUrl)
                     ? `<template><a class="custom-event-artwork" href="${esc(artworkUrl(r.artwork.LinkUrl))}" target="_top" rel="noopener"><img src="${esc(artworkUrl(r.artwork.ImageUrl))}" alt="${esc(r.artwork.AltText || '')}" decoding="async"></a></template>` : "";
                 detailsHtml = r.restorations ? contentHtml + artworkHtml : artworkHtml + contentHtml;
@@ -2845,7 +2863,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     if (target && target.closest && target.closest("a, button, input, select, textarea")) return;
                     toggleOpen();
                 };
-                tr.addEventListener('click', tr._feedToggle);
+                if (!story) tr.addEventListener('click', tr._feedToggle);
             }
         }
 
@@ -2863,7 +2881,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const unit = [row];
             unit.render = () => {
                 renderRow(r, idx, row);
-                if ((sharedDate || r.linkedGroup) && idx === requestedIndex)
+                if ((sharedDate || r.linkedGroup || athletePageTargetSlug) && idx === requestedIndex)
                     markSharedRow(row, requestedEventId, !restoredFeed?.rendered && !existingRows.has(r.id));
                 if (chapters) row.classList.toggle('day-continues', !!row.dataset.day && row.dataset.day === units[idx + 1]?.[0].dataset.day);
                 if (row._feedDetails) unit.push(row._feedDetails);
@@ -3008,7 +3026,7 @@ const eventsPageAssets = document.currentScript.dataset;
 
         if (profile) watchProfileArrivals(table);
         else revealNewRows(table.querySelectorAll('.row-appear:not(.is-visible)'));
-        tickRelativeLabels();
+        tickRelativeLabels(table);
 
         // Legacy links without a card still open directly in the feed.
         const targetRow = units[requestedIndex]?.[0];
@@ -3021,6 +3039,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 if (window.lwcInitialJump?.aborted || !target.isConnected || requestedHighlight().id !== requestedEventId) return;
                 const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
                 if (target === targetRow) {
+                    if (athletePageTargetSlug) target.focus({ preventScroll: true });
                     target.scrollIntoView({ behavior, block: "center" });
                     return;
                 }
@@ -3306,8 +3325,45 @@ const eventsPageAssets = document.currentScript.dataset;
         return normalizeLinkId(slugifyLocal(s));
     }
 
+    // An athlete's Highlights carry their name and face, the way flag and
+    // league boards carry theirs, with the whole timeline one tap away.
+    const boardTitle={ text: null, document: null };
+    function nameAthleteBoard(slug, athlete){
+        const heading=document.querySelector('.event-board-heading');
+        const title=heading?.querySelector('#eventBoardTitle');
+        if(!title) return;
+        boardTitle.text??=title.textContent.trim();
+        boardTitle.document??=document.title;
+        heading.classList.toggle('is-athlete-board', !!slug);
+        if(!slug){
+            if(title.querySelector('.event-board-athlete')){
+                delete title.dataset.athlete;
+                title.textContent=boardTitle.text;
+                document.title=boardTitle.document;
+            }
+            return;
+        }
+        if(title.dataset.athlete===slug) return;
+        title.dataset.athlete=slug;
+        const name=athleteName(athlete)||slug;
+        const pic=athletePic(athlete);
+        const portrait=pic
+            ? `<img src="${esc(pic)}" alt="" data-lwc-image-role="athlete" data-athlete-name="${esc(name)}" decoding="async">`
+            : `<span class="avatar-fallback">${esc(initialsFromName(name))}</span>`;
+        title.innerHTML=`<a class="event-board-kicker" href="/events">${esc(boardTitle.text)}</a>`
+            +`<span class="event-board-athlete"><a class="event-board-athlete-name" href="${esc(makeAthleteUrlFromSlug(slug))}">`
+            +`<span class="event-board-athlete-portrait">${portrait}</span><span class="event-board-athlete-text">${esc(name)}</span></a>`
+            +`<a class="event-board-athlete-clear" href="/events" aria-label="${esc(boardTitle.text)}" title="${esc(boardTitle.text)}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></a></span>`;
+        title.querySelector('img')?.addEventListener('error', event => {
+            event.target.replaceWith(Object.assign(document.createElement('span'), { className: 'avatar-fallback', textContent: initialsFromName(name) }));
+        }, { once: true });
+        document.title=`${name} · ${boardTitle.document}`;
+    }
+
     window.loadEventsTable=function(maxRows=null,showViewAll=true,athleteId=null,linkNames=true,options=null){
-        const feed = window.document.querySelector('main.event-board-page');
+        const loadRoot = options?.story?.root ?? document.getElementById('events-root');
+        if (!loadRoot) return Promise.resolve();
+        const feed = loadRoot.closest('main.event-board-page');
         if (feed && !feed.hasAttribute('data-lwc-refresh-ready')) {
             feed.setAttribute('data-lwc-refresh-ready', '');
             feed.addEventListener('lwc:pull-refresh', event => {
@@ -3321,15 +3377,13 @@ const eventsPageAssets = document.currentScript.dataset;
         const requestedPreserveExistingRows = !!(options && options.preserveExistingRows);
         const live = !!(options && options.live);
         const useSharedEvents = !!(options && options.useSharedEvents) && !live;
-        const loadRoot = document.getElementById('events-root');
-        if (!loadRoot) return Promise.resolve();
         const request = {};
         feedRequests.set(loadRoot, request);
         const current = () => loadRoot.isConnected && feedRequests.get(loadRoot) === request;
         const scoped = callback => typeof window.callScoped === 'function' ? window.callScoped(loadRoot.parentElement, callback) : callback();
         const loadKey = loadRoot.parentElement?.id === 'events-root-index' ? 'events-root-index' : 'events-root';
-        if (!live) setEventsLoadingState(requestedPreserveExistingRows || !!loadRoot.querySelector('tr.main-row'));
-        setViewAllVisible(!!showViewAll);
+        if (!live) setEventsLoadingState(loadRoot, requestedPreserveExistingRows || !!loadRoot.querySelector('tr.main-row'));
+        setViewAllVisible(loadRoot, !!showViewAll);
 
         const n=(function(val){ if(val===undefined||val===null||val==="")return null; const nn=typeof val==="string"?parseInt(val,10):Number(val); return Number.isFinite(nn)&&nn>0?Math.floor(nn):null; })(maxRows);
 
@@ -3348,23 +3402,23 @@ const eventsPageAssets = document.currentScript.dataset;
         }
         return ready.finally(() => window.LwcTouch?.waitForPress?.()).then(([events,athletes])=>scoped(()=>{
             if (!current()) return;
-            const root=document.getElementById('events-root');
+            const root = loadRoot;
             const archive = JSON.parse(root?.dataset.archivedIdentities || '[]');
             const athletesIndex=buildAthleteIndex(archive.concat(athletes));
-            feedAthletesIndex=athletesIndex;
-            eventBoardMarkupOptions = {
+            if (!options?.story) feedAthletesIndex = athletesIndex;
+            const eventBoardMarkupOptions = {
                 mentionResolver: slug => resolveMentionName(slug, athletesIndex),
                 mentionHrefResolver: slug => {
                     const key = slugifyLocal(normalizeLinkId(slug));
                     return athletesIndex.has(key) ? makeAthleteUrlFromSlug(slug) : "";
                 }
             };
-            window.CustomEventMarkup.setMentionResolver(slug => resolveMentionName(slug, athletesIndex));
-            let rows=toRows(Array.isArray(events)?events:[]);
+            if (!options?.story) window.CustomEventMarkup.setMentionResolver(eventBoardMarkupOptions.mentionResolver);
+            let rows = sharedRows(Array.isArray(events) ? events : []);
 
             const targetArg=normalizeIncomingAthleteId(athleteId);
             const rootContainerId = root && root.parentElement ? root.parentElement.id : "";
-            const canInferAthleteFromLocation = rootContainerId !== "events-root-index";
+            const canInferAthleteFromLocation = !feed && rootContainerId !== "events-root-index";
 
             const targetPath=(function(){
                 if(targetArg || !canInferAthleteFromLocation) return "";
@@ -3385,17 +3439,24 @@ const eventsPageAssets = document.currentScript.dataset;
                 }
             })();
 
-            const target=targetArg || targetPath || targetParentPath;
+            // /events?athlete=… keeps the whole timeline, narrowed to one athlete's story.
+            const boardPage=!!root?.closest('.event-board-page');
+            const pageAthlete=(function(){
+                if(targetArg || !boardPage) return "";
+                const slug=normalizeIncomingAthleteId(new URLSearchParams(boardSearch).get('athlete'));
+                return slug && athletesIndex.has(slug) ? slug : "";
+            })();
+            const target=targetArg || pageAthlete || targetPath || targetParentPath;
 
-            allowBadgeClicks = !target;
+            const allowBadgeClicks = !target || !!pageAthlete;
 
-            if(root) root.classList.toggle('athlete-scroll', !!target);
+            if(root) root.classList.toggle('athlete-scroll', !!target && !pageAthlete);
 
-            athletePageTargetSlug = target || null;
-            openLinksInNewTab = !!target;
+            const openLinksInNewTab = !!target && !pageAthlete && !options?.sameTab;
 
             const mode = target ? "athlete" : (n!==null ? "highlights" : "viewAll");
-            const fullTimeline = mode === "viewAll" && !!root?.closest('.event-board-page');
+            const fullTimeline = (mode === "viewAll" || !!pageAthlete) && boardPage;
+            if (boardPage) nameAthleteBoard(pageAthlete, athletesIndex.get(pageAthlete));
 
             if(target){
                 const restored = restoredProfileRows(rows, target);
@@ -3404,6 +3465,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     return feedRowSlugs(r).includes(target);
                 });
 
+                rows = rows.map(row => ({ ...row }));
                 rows.forEach(r=>{
                     if(r.type===EVENT_TYPE.BadgeAward){
                         if(r.primarySlug===target){
@@ -3475,7 +3537,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     r.type!==EVENT_TYPE.SeasonFinalResult &&
                     r.type!==EVENT_TYPE.TestResultAccepted &&
                     (r.type!==EVENT_TYPE.LongevitymaxxingChallengeResult || isAllowedLongevitymaxxingChallengeResult(r, mode)) &&
-                    (r.type!==EVENT_TYPE.NewRank || isTop10Rank(r, athletesIndex)));
+                    (r.type!==EVENT_TYPE.NewRank || isTop10Rank(r, athletesIndex))).map(row => ({ ...row }));
             }
 
             rows = applyArrivalOrderEpsilon(rows, 1);
@@ -3485,7 +3547,8 @@ const eventsPageAssets = document.currentScript.dataset;
             if (requested?.id && !requested.group) requested.item = rows.find(row => row.id === requested.id);
             const linkedBadge = requested?.item?.type === EVENT_TYPE.BadgeAward ? requested.item : null;
             if (linkedBadge) rows = rows.filter(row => row !== linkedBadge);
-            rows = groupBadgeBursts(rows, 60000, fullTimeline ? { linkedBadge, groupId: requested.group ? requested.id : null } : null);
+            const datedHistory = fullTimeline || !!options?.story;
+            rows = groupBadgeBursts(rows, 60000, datedHistory ? { linkedBadge, groupId: requested?.group ? requested.id : null } : null);
 
             if(!target){
                 rows = filterBadgeRowsForMainFeed(rows, mode);
@@ -3499,7 +3562,16 @@ const eventsPageAssets = document.currentScript.dataset;
 
             rows.sort(compareEventTime);
 
-            rows = groupAthleteBursts(rows, 60000, fullTimeline);
+            rows = groupAthleteBursts(rows, 60000, datedHistory);
+
+            // A profile tells its story by its latest moments and its first one;
+            // the rest wait on /events.
+            if (options?.story && target) {
+                const { head, tail } = options.story;
+                const hidden = Math.max(0, rows.length - head - tail);
+                if (hidden) rows = rows.slice(0, head).concat(rows.slice(-tail));
+                if (root) root.dataset.storyHidden = String(hidden);
+            }
 
             // Only a full set of distinct highlights is prefix-stable. On a
             // sparse feed the requested count changes which repeats are chosen.
@@ -3511,8 +3583,8 @@ const eventsPageAssets = document.currentScript.dataset;
             const snapshot = fullTimeline ? chapterSnapshot(rows, snapshotFor, !!linkNames) : null;
             if (!live || snapshot === null || snapshot !== loadRoot._chapterSnapshot) {
                 renderRows(rows,athletesIndex,!!linkNames,{
-                    snapshotFor, requested,
-                    seenBefore: fullTimeline ? readSeenAt(mode) : 0,
+                    root, snapshotFor, requested, athletePageTargetSlug: target, openLinksInNewTab, allowBadgeClicks, eventBoardMarkupOptions,
+                    seenBefore: fullTimeline ? readSeenAt(pageAthlete ? "viewAll" : mode) : 0,
                     seenMode: (!live && mode !== "athlete") ? mode : null,
                     layoutOnly: !!options?.layoutOnly && !live,
                     fitRows: initialFit?.measure,
@@ -3522,26 +3594,25 @@ const eventsPageAssets = document.currentScript.dataset;
             } else if (fullTimeline) {
                 updateHighlightFlags(loadRoot.querySelector('table')._joinedRows, athletesIndex);
             }
-            if (mode !== "athlete") {
+            if (mode !== "athlete" || pageAthlete) {
                 feedLoads.set(loadKey, [initialFit ? rows.length : maxRows, showViewAll, athleteId, linkNames, options && { ...options, live: false }]);
-                if (live) writeSeenAt(mode, rows.reduce((max, r) => Math.max(max, +new Date(r.occurredAt || 0) || 0), 0));
+                if (live && !pageAthlete) writeSeenAt(mode, rows.reduce((max, r) => Math.max(max, +new Date(r.occurredAt || 0) || 0), 0));
             }
             if(mode === "highlights"){
                 window.__homepageLastRenderIds = rows.map(r => r && r.id ? String(r.id) : '').filter(Boolean);
             }
-            clearEventsLoadingState(rows.length ? 'Events loaded.' : 'No events yet.');
+            clearEventsLoadingState(loadRoot, rows.length ? 'Events loaded.' : 'No events yet.');
         })).catch(()=>scoped(()=>{
             if (!current()) return;
             // A missed background refresh leaves the feed as it is.
             if (live) return;
             delete loadRoot._chapterSnapshot;
             loadRoot.style.removeProperty('min-height');
-            clearEventsLoadingState('Events could not load.');
-            const status = document.getElementById('eventsStatus');
+            clearEventsLoadingState(loadRoot, 'Events could not load.');
+            const status = loadRoot.querySelector('#eventsStatus');
             if (status) status.setAttribute('role', 'alert');
-            renderEventsLoadError(() => {
-                window.loadEventsTable(maxRows, showViewAll, athleteId, linkNames, options);
-            });
+            renderEventsLoadError(loadRoot, options?.story?.retry ?? (() => scoped(() =>
+                window.loadEventsTable(maxRows, showViewAll, athleteId, linkNames, options))));
         }));
     };
 

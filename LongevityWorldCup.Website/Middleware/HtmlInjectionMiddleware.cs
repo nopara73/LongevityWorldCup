@@ -156,18 +156,22 @@ namespace LongevityWorldCup.Website.Middleware
                         bodyContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal));
                     var homepageMerch = await ReadPartialAsync("homepage-merch.html", bodyContent.Contains("<!--HOMEPAGE-MERCH-->", StringComparison.Ordinal));
                     var eventBoardContent = await ReadPartialAsync("event-board-content.html", homepageMerch.Length > 0 || bodyContent.Contains("<!--EVENT-BOARD-CONTENT-->", StringComparison.Ordinal));
-                    if (eventBoardContent.Length > 0)
-                    {
-                        // Archived identities do not need live polling. Keep the feed's two refresh
-                        // requests and expose only the fields used to render historical mentions.
-                        var directory = athleteSnapshots.GetArchivedProfiles().Select(profile => new
+                    // Archived identities do not need live polling. Keep the feed's two refresh
+                    // requests and expose only the fields used to render historical mentions.
+                    // A profile's story in the dialog names them the same way.
+                    string? archivedIdentities = null;
+                    string ArchivedIdentities() => archivedIdentities ??= System.Net.WebUtility.HtmlEncode(JsonSerializer.Serialize(
+                        athleteSnapshots.GetArchivedProfiles().Select(profile => new
                         {
                             AthleteSlug = profile!["AthleteSlug"], Name = profile["Name"], DisplayName = profile["DisplayName"],
                             ProfilePicThumb = profile["ProfilePicThumb"], Flag = profile["Flag"], Division = profile["Division"]
-                        });
-                        eventBoardContent = eventBoardContent.Replace("{{ARCHIVED_IDENTITIES}}",
-                            System.Net.WebUtility.HtmlEncode(JsonSerializer.Serialize(directory)), StringComparison.Ordinal);
-                    }
+                        })));
+                    if (eventBoardContent.Length > 0)
+                        eventBoardContent = eventBoardContent.Replace("{{ARCHIVED_IDENTITIES}}", ArchivedIdentities(), StringComparison.Ordinal);
+                    // Where the page's own board already carries them, the story borrows that copy.
+                    if (leaderboardContent.Contains("{{ARCHIVED_IDENTITIES}}", StringComparison.Ordinal))
+                        leaderboardContent = leaderboardContent.Replace("{{ARCHIVED_IDENTITIES}}",
+                            eventBoardContent.Length > 0 ? "[]" : ArchivedIdentities(), StringComparison.Ordinal);
                     if (homepageMerch.Length > 0)
                     {
                         // Parse both sections before running their classic scripts, in their original order.

@@ -228,6 +228,23 @@ public abstract class BrowserIntegrationTest(
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     }
 
+    // A profile tells its story once the reader nears the end of its biomarkers.
+    protected static async Task RevealAthleteStoryAsync(IPage page)
+    {
+        await page.Locator("#detailsModal #athlete-proofs").EvaluateAsync(
+            "proofs => proofs.scrollIntoView({ block: 'end', behavior: 'instant' })");
+        await WaitForAthleteStoryAsync(page);
+    }
+
+    protected static Task WaitForAthleteStoryAsync(IPage page) => page.WaitForFunctionAsync("""
+        () => {
+            const story = document.getElementById('athleteHighlights');
+            return !!story && !story.hidden && document.fonts.status === 'loaded'
+                && story.querySelector('.events-board')?.getAttribute('aria-busy') === 'false'
+                && !!story.querySelector('tr.main-row');
+        }
+        """);
+
     protected async Task RouteAthleteFixtureAsync(IBrowserContext context, Action<JsonArray> transform)
     {
         // Prepare transformed data before navigation instead of spending the

@@ -153,7 +153,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_ATHLETE_STORY_JS}}"] = "/js/athlete-story.js",
         ["{{ASSET_LEADERBOARD_ORDERING_JS}}"] = "/js/leaderboard-ordering.js",
         ["{{ASSET_LEADERBOARD_ORDERING_CSS}}"] = "/css/leaderboard-ordering.css",
-        ["{{ASSET_LEADERBOARD_EMBED_LISTENER_JS}}"] = "/js/leaderboard-embed-listener.js",
+        ["{{ASSET_ATHLETE_HIGHLIGHTS_JS}}"] = "/js/athlete-highlights.js",
         ["{{ASSET_GUESS_MY_AGE_CSS}}"] = "/css/guess-my-age.css",
         ["{{ASSET_GUESS_MY_AGE_JS}}"] = "/js/guess-my-age.js",
         ["{{ASSET_AGE_VISUALIZATION_CSS}}"] = "/css/age-visualization.css",
@@ -173,6 +173,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_ATHLETE_DIALOG_LEADERBOARD_CONTENT_CSS}}"] = "/css/athlete-dialog/leaderboard-content.css",
         ["{{ASSET_ATHLETE_DIALOG_GUESS_MY_AGE_CSS}}"] = "/css/athlete-dialog/guess-my-age.css",
         ["{{ASSET_ATHLETE_DIALOG_AGE_VISUALIZATION_CSS}}"] = "/css/athlete-dialog/age-visualization.css",
+        ["{{ASSET_ATHLETE_DIALOG_HIGHLIGHTS_CSS}}"] = "/css/athlete-dialog/athlete-highlights.css",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     public static string Replace(string html, Func<string, string> appendVersion)
