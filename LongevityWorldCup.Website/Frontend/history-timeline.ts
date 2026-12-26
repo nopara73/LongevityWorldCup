@@ -133,6 +133,12 @@ interface Window {
             reader.style.setProperty("--history-width", view.width + "px");
             reader.style.setProperty("--history-height", view.height + "px");
         };
+        // The reader normally suppresses vertical keys. Let them scroll
+        // the failure message while focus is in the recovery panel.
+        const readError = (event: KeyboardEvent): void => {
+            if (view.scale > 1 && ["PageUp", "PageDown", "ArrowUp", "ArrowDown"].includes(event.key))
+                event.stopPropagation();
+        };
         view.addEventListener("resize", fit);
         view.addEventListener("scroll", fit);
         document.addEventListener("focusin", event => {
@@ -140,6 +146,7 @@ interface Window {
             if (!(control instanceof HTMLElement) || !control.closest("dialog.lwc-viewer[open]")) return;
             // showModal focuses the stage before the viewer measures the print.
             fit();
+            control.closest<HTMLElement>(".lwc-viewer-feedback")?.addEventListener("keydown", readError);
             const toolbar = control.closest<HTMLElement>(".lwc-viewer-toolbar");
             if (toolbar && view.scale > 1) requestAnimationFrame(() => {
                 if (document.activeElement !== control || toolbar.scrollWidth <= toolbar.clientWidth) return;
