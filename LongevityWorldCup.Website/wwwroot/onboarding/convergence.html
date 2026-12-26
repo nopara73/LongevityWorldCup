@@ -1570,19 +1570,6 @@
             return normalizeContactEmail(value) || (typeof value === 'string' ? value.trim() : '');
         }
 
-        function getAthleteContactEmailStorageKey(athleteName) {
-            const name = typeof athleteName === 'string' ? athleteName.trim() : '';
-            return name ? 'contactEmailFor:' + name : null;
-        }
-
-        function rememberAthleteContactEmail(athleteName, email) {
-            const key = getAthleteContactEmailStorageKey(athleteName);
-            const contactEmail = normalizeContactEmail(email);
-            if (key && contactEmail) {
-                setLocalItem(key, contactEmail);
-            }
-        }
-
         function isOptionalUrl(value) {
             const trimmed = normalizeOptionalUrl(value);
             if (!trimmed) return true;
@@ -1891,6 +1878,21 @@
                 && /^Application sent, but failed to create BTCPay invoice:/i.test(message.trim());
         }
 
+        // A small square of the card's face: enough for a crest and a row.
+        function waitingPortrait(image) {
+            if (!image || !image.complete || !image.naturalWidth || !image.naturalHeight) return null;
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 160;
+                const side = Math.min(image.naturalWidth, image.naturalHeight);
+                canvas.getContext('2d').drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) * 0.3,
+                    side, side, 0, 0, 160, 160);
+                return canvas.toDataURL('image/jpeg', 0.82);
+            } catch (_) {
+                return null;
+            }
+        }
+
         function getInvoiceId(submitResult) {
             return submitResult
                 && typeof submitResult.invoiceId === 'string'
@@ -1913,10 +1915,18 @@
             const submissionId = submissionContext.submissionId;
             setSessionItem('reviewSubmission', JSON.stringify({ kind: 'application', id: submissionId, paymentUnavailable }));
 
-            if (applicantName && accountEmail) rememberAthleteContactEmail(applicantName, accountEmail);
+            // The contact belongs to this receipt until publication, not to a
+            // public athlete who happens to have the same name.
+            const waitId = applicantName && submissionId && !isFake
+                ? window.LwcApplicationWait?.remember(applicantName, waitingPortrait(cardPortrait),
+                    document.getElementById('flag').value.trim() || null, {
+                        profileImageId: submitResult.profileImageId, paymentUnavailable, contact: accountEmail
+                    })
+                : null;
+            if (waitId) setLocalItem('hasApplication', 'true');
             if (accountEmail) {
                 setSessionItem('contactEmail', accountEmail);
-                setLocalItem('contactEmail', accountEmail);
+                if (!waitId) setLocalItem('contactEmail', accountEmail);
             }
             removeSessionItem(PENDING_PAYMENT_OFFER_KEY);
             clearCompletedBioageState();
@@ -1939,6 +1949,7 @@
                         applicantName: applicantName,
                         accountEmail: accountEmail,
                         submissionType: 'application',
+                        waitId,
                         submissionId: submissionId
                     });
                     setSessionItem(PENDING_PAYMENT_INVOICE_KEY, pendingInvoiceInfo);
@@ -2600,9 +2611,6 @@
                     applicantName: applicantData.name,
                     accountEmail: applicantData.accountEmail
                 });
-
-                // remember this athlete for next time
-                setLocalItem('selectedAthleteName', applicantData.name);
 
                 const applyButton = nextButton;
                 const submissionWait = window.LwcWait?.start(applyButton, { message: 'Submitting...' });

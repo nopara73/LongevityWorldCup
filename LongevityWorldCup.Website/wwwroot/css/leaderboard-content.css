@@ -172,6 +172,23 @@
      display:flex; flex-direction:column; align-items:center; gap:.85rem; width:min(100%, 380px); margin:0 auto;
      padding:1.15rem 1rem; box-sizing:border-box;
  }
+ /* An applicant's own row while their application waits: the review's current
+    step at the rank, their face in its dashed ring, nothing scored yet. */
+ .leaderboard table tbody tr.leaderboard-waiting-row{ cursor:pointer; background:color-mix(in srgb, var(--lwc-accent-soft) 60%, transparent); }
+ .leaderboard table tbody tr.leaderboard-waiting-row > td{ background:transparent; }
+ .leaderboard table tbody tr.leaderboard-waiting-row .rank{
+     display:inline-grid; place-items:center; width:2rem; height:2rem; border:2px solid var(--lwc-accent); border-radius:999px;
+     background:var(--lwc-accent-soft); color:var(--lwc-accent); font-size:.8rem; box-sizing:border-box;
+ }
+ .leaderboard table tbody tr.leaderboard-waiting-row img.portrait{ outline:2px dashed var(--lwc-accent); outline-offset:2px; }
+ .leaderboard table tbody tr.leaderboard-waiting-row .portrait-wrapper{ margin-inline-end:4px; }
+ .leaderboard table tbody tr.leaderboard-waiting-row .age-reduction{ color:var(--lwc-subtle); font-weight:700; }
+ @media (prefers-reduced-motion: no-preference){
+     .leaderboard table tbody tr.leaderboard-waiting-row > td{ animation:leaderboard-waiting-in 240ms cubic-bezier(.2, 0, 0, 1) both; }
+     .leaderboard table tbody tr.leaderboard-waiting-row .rank > i{ animation:leaderboard-waiting-turn 360ms 420ms cubic-bezier(.6, 0, .2, 1) both; }
+ }
+ @keyframes leaderboard-waiting-in{ from{ opacity:0; transform:translateY(6px); } }
+ @keyframes leaderboard-waiting-turn{ to{ transform:rotate(180deg); } }
  .no-results-empty-state p{ margin:0; color:var(--lwc-ink, var(--dark-text-color)); font-size:var(--lwc-type-body); line-height:1.5; font-weight:700; }
  .show-all-athletes-btn,
  .leaderboard-retry-button{
@@ -3278,6 +3295,7 @@
      min-width: 0; margin: 0; margin-inline-start: auto;
  }
  .leaderboard-controls .leaderboard-selection-summary[hidden] { display: none; }
+ #leaderboardResultCount[hidden] { display: none; }
  #leaderboardResultCount {
      margin-inline-end: var(--lwc-space-2); color: var(--lwc-ink); font-size: var(--lwc-type-sm); font-weight: 700;
      font-variant-numeric: tabular-nums; white-space: nowrap;

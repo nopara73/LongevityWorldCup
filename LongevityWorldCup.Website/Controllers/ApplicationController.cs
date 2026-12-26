@@ -622,6 +622,7 @@ namespace LongevityWorldCup.Website.Controllers
                 await System.IO.File.WriteAllTextAsync(Path.Combine(athleteFolder, "athlete.json"), athleteJson, ct);
 
                 // 1b) Save profile picture
+                string? applicationProfileImageId = null;
                 var hasSubmittedProfileImage = IsSubmittedImageData(applicantData.ProfilePic);
                 if (!string.IsNullOrWhiteSpace(applicantData.ProfilePic) && !hasSubmittedProfileImage
                     && (!isEditSubmissionOnly || applicantData.ProfilePic.StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
@@ -650,6 +651,9 @@ namespace LongevityWorldCup.Website.Controllers
                     if (!profileImage.Success)
                         return await ProfileBadRequestWithStatsAsync("profile_image_processing_failed", profileImage.ErrorMessage ?? "Please choose your profile picture again.").ConfigureAwait(false);
 
+                    // Match the published portrait after optimization, including on a recovered receipt.
+                    if (!isEditSubmissionOnly && !isResultSubmissionOnly)
+                        applicationProfileImageId = Convert.ToHexStringLower(SHA256.HashData(profileImage.Bytes!));
                     await System.IO.File.WriteAllBytesAsync(Path.Combine(athleteFolder, $"{folderKey}.{profileImage.Extension}"), profileImage.Bytes!, ct);
                 }
 
@@ -830,7 +834,8 @@ namespace LongevityWorldCup.Website.Controllers
                             Success: true,
                             PaymentRequired: false,
                             CheckoutLink: null,
-                            InvoiceId: null);
+                            InvoiceId: null,
+                            ProfileImageId: applicationProfileImageId);
                         CompleteSubmission(freeSubmissionResponse);
 
                         await TryRecordDiscountSignupAsync(
@@ -897,7 +902,8 @@ namespace LongevityWorldCup.Website.Controllers
                             PaymentRequired: true,
                             CheckoutLink: null,
                             InvoiceId: null,
-                            PaymentUnavailable: true);
+                            PaymentUnavailable: true,
+                            ProfileImageId: applicationProfileImageId);
                         CompleteSubmission(paymentUnavailableResponse);
 
                         await TryRecordDiscountSignupAsync(
@@ -944,7 +950,8 @@ namespace LongevityWorldCup.Website.Controllers
                         Success: true,
                         PaymentRequired: true,
                         CheckoutLink: invoiceResult.CheckoutLink,
-                        InvoiceId: invoiceResult.InvoiceId);
+                        InvoiceId: invoiceResult.InvoiceId,
+                        ProfileImageId: applicationProfileImageId);
                     CompleteSubmission(paidSubmissionResponse);
 
                     await TryRecordDiscountSignupAsync(

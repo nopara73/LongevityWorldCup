@@ -1364,6 +1364,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             // latest load owns the visible board, including failure handling.
             if (athleteResultsLoadPromise !== currentLoadPromise) return;
             window.LwcResultWait?.reconcile(athletes);
+            if (!includePodiumGlobal) window.LwcApplicationWait?.reconcile(athletes);
             const refreshingRenderedBoard = refresh && Boolean(renderedLeaderboardSelection);
             const selectedFilters = refreshingRenderedBoard ? new Set(Array.from(runtimeRoot.querySelectorAll('.sidebar input:checked'))
                 .map(input => `${input.name}\n${input.value}`)) : null;
@@ -3751,8 +3752,8 @@ function getViewAllAthletesButton() {
     return document.getElementById('viewAllAthletesBtn');
 }
 
-function updateViewAllAthletesButton(state, count, updateSummary = true, allowMotion = true, boardGliding = false, archiveCount = 0) {
-    if (updateSummary) updateLeaderboardSelectionSummary(state, count, allowMotion, boardGliding, archiveCount);
+function updateViewAllAthletesButton(state, count, updateSummary = true, allowMotion = true, boardGliding = false, archiveCount = 0, waitingOnly = false) {
+    if (updateSummary) updateLeaderboardSelectionSummary(state, count, allowMotion, boardGliding, archiveCount, waitingOnly);
     const button = getViewAllAthletesButton();
     if (!button) return;
 
@@ -3791,11 +3792,11 @@ function selectionGhost(chip, rect, flight) {
     return ghost;
 }
 
-function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGliding, archiveCount) {
+function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGliding, archiveCount, waitingOnly) {
     const summary = getRuntimeElementById('leaderboardSelectionSummary');
     if (!summary || !Number.isFinite(count)) return;
     const unit = state.byFlag ? 'flag' : 'athlete';
-    const resultLabel = archiveCount
+    const resultLabel = waitingOnly ? '' : archiveCount
         ? (count ? `${count} ranked · ` : '') + `${archiveCount} disqualified`
         : `${count} ${unit}${count === 1 ? '' : 's'}`;
     const resultCount = getRuntimeElementById('leaderboardResultCount');
@@ -3842,15 +3843,16 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
     }
 
     if (summary.hidden) summary.hidden = false;
+    if (resultCount.hidden !== waitingOnly) resultCount.hidden = waitingOnly;
     if (resultCount.textContent !== resultLabel) {
         const oldCount = parseInt(resultCount.textContent, 10);
         updateLeaderboardText(resultCount, resultLabel);
         selectionCountAnimation?.cancel();
-        if (motion && Number.isFinite(oldCount) && oldCount !== count) {
+        if (motion && !waitingOnly && Number.isFinite(oldCount) && oldCount !== count) {
             selectionCountAnimation = resultCount.animate([{ transform: `translateY(${count > oldCount ? 6 : -6}px)` }, { transform: 'none' }], { duration: 180 });
         }
     }
-    if (showResults) updateLeaderboardText(showResults, `Show ${resultLabel}`);
+    if (showResults) updateLeaderboardText(showResults, waitingOnly ? 'Show results' : `Show ${resultLabel}`);
     if (sidebarToggle && sidebarToggle.dataset.filterCount !== String(filterCount)) {
         sidebarToggle.dataset.filterCount = String(filterCount);
         sidebarToggle.setAttribute('aria-description', `${filterCount} active ${filterCount === 1 ? 'filter' : 'filters'}`);
@@ -4949,6 +4951,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     updateFlagPageInvitation(selectedState, query, getFieldEntries);
     flagFinderField = flagDialogMembers = null;
     if (selectedState.byFlag) {
+        runtimeRoot.querySelector('.leaderboard-waiting-row')?.remove();
         for (const row of archiveRows) row.hidden = true;
         leaderboardOrderingSnapshot = null;
         const matchingTeamsByState = new Map();
@@ -5023,14 +5026,20 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         && cohortEntries.every((entry, index) => previous.entries[index] === entry);
     const rankedBody = header.parentElement.tBodies[0];
     let tableBody = searchBoard?.results ?? rankedBody;
-    const retainedEmpty = !cohortEntries.length && !archived.length && previous?.entries.length === 0
-        && tableBody.querySelector('.no-results-empty-state');
+    // The shortcut is outside all standings, including league and country
+    // filters. An exact name can show it alongside a public namesake.
+    const empty = !cohortEntries.length && !archived.length;
+    const wait = query && !includePodiumGlobal && !hasActiveLeaderboardFilterState(selectedState)
+        ? window.LwcApplicationWait?.matches(searchInput.value, !empty) : null;
+    const retainedEmpty = empty && previous?.entries.length === 0
+        && tableBody.querySelector('.no-results, .leaderboard-waiting-row');
     if (orderingSnapshot) closeSearchReason();
     leaderboardOrderingSnapshot = orderingSnapshot ?? { key: filterKey, athletes: athleteResults, entries: cohortEntries, archived, field };
+    leaderboardOrderingSnapshot.hasWaitingRow = !!wait;
     const matchingEntries = window.LwcLeaderboardOrder.sort(cohortEntries, selectedState.ordering);
     const preview = getBoardPreview(matchingEntries);
     const visibleEntries = preview.entries;
-    updateViewAllAthletesButton(selectedState, matchingEntries.length, !orderingSnapshot, updateUrl, boardGliding, archived.length);
+    updateViewAllAthletesButton(selectedState, matchingEntries.length, !orderingSnapshot, updateUrl, boardGliding, archived.length, empty && !!wait);
     const updateCounts = () => updateFilterCounts(selectedState, getMatchingEntries,
         archived.length ? matchingEntries.concat(archived) : matchingEntries, phoneSearch);
     const updateSearch = rows => {
@@ -5045,9 +5054,12 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         leaderboardOrderingSnapshot.rowsByName = previous.rowsByName;
         leaderboardOrderingSnapshot.fullField = showAll && previous.fullField;
         if (retainedEmpty) {
-            window.LwcEmptyState?.decorate(retainedEmpty, query ? 'search' : 'filter', revisedSearch && !!query);
+            displayNoResults(tableBody, false, query, wait, revisedSearch, retainedEmpty);
             updateCounts();
-        } else updateSearch(previous.rowsByName);
+        } else {
+            updateSearch(previous.rowsByName);
+            if (wait || previous.hasWaitingRow) displayNoResults(tableBody, true, query, wait);
+        }
         updateLeaderboardStructuredData(visibleEntries, selectedState);
         finishLeaderboardFilter(selectedState, { updateUrl, orderingOnly });
         return;
@@ -5122,7 +5134,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     if (!orderingSnapshot && !searchOnly) updateLeaderboardTitles(selectedState, animateLeague);
 
     // Display "No Results Found" if Necessary
-    displayNoResults(tableBody, tableVisibleAthletes.length > 0 || archived.length > 0, query);
+    displayNoResults(tableBody, tableVisibleAthletes.length > 0 || archived.length > 0, query, wait);
     updateLeaderboardStructuredData(visibleEntries, selectedState);
 
     // Hide podium athletes' rows if no filters/search are applied and includePodiumGlobal is true
@@ -5620,18 +5632,51 @@ function updateFilterCounts(state, getMatchingEntries, currentEntries, phoneSear
     }
 }
 
-function displayNoResults(tableBody, anyVisible, query) {
-    const existingMessage = tableBody.querySelector('.no-results');
+// Reuse the column layout, but never give this local shortcut a rank,
+// public profile link or data-athlete-name.
+function createWaitingRow(wait) {
+    const href = window.LwcApplicationWait.href;
+    const row = getRuntimeElementById('leaderboardRowTemplate').content.firstElementChild.cloneNode(true);
+    row.classList.add('leaderboard-waiting-row');
+    row.querySelector('.rank').innerHTML = '<i class="fas fa-hourglass-half" aria-hidden="true"></i>';
+    row.querySelector('.pro-badge')?.remove();
+    const portrait = row.querySelector('img.portrait');
+    portrait.src = wait.portrait || defaultProfilePic;
+    portrait.loading = 'eager';
+    const portraitLink = row.querySelector('.athlete-profile-link');
+    portraitLink.href = href;
+    portraitLink.tabIndex = -1;
+    portraitLink.setAttribute('aria-label', wait.name + ', Application review');
+    const name = row.querySelector('.athlete-name');
+    name.href = href;
+    name.setAttribute('aria-label', wait.name + ', Application review');
+    name.removeAttribute('title');
+    name.innerHTML = `<span class="athlete-name-content">${escapeHtml(wait.name)}</span>`;
+    row.querySelector('.age-reduction').textContent = '\u2014';
+    row.addEventListener('click', event => {
+        if (!event.target.closest('a')) window.location.assign(href);
+    });
+    return row;
+}
 
+function displayNoResults(tableBody, anyVisible, query, wait, revised = false,
+    existing = tableBody.querySelector('.no-results, .leaderboard-waiting-row')) {
+    if (wait) {
+        if (existing?.classList.contains('leaderboard-waiting-row')) return;
+        existing?.remove();
+        tableBody.appendChild(createWaitingRow(wait));
+        return;
+    }
     if (anyVisible) {
-        existingMessage?.remove();
+        existing?.remove();
         return;
     }
-    if (existingMessage) {
-        const host = existingMessage.querySelector('.no-results-empty-state');
-        if (host) window.LwcEmptyState?.decorate(host, query.trim() ? 'search' : 'filter');
+    const host = existing?.querySelector('.no-results-empty-state');
+    if (host) {
+        window.LwcEmptyState?.decorate(host, query.trim() ? 'search' : 'filter', revised && !!query);
         return;
     }
+    existing?.remove();
     const noResults = document.createElement('tr');
     noResults.classList.add('no-results');
     noResults.innerHTML = `
@@ -5647,6 +5692,12 @@ function displayNoResults(tableBody, anyVisible, query) {
 let isInitialClick = true; // Track if it’s the first click after focusing
 
 const searchInput = getRuntimeElementById('athleteSearch');
+
+window.addEventListener('lwc-application-wait-change', () => {
+    if (!athleteResultsReady || includePodiumGlobal || !searchInput?.value.trim()) return;
+    runtimeRoot.querySelector('.leaderboard-waiting-row')?.remove();
+    performFilter({ updateUrl: false, searchOnly: true });
+});
 
 // Select all text on the first focus
 searchInput?.addEventListener('focus', () => {

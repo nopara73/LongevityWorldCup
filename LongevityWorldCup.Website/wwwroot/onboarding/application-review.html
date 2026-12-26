@@ -131,7 +131,7 @@
             margin: 0.75rem 0 0;
             color: var(--lwc-ink, #17212b);
             font-size: clamp(1.6rem, 1.15rem + 1.6vw, 2.15rem);
-            line-height: 1.12;
+            line-height: 1.2;
             text-align: left;
             overflow-wrap: break-word;
             hyphens: auto;
@@ -647,6 +647,9 @@
             // A different submission (including one in another tab) may still have a checkout.
             if (requestedReviewSource === 'proof-upload' && invoice.submissionType === 'application') return null;
             const submissionId = normalizeOptionalString(invoice.submissionId);
+            if (waitingApplication) {
+                return receiptId && invoice.waitId === receiptId && invoice.submissionType === 'application' ? invoice : null;
+            }
             if (receiptId && submissionId !== receiptId) return null;
             if (receiptId && invoice.submissionType && reviewReceipt.kind && invoice.submissionType !== reviewReceipt.kind) return null;
             return invoice;
@@ -654,17 +657,20 @@
 
         function readPendingPaymentInvoice() {
             const invoice = readReviewInvoice('sessionStorage', PENDING_PAYMENT_INVOICE_KEY);
-            if (invoice || savedReview) return invoice;
+            if (invoice || (savedReview && !waitingApplication)) return invoice;
 
             // A checkout can return in a fresh tab. Adopt the shared handoff once.
             // Reload and Back must stay with this tab even after payment clears it.
             const sharedInvoice = readReviewInvoice('localStorage', PENDING_PAYMENT_INVOICE_STORAGE_KEY);
-            if (sharedInvoice) setStorageItem('sessionStorage', PENDING_PAYMENT_INVOICE_KEY, JSON.stringify(sharedInvoice));
+            if (sharedInvoice && !waitingApplication) setStorageItem('sessionStorage', PENDING_PAYMENT_INVOICE_KEY, JSON.stringify(sharedInvoice));
             return sharedInvoice;
         }
 
         function readStoredContactEmail() {
             const pendingContactEmail = normalizeContactEmail(pendingPaymentInvoice && pendingPaymentInvoice.accountEmail);
+            if (waitingApplication) {
+                return pendingContactEmail || normalizeContactEmail(reviewReceipt?.contact);
+            }
             if (pendingPaymentInvoice && 'accountEmail' in pendingPaymentInvoice && !pendingContactEmail) {
                 // A result can have no contact. Keep that true after the invoice clears.
                 removeSessionItem('contactEmail');
@@ -710,6 +716,7 @@
         }
 
         function readReviewHandoffSource() {
+            if (waitingApplication) return null;
             if (savedReview) return normalizeReviewSource(savedReview.source);
             // Leaving an earlier confirmation alert can strand its came-from marker.
             // The latest receipt identifies the submission, including a full application.
@@ -720,14 +727,30 @@
         }
 
         const receiptRecord = getSessionItem('reviewSubmission');
+        const reviewParams = new URLSearchParams(window.location.search);
+        const waitingApplication = reviewParams.get('from') === 'waiting-application';
+        // The initial view is synchronous. Opening an applicant's row must leave
+        // this tab's latest result or edit receipt and its contact untouched.
+        const waitingRecord = waitingApplication ? getLocalItem('applicationInReview') : null;
         let reviewReceipt = null;
-        try { reviewReceipt = JSON.parse(receiptRecord); } catch (_) {}
+        if (waitingApplication) {
+            try {
+                const wait = JSON.parse(waitingRecord);
+                const age = Date.now() - wait?.sentAt;
+                if (typeof wait?.sentAt === 'number' && age >= 0 && age < 45 * 24 * 60 * 60 * 1000
+                    && normalizeOptionalString(wait.name) && wait.name.length <= 100 && normalizeOptionalString(wait.waitId)) {
+                    reviewReceipt = { kind: 'application', id: wait.waitId, contact: wait.contact, paymentUnavailable: wait.paymentUnavailable };
+                }
+            } catch (_) {}
+            if (!reviewReceipt) window.location.replace('/play');
+        } else {
+            try { reviewReceipt = JSON.parse(receiptRecord); } catch (_) {}
+        }
         const receiptId = normalizeOptionalString(reviewReceipt?.id);
         // A fresh navigation to the same URL can retain the previous history state.
         const savedReview = performance.getEntriesByType('navigation')[0]?.type === 'navigate'
             ? null : history.state?.lwcReview;
         const superseded = savedReview && savedReview.receiptId !== receiptId;
-        const reviewParams = new URLSearchParams(window.location.search);
         const requestedReviewSource = normalizeReviewSource(reviewParams.get("from")) || readReviewHandoffSource();
         const checkoutUnavailable = requestedReviewSource !== 'edit-profile' && (reviewParams.get('checkout') === 'unavailable'
             || (!superseded && reviewReceipt?.paymentUnavailable === true));
@@ -743,7 +766,7 @@
         // borrow a later submission's address or checkout. Never put an email in history.
         if (!savedReview) {
             history.replaceState({ ...history.state, lwcReview: { source: reviewSource, receiptId } }, '');
-            removeSessionItem("came-from");
+            if (!waitingApplication) removeSessionItem("came-from");
         }
 
         const REVIEW_FINISH_ICONS = {
@@ -795,6 +818,7 @@
         }
 
         function ownsReview() {
+            if (waitingApplication) return getLocalItem('applicationInReview') === waitingRecord;
             return getSessionItem('reviewSubmission') === receiptRecord
                 && getSessionItem(PENDING_PAYMENT_INVOICE_KEY) === tabInvoice;
         }
@@ -905,13 +929,13 @@
         }
 
         // Result and edit return routes do not represent a new application.
-        if (!isNewResultsUploaded && !isEditRequest) setLocalItem('hasApplication', 'true');
-        window.LwcInitialView.complete({ animate: false });
+        if (!waitingApplication && !isNewResultsUploaded && !isEditRequest) setLocalItem('hasApplication', 'true');
+        if (!waitingApplication || reviewReceipt) window.LwcInitialView.complete({ animate: false });
 
         // Arriving here is the milestone: the seal stamps, then the shared burst
         // lands on it once per submission.
         function celebrateReviewArrival() {
-            if (superseded) return;
+            if (superseded || waitingApplication) return;
             const kind = document.querySelector('.application-review-panel').dataset.reviewKind;
             const id = normalizeOptionalString(pendingPaymentInvoice && (pendingPaymentInvoice.submissionId || pendingPaymentInvoice.invoiceId))
                 || (reviewReceipt?.kind === kind ? receiptId : null);
@@ -952,6 +976,11 @@
         }
 
         window.addEventListener('storage', event => {
+            if (waitingApplication && !ownsReview()) {
+                pausePaymentChecks();
+                window.location.replace('/play');
+                return;
+            }
             if (!resumable || paymentCheckComplete
                 || (event.key !== null && event.key !== PENDING_PAYMENT_INVOICE_STORAGE_KEY)) return;
             const current = getLocalItem(PENDING_PAYMENT_INVOICE_STORAGE_KEY);
@@ -973,6 +1002,10 @@
         });
         window.addEventListener('pageshow', event => {
             if (!event.persisted) return;
+            if (waitingApplication && !ownsReview()) {
+                window.location.replace('/play');
+                return;
+            }
             paymentCheckStopped = false;
             paymentCheckAttempts = 0;
             checkPendingPayment();

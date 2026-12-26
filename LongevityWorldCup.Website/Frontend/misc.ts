@@ -1782,6 +1782,121 @@ window.clearPendingApplicationSubmission = function (submissionId?: string) {
     }
 };
 
+// A private shortcut to an accepted application. Never put it in the athlete directory.
+const APPLICATION_WAIT_KEY = 'applicationInReview';
+const APPLICATION_WAIT_LIFETIME_MS = 45 * 24 * 60 * 60 * 1000;
+let applicationWait: ApplicationWait | null | undefined;
+let applicationExpiry: number | undefined;
+let arrivedAthlete: string | undefined;
+
+function normalizeWaitName(value: string): string {
+    return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+// Cache the small display record, not the contact or the checkout. Typing never
+// needs to fetch or decode the stored portrait again.
+function refreshApplicationWait(): void {
+    const previous = applicationWait;
+    applicationWait = null;
+    window.clearTimeout(applicationExpiry);
+    try {
+        const raw = localStorage.getItem(APPLICATION_WAIT_KEY);
+        if (raw) {
+            let item: unknown;
+            try { item = JSON.parse(raw); } catch { /* Discard a damaged record. */ }
+            const now = Date.now();
+            if (isRecord(item) && typeof item.name === 'string' && item.name.trim() && item.name.length <= 100
+                && typeof item.waitId === 'string' && item.waitId && typeof item.sentAt === 'number'
+                && item.sentAt <= now && now - item.sentAt < APPLICATION_WAIT_LIFETIME_MS) {
+                applicationWait = {
+                    waitId: item.waitId, name: item.name.trim(), sentAt: item.sentAt,
+                    portrait: typeof item.portrait === 'string' && item.portrait.startsWith('data:image/jpeg;base64,') ? item.portrait : null,
+                    flag: typeof item.flag === 'string' ? item.flag : null,
+                    profileImageId: typeof item.profileImageId === 'string' && /^[a-f0-9]{64}$/.test(item.profileImageId) ? item.profileImageId : null
+                };
+                applicationExpiry = window.setTimeout(refreshApplicationWait, Math.min(2147483647, item.sentAt + APPLICATION_WAIT_LIFETIME_MS - now));
+            } else localStorage.removeItem(APPLICATION_WAIT_KEY);
+        }
+    } catch { /* Storage is optional. */ }
+    if (previous !== undefined && previous?.waitId !== applicationWait?.waitId) {
+        window.dispatchEvent(new Event('lwc-application-wait-change'));
+    }
+}
+
+function readApplicationWait(): ApplicationWait | null {
+    if (applicationWait === undefined) refreshApplicationWait();
+    return applicationWait ?? null;
+}
+
+window.addEventListener('storage', event => {
+    if (applicationWait !== undefined && (!event.key || event.key === APPLICATION_WAIT_KEY)) refreshApplicationWait();
+});
+window.addEventListener('pageshow', event => {
+    if (event.persisted && applicationWait !== undefined) refreshApplicationWait();
+});
+
+window.LwcApplicationWait = {
+    href: '/review?from=waiting-application',
+    read: readApplicationWait,
+    remember(name, portrait, flag, receipt) {
+        const trimmed = name.trim();
+        if (!trimmed || trimmed.length > 100) return null;
+        // Pair the shortcut and checkout without persisting another submission ID.
+        const waitId = window.crypto.getRandomValues(new Uint32Array(4)).join('-');
+        const wait = {
+            name: trimmed, sentAt: Date.now(), portrait, flag, waitId,
+            profileImageId: receipt?.profileImageId, paymentUnavailable: receipt?.paymentUnavailable, contact: receipt?.contact
+        };
+        try {
+            localStorage.setItem(APPLICATION_WAIT_KEY, JSON.stringify(wait));
+        } catch {
+            try { localStorage.setItem(APPLICATION_WAIT_KEY, JSON.stringify({ ...wait, portrait: null })); }
+            catch { return null; }
+        }
+        refreshApplicationWait();
+        return waitId;
+    },
+    matches(query, exact) {
+        const wait = readApplicationWait();
+        if (!wait) return null;
+        const name = normalizeWaitName(wait.name);
+        const search = normalizeWaitName(query);
+        if (!search) return null;
+        if (exact) return name === search ? wait : null;
+        const words = name.split(' ');
+        return search.split(' ').every(term => words.some(word => word.startsWith(term))) ? wait : null;
+    },
+    reconcile(athletes) {
+        const wait = readApplicationWait();
+        if (!wait?.profileImageId) return;
+        // A display name (even a unique one) cannot establish arrival. Require
+        // the approved file to contain this receipt's exact optimized portrait.
+        const matches = athletes.filter(athlete => athlete?.ProfileImageId === wait.profileImageId
+            && (athlete.Name === wait.name || athlete.DisplayName === wait.name));
+        const athlete = matches[0];
+        if (matches.length !== 1 || !athlete?.Name || athlete.Disqualification
+            || athletes.some(other => other !== athlete && other?.Name === athlete.Name)) return;
+        try {
+            const current = JSON.parse(localStorage.getItem(APPLICATION_WAIT_KEY) || 'null');
+            if (current?.waitId !== wait.waitId) return;
+            localStorage.removeItem(APPLICATION_WAIT_KEY);
+            applicationWait = null;
+            window.clearTimeout(applicationExpiry);
+            const key = 'contactEmailFor:' + athlete.Name;
+            if (current.contact && !localStorage.getItem(key)) localStorage.setItem(key, current.contact);
+            if (!localStorage.getItem('selectedAthleteName') && !sessionStorage.getItem('selectedAthlete')) {
+                localStorage.setItem('selectedAthleteName', athlete.Name);
+                arrivedAthlete = athlete.Name;
+            }
+        } catch { /* No automatic selection if storage is unavailable. */ }
+    },
+    takeArrival(name) {
+        if (name !== arrivedAthlete) return false;
+        arrivedAthlete = undefined;
+        return true;
+    }
+};
+
 function matchesSubmissionEntry(pending: PendingApplicationSubmission): boolean {
     if (pending.submissionKind === 'full-application') return pending.entryId === readApplicationEntryId();
     if (pending.submissionKind === 'result-upload') {

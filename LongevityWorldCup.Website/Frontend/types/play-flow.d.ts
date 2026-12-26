@@ -5,6 +5,7 @@ interface PlayAthlete {
     Disqualification?: unknown;
     DisplayName?: string;
     ProfilePic?: string;
+    ProfileImageId?: string;
     ProfilePicLeaderboardThumb?: string;
     ProfilePicThumb?: string;
     Biomarkers?: unknown[];

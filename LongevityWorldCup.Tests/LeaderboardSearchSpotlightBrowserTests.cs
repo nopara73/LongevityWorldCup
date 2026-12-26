@@ -10,6 +10,167 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
 {
     private const string Rows = ".leaderboard tbody tr[data-athlete-name]";
 
+    [Fact]
+    public async Task WaitingApplicant_NamesakesKeepSeparateOptionsUntilTheSubmittedPortraitAppears()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        var published = false;
+        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = System.Text.Json.JsonSerializer.Serialize(new[] { new { Name = "Alex North", ProfileImageId = new string(published ? 'a' : 'b', 64) } })
+        }));
+        await page.GotoAsync("/play");
+        await page.WaitForFunctionAsync("() => !!window.LwcApplicationWait");
+        await page.EvaluateAsync("""
+            () => {
+                localStorage.hasApplication = 'true';
+                window.LwcApplicationWait.remember('Alex North', null, null, { profileImageId: 'a'.repeat(64) });
+            }
+            """);
+        await page.GotoAsync("/select-athlete");
+        var input = page.Locator("#playAthleteInput");
+        await input.FillAsync("Alex No");
+        var options = page.Locator("[role=listbox] [role=option]");
+        await Assertions.Expect(options).ToHaveCountAsync(2);
+        await page.EvaluateAsync("() => window.choices = [...document.querySelectorAll('[role=listbox] [role=option]')]");
+        await input.PressSequentiallyAsync("rth");
+        await input.PressAsync("Enter");
+        await Assertions.Expect(options).ToHaveCountAsync(2);
+        Assert.True(await options.EvaluateAllAsync<bool>("items => items.every((el, i) => el === window.choices[i])"));
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('selectedAthleteName')"));
+        await Assertions.Expect(page.Locator("#playConfirmAthleteBtn")).ToBeDisabledAsync();
+        await input.PressAsync("ArrowDown");
+        await input.PressAsync("Enter");
+        await page.WaitForURLAsync("**/review?from=waiting-application");
+        published = true;
+        await page.GotoAsync("/play");
+        await Assertions.Expect(page.Locator(".play-crest-step .fa-trophy")).ToBeVisibleAsync();
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('applicationInReview')"));
+        Assert.Equal("Alex North", await page.EvaluateAsync<string>("localStorage.selectedAthleteName"));
+    }
+
+    [Theory]
+    [InlineData(390, 844)]
+    [InlineData(1440, 900)]
+    public async Task WaitingApplicant_EnlargedPickerAndReviewFitWithoutClipping(int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("document.addEventListener('DOMContentLoaded', () => document.documentElement.style.fontSize = '200%')");
+        await page.GotoAsync("/select-athlete");
+        await page.WaitForFunctionAsync("() => !!window.LwcApplicationWait");
+        await page.EvaluateAsync("() => window.LwcApplicationWait.remember('Lina Fox', null, 'Italy')");
+        var input = page.Locator("#playAthleteInput");
+        await input.FillAsync("Lina Fox");
+        var option = page.Locator(".athlete-option--waiting[role=option]");
+        await Assertions.Expect(option).ToBeVisibleAsync();
+        await page.EvaluateAsync("async () => { await document.fonts.ready; }");
+        const string fits = "el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1";
+        Assert.True(await input.EvaluateAsync<bool>(fits));
+        Assert.True(await option.EvaluateAsync<bool>(fits));
+        Assert.True(await page.Locator(".athlete-suggestions[role=listbox]").EvaluateAsync<bool>(fits));
+        await option.ClickAsync();
+        var title = page.Locator("#appReviewTitle");
+        await Assertions.Expect(title).ToBeVisibleAsync();
+        await page.EvaluateAsync("async () => { await document.fonts.ready; }");
+        Assert.True(await title.EvaluateAsync<bool>(fits));
+    }
+
+    [Fact]
+    public async Task WaitingApplicant_UsesOnlyThePairedCheckoutAcrossReloads()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await page.WaitForFunctionAsync("() => window.LwcApplicationWait && document.querySelector('tr[data-athlete-name]')");
+        await page.EvaluateAsync("""
+            () => {
+                const put = (storage, key, invoiceId, waitId) => storage.setItem(key, JSON.stringify({
+                    submissionType: 'application', submissionId: 'server-' + invoiceId,
+                    applicantName: 'Waiting Athlete', accountEmail: invoiceId + '@example.test', invoiceId, waitId
+                }));
+                const stale = window.LwcApplicationWait.remember('Waiting Athlete', null, null);
+                put(sessionStorage, 'pendingPaymentInvoice', 'stale', stale);
+                const current = window.LwcApplicationWait.remember('Waiting Athlete', null, null);
+                put(localStorage, 'pendingPaymentInvoicePersistent', 'current', current);
+            }
+            """);
+        Assert.DoesNotContain("submissionId", await page.EvaluateAsync<string>("localStorage.getItem('applicationInReview')"));
+        await page.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"success":true,"checkedInvoice":true,"isPaid":false,"status":"new"}"""
+        }));
+        for (var visit = 0; visit < 2; visit++)
+        {
+            var poll = page.WaitForRequestAsync("**/api/application/payment-status");
+            if (visit == 0) await page.GotoAsync("/review?from=waiting-application");
+            else await page.ReloadAsync();
+            Assert.Equal("""{"invoiceId":"current"}""", (await poll).PostData);
+            await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("current@example.test");
+            Assert.Contains("server-stale", await page.EvaluateAsync<string>("sessionStorage.getItem('pendingPaymentInvoice')"));
+            Assert.DoesNotContain("server-current", await page.EvaluateAsync<string>("JSON.stringify(history.state)"));
+        }
+    }
+
+    [Theory]
+    [InlineData(390, true)]
+    [InlineData(1440, false)]
+    public async Task WaitingApplicant_CanFindTheirOwnReviewAfterAnotherSubmission(int width, bool revise)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await page.WaitForFunctionAsync("() => window.LwcApplicationWait && document.querySelector('tr[data-athlete-name]')");
+        await page.EvaluateAsync("""
+            () => {
+                window.LwcApplicationWait.remember('Zzx Pending', null, null, { contact: 'applicant@example.test' });
+                localStorage.setItem('contactEmailFor:Zzx Pending', 'namesake@example.test');
+                sessionStorage.setItem('reviewSubmission', JSON.stringify({kind:'result', id:'result-2'}));
+                sessionStorage.setItem('contactEmail', 'result@example.test');
+            }
+            """);
+        var search = page.Locator("#athleteSearch");
+        var row = page.Locator(".leaderboard-waiting-row .athlete-name");
+        await search.FillAsync("Zzx Pend");
+        await Assertions.Expect(row).ToBeVisibleAsync();
+        var count = page.Locator("#leaderboardResultCount");
+        await Assertions.Expect(count).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator(Rows + ":visible")).ToHaveCountAsync(0);
+        await row.EvaluateAsync("el => window.waitingLink = el");
+        await search.PressSequentiallyAsync("ing");
+        await Assertions.Expect(page.Locator("[data-chip-key=search]")).ToContainTextAsync("Zzx Pending");
+        Assert.True(await row.EvaluateAsync<bool>("el => el === window.waitingLink"));
+        if (revise)
+        {
+            await search.FillAsync("Zzx Pendingx");
+            await Assertions.Expect(count).ToBeVisibleAsync();
+            await Assertions.Expect(count).ToHaveTextAsync("0 athletes");
+            await Assertions.Expect(page.Locator(".no-results-empty-state")).ToBeVisibleAsync();
+            await search.PressAsync("Backspace");
+            await Assertions.Expect(row).ToBeVisibleAsync();
+        }
+        await Assertions.Expect(count).ToBeHiddenAsync();
+        await row.ClickAsync();
+        var panel = page.Locator(".application-review-panel");
+        await Assertions.Expect(panel).ToHaveAttributeAsync("data-review-kind", "application");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("applicant@example.test");
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("applicant@example.test");
+        Assert.DoesNotContain("example.test", page.Url);
+        Assert.DoesNotContain("example.test", await page.EvaluateAsync<string>("JSON.stringify(history.state)"));
+        await page.GotoAsync("/review");
+        await Assertions.Expect(panel).ToHaveAttributeAsync("data-review-kind", "result");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("result@example.test");
+    }
+
     [Theory]
     [InlineData(390)]
     [InlineData(1440)]
