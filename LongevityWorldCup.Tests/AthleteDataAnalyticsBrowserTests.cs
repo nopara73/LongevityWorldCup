@@ -104,13 +104,15 @@ public sealed class AthleteDataAnalyticsBrowserTests(
     }
 
     [Theory]
-    [InlineData(390, "7.246376811594203", "−0.353623188405797")]
-    [InlineData(195, "7.246376811594203", "−0.353623188405797")]
-    [InlineData(390, "7.246378", "−0.353622")]
-    public async Task FullPrecisionReadingsAndChanges_FitTheResultTable(int width, string reading, string change)
+    [InlineData(390, 100, "7.246376811594203", "−0.353623188405797")]
+    [InlineData(195, 100, "7.246376811594203", "−0.353623188405797")]
+    [InlineData(390, 100, "7.246378", "−0.353622")]
+    [InlineData(390, 150, "7.246378", "−0.353622")]
+    public async Task FullPrecisionReadingsAndChanges_FitTheResultTable(int width, int textPercent, string reading, string change)
     {
         await using var context = await NewContextAsync(width, true);
         var page = await OpenAsync(context);
+        await page.AddStyleTagAsync(new() { Content = $"html {{ font-size:{textPercent}% !important; }}" });
         await page.EvaluateAsync("""
             async reading => {
                 const athlete = structuredClone((await window.getSharedAthletes())[0]);
@@ -120,6 +122,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                 renderBiomarkerHistory(buildBiomarkerHistory(athlete), [athlete]);
             }
             """, reading);
+        await page.EvaluateAsync("() => document.fonts.ready");
         var row = Row(page, "Monocytes (%)");
         await Expect(row.Locator(".biomarker-overview-current")).ToHaveTextAsync(reading);
         await Expect(row.Locator(".biomarker-overview-change")).ToHaveTextAsync(change);

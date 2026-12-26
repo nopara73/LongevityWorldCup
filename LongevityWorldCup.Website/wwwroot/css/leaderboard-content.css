@@ -4183,7 +4183,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     overflow-wrap:anywhere;
 }
 /* Let the table reserve a whole reading before sharing space among trends. */
-@container athlete-results (min-width:12em) and style(--result-long-readings: no){
+@container athlete-results (width > 16em) and style(--result-long-readings: no){
     #detailsModal .biomarker-overview-table:not([data-one-test]) .biomarker-overview-current{
         overflow-wrap:break-word;
     }
@@ -4753,7 +4753,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 
 /* Give trends their own line when zoom or full-precision readings need the space. */
-@container athlete-results (max-width:12em) or ((max-width:38em) and style(--result-long-readings: yes)){
+@container athlete-results (max-width:16em) or ((max-width:38em) and style(--result-long-readings: yes)){
+    #detailsModal .result-clock .biomarker-overview-current{ line-height:1.2; }
     #detailsModal .biomarkers-heading .biomarker-overview-range{ white-space:normal; text-align:left; }
     #detailsModal .biomarker-overview-table,
     #detailsModal .biomarker-overview-table > :is(thead,tbody){ display:block; }
@@ -4807,7 +4808,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 
 /* The wider two-line layout has room for a sparkline and its full-precision change side by side. */
-@container athlete-results (min-width:12em) and style(--result-long-readings: yes){
+@container athlete-results (min-width:12em) and ((max-width:16em) or style(--result-long-readings: yes)){
     #detailsModal .biomarker-overview-trend{ grid-template-columns:minmax(0, 1fr) min(var(--result-change-width, 0px), 60%); }
 }
 
