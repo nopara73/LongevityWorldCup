@@ -242,14 +242,17 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Standings_KeepTheKeyboardDestinationInViewWhenLoadingFinishes(bool available)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Standings_KeepTheKeyboardDestinationInViewWhenLoadingFinishes(bool available, bool inActions)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 390, Height = 844 },
-            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+            IsMobile = true, HasTouch = true,
+            ReducedMotion = inActions ? ReducedMotion.NoPreference : ReducedMotion.Reduce
         });
         var response = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await HoldStandingsAsync(context, response.Task, available);
@@ -257,20 +260,30 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
         try
         {
             await page.GotoAsync("/rejuvenation-olympics", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.EvaluateAsync("() => document.fonts.ready");
             await page.Locator(".ro-timeline-heading a").FocusAsync();
             await page.Keyboard.PressAsync("Tab");
             await Assertions.Expect(page.Locator(".ro-standings-title a")).ToBeFocusedAsync();
             var session = await context.NewCDPSessionAsync(page);
             await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+            if (inActions)
+            {
+                await page.Keyboard.PressAsync("Tab");
+                await page.Keyboard.PressAsync("Tab");
+                await Assertions.Expect(page.Locator(".ro-actions a[href='/leaderboard']")).ToBeFocusedAsync();
+                await ExpectFocusedTextInViewAsync(page);
+            }
         }
         finally
         {
             response.TrySetResult();
         }
 
-        if (available)
+        if (available) await page.Locator(".ro-standings.is-ready").WaitForAsync();
+        else await Assertions.Expect(page.Locator(".ro-standings")).ToHaveCountAsync(0);
+
+        if (available && !inActions)
         {
-            await page.Locator(".ro-standings.is-ready").WaitForAsync();
             await Assertions.Expect(page.Locator(".ro-standings-title a")).ToBeFocusedAsync();
             for (var i = 0; i < 4; i++) await page.Keyboard.PressAsync("Tab");
             await Assertions.Expect(page.Locator(".ro-row-link").First).ToBeFocusedAsync();
