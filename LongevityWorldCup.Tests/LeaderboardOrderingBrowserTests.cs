@@ -422,6 +422,43 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     }
 
     [Theory]
+    [InlineData(390, "America/Los_Angeles", 1, "older", 101)]
+    [InlineData(1280, "Pacific/Kiritimati", 23, "younger", 103)]
+    public async Task CrowdUpdate_KeepsTheWholeFieldOnTheSameUtcDay(
+        int width, string zone, int utcHour, string votedSlug, int count)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, TimezoneId = zone, ReducedMotion = ReducedMotion.Reduce
+        });
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            athletes.Clear();
+            athletes.Add(Competitor("older", 1, 100));
+            athletes.Add(Competitor("younger", 2, 102));
+
+            static JsonObject Competitor(string slug, int day, int count) => new()
+            {
+                ["AthleteSlug"] = slug, ["Name"] = slug, ["Division"] = "Open", ["Flag"] = "Earth",
+                ["DateOfBirth"] = new JsonObject { ["Year"] = 1980, ["Month"] = 1, ["Day"] = day },
+                ["Biomarkers"] = new JsonArray(), ["CrowdAge"] = 41, ["CrowdCount"] = count
+            };
+        });
+        var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(DateTime.UtcNow.Date.AddHours(utcHour));
+        await NavigateAsync(page, "/league/crowd?sort=crowdReduction");
+        await Loaded(page);
+        var older = page.Locator("tr[data-athlete-name='older'] .rank");
+        await Assertions.Expect(older).ToHaveTextAsync("1");
+
+        // The median stays the same. A change of viewer date must not turn a one-day lead into a tie.
+        await page.EvaluateAsync("([slug,count]) => window.updateAthleteCrowdAge(slug,41,count)", new object[] { votedSlug, count });
+        await page.Locator("th[data-order-key=crowdReduction] button").ClickAsync();
+        await Assertions.Expect(Rows(page).First).ToHaveAttributeAsync("data-athlete-name", "younger");
+        await Assertions.Expect(older).ToHaveTextAsync("1");
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ImmediateFilterChanges_DoNotLetPendingSearchRewriteAnOpenedAthleteRoute(bool clearSearch)

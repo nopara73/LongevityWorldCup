@@ -70,9 +70,7 @@ public static class PhenoStatsCalculator
 
         var dob = AthleteBirthDate.ReadUtc(o);
 
-        double? chrono = null;
-        if (dob.HasValue)
-            chrono = (asOf.Date - dob.Value.Date).TotalDays / 365.2425;
+        double? chrono = dob.HasValue ? AthleteBirthDate.AgeAt(dob.Value, asOf) : null;
 
         int submissionCount = 0;
         double lowestPheno = double.PositiveInfinity;
@@ -97,9 +95,7 @@ public static class PhenoStatsCalculator
             {
                 var entryDate = ReadTestDateUtc(entry) ?? asOf;
 
-                double AgeAt(DateTime d) => dob.HasValue ? (d.Date - dob.Value.Date).TotalDays / 365.2425 : double.NaN;
-
-                var ageAtEntry = AgeAt(entryDate);
+                var ageAtEntry = dob.HasValue ? AthleteBirthDate.AgeAt(dob.Value, entryDate) : double.NaN;
 
                 if ((!bortzSeasonYear.HasValue || entryDate.Year == bortzSeasonYear) &&
                     TryBuildBortzInput(entry, ageAtEntry, out var bortzInput))

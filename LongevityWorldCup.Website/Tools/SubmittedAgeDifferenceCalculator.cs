@@ -46,7 +46,7 @@ internal static class SubmittedAgeDifferenceCalculator
         }
 
         var resultDateUtc = DateTime.SpecifyKind(resultDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
-        var chronologicalAge = (resultDateUtc - birthDate.Date).TotalDays / 365.2425;
+        var chronologicalAge = AthleteBirthDate.AgeAt(birthDate, resultDateUtc);
         if (!double.IsFinite(chronologicalAge) || chronologicalAge < 0)
             return default;
 
