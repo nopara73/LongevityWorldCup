@@ -193,6 +193,24 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.PressAsync("Control+y");
         await Assertions.Expect(entry).ToHaveValueAsync("37");
         await Assertions.Expect(submit).ToBeEnabledAsync();
+
+        // Undo a composed replacement, then keep typing at its end after Redo.
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("Shift+ArrowRight");
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Input.imeSetComposition", new()
+        {
+            ["text"] = "１", ["selectionStart"] = 1, ["selectionEnd"] = 1
+        });
+        await session.SendAsync("Input.insertText", new() { ["text"] = "１" });
+        await Assertions.Expect(entry).ToHaveValueAsync("17");
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(entry).ToHaveValueAsync("37");
+        await page.Keyboard.PressAsync("Control+y");
+        await Assertions.Expect(entry).ToHaveValueAsync("17");
+        await page.Keyboard.PressAsync("2");
+        await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("127");
+        await Assertions.Expect(page.Locator("#other-draft")).ToHaveValueAsync("draft");
     }
 
     [Fact]

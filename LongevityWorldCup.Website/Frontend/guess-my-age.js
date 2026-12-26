@@ -146,6 +146,7 @@ const resetObserver = new MutationObserver(mutations => {
     if (gmaWasGuessMode && (openedOrChangedAthlete || !isGuessMode || isUnavailable)) {
         // Reattach the editor to release its native undo history. Clearing the
         // value alone lets Redo bring a previous round's guess back.
+        gmaComposition = null;
         gmaBubble.append(gmaEntry);
         document.removeEventListener('beforeinput', keepGmaHistoryInGame);
         window.visualViewport?.removeEventListener('resize', fitGmaStatus);
@@ -537,6 +538,11 @@ gmaEntry.addEventListener('beforeinput', event => {
         insertGmaDigits(digits, replace);
     }
 });
+let gmaComposition = null;
+gmaEntry.addEventListener('compositionstart', () => {
+    const { value, selectionStart, selectionEnd } = gmaEntry;
+    gmaComposition = /^\d{0,3}$/.test(value) ? { value, start: selectionStart, end: selectionEnd } : null;
+});
 function readGmaEntry(event) {
     gmaReplaceEntry = false;
     // Editing the value during composition cancels some phone keyboards' input.
@@ -546,6 +552,8 @@ function readGmaEntry(event) {
     }
     // Validate the entire edit, including completed IME input. Native maxlength
     // can truncate a pasted age or split a digit before this point.
+    const prior = gmaComposition;
+    gmaComposition = null;
     const raw = gmaEntry.value;
     const digits = normalizeGmaDigits(raw);
     // Keep a typed separator in place so typing "3 5" cannot produce 35.
@@ -555,7 +563,17 @@ function readGmaEntry(event) {
         // by counting digits, since a single digit can occupy two code units.
         const offset = index => raw.slice(0, index).match(/\p{Decimal_Number}/gu)?.length || 0;
         const { selectionStart, selectionEnd, selectionDirection } = gmaEntry;
-        gmaEntry.value = digits;
+        // A direct value change drops the browser's Undo step. Replay just
+        // the committed replacement when it accounts for the entire edit.
+        if (prior && document.activeElement === gmaEntry) {
+            const committed = normalizeGmaDigits(event.data || '');
+            if (committed && prior.value.slice(0, prior.start) + committed + prior.value.slice(prior.end) === digits) {
+                gmaEntry.value = prior.value;
+                gmaEntry.setSelectionRange(prior.start, prior.end);
+                insertGmaDigits(committed, false);
+            }
+        }
+        if (gmaEntry.value !== digits) gmaEntry.value = digits;
         gmaEntry.setSelectionRange(offset(selectionStart), offset(selectionEnd), selectionDirection);
     }
     syncRange(gmaEntry);
