@@ -54,10 +54,72 @@ public sealed class HomeStoryBrowserTests(
         if (!phone) return;
 
         var last = page.GetByRole(AriaRole.Button, new() { Name = "How do I join?" });
+        await last.HoverAsync();
+        Assert.True(await last.EvaluateAsync<bool>("b => b.getBoundingClientRect().width <= b.parentElement.clientWidth + 1"));
         await Assertions.Expect(last).ToHaveAttributeAsync("aria-expanded", "false");
         await last.PressAsync("Enter");
         await Assertions.Expect(last).ToHaveAttributeAsync("aria-expanded", "true");
         await Assertions.Expect(page.Locator("#faq a[href='/play']")).ToBeVisibleAsync();
+
+        // A season can omit a placing without promoting the next champion.
+        var winners = page.Locator(".archive-mobile-card-winner");
+        var bronze = winners.Last.Locator(".archive-face");
+        var ring = await bronze.EvaluateAsync<string>("e => getComputedStyle(e).borderColor");
+        await winners.Nth(1).EvaluateAsync("e => e.remove()");
+        await Assertions.Expect(bronze).ToHaveCSSAsync("border-color", ring);
+    }
+
+    [Fact]
+    public async Task Faq_BackRestoresOpenAnswersAndKeepsTheFocusedLinkOnRotation()
+    {
+        await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GotoAsync("/#faq");
+        var questions = page.Locator("#faq button");
+        var join = page.Locator("#faq a[href='/play']");
+        await questions.Nth(1).PressAsync("Space");
+        await questions.Last.PressAsync("Enter");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(join).ToBeFocusedAsync();
+        await join.PressAsync("Enter");
+        await page.WaitForURLAsync("**/play");
+        await page.GoBackAsync();
+        await Assertions.Expect(questions.Nth(1)).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(questions.Last).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(join).ToBeFocusedAsync();
+
+        await questions.Last.PressAsync("Space");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#faq a[href='/ruleset#faq']")).ToBeFocusedAsync();
+        await questions.Last.FocusAsync();
+        await page.SetViewportSizeAsync(844, 390);
+        await Assertions.Expect(page.Locator("#faq .homepage-faq-answer[hidden]")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "How do I join?" })).ToBeFocusedAsync();
+        await join.FocusAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await Assertions.Expect(questions.Last).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(join).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task HallOfFame_TabletsKeepTheFacesBesideTheirNames()
+    {
+        var (context, page) = await OpenHomepageAsync(767, 1024, ColorScheme.Dark);
+        await using var _ = context;
+        foreach (var width in new[] { 767, 768, 769 })
+        {
+            await page.SetViewportSizeAsync(width, 1024);
+            var beside = await page.Locator(".archive-table .archive-face").EvaluateAllAsync<bool[]>(
+                """
+                faces => faces.map(face => {
+                    const box = face.getBoundingClientRect();
+                    const name = face.parentElement.querySelector('a').getBoundingClientRect();
+                    return box.width > 0 && box.right <= name.left && box.bottom > name.top;
+                })
+                """);
+            Assert.Equal(new[] { true, true, true }, beside);
+        }
     }
 
     [Theory]
@@ -179,16 +241,21 @@ public sealed class HomeStoryBrowserTests(
     [Theory]
     [InlineData(1440)]
     [InlineData(768)]
+    [InlineData(769)]
+    [InlineData(601)]
     public async Task HallOfFame_EnlargedScoresFitTheirCells(int width)
     {
         var (context, page) = await OpenHomepageAsync(width, 900, ColorScheme.Light);
         await using var _ = context;
         await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-        var clipped = await page.Locator(".archive-table .age-reduction").EvaluateAllAsync<string[]>(
+        var scores = page.Locator(".archive-table .age-reduction:visible, .archive-mobile-card-age-reduction:visible");
+        await Assertions.Expect(scores).ToHaveCountAsync(3);
+        Assert.True(await page.Locator(".archive-table-wrapper").EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth + 1"));
+        var clipped = await scores.EvaluateAllAsync<string[]>(
             """
             scores => scores.filter(score => {
-                const box = score.closest('td').getBoundingClientRect();
+                const box = score.closest('td, .archive-mobile-card-winner').getBoundingClientRect();
                 const range = document.createRange();
                 range.selectNodeContents(score);
                 return [...range.getClientRects()].some(text => text.left < box.left - 1 || text.right > box.right + 1);

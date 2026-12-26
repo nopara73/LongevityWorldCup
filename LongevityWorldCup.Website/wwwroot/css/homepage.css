@@ -1648,8 +1648,9 @@ main > .main-container .leaderboard {
     display: none;
 }
 
-/* Small screen optimizations - convert to card layout */
-@media (max-width: 600px) {
+/* Switch to the same compact list when enlarged type leaves too little
+   space for the season and all three champions across. */
+@container archive (width < 36rem) {
     .archive-table-wrapper {
         display: none; /* Hide table wrapper on mobile */
     }
@@ -1734,7 +1735,8 @@ main > .main-container .leaderboard {
     .archive-mobile-card-winner-name {
         display: block;
         min-width: 0;
-        flex: 1 1 min-content;
+        /* Let the score wrap before a name is squeezed to a few letters. */
+        flex: 1 1 6rem;
         overflow-wrap: break-word;
         margin-bottom: 0;
         text-align: left;
@@ -1778,7 +1780,9 @@ main > .main-container .leaderboard {
         text-decoration-color: var(--secondary-color);
         background: rgba(0, 188, 212, 0.08);
     }
+}
 
+@media (max-width: 600px) {
     .archive-section {
         padding: 1rem 1rem 1.2rem;
     }
@@ -1824,11 +1828,17 @@ main > .main-container .leaderboard {
    competition mark, then its three champions, each placing a column in its
    own metal. Every season is one row, however many there are. */
 .archive-section {
+    container: archive / inline-size;
     --archive-face: 56px;
     --archive-gold-surface: #fff9db;
     --archive-silver-surface: #e9eef2;
     --archive-bronze-surface: #f8eddf;
 }
+
+/* An absent placing must not change the next champion's metal. */
+.archive-section [data-place="1st"] { background: var(--archive-gold-surface); --archive-metal: var(--lwc-gold); }
+.archive-section [data-place="2nd"] { background: var(--archive-silver-surface); --archive-metal: var(--lwc-silver); }
+.archive-section [data-place="3rd"] { background: var(--archive-bronze-surface); --archive-metal: var(--lwc-bronze); }
 
 @media (prefers-color-scheme: dark) {
     .archive-section {
@@ -1924,10 +1934,6 @@ main > .main-container .leaderboard {
         border-top: 1px solid var(--lwc-surface, #fff);
     }
 
-    .archive-table td:nth-child(3) { background: var(--archive-gold-surface); --archive-metal: var(--lwc-gold); }
-    .archive-table td:nth-child(4) { background: var(--archive-silver-surface); --archive-metal: var(--lwc-silver); }
-    .archive-table td:nth-child(5) { background: var(--archive-bronze-surface); --archive-metal: var(--lwc-bronze); }
-
     .archive-placing-text::before {
         display: block;
         margin-bottom: 0.3rem;
@@ -1939,9 +1945,9 @@ main > .main-container .leaderboard {
         text-transform: uppercase;
     }
 
-    .archive-table td:nth-child(3) .archive-placing-text::before { content: "1st"; content: "1st" / ""; }
-    .archive-table td:nth-child(4) .archive-placing-text::before { content: "2nd"; content: "2nd" / ""; }
-    .archive-table td:nth-child(5) .archive-placing-text::before { content: "3rd"; content: "3rd" / ""; }
+    [data-place="1st"] .archive-placing-text::before { content: "1st"; content: "1st" / ""; }
+    [data-place="2nd"] .archive-placing-text::before { content: "2nd"; content: "2nd" / ""; }
+    [data-place="3rd"] .archive-placing-text::before { content: "3rd"; content: "3rd" / ""; }
 
     .archive-table td:nth-child(n + 3) a {
         color: var(--lwc-ink, #17212b);
@@ -1985,17 +1991,25 @@ main > .main-container .leaderboard {
     }
 }
 
-@media (min-width: 601px) and (max-width: 768px) {
+@media (min-width: 601px) and (max-width: 991px) {
     .archive-section {
         --archive-face: 44px;
     }
 
     .archive-table td {
-        padding: 1rem 0.75rem;
+        padding: 1rem 0.625rem;
+    }
+
+    .archive-table td[data-place="1st"] {
+        width: 34%;
     }
 
     .archive-placing {
-        column-gap: 0.6rem;
+        column-gap: 0.5rem;
+    }
+
+    .archive-placing-text {
+        flex-basis: 5.25rem;
     }
 
     .archive-table td:nth-child(1) {
@@ -2012,19 +2026,16 @@ main > .main-container .leaderboard {
     }
 }
 
-@media (max-width: 600px) {
+@container archive (width < 36rem) {
     .archive-mobile-card-year {
         font-family: Orbitron, Roboto, sans-serif;
         font-size: 1.15rem;
         font-weight: 700;
     }
 
-    .archive-section {
-        --archive-face: 44px;
-    }
-
     /* The season's line, then its champions edge to edge, like the board's rows. */
     html body main.homepage-main .archive-mobile-card {
+        --archive-face: 44px;
         padding: 0;
         background: var(--lwc-surface, #fff);
     }
@@ -2081,10 +2092,6 @@ main > .main-container .leaderboard {
         outline-offset: -3px;
     }
 
-    .archive-mobile-card-winner:nth-child(1) { background: var(--archive-gold-surface); --archive-metal: var(--lwc-gold); }
-    .archive-mobile-card-winner:nth-child(2) { background: var(--archive-silver-surface); --archive-metal: var(--lwc-silver); }
-    .archive-mobile-card-winner:nth-child(3) { background: var(--archive-bronze-surface); --archive-metal: var(--lwc-bronze); }
-
     .archive-mobile-card-place {
         color: var(--lwc-muted, #52606d);
         font-size: var(--lwc-type-xs, 0.75rem);
@@ -2096,6 +2103,27 @@ main > .main-container .leaderboard {
     .archive-mobile-card-winner-name a {
         color: var(--lwc-ink, #17212b);
         font-weight: 700;
+    }
+}
+
+/* At very large text sizes the face can share the place column. */
+@container archive (width < 16rem) {
+    .archive-mobile-card-winner {
+        grid-template-columns: max-content minmax(0, 1fr);
+        column-gap: 0.35rem;
+    }
+
+    .archive-mobile-card-place,
+    .archive-mobile-card-winner .archive-face {
+        grid-area: 1 / 1;
+    }
+
+    .archive-mobile-card-place {
+        min-width: 0;
+    }
+
+    .archive-mobile-card-winner .archive-face {
+        margin-top: 2rem;
     }
 }
 
@@ -2304,7 +2332,8 @@ html body main.homepage-main .section-container .homepage-section-footer {
    ruled line per question. The answers start under the first champion's name
    in the Hall of fame above, so the joined block keeps one reading edge. */
 html body main.homepage-main .homepage-faq-grid {
-    --faq-question: 17.35rem;
+    container: faq / inline-size;
+    --faq-question: min(17.35rem, 40%);
     display: block;
     padding: 0;
 }
@@ -2341,7 +2370,7 @@ html body main.homepage-main .homepage-faq-answer p {
     text-wrap: pretty;
 }
 
-.homepage-faq-toggle {
+.homepage-faq-toggle[hidden] {
     display: none;
 }
 
@@ -2416,7 +2445,7 @@ html body:has(> main.homepage-main > .homepage-panel-pair:last-child) > .footer 
 
     html body main.homepage-main .homepage-faq-item h3 {
         grid-area: 1 / 1;
-        padding: 0.8rem 3.25rem 0.8rem 14px;
+        padding: 0.8rem calc(1rem + 36px) 0.8rem 14px;
         font-size: 1rem;
         line-height: 1.35;
     }
@@ -2426,12 +2455,30 @@ html body:has(> main.homepage-main > .homepage-panel-pair:last-child) > .footer 
         padding-inline: 14px;
     }
 
-    html body main.homepage-main .homepage-faq-answer p {
-        padding-bottom: 0.95rem;
+    html body main.homepage-main .homepage-faq-answer[hidden] {
+        height: 0;
+        opacity: 0;
     }
 
-    html body main.homepage-main .homepage-faq-grid.is-enhanced .homepage-faq-item {
-        transition: background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), box-shadow var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+    /* Only a deliberate toggle animates. Hidden links leave the tab order
+       immediately, even on a rapid second tap. */
+    @media (prefers-reduced-motion: no-preference) {
+        html body main.homepage-main .homepage-faq-item.has-toggled .homepage-faq-answer {
+            interpolate-size: allow-keywords;
+            transition: height 240ms var(--lwc-ease, ease), opacity 240ms var(--lwc-ease, ease);
+        }
+
+        html body main.homepage-main .homepage-faq-item.has-toggled .homepage-faq-answer[hidden] {
+            transition-duration: 180ms;
+        }
+
+        .homepage-faq-item.has-toggled .homepage-faq-toggle::before {
+            transition: transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), margin var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+        }
+    }
+
+    html body main.homepage-main .homepage-faq-answer p {
+        padding-bottom: 0.95rem;
     }
 
     html body main.homepage-main .homepage-faq-item.is-open {
@@ -2443,15 +2490,16 @@ html body:has(> main.homepage-main > .homepage-panel-pair:last-child) > .footer 
     }
 
     /* The button lies over its question, so the whole row answers a tap. */
-    html body main.homepage-main .homepage-faq-toggle {
+    html body main.homepage-main .homepage-faq-toggle:not([hidden]) {
         display: grid;
+        transform: none;
         grid-area: 1 / 1;
         align-self: stretch;
         place-items: center end;
         width: 100%;
         min-height: 2.75rem;
         margin: 0;
-        padding: 0 1.4rem 0 0;
+        padding: 0 22px 0 0;
         border: 0;
         border-radius: 0;
         background: transparent;
@@ -2478,7 +2526,6 @@ html body:has(> main.homepage-main > .homepage-panel-pair:last-child) > .footer 
         border: solid currentColor;
         border-width: 0 2.5px 2.5px 0;
         transform: rotate(45deg);
-        transition: transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), margin var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
     }
 
     .homepage-faq-item.is-open .homepage-faq-toggle::before {
@@ -2492,24 +2539,20 @@ html body:has(> main.homepage-main > .homepage-panel-pair:last-child) > .footer 
     }
 }
 
-@media (min-width: 601px) and (max-width: 768px) {
+@media (min-width: 601px) and (max-width: 991px) {
     html body main.homepage-main .homepage-faq-grid {
-        --faq-question: min(13.55rem, 42%);
+        --faq-question: min(13.15rem, 40%);
     }
 }
 
-/* Folding belongs to phones alone: wider, a folded answer still shows. */
+/* At enlarged type sizes keep the wide version fully expanded, with the
+   question above the answer when a second column would crowd the text. */
 @media (min-width: 601px) {
-    html body main.homepage-main .homepage-faq-answer[hidden] {
-        display: block;
-        content-visibility: visible;
-    }
-}
-
-@media (max-width: 600px) and (prefers-reduced-motion: reduce) {
-    html body main.homepage-main .homepage-faq-grid.is-enhanced .homepage-faq-item,
-    .homepage-faq-toggle::before {
-        transition: none;
+    @container faq (width < 32rem) {
+        html body main.homepage-main .homepage-faq-item:nth-child(n) {
+            grid-template-columns: minmax(0, 1fr);
+            row-gap: var(--lwc-space-2);
+        }
     }
 }
 
@@ -2590,16 +2633,6 @@ html body main.homepage-main .btc-status-value {
         /* Hovering the way out lifts the board's foot with it. */
         html body main.homepage-main .full-rankings-action:has(.rankings-btn:hover) {
             background: color-mix(in srgb, var(--lwc-accent) 7%, var(--lwc-surface-muted));
-        }
-
-        html body main.homepage-main .homepage-faq-item:nth-child(n) {
-            transition: translate var(--lwc-motion-base) var(--lwc-ease-standard), box-shadow var(--lwc-motion-base) var(--lwc-ease-standard), border-color var(--lwc-motion-fast) var(--lwc-ease-standard);
-        }
-
-        html body main.homepage-main .homepage-faq-item:nth-child(n):hover {
-            translate: 0 -2px;
-            border-color: color-mix(in srgb, var(--lwc-accent) 45%, var(--lwc-border));
-            box-shadow: inset 4px 0 0 var(--lwc-accent), var(--lwc-shadow-sm);
         }
 
         html body main.homepage-main .homepage-section-footer a .fa-arrow-right {
