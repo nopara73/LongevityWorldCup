@@ -103,7 +103,7 @@ public sealed class AthleteMediaBrowserTests(
     }
 
     [Fact]
-    public async Task SharedPanelReturnsFromGuestAndClipsLinkToFullConversation()
+    public async Task SharedPanelReturnsFromGuestToTheOriginalCollection()
     {
         await using var context = await ContextAsync(1100);
         var page = await context.NewPageAsync();
@@ -115,8 +115,24 @@ public sealed class AthleteMediaBrowserTests(
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator(".am-detail h2")).ToContainTextAsync("Four sleep trackers");
         await page.Locator(".am-detail [data-close]").ClickAsync();
-        await page.Locator(".am-items button").Filter(new() { HasText = "basement herb garden" }).ClickAsync();
-        await Assertions.Expect(page.Locator(".am-full")).ToHaveAttributeAsync("href", "https://www.youtube.com/watch?v=b3D1k1-w9K4");
+        await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "Inside Dave Pascoe" })).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "basement herb garden" })).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task SharedExcerptLinksOpenTheOriginalStoryAndUseItsCanonicalLink()
+    {
+        await using var context = await ContextAsync(390);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/stories#story/what-max-noticed-about-his-sleep");
+        await Assertions.Expect(page.Locator(".am-detail h2")).ToHaveTextAsync("Inside Max’s protocol");
+        await Assertions.Expect(page.Locator(".am-detail .am-action")).ToHaveAttributeAsync("href", "https://www.youtube.com/watch?v=P0H3XvBUte0");
+        Assert.EndsWith("/stories#story/inside-maxs-protocol", page.Url);
+        await page.Locator(".am-detail [data-close]").TapAsync();
+        await Assertions.Expect(page.Locator(".am-dialog")).ToBeHiddenAsync();
+        await page.GotoAsync("/stories#story/where-zdenek-shares-his-protocol");
+        await Assertions.Expect(page.Locator(".am-full")).ToHaveAttributeAsync("href", "https://www.youtube.com/watch?v=Ma13R7YRcho");
+        Assert.EndsWith("/stories#story/the-teacher-who-walks-everywhere", page.Url);
     }
 
     [Theory]

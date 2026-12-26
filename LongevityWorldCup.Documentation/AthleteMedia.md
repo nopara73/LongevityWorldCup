@@ -8,6 +8,8 @@ The original 23 podcast guests keep their free Pro upgrade. Only the guest slugs
 
 ## Update the collection
 
+Choose standalone stories. Skip Shorts, teasers and brief highlights cut from interviews, panels or longer videos, including uploads with ordinary YouTube watch links. Check the transcript against the original when in doubt. List the full recording once. A new excerpt does not give an older recording a new publication date. An athlete’s own short video can qualify when it tells a complete, original story.
+
 Run from `LongevityWorldCup.Website` with the repository's Node version.
 
 ```sh
@@ -18,17 +20,17 @@ node Scripts/athlete-media.mjs --links
 ```
 
 1. Check candidate names against the [video index](AgentKnowledgeBase/youtube/nopara73_adam_ficsor_youtube_videos.md), the recording or transcript and the athlete's profile. Skip uncertain matches. Choose specific works from an athlete's own site or a publisher. Avoid importing entire feeds.
-2. Keep each story’s `id` unchanged when correcting a title or URL. The importer assigns a stable ID on first save. If the title cannot generate a unique ID, supply a short, descriptive lowercase ID with hyphens.
-3. For additions, pass a JSON array of reviewed records to `--add`. Copy an example from the catalog. Use roster folder names as credit keys, with `by` for authors, `with` for participants and `about` for subjects. Supply a descriptive title, HTTPS source URL, publisher, format and `watch`, `listen` or `read`. Only include known dates, durations and languages. Use `full` for the verified parent of a clip and `alternates` for other links to the same publication. Set `featured` to include the story in the carousel on Athlete media.
+2. Keep each story’s `id` unchanged when correcting a title or URL. The importer assigns a stable ID on first save. If the title cannot generate a unique ID, supply a short, descriptive lowercase ID with hyphens. When consolidating stories, keep previously shared IDs in `formerIds` on the surviving story.
+3. For additions, pass a JSON array of reviewed records to `--add`. Copy an example from the catalog. Use roster folder names as credit keys, with `by` for authors, `with` for participants and `about` for subjects. Supply a descriptive title, HTTPS source URL, publisher, format and `watch`, `listen` or `read`. Only include known dates, durations and languages. Use `full` when a standalone feature also has a longer conversation and `alternates` for other links to the same publication. Set `featured` to include the story in the carousel on Athlete media.
 4. On a weekly run, add `--week-ending YYYY-MM-DD` to the `--add` command using the preceding Sunday. The importer accepts only new stories dated within those seven days and rejects new upgrade credits. Run the same import twice to check that the second pass changes nothing.
 5. Run the script without options to validate offline. It rejects conflicting credits, duplicate links and missing parent recordings. Saving uses a temporary file and an atomic rename after validation. To require working HTTP responses before saving, include `--links` on the same command as `--refresh`. Some publishers block HEAD requests. Check those links individually before removing a story.
 6. Review the catalog diff and run `AthleteMediaBrowserTests`. Confirm short and long collections on a phone and a desktop.
 
 ## December 2026 review
 
-The review added 65 stories across eight languages. The catalog grew to 185 stories for 49 athletes. The additions include 29 videos, 31 audio episodes and five written works. The two Max excerpts match the original interview transcript. Benjamin Garden’s first-person video and its companion Short both credit The Longevity Athlete.
+The review added 65 stories across eight languages. After consolidating 24 excerpts into their original recordings, the catalog has 161 stories for 49 athletes, including 56 videos, 43 audio episodes and 62 written works. Links to Max’s excerpts now open his interview. The link to Benjamin Garden’s Short opens his first-person video.
 
-All 76 YouTube entries returned a video title and channel from the World Cup’s [YouTube preview service](../LongevityWorldCup.Website/Controllers/YouTubePreviewController.cs). Check playback and publication dates separately. A channel name alone cannot confirm who is speaking in a clip.
+All 52 remaining YouTube entries returned a video title and channel from the World Cup’s [YouTube preview service](../LongevityWorldCup.Website/Controllers/YouTubePreviewController.cs). Check playback and publication dates separately. A channel name alone cannot confirm who is speaking in a video.
 
 ## Launch coverage
 

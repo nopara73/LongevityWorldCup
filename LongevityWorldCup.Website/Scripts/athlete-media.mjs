@@ -44,6 +44,16 @@ function identity(address) {
     return url.href.replace(/\/$/, '');
 }
 
+// Interview excerpts often use ordinary watch URLs. Exclude reviewed cuts
+// from suggestions and imports even if the link or label changes.
+const excerpts = new Set([
+    '6xiTjcZRBls', 'gvVLKL_qhbw', 'XhjWu09ZW7Y', '4B5JmJKdB6M', '8dpvnvmMfow', 'vsWo2rrGRuU',
+    'OLIkXQw-8L8', 'EaA_P5DxpTg', '6fn2MwtBOCQ', 'Hf7FsSrKbi0', 'ywJiUjbYt5s', 'wjAoTnDDmLE',
+    'RL6VMXHyKiU', 'iLzZ9ga9yKM', 'q1G_DhbTuqY', 'EMWeD0n5Bdc', '9sPBJcUr298', 'cjX03rw1Nls',
+    'JB7LRekMR9I', 'yJQbRngwmlU', 'RIqKyufxGlY', '1FUQ3xQMbcU', '455z9vraSGA', 'cK2UxpYLqTc',
+    '-YiUOZtaEvE', 'YC1Fegkx7R4', '-0Fnphth7wQ'
+].map(id => 'video:' + id));
+
 const videos = new Map();
 for (const [,title,url] of readFileSync(index,'utf8').matchAll(/^- (.+) - (https:\/\/\S+)\s*$/gm)) {
     videos.set(identity(url), { title,url });
@@ -55,6 +65,9 @@ function register(entry, importing = false) {
     const text = s => typeof s === 'string' && s.trim();
     if (![entry.title,entry.source,entry.format].every(text) || !['watch','read','listen'].includes(entry.kind)
         || !Object.keys(entry.credits ?? {}).length) throw Error('Incomplete story ' + entry.url);
+    if (entry.kind === 'watch' && /\b(?:clips?|excerpts?|teasers?|highlights?)\b|^(?:youtube )?shorts?$/i.test(entry.format.trim())) {
+        throw Error('Use the full recording instead of a short excerpt ' + entry.url);
+    }
     for (const key of ['language', 'date', 'duration', 'summary', 'imprint', 'full', 'cover']) {
         if (key in entry && !text(entry[key])) throw Error('Invalid ' + key + ' on ' + entry.url);
     }
@@ -82,12 +95,16 @@ function register(entry, importing = false) {
     // Public story links must survive a title edit, a source redirect or a reordered catalog.
     entry.id ??= entry.title.normalize('NFKD').replace(/\p{Mark}/gu, '').toLowerCase()
         .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    if (typeof entry.id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.id) || ids.has(entry.id)) {
-        throw Error('Choose a distinct story ID for ' + entry.url);
+    if ('formerIds' in entry && !Array.isArray(entry.formerIds)) throw Error('Invalid former IDs on ' + entry.url);
+    for (const id of [entry.id, ...(entry.formerIds ?? [])]) {
+        if (typeof id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || ids.has(id)) {
+            throw Error('Choose a distinct story ID for ' + entry.url);
+        }
+        ids.add(id);
     }
-    ids.add(entry.id);
     for (const url of [entry.url, ...(entry.alternates || [])]) {
         const key = identity(url);
+        if (excerpts.has(key)) throw Error('This excerpt is already covered by the full recording ' + url);
         if (known.has(key)) throw Error('Duplicate publication ' + url);
         known.set(key,entry);
     }
@@ -109,17 +126,16 @@ for (const entry of source) {
     for (const slug of entry.proUpgradeFor) upgrades.add(slug);
 }
 for (const entry of source) {
-    if (entry.format === 'clip' && !entry.full) throw Error('Missing full recording ' + entry.url);
     if (entry.full) {
         const parent = known.get(identity(entry.full));
-        if (!parent || parent === entry || parent.format === 'clip') throw Error('Check full recording ' + entry.full);
+        if (!parent || parent === entry) throw Error('Check full recording ' + entry.full);
     }
 }
 
 if (values.candidates) {
     const names = [...roster].map(([slug, person]) => [slug,person.DisplayName || person.Name]);
     for (const [key,{ title,url }] of videos) {
-        if (known.has(key)) continue;
+        if (known.has(key) || excerpts.has(key)) continue;
         const matches = names.filter(([,name]) => name.length > 4 && title.toLowerCase().includes(name.toLowerCase()));
         if (matches.length) console.log('Check attribution', matches.map(([slug]) => slug).join(', '), title, url);
     }

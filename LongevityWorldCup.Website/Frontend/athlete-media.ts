@@ -4,6 +4,7 @@ type Filter = Kind | 'all' | 'recent' | 'by' | 'combat';
 
 interface RecordEntry {
     id: string;
+    formerIds?: string[];
     title: string;
     source: string;
     url: string;
@@ -726,10 +727,12 @@ function browse(root: HTMLElement, stories: Story[]) {
             update();
         }
         const viewState: View | undefined = history.state?.mediaView;
-        if (direct && !viewState) {
-            const item = stories.find(s => s.id === location.hash.slice('#story/'.length));
-            if (item) return view.open(item,stories,false,true);
-            status.textContent = 'Story unavailable. Browse the collection below.';
+        if (direct) {
+            const id = location.hash.slice('#story/'.length);
+            const item = stories.find(s => s.id === id || s.formerIds?.includes(id));
+            // A reloaded tab can still have the retired recording in history.
+            if (item && item.url !== viewState?.url) return view.open(item,stories,false,true);
+            if (!item) status.textContent = 'Story unavailable. Browse the collection below.';
         }
         view.restore(viewState?.direct ? stories : viewState?.featured ? picks : matches);
     }
