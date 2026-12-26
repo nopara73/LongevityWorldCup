@@ -182,6 +182,11 @@ namespace LongevityWorldCup.Website.Middleware
                     var ageVisualization = await ReadPartialAsync("age-visualization.html",
                         bodyContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal));
                     var seo = GetSeoMeta(context);
+                    if (seo.CanonicalPath == "/ruleset")
+                    {
+                        var flags = context.RequestServices.GetRequiredService<AthleteDataService>().GetPublicProfileFlags();
+                        bodyContent = bodyContent.Replace("{{RULESET_BOARDS}}", RulesetBoards(flags), StringComparison.Ordinal);
+                    }
                     if (CalculatorPages.ContainsKey(seo.CanonicalPath))
                     {
                         var cards = context.RequestServices.GetRequiredService<BioageResultOgImageService>();
@@ -1368,6 +1373,17 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             return normalizedPath.Equals("/play", StringComparison.OrdinalIgnoreCase)
                 || normalizedPath.StartsWith("/play/", StringComparison.OrdinalIgnoreCase)
                 || normalizedPath.Contains("/join-game", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Share the public route and emblem catalogs. No referrer, search or ranking data
+        // goes into the document, and the browser never needs to probe a return URL.
+        private static string RulesetBoards(string?[] flags)
+        {
+            var boards = LeaderboardViewCatalog.Views.ToDictionary(view => view.HtmlPath, view =>
+                new[] { view.Name, LeagueEmblem.Glyph(PublicLeaderboardSnapshot.LeagueFilters.GetValueOrDefault(view.Slug, "")) });
+            foreach (var flag in FlagRouteCatalog.BuildRoutes(flags))
+                boards[flag.Path] = [flag.Name + " League", "fa-flag"];
+            return EncodeMeta(JsonSerializer.Serialize(boards));
         }
 
         private static string EncodeMeta(string value)

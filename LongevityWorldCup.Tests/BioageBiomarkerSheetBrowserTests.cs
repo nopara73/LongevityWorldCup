@@ -20,6 +20,7 @@ public sealed class BioageBiomarkerSheetBrowserTests(
     [InlineData("/bortz-age", 320, 844, 200)]
     [InlineData("/bortz-age", 320, 844, 100)]
     [InlineData("/bortz-age", 290, 844, 100)]
+    [InlineData("/bortz-age", 290, 844, 200)]
     [InlineData("/bortz-age", 195, 844, 100)]
     [InlineData("/bortz-age", 160, 844, 100)]
     [InlineData("/bortz-age", 240, 844, 100)]
