@@ -76,16 +76,16 @@ preflight() {
 }
 preflight /api/data/pheno-age POST
 preflight /api/events GET
-check_probe GET /health www.longevityworldcup.com -f -H "$origin"
-echo "Verified website revision $verified_sha, public API, CORS and 404 responses."
 
 downloaded_script="$work/deployed-script.js"
+script_headers="$work/script-headers"
+mkdir "$script_headers"
 for script_path in "$publish_output"/wwwroot/js/*.js; do
   script_name="$(basename "$script_path")"
   # Retry a temporary transfer failure before judging the deployed bytes.
   if ! script_status="$(curl -fsS --max-time 10 --retry 1 --retry-delay 1 --retry-max-time 12 --write-out '%{http_code}' \
     "https://www.longevityworldcup.com/js/$script_name?v=$verified_sha" \
-    -o "$downloaded_script")" || [ "$script_status" != 200 ]; then
+    -D "$script_headers/$script_name" -o "$downloaded_script")" || [ "$script_status" != 200 ]; then
     echo "Could not download deployed script: $script_name (HTTP $script_status)" >&2
     exit 1
   fi
@@ -99,6 +99,11 @@ for script_path in "$publish_output"/wwwroot/js/*.js; do
   fi
 done
 rm -f "$downloaded_script"
+python3 "$deploy_source/.github/scripts/verify_response.py" --scripts "$publish_output/wwwroot/js" "$script_headers"
+
+# Use the restricted-origin probe to confirm the same release is still healthy
+# after every script has been downloaded.
+check_probe GET /health www.longevityworldcup.com -f -H "$origin"
 
 checkout_status="$(git status --short)"
 if [ -n "$checkout_status" ]; then
@@ -110,3 +115,4 @@ fi
 sudo systemctl status longevityworldcup.service --no-pager
 sudo sh "$deploy_source/LongevityWorldCup.Website/Scripts/sync-outage-assets.sh" \
   "$publish_output/wwwroot" /var/www/longevityworldcup-errors /etc/nginx/snippets/lwc-error-page.conf
+echo "Verified production revision $verified_sha, health, public API, CORS, 404 responses and scripts."

@@ -6,6 +6,39 @@ from pathlib import Path
 import sys
 
 
+# JavaScript MIME type essences recognized by browsers, including legacy aliases.
+# https://mimesniff.spec.whatwg.org/#javascript-mime-type
+JAVASCRIPT_TYPES = {
+    "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript",
+    "text/ecmascript", "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2",
+    "text/javascript1.3", "text/javascript1.4", "text/javascript1.5", "text/jscript", "text/livescript",
+    "text/x-ecmascript", "text/x-javascript",
+}
+
+
+def read_headers(path):
+    # A proxy CONNECT or informational response may precede the final headers.
+    raw = path.read_bytes().replace(b"\r\n", b"\n").rstrip(b"\n")
+    block = raw.split(b"\n\n")[-1]
+    return BytesHeaderParser().parsebytes(block.partition(b"\n")[2])
+
+
+def header_values(headers, name):
+    return [value.strip() for value in headers.get_all(name, [])]
+
+
+def verify_scripts(published, responses):
+    scripts = list(published.glob("*.js"))
+    if not scripts:
+        raise ValueError("No published JavaScript to verify")
+    for script in scripts:
+        headers = read_headers(responses / script.name)
+        if len(header_values(headers, "Content-Type")) != 1 or headers.get_content_type() not in JAVASCRIPT_TYPES:
+            raise ValueError(f"Expected a JavaScript Content-Type for {script.name}")
+        if script.name == "web-push-worker.js" and header_values(headers, "Service-Worker-Allowed") != ["/"]:
+            raise ValueError("Expected Service-Worker-Allowed: / for web-push-worker.js")
+
+
 def tokens(headers, name):
     # HTTP methods are case-sensitive. Header names and directives are not.
     values = {token.strip() for field in headers.get_all(name, []) for token in field.split(",")}
@@ -56,7 +89,7 @@ def verify(method, path, status, headers, body, revision, requested_method=None)
             raise ValueError("Unexpected CORS origin on health check")
         if "no-store" not in tokens(headers, "Cache-Control"):
             raise ValueError("Health response is missing Cache-Control: no-store")
-    elif [value.strip() for value in headers.get_all("Access-Control-Allow-Origin", [])] != ["*"]:
+    elif header_values(headers, "Access-Control-Allow-Origin") != ["*"]:
         raise ValueError("Expected exactly one wildcard Access-Control-Allow-Origin")
 
     if method == "OPTIONS":
@@ -66,7 +99,7 @@ def verify(method, path, status, headers, body, revision, requested_method=None)
             raise ValueError("Preflight did not allow content-type")
         return
 
-    if headers.get_content_type() != "application/json":
+    if len(header_values(headers, "Content-Type")) != 1 or headers.get_content_type() != "application/json":
         raise ValueError("Expected an application/json response")
     document = json.loads(body, object_pairs_hook=unique_fields)
     if path == "/health":
@@ -80,11 +113,15 @@ def verify(method, path, status, headers, body, revision, requested_method=None)
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--scripts":
+        try:
+            verify_scripts(Path(sys.argv[2]), Path(sys.argv[3]))
+        except (OSError, ValueError) as error:
+            sys.exit(f"Production script verification failed: {error}")
+        sys.exit(0)
+
     status, header_file, body_file, revision, method, path, *preflight = sys.argv[1:]
-    # A proxy CONNECT or informational response may precede the final headers.
-    raw = Path(header_file).read_bytes().replace(b"\r\n", b"\n").rstrip(b"\n")
-    block = raw.split(b"\n\n")[-1]
-    headers = BytesHeaderParser().parsebytes(block.partition(b"\n")[2])
+    headers = read_headers(Path(header_file))
     body = Path(body_file).read_bytes() if method == "GET" else None
     try:
         verify(method, path, status, headers, body, revision, *preflight)

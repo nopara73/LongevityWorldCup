@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from verify_response import verify
+from verify_response import verify, verify_scripts
 
 
 SHA = "a" * 40
@@ -92,12 +92,47 @@ printf '%s' "$CODE"
                     self.assertNotIn("athleteCount", result.stderr)
 
 
+class ScriptResponseTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.published = Path(temporary.name) / "js"
+        self.responses = Path(temporary.name) / "headers"
+        self.published.mkdir()
+        self.responses.mkdir()
+        (self.published / "leagueIcons.js").touch()
+        (self.published / "web-push-worker.js").touch()
+        self.module = self.responses / "leagueIcons.js"
+        self.worker = self.responses / "web-push-worker.js"
+        self.module.write_bytes(b"HTTP/2 200\r\ncontent-type: Application/JavaScript; charset=utf-8\r\n\r\n")
+        self.worker.write_bytes(b"HTTP/2 200\r\nContent-Type: text/javascript\r\nService-Worker-Allowed: /\r\n\r\n")
+
+    def test_final_script_headers_must_allow_module_execution(self):
+        verify_scripts(self.published, self.responses)
+        initial = self.module.read_bytes()
+        for invalid in [b"", b"Content-Type: text/plain", b"Content-Type: application/octet-stream",
+                        b"Content-Type: text/javascript-invalid", b"Content-Type: text/javascript\r\nContent-Type: text/html"]:
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "leagueIcons.js"):
+                self.module.write_bytes(initial + b"HTTP/2 200\r\n" + invalid + b"\r\n\r\n")
+                verify_scripts(self.published, self.responses)
+
+    def test_matching_worker_bytes_still_need_site_wide_registration_scope(self):
+        for invalid in ("", "Service-Worker-Allowed: /js/", "Service-Worker-Allowed: /\r\nService-Worker-Allowed: /"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "Service-Worker-Allowed"):
+                self.worker.write_bytes(f"HTTP/2 200\r\nContent-Type: text/javascript\r\n{invalid}\r\n\r\n".encode())
+                verify_scripts(self.published, self.responses)
+
+
 class PublicProbeTests(unittest.TestCase):
     def test_public_get_checks_json_and_status_in_addition_to_cors(self):
         public = headers(Content_Type="application/json", Access_Control_Allow_Origin="*")
         verify("GET", "/api/data/flags", "200", public, b'["Hungary"]', SHA)
         verify("GET", "/api/events", "200", public, b'[]', SHA)
         verify("GET", "/api/events", "200", public, b'[{"Id":"event"}]', SHA)
+        conflicting = headers(Content_Type="application/json", Access_Control_Allow_Origin="*")
+        conflicting["Content-Type"] = "text/html"
+        with self.assertRaisesRegex(ValueError, "application/json"):
+            verify("GET", "/api/events", "200", conflicting, b"[]", SHA)
         for path, status, body in [("/api/events", "301", b'[]'), ("/api/events", "200", b'{"error":true}'),
                                    ("/api/events", "200", b'[{}]'), ("/api/data/flags", "200", b'[]'),
                                    ("/api/data/flags", "200", b'<html/>')]:
