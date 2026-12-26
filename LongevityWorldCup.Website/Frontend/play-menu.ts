@@ -904,9 +904,7 @@
             const list = document.createElement('div');
             items.append(list);
             let group: HTMLElement = list;
-            const details = opener.closest('details')!;
-            const result = details.querySelector<HTMLElement>('.join-check-result')!;
-            const rows = Array.from(details.querySelectorAll('li'), (item, index) => {
+            const rows = Array.from(opener.closest('details')!.querySelectorAll('li'), (item, index) => {
                 if (item.dataset.labGroup) {
                     group = document.createElement('section');
                     const heading = document.createElement('h3');
@@ -921,7 +919,7 @@
                 input.autocomplete = 'off';
                 const text = document.createElement('span');
                 text.textContent = item.textContent;
-                const hint = item.dataset.checkHint ?? (item.dataset.twin && hints[item.dataset.twin]);
+                const hint = item.dataset.twin && hints[item.dataset.twin];
                 if (hint) {
                     const note = document.createElement('small');
                     note.textContent = hint;
@@ -943,16 +941,18 @@
                 });
                 return { key, input, label };
             });
-            const track = { name, opener, button, list, rows, details, result };
+            const track = { name, opener, button, list, rows };
             button.addEventListener('click', () => selectTrack(track));
-            opener.addEventListener('click', () => selectTrack(track));
+            opener.addEventListener('click', () => {
+                missingOnly = false;
+                selectTrack(track);
+            });
             return track;
         });
 
         type Track = typeof tracks[number];
-        let active: Track = tracks.find(track => track.details.open) ?? tracks[0]!;
+        let active: Track;
         const selectTrack = (track: Track): void => {
-            if (!dialog.open) missingOnly = false;
             active = track;
             for (const other of tracks) {
                 other.button.setAttribute('aria-pressed', String(other === active));
@@ -962,10 +962,6 @@
             if (!dialog.open) dialog.showModal();
             items.scrollTop = 0;
         };
-
-        const shortcut = panel.querySelector<HTMLButtonElement>('#joinCheckTest')!;
-        shortcut.addEventListener('click', () => selectTrack(active));
-        shortcut.disabled = false;
 
         function refresh(): void {
             const summaries: string[] = [];
@@ -981,12 +977,9 @@
                 track.button.querySelector('span')!.textContent = score;
                 track.button.style.setProperty('--progress', `${count * 100 / total}%`);
                 track.opener.querySelector('span')!.textContent = count ? score : '';
-                const missing = total - count;
-                track.result.hidden = !checked.size;
-                track.result.textContent = !checked.size ? '' : missing ? `${missing} missing` : 'All checked';
-                track.result.classList.toggle('is-complete', !missing);
                 summaries.push(`${track.name} ${count} of ${total}`);
                 if (track === active) {
+                    const missing = total - count;
                     filter.disabled = !missingOnly && !missing;
                     filter.textContent = missingOnly ? `Show all (${total})`
                         : missing ? `Show missing (${missing})` : 'All checked';
