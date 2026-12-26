@@ -1443,7 +1443,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 }
             }
             const readingDay = sharedDay || current?.dataset.day || (atTop ? group?._readingRows?.[0]?.dataset.day : null);
-            window.highlightsCalendar?.setReadingDay(readingDay, !!(sharedDay || current));
+            window.highlightsCalendar?.setReadingDay(readingDay, !!current);
             if (lastRow !== current) {
                 lastRow?.classList.remove('is-current-day');
                 lastRow = current;
