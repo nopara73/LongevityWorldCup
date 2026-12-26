@@ -356,6 +356,15 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(page.Locator("#closeAthleteDetailsModal")).ToBeFocusedAsync();
         await WithinZoomAsync("closeAthleteDetailsModal");
 
+        // Pan from Close to the answer without zooming back out.
+        await Assertions.Expect(page.Locator("#gmaRealBubble.is-settled")).ToBeVisibleAsync();
+        Task TouchAsync(string type, params object[] points) =>
+            session.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
+        await TouchAsync("touchStart", new { x = 92, y = 340 });
+        await TouchAsync("touchMove", new { x = 92, y = 112 });
+        await TouchAsync("touchEnd");
+        await WithinZoomAsync("gmaRealBubble");
+
         await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageB, slug = "stage-next-test", showSkipAll = false });
         await Assertions.Expect(page.Locator("#gmaRange")).ToBeFocusedAsync();
         await WithinZoomAsync("gmaBubble");

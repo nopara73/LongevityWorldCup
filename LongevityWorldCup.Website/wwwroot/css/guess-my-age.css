@@ -262,6 +262,8 @@
 #detailsModal .modal-content.guess-mode {
     overflow-x: hidden;
     overflow-y: auto;
+    /* The page is already locked. Containment also blocks panning after pinch zoom. */
+    overscroll-behavior: auto;
 }
 
 /*
