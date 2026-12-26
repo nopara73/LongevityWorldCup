@@ -25,7 +25,7 @@ public sealed class GuessMyAgeStageBrowserTests(
         }
         """;
 
-    private static async Task<IPage> OpenInputRoundAsync(IBrowserContext context, int textPercent = 100)
+    private static async Task<IPage> OpenInputRoundAsync(IBrowserContext context, int textPercent = 100, bool showSkipAll = false)
     {
         await context.RouteAsync("**/api/data/athletes*", route => route.FulfillAsync(new()
         {
@@ -34,7 +34,7 @@ public sealed class GuessMyAgeStageBrowserTests(
         var page = await context.NewPageAsync();
         await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/leaderboard?search=stage-input-test");
         await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", textPercent);
-        await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageA, slug = "stage-input-test", showSkipAll = false });
+        await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageA, slug = "stage-input-test", showSkipAll });
         return page;
     }
 
@@ -274,6 +274,43 @@ public sealed class GuessMyAgeStageBrowserTests(
         await session.SendAsync("Input.insertText", new() { ["text"] = "７" });
         await Assertions.Expect(page.Locator("#gmaEntry")).ToHaveValueAsync("7");
         await EntryInViewAsync();
+    }
+
+    [Fact]
+    public async Task GuessStage_MagnifiedButtonsKeepSkipAndSkipAllDistinguishable()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 320, Height = 568 }
+        });
+        var page = await OpenInputRoundAsync(context, 200, showSkipAll: true);
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2.5 });
+        await page.Keyboard.TypeAsync("115");
+
+        async Task CheckButtonAsync(string key, string name)
+        {
+            await page.Keyboard.PressAsync(key);
+            await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true })).ToBeFocusedAsync();
+            // The pill fills the row, but its text fits in the visible part of the screen.
+            await page.WaitForFunctionAsync("""
+                () => {
+                    const text = document.createRange();
+                    text.selectNodeContents(document.activeElement);
+                    const r = text.getBoundingClientRect();
+                    const v = visualViewport;
+                    return v.scale >= 2.4 && r.width > 0 && r.left >= v.offsetLeft - 1
+                        && r.right <= v.offsetLeft + v.width + 1;
+                }
+                """);
+        }
+
+        await CheckButtonAsync("Tab", "Skip all");
+        await CheckButtonAsync("Tab", "Skip");
+        await CheckButtonAsync("Tab", "Submit");
+        await CheckButtonAsync("Shift+Tab", "Skip");
+        await CheckButtonAsync("Shift+Tab", "Skip all");
     }
 
     [Fact]

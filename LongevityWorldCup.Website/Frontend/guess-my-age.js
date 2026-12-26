@@ -341,10 +341,10 @@ function revealGmaControl(control) {
         container: magnified ? 'all' : 'nearest'
     };
     if (magnified && control === gmaSubmitBtn && !gmaStatus.hidden) gmaStatus.scrollIntoView(options);
-    if (magnified && control === gmaEntry) {
-        if (!gmaEntryError.hidden) gmaEntryError.scrollIntoView(options);
-        if (gmaEntry.offsetWidth > window.visualViewport.width) options.inline = 'center';
-    }
+    if (magnified && control === gmaEntry && !gmaEntryError.hidden) gmaEntryError.scrollIntoView(options);
+    // A button can span a whole row. Show its label when its edges cannot both fit.
+    if (magnified && (control === gmaEntry || gmaActions.contains(control))
+        && control.offsetWidth > window.visualViewport.width) options.inline = 'center';
     if (magnified && control === gmaRange) {
         const view = window.visualViewport;
         if (control.offsetTop + control.offsetHeight > view.height) {
