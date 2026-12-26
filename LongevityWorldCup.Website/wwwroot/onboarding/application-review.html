@@ -775,7 +775,7 @@
             if (seal) reviewSeal.dataset.state = seal[0];
             else delete reviewSeal.dataset.state;
             reviewSeal.querySelector('i').className = `fas ${seal ? seal[1] : 'fa-check'}`;
-            checkoutButton.hidden = state !== 'is-current' || !readCheckoutLink();
+            checkoutButton.hidden = state !== 'is-current';
             if (state === 'is-failed') {
                 const contact = document.querySelector('.application-review-foot .application-review-copy.contact');
                 if (contact) paymentStatus.after(contact);
@@ -949,7 +949,7 @@
                     setPaymentStep('is-failed');
                     showPaymentStatus('Payment was not confirmed: ' + status + '.');
                 } else {
-                    setPaymentStep(status === 'new' ? 'is-current' : 'is-waiting');
+                    setPaymentStep(status === 'new' && readCheckoutLink() ? 'is-current' : 'is-waiting');
                     showPaymentStatus(pendingPaymentMessage);
                 }
             } catch (_) {

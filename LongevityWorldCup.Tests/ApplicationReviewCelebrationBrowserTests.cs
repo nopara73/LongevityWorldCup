@@ -461,6 +461,8 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
     [InlineData("{\"success\":false,\"checkedInvoice\":true,\"isPaid\":true}", "is-waiting")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":\"false\"}", "is-waiting")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Processing\"}", "is-waiting")]
+    // An invoice stored without its checkout has no way back to offer, so it keeps waiting.
+    [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"New\"}", "is-waiting")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Failed\"}", "is-failed")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Cancelled\"}", "is-failed")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Expired\"}", "is-failed")]
