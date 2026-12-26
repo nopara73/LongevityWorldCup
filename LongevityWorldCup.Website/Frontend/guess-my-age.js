@@ -343,8 +343,19 @@ function revealGmaControl(control) {
     if (magnified && control === gmaSubmitBtn && !gmaStatus.hidden) gmaStatus.scrollIntoView(options);
     if (magnified && control === gmaEntry && !gmaEntryError.hidden) gmaEntryError.scrollIntoView(options);
     if (magnified && control === gmaRange) {
-        control.scrollIntoView({ ...options, block: 'center' });
-        gmaBubble.scrollIntoView(options);
+        const view = window.visualViewport;
+        if (control.offsetTop + control.offsetHeight > view.height) {
+            // The whole bubble and thumb won't fit. Anchor the digits to the
+            // stationary track so the bubble's roll cannot move them off screen.
+            gmaNumber.scrollIntoView({ ...options, inline: 'center' });
+            control.style.scrollMargin = `${control.offsetTop - gmaNumber.offsetTop}px ${gmaNumber.offsetWidth / 2}px 0`;
+            control.scrollIntoView({ ...options, block: 'start' });
+            control.style.removeProperty('scroll-margin');
+        } else {
+            control.scrollIntoView({ ...options, block: 'center' });
+            if (gmaBubble.offsetWidth > view.width) gmaNumber.scrollIntoView({ ...options, inline: 'center' });
+            else gmaBubble.scrollIntoView(options);
+        }
     } else control.scrollIntoView(options);
 }
 

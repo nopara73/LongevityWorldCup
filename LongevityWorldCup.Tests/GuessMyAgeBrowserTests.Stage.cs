@@ -433,6 +433,39 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GuessStage_MagnifiedLandscapeKeepsTheAgeAndThumbCenterInView(bool reducedMotion)
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            IsMobile = true, HasTouch = true,
+            ReducedMotion = reducedMotion ? ReducedMotion.Reduce : ReducedMotion.NoPreference,
+            ViewportSize = new() { Width = 568, Height = 240 }
+        });
+        var page = await OpenInputRoundAsync(context, 200);
+        var range = page.Locator("#gmaRange");
+        await Assertions.Expect(range).ToBeFocusedAsync();
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+        await page.Keyboard.PressAsync("End");
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await Assertions.Expect(range).ToHaveValueAsync("129");
+        await page.WaitForFunctionAsync("""
+            () => {
+                const view = visualViewport;
+                const bubble = document.getElementById('gmaBubble');
+                const age = bubble.querySelector('output').getBoundingClientRect();
+                const track = document.getElementById('gmaRange').getBoundingClientRect();
+                return view.scale >= 1.9 && !bubble.getAnimations().length
+                    && age.left >= view.offsetLeft - 1 && age.right <= view.offsetLeft + view.width + 1
+                    && age.top >= view.offsetTop - 1 && track.top + track.height / 2 < view.offsetTop + view.height;
+            }
+            """);
+        await Assertions.Expect(range).ToBeFocusedAsync();
+    }
+
+    [Theory]
     [InlineData(320, 568, 285)]
     [InlineData(1280, 900, 480)]
     public async Task GuessStage_ResizingKeepsTheFocusedControlInView(int width, int height, int shortHeight)
