@@ -921,6 +921,18 @@ public sealed class AthleteDataAnalyticsBrowserTests(
             await page.SetViewportSizeAsync(width, 844);
             var strip = Row(page, "pheno").Locator(".clock-history-scroll");
             await Expect(strip.Locator("[role=listitem]")).ToHaveCountAsync(16);
+            // At the scroll limit, a fractional column width must not hide the oldest reading.
+            var oldestVisible = await strip.EvaluateAsync<bool>("""
+                async strip => {
+                    await document.fonts.ready;
+                    strip.scrollLeft = -strip.scrollWidth;
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    const first = strip.querySelector('.clock-history-reading');
+                    const box = strip.getBoundingClientRect(), value = first.getBoundingClientRect();
+                    return getComputedStyle(first).opacity === '1' && value.left >= box.left && value.right <= box.right;
+                }
+                """);
+            Assert.True(oldestVisible, $"Oldest clock reading is clipped at {width}px");
             await strip.EvaluateAsync("strip => { strip.scrollLeft = -strip.scrollWidth / 2; }");
             await page.WaitForFunctionAsync("""
                 () => {
