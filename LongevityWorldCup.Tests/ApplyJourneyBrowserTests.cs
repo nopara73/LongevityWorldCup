@@ -27,9 +27,10 @@ public sealed class ApplyJourneyBrowserTests(
         }));
 
     [Theory]
-    [InlineData(390)]
-    [InlineData(1440)]
-    public async Task ExistingName_MovesTheDraftInTheCurrentTab(int width)
+    [InlineData(390, false)]
+    [InlineData(1440, false)]
+    [InlineData(390, true)]
+    public async Task ExistingName_MovesTheDraftInTheCurrentTab(int width, bool cancelFirst)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -51,6 +52,25 @@ public sealed class ApplyJourneyBrowserTests(
         await page.Locator("#name").BlurAsync();
         var action = page.Locator("#nameAthleteMatch").GetByRole(AriaRole.Button);
         await Assertions.Expect(action).ToHaveAccessibleNameAsync(new System.Text.RegularExpressions.Regex("Juno Vale"));
+        var errors = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        page.PageError += (_, message) => errors.Enqueue(message);
+        if (cancelFirst)
+        {
+            // Back can restore the application and interrupt its pending navigation.
+            Assert.True(await action.EvaluateAsync<bool>("""
+                row => {
+                    let cancelled = false;
+                    navigation.addEventListener('navigate', function cancelOnce(event) {
+                        if (event.destination.sameDocument) return;
+                        event.preventDefault();
+                        cancelled = event.defaultPrevented;
+                        navigation.removeEventListener('navigate', cancelOnce);
+                    });
+                    row.click();
+                    return cancelled;
+                }
+                """));
+        }
         if (width == 390) await action.PressAsync("Enter");
         else await action.ClickAsync(new() { Modifiers = [KeyboardModifier.Control] });
         await page.WaitForURLAsync("**/pheno-age?update=1");
@@ -58,6 +78,7 @@ public sealed class ApplyJourneyBrowserTests(
         Assert.Equal("Juno Vale", await page.EvaluateAsync<string>("JSON.parse(sessionStorage.selectedAthlete).Name"));
         await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("");
         Assert.Single(context.Pages);
+        Assert.Empty(errors);
     }
 
     [Theory]
