@@ -104,24 +104,25 @@ public sealed class AthleteDataAnalyticsBrowserTests(
     }
 
     [Theory]
-    [InlineData(390)]
-    [InlineData(195)]
-    public async Task FullPrecisionReadingsAndChanges_FitTheResultTable(int width)
+    [InlineData(390, "7.246376811594203", "−0.353623188405797")]
+    [InlineData(195, "7.246376811594203", "−0.353623188405797")]
+    [InlineData(390, "7.246378", "−0.353622")]
+    public async Task FullPrecisionReadingsAndChanges_FitTheResultTable(int width, string reading, string change)
     {
         await using var context = await NewContextAsync(width, true);
         var page = await OpenAsync(context);
         await page.EvaluateAsync("""
-            async () => {
+            async reading => {
                 const athlete = structuredClone((await window.getSharedAthletes())[0]);
                 athlete.Biomarkers[0].MonocytePc = 7.6;
-                athlete.Biomarkers[1].MonocytePc = 7.246376811594203;
+                athlete.Biomarkers[1].MonocytePc = Number(reading);
                 const { buildBiomarkerHistory, renderBiomarkerHistory } = window.analyticsTest;
                 renderBiomarkerHistory(buildBiomarkerHistory(athlete), [athlete]);
             }
-            """);
+            """, reading);
         var row = Row(page, "Monocytes (%)");
-        await Expect(row.Locator(".biomarker-overview-current")).ToHaveTextAsync("7.246376811594203");
-        await Expect(row.Locator(".biomarker-overview-change")).ToHaveTextAsync("−0.353623188405797");
+        await Expect(row.Locator(".biomarker-overview-current")).ToHaveTextAsync(reading);
+        await Expect(row.Locator(".biomarker-overview-change")).ToHaveTextAsync(change);
         var fits = await row.EvaluateAsync<bool>("""
             row => {
                 const list = row.closest('#biomarkerResultList');
@@ -547,7 +548,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                         if (/NaN|Infinity/.test(attribute.value)) failures.push(`${values}: nonfinite ${attribute.name}`);
                     const ticks = [...svg.querySelectorAll('.sparkline-tick')].map(t => +t.getAttribute('x1'));
                     // Tests a day apart keep a dot's width between them; a shared date shares its column.
-                    if (ticks.length !== 4 || ticks[0] !== 8 || ticks[2] !== 152 || ticks[3] !== 152 || ticks[1] <= 8 || ticks[1] > 14) failures.push('shared dates are not placed by elapsed time');
+                    if (ticks.join() !== '8,13,152,152') failures.push('shared dates are not placed by elapsed time');
                     const measured = values.filter(isBiomarkerHistoryValue).length;
                     if (svg.querySelectorAll('circle').length !== measured) failures.push('measured or zero value disappeared');
                     if (svg.querySelectorAll('.is-latest').length !== (measured ? 1 : 0)) failures.push('latest value marker is wrong');
@@ -558,6 +559,25 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                 const foldedTicks = [...folded.querySelectorAll('.sparkline-tick')].map(t => +t.getAttribute('x1'));
                 if (folded.querySelectorAll('.sparkline-fold').length !== 1 || folded.querySelectorAll('line.is-folded').length !== 1
                     || foldedTicks[0] !== 8 || foldedTicks[1] > 30 || foldedTicks[4] !== 152) failures.push('a long early gap does not fold');
+                const check = (dates, expected, breaks) => {
+                    const trend = createBiomarkerSparkline(dates, dates.map((_, index) => index));
+                    const ticks = [...trend.querySelectorAll('.sparkline-tick')].map(t => +t.getAttribute('x1'));
+                    if (ticks.length !== expected.length || ticks.some((x, i) => Math.abs(x - expected[i]) > .001)
+                        || trend.querySelectorAll('.sparkline-fold').length !== breaks || trend.querySelectorAll('circle').length !== dates.length)
+                        failures.push(`${dates}: unexpected timeline ${ticks}`);
+                };
+                // Count distinct test days for the median and the number of later columns.
+                check(['2019-01-01', '2025-01-01', '2025-01-01'], [8, 152, 152], 0);
+                check(['2019-01-01', '2025-01-01T00:00:00Z', '2025-01-01T15:00:00Z'], [8, 152, 152], 0);
+                check(['2020-03-01', '2023-03-01', '2023-03-01', '2024-02-29', '2024-02-29', '2025-02-28'],
+                    [8, 94.4, 94.4, 123.2, 123.2, 152], 0);
+                // Calendar anniversaries, even when neither year contains a leap day.
+                check(['2021-01-01', '2023-01-01', '2023-01-02', '2023-01-04'], [8, 26, 68, 152], 1);
+                check(['2023-01-01', '2024-12-31', '2025-01-01'], [8, 147, 152], 0);
+                const clustered = Array.from({ length: 9 }, (_, i) => [`${1970 + i * 5}-01-01`, `${1970 + i * 5}-03-01`]).flat();
+                const marks = createBiomarkerSparkline(clustered, clustered.map(() => 1)).querySelectorAll('.sparkline-fold');
+                if (marks.length !== 8 || [...marks].some(mark => mark.getPointAtLength(0).x >= mark.getPointAtLength(2).x))
+                    failures.push('narrow breaks reverse the direction of the slashes');
                 const invalid = createBiomarkerSparkline(['invalid', null, '2026-02-30'], [1, 2, 3]);
                 if (invalid.querySelectorAll('circle,.sparkline-tick').length) failures.push('invalid dates were plotted');
                 return failures;

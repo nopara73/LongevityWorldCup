@@ -4182,6 +4182,12 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     white-space:normal;
     overflow-wrap:anywhere;
 }
+/* Let the table reserve a whole reading before sharing space among trends. */
+@container athlete-results (min-width:12em) and style(--result-long-readings: no){
+    #detailsModal .biomarker-overview-table:not([data-one-test]) .biomarker-overview-current{
+        overflow-wrap:break-word;
+    }
+}
 
 /* Change since the first reading: a signed figure under the latest value. */
 #detailsModal .biomarker-overview-change{
