@@ -1391,10 +1391,14 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             var rawContext = context.Request.Query.TryGetValue("ctx", out var ctxQuery)
                 ? ctxQuery.ToString()
                 : null;
-            if (!_athleteOgImages.IsConfigured || !_athleteOgImages.TryGetCurrentPayload(rawSlug, rawContext, out var payload))
-            {
+            if (!_athleteOgImages.IsConfigured)
                 return false;
-            }
+
+            // An athlete can lose eligibility for a shared ranking while the profile stays public.
+            // Use the current profile card without changing the fallback page's indexing policy.
+            var hasRequestedCard = _athleteOgImages.TryGetCurrentPayload(rawSlug, rawContext, out var payload);
+            if (!hasRequestedCard && (string.IsNullOrWhiteSpace(rawContext) || !_athleteOgImages.TryGetCurrentPayload(rawSlug, out payload)))
+                return false;
 
             var canonicalPath = $"/athlete/{payload.RouteSlug}";
             var canonicalUrl = $"{SiteBaseUrl}{canonicalPath}";
@@ -1406,7 +1410,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             seo = new SeoMeta(
                 canonicalPath,
                 payload.Description,
-                "index, follow",
+                hasRequestedCard ? "index, follow" : baseSeo.Robots,
                 canonicalUrl,
                 title,
                 payload.Disqualified ? title : payload.Name,
@@ -1521,7 +1525,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 return false;
             }
 
-            rawSlug = athleteQuery.ToString();
+            // Match URLSearchParams.get("athlete") in the profile opener.
+            rawSlug = athleteQuery.FirstOrDefault() ?? "";
             return !string.IsNullOrWhiteSpace(rawSlug);
         }
 

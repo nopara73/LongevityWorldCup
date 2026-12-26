@@ -167,6 +167,37 @@ public sealed class SharePreviewMetadataTests(TestWebApplicationFactory sharedFa
         Assert.Contains("name=\"twitter:image\" content=\"https://longevityworldcup.com/og/athlete/ron-lugbill.png?v=", html);
     }
 
+    [Theory]
+    [InlineData("/?athlete=ron-lugbill&ctx=crowd", "index, follow")]
+    [InlineData("/athlete/ron-lugbill?ctx=crowd", "noindex, nofollow")]
+    public async Task UnavailableRanking_KeepsThePublicProfileAndExistingRobotsPolicy(string path, string robots)
+    {
+        using var client = sharedFactory.CreateClient();
+        var direct = await client.GetStringAsync("/athlete/ron-lugbill");
+        using var response = await client.GetAsync(path);
+        response.EnsureSuccessStatusCode();
+        var html = await response.Content.ReadAsStringAsync();
+        const string url = "https://longevityworldcup.com/athlete/ron-lugbill";
+        Assert.Contains($"<link rel=\"canonical\" href=\"{url}\"", html);
+        Assert.Equal(url, LeaderboardSharePreviewTests.Meta(html, "og:url"));
+        Assert.Equal(LeaderboardSharePreviewTests.Meta(direct, "og:image"), LeaderboardSharePreviewTests.Meta(html, "og:image"));
+        var profile = PageStructuredDataTests.Single(PageStructuredDataTests.ReadGraph(html), "ProfilePage");
+        Assert.Equal(url, profile.GetProperty("url").GetString());
+        Assert.Equal(robots, Assert.Single(response.Headers.GetValues("X-Robots-Tag")));
+        Assert.Contains($"name=\"robots\" content=\"{robots}\"", html);
+    }
+
+    [Theory]
+    [InlineData("/?athlete=ron-lugbill&athlete=aaron", "/athlete/ron-lugbill")]
+    [InlineData("/?athlete=&athlete=ron-lugbill", "/")]
+    public async Task RepeatedAthleteParameters_UseTheFirstValueLikeTheProfileOpener(string path, string canonical)
+    {
+        using var client = sharedFactory.CreateClient();
+        var html = await client.GetStringAsync(path);
+        Assert.Contains($"<link rel=\"canonical\" href=\"https://longevityworldcup.com{canonical}\"", html);
+        Assert.Equal("https://longevityworldcup.com" + canonical, LeaderboardSharePreviewTests.Meta(html, "og:url"));
+    }
+
     [Fact]
     public async Task AthleteProfile_CrowdContextUsesCrowdAgeSharePreviewMetadata()
     {
