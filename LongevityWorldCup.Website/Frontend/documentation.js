@@ -223,12 +223,19 @@ function setDocumentationNavOpen(documentationNav, open) {
             !window.matchMedia("(max-width: 900px)").matches || event.defaultPrevented || event.isComposing ||
             event.altKey || event.ctrlKey || event.metaKey) return;
         const space = event.key === " " && linksContainer.contains(event.target);
-        if (!space && (event.shiftKey || !["Home", "End", "ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(event.key))) return;
+        const tab = event.key === "Tab" && window.visualViewport?.scale > 1;
+        if (!space && !tab && (event.shiftKey || !["Home", "End", "ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(event.key))) return;
         const links = Array.from(linksContainer.querySelectorAll("a[href]")).filter(link => link.getClientRects().length);
         if (!links.length) return;
         const index = links.indexOf(document.activeElement);
         let next;
-        if (event.key === "Home") next = links[0];
+        if (tab) {
+            // Native Tab can show the right edge of a wide link while hiding its
+            // title. Use the same pan as the arrows, leaving both exits native.
+            if (index < 0 && document.activeElement !== documentationNavToggle) return;
+            next = event.shiftKey && index === 0 ? documentationNavToggle : links[index + (event.shiftKey ? -1 : 1)];
+            if (!next) return;
+        } else if (event.key === "Home") next = links[0];
         else if (event.key === "End") next = links.at(-1);
         else if (space || event.key === "PageUp" || event.key === "PageDown") {
             // Measure the actual list so paging still lands on a link when
