@@ -148,10 +148,12 @@ const resetObserver = new MutationObserver(mutations => {
         // value alone lets Redo bring a previous round's guess back.
         gmaBubble.append(gmaEntry);
         document.removeEventListener('beforeinput', keepGmaHistoryInGame);
+        window.visualViewport?.removeEventListener('resize', fitGmaStatus);
     }
 
     if (openedOrChangedAthlete) {
         document.addEventListener('beforeinput', keepGmaHistoryInGame);
+        window.visualViewport?.addEventListener('resize', fitGmaStatus);
         // A hidden heading still names a dialog when referenced by aria-labelledby.
         modal.setAttribute('aria-labelledby', heading.id);
         cancelGmaPresentation();
@@ -313,6 +315,18 @@ function isGmaMagnified() {
     return window.visualViewport?.scale > 1;
 }
 
+// A pinch changes the visible width without changing the card's layout viewport.
+function fitGmaStatus(event) {
+    if (gmaStatus.hidden || gmaStatus.classList.contains('gma-status--semantic')) return;
+    const magnified = isGmaMagnified();
+    gmaCard.classList.toggle('gma-magnified', magnified);
+    if (magnified) gmaCard.style.setProperty('--gma-view-width', `${Math.floor(window.visualViewport.width)}px`);
+    else gmaCard.style.removeProperty('--gma-view-width');
+    // The message can move without resizing the card. Leave ordinary panning alone.
+    if (event && (document.activeElement === gmaStatus || document.activeElement === gmaSubmitBtn))
+        requestAnimationFrame(keepGmaFocusInView);
+}
+
 function revealGmaControl(control) {
     // Normally only the dialog scrolls. With pinch zoom the browser must also
     // pan its visual viewport, and the slider may be much wider than that view.
@@ -323,6 +337,7 @@ function revealGmaControl(control) {
         behavior: 'instant',
         container: magnified ? 'all' : 'nearest'
     };
+    if (magnified && control === gmaSubmitBtn && !gmaStatus.hidden) gmaStatus.scrollIntoView(options);
     if (magnified && control === gmaRange) {
         control.scrollIntoView({ ...options, block: 'center' });
         gmaBubble.scrollIntoView(options);
@@ -330,6 +345,7 @@ function revealGmaControl(control) {
 }
 
 function focusGmaControl(control) {
+    if (control === gmaStatus || control === gmaSubmitBtn) fitGmaStatus();
     control.focus({ preventScroll: true });
     revealGmaControl(control);
 }
