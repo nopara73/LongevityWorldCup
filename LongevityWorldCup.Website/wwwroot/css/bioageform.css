@@ -2621,6 +2621,23 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     --bioage-unit-cap: 7.5rem;
 }
 
+/* Make room for previous values such as “Saved 216.55”. Only the two
+   longer unit menus need their own line on narrow Bortz updates. */
+@container bioage-entry (max-width: 18.5rem) {
+    #bortzAgeForm.bioage-update .input-group {
+        --bioage-unit-cap: 7rem;
+    }
+
+    #bortzAgeForm.bioage-update #lwc-step-2 .input-group:has(#urea, #hba1c) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #bortzAgeForm.bioage-update #lwc-step-2 .input-group:has(#urea, #hba1c) select {
+        border-left: 0 !important;
+        border-top: 1px solid var(--bioage-hairline) !important;
+    }
+}
+
 /* ==========================================================================
    Live instrument (pheno and Bortz calculators)
    The panel reacts while it is filled in and, once complete, the result

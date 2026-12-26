@@ -79,6 +79,46 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Fact]
+    public async Task ResultWait_BortzCorrectionKeepsPreviousValuesReadable()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 320, Height = 844 }
+        });
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, "bortz");
+        await page.EvaluateAsync("""
+            () => window.LwcResultWait.remember(JSON.parse(sessionStorage.selectedAthlete),
+                ['bortz'], [{ Date: '2026-06-01', AlbGL: 42 }], 'correction')
+            """);
+        foreach (var (date, prefix) in new[] { ("2026-06-01", "Saved "), ("2026-06-02", "Last ") })
+        {
+            await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, date);
+            await Assertions.Expect(page.Locator(".blood-draw-date-control .result-wait-mark"))
+                .ToHaveCountAsync(prefix == "Saved " ? 1 : 0);
+            await Assertions.Expect(page.Locator("#cholesterol")).ToHaveAttributeAsync("placeholder",
+                new System.Text.RegularExpressions.Regex("^" + prefix + @"\d{3}\.\d{2}$"));
+            var clipped = await page.EvaluateAsync<string[]>("""
+                async () => {
+                    await document.fonts.ready;
+                    const ctx = document.createElement('canvas').getContext('2d');
+                    return [...document.querySelectorAll('.biomarker-card input[data-bioage-submitted-placeholders]')]
+                        .filter(input => {
+                            const s = getComputedStyle(input);
+                            ctx.font = s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily;
+                            const available = input.offsetWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
+                                - parseFloat(s.borderLeftWidth) - parseFloat(s.borderRightWidth);
+                            return ctx.measureText(input.placeholder).width > available + 1;
+                        }).map(input => input.id + ' ' + input.placeholder);
+                }
+                """);
+            Assert.Empty(clipped);
+        }
+    }
+
+    [Fact]
     public async Task ResultWait_OnlyRetiresTheExactCorrectionAndNeverClaimsReviewApproval()
     {
         await using var context = await NewContextAsync(Browser, App, new());
