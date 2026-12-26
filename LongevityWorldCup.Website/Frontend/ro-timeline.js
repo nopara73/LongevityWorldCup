@@ -435,15 +435,42 @@
         if (hadFocus) guide.querySelector('.ro-actions a[href="/leaderboard"]')?.focus();
     };
 
+    // A touch can land on a different link if the board moves between
+    // pointerdown and the browser's click. Let that press finish first.
+    let press;
+    const holdLinks = ({ isPrimary, button, target, pointerId }) => {
+        if (!isPrimary || button !== 0 || !target.closest('.ro-standings-title a, .ro-actions a')) return;
+        press = new Promise(resolve => {
+            const listeners = new AbortController();
+            const release = end => {
+                if (end.pointerId != null && end.pointerId !== pointerId) return;
+                listeners.abort();
+                // The click follows pointerup, before the next paint.
+                requestAnimationFrame(resolve);
+            };
+            for (const type of ['pointerup', 'pointercancel', 'blur', 'pagehide'])
+                window.addEventListener(type, release, { capture: type.startsWith('pointer'), signal: listeners.signal });
+        });
+    };
+    guide.addEventListener('pointerdown', holdLinks);
+
+    const finish = async rows => {
+        clearTimeout(deadline);
+        guide.removeEventListener('pointerdown', holdLinks);
+        if (press) await press;
+        if (!rows) return fail();
+        try { render(rows); }
+        catch { fail(); }
+    };
+
     const controller = new AbortController();
     // The deadline includes JSON body consumption, not just response headers.
-    const deadline = setTimeout(() => { controller.abort(); fail(); }, 10000);
+    const deadline = setTimeout(() => { controller.abort(); finish(); }, 10000);
     fetch('/api/data/standings', { signal: controller.signal, headers: { Accept: 'application/json' } })
         .then(response => {
             if (!response.ok) throw new Error(String(response.status));
             return response.json();
         })
-        .then(rows => { if (!controller.signal.aborted) render(rows); })
-        .catch(fail)
-        .finally(() => clearTimeout(deadline));
+        .catch(() => null)
+        .then(rows => { if (!controller.signal.aborted) return finish(rows); });
 })();

@@ -323,6 +323,58 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
         await Assertions.Expect(join).ToBeInViewportAsync();
     }
 
+    [Theory]
+    [InlineData(true, ".ro-actions .ro-button", "/join")]
+    [InlineData(false, ".ro-standings-title a", "/leaderboard")]
+    public async Task Standings_DoNotReplaceTheLinkUnderAFinger(bool available, string selector, string destination)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 320, Height = 568 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var response = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await HoldStandingsAsync(context, response.Task, available);
+        var page = await context.NewPageAsync();
+        var touch = await context.NewCDPSessionAsync(page);
+        var loaded = page.WaitForResponseAsync("**/api/data/standings");
+        try
+        {
+            await page.GotoAsync("/rejuvenation-olympics", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important }" });
+            await page.EvaluateAsync("""
+                async () => {
+                    await document.fonts.ready;
+                    document.addEventListener('click', event => {
+                        event.preventDefault();
+                        window.tapped = event.target.closest('a')?.getAttribute('href') || '';
+                    }, true);
+                }
+                """);
+            var link = page.Locator(selector);
+            await link.EvaluateAsync("a => a.scrollIntoView({ block: 'center', behavior: 'instant' })");
+            var box = (await link.BoundingBoxAsync())!;
+            await touch.SendAsync("Input.dispatchTouchEvent", new()
+            {
+                ["type"] = "touchStart",
+                ["touchPoints"] = new[] { new { x = box.X + box.Width / 2, y = box.Y + box.Height / 2 } }
+            });
+        }
+        finally
+        {
+            response.TrySetResult();
+        }
+
+        await (await loaded).FinishedAsync();
+        // Give the response a chance to change the layout before the finger lifts.
+        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        await touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchEnd", ["touchPoints"] = Array.Empty<object>() });
+        await page.WaitForFunctionAsync("() => typeof window.tapped === 'string'");
+        Assert.Equal(destination, await page.EvaluateAsync<string>("() => window.tapped"));
+        if (available) await page.Locator(".ro-standings.is-ready").WaitForAsync();
+        else await Assertions.Expect(page.Locator(".ro-standings")).ToHaveCountAsync(0);
+    }
+
     private static Task HoldStandingsAsync(IBrowserContext context, Task release, bool available = true) =>
         context.RouteAsync("**/api/data/standings", async route =>
         {
