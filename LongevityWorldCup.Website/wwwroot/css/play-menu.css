@@ -2069,6 +2069,96 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     margin-bottom: 1rem;
 }
 
+/* The card is the way into the athlete's own profile. Its link lies under the
+   portrait, so a mark on the picture keeps its own press; presses on the face
+   and the name pass through to it. The chevron says so where nothing hovers. */
+.play-dashboard-card > .play-dashboard-profile {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+}
+
+.play-dashboard-card:has(> .play-dashboard-profile[href]) > .athlete-picture-frame {
+    z-index: 1;
+    pointer-events: none;
+}
+
+.play-dashboard-card .play-dashboard-title:has(> .play-dashboard-open) {
+    padding-inline: 1.4em;
+}
+
+.play-dashboard-title > .play-dashboard-open {
+    position: absolute;
+    top: 50%;
+    right: 0.5em;
+    font-size: 0.56em;
+    line-height: 1;
+    opacity: 0.8;
+    translate: 0 -50%;
+    pointer-events: none;
+}
+
+/* The rank in the profile's own form: a quiet scoreboard figure after the
+   name, leading to the athlete's row on the board. */
+.play-dashboard-title > .play-dashboard-rank {
+    display: inline-block;
+    margin: -0.45em 0 -0.45em 0.3em;
+    padding: 0.45em 0.2em;
+    border-radius: 6px;
+    color: rgba(255, 255, 255, 0.68);
+    font-family: Orbitron, Roboto, sans-serif;
+    font-size: 0.66em;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    text-decoration: none;
+    vertical-align: 0.14em;
+    pointer-events: auto;
+}
+
+.play-dashboard-rank::before {
+    content: "(" attr(data-rank) ")";
+}
+
+.play-dashboard-rank:is(:hover, :focus-visible) {
+    color: #ffffff;
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.25em;
+}
+
+.play-dashboard-card:has(> .play-dashboard-profile[data-lwc-pressed]) .athlete-picture-frame img {
+    filter: brightness(0.9);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    :root:not([data-lwc-input="touch"]) .play-dashboard-card:has(> .play-dashboard-profile:hover) .athlete-picture-frame img {
+        scale: 1.035;
+    }
+
+    :root:not([data-lwc-input="touch"]) .play-dashboard-card:has(> .play-dashboard-profile:hover) .play-dashboard-open {
+        opacity: 1;
+        translate: 0.25em -50%;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .play-dashboard-card:has(> .play-dashboard-profile[href]) .athlete-picture-frame img,
+    .play-dashboard-title > .play-dashboard-open {
+        transition: scale 240ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            translate 200ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            opacity 200ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            filter 90ms var(--lwc-ease-standard, ease);
+    }
+
+    :root[data-lwc-touch] .play-dashboard-card:has(> .play-dashboard-profile[data-lwc-pressed]) {
+        scale: 0.985;
+        transition: scale var(--lwc-motion-press, 90ms) var(--lwc-ease-standard, ease);
+    }
+}
+
 /* Keep "Change athlete" on one line in the inline action grid. */
 @media (min-width: 761px) {
     .play-dashboard-actions:not(.flow-action-stack--docked) #playDashboardBackBtn {

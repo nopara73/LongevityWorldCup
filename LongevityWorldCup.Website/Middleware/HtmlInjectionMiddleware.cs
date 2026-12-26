@@ -441,7 +441,8 @@ namespace LongevityWorldCup.Website.Middleware
                 "/pheno-age" or
                 "/onboarding/pheno-age.html" or
                 "/bortz-age" or
-                "/onboarding/bortz-age.html" => true,
+                "/onboarding/bortz-age.html" or
+                "/play/menu.html" => true,
                 _ => false
             };
         }

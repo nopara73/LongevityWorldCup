@@ -43,6 +43,8 @@
     const PICKER_PREVIEW_TIMEOUT_MS = 1000;
     const DASHBOARD_DEALT_KEY = 'lwc:play-dashboard-dealt';
     let dashboardWasShown = false;
+    let dashboardStandingRun = 0;
+    let dashboardRankAwaitsFocus = false;
     let flow: PlayAthleteFlowApi | null = null;
     let athleteSelection: AthleteSelectionController | null = null;
     let refreshPlayStart: () => void;
@@ -627,7 +629,12 @@
             commitPanel();
             if (panelName === 'start') startPlayStartIntro({ restart: hasRenderedPlayPanel });
             completePlayPanelTransition(panelName, transitionRunId);
-            if (returningToDashboard && !isInFlowMove) landPlayPanelFocus(getReturningDashboardCommand());
+            if (returningToDashboard && !isInFlowMove) {
+                // The rank arrives with the athlete index, after this landing.
+                const command = getReturningDashboardCommand();
+                dashboardRankAwaitsFocus = !command && window.history.state?.dashboardCommand === '/leaderboard';
+                landPlayPanelFocus(command);
+            }
             return;
         }
 
@@ -733,6 +740,7 @@
                 frameElement: dashboardPicture,
                 deferPortrait: true
             });
+            renderDashboardStanding(athlete, dashboardTitle);
             const actionsReady = flow.renderDashboardActions(athlete, {
                 dynamicActionsElement: dynamicActions,
                 discountElement: document.getElementById('athleteDashboardDiscounts')
@@ -760,8 +768,56 @@
         const destination = window.history.state?.dashboardCommand
             || (referrer?.origin === location.origin ? referrer.pathname : null);
         if (!destination) return null;
-        return Array.from(document.querySelectorAll<HTMLElement>('#athleteDashboardActions [data-dashboard-destination]'))
+        return Array.from(document.querySelectorAll<HTMLElement>('#athleteDashboardPanel [data-dashboard-destination]'))
             .find(command => command.dataset.dashboardDestination === destination) ?? null;
+    }
+
+    // The card opens the athlete's own profile in place. The rank by the name
+    // is the profile's own, from the same index, and leads to their row.
+    function renderDashboardStanding(athlete: PlayAthlete, title: HTMLElement): void {
+        const profile = document.getElementById('athleteDashboardProfile');
+        if (!(profile instanceof HTMLAnchorElement)) return;
+        const run = ++dashboardStandingRun;
+        const setProfile = (href: string): void => {
+            profile.href = href;
+            profile.dataset.dashboardDestination = new URL(profile.href).pathname;
+        };
+        setProfile(`/athlete/${encodeURIComponent(window.slugifyName(String(athlete.AthleteSlug || athlete.Name).replace(/_/g, '-'), true))}`);
+        profile.setAttribute('aria-label', `View stats of ${athlete.DisplayName?.trim() || athlete.Name}`);
+        let open = title.querySelector<HTMLElement>(':scope > .play-dashboard-open');
+        if (!open) {
+            open = document.createElement('i');
+            open.className = 'fas fa-chevron-right play-dashboard-open';
+            open.setAttribute('aria-hidden', 'true');
+            title.append(open);
+        }
+        const dropRank = (): void => title.querySelector(':scope > .play-dashboard-rank')?.remove();
+        const load = window.loadLeaderboardStanding;
+        if (typeof load !== 'function') {
+            dropRank();
+            return;
+        }
+        load(athlete.Name).then(standing => {
+            if (run !== dashboardStandingRun || !open?.isConnected) return;
+            if (standing?.profileHref) setProfile(standing.profileHref);
+            const rank = standing?.rank;
+            if (!rank) {
+                dropRank();
+                return;
+            }
+            // The figure is drawn from data-rank, so the heading's text stays the name.
+            const link = title.querySelector<HTMLAnchorElement>(':scope > .play-dashboard-rank') ?? document.createElement('a');
+            link.className = 'play-dashboard-rank';
+            link.href = `/leaderboard#rank-${rank}`;
+            link.dataset.rank = `#${rank}`;
+            link.dataset.dashboardDestination = '/leaderboard';
+            link.setAttribute('aria-label', `Ultimate League rank ${rank}`);
+            if (!link.isConnected) title.insertBefore(link, open);
+            if (dashboardRankAwaitsFocus && (document.activeElement === document.body || !document.activeElement)) landPlayPanelFocus(link);
+            dashboardRankAwaitsFocus = false;
+        }, () => {
+            if (run === dashboardStandingRun) dropRank();
+        });
     }
 
     function initializePlayHistory(): void {
@@ -1176,7 +1232,7 @@
             joinMobileGoProButton.addEventListener('click', () => startProApplication(joinMobileGoProButton));
             selectionBackButton.addEventListener('click', navigateToStartPanel);
             dashboardBackButton.addEventListener('click', navigateToSelectionPanel);
-            document.getElementById('athleteDashboardActions')?.addEventListener('click', event => {
+            document.getElementById('athleteDashboardPanel')?.addEventListener('click', event => {
                 const command = event.target instanceof Element
                     ? event.target.closest<HTMLElement>('[data-dashboard-destination]') : null;
                 if (command) window.history.replaceState({ ...window.history.state, dashboardCommand: command.dataset.dashboardDestination }, '');

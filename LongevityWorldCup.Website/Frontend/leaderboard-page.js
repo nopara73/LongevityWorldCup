@@ -9748,6 +9748,16 @@ window.getLeaderboardStanding = name => {
         flag: athlete.canonicalFlag || ''
     });
 };
+// PLAY's dashboard reads its athlete's rank from this index, so it always
+// matches the profile's. The profile link is the one the board uses.
+window.loadLeaderboardStanding = name => ensureAthleteResultsReady().then(() => {
+    const athlete = athletesByName.get(name);
+    if (!athlete) return null;
+    return Object.freeze({
+        rank: Number.isFinite(athlete.rank) ? athlete.rank : null,
+        profileHref: getAthleteProfileHref(athlete)
+    });
+});
 // The desktop row lane reads a row's figure and its field's leading figure.
 window.getLeaderboardFigure = name => {
     const snapshot = leaderboardOrderingSnapshot;
