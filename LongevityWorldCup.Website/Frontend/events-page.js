@@ -1135,7 +1135,10 @@ const eventsPageAssets = document.currentScript.dataset;
         const heading=document.createElement('tr');
         heading.className='events-month-row';
         heading.dataset.month=month;
-        heading.innerHTML=`<th colspan="3" scope="rowgroup"><span class="events-month-label">${esc(date.toLocaleDateString(undefined,{calendar:'gregory',month:'long',year:'numeric'}))}</span><span class="events-day-chip" aria-hidden="true"></span></th>`;
+        // On the Highlights page a pinned band also opens the day calendar from wherever the reader is.
+        const calendarName=table.closest('.event-board-page')?document.querySelector('.event-pulse')?.getAttribute('aria-label'):null;
+        const calendarButton=calendarName?`<button type="button" class="events-month-calendar" aria-expanded="false" aria-controls="eventPulseDrop" aria-label="${esc(calendarName)}"></button>`:'';
+        heading.innerHTML=`<th colspan="3" scope="rowgroup"><span class="events-month-label">${esc(date.toLocaleDateString(undefined,{calendar:'gregory',month:'long',year:'numeric'}))}</span><span class="events-day-chip" aria-hidden="true"></span>${calendarButton}</th>`;
         group._readingRows = [];
         group.appendChild(heading);
         monthHeadingObserver?.observe(heading);
@@ -1388,13 +1391,14 @@ const eventsPageAssets = document.currentScript.dataset;
         let frame = 0;
         let lastRow = null;
         let lastHeading = null;
+        let readingLink = false;
         const update = () => {
             frame = 0;
             const first = table.tBodies[0]?.firstElementChild;
             const stickyTop = first?.classList.contains('events-month-row') ? parseFloat(getComputedStyle(first).top) || 0 : 0;
             const group = firstEndingAfter(table.tBodies, stickyTop, body => body.getBoundingClientRect().bottom);
             const bounds = group?.getBoundingClientRect();
-            const heading = bounds?.top < stickyTop - 1 && group.firstElementChild?.classList.contains('events-month-row')
+            const heading = bounds?.top <= stickyTop && group.firstElementChild?.classList.contains('events-month-row')
                 ? group.firstElementChild : null;
             const band = heading?.getBoundingClientRect();
             // Read the expanded story's end before writing either reading indicator.
@@ -1402,14 +1406,20 @@ const eventsPageAssets = document.currentScript.dataset;
                 const end = row.classList.contains('is-open') && row.nextElementSibling?.classList.contains('details-row')
                     ? row.nextElementSibling : row;
                 return end.getBoundingClientRect().bottom;
-            }) : null;
+            }) ?? group._readingRows.at(-1) : null;
             // The card and its focused target can be months away from the first
             // readable row, especially when the jump leaves neighbours in view.
             const atTop = !heading && group === table.tBodies[0];
             const linked = table._sharedDay && document.activeElement?.id === 'linked-highlight'
                 ? document.activeElement.getBoundingClientRect() : null;
-            const sharedDay = atTop || (linked && linked.bottom > (band?.bottom ?? stickyTop) && linked.top < innerHeight)
-                ? table._sharedDay : null;
+            // Moving focus into the calendar must not switch away from a linked
+            // day when more rows arrive. Resume following as soon as the reader moves on.
+            if (linked) readingLink = linked.bottom > (band?.bottom ?? stickyTop) && linked.top < innerHeight;
+            else if (readingLink && (current !== lastRow ||
+                !heading?.querySelector('.events-month-calendar:is(:focus, [aria-expanded="true"])'))) readingLink = false;
+            const sharedDay = atTop || readingLink ? table._sharedDay : null;
+            const readingDay = sharedDay || current?.dataset.day || (atTop ? group?._readingRows?.[0]?.dataset.day : null);
+            window.highlightsCalendar?.setReadingDay(readingDay, !!current);
             if (lastHeading !== heading && lastHeading) {
                 lastHeading.classList.remove('is-pinned');
                 lastHeading.style.removeProperty('--handoff');
@@ -1442,8 +1452,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     }
                 }
             }
-            const readingDay = sharedDay || current?.dataset.day || (atTop ? group?._readingRows?.[0]?.dataset.day : null);
-            window.highlightsCalendar?.setReadingDay(readingDay, !!current);
+            window.highlightsCalendar?.followBand?.(heading, band);
             if (lastRow !== current) {
                 lastRow?.classList.remove('is-current-day');
                 lastRow = current;
