@@ -1,116 +1,54 @@
-using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
-using System.Collections.Concurrent;
-using LongevityWorldCup.Website.Business; // Add this namespace
+using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http.Timeouts;
+using Microsoft.AspNetCore.Mvc;
 
-namespace LongevityWorldCup.Website.Controllers
+namespace LongevityWorldCup.Website.Controllers;
+
+public class NewsletterSubscriptionModel
 {
-    public class NewsletterSubscriptionModel
+    [Required]
+    [EmailAddress]
+    public string Email { get; set; } = string.Empty;
+}
+
+[ApiController]
+[Route("api/[controller]")]
+[RequestTimeout(PublicRequestTimeoutPolicies.PublicWork)]
+public class HomeController(
+    IWebHostEnvironment environment,
+    ILogger<HomeController> logger,
+    NewsletterRateLimiter rateLimiter) : Controller
+{
+    [HttpPost("subscribe")]
+    public Task<IActionResult> SubscribeNewsletter([FromBody] NewsletterSubscriptionModel model, CancellationToken ct)
+        => UpdateNewsletterAsync(model, subscribe: true, ct);
+
+    [HttpPost("unsubscribe")]
+    public Task<IActionResult> UnsubscribeNewsletter([FromBody] NewsletterSubscriptionModel model, CancellationToken ct)
+        => UpdateNewsletterAsync(model, subscribe: false, ct);
+
+    private async Task<IActionResult> UpdateNewsletterAsync(NewsletterSubscriptionModel model, bool subscribe, CancellationToken ct)
     {
-        [Required]
-        [EmailAddress]
-        public string Email { get; set; } = string.Empty; // Default value added
-    }
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
 
-    [ApiController]
-    [Route("api/[controller]")]
-    [RequestTimeout(PublicRequestTimeoutPolicies.PublicWork)]
-    public class HomeController(IWebHostEnvironment environment, ILogger<HomeController> logger) : Controller
-    {
-        private readonly IWebHostEnvironment _environment = environment ?? throw new ArgumentNullException(nameof(environment));
-        private readonly ILogger<HomeController> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        private static readonly ConcurrentDictionary<string, List<DateTime>> RequestTracker = new();
-        private static readonly TimeSpan RequestThreshold = TimeSpan.FromMinutes(1); // Time window
-        private const int MaxRequestsPerMinute = 5; // Max allowed requests per email/IP in the time window
+        var email = model.Email?.Trim();
+        if (string.IsNullOrEmpty(email))
+            return BadRequest("Email cannot be empty.");
 
-        [HttpPost("subscribe")]
-        public async Task<IActionResult> SubscribeNewsletter([FromBody] NewsletterSubscriptionModel model, CancellationToken ct)
-        {
-            if (!ModelState.IsValid)
-            {
-                return BadRequest(ModelState);
-            }
+        if (!rateLimiter.TryAccept(ClientIdentifier.From(HttpContext), email))
+            return BadRequest(subscribe
+                ? "Too many subscription attempts. Please try again later."
+                : "Too many newsletter attempts. Please try again later.");
 
-            string? email = model.Email?.Trim();
-            if (string.IsNullOrEmpty(email))
-            {
-                return BadRequest("Email cannot be empty.");
-            }
+        var error = subscribe
+            ? await NewsletterService.SubscribeAsync(email, logger, environment, ct)
+            : await NewsletterService.UnsubscribeAsync(email, logger, environment, ct);
+        if (error is not null)
+            return BadRequest(error);
 
-            // Check for spam by email and IP
-            string clientIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            string trackerKey = $"{email}-{clientIp}";
-
-            if (!IsRequestAllowed(trackerKey))
-            {
-                return BadRequest("Too many subscription attempts. Please try again later.");
-            }
-
-            // Call the static function
-            var error = await NewsletterService.SubscribeAsync(email, _logger, _environment, ct);
-
-            if (error != null)
-            {
-                return BadRequest(error);
-            }
-
-            return Ok("Subscription successful.");
-        }
-
-        [HttpPost("unsubscribe")]
-        public async Task<IActionResult> UnsubscribeNewsletter([FromBody] NewsletterSubscriptionModel model, CancellationToken ct)
-        {
-            if (!ModelState.IsValid)
-            {
-                return BadRequest(ModelState);
-            }
-
-            string? email = model.Email?.Trim();
-            if (string.IsNullOrEmpty(email))
-            {
-                return BadRequest("Email cannot be empty.");
-            }
-
-            // Reuse the same anti-spam guard as subscription requests.
-            string clientIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            string trackerKey = $"{email}-{clientIp}";
-
-            if (!IsRequestAllowed(trackerKey))
-            {
-                return BadRequest("Too many newsletter attempts. Please try again later.");
-            }
-
-            var error = await NewsletterService.UnsubscribeAsync(email, _logger, _environment, ct);
-
-            if (error != null)
-            {
-                return BadRequest(error);
-            }
-
-            return Ok("Unsubscription successful.");
-        }
-
-        private static bool IsRequestAllowed(string key)
-        {
-            var now = DateTime.UtcNow;
-            if (!RequestTracker.TryGetValue(key, out var value))
-            {
-                value = [now];
-                RequestTracker[key] = value;
-                return true;
-            }
-
-            value.RemoveAll(time => now - time > RequestThreshold);
-
-            if (value.Count >= MaxRequestsPerMinute)
-            {
-                return false;
-            }
-
-            value.Add(now);
-            return true;
-        }
+        return Ok(subscribe ? "Subscription successful." : "Unsubscription successful.");
     }
 }
