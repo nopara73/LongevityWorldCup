@@ -3583,6 +3583,17 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
         grid-template-columns: minmax(0, 2fr) minmax(min(70%, 17rem), 3fr);
         padding: min(0.75rem, 12px);
     }
+
+    /* Clipboard denial replaces the preview with a full-width URL. */
+    .play-hub-route .lwc-share.is-recovering {
+        padding-block: 8px;
+        gap: 8px;
+    }
+
+    .play-hub-route .lwc-share.is-recovering .lwc-share__destination-icon {
+        width: min(2.1rem, 44px);
+        height: min(2.1rem, 44px);
+    }
 }
 
 @media print {

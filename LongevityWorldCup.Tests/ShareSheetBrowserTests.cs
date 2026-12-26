@@ -58,6 +58,15 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await AssertFitAsync(page.Locator(".lwc-share"));
         await page.Keyboard.PressAsync("Shift+Tab");
         await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=email]")).ToBeFocusedAsync();
+
+        await page.EvaluateAsync("() => { navigator.clipboard.writeText = async () => { throw new Error('denied'); }; }");
+        await page.Locator(".lwc-share__copy").ClickAsync();
+        var manual = page.Locator(".lwc-share__manual");
+        await Assertions.Expect(manual).ToHaveValueAsync("https://longevityworldcup.com/join?track=pro");
+        await Assertions.Expect(manual).ToBeFocusedAsync();
+        await AssertFitAsync(page.Locator(".lwc-share"));
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=x]")).ToBeFocusedAsync();
     }
 
     [Theory]
