@@ -359,7 +359,70 @@ public sealed class AutocompleteInteractionBrowserTests(
         Assert.Equal(value, await input.InputValueAsync());
     }
 
-    internal static async Task<IPage> PrepareAsync(IBrowserContext context, string path)
+    [Theory]
+    [InlineData("/select-athlete", "**/api/data/athletes", "#playAthleteInput", "#playAthleteInput")]
+    [InlineData("/edit-profile", "**/api/data/flags", "#flagDisplayInput", "#personalLinkInput")]
+    [InlineData("/longevitymaxxing", "**/api/data/athletes", "#lmxSignupAthlete", "#lmxSignupTimeZoneButton")]
+    public async Task LateSuggestionsDoNotTakeThePressedField(string path, string endpoint, string search, string target)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await ConfigureDirectoryAsync(context, path);
+        var page = await context.NewPageAsync();
+        var pending = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync(endpoint, route => pending.TrySetResult(route));
+        await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        if (path == "/longevitymaxxing")
+            await page.Locator(".lmx-identity-options label").Filter(new() { HasText = "Yes" }).ClickAsync();
+        var request = await pending.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        var input = page.Locator(search);
+        if (path == "/edit-profile") await Assertions.Expect(input).ToHaveValueAsync("Hungary");
+        await input.FillAsync("a");
+        await input.EvaluateAsync("""
+            async el => {
+                await document.fonts.ready;
+                el.scrollIntoView({block: 'center', behavior: 'instant'});
+            }
+            """);
+        var field = page.Locator(target);
+        await field.EvaluateAsync("el => el.addEventListener('click', () => window.fieldClicked = true, {once:true})");
+        await PhoneKeyboardTapBrowserTests.TapDuringUpdateAsync(field, async () =>
+        {
+            var response = await page.RunAndWaitForResponseAsync(async () =>
+            {
+                if (path == "/edit-profile") await request.FallbackAsync();
+                else await request.FulfillAsync(new()
+                {
+                    ContentType = "application/json",
+                    Body = System.Text.Json.JsonSerializer.Serialize(Enumerable.Range(1, 6)
+                        .Select(i => new { Name = $"Athlete {i}", AthleteSlug = $"athlete-{i}", Biomarkers = Array.Empty<object>() }))
+                });
+            }, endpoint);
+            await response.FinishedAsync();
+        });
+        Assert.True(await page.EvaluateAsync<bool>("window.fieldClicked === true"));
+        await Assertions.Expect(input).ToHaveValueAsync("a");
+        if (path == "/longevitymaxxing")
+        {
+            await Assertions.Expect(page.Locator("#lmxSignupTimeZoneSearch")).ToBeVisibleAsync();
+            return;
+        }
+        await Assertions.Expect(field).ToBeFocusedAsync();
+        var option = page.Locator(search + "-autocomplete-list [role=option]").First;
+        if (path == "/edit-profile")
+        {
+            await Assertions.Expect(page.Locator("#flagDisplayInputError")).ToHaveTextAsync("Flag must be at least 3 characters long.");
+            await Assertions.Expect(option).ToBeHiddenAsync();
+            await input.FillAsync("United");
+            await Assertions.Expect(page.Locator("#flagDisplayInputError")).ToBeHiddenAsync();
+        }
+        await Assertions.Expect(option).ToBeVisibleAsync();
+    }
+
+    private static async Task ConfigureDirectoryAsync(IBrowserContext context, string path)
     {
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         await context.RouteAsync("**/api/data/flags", route => route.FulfillAsync(new()
@@ -384,6 +447,11 @@ public sealed class AutocompleteInteractionBrowserTests(
                 localStorage.setItem('hasApplication','true');
                 """);
         }
+    }
+
+    internal static async Task<IPage> PrepareAsync(IBrowserContext context, string path)
+    {
+        await ConfigureDirectoryAsync(context, path);
         var page = await context.NewPageAsync();
         await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         if (path == "/apply")

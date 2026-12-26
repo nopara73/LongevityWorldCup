@@ -683,6 +683,25 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task PhoneMedals_KeepTheTintOnAlternatingRowsAfterSearch(bool dark)
+    {
+        var (context, page) = await OpenAsync(390, 844, dark);
+        await using var _ = context;
+        var search = page.Locator("#athleteSearch");
+        var silver = page.Locator("#rank-2");
+        await Assertions.Expect(silver).ToBeVisibleAsync();
+        var tint = await silver.EvaluateAsync<string>("row => getComputedStyle(row).backgroundImage");
+        Assert.StartsWith("linear-gradient(", tint);
+
+        await search.FillAsync("zzzz-no-athlete");
+        await Assertions.Expect(page.Locator(".no-results")).ToBeVisibleAsync();
+        await search.FillAsync("");
+        await Assertions.Expect(silver).ToHaveCSSAsync("background-image", tint);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task FlagMedals_FollowTheRankBeforeHydrationAndThroughSearch(bool javaScript)
     {
         await using var context = await NewContextAsync(Browser, App, new() { JavaScriptEnabled = javaScript });

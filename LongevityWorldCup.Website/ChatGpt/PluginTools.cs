@@ -7,8 +7,12 @@ using ModelContextProtocol.Protocol;
 namespace LongevityWorldCup.Website.ChatGpt;
 
 // One definition drives both the advertised schema and server-side validation.
-internal sealed record PluginTool(string Name, Type Output, string Description, PluginTool.Field[] Fields, bool Card = false)
+internal sealed record PluginTool(string Name, Type Output, string Summary, PluginTool.Field[] Fields, bool Card = false)
 {
+    public string Description => Card
+        ? "Shows a card. Use only for a requested result, never for background research. " + Summary
+        : Summary;
+
     internal sealed record Field(string Name, string Type, string Description, bool Required,
         int Limit = 200, string[]? Options = null, int? Min = null, int? Max = null)
     {
@@ -54,8 +58,8 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
             : Description;
     }
 
-    public const string Resource = "ui://longevity-world-cup/card-v6.html";
-    public const string PreviousResource = "ui://longevity-world-cup/card-v5.html";
+    public const string Resource = "ui://longevity-world-cup/card-v7.html";
+    public const string PreviousResource = "ui://longevity-world-cup/card-v6.html";
     public const string Mime = "text/html;profile=mcp-app";
 
     private static Field Text(string name, string help, bool required = true, int size = 120, params string[] choices)
@@ -81,8 +85,8 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
 
     private static IEnumerable<PluginTool> Define()
     {
-        yield return new("check_entry", typeof(EntryResult), "Which Longevity World Cup tracks can I enter? Check one draw against Amateur and Pro. " +
-            "Use marker IDs only, never values or dates. Omit markers to explain how to apply. No submission.", [
+        yield return new("check_entry", typeof(EntryResult), "Check a user's single draw against Amateur and Pro when they ask which tracks they can enter. " +
+            "Use marker IDs only, never values or dates. Omit markers only for a requested entry checklist. For rules or examples use get_guide with topic markers. No submission.", [
             new("markers", "array", "Distinct marker IDs from ONE draw. RDW means RDW-CV. CRP includes hs-CRP. " +
                 "Use the same differential IDs for percentages or counts with WBC. Do not infer results from a panel name.",
                 false, Options: BiomarkerPanelRequirements.Bortz.Select(m => m.Id).ToArray()),
@@ -130,8 +134,8 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
         yield return new("list_events", typeof(EventList), "List public competition events by year, event type or athlete. Only individual athlete timelines include accepted test announcements. For recent shared news use get_highlights.",
             [Int("year", "UTC Event year through the current year, which may differ from the test year.", false, 1900),
              Text("type", "Optional LWC Event type.", false, 48, Enum.GetNames<EventType>()), Athlete, Page], Card: true);
-        yield return new("get_guide", typeof(GuideResult), "Read World Cup rules, history, Rejuvenation Olympics transition or Challenge scoring.",
-            [Text("topic", "Guide", true, 30, "rules", "history", "rejuvenation-olympics", "challenge"), Page]);
+        yield return new("get_guide", typeof(GuideResult), "Read World Cup facts without a card. Use markers for Amateur and Pro marker names, IDs and counts, including when fact-checking examples or writing. No individual assessment. Also covers rules, history, Rejuvenation Olympics and Challenge scoring.",
+            [Text("topic", "Guide", true, 30, "markers", "rules", "history", "rejuvenation-olympics", "challenge"), Page]);
         yield return new("open_calculator", typeof(CalculatorResult), "Show a calculator card for entering a single draw locally when requested or when the packaged script is unavailable. Takes no arguments. The server receives no measurements.", [], Card: true);
         yield return new("get_proof_redaction_guide", typeof(CensorResult), "Get LWC proof redaction rules and a link to the on-device editor. Takes no arguments. The user marks and checks each page in the editor. This tool cannot receive, edit or submit files.", [], Card: true);
         yield return new("preview_rank", typeof(RankPreview), "Estimate a hypothetical place in Ultimate, track and clock league standings. Takes only a clock and an unrounded signed age difference. Exact ties return a range. No entry is submitted.",
@@ -161,9 +165,8 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
 
     public Tool Describe()
     {
-        var ui = new JsonObject();
-        if (Card) ui["resourceUri"] = Resource;
-        var schemes = new JsonArray(new JsonObject { ["type"] = "noauth" });
+        var meta = new JsonObject { ["securitySchemes"] = new JsonArray(new JsonObject { ["type"] = "noauth" }) };
+        if (Card) meta["ui"] = new JsonObject { ["resourceUri"] = Resource };
         return new Tool
         {
             Name = Name, Description = Description,
@@ -175,7 +178,7 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
             OutputSchema = JsonSerializer.SerializeToElement(JsonSerializerOptions.Web.GetJsonSchemaAsNode(Output,
                 new JsonSchemaExporterOptions { TreatNullObliviousAsNonNullable = true })),
             Annotations = new() { ReadOnlyHint = true, DestructiveHint = false, OpenWorldHint = false, IdempotentHint = true },
-            Meta = new JsonObject { ["securitySchemes"] = schemes, ["ui"] = ui }
+            Meta = meta
         };
     }
 }

@@ -10,7 +10,7 @@ public sealed record CustomEventLinkPreview(
     string Description,
     string Image);
 
-public sealed class CustomEventLinkPreviewService(IHttpClientFactory httpClientFactory, ILogger<CustomEventLinkPreviewService> log, YouTubePreviewService youtube)
+public sealed class CustomEventLinkPreviewService(IHttpClientFactory httpClientFactory, ILogger<CustomEventLinkPreviewService> log, YouTubePreviewService youtube, AssetVersionProvider? versions = null)
 {
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
     private readonly ILogger<CustomEventLinkPreviewService> _log = log;
@@ -27,8 +27,8 @@ public sealed class CustomEventLinkPreviewService(IHttpClientFactory httpClientF
         if (CustomEventArtwork.ForUrl(normalizedUrl) is { } artwork)
             return pagePreview is null
                 ? new(normalizedUrl, GetDomain(normalizedUrl) is "longevityworldcup.com" ? "Longevity World Cup" : GetDomain(normalizedUrl),
-                    artwork.PreviewTitle ?? GetDomain(normalizedUrl), artwork.PreviewDescription ?? "", artwork.PublicUrl)
-                : pagePreview with { Image = artwork.PublicUrl };
+                    artwork.PreviewTitle ?? GetDomain(normalizedUrl), artwork.PreviewDescription ?? "", artwork.PublicUrl(versions))
+                : pagePreview with { Image = artwork.PublicUrl(versions) };
         return pagePreview;
     }
 

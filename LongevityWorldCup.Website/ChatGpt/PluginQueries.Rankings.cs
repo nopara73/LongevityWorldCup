@@ -139,7 +139,7 @@ internal sealed partial class PluginQueries
         var better = rows.TakeWhile(row => row.EffectiveAgeReductionYears < difference).Count();
         var equal = rows.Skip(better).TakeWhile(row => row.EffectiveAgeReductionYears == difference).Count();
         var ahead = better == 0 ? null : ScoredRow(rows[better - 1], clock);
-        return new(view.Name, Site + view.HtmlPath, better + 1, better + equal + 1, rows.Count + 1,
+        return new(view.Name, Site + view.HtmlPath + PluginHost.Campaign, better + 1, better + equal + 1, rows.Count + 1,
             ahead, difference - ahead?.Score);
     }
 

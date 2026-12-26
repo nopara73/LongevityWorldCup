@@ -15,6 +15,7 @@ public sealed class AthleteNameSearchBrowserTests(
     [InlineData("Martin Helstáb", "helstab martin", "Martin", "Helstáb")]
     [InlineData("Le\u0301a Noe\u0308l", "lea noel", "Le\u0301a", "Noe\u0308l")]
     [InlineData("Oﬃce Athlete", "offi", "Oﬃ")]
+    [InlineData("Martin Helstáb", "helstba martn", "Martin", "Helstáb")]
     public async Task Search_HighlightsOriginalSpellingAndPreservesSelectedIdentity(
         string name, string query, params string[] highlights)
     {
@@ -34,6 +35,36 @@ public sealed class AthleteNameSearchBrowserTests(
         await page.WaitForFunctionAsync("() => location.pathname === '/dashboard' && sessionStorage.getItem('selectedAthlete') !== null");
         Assert.Equal(name, await page.EvaluateAsync<string>("JSON.parse(sessionStorage.getItem('selectedAthlete')).Name"));
         Assert.Equal(name, await page.EvaluateAsync<string>("localStorage.getItem('selectedAthleteName')"));
+    }
+
+    [Fact]
+    public async Task Search_FullNamesWinBeforeTheLimitAndTiedCorrectionsRequireAChoice()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await PrepareAsync(context, ["Joanna", "Annette", "Anna", "Annie", "Anne", "Ann", "Marie O’Neil", "Marie O’Neal"]);
+        var input = page.Locator("#playAthleteInput");
+        var names = page.Locator(".athlete-suggestions [role=option] .athlete-option-name");
+        await input.FillAsync("ann");
+        await Assertions.Expect(names.First).ToHaveTextAsync("Ann");
+        await input.FillAsync("marie oneil");
+        await Assertions.Expect(names).ToHaveTextAsync(["Marie O’Neil"]);
+        await input.FillAsync("marie onell");
+        await Assertions.Expect(names).ToHaveTextAsync(["Marie O’Neil", "Marie O’Neal"]);
+        await input.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#playConfirmAthleteBtn")).ToBeDisabledAsync();
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('selectedAthleteName')"));
+    }
+
+    [Fact]
+    public async Task Search_NeverGuessesFromBlankPunctuationNumbersOrAcrossAliases()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await PrepareAsync(context, ["Siim Land"]);
+        Assert.Empty(await page.EvaluateAsync<string[]>("""
+            () => ['', '  ', '!', '123', '１２３', 'sn', 'si1m', 'landsiim'].filter(query =>
+                window.findSimilarNames(query, [{ name: 'Siim Land', displayName: 'Siim Land',
+                    matches: term => 'siim land ! 123'.includes(term) }]).length)
+            """));
     }
 
     [Theory]

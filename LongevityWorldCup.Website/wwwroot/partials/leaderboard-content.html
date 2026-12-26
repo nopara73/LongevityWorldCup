@@ -314,12 +314,12 @@
                 <div class="athlete-header-anchor">
                     <div class="modal-sticky-header" id="modalStickyHeader">
                         <div class="modal-scroll-progress" id="modalScrollProgress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Scroll progress"></div>
+                        <button class="sticky-close-btn" id="stickyCloseBtn" aria-label="Close athlete details">&times;</button>
                         <div class="sticky-header-left">
                             <img class="sticky-athlete-portrait" id="stickyAthletePortrait" alt="" aria-hidden="true" hidden>
                             <span class="sticky-athlete-name" id="stickyAthleteName"></span>
                             <span class="sticky-pro-badge" id="stickyProBadge"></span>
                         </div>
-                        <button class="sticky-close-btn" id="stickyCloseBtn" aria-label="Close athlete details">&times;</button>
                         <div class="athlete-steps" role="group" aria-label="Browse athletes" hidden>
                             <button type="button" class="athlete-step" data-step="previous" aria-label="Previous athlete" disabled><i class="fa fa-chevron-left" aria-hidden="true"></i></button>
                             <button type="button" class="athlete-step" data-step="next" aria-label="Next athlete" disabled><i class="fa fa-chevron-right" aria-hidden="true"></i></button>
@@ -373,6 +373,9 @@
                         </a>
                         <a id="mediaContact" href="#" target="_blank" rel="noopener" class="modal-link" aria-label="Contact the athlete">
                             <i class="fa fa-envelope"></i> Media contact
+                        </a>
+                        <a id="editOwnProfile" class="modal-link" style="display: none">
+                            <i class="fas fa-pen" aria-hidden="true"></i> Edit profile
                         </a>
                     </div>
                     <nav id="athleteRankings" aria-label="Competition rankings" hidden></nav>

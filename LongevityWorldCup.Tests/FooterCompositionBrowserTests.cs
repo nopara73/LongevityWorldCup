@@ -21,7 +21,7 @@ public sealed class FooterCompositionBrowserTests(
         "https://www.instagram.com/LongevityWorldCup/", "https://www.youtube.com/@longevityworldcup",
         "https://x.com/LongevityWorldC", "https://primal.net/p/npub1dgxhzvhhca4hrpzmakc2n8hpvmawtvlacdy80r4wsaghf4h5486sg8tqtl",
         "https://www.reddit.com/r/LongevityWorldCup/", "https://www.threads.com/@longevityworldcup",
-        "https://mastodon.social/@longevityworldcup", "https://t.me/longevityworldcup", "/feeds/events.rss", "/events#eventBoardTitle",
+        "https://mastodon.social/@longevityworldcup", "https://t.me/longevityworldcup", "/feeds/events.rss", "/events#webPushToggle",
         "/plugin/support#mcp", "/swagger/index.html"
     ];
 

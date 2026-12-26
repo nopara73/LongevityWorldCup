@@ -1,7 +1,8 @@
-import { copyFileSync, readdirSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { scriptImports, versionScriptImports } from "./version-script-imports.mjs";
 import { vendorScripts } from "./vendor-scripts.mjs";
 
 // These classic scripts were extracted from HTML without changing their global
@@ -15,4 +16,10 @@ for (const name of readdirSync(join(websiteRoot, "Frontend")).filter(name => nam
 
 for (const [name, packagePath] of Object.entries(vendorScripts)) {
     copyFileSync(join(websiteRoot, "node_modules", packagePath), join(websiteRoot, "wwwroot/js", name));
+}
+
+const outputRoot = join(websiteRoot, "wwwroot/js");
+for (const name of scriptImports.keys()) {
+    const output = join(outputRoot, name);
+    writeFileSync(output, versionScriptImports(outputRoot, name, readFileSync(output)));
 }

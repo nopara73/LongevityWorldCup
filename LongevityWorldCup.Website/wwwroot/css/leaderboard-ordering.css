@@ -229,7 +229,7 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
 
     /* Defer distant rows only in the compact layout. Reserve the usual
        44px of content, then remember each row's actual height as it wraps. */
-    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] {
+    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name]:where(:not([aria-hidden="true"])) {
         content-visibility:auto; contain-intrinsic-block-size:auto 44px;
     }
     /* Keep the row as the scroll anchor while its cells become visible. */
@@ -272,8 +272,8 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
 /* Keep both the values and long names out of the fixed rail. At very
    narrow container widths leave room for the rank, portrait and name. */
 @media (max-width:768px) {
-    #athleteLeaderboard.has-rank-rail.leaderboard--ordered > table > thead > tr,
-    #athleteLeaderboard.has-rank-rail.leaderboard--ordered > table > tbody > tr[data-athlete-name] {
+    #athleteLeaderboard.has-rank-rail.leaderboard--ordered > table > thead:where(:not([data-short-search])) > tr,
+    #athleteLeaderboard.has-rank-rail.leaderboard--ordered > table > tbody:where(:not(.leaderboard-search-results)) > tr[data-athlete-name] {
         padding-right:clamp(.75rem,100% - 10rem,calc(var(--rail-clearance, 48px) + 8px));
     }
 }

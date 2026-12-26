@@ -6,6 +6,7 @@ The [workflow](skills/world-cup/SKILL.md) starts with the user's question. A lis
 
 | Request | Received by the LWC tool server | Result |
 | --- | --- | --- |
+| Which markers does each track use? | `get_guide` with `{"topic":"markers"}` | Both lists and counts, without an eligibility card. Compare hypothetical examples locally. |
 | Can I enter? | Marker IDs from one draw, optional draw year | Amateur and Pro coverage from the application's panel requirements and the season cutoff |
 | What is my score? | No measurements. The optional calculator card takes no tool arguments. | The packaged Python script runs in the host, or the card scores one pasted block locally. |
 | Where would I rank? | Clock and unrounded signed difference | Hypothetical Ultimate, track and clock league placements, current neighbors, the gap to the next competitor and a range for exact ties |

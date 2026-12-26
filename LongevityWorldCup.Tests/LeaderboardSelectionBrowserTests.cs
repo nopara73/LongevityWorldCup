@@ -107,6 +107,8 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
 
         var mark = page.Locator(".league-emblem-mark.fi-cyberspace");
         var badge = page.Locator(".league-emblem-badge.fi-hu");
+        await Assertions.Expect(mark).ToHaveCSSAsync("background-image", new System.Text.RegularExpressions.Regex(@"/assets/flags/cyberspace\.svg"));
+        await Assertions.Expect(mark).ToHaveCSSAsync("box-shadow", "none");
         foreach (var flag in new[] { mark, badge })
             await Assertions.Expect(flag).ToHaveCSSAsync("background-size", "contain");
 

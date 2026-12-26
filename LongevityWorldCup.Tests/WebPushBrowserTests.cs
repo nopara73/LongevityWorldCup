@@ -1,7 +1,5 @@
 using System.Text.Json;
-using LongevityWorldCup.Website;
-using LongevityWorldCup.Website.Business;
-using Microsoft.Extensions.DependencyInjection;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Xunit;
 
@@ -19,7 +17,7 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
     public async Task Bell_RequiresClickPersistsOptInAndCanUnsubscribe(int width, bool dark)
     {
         await using var app = await BrowserTestApp.StartAsync();
-        Configure(app);
+        app.ConfigureWebPush();
         await using var context = await Browser.NewContextAsync(new() { ViewportSize = new() { Width = width, Height = 850 }, Permissions = ["notifications"], ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light });
         await context.GrantPermissionsAsync(["notifications"], new() { Origin = app.BaseAddress.GetLeftPart(UriPartial.Authority) });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
@@ -73,6 +71,11 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         await page.WaitForFunctionAsync("() => window.pushAnimations.includes('event-push-ring')");
         await Assertions.Expect(page.Locator("#webPushStatus")).ToHaveAttributeAsync("data-tone", "success");
         Assert.Equal(1, await page.EvaluateAsync<int>("window.pushPermissionRequests"));
+        var about = await context.NewPageAsync();
+        await about.GotoAsync(app.BaseAddress + "about");
+        var shortcut = about.Locator(".footer .footer-push-link");
+        var lit = new Regex(@"\bis-on\b");
+        await Assertions.Expect(shortcut).ToHaveClassAsync(lit);
         // Reload starts an asynchronous preference refresh after document load.
         // Observe its final configuration response before asserting the restored UI.
         var refreshed = await page.RunAndWaitForResponseAsync(async () => await page.ReloadAsync(),
@@ -86,6 +89,9 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "false");
         await Assertions.Expect(page.Locator("#webPushStatus")).ToHaveTextAsync("Announcement notifications off.");
         await Assertions.Expect(page.Locator("#webPushStatus")).ToHaveAttributeAsync("data-tone", "info");
+        await Assertions.Expect(shortcut).Not.ToHaveClassAsync(lit);
+        await about.ReloadAsync();
+        await Assertions.Expect(shortcut).Not.ToHaveClassAsync(lit);
         using var client = app.CreateClient();
         using var worker = await client.GetAsync("/js/web-push-worker.js?v=test");
         Assert.Equal("/", Assert.Single(worker.Headers.GetValues("Service-Worker-Allowed")));
@@ -98,7 +104,7 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
     public async Task Bell_WaitsForSlowNativeRegistrationAndRemovesSubscriptionsAfterItsDeadline(int delay, bool enabled)
     {
         await using var app = await BrowserTestApp.StartAsync();
-        Configure(app);
+        app.ConfigureWebPush();
         await using var context = await Browser.NewContextAsync();
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var subscription = JsonSerializer.Serialize(WebPushTests.Subscription(), new JsonSerializerOptions(JsonSerializerDefaults.Web));
@@ -191,12 +197,13 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Switch_HoldsItsPlaceAndStaysStillThroughQuickBackgroundChecks(bool subscribed)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Switch_HoldsItsPlaceAndStaysStillThroughQuickBackgroundChecks(bool subscribed, bool optOut)
     {
         await using var app = await BrowserTestApp.StartAsync();
-        Configure(app);
+        app.ConfigureWebPush();
         await using var context = await Browser.NewContextAsync(new()
         {
             ViewportSize = new() { Width = 390, Height = 844 },
@@ -272,6 +279,20 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         Assert.Equal([$"{state}|fas fa-bell|0"], await page.EvaluateAsync<string[]>("() => [...window.testLooks]"));
         Assert.Equal(restingColor, await bell.EvaluateAsync<string>(trackColor));
 
+        if (optOut)
+        {
+            // Press the still-lit switch before the background check finishes.
+            await Assertions.Expect(bell).ToBeEnabledAsync();
+            await bell.PressAsync("Enter");
+            Assert.Equal("off", await page.EvaluateAsync<string>("localStorage.lwcPush"));
+            await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "false");
+            await check.ContinueAsync();
+            await Assertions.Expect(bell).ToHaveAttributeAsync("data-state", "off");
+            Assert.False(await page.EvaluateAsync<bool>("async () => (await LwcWebPush.state()).enabled"));
+            Assert.True(await page.EvaluateAsync<bool>("window.testSubscription === null"));
+            return;
+        }
+
         // A check that runs long shows that it is working.
         await page.Clock.FastForwardAsync(400);
         await Assertions.Expect(bell).ToHaveAttributeAsync("data-state", "busy");
@@ -287,7 +308,7 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
     public async Task Bell_EarlyPressIsNotMovedByTheDeferredOpeningScroll()
     {
         await using var app = await BrowserTestApp.StartAsync();
-        Configure(app);
+        app.ConfigureWebPush();
         await using var context = await Browser.NewContextAsync(new()
         {
             ViewportSize = new() { Width = 1280, Height = 720 },
@@ -323,12 +344,13 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         var before = Assert.IsType<LocatorBoundingBoxResult>(await bell.BoundingBoxAsync());
         await page.Mouse.MoveAsync(before.X + before.Width / 2, before.Y + before.Height / 2);
         await page.Mouse.DownAsync();
-        // The calendar disappears while the press is held. Neither the heading
-        // width nor the deferred opening scroll may move the bell out from under it.
+        // The data can arrive during the press, but the feed waits for the click to render.
         var feed = await pendingFeed.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await feed.FulfillAsync(new() { ContentType = "application/json", Body = "[]" });
-        await page.Locator(".events-empty-row").WaitForAsync();
+        await page.EvaluateAsync("async () => { await Promise.all([window.getSharedEvents(), window.getSharedAthletes()]); }");
         await page.Clock.FastForwardAsync(600);
+        var emptyRow = page.Locator(".events-empty-row");
+        await Assertions.Expect(emptyRow).ToHaveCountAsync(0);
         var after = Assert.IsType<LocatorBoundingBoxResult>(await bell.BoundingBoxAsync());
         Assert.InRange(Math.Abs(before.X - after.X), 0, 0.5);
         Assert.InRange(Math.Abs(before.Y - after.Y), 0, 0.5);
@@ -341,6 +363,7 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
             && response.Url.EndsWith("/api/web-push/subscribe", StringComparison.Ordinal));
         Assert.True(response.Ok);
         await response.FinishedAsync();
+        await Assertions.Expect(emptyRow).ToBeVisibleAsync();
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "true");
     }
 
@@ -409,14 +432,5 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         Assert.False(result.GetProperty("draftNavigated").GetBoolean());
         Assert.Equal(new Uri(App.BaseAddress, "rejuvenation-olympics").ToString(), result.GetProperty("campaignOpened").GetString());
         Assert.Equal(new Uri(App.BaseAddress, "assets/social/rejuvenation-olympics.png").ToString(), result.GetProperty("campaign").GetProperty("image").GetString());
-    }
-
-    private static void Configure(BrowserTestApp app)
-    {
-        var runtime = app.Services.GetRequiredService<Config>();
-        var test = WebPushTests.Configured();
-        runtime.WebPushVapidSubject = test.WebPushVapidSubject;
-        runtime.WebPushVapidPublicKey = test.WebPushVapidPublicKey;
-        runtime.WebPushVapidPrivateKey = test.WebPushVapidPrivateKey;
     }
 }
