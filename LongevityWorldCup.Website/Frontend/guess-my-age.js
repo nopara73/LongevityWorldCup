@@ -292,10 +292,22 @@ function showGmaControls() {
     gmaCard.classList.add('gma-controls-ready');
 }
 
-function focusGmaControl(control) {
+function revealGmaControl(control) {
     // Reveal only the focused control so the portrait stays in view whenever it fits.
-    control.focus({ preventScroll: true });
     control.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant', container: 'nearest' });
+}
+
+function focusGmaControl(control) {
+    control.focus({ preventScroll: true });
+    revealGmaControl(control);
+}
+
+// A shorter viewport can shrink the dialog and text zoom can grow the card.
+// Keep the current control in reach without refocusing or selecting its text.
+function keepGmaFocusInView() {
+    const control = document.activeElement;
+    if (!gmaCard.contains(control) || gmaCard.classList.contains('gma-done')) return;
+    if (modalContent.matches('.guess-mode:not(.gma-result-ready)')) revealGmaControl(control);
 }
 
 // Keep native range dragging and keyboard navigation. A stationary thumb
@@ -510,8 +522,13 @@ if (typeof ResizeObserver === 'function') {
     const geometryObserver = new ResizeObserver(syncGmaGeometry);
     geometryObserver.observe(gmaSliderWrap);
     geometryObserver.observe(gmaRange);
+
+    const focusObserver = new ResizeObserver(keepGmaFocusInView);
+    focusObserver.observe(modalContent);
+    focusObserver.observe(gmaCard);
 } else {
     window.addEventListener('resize', () => window.requestAnimationFrame(syncGmaGeometry), { passive: true });
+    window.addEventListener('resize', keepGmaFocusInView);
 }
 
 function startGmaResultPrelude(presentation) {

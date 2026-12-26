@@ -147,6 +147,37 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Theory]
+    [InlineData(320, 568, 285)]
+    [InlineData(1280, 900, 480)]
+    public async Task GuessStage_ResizingKeepsTheFocusedControlInView(int width, int height, int shortHeight)
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            IsMobile = width == 320, HasTouch = width == 320, ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = width, Height = height }
+        });
+        var page = await OpenInputRoundAsync(context, 200);
+        var entry = page.Locator("#gmaEntry");
+        if (width == 320) await entry.TapAsync();
+        await page.Keyboard.TypeAsync("37");
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await page.SetViewportSizeAsync(width, shortHeight);
+        await Assertions.Expect(entry).ToBeFocusedAsync();
+        await Assertions.Expect(entry).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.Equal(1, await entry.EvaluateAsync<int>("input => input.selectionStart"));
+
+        await page.SetViewportSizeAsync(width, height);
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Tab");
+        var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
+        await Assertions.Expect(submit).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(width, shortHeight);
+        await Assertions.Expect(submit).ToBeInViewportAsync(new() { Ratio = 1 });
+        await Assertions.Expect(submit).ToBeFocusedAsync();
+        await Assertions.Expect(entry).ToHaveValueAsync("37");
+    }
+
+    [Theory]
     [InlineData(320, 568)]
     [InlineData(568, 240)]
     public async Task GuessStage_EnlargedTouchRoundsKeepTheActiveControlAndErrorVisible(int width, int height)
