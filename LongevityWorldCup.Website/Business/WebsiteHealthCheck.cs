@@ -20,14 +20,18 @@ public sealed class WebsiteHealthCheck(DatabaseManager database, AthleteDataServ
             if (!File.Exists(_database.DbPath))
                 return HealthCheckResult.Unhealthy("Website database file is unavailable.");
 
-            // Exercise the public feed's required row and the persisted roster even
-            // when the in-memory snapshots are warm. EXISTS stops at the first row.
+            // A readable revision can stay frozen if a trigger is missing. Check
+            // the refresh dependencies without scanning Events or changing data.
             var feedRevision = await _database.RunAsync(async sqlite =>
             {
                 using var command = sqlite.CreateCommand();
                 command.CommandText = """
                     SELECT Revision FROM PublicEventFeedRevision
-                    WHERE Id = 1 AND EXISTS (SELECT 1 FROM Athletes);
+                    WHERE Id = 1 AND EXISTS (SELECT 1 FROM Athletes)
+                      AND (SELECT count(*) FROM sqlite_schema
+                           WHERE type = 'trigger' AND tbl_name = 'Events' COLLATE NOCASE
+                             AND name COLLATE NOCASE IN ('TR_PublicEvents_Insert', 'TR_PublicEvents_Update',
+                                                         'TR_PublicEvents_Delete', 'TR_PublicEvents_Restorations')) = 4;
                     """;
                 return await command.ExecuteScalarAsync(cancellationToken);
             }, cancellationToken);

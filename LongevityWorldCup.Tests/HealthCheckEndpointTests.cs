@@ -82,6 +82,8 @@ public sealed class HealthCheckFailureTests
     [InlineData("DELETE FROM PublicEventFeedRevision")]
     [InlineData("UPDATE PublicEventFeedRevision SET Revision = 'invalid'")]
     [InlineData("DROP TABLE PublicEventFeedRevision")]
+    [InlineData("DROP TRIGGER TR_PublicEvents_Update")]
+    [InlineData("DROP TABLE Events")]
     [InlineData("DELETE FROM Athletes")]
     public async Task HealthEndpoint_RejectsMissingDatabaseStateEvenWithACachedRoster(string sql)
     {
