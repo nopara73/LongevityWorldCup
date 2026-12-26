@@ -245,6 +245,15 @@
     display: inline-flex !important;
 }
 
+/* Pin Close when the ages need scrolling. The float takes no space in the game grid. */
+#detailsModal .modal-content.guess-mode.gma-result-ready:has(.gma-needs-scroll) > #closeAthleteDetailsModal {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    left: env(safe-area-inset-left, 0px);
+    float: left;
+    margin-bottom: calc(-1 * var(--athlete-frame-control, 44px));
+}
+
 /* Keep the profile's ranking tiles and links out of the game grid and tab order. */
 #detailsModal .modal-content.guess-mode #athlete-profile > :not(#guessAgeContainer):not(.portrait-wrapper) {
     display: none;
@@ -2313,6 +2322,20 @@
             min-height: 44px;
             padding: 6px min(0.6rem, 12px);
         }
+    }
+}
+
+/* Use the card's spare width and trim padding to fit the heading above enlarged ages. */
+@media (max-height: 300px) {
+    #detailsModal .modal-content.guess-mode.gma-result-ready .chrono-age-heading {
+        width: max-content;
+        max-width: calc(100% + 2 * (var(--gma-card-inset) - 8px));
+    }
+    #detailsModal .gma-result-ready #gmaRealBubble {
+        padding-block: min(0.4rem, 6px);
+    }
+    #detailsModal .gma-result-ready #gmaBubble.gma-bubble-settled {
+        padding-block: min(0.27em, 6px);
     }
 }
 

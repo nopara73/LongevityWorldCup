@@ -249,6 +249,40 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(page.Locator("#gmaStatus")).ToContainTextAsync("Your guess: 35.");
     }
 
+    [Fact]
+    public async Task GuessStage_ShortResultsKeepBothAgesAndTheFocusedCloseInView()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 320, Height = 390 }
+        });
+        await context.RouteAsync("**/api/Guess/athlete-age**", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """{"previousCrowdAge":51,"crowdAge":51,"crowdCount":12,"actualAge":48,"guessAccepted":true}"""
+        }));
+        var page = await OpenInputRoundAsync(context, 200);
+        await page.Clock.InstallAsync();
+        await page.Locator("#gmaEntry").TapAsync();
+        await page.Keyboard.InsertTextAsync("35");
+        await PauseClockAsync(page);
+        await page.Keyboard.PressAsync("Enter");
+        var close = page.Locator("#closeAthleteDetailsModal");
+        await Assertions.Expect(close).ToBeFocusedAsync();
+        foreach (var (width, height) in new[] { (320, 390), (568, 240), (390, 844), (320, 285) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await Assertions.Expect(page.Locator("#gmaRealBubble")).ToBeInViewportAsync(new() { Ratio = 1 });
+            await Assertions.Expect(page.Locator("#gmaBubble")).ToBeInViewportAsync(new() { Ratio = 1 });
+            await Assertions.Expect(close).ToBeFocusedAsync();
+            await Assertions.Expect(close).ToBeInViewportAsync(new() { Ratio = 1 });
+        }
+        await page.Clock.ResumeAsync();
+        await close.TapAsync();
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+    }
+
     [Theory]
     [InlineData(320, 568, 285)]
     [InlineData(1280, 900, 480)]

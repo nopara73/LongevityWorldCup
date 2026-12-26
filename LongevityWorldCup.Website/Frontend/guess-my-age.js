@@ -314,8 +314,20 @@ function focusGmaControl(control) {
 // Keep the current control in reach without refocusing or selecting its text.
 function keepGmaFocusInView() {
     const control = document.activeElement;
-    if (!gmaCard.contains(control) || gmaCard.classList.contains('gma-done')) return;
-    if (modalContent.matches('.guess-mode:not(.gma-result-ready)')) revealGmaControl(control);
+    if (gmaCard.classList.contains('gma-done') || !modalContent.classList.contains('guess-mode')) return;
+    if (!modalContent.classList.contains('gma-result-ready')) {
+        if (gmaCard.contains(control)) revealGmaControl(control);
+        return;
+    }
+
+    // Scrolling to Close alone can hide both ages on short or zoomed screens.
+    // The ruler stays still during the answer's bounce. Leave room for the pin.
+    const answer = gmaSliderWrap.querySelector('#gmaRealBubble.is-settled');
+    if (!answer || control?.id !== 'closeAthleteDetailsModal') return;
+    const bottom = gmaSliderWrap.getBoundingClientRect().top + answer.offsetHeight + 16;
+    const overflow = bottom + modalContent.scrollTop - modalContent.getBoundingClientRect().bottom;
+    answer.classList.toggle('gma-needs-scroll', overflow > 0);
+    modalContent.scrollTo({ top: Math.max(0, Math.ceil(overflow)), behavior: 'instant' });
 }
 
 // Keep native range dragging and keyboard navigation. A stationary thumb
@@ -1921,6 +1933,7 @@ gmaSubmitBtn.addEventListener('click', async function () {
         cancelGmaMotionEphemera();
         focusGmaCloseControl();
         showGmaGap(userGuess, realAge, isFirstGuess ? 'first' : beatCrowd ? 'crowd' : 'plain');
+        keepGmaFocusInView();
 
         const outcomeDwell = userError === 0 && !prefersReducedGmaMotion()
             ? 16000
