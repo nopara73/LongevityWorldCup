@@ -9,6 +9,67 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData("amateur", 9)]
+    [InlineData("pro", 22)]
+    public async Task JoinLinkOpensOneTrackAndCopiesOnlyItsUrl(string track, int count)
+    {
+        await using var context = await ContextAsync(390, 844);
+        var page = await context.NewPageAsync();
+        var path = "/join?track=" + track;
+        var url = "https://longevityworldcup.com" + path;
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        var list = page.Locator(".play-join-biomarkers details[open]");
+        await Assertions.Expect(list).ToHaveCountAsync(1);
+        var title = $"{count} biomarkers needed";
+        await Assertions.Expect(list.Locator("summary")).ToHaveTextAsync(title);
+        var names = await list.Locator("li").AllTextContentsAsync();
+        Assert.Equal(count, names.Count);
+        var text = title + "\n\n" + string.Join("\n", names);
+        var trigger = page.Locator(".play-join-biomarkers-share:visible");
+        await trigger.TapAsync();
+        var email = page.Locator(".lwc-share__destination[data-network=email]");
+        Assert.Equal(text + "\n\n" + url, await email.EvaluateAsync<string>("a => new URL(a.href).searchParams.get('body')"));
+        await page.Locator(".lwc-share__copy").TapAsync();
+        Assert.Equal([url], await page.EvaluateAsync<string[]>("() => window.__copies"));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(trigger).ToBeFocusedAsync();
+
+        await page.EvaluateAsync("""
+            () => Object.defineProperty(navigator, 'share', { value: async data => { window.__shared = data; } })
+            """);
+        await trigger.TapAsync();
+        Assert.Equal([title, text, url], await page.EvaluateAsync<string[]>("() => [__shared.title, __shared.text, __shared.url]"));
+        await Assertions.Expect(list).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [InlineData(320, 640)]
+    [InlineData(844, 390)]
+    [InlineData(1280, 720)]
+    public async Task JoinShareKeepsEveryDestinationInViewAtDoubleTextSize(int width, int height)
+    {
+        await using var context = await ContextAsync(width, height);
+        var page = await context.NewPageAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/join?track=pro");
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
+        await page.Locator(".play-join-card--pro .play-join-biomarkers-share").ClickAsync();
+        await ExpectPreviewAsync(page);
+        await WaitForFiniteAnimationsAsync(page);
+        await AssertFitAsync(page.Locator(".lwc-share"));
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=email]")).ToBeFocusedAsync();
+
+        await page.EvaluateAsync("() => { navigator.clipboard.writeText = async () => { throw new Error('denied'); }; }");
+        await page.Locator(".lwc-share__copy").ClickAsync();
+        var manual = page.Locator(".lwc-share__manual");
+        await Assertions.Expect(manual).ToHaveValueAsync("https://longevityworldcup.com/join?track=pro");
+        await Assertions.Expect(manual).ToBeFocusedAsync();
+        await AssertFitAsync(page.Locator(".lwc-share"));
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=x]")).ToBeFocusedAsync();
+    }
+
+    [Theory]
     [InlineData("bortz")]
     [InlineData("pheno")]
     [InlineData("improvement")]

@@ -17,6 +17,7 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
         new("/leaderboard", "leaderboard/leaderboard.html", "daily", 0.9m),
         new("/longevitymaxxing", "longevitymaxxing/longevitymaxxing.html", "daily", 0.7m),
         new("/events", "event-board/event-board.html", "daily", 0.8m),
+        new("/stories", "misc-pages/stories.html", "weekly", 0.7m),
         new("/media", "misc-pages/media.html", "monthly", 0.6m),
         new("/about", "misc-pages/about.html", "monthly", 0.6m),
         new("/history", "misc-pages/history.html", "monthly", 0.6m),

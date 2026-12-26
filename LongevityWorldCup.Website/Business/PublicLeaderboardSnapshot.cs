@@ -30,9 +30,7 @@ public sealed class PublicLeaderboardSnapshot
             .Select(profile => LeaderboardSnapshotBuilder.BuildArchivedProfile(profile, asOf))
             .OrderBy(profile => profile.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
         var stats = PhenoStatsCalculator.BuildAll(athletes, asOf);
-        var order = CompetitionRanking.SortByCompetitionRules(stats.Values
-            .Where(s => s.DobUtc.HasValue)
-            .Select(s => CompetitionRanking.UltimateCandidate(s.Slug, s))).ToList();
+        var order = CompetitionRanking.RankUltimate(stats.Values);
         // Reuse the public snapshot's asset URLs, name selection and contact privacy policy.
         var rankedJson = new JsonArray(order.Select(candidate => (JsonNode)new JsonObject
         {

@@ -123,12 +123,15 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
         var title = Clamp(CustomEventMarkup.ToPlainText(titleRaw, mentionResolver: mentionResolver).Trim(), 100, 512);
         var body = Clamp(CustomEventMarkup.ToPlainText(contentRaw, mentionResolver: mentionResolver).Trim(), 200, 1400);
         var artwork = announcement.Type == EventType.CustomEvent ? CustomEventArtwork.ForLinkedPage(announcement.Text) : null;
-        var url = announcement.Type == EventType.DonationReceived ? "/contribute"
+        // A tap opens what the notification announced: a page of this site that the
+        // announcement links to, or else the highlight itself above its board.
+        var url = artwork is not null && Uri.TryCreate(CustomEventMarkup.GetSingleHyperlink(announcement.Text), UriKind.Absolute, out var linkedPage)
+                && linkedPage.Host is "longevityworldcup.com" or "www.longevityworldcup.com" ? linkedPage.PathAndQuery
+            : announcement.VisibleOnWebsite ? "/events?event=" + Uri.EscapeDataString(announcement.Id)
+            : announcement.Type == EventType.DonationReceived ? "/contribute"
             : announcement.Type != EventType.CustomEvent && EventHelpers.TryExtractSlug(announcement.Text, out var slug)
-                ? "/athlete/" + slug.Replace('_', '-')
-                : artwork is not null && Uri.TryCreate(CustomEventMarkup.GetSingleHyperlink(announcement.Text), UriKind.Absolute, out var linkedPage)
-                    && linkedPage.Host is "longevityworldcup.com" or "www.longevityworldcup.com" ? linkedPage.PathAndQuery
-                    : announcement.VisibleOnWebsite ? $"/events?event={announcement.Id}" : "/events";
+                ? "/athlete/" + Uri.EscapeDataString(slug.Replace('_', '-'))
+                : "/events";
         return JsonSerializer.Serialize(new
         {
             id = announcement.Id, title, body,
