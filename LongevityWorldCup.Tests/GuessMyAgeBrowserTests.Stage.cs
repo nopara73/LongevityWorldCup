@@ -597,7 +597,7 @@ public sealed class GuessMyAgeStageBrowserTests(
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
         {
             IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce,
-            ViewportSize = new() { Width = 320, Height = 390 }
+            ViewportSize = new() { Width = 1280, Height = 900 }
         });
         var page = await OpenInputRoundAsync(context, 200);
         var range = page.Locator("#gmaRange");
@@ -607,11 +607,25 @@ public sealed class GuessMyAgeStageBrowserTests(
         Task SendAsync(string type, params object[] points) =>
             touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
 
-        await entry.FillAsync("35");
+        // On a tablet the second finger can land outside the panel.
+        await entry.FillAsync("131");
         await range.ScrollIntoViewIfNeededAsync();
         var box = (await range.BoundingBoxAsync())!;
         var x = box.X + box.Width / 2;
         var y = box.Y + box.Height / 2;
+        await SendAsync("touchStart", new { x, y, id = 1 });
+        await SendAsync("touchStart", new { x, y, id = 1 }, new { x = 8, y, id = 2 });
+        await SendAsync("touchMove", new { x = x + 30, y, id = 1 }, new { x = 4, y, id = 2 });
+        await SendAsync("touchEnd");
+        await Assertions.Expect(entry).ToHaveValueAsync("131");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+
+        await page.SetViewportSizeAsync(320, 390);
+        await entry.FillAsync("35");
+        await range.ScrollIntoViewIfNeededAsync();
+        box = (await range.BoundingBoxAsync())!;
+        x = box.X + box.Width / 2;
+        y = box.Y + box.Height / 2;
         await SendAsync("touchStart", new { x = x - 20, y, id = 1 }, new { x = x + 20, y, id = 2 });
         await SendAsync("touchMove", new { x = x - 52, y, id = 1 }, new { x = x + 52, y, id = 2 });
         await SendAsync("touchEnd");

@@ -421,7 +421,8 @@ function cancelGmaTouchEdit() {
     syncRange(gmaEntry);
 }
 
-modalContent.addEventListener('touchstart', event => {
+// On wide screens a second contact can land on the dialog backdrop.
+modalContent.closest('#detailsModal').addEventListener('touchstart', event => {
     if (event.target === gmaRange && (!gmaTouchEdit || event.touches.length === 1)) {
         gmaTouchEdit = { entry: gmaEntry.value, age: gmaRange.value };
     }
