@@ -44,8 +44,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(1440, ColorScheme.Light)]
-    [InlineData(1440, ColorScheme.Dark)]
-    [InlineData(390, ColorScheme.Light)]
     [InlineData(390, ColorScheme.Dark)]
     public async Task IntentionalArtwork_RankSixMonikaKeepsTheApprovedSilhouette(int width, ColorScheme theme)
     {

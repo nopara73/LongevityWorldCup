@@ -1400,7 +1400,7 @@ public sealed class AestheticSystemBrowserTests(
             {
                 await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
                 var threshold = condition.Value * fontSize;
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                foreach (var delta in condition.BoundaryOffsets)
                 {
                     var width = threshold + delta;
                     var diagnostics = await page.EvaluateAsync<double[]>("""
@@ -1457,7 +1457,7 @@ public sealed class AestheticSystemBrowserTests(
                         Assert.Contains(condition.Value, new double[] { 12, 14, 16 });
                     }
                     var threshold = condition.Value * fontSize;
-                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    foreach (var delta in condition.BoundaryOffsets)
                     {
                         var width = threshold + delta;
                         var diagnostics = await page.EvaluateAsync<double[]>("""
@@ -1540,7 +1540,7 @@ public sealed class AestheticSystemBrowserTests(
                     Assert.Equal("max", condition.Bound);
                     Assert.Equal("rem", condition.Unit);
                     var threshold = condition.Value * fontSize;
-                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    foreach (var delta in condition.BoundaryOffsets)
                     {
                         var width = threshold + delta;
                         var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
@@ -1612,7 +1612,7 @@ public sealed class AestheticSystemBrowserTests(
                     Assert.Equal("rem", condition.Unit);
                     Assert.Contains(condition.Value, new[] { 14d, 34d });
                     var threshold = condition.Value * fontSize;
-                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    foreach (var delta in condition.BoundaryOffsets)
                     {
                         var width = threshold + delta;
                         var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
@@ -1674,7 +1674,7 @@ public sealed class AestheticSystemBrowserTests(
                     Assert.Equal("rem", condition.Unit);
                     Assert.Equal(34, condition.Value);
                     var threshold = condition.Value * fontSize;
-                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    foreach (var delta in condition.BoundaryOffsets)
                     {
                         var width = threshold + delta;
                         var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
@@ -1713,7 +1713,7 @@ public sealed class AestheticSystemBrowserTests(
         await page.SetViewportSizeAsync(390, 844);
         await NavigateAndSettleAsync(page, "/apply");
         var header = page.Locator(".convergence-stage-head");
-        foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+        foreach (var delta in condition.BoundaryOffsets)
         {
             var width = condition.Value + delta;
             var layout = await header.EvaluateAsync<double[]>("""
@@ -1752,7 +1752,7 @@ public sealed class AestheticSystemBrowserTests(
                 Assert.Equal("rem", condition.Unit);
                 Assert.Equal(35, condition.Value);
                 var threshold = condition.Value * fontSize;
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                foreach (var delta in condition.BoundaryOffsets)
                 {
                     var width = threshold + delta;
                     var diagnostics = await page.EvaluateAsync<double[]>(
@@ -1798,7 +1798,7 @@ public sealed class AestheticSystemBrowserTests(
             Assert.Equal("rem", condition.Unit);
             Assert.Equal(24, condition.Value);
             var threshold = condition.Value * rootFont;
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var width = threshold + delta;
                 var diagnostics = await page.EvaluateAsync<double[]>("""
@@ -1833,7 +1833,7 @@ public sealed class AestheticSystemBrowserTests(
             Assert.Equal("rem", condition.Unit);
             Assert.True(condition.Bound == "min" && condition.Value == 18
                 || condition.Bound == "max" && condition.Value == 24);
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var width = condition.Value * rootFont + delta;
                 var diagnostics = await page.EvaluateAsync<double[]>("""
@@ -1870,7 +1870,7 @@ public sealed class AestheticSystemBrowserTests(
                     if (condition.Name == "newsletter-section") Assert.Equal(26, condition.Value);
                     else Assert.Contains(condition.Value, new double[] { 11, 32 });
                     var threshold = condition.Value * fontSize;
-                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    foreach (var delta in condition.BoundaryOffsets)
                     {
                         var width = threshold + delta;
                         var diagnostics = await page.EvaluateAsync<double[]>("""
@@ -1925,7 +1925,7 @@ public sealed class AestheticSystemBrowserTests(
             await page.Locator(".newsletter-section").EvaluateAsync("section => section.style.fontSize = '20px'");
             var fontSize = await page.Locator(".newsletter-section").EvaluateAsync<double>("section => parseFloat(getComputedStyle(section).fontSize)");
             var threshold = condition.Value * fontSize;
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var width = threshold + delta;
                 var diagnostics = await page.EvaluateAsync<double[]>("""
@@ -1972,7 +1972,7 @@ public sealed class AestheticSystemBrowserTests(
                 }
                 """, new { Results = results });
             var threshold = condition.Value * fontSize;
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var width = threshold + delta;
                 var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
@@ -2060,7 +2060,7 @@ public sealed class AestheticSystemBrowserTests(
                     }
                     """);
                 var threshold = condition.Value * fontSize;
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                foreach (var delta in condition.BoundaryOffsets)
                 {
                     var width = threshold + delta;
                     var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
@@ -2113,7 +2113,7 @@ public sealed class AestheticSystemBrowserTests(
             Assert.Equal(18, condition.Value);
             Assert.Equal("rem", condition.Unit);
             var threshold = condition.Value * rootFontSize;
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var width = threshold + delta;
                 var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
@@ -2165,7 +2165,7 @@ public sealed class AestheticSystemBrowserTests(
             await page.EvaluateAsync("percent => document.documentElement.style.fontSize = `${percent}%`", textPercent);
             var rootFont = await page.EvaluateAsync<double>("() => parseFloat(getComputedStyle(document.documentElement).fontSize)");
             var threshold = condition.Value * rootFont;
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var width = threshold + delta;
                 var diagnostics = await page.Locator("[data-join-action-boundary-probe]").EvaluateAsync<double[]>("""
@@ -2210,7 +2210,7 @@ public sealed class AestheticSystemBrowserTests(
                 Assert.Equal("max", condition.Bound);
                 Assert.Equal("rem", condition.Unit);
                 var threshold = condition.Value * fontSize;
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                foreach (var delta in condition.BoundaryOffsets)
                 {
                     var width = threshold + delta;
                     var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
@@ -2259,7 +2259,7 @@ public sealed class AestheticSystemBrowserTests(
             {
                 await page.EvaluateAsync("size => document.documentElement.style.fontSize = `${size}px`", fontSize);
                 var threshold = condition.Value * fontSize;
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                foreach (var delta in condition.BoundaryOffsets)
                 {
                     var width = threshold + delta;
                     var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
@@ -2326,7 +2326,7 @@ public sealed class AestheticSystemBrowserTests(
                 ? condition.Value * rootFontSize
                 : condition.Value;
 
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var inlineSize = thresholdPixels + delta;
                 var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
@@ -2437,7 +2437,7 @@ public sealed class AestheticSystemBrowserTests(
             var threshold = condition.Value * (historyLayout
                 ? await page.EvaluateAsync<double>("() => parseFloat(getComputedStyle(document.documentElement).fontSize)")
                 : fontSize);
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var width = threshold + delta;
                 var diagnostics = await page.EvaluateAsync<double[]>("""
@@ -2532,7 +2532,7 @@ public sealed class AestheticSystemBrowserTests(
             Assert.Equal("rem", condition.Unit);
             Assert.Contains(condition.Value, new double[] { 42, 28, 22, 14 });
             var thresholdPixels = condition.Value * rootFontSize;
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var inlineSize = thresholdPixels + delta;
                 var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
@@ -2596,21 +2596,27 @@ public sealed class AestheticSystemBrowserTests(
             "() => parseFloat(getComputedStyle(document.documentElement).fontSize)");
 
         var rankConditions = conditions.Where(c => c.Name == "bioage-rank").ToArray();
-        if (rankConditions.Length > 0)
+        var actionConditions = conditions.Where(c => c.Name == "bioage-actions").ToArray();
+        if (rankConditions.Length > 0 || actionConditions.Length > 0)
         {
             await FlowActionDockBrowserTests.FillBioageStepOneAsync(
                 page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
+            foreach (var condition in actionConditions)
+                await AssertLiveActionBoundaryAsync(page, route, condition, rootFontSize, complete: false);
+
             if (route == "/bortz-age") await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
             else await FlowActionDockBrowserTests.FillPhenoBiomarkersAsync(page);
             await FlowActionDockBrowserTests.RevealBioageResultAsync(page);
-            await page.Locator(".bloodwork-match").WaitForAsync();
+            foreach (var condition in actionConditions)
+                await AssertLiveActionBoundaryAsync(page, route, condition, rootFontSize, complete: true);
 
+            await page.Locator(".bloodwork-match").WaitForAsync();
             foreach (var condition in rankConditions)
             {
                 Assert.Equal("max", condition.Bound);
                 Assert.Equal("rem", condition.Unit);
                 var rankThreshold = condition.Value * rootFontSize;
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                foreach (var delta in condition.BoundaryOffsets)
                 {
                     var inlineSize = rankThreshold + delta;
                     var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
@@ -2649,7 +2655,7 @@ public sealed class AestheticSystemBrowserTests(
         if (entryConditions.Length > 0)
             await AssertBiomarkerEntryBoundariesAsync(page, route, entryConditions, rootFontSize);
 
-        foreach (var condition in conditions.Where(c => c.Name is not ("bioage-rank" or "bioage-entry")))
+        foreach (var condition in conditions.Where(c => c.Name is not ("bioage-rank" or "bioage-actions" or "bioage-entry")))
         {
             if (condition.Name == "bioage-date-actions")
             {
@@ -2659,7 +2665,7 @@ public sealed class AestheticSystemBrowserTests(
                 await page.SetViewportSizeAsync(1280, 560);
                 await NavigateAndSettleAsync(page, route);
                 var dock = page.Locator("body > #lwcStepOneActions.flow-action-stack--docked");
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                foreach (var delta in condition.BoundaryOffsets)
                 {
                     var width = condition.Value * rootFontSize + delta;
                     var layout = await dock.EvaluateAsync<double[]>("""
@@ -2685,61 +2691,14 @@ public sealed class AestheticSystemBrowserTests(
                 continue;
             }
 
-            if (condition.Name == "bioage-actions")
-            {
-                Assert.Equal("max", condition.Bound);
-                Assert.Equal("rem", condition.Unit);
-                Assert.Equal(18, condition.Value);
-                await NavigateAndSettleAsync(page, route);
-                await FlowActionDockBrowserTests.FillBioageStepOneAsync(
-                    page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
-                var actionThreshold = condition.Value * rootFontSize;
-                foreach (var complete in new[] { false, true })
-                {
-                    if (complete)
-                    {
-                        if (route == "/bortz-age") await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
-                        else await FlowActionDockBrowserTests.FillPhenoBiomarkersAsync(page);
-                        await FlowActionDockBrowserTests.RevealBioageResultAsync(page);
-                    }
-                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
-                    {
-                        var inlineSize = actionThreshold + delta;
-                        var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
-                            """
-                            async width => {
-                                const readout = document.querySelector('.bioage-live-readout');
-                                const actions = readout.parentElement;
-                                actions.style.boxSizing = 'content-box';
-                                actions.style.setProperty('inline-size', `${width}px`, 'important');
-                                actions.style.setProperty('max-inline-size', 'none', 'important');
-                                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                                const action = actions.querySelector('#continueButton, .bioage-live-progress');
-                                return {
-                                    ContainerWidth: parseFloat(getComputedStyle(actions).width),
-                                    IsCompact: getComputedStyle(action).gridRowStart === '2',
-                                    HorizontalOverflow: Math.max(0, actions.scrollWidth - actions.clientWidth)
-                                };
-                            }
-                            """, inlineSize);
-                        Assert.Equal(inlineSize, diagnostics.ContainerWidth, 1);
-                        Assert.Equal(inlineSize <= actionThreshold, diagnostics.IsCompact);
-                        Assert.True(diagnostics.HorizontalOverflow <= 1,
-                            $"{route} live actions overflowed at {inlineSize}px (complete: {complete}).");
-                    }
-                }
-                continue;
-            }
-
             Assert.Equal("bioage-form", condition.Name);
             if (condition.Source == "css/bioage-dates.css")
             {
-                await NavigateAndSettleAsync(page, route);
                 Assert.Equal("em", condition.Unit);
                 Assert.Contains(condition.Value, new[] { 12.0, 19.0, 38.0 });
                 Assert.Equal(condition.Value == 38 ? "min" : "max", condition.Bound);
                 await page.Locator("form.bioageform").EvaluateAsync("form => form.style.fontSize = '20px'");
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                foreach (var delta in condition.BoundaryOffsets)
                 {
                     var width = condition.Value * 20 + delta;
                     var result = await page.EvaluateAsync<bool>(
@@ -2788,7 +2747,7 @@ public sealed class AestheticSystemBrowserTests(
             var thresholdPixels = condition.Unit == "rem" ? condition.Value * rootFontSize
                 : emDateProbe ? condition.Value * containerFontSize : condition.Value;
 
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var inlineSize = thresholdPixels + delta;
                 var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
@@ -2823,6 +2782,40 @@ public sealed class AestheticSystemBrowserTests(
         }
     }
 
+    private static async Task AssertLiveActionBoundaryAsync(
+        IPage page, string route, ResponsiveContainerCondition condition, double rootFontSize, bool complete)
+    {
+        Assert.Equal("max", condition.Bound);
+        Assert.Equal("rem", condition.Unit);
+        Assert.Equal(18, condition.Value);
+        var actionThreshold = condition.Value * rootFontSize;
+        foreach (var delta in condition.BoundaryOffsets)
+        {
+            var inlineSize = actionThreshold + delta;
+            var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
+                """
+                async width => {
+                    const readout = document.querySelector('.bioage-live-readout');
+                    const actions = readout.parentElement;
+                    actions.style.boxSizing = 'content-box';
+                    actions.style.setProperty('inline-size', `${width}px`, 'important');
+                    actions.style.setProperty('max-inline-size', 'none', 'important');
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    const action = actions.querySelector('#continueButton, .bioage-live-progress');
+                    return {
+                        ContainerWidth: parseFloat(getComputedStyle(actions).width),
+                        IsCompact: getComputedStyle(action).gridRowStart === '2',
+                        HorizontalOverflow: Math.max(0, actions.scrollWidth - actions.clientWidth)
+                    };
+                }
+                """, inlineSize);
+            Assert.Equal(inlineSize, diagnostics.ContainerWidth, 1);
+            Assert.Equal(inlineSize <= actionThreshold, diagnostics.IsCompact);
+            Assert.True(diagnostics.HorizontalOverflow <= 1,
+                $"{route} live actions overflowed at {inlineSize}px (complete: {complete}).");
+        }
+    }
+
     private static async Task AssertBiomarkerEntryBoundariesAsync(
         IPage page, string route, ResponsiveContainerCondition[] conditions, double rootFontSize)
     {
@@ -2844,7 +2837,7 @@ public sealed class AestheticSystemBrowserTests(
                 await Assertions.Expect(page.Locator(".bioage-unit-suggestion")).ToBeVisibleAsync();
             }
             var entryThreshold = condition.Value * rootFontSize;
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var inlineSize = entryThreshold + delta;
                 var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
@@ -2909,7 +2902,7 @@ public sealed class AestheticSystemBrowserTests(
                     .ToHaveAttributeAsync("data-wired", "true");
                 // Wiring precedes public-state loading; hidden containers do not evaluate their queries.
                 await Assertions.Expect(page.Locator("#lmxSignupTimeZoneButton")).ToBeVisibleAsync();
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                foreach (var delta in condition.BoundaryOffsets)
                 {
                     var inlineSize = thresholdPixels + delta;
                     var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
@@ -2943,12 +2936,12 @@ public sealed class AestheticSystemBrowserTests(
             }
             if (condition.Name is null && condition.Unit == "rem" && condition.Value == 12)
             {
-                await AssertUnavailableDiscussionContextBoundaryAsync(page, thresholdPixels);
+                await AssertUnavailableDiscussionContextBoundaryAsync(page, condition, thresholdPixels);
                 continue;
             }
             if (condition.Name == "lmx-checkin")
             {
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                foreach (var delta in condition.BoundaryOffsets)
                 {
                     var inlineSize = thresholdPixels + delta;
                     var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
@@ -3004,7 +2997,7 @@ public sealed class AestheticSystemBrowserTests(
             Assert.True(condition.Value is 280 or 380, $"Missing discussion layout check at {condition.Value}px.");
             var checkDiscard = condition.Value == 380;
             // Cross the boundary in both directions on the same component.
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var inlineSize = thresholdPixels + delta;
                 var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
@@ -3078,7 +3071,7 @@ public sealed class AestheticSystemBrowserTests(
     private static async Task AssertAdviceHeaderContainerBoundaryAsync(
         IPage page, ResponsiveContainerCondition condition, double thresholdPixels)
     {
-        foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+        foreach (var delta in condition.BoundaryOffsets)
         {
             var width = thresholdPixels + delta;
             var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
@@ -3119,9 +3112,10 @@ public sealed class AestheticSystemBrowserTests(
         await page.Locator("#responsive-advice-probe").EvaluateAsync("post => post.remove()");
     }
 
-    private static async Task AssertUnavailableDiscussionContextBoundaryAsync(IPage page, double thresholdPixels)
+    private static async Task AssertUnavailableDiscussionContextBoundaryAsync(
+        IPage page, ResponsiveContainerCondition condition, double thresholdPixels)
     {
-        foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+        foreach (var delta in condition.BoundaryOffsets)
         {
             var inlineSize = thresholdPixels + delta;
             var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
@@ -3453,7 +3447,12 @@ public sealed class AestheticSystemBrowserTests(
         double Value,
         string Unit,
         string Source,
-        string? Name = null);
+        string? Name = null)
+    {
+        // Start on the matching side, cross out, then return to the inclusive edge.
+        // Each width is measured once, including both one-pixel neighbours.
+        public int[] BoundaryOffsets => Bound == "min" ? [1, -1, 0] : [-1, 1, 0];
+    }
 
     internal sealed class ScriptViewportDiagnostics
     {
