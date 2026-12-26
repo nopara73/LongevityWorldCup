@@ -344,17 +344,10 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
                 const broken = [];
                 const texts = document.querySelectorAll('.media-kit-primary-download, .media-kit-main .media-file-row :is(.media-file-name, .media-file-button)');
                 for (const element of texts) {
-                    // A picture caption keeps one line: its start may give way to an ellipsis,
-                    // while the end that tells files apart stays whole and the full name is its title.
-                    const caption = element.closest('.media-kit-tiles:not(.media-kit-docs) .media-file-name');
-                    if (caption) {
-                        const tail = caption.querySelector('.media-file-tail');
-                        if (!tail || tail.scrollWidth > tail.clientWidth + 1) broken.push(`"${caption.textContent}" cuts its end`);
-                        if (caption.title !== caption.textContent) broken.push(`"${caption.textContent}" has no full-name title`);
-                    }
+                    if (element.matches('.media-file-name') && element.title !== element.textContent)
+                        broken.push(`"${element.textContent}" has no full-name title`);
                     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
                     for (let node; (node = walker.nextNode());) {
-                        if (node.parentElement.closest('.media-file-stem')) continue;
                         for (const word of node.textContent.matchAll(/[^\s ]+/g)) {
                             const range = document.createRange();
                             range.setStart(node, word.index);
@@ -426,20 +419,8 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         var button = page.GetByRole(AriaRole.Button, new() { Name = $"Download {filename}", Exact = true });
         var name = button.Locator("..").Locator(".media-file-name");
         await Assertions.Expect(name).ToHaveTextAsync(filename);
-        if (extension == "png")
-        {
-            // A picture's caption keeps one line: the name gives way first, the extension stays whole,
-            // and the full name stays in its title and in the download's label.
-            Assert.True(await name.EvaluateAsync<bool>(
-                """
-                name => {
-                    const stem = name.querySelector('.media-file-stem'), tail = name.querySelector('.media-file-tail');
-                    return name.title === name.textContent && tail?.textContent === '.png'
-                        && tail.scrollWidth <= tail.clientWidth + 1 && getComputedStyle(stem).textOverflow === 'ellipsis';
-                }
-                """), "The overlong picture name must keep its extension whole and its full name in the title.");
-        }
-        else Assert.True(await name.EvaluateAsync<bool>(
+        await Assertions.Expect(name).ToHaveAttributeAsync("title", filename);
+        Assert.True(await name.EvaluateAsync<bool>(
             """
             name => {
                 const word = name.firstChild, range = document.createRange();
@@ -625,7 +606,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
     [InlineData(390, 844, 100, true)]
     [InlineData(1440, 900, 200, false)]
     [InlineData(390, 844, 200, false)]
-    public async Task FolderSections_AreNumberedRuledSectionsWithJustifiedRowsInCaseBlindOrder(int width, int height, int textSize, bool dark)
+    public async Task FolderSections_AreNumberedCardsWithWholePicturesInCaseBlindOrder(int width, int height, int textSize, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -939,6 +920,8 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
                     const style = getComputedStyle(icon, '::before');
                     const box = icon.getBoundingClientRect();
                     const button = icon.closest('.media-file-tile').querySelector('button').getBoundingClientRect();
+                    if (button.width < 44 || button.height < 44)
+                        issues.push(`The document download shrank to ${button.width} by ${button.height}`);
                     context.font = style.fontStyle + ' ' + style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
                     const glyph = context.measureText(style.content.slice(1, -1));
                     const origin = box.left + (box.width - glyph.width) / 2;

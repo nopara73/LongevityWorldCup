@@ -54,7 +54,7 @@
         }
 
         .media-kit-cover-files {
-            flex: 1 1 30rem;
+            flex: 1 1 calc(30rem + var(--lwc-space-3));
             min-width: 0;
         }
 
@@ -67,15 +67,34 @@
             grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--media-kit-tile)), 1fr));
         }
 
-        .media-kit-cover-files .media-kit-skeleton {
-            grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
-            gap: var(--lwc-space-3);
+        .media-kit-cover-files .media-file-doc {
+            align-self: stretch;
         }
 
         .media-kit-cover-files .media-kit-skeleton span {
             aspect-ratio: auto;
-            height: calc(3.5rem + 2 * var(--lwc-space-3) + 2px);
+            min-height: calc(3.5rem + 2 * var(--lwc-space-3) + 2px);
+            padding: var(--lwc-space-3);
             border-radius: var(--lwc-radius-md);
+        }
+
+        /* Reserve the same wrapping space as the fact sheet's name and
+           two-format picker, between the document icon and download. */
+        .media-kit-skeleton .media-file-details {
+            min-height: 3.5rem;
+            margin-inline: calc(3.5rem + var(--lwc-space-3)) calc(44px + var(--lwc-space-3));
+        }
+
+        .media-kit-skeleton .media-file-details::before {
+            content: "";
+            width: 5.5rem;
+            height: 1lh;
+        }
+
+        .media-kit-skeleton .media-file-details::after {
+            content: "";
+            width: max(94px, 4.5rem);
+            height: 50px;
         }
 
         .media-kit-primary-download {
@@ -131,6 +150,7 @@
 
         .media-kit-groups {
             display: grid;
+            gap: clamp(1.25rem, 3vw, 2rem);
             counter-reset: media-kit-folder;
         }
 
@@ -165,10 +185,6 @@
         /* Folders are numbered cards on the sheet. A header band carries the
            accent index, folder name and file count, and stays with its pictures
            while they scroll; the card's body holds the folder's files. */
-        .media-kit-groups {
-            gap: clamp(1.25rem, 3vw, 2rem);
-        }
-
         .media-kit-group:not(.media-kit-root) {
             --media-kit-card-pad: clamp(0.75rem, 2vw, 1.25rem);
             counter-increment: media-kit-folder;
@@ -190,11 +206,11 @@
         .media-kit-panel .media-kit-group-head {
             display: flex;
             align-items: center;
-            gap: var(--lwc-space-3);
+            gap: min(var(--lwc-space-3), 2vw);
             min-width: 0;
             min-height: 3.25rem;
             margin: 0;
-            padding: var(--lwc-space-2) var(--media-kit-card-pad);
+            padding: var(--lwc-space-2) min(var(--media-kit-card-pad), 3vw);
             border-bottom: 1px solid var(--lwc-border);
             background: var(--lwc-surface-accent);
             box-sizing: border-box;
@@ -218,7 +234,7 @@
             color: var(--lwc-accent-hover);
             font-size: 0.85rem;
             font-weight: 800;
-            letter-spacing: 0.08em;
+            letter-spacing: min(0.08em, 0.4vw);
             line-height: 1.2;
             text-align: left;
             text-transform: uppercase;
@@ -229,8 +245,8 @@
             flex: none;
             margin-left: auto;
             align-self: center;
-            min-width: 1.75rem;
-            padding: 0.1rem 0.55rem;
+            min-width: 1.75em;
+            padding: 0.1rem min(0.55rem, 2vw);
             border: 1px solid var(--lwc-border);
             border-radius: var(--lwc-radius-pill);
             background: var(--lwc-surface-muted);
@@ -299,7 +315,7 @@
             --media-kit-row: 40rem;
         }
 
-        /* A photo stays wide enough for its one-line caption. */
+        /* Leave room for names to wrap at word boundaries. */
         .media-kit-tiles:not(.media-kit-docs, .media-kit-featured, .media-kit-logos) {
             --media-kit-min-tile: 8rem;
         }
@@ -425,40 +441,21 @@
             text-align: center;
         }
 
+        .media-file-name,
+        .media-kit-cover-files .media-kit-skeleton span {
+            font-size: var(--lwc-type-sm);
+            line-height: 1.4;
+        }
+
         .media-file-name {
             min-width: 0;
             padding: 0.65rem 0.8rem 0.75rem;
             border-top: 1px solid var(--lwc-border);
             color: var(--lwc-ink);
-            font-size: var(--lwc-type-sm);
             font-weight: 500;
-            line-height: 1.4;
+            text-wrap: balance;
             overflow-wrap: break-word;
             word-break: normal;
-        }
-
-        /* A picture's caption keeps one line, so a row's captions align. */
-        .media-kit-tiles:not(.media-kit-docs) .media-file-tile > .media-file-name {
-            display: flex;
-            align-items: center;
-            min-width: 0;
-            white-space: nowrap;
-        }
-
-        .media-file-stem,
-        .media-file-tail {
-            min-width: 0;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .media-file-stem {
-            flex: 0 1000 auto;
-            min-width: 1.6em;
-        }
-
-        .media-file-tail {
-            flex: 0 1 auto;
         }
 
         .media-kit-featured .media-file-name {
@@ -593,6 +590,10 @@
         }
 
         @container media-kit-docs (max-width: 18rem) {
+            .media-kit-skeleton span:last-child {
+                min-height: calc(3.5rem + 3 * var(--lwc-space-3) + 1lh + 2px);
+            }
+
             .media-kit-docs .media-file-doc:not(:has(.media-file-details)) {
                 grid-template-columns: auto minmax(0, 1fr);
             }
@@ -609,6 +610,17 @@
 
         /* Grouped captions wrap beside the icon until the controls need a full row. */
         @container media-kit-docs (max-width: 15rem) {
+            /* Leave room for the 44px control alongside a scaled document icon. */
+            .media-kit-group .media-file-doc {
+                column-gap: min(var(--lwc-space-3), 3vw);
+                padding-inline: min(var(--lwc-space-3), 3vw);
+            }
+
+            .media-kit-skeleton .media-file-details {
+                margin: calc(3.5rem + var(--lwc-space-3)) 0 0;
+                min-height: 0;
+            }
+
             .media-kit-docs .media-file-doc:has(.media-file-details) {
                 grid-template-columns: auto minmax(0, 1fr);
             }
@@ -712,25 +724,27 @@
                 break-inside: avoid;
             }
 
-            /* Each logo takes a wide well of its own, so its whole name fits. */
+            /* Keep even a single remaining logo full width. */
             .media-kit-tiles.media-kit-logos {
-                --media-kit-min-tile: 15.5rem;
+                display: grid;
             }
 
             .media-kit-logos .media-file-thumb {
                 aspect-ratio: 2 / 1;
             }
 
-            .media-kit-docs,
-            .media-kit-cover-files .media-kit-skeleton {
+            .media-kit-docs {
                 --media-kit-tile: 100vw;
                 gap: var(--lwc-space-2);
             }
 
+            .media-file-name,
+            .media-kit-cover-files .media-kit-skeleton span {
+                line-height: 1.45;
+            }
+
             .media-file-name {
                 padding: 0.5rem min(0.6rem, 3vw) 0.55rem;
-                font-size: var(--lwc-type-sm);
-                line-height: 1.45;
             }
 
             .media-kit-featured .media-file-name {
@@ -774,7 +788,9 @@
                     </a>
                     <!-- The kit's own documents join the whole-kit download as the archive opens. -->
                     <div id="kitFiles" class="media-kit-cover-files">
-                        <div class="media-kit-skeleton" aria-hidden="true"><span></span><span></span></div>
+                        <div class="media-kit-skeleton media-kit-docs" aria-hidden="true">
+                            <span><i class="media-file-details"></i></span><span></span>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -847,21 +863,6 @@
                 if (target.hasChildNodes()) target.appendChild(document.createElement("wbr"));
                 target.appendChild(document.createTextNode(part));
             }
-        }
-
-        // A picture's caption keeps one line. When it is cut short, the start
-        // gives way first, so the end that tells similar files apart stays.
-        function appendCaptionName(target, filename) {
-            const parts = filename.split(/(?<=[/_-])|(?=\.)|(?<=[a-z])(?=[A-Z])/);
-            // A name without separators keeps only its extension whole.
-            const tailLength = parts.slice(parts.length > 2 ? -2 : -1).join('').length;
-            const stem = document.createElement('span');
-            stem.className = 'media-file-stem';
-            stem.textContent = filename.slice(0, filename.length - tailLength);
-            const tail = document.createElement('span');
-            tail.className = 'media-file-tail';
-            tail.textContent = filename.slice(filename.length - tailLength);
-            target.append(stem, tail);
         }
 
         async function loadArchiveReader() {
@@ -996,10 +997,12 @@
         // or the height its narrowest picture needs.
         // It measures now and returns the change, so a sheet costs one layout.
         function justifyRows(list) {
+            // Phone columns and full-width logo cards are sized entirely by CSS.
+            const style = getComputedStyle(list);
+            if (style.display !== 'flex') return null;
             const tiles = [...list.children];
             const width = list.clientWidth;
             if (!tiles.length || !(width > 0)) return null;
-            const style = getComputedStyle(list);
             const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
             const length = (name, fallback) => {
                 const value = style.getPropertyValue(name).trim();
@@ -1310,6 +1313,7 @@
                             radio.addEventListener('change', () => {
                                 path = candidate;
                                 suffix.data = path.slice(path.lastIndexOf('.') + 1);
+                                name.title = filenameOf(path);
                                 btn.setAttribute('aria-label', `Download ${filenameOf(path)}`);
                                 if (!isPicture) {
                                     thumb.firstElementChild.className = extensionOf(path) === 'pdf'
@@ -1326,8 +1330,7 @@
                         details.append(name, formats);
                         li.appendChild(details);
                     } else {
-                        if (isPicture) appendCaptionName(name, filenameOf(path));
-                        else appendFileName(name, filenameOf(path));
+                        appendFileName(name, filenameOf(path));
                         li.appendChild(name);
                     }
                     li.appendChild(btn);

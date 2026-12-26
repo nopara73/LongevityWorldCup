@@ -75,6 +75,59 @@ public sealed partial class MediaKitBrowserTests
         })
         """;
 
+    [Fact]
+    public async Task PhoneFolders_KeepWholeNamesAndFullWidthLogosAsTextAndWidthChange()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 600, Height = 320 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var archive = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/MediaKit.zip*", async route => { await archive.Task; await route.FallbackAsync(); });
+        var page = await context.NewPageAsync();
+        var response = page.WaitForResponseAsync(r => new Uri(r.Url).AbsolutePath == "/assets/media-kit/MediaKit.zip");
+        int loadingTop;
+        try
+        {
+            await page.GotoAsync("/media");
+            await page.EvaluateAsync("() => document.fonts.ready");
+            loadingTop = await page.Locator("#zipPreview").EvaluateAsync<int>("e => e.offsetTop");
+        }
+        finally { archive.SetResult(); }
+        Assert.Null(await (await response).FinishedAsync());
+        await Assertions.Expect(page.Locator(".media-kit-logos")).ToBeVisibleAsync();
+        var problems = await page.EvaluateAsync<string[]>("""
+            top => {
+                const issues = [];
+                if (Math.abs(document.querySelector('#zipPreview').offsetTop - top) > 1) issues.push('cover jumped');
+                const photos = document.querySelector('.media-kit-tiles:not(.media-kit-docs, .media-kit-featured, .media-kit-logos)');
+                const columns = new Set([...photos.children].map(t => Math.round(t.getBoundingClientRect().left)));
+                if (columns.size !== 2) issues.push('expected two photo columns');
+                if ([...photos.children].some(t => t.style.flex)) issues.push('sized phone columns as desktop rows');
+                const logos = document.querySelector('.media-kit-logos');
+                if ([...logos.children].some(t => Math.abs(t.offsetWidth - logos.clientWidth) > 1)) issues.push('short logo card');
+                return issues;
+            }
+            """, loadingTop);
+        await page.SetViewportSizeAsync(320, 568);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        var clipped = await page.EvaluateAsync<string[]>("""
+            async () => {
+                await document.fonts.ready;
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const issues = [];
+                for (const name of document.querySelectorAll('.media-file-name')) {
+                    if ([name, ...name.children].some(e => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1))
+                        issues.push(name.textContent);
+                }
+                const heading = document.querySelector('.media-kit-group-title');
+                if (heading.offsetHeight > parseFloat(getComputedStyle(heading).lineHeight) + 1) issues.push('split folder name');
+                return issues;
+            }
+            """);
+        Assert.Empty(problems.Concat(clipped));
+    }
+
     [Theory]
     [InlineData(1440, 900, false, 100)]
     [InlineData(768, 1024, true, 100)]
