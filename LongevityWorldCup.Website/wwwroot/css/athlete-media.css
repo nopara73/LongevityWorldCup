@@ -30,6 +30,9 @@
 #detailsModal .am-ring:not(.am-caught):hover .am-badge { background:#bcfff5; color:#092932; }
 #detailsModal .am-ring:focus-visible .am-badge { outline:3px solid white; outline-offset:4px; }
 #detailsModal #athlete-profile .portrait-wrapper:has(.am-ring:hover) #modalProfilePic { transform:none; }
+#athlete-profile .portrait-wrapper:has(> .am-ring) > .result-wait-mark {
+    top:14%; left:14%; right:auto; translate:-50% -50%;
+}
 @media(max-width:360px) {
     #detailsModal .am-badge { left:84%; font-size:12px; padding:0 7px; }
 }
