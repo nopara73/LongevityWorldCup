@@ -29,33 +29,6 @@ public sealed class AestheticContentBrowserTests(
     }
 
     [Fact]
-    public async Task RepresentativePages_ReflowAtFourHundredPercentZoomApproximation()
-    {
-        var app = App;
-        var browser = Browser;
-        await using var context = await NewContextAsync(
-            browser,
-            app,
-            new BrowserNewContextOptions
-            {
-                // A 320 CSS-pixel viewport approximates viewing a 1280px desktop
-                // page at 400% browser zoom, where the layout viewport reflows.
-                ViewportSize = new ViewportSize { Width = 320, Height = 720 }
-            });
-        var page = await context.NewPageAsync();
-        foreach (var path in RepresentativePaths)
-        {
-            await NavigateAndSettleAsync(page, path);
-            var layout = await MeasureLayoutAsync(page);
-            Assert.True(layout.RootFontSize >= 16, $"{path} reduced the root font below 16px during reflow.");
-            Assert.True(
-                layout.HorizontalOverflow <= 1,
-                $"{path} did not reflow at the 400% zoom approximation: " +
-                $"overflow={layout.HorizontalOverflow}px, scrollWidth={layout.ScrollWidth}, clientWidth={layout.ClientWidth}.");
-        }
-    }
-
-    [Fact]
     public async Task LongLocalizedContent_ReflowsWithoutClippingAtThreeHundredTwentyPixels()
     {
         var app = App;

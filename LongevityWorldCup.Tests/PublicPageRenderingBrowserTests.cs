@@ -123,10 +123,12 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll','true')");
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var response = await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => !document.querySelector('.leaderboard table tbody').hasAttribute('data-server-rendered') && document.getElementById('leaderboardStatus').textContent === 'Leaderboard loaded.'");
         await WaitForLocalStylesheetsAsync(page);
         Assert.Equal(initial, await ReadRows(page));
+        if (path == "/leaderboard" || path.StartsWith("/league/") || path.StartsWith("/flag/"))
+            await PageStructuredDataBrowserTests.AssertHydratedListAsync(page, response!);
         if (path == "/")
         {
             Assert.Equal(["", "2", "3"], await staticPage.Locator(".podium-rank").AllTextContentsAsync());

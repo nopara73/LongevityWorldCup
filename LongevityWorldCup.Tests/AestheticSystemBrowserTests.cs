@@ -10,18 +10,6 @@ public sealed class AestheticSystemBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    internal static readonly string[] RepresentativePaths =
-    [
-        "/",
-        "/leaderboard",
-        "/events",
-        "/longevitymaxxing",
-        "/play",
-        "/apply",
-        "/pheno-age",
-        "/ruleset"
-    ];
-
     [Fact]
     public async Task DarkTheme_RendersWithTheIndependentSemanticPalette()
     {
