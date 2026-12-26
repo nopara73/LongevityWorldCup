@@ -851,11 +851,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     const pendingNotePhotoUrls = new Map<string, string[]>();
     const preparedDiscussionPhotos = new WeakMap<File, Promise<File>>();
     const youtubePreviews = new Map<string, { preview?: YouTubePreview | null; expiresAt: number; promise: Promise<YouTubePreview | null> }>();
-    const checkInDrafts = new Map<string, CheckInFormDraft>();
+    const checkInDrafts = new Map<string, Partial<CheckInFormDraft>>();
     const discussionPostEditors = new Map<string, HTMLFormElement>();
     const adviceStoryEditors = new Map<string, { form: HTMLFormElement; refresh: () => void }>();
     const renderedCheckInDays = new WeakMap<HTMLFormElement, string>();
-    const checkInResetUndo = new Map<string, { values: CheckInFormDraft; photos: File[] }>();
+    const checkInResetUndo = new Map<string, { edits: Partial<CheckInFormDraft>; photos: File[] }>();
     const checkInErrors = new Map<string, { label: "Not saved" | "Save unconfirmed" | "Saved"; message: string }>();
     interface CheckInReceipt { received: boolean; photoNames: string[] }
     interface CheckInSubmission {
@@ -4064,7 +4064,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const questions = QUESTIONS.map(q => {
             const savedValue = existing[q.key];
             const originalValue = typeof savedValue === "number" ? clampHabitValue(savedValue) : null;
-            const current = draft ? draft[q.key] : originalValue;
+            const current = draft?.[q.key] ?? originalValue;
             const evidence = lifetimeHabitEvidence(q.key);
             const answerName = `lmx-answer-${day.challengeDay}-${q.key}`;
             const answers = ANSWERS.map(answer => `<label class="lmx-answer-option" data-answer="${answer.tone}">
@@ -4103,7 +4103,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 <div class="lmx-checkin-note-editor">
                     <textarea id="lmx-note-${day.challengeDay}" data-character-limit="${discussionCharacterLimit(note)}" placeholder="Visible publicly"
                         data-mention-input role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false"
-                        aria-controls="lmx-mentions-${day.challengeDay}" aria-describedby="lmx-note-${day.challengeDay}-count">\n${esc(draft ? draft.note : note)}</textarea>
+                        aria-controls="lmx-mentions-${day.challengeDay}" aria-describedby="lmx-note-${day.challengeDay}-count">\n${esc(draft?.note ?? note)}</textarea>
                 </div>
                 <div id="lmx-mentions-${day.challengeDay}" class="lmx-mention-options" role="listbox" aria-label="Mention a participant" hidden></div>
             </div>
@@ -6411,8 +6411,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const currentAccessToken = accessToken;
         const currentParticipantId = participantState.participant.id;
         let responseGeneration = stateAcceptanceGeneration;
-        if (!hasCheckInChanged(form) && !checkInErrors.has(key)) return;
         const draft = collectCheckInDraft(form);
+        if (!checkInEdits(form, draft) && !checkInErrors.has(key)) return;
         if (!isCompleteCheckInDraft(draft)) {
             updateCheckInSaveState(form);
             const unanswered = Array.from(form.querySelectorAll(".lmx-question"))
@@ -6699,12 +6699,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return QUESTIONS.every(question => typeof draft[question.key] === "number");
     }
 
-    function hasCheckInChanged(form: HTMLFormElement): boolean {
-        const draft = collectCheckInDraft(form);
-        if (draft.removedPhotoNames.length || getPendingNotePhotos(form).length > 0) return true;
-        if ((form.dataset.originalNote || "") !== draft.note.trim()) return true;
-
-        return QUESTIONS.some(q => originalCheckInValue(form, q.key) !== draft[q.key]);
+    // A Discussion edit or another tab can change the saved day before this draft
+    // is reopened. Leave untouched fields to the latest snapshot, including on Undo.
+    function checkInEdits(form: HTMLFormElement, draft: CheckInFormDraft): Partial<CheckInFormDraft> | null {
+        const edits: Partial<CheckInFormDraft> = {};
+        for (const { key } of QUESTIONS) {
+            if (originalCheckInValue(form, key) !== draft[key]) edits[key] = draft[key];
+        }
+        if ((form.dataset.originalNote || "") !== draft.note.trim()) edits.note = draft.note;
+        if (draft.removedPhotoNames.length) edits.removedPhotoNames = draft.removedPhotoNames;
+        return Object.keys(edits).length || getPendingNotePhotos(form).length ? edits : null;
     }
 
     function originalCheckInValue(form: HTMLFormElement, key: HabitKey): number | null {
@@ -6716,13 +6720,17 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const key = checkInDayKey(form);
         if (checkInSaving?.key === key) return;
         const undo = checkInResetUndo.get(key);
-        let values: CheckInFormDraft;
-        if (hasCheckInChanged(form)) {
-            checkInResetUndo.set(key, { values: collectCheckInDraft(form), photos: [...getPendingNotePhotos(form)] });
+        const edits = checkInEdits(form, collectCheckInDraft(form));
+        const values: CheckInFormDraft = {
+            sleep: originalCheckInValue(form, "sleep"), exercise: originalCheckInValue(form, "exercise"),
+            nutrition: originalCheckInValue(form, "nutrition"), vices: originalCheckInValue(form, "vices"),
+            note: form.dataset.originalNote || "", removedPhotoNames: []
+        };
+        if (edits) {
+            checkInResetUndo.set(key, { edits, photos: [...getPendingNotePhotos(form)] });
             clearPendingNotePhotos(key);
-            values = { sleep: originalCheckInValue(form, "sleep"), exercise: originalCheckInValue(form, "exercise"), nutrition: originalCheckInValue(form, "nutrition"), vices: originalCheckInValue(form, "vices"), note: form.dataset.originalNote || "", removedPhotoNames: [] };
         } else if (undo) {
-            values = undo.values;
+            Object.assign(values, undo.edits);
             if (undo.photos.length) pendingNotePhotos.set(key, undo.photos);
             checkInResetUndo.delete(key);
         } else return;
@@ -6757,7 +6765,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const button = form.querySelector<HTMLButtonElement>("button[type='submit']");
         const status = form.querySelector<HTMLElement>("[data-checkin-status]");
         const complete = isCompleteCheckInDraft(draft);
-        const changed = hasCheckInChanged(form);
+        const edits = checkInEdits(form, draft);
+        const changed = edits !== null;
         const saved = !changed && form.dataset.saved === "true" && !checkInErrors.has(key);
         const savingThisDay = checkInSaving?.key === key;
         const note = form.querySelector<HTMLTextAreaElement>("textarea");
@@ -6779,7 +6788,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             count.classList.toggle("over-limit", over > 0);
         }
         if (changed) {
-            checkInDrafts.set(key, draft);
+            checkInDrafts.set(key, edits);
             checkInResetUndo.delete(key);
         } else checkInDrafts.delete(key);
         form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>(".lmx-checkin-entry input, .lmx-checkin-entry textarea, .lmx-checkin-entry button").forEach(control => {
@@ -7310,9 +7319,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 }
                 result = await reconcileDiscussionEdit(result, note, token, generation);
                 if (token !== accessToken || result.participant.id !== note.participantId) return;
-                const day = result.eligibleDays.find(day => day.challengeDay === note.challengeDay);
-                const draft = day && checkInDrafts.get(checkInDraftKey(day, result.participant.id));
-                if (draft && draft.note.trim() === original) draft.note = textareaText(result.updatedDiscussionThread?.note);
                 const restoreFocus = form.contains(document.activeElement) || document.activeElement === document.body;
                 close();
                 acceptParticipantState(result);
