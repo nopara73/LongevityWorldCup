@@ -474,6 +474,80 @@ public sealed class InternalToolsDashboardBrowserTests(
         Assert.All(widths, value => Assert.True(double.IsFinite(value) && value >= 0 && value <= 100));
     }
 
+    [Theory]
+    [InlineData(1440)]
+    [InlineData(390)]
+    public async Task Statistics_InvestigationsCompareLossesAndOpenTheFullEvidenceBelowTheStickyBar(int width)
+    {
+        await using var context = await NewContextAsync(width, ColorScheme.Dark);
+        var page = await context.NewPageAsync();
+        var events = new List<object>();
+        void Add(int session, string name, string flow) =>
+            events.Add(Event(name, flow, $"s{session}", "/join", "", "2026-01-10T12:00:00Z", "mobile", "direct"));
+
+        for (var i = 0; i < 5; i++)
+        {
+            Add(i, "onboarding_entry_viewed", "onboarding");
+            if (i < 3) Add(i, "onboarding_clock_selected", "pheno");
+            if (i < 4) Add(i, "calculator_result_generated", "pheno");
+        }
+        Add(0, "proof_flow_opened", "application");
+        Add(0, "calculator_result_generated", "pheno");
+        Add(9, "onboarding_clock_selected", "bortz");
+        await RouteDashboardAsync(page, JsonSerializer.Serialize(new { events }));
+        await page.GotoAsync(Statistics + "?tab=Onboarding+Diagnostics");
+        var join = page.Locator(".investigation-row[data-insight='join-track']");
+        var proof = page.Locator(".investigation-row[data-insight='calculator-proof']");
+        await Assertions.Expect(join.Locator("em")).ToHaveTextAsync("2 of 5 sessions");
+        await Assertions.Expect(proof.Locator("em")).ToHaveTextAsync("3 of 4 sessions");
+        const string share = "meter => meter.firstElementChild.getBoundingClientRect().width / meter.getBoundingClientRect().width";
+        Assert.Equal(2d / 3, await join.Locator(".investigation-meter").EvaluateAsync<double>(share), 3);
+        Assert.Equal(1d, await proof.Locator(".investigation-meter").EvaluateAsync<double>(share), 3);
+
+        await page.Locator(".decision-card[data-insight='join-track']").ClickAsync();
+        await Assertions.Expect(page.Locator("#drilldownTitle")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#eventSamples .sample-row")).ToHaveCountAsync(5);
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const bar = document.querySelector(innerWidth > 900 ? '.stats-header' : '#statsTabs');
+                const top = document.querySelector('#drilldownPanel').getBoundingClientRect().top;
+                return top >= bar.getBoundingClientRect().bottom && top < innerHeight / 2;
+            }
+            """));
+    }
+
+    [Fact]
+    public async Task Statistics_HealthySignupsDoNotRequireFailureAndMissingRatesHaveNoMark()
+    {
+        await using var context = await NewContextAsync(390, ColorScheme.Dark);
+        var page = await context.NewPageAsync();
+        var events = (from i in Enumerable.Range(1, 4)
+                      from name in new[] { "challenge_signup_succeeded", "challenge_practice_checkin_submitted" }
+                      select Event(name, "challenge", $"s{i}", "/", "", "2026-01-10T12:00:00Z", "mobile", "direct"));
+        var previousEvents = new[]
+        {
+            Event("challenge_signup_succeeded", "challenge", "a", "/", "", "2026-01-01T12:00:00Z", "mobile", "direct"),
+            Event("calculator_started", "pheno", "b", "/", "", "2026-01-01T12:00:00Z", "mobile", "direct")
+        };
+        await RouteDashboardAsync(page, JsonSerializer.Serialize(new { events, previousEvents }));
+        await page.GotoAsync(Statistics + "?tab=Onboarding+Diagnostics");
+        await Assertions.Expect(page.Locator(".decision-card.calm")).ToBeVisibleAsync();
+        var practice = page.Locator(".trend-row").Filter(new() { HasText = "Challenge signup to practice" });
+        await Assertions.Expect(practice).ToContainTextAsync("+100 pp");
+        Assert.True(await practice.EvaluateAsync<bool>("""
+            row => {
+                const rail = row.querySelector('.trend-track').getBoundingClientRect();
+                const was = row.querySelector('.trend-was').getBoundingClientRect();
+                const now = row.querySelector('.trend-now').getBoundingClientRect();
+                return was.left >= rail.left && was.left < rail.left + 4 && now.right <= rail.right && now.right > rail.right - 4;
+            }
+            """));
+        var previousOnly = page.Locator(".trend-row").Filter(new() { HasText = "Calculator result conversion" });
+        await Assertions.Expect(previousOnly.Locator(".trend-was")).ToBeVisibleAsync();
+        await Assertions.Expect(previousOnly.Locator(".trend-now")).ToHaveCountAsync(0);
+        await Assertions.Expect(previousOnly).Not.ToContainTextAsync(" pp");
+    }
+
     [Fact]
     public async Task Statistics_IdenticallyTitledDecisionsKeepTheirEvidenceAndFocusOnRefresh()
     {
@@ -500,10 +574,23 @@ public sealed class InternalToolsDashboardBrowserTests(
         await pheno.FocusAsync();
         var pairedInvestigation = page.Locator(".investigation-row.is-paired");
         await Assertions.Expect(page.Locator(".is-paired")).ToHaveCountAsync(2);
-        await pheno.EvaluateAsync("button => window.savedDecision = button");
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await pheno.EvaluateAsync("""
+            button => {
+                window.savedDecision = button;
+                window.rowReads = 0;
+                const measure = button.getBoundingClientRect;
+                button.getBoundingClientRect = function () {
+                    window.rowReads++;
+                    return measure.call(this);
+                };
+            }
+            """);
         await page.Locator("#statsDevice").DispatchEventAsync("change");
         await Assertions.Expect(page.Locator(".stats-page")).ToHaveAttributeAsync("aria-busy", "false");
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.rowReads"));
         Assert.True(await pheno.EvaluateAsync<bool>("button => button === window.savedDecision && document.activeElement === button"));
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         await pairedInvestigation.PressAsync("Enter");
         var samples = page.Locator("#eventSamples .sample-row");
         await Assertions.Expect(samples).ToHaveCountAsync(3);
