@@ -210,7 +210,7 @@ namespace LongevityWorldCup.Website.Middleware
                         if (selection.EmblemClasses.Count > 0 && isFullBoard)
                         {
                             bodyContent = bodyContent.Replace(fullBoard, "<main data-leaderboard-page=\"full\" data-league>", StringComparison.Ordinal)
-                                .Replace(LeagueEmblem.Placeholder, LeagueEmblem.Render(selection.EmblemClasses, singleFlag: selection.Flag is not null), StringComparison.Ordinal);
+                                .Replace(LeagueEmblem.Placeholder, LeagueEmblem.Render(selection), StringComparison.Ordinal);
                         }
                         if (leaderboardPath != "/" && (selection.ByFlag || selection.DocumentTitle.Length > 0))
                             seo = seo with { PageTitle = $"{(selection.ByFlag ? selection.RailTitle : selection.DocumentTitle)} | Longevity World Cup" };

@@ -111,6 +111,12 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
 
         var mark = page.Locator(".league-emblem-mark.fi-cyberspace");
         var badge = page.Locator(".league-emblem-badge.fi-hu");
+        await Assertions.Expect(page.Locator(".league-emblem")).ToHaveAttributeAsync("data-share-card", "generic");
+        // The sidebar lists Hungary first by popularity. Hydration must keep
+        // the shared link's chips in the same order as the two flags.
+        var chips = page.Locator(".leaderboard-selection-chip");
+        await Assertions.Expect(chips.First).ToHaveAttributeAsync("data-chip-key", "flag:Cyberspace");
+        await Assertions.Expect(chips.Last).ToHaveAttributeAsync("data-chip-key", "flag:Hungary");
         await Assertions.Expect(mark).ToHaveCSSAsync("background-image", new System.Text.RegularExpressions.Regex(@"/assets/flags/cyberspace\.svg"));
         await Assertions.Expect(mark).ToHaveCSSAsync("box-shadow", "none");
         foreach (var flag in new[] { mark, badge })

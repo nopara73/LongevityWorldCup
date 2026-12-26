@@ -3765,13 +3765,13 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
         sidebarToggle.setAttribute('aria-description', `${filterCount} active ${filterCount === 1 ? 'filter' : 'filters'}`);
     }
 
-    // Removing obsolete buttons first leaves the survivors in their natural tab order.
+    // The filter menu can have a different order from the shared link. Keep
+    // surviving chips in place and insert only new choices into their group.
     currentSelectionChoices = choices;
     const keys = new Set(choices.map(choice => choice.key));
     const missing = Array.from(previous.values()).filter(chip => !keys.has(chip.dataset.chipKey));
     for (const chip of missing) chip.remove();
-    let next = chips.firstElementChild;
-    for (const choice of choices) {
+    for (const [index, choice] of choices.entries()) {
         let button = previous.get(choice.key);
         if (!button) {
             button = document.createElement('button');
@@ -3788,8 +3788,8 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
             updateLeaderboardText(button.firstElementChild, choice.label);
             button.setAttribute('aria-label', `Remove ${choice.label} filter`);
         }
-        if (button !== next) chips.insertBefore(button, next);
-        next = button.nextElementSibling;
+        if (!button.parentNode) chips.insertBefore(button, chips.children[index] ?? null);
+        choice.button = button;
     }
     const clear = getRuntimeElementById('clearLeaderboardSelection');
     if (clear.disabled) clear.disabled = false;
@@ -3801,8 +3801,8 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
     if (!moveChips) return;
 
     // Read final positions together before attaching or animating any copies.
-    const moves = choices.flatMap((choice, index) => {
-        const chip = chips.children[index];
+    const moves = choices.flatMap(choice => {
+        const chip = choice.button;
         // A new search chip has no source to fly from. Reading its bounds
         // would lay out the entire board just before we filter the rows.
         if (!canMoveChip(choice.key) || (!choice.source && !before.has(chip))) return [];
