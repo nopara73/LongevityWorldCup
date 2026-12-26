@@ -77,6 +77,29 @@ def read_results(path):
                             seconds=seconds(result.attrib.get("duration", "0:0:0"))))
     if not results:
         raise ValueError(f"No executed tests in {path}")
+
+    # A method can still be present after losing one of its data rows.
+    # VSTest records an entry per execution, even for a shared theory ID.
+    entries = Counter((entry.get("testId"), entry.get("executionId"))
+                      for entry in root.findall("{*}TestEntries/{*}TestEntry"))
+    if entries != Counter((row["id"], row["executionId"]) for row in results):
+        raise ValueError(f"Test entries do not match recorded executions in {path}")
+
+    summaries = root.findall("{*}ResultSummary")
+    if len(summaries) != 1:
+        raise ValueError(f"Expected one test run summary in {path}")
+    summary = summaries[0]
+    if summary.get("outcome") != "Completed":
+        raise ValueError(f"Test run failed, skipped or aborted in {path} (outcome: {summary.get('outcome')})")
+    if any(info.get("outcome") in {"Error", "Failed", "Aborted"} for info in summary.findall(".//{*}RunInfo")):
+        raise ValueError(f"Test runner reported an error in {path}")
+    counters = summary.findall("{*}Counters")
+    if len(counters) != 1:
+        raise ValueError(f"Expected one set of test counters in {path}")
+    counts = counters[0].attrib
+    expected = dict.fromkeys(("total", "executed", "passed"), str(len(results)))
+    if {key: value for key, value in counts.items() if value != "0"} != expected:
+        raise ValueError(f"Test counters do not match {len(results)} passing executions in {path}: {counts}")
     return results
 
 
@@ -188,7 +211,8 @@ def extract_seed_plan(directory, output):
 
 
 def aggregate(plan, directory, output):
-    reports, coverage = {}, []
+    reports, coverage = {}, {}
+    website = "LongevityWorldCup.Website.dll"
     for shard in plan["shards"]:
         folder = latest_attempt(directory, f"test-results-{shard['index']}")
         reports[shard["index"]] = read_results(folder / "tests.trx")
@@ -196,10 +220,20 @@ def aggregate(plan, directory, output):
         files = list(folder.rglob("coverage.json"))
         if len(files) != 1:
             raise ValueError(f"Expected one coverage.json in {folder}, found {len(files)}")
-        coverage.append(json.loads(files[0].read_text()))
+        coverage[folder] = json.loads(files[0].read_text())
+        if not coverage[folder].get(website):
+            raise ValueError(f"Missing website coverage in {folder}")
     total, timings = verify_results(plan, reports)
-    merged = merge_coverage(coverage)
+    merged = merge_coverage(coverage.values())
     totals = coverage_totals(merged)
+    if not coverage_totals({website: merged[website]})["linesCovered"]:
+        raise ValueError("No website lines executed in combined coverage")
+    # Every runner uses the same instrumented build. The merge takes the union
+    # of line and branch identities, so even equal-sized, different sets fail.
+    for folder, report in coverage.items():
+        observed = coverage_totals(report)
+        if any(observed[key] != totals[key] for key in ("linesValid", "branchesValid")):
+            raise ValueError(f"Source lines or branches missing from coverage in {folder}")
     output.mkdir(parents=True, exist_ok=True)
     (output / "coverage.json").write_text(json.dumps(merged))
     (output / "timings.json").write_text(json.dumps(timings))

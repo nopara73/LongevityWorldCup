@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
-from ci_tests import aggregate, coverage_totals, extract_seed_plan, merge_coverage, plan_tests, verify_results
+from ci_tests import aggregate, coverage_totals, extract_seed_plan, merge_coverage, plan_tests, read_results, verify_results
 
 
 class TestCiIntegrity(unittest.TestCase):
@@ -126,11 +126,92 @@ class TestRerunArtifacts(unittest.TestCase):
         ET.SubElement(definition, "TestMethod", className=class_name, name=method)
         ET.SubElement(ET.SubElement(root, "Results"), "UnitTestResult", testId=name,
                       executionId=name, testName=name, outcome=outcome, duration="0:0:1")
+        ET.SubElement(ET.SubElement(root, "TestEntries"), "TestEntry", testId=name, executionId=name)
+        passed = outcome == "Passed"
+        summary = ET.SubElement(root, "ResultSummary", outcome="Completed" if passed else "Failed")
+        ET.SubElement(summary, "Counters", total="1", executed="1", passed=str(int(passed)), failed=str(int(not passed)))
         ET.ElementTree(root).write(folder / "tests.trx", encoding="utf-8")
         if coverage:
-            report = {"App.dll": {"App.cs": {"App": {method: {"Lines": {"1": 1}, "Branches": []}}}}}
+            # Shards use the same instrumented build. Only hit counts vary.
+            report = {"LongevityWorldCup.Website.dll": {"App.cs": {"App": {
+                "Run()": {"Lines": {"1": 1 - shard, "2": shard}, "Branches": []}}}}}
             (folder / "coverage.json").write_text(json.dumps(report))
         return folder
+
+    def test_passing_rows_cannot_hide_an_incomplete_or_failed_run(self):
+        path = self.artifact(0) / "tests.trx"
+        original = ET.parse(path).getroot()
+        for summary in ["", '<ResultSummary outcome="Aborted"><Counters total="1" executed="1" passed="1"/></ResultSummary>',
+                        '<ResultSummary outcome="Completed"/>',
+                        '<ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="1" error="1"/></ResultSummary>',
+                        '<ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="1"/>'
+                        '<RunInfos><RunInfo outcome="Error"/></RunInfos></ResultSummary>']:
+            with self.subTest(summary=summary):
+                root = copy.deepcopy(original)
+                root.remove(root.find("ResultSummary"))
+                if summary:
+                    root.append(ET.fromstring(summary))
+                ET.ElementTree(root).write(path)
+                with self.assertRaisesRegex(ValueError, "tests.trx"):
+                    read_results(path)
+
+    def test_trx_counters_detect_lost_or_extra_rows_even_when_the_method_ran(self):
+        path = self.artifact(0) / "tests.trx"
+        tree = ET.parse(path)
+        summary = tree.find("ResultSummary")
+        ET.SubElement(ET.SubElement(summary, "RunInfos"), "RunInfo", outcome="Warning")
+        second = copy.deepcopy(tree.find("Results/UnitTestResult"))
+        second.set("executionId", "another-data-row")
+        tree.find("Results").append(second)
+        entry = ET.SubElement(tree.find("TestEntries"), "TestEntry", testId=second.get("testId"),
+                              executionId=second.get("executionId"))
+        for count in (1, 2, 3):
+            summary.find("Counters").attrib.update(total=str(count), executed=str(count), passed=str(count))
+            tree.write(path)
+            with self.subTest(count=count):
+                if count == 2:
+                    self.assertEqual(2, len(read_results(path)))
+                else:
+                    with self.assertRaisesRegex(ValueError, "counters"):
+                        read_results(path)
+        summary.find("Counters").attrib.update(total="2", executed="2", passed="2")
+        entry.set("testId", "different-data-row")
+        tree.write(path)
+        with self.assertRaisesRegex(ValueError, "entries"):
+            read_results(path)
+
+    def test_one_runner_cannot_mask_missing_or_different_coverage_on_another(self):
+        self.artifact(0, 1)
+        self.artifact(1, 1)
+        latest = self.artifact(1, 2)
+        path = latest / "coverage.json"
+        complete = json.loads(path.read_text())
+        for problem in ("missing website", "missing line", "different line", "different branch"):
+            report = copy.deepcopy(complete)
+            method = report["LongevityWorldCup.Website.dll"]["App.cs"]["App"]["Run()"]
+            if problem == "missing website":
+                report["Another.dll"] = report.pop("LongevityWorldCup.Website.dll")
+            elif problem == "missing line":
+                del method["Lines"]["2"]
+            elif problem == "different line":
+                method["Lines"]["3"] = method["Lines"].pop("2")
+            else:
+                method["Branches"].append(dict(Line=1, Offset=2, EndOffset=4, Path=1, Ordinal=1, Hits=0))
+            path.write_text(json.dumps(report))
+            with self.subTest(problem=problem), self.assertRaisesRegex(ValueError, "coverage"):
+                aggregate(self.plan, self.root, self.root / "combined")
+            self.assertFalse((self.root / "combined/verification.json").exists())
+
+    def test_other_module_hits_cannot_hide_an_uninstrumented_website(self):
+        for shard in (0, 1):
+            path = self.artifact(shard) / "coverage.json"
+            report = json.loads(path.read_text())
+            website = report["LongevityWorldCup.Website.dll"]
+            report["Other.dll"] = copy.deepcopy(website)
+            website["App.cs"]["App"]["Run()"]["Lines"] = {"1": 0, "2": 0}
+            path.write_text(json.dumps(report))
+        with self.assertRaisesRegex(ValueError, "No website lines"):
+            aggregate(self.plan, self.root, self.root / "combined")
 
     def test_partial_retry_uses_new_results_and_retains_other_successful_shards(self):
         # Original failure artifact has only TRX, just like run40428985002.
