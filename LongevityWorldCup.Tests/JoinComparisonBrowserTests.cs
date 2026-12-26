@@ -69,6 +69,57 @@ public sealed class JoinComparisonBrowserTests(PlaywrightBrowserFixture browserF
     }
 
     [Fact]
+    public async Task BloodTestChecklistTracksOneDrawAcrossBothListsAndKeepsKeyboardFocusOnMissingMarkers()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1280, Height = 800 }
+        });
+        var page = await context.NewPageAsync();
+        await OpenListsAsync(page);
+        var opener = page.Locator(".join-checklist-open").First;
+        await opener.PressAsync("Enter");
+        var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Blood test checklist" });
+        var amateur = dialog.Locator("[data-track=amateur]");
+        var pro = dialog.Locator("[data-track=pro]");
+        var markers = dialog.GetByRole(AriaRole.Checkbox);
+        var filter = dialog.Locator(".join-checklist-filter");
+        await Assertions.Expect(markers).ToHaveCountAsync(9);
+        await dialog.GetByLabel("Glucose (Blood Sugar)").CheckAsync();
+        await pro.ClickAsync();
+        await Assertions.Expect(markers).ToHaveCountAsync(22);
+        await Assertions.Expect(dialog.GetByRole(AriaRole.Checkbox, new() { Name = "Glucose", Exact = true })).ToBeCheckedAsync();
+        await dialog.GetByLabel("Neutrophils").CheckAsync();
+        await Assertions.Expect(pro).ToContainTextAsync("2 / 22");
+        await Assertions.Expect(amateur).ToContainTextAsync("1 / 9");
+
+        await amateur.ClickAsync();
+        await filter.ClickAsync();
+        await Assertions.Expect(markers).ToHaveCountAsync(8);
+        await markers.First.FocusAsync();
+        for (var left = 8; left > 0; left--)
+        {
+            await Assertions.Expect(markers.First).ToBeFocusedAsync();
+            await page.Keyboard.PressAsync("Space");
+        }
+        await Assertions.Expect(filter).ToBeFocusedAsync();
+        await Assertions.Expect(dialog.GetByText("All biomarkers checked")).ToBeVisibleAsync();
+        await Assertions.Expect(amateur).ToContainTextAsync("9 / 9");
+        await Assertions.Expect(pro).ToContainTextAsync("10 / 22");
+        await pro.ClickAsync();
+        await Assertions.Expect(markers).ToHaveCountAsync(12);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(opener).ToBeFocusedAsync();
+
+        await page.Locator(".join-checklist-open").Last.ClickAsync();
+        await Assertions.Expect(dialog.Locator("input:checked:visible")).ToHaveCountAsync(10);
+        await dialog.GetByText("Clear all").ClickAsync();
+        await Assertions.Expect(dialog.Locator("input:checked")).ToHaveCountAsync(0);
+        await Assertions.Expect(amateur).ToContainTextAsync("0 / 9");
+        await Assertions.Expect(pro).ToContainTextAsync("0 / 22");
+    }
+
+    [Fact]
     public async Task TouchComparisonSurvivesPointerReleaseAndClearsWhenItsListCloses()
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -87,10 +138,92 @@ public sealed class JoinComparisonBrowserTests(PlaywrightBrowserFixture browserF
         await page.Locator(".play-join-card--pro summary").TapAsync();
         await page.Locator(".play-join-card--pro li[data-twin=crp]").TapAsync();
         await Assertions.Expect(page.Locator(".is-twin-lit[data-twin=crp]")).ToHaveCountAsync(2);
+
+        // Back from the checklist must leave the previous Play panel usable.
+        await page.Locator(".play-join-card--pro .join-checklist-open").TapAsync();
+        await Assertions.Expect(page.Locator("#joinChecklist")).ToBeVisibleAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#joinChecklist")).ToBeHiddenAsync();
+        await page.Locator("#newGameBtn").TapAsync();
+        await Assertions.Expect(page.Locator("#joinTrackPanel")).ToBeVisibleAsync();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task LabChecklistPrintsSelectedTracksInCalculatorGroupsOnOneSheet(bool amateur, bool pro)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            ColorScheme = ColorScheme.Dark, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/join");
+        var cards = page.Locator(".play-join-card");
+        if (amateur) await cards.First.Locator("summary").ClickAsync();
+        if (pro) await cards.Last.Locator("summary").ClickAsync();
+        if (amateur && pro)
+        {
+            await cards.Last.Locator(".join-checklist-open").ClickAsync();
+            await page.Locator("#joinChecklist input:visible").First.CheckAsync();
+            await page.Locator(".join-checklist-filter").ClickAsync();
+        }
+        else if (amateur || pro)
+        {
+            await page.EvaluateAsync("() => Object.defineProperty(navigator, 'share', { value: undefined })");
+            await page.Locator(".play-join-biomarkers-share:visible").First.ClickAsync();
+            await Assertions.Expect(page.Locator(".lwc-share__copy")).ToBeVisibleAsync();
+        }
+
+        var expected = new List<string> { "Longevity World Cup" };
+        if (amateur || !pro) await AddTrackAsync(cards.First, "Amateur", 9, [0, 4, 6, 7, 8]);
+        if (pro || !amateur) await AddTrackAsync(cards.Last, "Professional", 22, [0, 8, 12, 15, 19, 20]);
+
+        var pdf = await page.PdfAsync(new() { Format = "A4", PrintBackground = true });
+        var pages = await page.EvaluateAsync<string[]>("""
+            async encoded => {
+                const pdf = await import('/js/pdf.min.js');
+                pdf.GlobalWorkerOptions.workerSrc = '/js/pdf.worker.min.js';
+                const task = pdf.getDocument({ data: Uint8Array.fromBase64(encoded) });
+                try {
+                    const doc = await task.promise;
+                    const pages = [];
+                    for (let i = 1; i <= doc.numPages; i++) {
+                        const content = await (await doc.getPage(i)).getTextContent();
+                        pages.push(content.items.map(item => item.str).join(' '));
+                    }
+                    return pages;
+                } finally {
+                    await task.destroy();
+                }
+            }
+            """, Convert.ToBase64String(pdf));
+        Assert.Equal(Compact(string.Concat(expected)), Compact(Assert.Single(pages)));
+
+        static string Compact(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c))).ToLowerInvariant();
+
+        async Task AddTrackAsync(ILocator card, string track, int count, int[] starts)
+        {
+            string[] groups = ["Immune", "Liver", "Kidney", "Metabolism", "Inflammation", "Hormones"];
+            var names = await card.Locator("li").AllTextContentsAsync();
+            Assert.Equal(count, names.Count);
+            expected.Add($"{track} athlete {count} biomarkers needed");
+            for (var i = 0; i < count; i++)
+            {
+                var group = Array.IndexOf(starts, i);
+                if (group >= 0) expected.Add(groups[group]);
+                expected.Add(names[i]);
+            }
+        }
     }
 
     [Theory]
     [InlineData(320, 640, false, false)]
+    [InlineData(320, 640, true, true)]
+    [InlineData(1280, 720, false, false)]
     [InlineData(390, 844, true, false)]
     [InlineData(600, 900, false, false)]
     [InlineData(768, 1024, false, false)]
@@ -125,6 +258,25 @@ public sealed class JoinComparisonBrowserTests(PlaywrightBrowserFixture browserF
                 }
                 for (const card of document.querySelectorAll('.play-join-card')) {
                     if (getComputedStyle(card).transform !== 'none') issues.push('card moves');
+                    const summary = card.querySelector('.play-join-biomarkers summary');
+                    const button = card.querySelector('.play-join-biomarkers-share');
+                    const share = button.getBoundingClientRect();
+                    const hit = getComputedStyle(button, '::after');
+                    const row = summary.getBoundingClientRect();
+                    const arrow = getComputedStyle(summary, '::after');
+                    const center = arrow.position === 'absolute'
+                        ? row.top + parseFloat(arrow.top) + parseFloat(arrow.height) / 2
+                        : row.top + row.height / 2;
+                    if (Math.abs(center - share.top - share.height / 2) > 1) issues.push('Share and collapse misaligned');
+                    const hitRight = share.left + button.clientLeft + button.clientWidth - parseFloat(hit.right);
+                    if (row.right - hitRight < 44 || parseFloat(hit.width) < 44 || parseFloat(hit.height) < 44)
+                        issues.push('missing separate Share and collapse targets');
+                    const text = document.createRange();
+                    text.selectNodeContents(summary);
+                    for (const line of text.getClientRects()) {
+                        if (line.right > share.left && line.left < share.right && line.bottom > share.top && line.top < share.bottom)
+                            issues.push(summary.textContent.trim() + ' overlaps Share');
+                    }
                 }
                 if (document.getAnimations().some(a => a.effect?.target?.closest?.('.play-join-biomarkers') && a.playState === 'running')) issues.push('comparison animates');
                 return issues;

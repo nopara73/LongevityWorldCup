@@ -674,7 +674,7 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
-    min-height: 48px;
+    min-height: var(--join-row-height, 48px);
     padding-block: 0.35rem;
     border-radius: 6px;
     cursor: pointer;
@@ -1655,8 +1655,8 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
         margin-bottom: 0.9rem;
     }
 
-    .play-join-biomarkers summary {
-        min-height: 44px;
+    .play-join-biomarkers {
+        --join-row-height: 44px;
     }
 
     .play-join-card-actions {
@@ -2927,8 +2927,8 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
         margin-bottom: 0.7rem;
     }
 
-    .play-hub-main .play-join-card .play-join-biomarkers summary {
-        min-height: 44px;
+    .play-join-biomarkers {
+        --join-row-height: 44px;
     }
 
     .play-hub-main .play-join-card .play-join-card-actions {
@@ -3464,6 +3464,581 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 @media (prefers-reduced-motion: reduce) {
     .play-join-biomarkers li[data-twin] {
         transition: none;
+    }
+}
+
+/* The share button and disclosure sit on the same line. Keep a full
+   44px target at the edge for collapse, even on the shortest rows. */
+.play-join-biomarkers {
+    --lwc-share-trigger-size: min(2.25rem, 44px);
+    --join-control-center: max(var(--join-row-height, 48px) / 2, 1.05rem);
+    --join-share-inset: calc((44px - var(--lwc-share-trigger-size)) / 2);
+    position: relative;
+}
+
+.play-join-biomarkers .play-join-biomarkers-share {
+    position: absolute;
+    top: calc(var(--join-control-center) - var(--lwc-share-trigger-size) / 2);
+    right: calc(44px + var(--join-share-inset));
+    min-width: 0;
+    min-height: 0;
+    transition: opacity var(--lwc-motion-fast, 140ms) ease,
+        transform var(--lwc-motion-base, 200ms) var(--lwc-share-ease-pop, ease),
+        visibility 0s;
+}
+
+.play-join-biomarkers .play-join-biomarkers-share::after {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--join-share-inset) - 1px);
+}
+
+.play-join-biomarkers details:not([open]) + .play-join-biomarkers-share {
+    visibility: hidden;
+    pointer-events: none;
+    opacity: 0;
+    transform: scale(0.6);
+    transition-duration: var(--lwc-motion-fast, 140ms), var(--lwc-motion-fast, 140ms), 0s;
+    transition-delay: 0s, 0s, var(--lwc-motion-fast, 140ms);
+}
+
+/* With large text, whole words can wrap below the controls. */
+.play-join-biomarkers details[open] summary {
+    display: block;
+    padding-block: calc(var(--join-control-center) - 0.7rem);
+}
+
+.play-join-biomarkers details[open] summary::before {
+    content: "";
+    float: right;
+    width: 88px;
+    height: calc(22px + 0.7rem);
+}
+
+.play-join-biomarkers details[open] summary::after {
+    position: absolute;
+    top: calc(var(--join-control-center) - 0.275rem);
+    right: calc(22px - 0.275rem);
+    margin: 0;
+    /* Centre the visible strokes of the rotated corner. */
+    translate: 0 0.1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .play-join-biomarkers .play-join-biomarkers-share {
+        transition: none;
+    }
+}
+
+/* Each mark sits level with the first line of its name. The mark's own
+   font is tiny, so its offset is measured from the names' line (list items
+   keep the site's 1.5 line height), not from em. */
+.play-join-biomarkers ul {
+    --play-join-line: calc(var(--lwc-type-sm, 0.875rem) * 1.5);
+}
+
+.play-join-card--pro .play-join-biomarkers li::before {
+    top: calc((var(--play-join-line) - 1rem) / 2);
+}
+
+/* Keep the count and all 22 names above the docked actions at 390x844. */
+@media (max-width: 600px) {
+    .play-join-biomarkers ul,
+    .play-hub-main .play-join-card .play-join-biomarkers ul {
+        --play-join-line: calc(0.9375rem * 1.5);
+        font-size: 0.9375rem;
+    }
+
+    .play-join-biomarkers li + li {
+        margin-top: 0.40625rem;
+    }
+}
+
+/* The compact lab lists stay readable in one glance. The interactive version
+   has full-height targets and keeps both tracks' counts in view. */
+.join-checklist-open {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0.65rem 0.625rem;
+    width: calc(100% - 1.3rem);
+    padding: 0.375rem 0.65rem;
+    background: var(--lwc-surface-accent);
+    color: var(--lwc-accent-hover);
+    border: 0;
+    font-size: var(--lwc-type-sm);
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.join-checklist-open:hover {
+    background: var(--lwc-accent-soft);
+}
+
+.join-checklist-open span {
+    margin-left: auto;
+}
+
+.join-checklist-open span,
+.join-checklist-tracks span {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+@media screen {
+    html:has(.join-checklist[open]) { overflow: hidden; }
+}
+
+.join-checklist::backdrop {
+    background: rgb(4 12 20 / 65%);
+}
+
+.join-checklist[open] {
+    --check-pad: min(1.25rem, 4vw);
+    container: join-checklist / size;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    width: min(32rem, 95vw);
+    max-width: none;
+    height: min(48rem, 94dvh);
+    max-height: none;
+    margin: auto;
+    padding: 0;
+    overflow: auto;
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-lg);
+    background: var(--lwc-surface);
+    color: var(--lwc-ink);
+    box-shadow: var(--lwc-shadow-md);
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+}
+
+.join-checklist-head,
+.join-checklist-actions,
+.join-checklist-tracks {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.625rem var(--check-pad);
+}
+
+.join-checklist-head h2 {
+    margin: 0;
+    text-align: left;
+    font-size: 1.25rem;
+    line-height: 1.2;
+}
+
+.join-checklist button {
+    cursor: pointer;
+    border: 1px solid transparent;
+    padding: 0.375rem min(0.875rem, 3vw);
+    background: transparent;
+    color: var(--lwc-accent-hover);
+    font-size: var(--lwc-type-sm);
+    font-weight: 700;
+}
+
+.join-checklist button:disabled {
+    color: var(--lwc-muted);
+    cursor: default;
+}
+
+.join-checklist button:hover:enabled,
+.join-checklist-items label:hover {
+    background: var(--lwc-surface-muted);
+}
+
+.join-checklist .join-checklist-done {
+    flex: none;
+    background: var(--lwc-accent);
+    color: var(--lwc-on-accent);
+}
+
+.join-checklist .join-checklist-done:hover {
+    background: var(--lwc-accent-hover);
+}
+
+#joinChecklistHint {
+    margin: 0 var(--check-pad);
+    font-size: var(--lwc-type-sm);
+    color: var(--lwc-muted);
+}
+
+.join-checklist-tracks {
+    align-items: stretch;
+    padding-block: 0.875rem 0;
+}
+
+.join-checklist-tracks button {
+    flex: 1 1 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 0.375rem;
+    padding-block: 0.625rem;
+    color: var(--lwc-muted);
+    border-color: var(--lwc-border);
+}
+
+.join-checklist-tracks button[aria-pressed="true"] {
+    background: var(--lwc-surface-accent);
+    color: var(--lwc-accent-hover);
+    border: 2px solid currentColor;
+    padding-block: calc(0.625rem - 1px);
+    padding-inline: calc(min(0.875rem, 3vw) - 1px);
+}
+
+.join-checklist-tracks button::after {
+    content: "";
+    width: 100%;
+    height: 4px;
+    margin-top: 0.375rem;
+    border-radius: 4px;
+    background: linear-gradient(to right, var(--lwc-accent) var(--progress), var(--lwc-border) var(--progress));
+}
+
+.join-checklist-items {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    border-top: 1px solid var(--lwc-border);
+    scrollbar-width: thin;
+}
+
+.join-checklist-items section:not(:has(label:not([hidden]))) {
+    display: none;
+}
+
+.join-checklist-items h3 {
+    margin: 0;
+    padding: 0.375rem var(--check-pad);
+    font-size: var(--lwc-type-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--lwc-muted);
+    background: var(--lwc-surface-muted);
+}
+
+.join-checklist-items label {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 44px;
+    padding: 0.5rem var(--check-pad);
+    box-sizing: border-box;
+    font-size: 1rem;
+    cursor: pointer;
+}
+
+.join-checklist-items label:has(:checked) {
+    background: var(--lwc-surface-accent);
+}
+
+.join-checklist-items small {
+    display: block;
+    color: var(--lwc-muted);
+    font-size: var(--lwc-type-sm);
+}
+
+.join-checklist-items label:has(:focus-visible) {
+    outline: 2px solid var(--lwc-accent);
+    outline-offset: -2px;
+}
+
+.join-checklist-complete {
+    display: grid;
+    justify-items: center;
+    gap: 0.75rem;
+    margin: 2rem var(--check-pad);
+    color: var(--lwc-success);
+    font-weight: 700;
+}
+
+.join-checklist-complete i { font-size: 2rem; }
+
+.join-checklist-actions {
+    flex-wrap: wrap;
+}
+
+.join-checklist-actions .join-checklist-filter {
+    border-color: var(--lwc-border);
+    background: var(--lwc-surface-accent);
+}
+
+/* Allow one scroll area when enlarged controls leave little room for the list. */
+@container join-checklist (max-height: 30rem) {
+    .join-checklist-items {
+        flex: none;
+        overflow: visible;
+    }
+}
+
+/* Enlarged labels still need the full set of sharing actions above the dock.
+   Bound the preview and the space around the labels on short screens. */
+.play-hub-route .lwc-share {
+    gap: min(0.65rem, 12px);
+}
+
+.play-hub-route .lwc-share.is-sheet {
+    padding-block: min(0.5rem, 8px) calc(min(1rem, 16px) + env(safe-area-inset-bottom, 0px));
+}
+
+.play-hub-route .lwc-share__copy {
+    padding-block: min(0.6rem, 10px);
+}
+
+.play-hub-route .lwc-share__destination {
+    padding-block: min(0.55rem, 9px);
+    gap: min(0.35rem, 6px);
+}
+
+.play-hub-route .lwc-share:not(.is-sheet) .lwc-share__preview {
+    width: min(100%, 80dvh);
+    align-self: center;
+}
+
+@media (min-width: 601px) and (max-width: 932px) and (max-height: 480px) {
+    .play-hub-route .lwc-share:not(.is-sheet, .is-recovering):has(.lwc-share__preview:not([hidden])) {
+        grid-template-columns: minmax(0, 2fr) minmax(min(70%, 17rem), 3fr);
+        padding: min(0.75rem, 12px);
+    }
+
+    /* Clipboard denial replaces the preview with a full-width URL. */
+    .play-hub-route .lwc-share.is-recovering {
+        padding-block: 8px;
+        gap: 8px;
+    }
+
+    .play-hub-route .lwc-share.is-recovering .lwc-share__destination-icon {
+        width: min(2.1rem, 44px);
+        height: min(2.1rem, 44px);
+    }
+}
+
+@media print {
+    @page join-checklist {
+        margin: 14mm 16mm;
+    }
+
+    /* Paper is light whatever the screen's theme. */
+    :root:has(.play-join-panel:not([hidden])) {
+        page: join-checklist;
+        color-scheme: light !important;
+        --lwc-ink: #000 !important;
+        --lwc-muted: #000 !important;
+        --lwc-canvas: #fff !important;
+        --lwc-surface: #fff !important;
+    }
+
+    @scope (:root:has(.play-join-panel:not([hidden]))) {
+        html,
+        body,
+        .play-hub-main,
+        .play-join-panel,
+        .play-join-cards,
+        .play-join-card,
+        .play-join-card-head,
+        .play-join-details,
+        .play-join-biomarkers {
+            background: none !important;
+            box-shadow: none !important;
+            color: #000 !important;
+            color-scheme: light;
+        }
+
+        body > :not(#lwc-site-header, .play-hub-main),
+        #lwc-site-header .main-logo-image,
+        #lwc-site-header .tagline,
+        #lwc-site-header .site-header-actions,
+        .site-sticky-header,
+        .footer,
+        .play-join-head,
+        .play-join-foot,
+        .play-join-actions,
+        .play-join-meta,
+        .play-join-tagline,
+        .play-join-ribbon-slot,
+        .play-join-card-actions,
+        .join-checklist-open,
+        .play-join-biomarkers-share,
+        .play-join-biomarkers details[open] summary::before,
+        .play-join-biomarkers summary::after {
+            display: none !important;
+        }
+
+        .play-hub-main,
+        .play-join-panel,
+        .play-join-cards {
+            display: block !important;
+            width: auto !important;
+            max-width: none !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: 0 !important;
+        }
+
+        /* The site's name heads the sheet, in the header's own words. */
+        #lwc-site-header {
+            position: static !important;
+            display: block !important;
+            min-height: 0 !important;
+            margin: 0 0 5mm !important;
+            padding: 0 !important;
+            border: 0 !important;
+            background: none !important;
+            box-shadow: none !important;
+            transform: none !important;
+        }
+
+        #lwc-site-header .header-link {
+            display: block !important;
+            padding: 0 !important;
+            color: #000 !important;
+            text-decoration: none !important;
+        }
+
+        #lwc-site-header .bannertext {
+            margin: 0 !important;
+            font-size: 9pt !important;
+            font-weight: 700 !important;
+            letter-spacing: 0.14em !important;
+            text-transform: uppercase;
+            color: #000 !important;
+            text-shadow: none !important;
+        }
+
+    }
+
+    /* One open list prints alone; with none or both open, both print. */
+    .play-join-cards:has(details[open]) .play-join-card:not(:has(details[open])) {
+        display: none !important;
+    }
+
+    .play-join-card {
+        display: block !important;
+        margin: 0 0 7mm !important;
+        padding: 0 !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        break-inside: avoid;
+        transform: none !important;
+    }
+
+    .play-join-card-head {
+        padding: 0 !important;
+        border: 0 !important;
+    }
+
+    .play-join-card-head h2 {
+        margin: 0 !important;
+        font-size: 20pt !important;
+        color: #000 !important;
+    }
+
+    .play-join-card-head .track-name,
+    .play-join-card-head .track-label {
+        color: #000 !important;
+    }
+
+    .play-join-details {
+        display: block !important;
+        padding: 0 !important;
+    }
+
+    .play-join-biomarkers,
+    .play-hub-main .play-join-card .play-join-biomarkers {
+        margin: 2mm 0 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        border-top: 1.5pt solid #000 !important;
+        border-radius: 0 !important;
+    }
+
+    .play-join-biomarkers details::details-content {
+        content-visibility: visible;
+        display: block;
+        height: auto;
+    }
+
+    .play-join-biomarkers summary,
+    .play-hub-main .play-join-card .play-join-biomarkers summary {
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 2mm 0 2.5mm !important;
+        outline: none !important;
+        font-size: 13pt !important;
+        color: #000 !important;
+    }
+
+    .play-join-biomarkers ul,
+    .play-hub-main .play-join-card .play-join-biomarkers ul,
+    .play-hub-main .play-join-card--pro .play-join-biomarkers ul {
+        columns: 2 !important;
+        column-gap: 10mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        list-style: none !important;
+        font-size: 12pt !important;
+        line-height: 1.35 !important;
+        color: #000 !important;
+    }
+
+    /* Each biomarker gets an empty box to tick at the lab. */
+    .play-join-biomarkers li,
+    .play-join-card--pro .play-join-biomarkers li,
+    .play-join-card--pro .play-join-biomarkers li[data-twin] {
+        position: relative;
+        margin: 0 !important;
+        padding: 1.2mm 0 1.2mm 7mm !important;
+        border-bottom: 0.5pt solid #999;
+        border-radius: 0 !important;
+        line-height: 1.35 !important;
+        background: none !important;
+        box-shadow: none !important;
+        color: #000 !important;
+        animation: none !important;
+    }
+
+    /* The calculator groups already run in order. Start the second
+       column at Kidney so neither track splits a group across columns. */
+    .play-join-biomarkers li[data-lab-group="Kidney"] {
+        break-before: column;
+    }
+
+    #joinTrackPanel .play-join-biomarkers li::before {
+        all: unset !important;
+    }
+
+    .play-join-biomarkers li[data-lab-group] {
+        --group-height: 7mm;
+    }
+
+    #joinTrackPanel .play-join-biomarkers li[data-lab-group]::before {
+        content: attr(data-lab-group) !important;
+        display: block !important;
+        margin-left: -7mm !important;
+        font-weight: 700 !important;
+        line-height: var(--group-height) !important;
+    }
+
+    .play-join-biomarkers li::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: calc(var(--group-height, 0mm) + 1.2mm + (12pt * 1.35 - 3.6mm) / 2);
+        width: 3.6mm;
+        height: 3.6mm;
+        border: 1pt solid #000;
+        border-radius: 0.6mm;
     }
 }
 

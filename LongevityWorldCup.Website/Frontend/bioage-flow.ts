@@ -1190,7 +1190,7 @@ interface Window {
         if (example) {
             const saved = drawForInput(input)?.[keyByInput.get(input.id)!] !== undefined;
             const prefix = submittedExample ? (saved ? 'Saved' : 'Last') : 'e.g.';
-            input.placeholder = isUpdateMode() ? `${prefix} ${example}` : example;
+            input.placeholder = `${prefix} ${example}`;
         } else {
             input.removeAttribute('placeholder');
         }
@@ -1309,7 +1309,7 @@ interface Window {
         return value === 'pheno' || value === 'bortz';
     }
 
-    function readBioageDraft(clock: BioageClock, athleteName?: string | null): BioageDraft | null {
+    function readBioageDraft(clock: BioageClock, athleteName?: string | null, preserveInvalid = false): BioageDraft | null {
         const key = getBioageDraftKey(clock, athleteName);
         const raw = getSessionItem(key);
         if (!raw) return null;
@@ -1332,7 +1332,7 @@ interface Window {
                 fields: Reflect.get(draft, 'fields') as Record<string, BioageDraftField>
             };
         } catch (_) {
-            removeSessionItem(key);
+            if (!preserveInvalid) removeSessionItem(key);
             return null;
         }
     }
@@ -1459,6 +1459,44 @@ interface Window {
             control.checked = field.checked === true;
         } else {
             control.value = typeof field.value === 'string' ? field.value : '';
+        }
+    }
+
+    function takePublicDraft(controller: BioageBiomarkerEntryController, restoreDraft: boolean): void {
+        const { clock, athleteName, draftKey, inputs, form } = controller;
+        const choice = getSessionItem('bioageForUpdate');
+        removeSessionItem('bioageForUpdate');
+        removeSessionItem('bioageForPlay');
+        if (!restoreDraft || !choice || !athleteName || !draftKey || choice !== JSON.stringify([clock, athleteName])
+            || getSessionItem(draftKey) !== null || getSessionItem('biomarkerData')) return;
+
+        const draft = readBioageDraft(clock, null, true);
+        if (!draft || draft.step !== 2) return;
+        const fields: Record<string, BioageDraftField> = {};
+        const controls = new Map(getDraftControls(form).map(control => [control.id, control]));
+        for (const [id, field] of Object.entries(draft.fields)) {
+            if (id.startsWith('dob-')) continue;
+            const control = controls.get(id);
+            if (!control || !field || typeof field.value !== 'string') return;
+            if (control instanceof HTMLSelectElement) {
+                // Several options share a conversion factor but mean different things.
+                const matches = Array.from(control.options).filter(option => option.value === field.value);
+                if (matches.length !== 1 && !matches.some(option => option.index === field.selectedIndex)) return;
+            }
+            fields[id] = field;
+        }
+        if (!inputs.some(input => fields[input.id]?.value.trim())) return;
+        // A missing date in an older partial draft must never turn into today's draw.
+        if (!fields['blood-draw-date']?.value) fields['blood-draw-date'] = { value: '', customDate: true };
+        else {
+            const date = document.createElement('input');
+            date.type = 'date';
+            date.value = fields['blood-draw-date'].value;
+            if (!date.value) return;
+        }
+
+        if (setSessionItem(draftKey, JSON.stringify({ ...draft, fields, athleteName }))) {
+            removeSessionItem(getBioageDraftKey(clock));
         }
     }
 
@@ -2049,8 +2087,11 @@ interface Window {
         // reader's personal draft, even on pagehide. Their first edit starts it.
         if (shared) controller.draftKey = null;
         let prefilled = shared || (params.get('fake') !== '1' && hasPanelPrefill(controller.clock, params));
+        let editedPanel = !controller.isUpdate && getSessionItem('bioageForPlay') === controller.clock
+            && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload';
         const recordDraftInput = (event: Event) => {
             if (!controller.restoring) {
+                if (event.target instanceof HTMLInputElement && controller.inputs.includes(event.target)) editedPanel = true;
                 if (shared && !controller.draftKey) controller.draftKey = getBioageDraftKey(controller.clock);
                 clearStoredBiomarkerHandoff();
                 removeSessionItem('proofTrackerTicks');
@@ -2170,11 +2211,73 @@ interface Window {
             getFlowActionDock()?.refresh?.();
         });
         window.addEventListener('pagehide', () => {
-            saveBioageDraft(controller);
+            const saved = saveBioageDraft(controller);
+            // Offer PLAY only the panel just entered here. Merely opening an
+            // old draft, another person's shared result or a demo isn't an edit.
+            if (!controller.isUpdate && saved && params.get('fake') !== '1'
+                && (editedPanel || controller.draftKey === getSessionItem('biomarkerDraftKey'))
+                && controller.inputs.some(input => input.value.trim())) {
+                setSessionItem('bioageForPlay', controller.clock);
+            }
             // Update views reload on cached return. Late commits from their
             // calculated DOM must not replace the raw draft while inactive.
             if (controller.isUpdate) controller.restoring = true;
         });
+    }
+
+    // The stamp describes this sample's date window. The hypothetical rank
+    // still compares it with the current field, including other years.
+    function initializeBortzSeason(input: HTMLInputElement, control: HTMLElement) {
+        const meta = document.querySelector<HTMLMetaElement>('meta[name="lwc-season"]');
+        const year = Number(meta?.content);
+        const close = Date.parse(meta?.dataset.closesAt ?? '');
+        if (!Number.isInteger(year) || year < 1 || !Number.isFinite(close)) return;
+
+        const field = document.createElement('span');
+        field.className = 'season-stamp season-stamp--field';
+        field.setAttribute('role', 'img');
+        field.hidden = true;
+        field.innerHTML = '<span class="badge-class badge-family-rank season-stamp-badge"><i class="fa fa-ranking-star" aria-hidden="true"></i></span>'
+            + `<span class="season-stamp-tag" aria-hidden="true">LWC${String(year).slice(-2)}</span>`;
+        const rank = field.cloneNode(true) as HTMLElement;
+        rank.className = 'season-stamp season-stamp--rank';
+        control.append(field);
+
+        // The preview replaces its immediate children on load, retry and clear.
+        const preview = document.getElementById('bortzAgeRankPreview');
+        const attachRank = () => {
+            if (!rank.hidden && !rank.isConnected) preview?.querySelector('.bioage-rank-copy')?.append(rank);
+        };
+        if (preview) new MutationObserver(attachRank).observe(preview, { childList: true });
+
+        const sync = (now: Date) => {
+            // A native date input exposes the chosen calendar day at UTC midnight.
+            const sample = input.valueAsDate?.getUTCFullYear();
+            const closed = now.getTime() >= close;
+            const visible = sample !== undefined && input.validity.valid && (closed ? sample === year : now.getFullYear() > year);
+            const counts = !closed && sample === year;
+            const state = visible ? (counts ? 'counts' : 'misses') : undefined;
+            if (field.dataset.state === state) return;
+
+            // Date validation owns aria-describedby and takes precedence on errors.
+            const label = closed ? `The ${year} Bortz season has closed.`
+                : counts ? `This draw is in ${year} and must be accepted before the season closes.`
+                : `This draw is outside the ${year} Bortz season.`;
+            if (state) input.setAttribute('aria-description', label);
+            else input.removeAttribute('aria-description');
+            for (const stamp of [field, rank]) {
+                stamp.hidden = !state;
+                if (!state) {
+                    delete stamp.dataset.state;
+                    stamp.removeAttribute('aria-label');
+                    continue;
+                }
+                stamp.dataset.state = state;
+                stamp.setAttribute('aria-label', label);
+            }
+            attachRank();
+        };
+        return { close, sync };
     }
 
     function initializeBloodDrawDate(form: HTMLFormElement, defaultToToday: boolean): void {
@@ -2183,19 +2286,32 @@ interface Window {
         const label = control?.querySelector<HTMLElement>('.blood-draw-relative-label');
         if (!input || !control || !label) return;
 
-        const localDate = (daysAgo: number) => {
-            const date = new Date();
-            date.setDate(date.getDate() - daysAgo);
-            return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-        };
-        if (!input.value && defaultToToday) input.value = localDate(0);
+        const season = form.id === 'bortzAgeForm' ? initializeBortzSeason(input, control) : undefined;
+        const localDate = (date: Date) =>
+            `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        if (!input.value && defaultToToday) input.value = localDate(new Date());
 
         const sync = () => {
-            input.max = localDate(0);
-            label.textContent = input.value === localDate(0) ? 'Today'
-                : input.value === localDate(1) ? 'Yesterday' : '';
-            label.hidden = !label.textContent;
-            control.classList.toggle('has-relative-date', !!label.textContent);
+            const now = new Date();
+            const today = localDate(now);
+            const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+            const relative = input.value === today ? 'Today' : input.value === localDate(yesterday) ? 'Yesterday' : '';
+            setAttributeIfChanged(input, 'max', today);
+            setTextIfChanged(label, relative);
+            label.toggleAttribute('hidden', !relative);
+            control.classList.toggle('has-relative-date', !!relative);
+            season?.sync(now);
+            return now;
+        };
+        // Preserve the selected sample across local midnight. Re-arm daily so
+        // even a long-lived tab reaches the exact UTC cutoff within timer limits.
+        let timer = 0;
+        const refreshClock = () => {
+            window.clearTimeout(timer);
+            const now = sync();
+            const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+            const next = season && season.close > now.getTime() ? Math.min(midnight, season.close) : midnight;
+            timer = window.setTimeout(refreshClock, next - now.getTime());
         };
         const openPicker = () => {
             if (typeof input.showPicker === 'function' && !input.disabled) {
@@ -2206,11 +2322,11 @@ interface Window {
         input.addEventListener('input', sync);
         input.addEventListener('change', sync);
         input.addEventListener('click', openPicker);
-        window.addEventListener('pageshow', sync);
+        window.addEventListener('pageshow', refreshClock);
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) sync();
+            if (!document.hidden) refreshClock();
         });
-        sync();
+        refreshClock();
     }
 
     function initializeUpdateSheet(form: HTMLFormElement, athlete: BioageSelectedAthlete): void {
@@ -2321,6 +2437,7 @@ interface Window {
         syncBiomarkerHeaderSemantics(controller);
         watchSectionBandOffset();
 
+        takePublicDraft(controller, options.restoreDraft !== false);
         const restoredDraft = options.restoreDraft !== false && restoreBioageDraft(controller);
         offerResultImport(controller);
         initializeBloodDrawDate(controller.form, !restoredDraft || controller.draftFields['blood-draw-date']?.customDate !== true);

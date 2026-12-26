@@ -205,9 +205,9 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
                 <tr>
                     <td>2025</td>
                     <td><a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">Pheno Age</a></td>
-                    <td><a href="/athlete/michael-lustgarten">Michael Lustgarten, PhD</a> <span class="age-reduction">(-22.1 years)</span></td>
-                    <td><a href="/athlete/zdenek-sipek">Zdenek Sipek</a> <span class="age-reduction">(-20.6 years)</span></td>
-                    <td><a href="/athlete/wen-z">Wen Z</a> <span class="age-reduction">(-20.1 years)</span></td>
+                    <td data-place="1st"><div class="archive-placing"><span class="archive-face" data-champion="michael-lustgarten" aria-hidden="true"></span><div class="archive-placing-text"><a href="/athlete/michael-lustgarten">Michael Lustgarten, PhD</a> <span class="age-reduction">(-22.1 years)</span></div></div></td>
+                    <td data-place="2nd"><div class="archive-placing"><span class="archive-face" data-champion="zdenek-sipek" aria-hidden="true"></span><div class="archive-placing-text"><a href="/athlete/zdenek-sipek">Zdenek Sipek</a> <span class="age-reduction">(-20.6 years)</span></div></div></td>
+                    <td data-place="3rd"><div class="archive-placing"><span class="archive-face" data-champion="wen-z" aria-hidden="true"></span><div class="archive-placing-text"><a href="/athlete/wen-z">Wen Z</a> <span class="age-reduction">(-20.1 years)</span></div></div></td>
                 </tr>
             </tbody>
         </table>
@@ -220,8 +220,9 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
             </div>
         </div>
         <div class="archive-mobile-card-winners">
-            <div class="archive-mobile-card-winner">
+            <div class="archive-mobile-card-winner" data-place="1st">
                 <span class="archive-mobile-card-place">1st</span>
+                <span class="archive-face" data-champion="michael-lustgarten" aria-hidden="true"></span>
                 <div class="archive-mobile-card-winner-content">
                     <span class="archive-mobile-card-winner-name">
                         <a href="/athlete/michael-lustgarten">Michael Lustgarten, PhD</a>
@@ -229,8 +230,9 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
                     <span class="archive-mobile-card-age-reduction">(-22.1 years)</span>
                 </div>
             </div>
-            <div class="archive-mobile-card-winner">
+            <div class="archive-mobile-card-winner" data-place="2nd">
                 <span class="archive-mobile-card-place">2nd</span>
+                <span class="archive-face" data-champion="zdenek-sipek" aria-hidden="true"></span>
                 <div class="archive-mobile-card-winner-content">
                     <span class="archive-mobile-card-winner-name">
                         <a href="/athlete/zdenek-sipek">Zdenek Sipek</a>
@@ -238,8 +240,9 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
                     <span class="archive-mobile-card-age-reduction">(-20.6 years)</span>
                 </div>
             </div>
-            <div class="archive-mobile-card-winner">
+            <div class="archive-mobile-card-winner" data-place="3rd">
                 <span class="archive-mobile-card-place">3rd</span>
+                <span class="archive-face" data-champion="wen-z" aria-hidden="true"></span>
                 <div class="archive-mobile-card-winner-content">
                     <span class="archive-mobile-card-winner-name">
                         <a href="/athlete/wen-z">Wen Z</a>
@@ -259,19 +262,19 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
     <div class="homepage-faq-grid">
         <div class="homepage-faq-item">
             <h3>What is the Longevity World Cup?</h3>
-            <p>An open longevity sport competition where longevity athletes submit biological age results and rank on public leaderboards by age reduction.</p>
+            <div class="homepage-faq-answer"><p>An open longevity sport competition where longevity athletes submit biological age results and rank on public leaderboards by age reduction.</p></div>
         </div>
         <div class="homepage-faq-item">
             <h3>How do rankings work?</h3>
-            <p>The Ultimate League ranks Pro athletes before Amateur athletes, then orders each track by effective age reduction and tie breakers.</p>
+            <div class="homepage-faq-answer"><p>The Ultimate League ranks Pro athletes before Amateur athletes, then orders each track by effective age reduction and tie breakers.</p></div>
         </div>
         <div class="homepage-faq-item">
             <h3>Which biological aging clocks are used?</h3>
-            <p>The current public competition uses pheno age for the Amateur path and bortz age for the Pro seasonal path.</p>
+            <div class="homepage-faq-answer"><p>The current public competition uses pheno age for the Amateur path and bortz age for the Pro seasonal path.</p></div>
         </div>
         <div class="homepage-faq-item">
             <h3>How do I join?</h3>
-            <p><a href="/play">Submit an application</a> with eligible biomarker results and proof. For full eligibility details, see the <a href="/ruleset">ruleset</a>.</p>
+            <div class="homepage-faq-answer"><p><a href="/play">Submit an application</a> with eligible biomarker results and proof. For full eligibility details, see the <a href="/ruleset">ruleset</a>.</p></div>
         </div>
     </div>
     <p class="homepage-faq-more homepage-section-footer">

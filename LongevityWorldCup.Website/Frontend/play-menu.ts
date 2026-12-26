@@ -681,6 +681,7 @@
         const athleteSelection = requireAthleteSelection();
         clearPlayPanelHold();
         cancelPlayPanelMotion();
+        document.querySelector<HTMLDialogElement>('#joinChecklist[open]')?.close();
         clearJoinComparison();
         const preparationRunId = playPanelPreparationRunId + 1;
         playPanelPreparationRunId = preparationRunId;
@@ -693,6 +694,10 @@
 
         setPlayHistory(panelName, historyMode, options);
 
+        // Both the Back button and browser history can cancel a choice.
+        if (panelName === 'join' || (panelName === 'start' && activePlayPanelName === 'selection')) {
+            flow.removeSessionItem('bioageForPlay');
+        }
         if (panelName === 'join') {
             athleteSelection.closeAllLists();
             initializeJoinComparison();
@@ -873,6 +878,156 @@
                 if (!details.hasAttribute('open')) clearJoinComparison();
             });
         });
+        shareJoinBiomarkers(panel);
+        initializeJoinChecklist(panel);
+    }
+
+    function initializeJoinChecklist(panel: HTMLElement): void {
+        const dialog = document.querySelector<HTMLDialogElement>('#joinChecklist');
+        if (!dialog) return;
+        const items = dialog.querySelector<HTMLElement>('.join-checklist-items')!;
+        const complete = items.querySelector<HTMLElement>('.join-checklist-complete')!;
+        const filter = dialog.querySelector<HTMLButtonElement>('.join-checklist-filter')!;
+        const clear = dialog.querySelector<HTMLButtonElement>('.join-checklist-clear')!;
+        const status = dialog.querySelector<HTMLElement>('[role=status]')!;
+        const year = panel.querySelector('#joinProTestingWindow')?.textContent?.trim();
+        if (year) dialog.querySelector('#joinChecklistHint span')!.textContent = ` Pro requires a test from ${year}.`;
+        const hints: Record<string, string> = { rdw: 'Look for RDW-CV (%)', crp: 'hs-CRP counts too' };
+        let missingOnly = false;
+
+        // Use the lab lists for names, order and groups. Only paired markers
+        // share a key. Selections stay in this document, out of links and print.
+        const checked = new Set<string | HTMLLIElement>();
+        const tracks = Array.from(panel.querySelectorAll<HTMLButtonElement>('.join-checklist-open'), opener => {
+            const button = dialog.querySelector<HTMLButtonElement>(`[data-track="${opener.dataset.checklist}"]`)!;
+            const name = button.textContent.trim();
+            const list = document.createElement('div');
+            items.append(list);
+            let group: HTMLElement = list;
+            const rows = Array.from(opener.closest('details')!.querySelectorAll('li'), (item, index) => {
+                if (item.dataset.labGroup) {
+                    group = document.createElement('section');
+                    const heading = document.createElement('h3');
+                    heading.textContent = item.dataset.labGroup;
+                    group.append(heading);
+                    list.append(group);
+                }
+                const key = item.dataset.twin ?? item;
+                const label = document.createElement('label');
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.autocomplete = 'off';
+                const text = document.createElement('span');
+                text.textContent = item.textContent;
+                const hint = item.dataset.twin && hints[item.dataset.twin];
+                if (hint) {
+                    const note = document.createElement('small');
+                    note.textContent = hint;
+                    text.append(note);
+                }
+                label.append(input, text);
+                group.append(label);
+                input.addEventListener('change', () => {
+                    if (input.checked) checked.add(key);
+                    else checked.delete(key);
+                    const moveFocus = missingOnly && input === document.activeElement;
+                    refresh();
+                    // In the filtered view the row just checked leaves the list.
+                    if (moveFocus) {
+                        const next = rows.slice(index + 1).find(row => !row.input.checked)
+                            ?? rows.filter(row => !row.input.checked).at(-1);
+                        (next?.input ?? filter).focus();
+                    }
+                });
+                return { key, input, label };
+            });
+            const track = { name, opener, button, list, rows };
+            button.addEventListener('click', () => selectTrack(track));
+            opener.addEventListener('click', () => {
+                missingOnly = false;
+                selectTrack(track);
+            });
+            return track;
+        });
+
+        type Track = typeof tracks[number];
+        let active: Track;
+        const selectTrack = (track: Track): void => {
+            active = track;
+            for (const other of tracks) {
+                other.button.setAttribute('aria-pressed', String(other === active));
+                other.list.hidden = other !== active;
+            }
+            refresh();
+            if (!dialog.open) dialog.showModal();
+            items.scrollTop = 0;
+        };
+
+        function refresh(): void {
+            const summaries: string[] = [];
+            for (const track of tracks) {
+                const total = track.rows.length;
+                let count = 0;
+                for (const row of track.rows) {
+                    row.input.checked = checked.has(row.key);
+                    row.label.hidden = missingOnly && row.input.checked;
+                    if (row.input.checked) count++;
+                }
+                const score = `${count} / ${total}`;
+                track.button.querySelector('span')!.textContent = score;
+                track.button.style.setProperty('--progress', `${count * 100 / total}%`);
+                track.opener.querySelector('span')!.textContent = count ? score : '';
+                summaries.push(`${track.name} ${count} of ${total}`);
+                if (track === active) {
+                    const missing = total - count;
+                    filter.disabled = !missingOnly && !missing;
+                    filter.textContent = missingOnly ? `Show all (${total})`
+                        : missing ? `Show missing (${missing})` : 'All checked';
+                    complete.hidden = !missingOnly || missing > 0;
+                }
+            }
+            status.textContent = summaries.join(', ') + ' checked.';
+            clear.disabled = !checked.size;
+        }
+
+        filter.addEventListener('click', () => {
+            missingOnly = !missingOnly;
+            refresh();
+            items.scrollTop = 0;
+        });
+        clear.addEventListener('click', () => {
+            checked.clear();
+            missingOnly = false;
+            refresh();
+            items.scrollTop = 0;
+            active.button.focus();
+        });
+        dialog.querySelector('.join-checklist-done')!.addEventListener('click', () => dialog.close());
+    }
+
+    // A list goes to the lab as plain text, its count line and then one biomarker
+    // a line, with a link that reopens it on the same track.
+    function shareJoinBiomarkers(panel: HTMLElement): void {
+        panel.querySelectorAll<HTMLElement>('.play-join-biomarkers').forEach(block => {
+            const share = block.querySelector<HTMLElement>('.play-join-biomarkers-share');
+            if (!share) return;
+            const count = block.querySelector('summary')?.textContent?.trim() ?? '';
+            const names = Array.from(block.querySelectorAll('li'), item => item.textContent?.trim() ?? '');
+            share.dataset['shareTitle'] = count;
+            share.dataset['shareText'] = [count, '', ...names].join('\n');
+        });
+        const track = new URLSearchParams(window.location.search).get('track');
+        const card = track === 'pro' ? panel.querySelector('.play-join-card--pro')
+            : track === 'amateur' ? panel.querySelector('.play-join-card:not(.play-join-card--pro)') : null;
+        const block = card?.querySelector<HTMLElement>('.play-join-biomarkers');
+        const list = block?.querySelector('details');
+        if (!block || !list) return;
+        list.open = true;
+        // Land with the count line just below the header.
+        requestAnimationFrame(() => {
+            const top = block.getBoundingClientRect().top - (window.lwcPageHeaderInset?.(block) ?? 0) - 12;
+            if (top > 0) window.scrollBy({ top, behavior: 'instant' });
+        });
     }
 
     let joinChoiceTimer = 0;
@@ -1024,7 +1179,9 @@
     // else, the picker opens as before, already showing the remembered athlete.
     function openRememberedDashboard(): void {
         const rememberedAthlete = requireAthleteSelection().getSavedAthlete();
-        if (rememberedAthlete && crestAthlete === rememberedAthlete && window.persistSelectedAthlete(rememberedAthlete)) {
+        // A fresh lab sheet needs an explicit choice even with a remembered face.
+        if (!requirePlayFlow().getSessionItem('bioageForPlay')
+            && rememberedAthlete && crestAthlete === rememberedAthlete && window.persistSelectedAthlete(rememberedAthlete)) {
             showPlayPanel('dashboard', { historyMode: 'push' });
             return;
         }
@@ -1186,6 +1343,7 @@
                 if (event.animationName === 'play-dashboard-name') dashboard.removeAttribute('data-dashboard-deal');
             });
             window.addEventListener('pagehide', event => {
+                flow.removeSessionItem('bioageForPlay');
                 if (!event.persisted || activePlayPanelName !== 'dashboard') return;
                 dashboard?.removeAttribute('data-dashboard-deal');
                 cancelPlayPanelMotion();
@@ -1195,7 +1353,7 @@
             confirmAthleteButton.addEventListener('click', () => {
                 const athleteSelection = requireAthleteSelection();
                 const currentAthlete = athleteSelection.getCurrentAthlete();
-                if (!window.persistSelectedAthlete(currentAthlete)) {
+                if (!window.persistSelectedAthlete(currentAthlete, 'play')) {
                     window.customAlert(storageErrorMessage);
                     return;
                 }

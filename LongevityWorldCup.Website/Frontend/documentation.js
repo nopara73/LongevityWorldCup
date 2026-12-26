@@ -169,11 +169,6 @@ function setDocumentationNavOpen(documentationNav, open) {
             }
         }
     });
-    documentationNav?.addEventListener("focusout", event => {
-        if (event.relatedTarget && !documentationNav.contains(event.relatedTarget)) {
-            setDocumentationNavOpen(documentationNav, false);
-        }
-    });
 
     const navLinks = Array.from(document.querySelectorAll(".documentation-nav a[href^='#']"));
     const headings = navLinks
@@ -362,6 +357,11 @@ function setDocumentationNavOpen(documentationNav, open) {
         updateCurrentSection();
     };
 
+    const focusHeading = target => {
+        target.setAttribute("tabindex", "-1");
+        target.focus({ preventScroll: true });
+    };
+
     navLinks.forEach(link => {
         link.addEventListener("click", event => {
             if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
@@ -392,8 +392,7 @@ function setDocumentationNavOpen(documentationNav, open) {
                 jump?.cleanup();
                 jump = null;
                 navigationDestination = { target, scrollY: window.scrollY, hash: window.location.hash };
-                target.setAttribute("tabindex", "-1");
-                target.focus({ preventScroll: true });
+                focusHeading(target);
                 setActive(target.id);
                 window.LwcDocumentationArrive(target);
             };
@@ -624,6 +623,15 @@ function setDocumentationNavOpen(documentationNav, open) {
             const bounds = target.getBoundingClientRect();
             if (bounds.bottom > getOffset() && bounds.top < window.innerHeight) {
                 navigationDestination = { target, scrollY: window.scrollY, hash: window.location.hash };
+                // History can restore the scroll position but leave Tab on an
+                // offscreen link in the previous section. Keep visible focus.
+                const focused = document.activeElement;
+                if (focused !== target && documentationArticle?.contains(focused)) {
+                    const previous = focused.getBoundingClientRect();
+                    if (previous.bottom <= 0 || previous.top >= window.innerHeight) {
+                        focusHeading(target);
+                    }
+                }
             }
         }
         updateActiveFromScroll();
@@ -664,7 +672,28 @@ function setDocumentationNavOpen(documentationNav, open) {
         });
     };
     window.addEventListener("scroll", () => scheduleGeometry(), { passive: true });
+    // Zooming or rotating can blur a control hidden by the new layout before
+    // the resize event arrives. Handle the transition once, in either order.
+    const compactContents = window.matchMedia("(max-width: 900px)");
+    let wasCompact = compactContents.matches;
+    const adaptContents = focused => {
+        if (!documentationNavToggle || !linksContainer || wasCompact === compactContents.matches) return;
+        wasCompact = compactContents.matches;
+        const keepLink = wasCompact && linksContainer.contains(focused);
+        setDocumentationNavOpen(documentationNav, keepLink);
+        if (keepLink) {
+            linksContainer.classList.add("is-navigating");
+            focused.focus({ preventScroll: true });
+        } else if (!wasCompact && focused === documentationNavToggle) {
+            (activeLink || navLinks[0])?.focus({ preventScroll: true });
+        }
+    };
+    documentationNav?.addEventListener("focusout", event => {
+        if (!event.relatedTarget) adaptContents(event.target);
+        else if (!documentationNav.contains(event.relatedTarget)) setDocumentationNavOpen(documentationNav, false);
+    });
     window.addEventListener("resize", () => {
+        adaptContents(document.activeElement);
         updateGeometry();
         revealActiveLink();
         if (linksContainer && documentationNav.classList.contains("is-open")) window.lwcKeepPanelFocusVisible?.(linksContainer);

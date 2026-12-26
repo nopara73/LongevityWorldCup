@@ -80,26 +80,35 @@ public sealed class CustomAlertDialogBrowserTests(
     }
 
     [Theory]
-    [InlineData("Your application was received", "success", "fa-check")]
-    [InlineData("Change request submitted!", "success", "fa-check")]
-    [InlineData("Your results were received, but the payment page could not be opened. Check your confirmation email.", "warning", "fa-exclamation")]
-    [InlineData("Proof files must be images or PDFs.", "warning", "fa-exclamation")]
-    [InlineData("Failed to submit results. Please try again later.", "danger", "fa-xmark")]
-    [InlineData("Verification error", "danger", "fa-xmark")]
-    [InlineData("Bitcoin address copied to the clipboard", "success", "fa-check")]
-    [InlineData("Your application was not received", "warning", "fa-exclamation")]
-    [InlineData("Your results may have been received", "warning", "fa-exclamation")]
-    [InlineData("Your application wasn't submitted", "warning", "fa-exclamation")]
-    [InlineData("Submission unsuccessful; nothing was sent", "danger", "fa-xmark")]
-    [InlineData("Please enter your email.", "warning", "fa-exclamation")]
-    [InlineData("Blood draw date cannot be in the future.", "warning", "fa-exclamation")]
-    [InlineData("This doesn't mean your application was received", "warning", "fa-exclamation")]
-    [InlineData("Nothing was submitted", "warning", "fa-exclamation")]
-    [InlineData("Your application will be received", "warning", "fa-exclamation")]
-    [InlineData("Unsuccessfully submitted", "danger", "fa-xmark")]
-    [InlineData("Submission was cancelled after the request was received", "warning", "fa-exclamation")]
-    [InlineData("Perhaps your application was received", "warning", "fa-exclamation")]
-    public async Task Alert_TakesItsToneFromTheCallersOwnWording(string message, string tone, string icon)
+    [InlineData("success", "fa-check", new[]
+    {
+        "Your application was received",
+        "Change request submitted!",
+        "Bitcoin address copied to the clipboard"
+    })]
+    [InlineData("danger", "fa-xmark", new[]
+    {
+        "Failed to submit results. Please try again later.",
+        "Verification error",
+        "Submission unsuccessful; nothing was sent",
+        "Unsuccessfully submitted"
+    })]
+    [InlineData("warning", "fa-exclamation", new[]
+    {
+        "Your results were received, but the payment page could not be opened. Check your confirmation email.",
+        "Proof files must be images or PDFs.",
+        "Your application was not received",
+        "Your results may have been received",
+        "Your application wasn't submitted",
+        "Please enter your email.",
+        "Blood draw date cannot be in the future.",
+        "This doesn't mean your application was received",
+        "Nothing was submitted",
+        "Your application will be received",
+        "Submission was cancelled after the request was received",
+        "Perhaps your application was received"
+    })]
+    public async Task Alert_TakesItsToneFromTheCallersOwnWording(string tone, string icon, string[] messages)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -108,32 +117,36 @@ public sealed class CustomAlertDialogBrowserTests(
         });
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/apply");
-        await page.EvaluateAsync("message => { void customAlert(message); }", message);
-        await Assertions.Expect(page.Locator("#custom-alert")).ToBeVisibleAsync();
+        foreach (var message in messages)
+        {
+            await page.EvaluateAsync("message => { void customAlert(message); }", message);
+            await Assertions.Expect(page.Locator("#custom-alert")).ToBeVisibleAsync();
 
-        var state = await page.EvaluateAsync<string[]>(
-            """
-            () => {
-                const dialog = document.getElementById('custom-alert');
-                const panel = getComputedStyle(dialog.querySelector('.custom-alert-panel'));
-                const mark = dialog.querySelector('.custom-alert-mark');
-                const probe = document.createElement('span');
-                probe.style.color = `var(--lwc-${dialog.dataset.tone === 'info' ? 'accent' : dialog.dataset.tone})`;
-                document.body.append(probe);
-                const toneColor = getComputedStyle(probe).color;
-                probe.remove();
-                return [dialog.dataset.tone, mark.querySelector('i').className, panel.borderTopColor, toneColor,
-                    getComputedStyle(mark).color, mark.getAttribute('aria-hidden')];
-            }
-            """);
+            var state = await page.EvaluateAsync<string[]>(
+                """
+                () => {
+                    const dialog = document.getElementById('custom-alert');
+                    const panel = getComputedStyle(dialog.querySelector('.custom-alert-panel'));
+                    const mark = dialog.querySelector('.custom-alert-mark');
+                    const probe = document.createElement('span');
+                    probe.style.color = `var(--lwc-${dialog.dataset.tone === 'info' ? 'accent' : dialog.dataset.tone})`;
+                    document.body.append(probe);
+                    const toneColor = getComputedStyle(probe).color;
+                    probe.remove();
+                    return [dialog.dataset.tone, mark.querySelector('i').className, panel.borderTopColor, toneColor,
+                        getComputedStyle(mark).color, mark.getAttribute('aria-hidden')];
+                }
+                """);
 
-        Assert.Equal(tone, state[0]);
-        Assert.Contains(icon, state[1]);
-        Assert.Equal(state[3], state[2]);
-        Assert.Equal(state[3], state[4]);
-        Assert.Equal("true", state[5]);
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToHaveTextAsync(message);
-        await Assertions.Expect(page.Locator("#custom-alert-close")).ToBeFocusedAsync();
+            Assert.True(tone == state[0], $"Expected {tone}, got {state[0]} for \"{message}\".");
+            Assert.Contains(icon, state[1]);
+            Assert.Equal(state[3], state[2]);
+            Assert.Equal(state[3], state[4]);
+            Assert.Equal("true", state[5]);
+            await Assertions.Expect(page.Locator("#custom-alert-message")).ToHaveTextAsync(message);
+            await Assertions.Expect(page.Locator("#custom-alert-close")).ToBeFocusedAsync();
+            await page.Locator("#custom-alert-close").ClickAsync();
+        }
     }
 
     [Fact]

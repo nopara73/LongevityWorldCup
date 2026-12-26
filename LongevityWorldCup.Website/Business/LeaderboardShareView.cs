@@ -13,6 +13,16 @@ internal sealed record LeaderboardShareView(PublicLeaderboardSelection Selection
         || (path.StartsWith("/flag/", StringComparison.Ordinal) &&
             FlagRouteCatalog.TryResolve(path[6..], snapshot.DistinctFlagNames(), out _));
 
+    // Keep the same selection parameters as the leaderboard share sheet, including on generic cards.
+    internal static string SharePathWithBoardParameters(string path, IQueryCollection query) =>
+        path + QueryString.Create(query.Where(pair => pair.Key is
+            "view" or "filters" or "group" or "search" or "sort" or "dir" or "then" or "thenDir" or "redact" or "redacted" or "guessmyage"));
+
+    // Filters split on commas after query decoding. Use the flag lookup key when a
+    // display name such as "Korea, South" would otherwise become two selections.
+    internal static string JoinFilters(IEnumerable<string> filters) =>
+        string.Join(',', filters.Select(value => value.Contains(',') ? FlagCanonicalizer.NormalizeKey(value) : value));
+
     internal static bool TryCreate(PublicLeaderboardSnapshot snapshot, string path, IQueryCollection query,
         out LeaderboardShareView share)
     {
@@ -42,7 +52,7 @@ internal sealed record LeaderboardShareView(PublicLeaderboardSelection Selection
 
         var parameters = new Dictionary<string, string?>();
         if (selection.View != "ultimate") parameters["view"] = selection.View;
-        if (filters.Count > 0) parameters["filters"] = string.Join(',', filters);
+        if (filters.Count > 0) parameters["filters"] = JoinFilters(filters);
         if (selection.ByFlag) parameters["group"] = "flags";
         var sharePath = "/leaderboard" + QueryString.Create(parameters);
         var legacySlug = !selection.ByFlag && filters.Count == 0 ? selection.View : null;
@@ -55,7 +65,7 @@ internal sealed record LeaderboardShareView(PublicLeaderboardSelection Selection
         if (legacySlug is not null) sharePath = legacySlug == "ultimate" ? "/leaderboard" : "/league/" + legacySlug;
         if (neutral)
         {
-            sharePath = path + QueryString.Create(query.Where(pair => new[] { "view", "filters", "group", "search", "sort", "dir", "then", "thenDir", "redact", "redacted", "guessmyage" }.Contains(pair.Key)));
+            sharePath = SharePathWithBoardParameters(path, query);
             parameters["preview"] = "neutral";
             legacySlug = null;
         }

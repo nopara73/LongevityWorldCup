@@ -19,6 +19,7 @@ public sealed class BioageBiomarkerSheetBrowserTests(
     [InlineData("/pheno-age", 320, 844, 200)]
     [InlineData("/bortz-age", 320, 844, 200)]
     [InlineData("/bortz-age", 320, 844, 100)]
+    [InlineData("/bortz-age", 290, 844, 100)]
     [InlineData("/bortz-age", 195, 844, 100)]
     [InlineData("/bortz-age", 160, 844, 100)]
     [InlineData("/bortz-age", 240, 844, 100)]
@@ -50,7 +51,10 @@ public sealed class BioageBiomarkerSheetBrowserTests(
                 const fits = (element, text) => {
                     const style = getComputedStyle(element);
                     ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-                    const available = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                    // Chromium 159+ already excludes padding from text input clientWidth.
+                    // Start at the border box for both values and units.
+                    const available = element.offsetWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+                        - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
                     return ctx.measureText(text).width <= available + 1;
                 };
                 for (const legend of document.querySelectorAll('#lwc-step-2 > fieldset > legend')) {
@@ -80,6 +84,7 @@ public sealed class BioageBiomarkerSheetBrowserTests(
                     if (nameRect.width < 20) issues.push(`${name}: name is squeezed away`);
                     if (nameRect.left < headerRect.left - 1 || nameRect.right > headerRect.right + 1) issues.push(`${name}: name is clipped`);
                     if (markerRect.left < headerRect.left - 1 || markerRect.right > headerRect.right + 1) issues.push(`${name}: completion marker is clipped`);
+                    if (input.value || !input.placeholder.startsWith("e.g. ")) issues.push(`${name}: expected an empty field with a labeled example`);
                     if (!fits(input, input.value || input.placeholder)) issues.push(`${name}: value text is clipped`);
                     const unit = card.querySelector('select');
                     if (unit.getBoundingClientRect().width) {

@@ -318,6 +318,161 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         }
     }
 
+    [Theory]
+    [InlineData(320, 100)]
+    [InlineData(320, 200)]
+    [InlineData(390, 200)]
+    [InlineData(720, 200)]
+    [InlineData(1280, 100)]
+    public async Task LocalProofCropControlsStayInsideTheEditor(int width, int textSize)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 812 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        var png = await page.EvaluateAsync<string>("""
+            percent => {
+                document.documentElement.style.fontSize = percent + '%';
+                const canvas = document.createElement('canvas');
+                canvas.width = 420;
+                canvas.height = 540;
+                return canvas.toDataURL().split(',')[1];
+            }
+            """, textSize);
+        await page.Locator("#file").SetInputFilesAsync(new FilePayload
+        {
+            Name = "report.png", MimeType = "image/png", Buffer = Convert.FromBase64String(png)
+        });
+        await page.Locator("#crop").ClickAsync();
+        await Assertions.Expect(page.Locator("#review")).ToHaveTextAsync("Apply crop");
+        await page.EvaluateAsync("document.fonts.ready.then(() => true)");
+        var fits = await page.Locator("#work").EvaluateAsync<bool>("""
+            (work, normalText) => {
+                const box = work.getBoundingClientRect();
+                const pager = work.querySelector('.censor-pager').getBoundingClientRect();
+                return [...work.querySelectorAll('.censor-pager button, #crop, #review')].every(control => {
+                    const r = control.getBoundingClientRect();
+                    return r.left >= box.left && r.right <= box.right && r.width >= 44 && r.height >= 44
+                        && control.scrollWidth <= control.clientWidth + 1
+                        && (!normalText || (r.top < pager.bottom && r.bottom > pager.top));
+                });
+            }
+            """, textSize == 100);
+        Assert.True(fits, "The page controls and both crop actions must fit without clipping.");
+        await page.Locator(".proof-edit-stage").PressAsync("Enter");
+        await page.Locator("#review").ClickAsync();
+        await Assertions.Expect(page.Locator("#crop")).ToHaveTextAsync("Uncrop");
+    }
+
+    [Fact]
+    public async Task LocalProofReviewFitsTheWholePageAndReturnsToTheEditor()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        await page.Locator("#file").SetInputFilesAsync(await TallReportAsync(page));
+        var stage = page.Locator(".proof-edit-stage");
+        var preview = page.Locator(".preview");
+        foreach (var (width, height, percent) in new[] { (390, 844, 100), (320, 640, 200), (720, 450, 100), (640, 320, 200), (1440, 900, 100) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", percent);
+            await page.Locator("#review").ClickAsync();
+            await Assertions.Expect(preview).ToBeVisibleAsync();
+            await page.EvaluateAsync("document.fonts.ready.then(() => true)");
+            var fits = await preview.EvaluateAsync<bool>("""
+                view => {
+                    const image = view.querySelector('img').getBoundingClientRect();
+                    const box = view.getBoundingClientRect();
+                    const dialog = view.closest('dialog');
+                    const fits = el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
+                    return image.width > 0 && image.height > 0 && image.left >= box.left && image.right <= box.right
+                        && image.top >= box.top && image.bottom <= box.bottom && fits(view) && fits(dialog)
+                        && [...dialog.querySelectorAll('footer, button, a')].every(el => {
+                            const r = el.getBoundingClientRect();
+                            return fits(el) && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+                        });
+                }
+                """);
+            Assert.True(fits, $"Check all four edges and footer controls at {width}x{height}, {percent}% text.");
+            await preview.PressAsync("Enter");
+            Assert.True(await preview.EvaluateAsync<bool>("view => view.scrollHeight > view.clientHeight"));
+            await preview.PressAsync("Space");
+            await Assertions.Expect(preview).ToHaveJSPropertyAsync("scrollTop", 0);
+            await page.Locator("#edit").ClickAsync();
+            await Assertions.Expect(stage).ToBeFocusedAsync();
+            await stage.PressAsync("Enter");
+        }
+        await page.Locator("#review").ClickAsync();
+        await Assertions.Expect(preview).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(stage).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("dialog img[src], #download[href]")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task LocalProofNudgesKeepUnchangedToolbarAndHints()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        await page.Locator("#file").SetInputFilesAsync(await TallReportAsync(page));
+        var stage = page.Locator(".proof-edit-stage");
+        await stage.PressAsync("Enter");
+        await stage.PressAsync("Alt+ArrowRight");
+        var unchanged = await stage.EvaluateAsync<bool>("""
+            stage => {
+                const rect = stage.querySelector('rect[data-area]');
+                const start = rect.x.baseVal.value;
+                const observer = new MutationObserver(() => {});
+                for (const el of document.querySelectorAll('nav, #caption, #suggest'))
+                    observer.observe(el, {childList: true, attributes: true, subtree: true});
+                for (let i = 0; i < 5; i++)
+                    stage.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', altKey: true}));
+                const changes = observer.takeRecords();
+                observer.disconnect();
+                return Math.abs(rect.x.baseVal.value - start - 5) < .01 && !changes.length;
+            }
+            """);
+        Assert.True(unchanged, "Fine adjustments should only move the selection.");
+    }
+
+    [Fact]
+    public async Task LocalProofNavigationDiscardsAnUnfinishedDecode()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        await page.EvaluateAsync("""
+            () => {
+                const decode = window.createImageBitmap;
+                window.createImageBitmap = async file => {
+                    const bitmap = await decode(file);
+                    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+                    window.navigatedDuringDecode = true;
+                    return bitmap;
+                };
+            }
+            """);
+        await page.Locator("#file").SetInputFilesAsync(await TallReportAsync(page));
+        await page.WaitForFunctionAsync("() => window.navigatedDuringDecode");
+        await Assertions.Expect(page.Locator("#work[inert]")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#picker")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#surface img, dialog img[src], #download[href]")).ToHaveCountAsync(0);
+    }
+
+    private static async Task<FilePayload> TallReportAsync(IPage page)
+    {
+        var png = await page.EvaluateAsync<string>("""
+            () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = 450;
+                canvas.height = 1330;
+                return canvas.toDataURL().split(',')[1];
+            }
+            """);
+        return new FilePayload { Name = "tall.png", MimeType = "image/png", Buffer = Convert.FromBase64String(png) };
+    }
+
     [Fact]
     public async Task LocalProofExportFlattensOnlyTheSelectedAreaAndClearsTheOriginal()
     {

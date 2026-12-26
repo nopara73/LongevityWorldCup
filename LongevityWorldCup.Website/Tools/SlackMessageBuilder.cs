@@ -11,7 +11,7 @@ public static class SlackMessageBuilder
         EventType type,
         string rawText,
         Func<string, string> slugToName,
-        Func<string, string?>? getPodcastLinkForSlug = null,
+        Func<string, string?>? getEpisodeUrlForSlug = null,
         Func<string, double?>? getChronoAgeForSlug = null)
     {
         var (slug, rank, prev) = ParseTokens(rawText);
@@ -26,7 +26,7 @@ public static class SlackMessageBuilder
             EventType.PhenoAgeTop10Change => BuildPhenoAgeTop10Change(slug, rawText, slugToName),
             EventType.DonationReceived => BuildDonation(rawText),
             EventType.AthleteCountMilestone => BuildAthleteCountMilestone(rawText),
-            EventType.BadgeAward => BuildBadgeAward(rawText, getPodcastLinkForSlug),
+            EventType.BadgeAward => BuildBadgeAward(rawText, getEpisodeUrlForSlug),
             EventType.CustomEvent => BuildCustomEvent(rawText, slugToName),
             EventType.General => BuildCustomEvent(rawText, slugToName),
             _ => Escape(rawText)
@@ -39,7 +39,7 @@ public static class SlackMessageBuilder
         Func<string, double?>? getChronoAgeForSlug = null,
         Func<string, double?>? getLowestPhenoAgeForSlug = null,
         Func<string, double?>? getLowestBortzAgeForSlug = null,
-        Func<string, string?>? getPodcastLinkForSlug = null)
+        Func<string, string?>? getEpisodeUrlForSlug = null)
     {
         var list = items as List<(EventType Type, string Raw)> ?? items.ToList();
         var phenoRanks = list.Where(item => item.Type == EventType.PhenoAgeTop10Change).ToList();
@@ -48,9 +48,9 @@ public static class SlackMessageBuilder
             // A simultaneous Ultimate rank or badge must not swallow the Pheno placement.
             var others = list.Where(item => item.Type != EventType.PhenoAgeTop10Change).ToList();
             var merged = ForMergedGroup(others, slugToName, getChronoAgeForSlug,
-                getLowestPhenoAgeForSlug, getLowestBortzAgeForSlug, getPodcastLinkForSlug);
+                getLowestPhenoAgeForSlug, getLowestBortzAgeForSlug, getEpisodeUrlForSlug);
             var lines = string.IsNullOrWhiteSpace(merged)
-                ? others.Select(item => ForEventText(item.Type, item.Raw, slugToName, getPodcastLinkForSlug, getChronoAgeForSlug)).ToList()
+                ? others.Select(item => ForEventText(item.Type, item.Raw, slugToName, getEpisodeUrlForSlug, getChronoAgeForSlug)).ToList()
                 : new List<string> { merged };
             lines.AddRange(phenoRanks.Select(item => ForEventText(item.Type, item.Raw, slugToName)));
             return string.Join("\n", lines.Where(line => !string.IsNullOrWhiteSpace(line)));
@@ -298,7 +298,7 @@ public static class SlackMessageBuilder
         if (hasPodcast)
         {
             sb.Append('.');
-            var podcastUrl = getPodcastLinkForSlug?.Invoke(slug);
+            var podcastUrl = getEpisodeUrlForSlug?.Invoke(slug);
             var episodeLink = !string.IsNullOrWhiteSpace(podcastUrl) ? Link(podcastUrl, "episode") : "episode";
 
             var podcastLine = $"Learn more about {nameLink} in the new podcast {episodeLink}";
@@ -536,7 +536,7 @@ public static class SlackMessageBuilder
     private static string LeaderboardUrl() =>
         "https://longevityworldcup.com/leaderboard";
 
-    private static string BuildBadgeAward(string rawText, Func<string, string?>? getPodcastLinkForSlug = null)
+    private static string BuildBadgeAward(string rawText, Func<string, string?>? getEpisodeUrlForSlug = null)
     {
         if (!EventHelpers.TryExtractSlug(rawText, out var slug)) return Escape(rawText);
 
@@ -549,7 +549,7 @@ public static class SlackMessageBuilder
         var displaySlug = slug.Replace('_', '-');
         var slugLink = Link(AthleteUrl(slug), displaySlug);
 
-        var podcastUrl = getPodcastLinkForSlug?.Invoke(slug);
+        var podcastUrl = getEpisodeUrlForSlug?.Invoke(slug);
         var episodeLink = !string.IsNullOrWhiteSpace(podcastUrl) ? Link(podcastUrl, "episode") : "episode";
 
         return $"{slugLink} just dropped in on a brand new podcast {episodeLink}";

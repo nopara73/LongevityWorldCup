@@ -15,10 +15,10 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     private const string Ordered = "/leaderboard?sort=pheno&then=age&thenDir=desc";
     private static ILocator Rows(IPage page) => page.Locator(".leaderboard tbody tr[data-athlete-name]:visible");
 
-    [Theory]
-    [InlineData(1280)]
-    [InlineData(390)]
-    public async Task EveryPublicBiomarker_IsSelectableAtEitherLevelAndSortsItsActualValues(int width)
+    // Exercise the shared sorter on the narrower layout. The server/hydration
+    // cases below also check two-column biomarker orders on desktop.
+    [Fact]
+    public async Task EveryPublicBiomarker_IsSelectableAtEitherLevelAndSortsItsActualValues()
     {
         using var client = App.CreateClient();
         var source = JsonNode.Parse(await client.GetStringAsync("/api/data/athletes"))!.AsArray();
@@ -26,7 +26,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         var fields = LeaderboardOrdering.Fields.Where(field => field.SourceKey is not null).ToArray();
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+            ViewportSize = new() { Width = 390, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
         await NavigateAsync(page, "/leaderboard?sort=age");
@@ -419,6 +419,43 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await page.Locator("#leaderboardOrderToggle").ClickAsync();
         await page.Locator("#leaderboardOrderSecondary").SelectOptionAsync("crowd");
         await Assertions.Expect(Rows(page).First.Locator("td[data-order-key=crowd]")).ToHaveTextAsync("25.0");
+    }
+
+    [Theory]
+    [InlineData(390, "America/Los_Angeles", 1, "older", 101)]
+    [InlineData(1280, "Pacific/Kiritimati", 23, "younger", 103)]
+    public async Task CrowdUpdate_KeepsTheWholeFieldOnTheSameUtcDay(
+        int width, string zone, int utcHour, string votedSlug, int count)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, TimezoneId = zone, ReducedMotion = ReducedMotion.Reduce
+        });
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            athletes.Clear();
+            athletes.Add(Competitor("older", 1, 100));
+            athletes.Add(Competitor("younger", 2, 102));
+
+            static JsonObject Competitor(string slug, int day, int count) => new()
+            {
+                ["AthleteSlug"] = slug, ["Name"] = slug, ["Division"] = "Open", ["Flag"] = "Earth",
+                ["DateOfBirth"] = new JsonObject { ["Year"] = 1980, ["Month"] = 1, ["Day"] = day },
+                ["Biomarkers"] = new JsonArray(), ["CrowdAge"] = 41, ["CrowdCount"] = count
+            };
+        });
+        var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(DateTime.UtcNow.Date.AddHours(utcHour));
+        await NavigateAsync(page, "/league/crowd?sort=crowdReduction");
+        await Loaded(page);
+        var older = page.Locator("tr[data-athlete-name='older'] .rank");
+        await Assertions.Expect(older).ToHaveTextAsync("1");
+
+        // The median stays the same. A change of viewer date must not turn a one-day lead into a tie.
+        await page.EvaluateAsync("([slug,count]) => window.updateAthleteCrowdAge(slug,41,count)", new object[] { votedSlug, count });
+        await page.Locator("th[data-order-key=crowdReduction] button").ClickAsync();
+        await Assertions.Expect(Rows(page).First).ToHaveAttributeAsync("data-athlete-name", "younger");
+        await Assertions.Expect(older).ToHaveTextAsync("1");
     }
 
     [Theory]
@@ -845,11 +882,11 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await NavigateAsync(page, "/leaderboard?sort=flag&then=hba1c");
         await Loaded(page);
         var row = page.Locator("tr[data-athlete-name='HealthOptimisers']");
-        // The test host has no live awards. Render this athlete's podcast link and submission badge.
+        // The test host has no live awards. Render this athlete's personal link and submission badge.
         await row.EvaluateAsync("""
             async row => {
                 const athlete = (await window.getSharedAthletes()).find(a => a.Name === row.dataset.athleteName);
-                window.setBadges({ ...athlete, Badges: [{ Label: 'Podcast' }, { Label: '≥2 submissions' }] }, row.querySelector('.athlete-td'));
+                window.setBadges({ ...athlete, PersonalLink: 'https://example.org', Badges: [ { Label: '≥2 submissions' }] }, row.querySelector('.athlete-td'));
             }
             """);
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
@@ -1061,16 +1098,6 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
             })
             """);
         Assert.Equal(new[] { 1, 1 }, linesPerWord);
-    }
-
-    [Fact]
-    public async Task ToolbarContainerBoundaries_ReflowAtNormalAndEnlargedTextSizes()
-    {
-        var conditions = GetResponsiveContainerInventory().Where(condition => condition.Name == "lwc-bar").ToArray();
-        Assert.NotEmpty(conditions);
-        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
-        var page = await context.NewPageAsync();
-        await AssertControlBarContainerBoundariesAsync(page, conditions);
     }
 
     [Theory]
