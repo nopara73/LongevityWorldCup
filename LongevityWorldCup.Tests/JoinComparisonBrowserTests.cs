@@ -69,6 +69,49 @@ public sealed class JoinComparisonBrowserTests(PlaywrightBrowserFixture browserF
     }
 
     [Fact]
+    public async Task ChecklistShortcutShowsWhatEachCollapsedTrackStillNeedsFromOneDraw()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true,
+            ColorScheme = ColorScheme.Dark, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/join");
+        var shortcut = page.Locator("#joinCheckTest");
+        var dialog = page.Locator("#joinChecklist");
+        var results = page.Locator(".join-check-result:visible");
+        await Assertions.Expect(results).ToHaveCountAsync(0);
+        await shortcut.TapAsync();
+        foreach (var marker in await dialog.GetByRole(AriaRole.Checkbox).AllAsync())
+            await marker.CheckAsync();
+        await dialog.Locator("[data-track=pro]").TapAsync();
+        await page.SetViewportSizeAsync(844, 390);
+        await dialog.GetByRole(AriaRole.Checkbox, new() { Name = "BUN" }).TapAsync();
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Done" }).TapAsync();
+        await Assertions.Expect(page.Locator(".play-join-biomarkers details[open]")).ToHaveCountAsync(0);
+        await Assertions.Expect(results).ToHaveTextAsync(["All checked", "12 missing"]);
+
+        await page.SetViewportSizeAsync(320, 640);
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
+        Assert.True(await page.Locator(".play-join-card").EvaluateAllAsync<bool>(
+            "cards => cards.every(card => card.scrollWidth <= card.clientWidth + 1)"));
+        await shortcut.TapAsync();
+        await Assertions.Expect(dialog.Locator("[data-track=pro]")).ToHaveAttributeAsync("aria-pressed", "true");
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Show missing" }).TapAsync();
+        await Assertions.Expect(dialog.GetByRole(AriaRole.Checkbox)).ToHaveCountAsync(12);
+        Assert.True(await dialog.EvaluateAsync<bool>("dialog => dialog.scrollWidth <= dialog.clientWidth + 1"));
+        await dialog.GetByRole(AriaRole.Checkbox).Last.TapAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(shortcut).ToBeFocusedAsync();
+        await Assertions.Expect(results).ToHaveTextAsync(["All checked", "11 missing"]);
+        await shortcut.TapAsync();
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Clear all" }).TapAsync();
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Done" }).TapAsync();
+        await Assertions.Expect(results).ToHaveCountAsync(0);
+    }
+
+    [Fact]
     public async Task BloodTestChecklistTracksOneDrawAcrossBothListsAndKeepsKeyboardFocusOnMissingMarkers()
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -176,6 +219,13 @@ public sealed class JoinComparisonBrowserTests(PlaywrightBrowserFixture browserF
             await page.EvaluateAsync("() => Object.defineProperty(navigator, 'share', { value: undefined })");
             await page.Locator(".play-join-biomarkers-share:visible").First.ClickAsync();
             await Assertions.Expect(page.Locator(".lwc-share__copy")).ToBeVisibleAsync();
+        }
+        else
+        {
+            await page.Locator("#joinCheckTest").ClickAsync();
+            await page.Locator("#joinChecklist input:visible").First.CheckAsync();
+            await page.Locator(".join-checklist-done").ClickAsync();
+            await Assertions.Expect(page.Locator(".join-check-result:visible")).ToHaveTextAsync(["8 missing", "21 missing"]);
         }
 
         var expected = new List<string> { "Longevity World Cup" };
