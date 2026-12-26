@@ -711,6 +711,8 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content,
 .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card.active .biomarker-card-content {
     container: bioage-entry / inline-size;
+    /* These rows stay open. Resizing must not animate the old accordion padding. */
+    transition: none;
     max-height: none !important;
     overflow: visible !important;
     padding: 0.5rem var(--bioage-pad-x) 0.8rem !important;
@@ -2595,6 +2597,19 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
         gap: 4px;
         margin-left: 0;
         padding-left: 0;
+    }
+}
+
+/* At double text size on a narrow phone, give long domain names and the
+   HbA1c unit the space normally used by the side insets. */
+@container bioage-form (max-width: 7rem) {
+    :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 > fieldset > legend {
+        padding-inline: 0.375rem;
+    }
+
+    :is(#phenoAgeForm, #bortzAgeForm).bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content,
+    :is(#phenoAgeForm, #bortzAgeForm).bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card.active .biomarker-card-content {
+        padding-inline: 2px !important;
     }
 }
 
