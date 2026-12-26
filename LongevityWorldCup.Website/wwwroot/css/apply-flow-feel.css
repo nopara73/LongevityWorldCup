@@ -548,7 +548,10 @@ body[data-convergence-stage] #biomarker-checklist .biomarker-item > span {
    athlete picker draws it: portrait, name, flag and division. It leads to
    their update, which opens with the sheet they just typed. */
 .application-athlete-match[hidden] { display: none; }
-.application-athlete-match { margin: 0.35rem 0 0.9rem; }
+.application-athlete-match {
+    grid-column: 1 / -1;
+    margin: 0.35rem 0 0.9rem;
+}
 .application-athlete-match-row {
     display: flex;
     box-sizing: border-box;
@@ -588,8 +591,16 @@ body[data-convergence-stage] #biomarker-checklist .biomarker-item > span {
 .application-athlete-match-row:focus-visible .application-athlete-match-thumb {
     box-shadow: 0 0 0 2px var(--lwc-surface), 0 0 0 4px var(--lwc-accent);
 }
+.application-athlete-match-details {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    min-width: 0;
+    gap: 0.2rem 0.7rem;
+}
 .application-athlete-match-name {
-    flex: 1 1 auto;
+    flex: 1 1 7rem;
     min-width: 0;
     font-weight: 700;
     overflow-wrap: anywhere;
@@ -600,20 +611,6 @@ body[data-convergence-stage] #biomarker-checklist .biomarker-item > span {
     align-items: center;
     gap: 0.45rem;
     color: var(--lwc-muted);
-}
-.application-athlete-match-meta .lwc-flag-tile {
-    display: inline-grid;
-    place-items: center;
-    width: 1.5rem;
-    height: 1.125rem;
-    margin: 0;
-    border-radius: 3px;
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lwc-ink) 14%, transparent);
-}
-.application-athlete-match-meta .lwc-flag-tile--mono {
-    background: var(--lwc-surface-muted);
-    font-size: 0.75rem;
-    font-weight: 700;
 }
 .application-athlete-match-meta .fas { font-size: 0.85rem; }
 .application-athlete-match-go {

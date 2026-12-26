@@ -2389,9 +2389,8 @@
             );
         }
 
-        let existingAthleteNames;
-        // Who already holds a name, so they can be offered their own way in.
-        let existingAthletesByName = new Map();
+        // A shared alias still blocks registration but cannot choose an athlete.
+        const existingAthletesByName = new Map();
         const applicationFieldValidation = new Map();
         // Flag Autocomplete Implementation
         document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
@@ -2455,18 +2454,13 @@
 
             athletesPromise
                 .then(athletes => {
-                    // Extract athlete names into a list
-                    existingAthleteNames = Array.isArray(athletes)
-                        ? athletes.flatMap(getExistingAthleteNameCandidates)
-                        : [];
-                    existingAthletesByName = new Map();
-                    (Array.isArray(athletes) ? athletes : []).forEach(athlete => {
-                        getExistingAthleteNameCandidates(athlete).forEach(name => {
+                    for (const athlete of Array.isArray(athletes) ? athletes : []) {
+                        for (const name of getExistingAthleteNameCandidates(athlete)) {
                             const key = name.toLowerCase();
-                            // A name two athletes share can't say who is typing it.
-                            existingAthletesByName.set(key, existingAthletesByName.has(key) && existingAthletesByName.get(key) !== athlete ? null : athlete);
-                        });
-                    });
+                            const previous = existingAthletesByName.get(key);
+                            existingAthletesByName.set(key, previous === undefined || previous === athlete ? athlete : null);
+                        }
+                    }
                     applicationFieldValidation.get('name')?.refresh();
                     // Back from an athlete's update finds the name they typed here:
                     // their row waits under it again instead of a silent Next.
@@ -3167,7 +3161,7 @@
         // calculator meets their own row under the name: it leads to their
         // update, which opens with the sheet they just typed.
         function existingAthleteDestination(athlete) {
-            const clock = getSessionItem('bioageClock');
+            const clock = getSessionItem('bioageClock') || history.state?.calculatorClock;
             if (clock === 'pheno') return '/pheno-age?update=1';
             // An amateur's Bortz sheet goes pro from the dashboard.
             if (clock === 'bortz' && window.isAthletePro?.(athlete)) return '/bortz-age?update=1';
@@ -3178,7 +3172,9 @@
             const holder = document.getElementById('nameAthleteMatch');
             if (!holder) return;
             const athlete = existingAthletesByName.get(name.trim().toLowerCase()) || null;
-            if (!athlete || athlete.Disqualification) {
+            if (typeof athlete?.Name !== 'string' || !athlete.Name.trim() || athlete.Disqualification
+                || existingAthletesByName.get(athlete.Name.trim().toLowerCase()) !== athlete) {
+                if (holder.hidden) return;
                 holder.hidden = true;
                 holder.replaceChildren();
                 delete holder.dataset.athlete;
@@ -3187,7 +3183,8 @@
             if (!holder.hidden && holder.dataset.athlete === athlete.Name) return;
             holder.dataset.athlete = athlete.Name;
 
-            const shown = (typeof athlete.DisplayName === 'string' && athlete.DisplayName.trim()) || athlete.Name;
+            const display = typeof athlete.DisplayName === 'string' && athlete.DisplayName.trim();
+            const shown = display && existingAthletesByName.get(display.toLowerCase()) === athlete ? display : athlete.Name;
             const flag = window.LwcFlags?.getCanonicalFlagName(athlete.Flag) || '';
             const division = typeof athlete.Division === 'string' ? athlete.Division.trim() : '';
             // Selecting the athlete and carrying their draft both require this tab.
@@ -3216,12 +3213,30 @@
             const arrow = document.createElement('i');
             arrow.className = 'fas fa-arrow-right application-athlete-match-go';
             arrow.setAttribute('aria-hidden', 'true');
-            row.append(portrait, label, meta, arrow);
+            const details = document.createElement('span');
+            details.className = 'application-athlete-match-details';
+            details.append(label, meta);
+            row.append(portrait, details, arrow);
+            let chosenDestination;
             row.addEventListener('click', () => {
-                // Read the calculator's clock before choosing the athlete clears its handoff.
-                const destination = existingAthleteDestination(athlete);
-                if (destination !== '/dashboard') clearPendingPaymentOffer();
-                window.location.href = window.persistSelectedAthlete?.(athlete) ? destination : '/select-athlete';
+                if (existingAthletesByName.get(document.getElementById('name').value.trim().toLowerCase()) !== athlete) return;
+                if (!chosenDestination) {
+                    const destination = existingAthleteDestination(athlete);
+                    const clock = getSessionItem('bioageClock');
+                    if (!window.persistSelectedAthlete(athlete, 'apply')) {
+                        window.customAlert('Browser storage is unavailable. Enable storage and try again.');
+                        return;
+                    }
+                    // Back may revisit this application after the sheet has been moved.
+                    if (clock === 'pheno' || clock === 'bortz') history.replaceState({ ...history.state, calculatorClock: clock }, '');
+                    if (destination !== '/dashboard') clearPendingPaymentOffer();
+                    chosenDestination = destination;
+                }
+                // Repeated activation must not consume the choice a second time.
+                if (window.navigation) {
+                    row.disabled = true;
+                    window.navigation.navigate(chosenDestination).finished.catch(() => { row.disabled = false; });
+                } else window.location.href = chosenDestination;
             });
             holder.replaceChildren(row);
             holder.hidden = false;
@@ -3249,8 +3264,7 @@
 
             // Check if name already exists (case insensitive).
             // Athlete names are fetched async, so this can run before the list is available.
-            const athleteNames = Array.isArray(existingAthleteNames) ? existingAthleteNames : [];
-            if (athleteNames.some(existingName => existingName.toLowerCase() === name.toLowerCase())) {
+            if (existingAthletesByName.has(name.toLowerCase())) {
                 return { valid: false, error: 'An athlete with that name is already registered.' };
             }
 
