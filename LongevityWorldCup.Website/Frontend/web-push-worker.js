@@ -4,22 +4,31 @@ importScripts('/js/web-push-sync.js');
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 
-function notificationDestination(value) {
+function localUrl(value) {
+    if (typeof value !== 'string' || !value) return;
     try {
-        const destination = new URL(value || '/events', self.location.origin);
-        if (destination.origin === self.location.origin && ['/events', '/rejuvenation-olympics'].includes(destination.pathname))
-            return destination.href;
+        const url = new URL(value, self.location.origin);
+        if (url.origin === self.location.origin && !url.username && !url.password && !url.hash
+            && (url.protocol === 'https:' || url.protocol === 'http:')) return url;
     } catch {}
-    return new URL('/events', self.location.origin).href;
 }
 
-function notificationImage(value) {
-    if (typeof value !== 'string') return undefined;
-    try {
-        const image = new URL(value, self.location.origin);
-        if (image.origin === self.location.origin && image.pathname.startsWith('/assets/social/')) return image.href;
-    } catch {}
-    return undefined;
+// Check stored notifications too. Same-origin pages can include private tools
+// and account actions. Only open public destinations used by announcements.
+function notificationDestination(value) {
+    const fallback = new URL('/events', self.location.origin).href;
+    const url = localUrl(value);
+    if (!url) return fallback;
+    if (url.pathname === '/events') {
+        const entries = [...url.searchParams];
+        if (entries.length !== 1) return fallback;
+        const [[key, id]] = entries;
+        return /^(event|badges)$/i.test(key) && id.trim() ? url.href : fallback;
+    }
+    if (/^\/leaderboard\/?$/.test(url.pathname) && url.search === '?group=flags') return url.href;
+    if (!url.search && (/^\/(rejuvenation-olympics|contribute)\/?$/.test(url.pathname)
+        || /^\/athlete\/[a-z0-9_-]+$/i.test(url.pathname))) return url.href;
+    return fallback;
 }
 
 self.addEventListener('push', event => {
@@ -29,10 +38,12 @@ self.addEventListener('push', event => {
         if (!payload || typeof payload.id !== 'string' || typeof payload.title !== 'string') return;
         if ((await LwcWebPush.state()).enabled === false) return;
         const url = notificationDestination(payload.url);
+        const icon = localUrl(payload.icon);
+        const image = localUrl(payload.image);
         await self.registration.showNotification(payload.title, {
             body: typeof payload.body === 'string' ? payload.body : '',
-            icon: payload.icon,
-            image: notificationImage(payload.image),
+            icon: icon?.pathname === '/assets/favicon-192x192.png' ? icon.href : undefined,
+            image: image?.pathname.startsWith('/assets/social/') ? image.href : undefined,
             tag: 'lwc-' + payload.id,
             renotify: false,
             data: { url }
@@ -48,9 +59,11 @@ self.addEventListener('notificationclick', event => {
         for (const client of windows) {
             const current = new URL(client.url);
             // Reuse Highlights only; other pages may contain an unsaved application or admin draft.
-            if (current.origin !== self.location.origin || current.pathname !== '/events') continue;
-            await client.navigate(url);
-            await client.focus();
+            if (client.frameType !== 'top-level' || current.origin !== self.location.origin || current.pathname !== '/events') continue;
+            // A tab can disappear after matchAll. Navigation also replaces its client.
+            const destination = await client.navigate(url).catch(() => null);
+            if (!destination) continue;
+            await destination.focus();
             return;
         }
         await self.clients.openWindow(url);

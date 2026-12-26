@@ -286,6 +286,22 @@ public sealed class WebPushTests
     }
 
     [Fact]
+    public void AnnouncementLinksKeepAnIndividualAwardAndRespectWebsiteVisibility()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        string Destination(EventType type, bool visible)
+        {
+            using var payload = JsonDocument.Parse(WebPushAnnouncementService.BuildPayload(
+                new("award:1&é", "slug[juno_vale] badge[Age reduction]", visible, "", null, type), new(fixture.Env)));
+            return payload.RootElement.GetProperty("url").GetString()!;
+        }
+        Assert.Equal("/events?event=award%3A1%26%C3%A9", Destination(EventType.BadgeAward, true));
+        Assert.Equal("/athlete/juno-vale", Destination(EventType.Joined, false));
+        Assert.Equal("/contribute", Destination(EventType.DonationReceived, false));
+        Assert.Equal("/events", Destination(EventType.CustomEvent, false));
+    }
+
+    [Fact]
     public void LinkedPagePayload_OpensTheLandingPageAndIncludesItsArtwork()
     {
         using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
@@ -363,7 +379,8 @@ public sealed class WebPushTests
             Assert.Contains("Benjamin Garden", payload.RootElement.GetProperty("title").GetString());
             Assert.DoesNotContain("slug[", prepared.Payload);
             if (type == EventType.PhenoAgeTop10Change) Assert.Contains("Pheno Age", prepared.Payload);
-            Assert.Equal("/athlete/benjamin-garden", payload.RootElement.GetProperty("url").GetString());
+            // A tap opens the highlight itself, above its board.
+            Assert.Equal($"/events?event={rank}", payload.RootElement.GetProperty("url").GetString());
         }
         store.Subscribe(Subscription("https://fcm.googleapis.com/send/late"), now.GetUtcNow().AddSeconds(1));
         succeeds = true;
@@ -391,7 +408,7 @@ public sealed class WebPushTests
         });
         using var donationPayload = JsonDocument.Parse(payloadText);
         Assert.Contains("0.00961973 BTC", donationPayload.RootElement.GetProperty("title").GetString());
-        Assert.Equal("/contribute", donationPayload.RootElement.GetProperty("url").GetString());
+        Assert.Equal($"/events?event={donation.Id}", donationPayload.RootElement.GetProperty("url").GetString());
     }
     [Fact]
     public async Task PreparedPushStopsWhenTheAwardChangesHands()
