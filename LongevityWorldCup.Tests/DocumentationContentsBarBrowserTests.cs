@@ -318,8 +318,7 @@ public sealed class DocumentationContentsBarBrowserTests(
         await page.Keyboard.PressAsync("ArrowDown");
         await page.Keyboard.PressAsync("Enter");
 
-        await Assertions.Expect(page.Locator("#what-data-is-used")).ToBeFocusedAsync();
-        await page.WaitForFunctionAsync("""
+        Task FirstLineInViewAsync() => page.WaitForFunctionAsync("""
             () => {
                 const text = document.createRange();
                 text.selectNodeContents(document.activeElement.querySelector('.documentation-chapter-title'));
@@ -329,6 +328,18 @@ public sealed class DocumentationContentsBarBrowserTests(
                     && first.top >= v.offsetTop - 1 && first.bottom <= v.offsetTop + v.height + 1;
             }
             """);
+        var selected = page.Locator("#what-data-is-used");
+        await Assertions.Expect(selected).ToBeFocusedAsync();
+        await FirstLineInViewAsync();
+
+        await toggle.FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#who-we-are")).ToBeFocusedAsync();
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await Assertions.Expect(selected).ToBeFocusedAsync();
+        await FirstLineInViewAsync();
     }
 
     [Fact]

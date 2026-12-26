@@ -656,7 +656,8 @@ function setDocumentationNavOpen(documentationNav, open) {
         navigationDestination = null;
         if (target) {
             const bounds = target.getBoundingClientRect();
-            if (bounds.bottom > getOffset() && bounds.top < window.innerHeight) {
+            const offset = getOffset();
+            if (bounds.bottom > offset && bounds.top < window.innerHeight) {
                 navigationDestination = { target, scrollY: window.scrollY, hash: window.location.hash };
                 // History can restore the scroll position but leave Tab on an
                 // offscreen link in the previous section. Keep visible focus.
@@ -666,6 +667,11 @@ function setDocumentationNavOpen(documentationNav, open) {
                     if (previous.bottom <= 0 || previous.top >= window.innerHeight) {
                         focusHeading(target);
                     }
+                }
+                // Back can restore focus itself while leaving the title outside the
+                // magnified view. Leave a reader who scrolled past the heading alone.
+                if (document.activeElement === target && bounds.top >= offset - 1 && bounds.bottom <= window.innerHeight) {
+                    revealMagnifiedHeading(target);
                 }
             }
         }
