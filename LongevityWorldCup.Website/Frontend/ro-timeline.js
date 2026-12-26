@@ -376,11 +376,6 @@
                 && Number.isFinite(row.ageReduction) && Number(scale.toFixed(3)) < Number(cut));
             return item;
         });
-        // A board with wrapped names can be taller than its placeholders.
-        // Keep a keyboard target below it in place if it is still in view.
-        const action = guide.querySelector('.ro-actions a:focus-visible');
-        const before = action?.getBoundingClientRect();
-        const bounds = action && guideViewport();
         podium.replaceChildren(...steps);
         board.replaceChildren(...boardRows);
         board.start = 4;
@@ -390,11 +385,6 @@
         standings.classList.add('is-ready');
         onReveal(standings, () => playEntrance(rows, steps, boardRows));
         if (!standings.classList.contains('ro-reveal') && !standings.classList.contains('is-in')) reveal(standings);
-        if (before && before.top < bounds.bottom && before.bottom > bounds.top &&
-            before.left < bounds.right && before.right > bounds.left) {
-            const shift = action.getBoundingClientRect().top - before.top;
-            if (Math.abs(shift) > 1) window.scrollBy({ top: shift, behavior: 'instant' });
-        }
     };
 
     guide.addEventListener('focusin', event => {
@@ -461,9 +451,20 @@
         clearTimeout(deadline);
         guide.removeEventListener('pointerdown', holdLinks);
         if (press) await press;
-        if (!rows) return fail();
-        try { render(rows); }
-        catch { fail(); }
+        // The board can grow with wrapped names or disappear on failure.
+        // Keep a visible keyboard target below it in place.
+        const action = guide.querySelector('.ro-actions a:focus-visible');
+        const before = action?.getBoundingClientRect();
+        const bounds = action && guideViewport();
+        if (rows) {
+            try { render(rows); }
+            catch { fail(); }
+        } else fail();
+        if (before && before.top < bounds.bottom && before.bottom > bounds.top &&
+            before.left < bounds.right && before.right > bounds.left) {
+            const shift = action.getBoundingClientRect().top - before.top;
+            if (Math.abs(shift) > 1) window.scrollBy({ top: shift, behavior: 'instant' });
+        }
     };
 
     const controller = new AbortController();
