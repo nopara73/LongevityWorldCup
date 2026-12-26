@@ -1657,7 +1657,9 @@ function focusGmaCloseControl() {
         && rect.left >= Math.max(0, viewport.left)
         && rect.right <= Math.min(window.innerWidth, viewport.right);
     if (!isVisible) modalContent.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    close.focus({ preventScroll: !isGmaMagnified() });
+    close.focus({ preventScroll: true });
+    // Native focus can leave Close partly clipped after a pinch and pan. Keep room for its focus outline.
+    if (isGmaMagnified()) close.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
 }
 
 function scheduleGmaExit(athleteSlug, profileImageId, presentationGeneration, dwell) {

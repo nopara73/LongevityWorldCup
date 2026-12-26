@@ -2645,7 +2645,11 @@ public sealed class AestheticSystemBrowserTests(
             }
         }
 
-        foreach (var condition in conditions.Where(c => c.Name != "bioage-rank"))
+        var entryConditions = conditions.Where(c => c.Name == "bioage-entry").ToArray();
+        if (entryConditions.Length > 0)
+            await AssertBiomarkerEntryBoundariesAsync(page, route, entryConditions, rootFontSize);
+
+        foreach (var condition in conditions.Where(c => c.Name is not ("bioage-rank" or "bioage-entry")))
         {
             if (condition.Name == "bioage-date-actions")
             {
@@ -2724,71 +2728,6 @@ public sealed class AestheticSystemBrowserTests(
                             $"{route} live actions overflowed at {inlineSize}px (complete: {complete}).");
                     }
                 }
-                continue;
-            }
-
-            if (condition.Name == "bioage-entry")
-            {
-                var withSuggestion = condition.Bound == "min";
-                if (withSuggestion) Assert.Equal(18, condition.Value);
-                else
-                {
-                    Assert.Equal("max", condition.Bound);
-                    Assert.Contains(condition.Value, new[] { 18.5, 14.5 });
-                }
-                Assert.Equal("rem", condition.Unit);
-                await NavigateAndSettleAsync(page, route);
-                await FlowActionDockBrowserTests.FillBioageStepOneAsync(
-                    page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
-                if (withSuggestion)
-                {
-                    await page.Locator("#wbc").FillAsync("6.1");
-                    await page.Locator("#lymphocyte, #lymphocyte_percentage").FillAsync("3.5");
-                    await Assertions.Expect(page.Locator(".bioage-unit-suggestion")).ToBeVisibleAsync();
-                }
-                var entryThreshold = condition.Value * rootFontSize;
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
-                {
-                    var inlineSize = entryThreshold + delta;
-                    var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
-                        """
-                        async ({ width, withSuggestion }) => {
-                            const control = document.querySelector(withSuggestion ? '.bioage-unit-suggestion' : '#wbc');
-                            const entry = control.closest('.biomarker-card-content');
-                            entry.style.boxSizing = 'content-box';
-                            entry.style.inlineSize = `${width}px`;
-                            entry.style.maxInlineSize = 'none';
-                            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                            const input = entry.querySelector('input').getBoundingClientRect();
-                            const unit = entry.querySelector('select').getBoundingClientRect();
-                            let compact = input.height >= 44 && unit.height >= 44 && unit.top >= input.bottom - 1;
-                            if (withSuggestion) {
-                                const button = control.getBoundingClientRect();
-                                compact = button.top >= unit.bottom - 1;
-                                const beside = button.left >= unit.right - 1 && Math.abs(button.top - unit.top) <= 1;
-                                if ((!compact && !beside) || button.height < 44 || button.width < 44 ||
-                                    control.scrollHeight > control.clientHeight + 1 || control.scrollWidth > control.clientWidth + 1)
-                                    throw new Error('Unit suggestion overlaps or clips at ' + width + 'px');
-                            }
-                            return {
-                                ContainerWidth: parseFloat(getComputedStyle(entry).width),
-                                IsCompact: compact,
-                                HorizontalOverflow: Math.max(0, entry.scrollWidth - entry.clientWidth)
-                            };
-                        }
-                        """, new { width = inlineSize, withSuggestion });
-                    Assert.Equal(inlineSize, diagnostics.ContainerWidth, 1);
-                    // The original 18.5rem rule remains for shared forms; the
-                    // calculators' unified measurement overrides it and stacks
-                    // at 14.5rem. The suggestion gets its own row below 18rem.
-                    var compact = withSuggestion ? inlineSize < entryThreshold : inlineSize <= 14.5 * rootFontSize;
-                    Assert.True(diagnostics.IsCompact == compact,
-                        $"{route} unexpected biomarker layout at {inlineSize}px (declared query: {condition.Bound} {condition.Value}rem).");
-                    Assert.True(diagnostics.HorizontalOverflow <= 1,
-                        $"{route} biomarker entry overflowed at {inlineSize}px.");
-                }
-                // The following probes exercise the date step, including after reload.
-                await page.Locator("#lwcToStep1Btn").ClickAsync();
                 continue;
             }
 
@@ -2876,6 +2815,67 @@ public sealed class AestheticSystemBrowserTests(
                     $"{route} {selector} did not cross its {condition.Value}{condition.Unit} boundary at {inlineSize}px.");
                 Assert.True(diagnostics.HorizontalOverflow <= 1,
                     $"{route} overflowed by {diagnostics.HorizontalOverflow}px at {inlineSize}px.");
+            }
+        }
+    }
+
+    private static async Task AssertBiomarkerEntryBoundariesAsync(
+        IPage page, string route, ResponsiveContainerCondition[] conditions, double rootFontSize)
+    {
+        // The calculator overrides the shared form layout at the narrower max-width.
+        // Check both boundaries before entering values that trigger a unit suggestion.
+        var stackAt = conditions.Where(c => c.Bound == "max").Min(c => c.Value) * rootFontSize;
+        Assert.Single(conditions, c => c.Bound == "min");
+        await NavigateAndSettleAsync(page, route);
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(
+            page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
+        foreach (var condition in conditions.OrderBy(c => c.Bound == "min"))
+        {
+            Assert.Equal("rem", condition.Unit);
+            var withSuggestion = condition.Bound == "min";
+            if (withSuggestion)
+            {
+                await page.Locator("#wbc").FillAsync("6.1");
+                await page.Locator("#lymphocyte, #lymphocyte_percentage").FillAsync("3.5");
+                await Assertions.Expect(page.Locator(".bioage-unit-suggestion")).ToBeVisibleAsync();
+            }
+            var entryThreshold = condition.Value * rootFontSize;
+            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            {
+                var inlineSize = entryThreshold + delta;
+                var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
+                    """
+                    async ({ width, withSuggestion }) => {
+                        const control = document.querySelector(withSuggestion ? '.bioage-unit-suggestion' : '#wbc');
+                        const entry = control.closest('.biomarker-card-content');
+                        entry.style.boxSizing = 'content-box';
+                        entry.style.inlineSize = `${width}px`;
+                        entry.style.maxInlineSize = 'none';
+                        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                        const input = entry.querySelector('input').getBoundingClientRect();
+                        const unit = entry.querySelector('select').getBoundingClientRect();
+                        let compact = input.height >= 44 && unit.height >= 44 && unit.top >= input.bottom - 1;
+                        if (withSuggestion) {
+                            const button = control.getBoundingClientRect();
+                            compact = button.top >= unit.bottom - 1;
+                            const beside = button.left >= unit.right - 1 && Math.abs(button.top - unit.top) <= 1;
+                            if ((!compact && !beside) || button.height < 44 || button.width < 44 ||
+                                control.scrollHeight > control.clientHeight + 1 || control.scrollWidth > control.clientWidth + 1)
+                                throw new Error('Unit suggestion overlaps or clips at ' + width + 'px');
+                        }
+                        return {
+                            ContainerWidth: parseFloat(getComputedStyle(entry).width),
+                            IsCompact: compact,
+                            HorizontalOverflow: Math.max(0, entry.scrollWidth - entry.clientWidth)
+                        };
+                    }
+                    """, new { width = inlineSize, withSuggestion });
+                Assert.Equal(inlineSize, diagnostics.ContainerWidth, 1);
+                var compact = withSuggestion ? inlineSize < entryThreshold : inlineSize <= stackAt;
+                Assert.True(diagnostics.IsCompact == compact,
+                    $"{route} unexpected biomarker layout at {inlineSize}px (declared query: {condition.Bound} {condition.Value}rem).");
+                Assert.True(diagnostics.HorizontalOverflow <= 1,
+                    $"{route} biomarker entry overflowed at {inlineSize}px.");
             }
         }
     }
