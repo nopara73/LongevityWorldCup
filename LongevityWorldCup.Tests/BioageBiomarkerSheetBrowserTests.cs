@@ -51,7 +51,10 @@ public sealed class BioageBiomarkerSheetBrowserTests(
                 const fits = (element, text) => {
                     const style = getComputedStyle(element);
                     ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-                    const available = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                    // Chromium 159+ already excludes padding from text input clientWidth.
+                    // Start at the border box for both values and units.
+                    const available = element.offsetWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+                        - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
                     return ctx.measureText(text).width <= available + 1;
                 };
                 for (const legend of document.querySelectorAll('#lwc-step-2 > fieldset > legend')) {
