@@ -148,10 +148,12 @@ const resetObserver = new MutationObserver(mutations => {
         // value alone lets Redo bring a previous round's guess back.
         gmaBubble.append(gmaEntry);
         document.removeEventListener('beforeinput', keepGmaHistoryInGame);
+        window.visualViewport?.removeEventListener('resize', fitGmaStatus);
     }
 
     if (openedOrChangedAthlete) {
         document.addEventListener('beforeinput', keepGmaHistoryInGame);
+        window.visualViewport?.addEventListener('resize', fitGmaStatus);
         // A hidden heading still names a dialog when referenced by aria-labelledby.
         modal.setAttribute('aria-labelledby', heading.id);
         cancelGmaPresentation();
@@ -309,12 +311,41 @@ function showGmaControls() {
     gmaCard.classList.add('gma-controls-ready');
 }
 
+function isGmaMagnified() {
+    return window.visualViewport?.scale > 1;
+}
+
+// A pinch changes the visible width without changing the card's layout viewport.
+function fitGmaStatus(event) {
+    if (gmaStatus.hidden || gmaStatus.classList.contains('gma-status--semantic')) return;
+    const magnified = isGmaMagnified();
+    gmaCard.classList.toggle('gma-magnified', magnified);
+    if (magnified) gmaCard.style.setProperty('--gma-view-width', `${Math.floor(window.visualViewport.width)}px`);
+    else gmaCard.style.removeProperty('--gma-view-width');
+    // The message can move without resizing the card. Leave ordinary panning alone.
+    if (event && (document.activeElement === gmaStatus || document.activeElement === gmaSubmitBtn))
+        requestAnimationFrame(keepGmaFocusInView);
+}
+
 function revealGmaControl(control) {
-    // Reveal only the focused control so the portrait stays in view whenever it fits.
-    control.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant', container: 'nearest' });
+    // Normally only the dialog scrolls. With pinch zoom the browser must also
+    // pan its visual viewport, and the slider may be much wider than that view.
+    const magnified = isGmaMagnified();
+    const options = {
+        block: 'nearest',
+        inline: 'nearest',
+        behavior: 'instant',
+        container: magnified ? 'all' : 'nearest'
+    };
+    if (magnified && control === gmaSubmitBtn && !gmaStatus.hidden) gmaStatus.scrollIntoView(options);
+    if (magnified && control === gmaRange) {
+        control.scrollIntoView({ ...options, block: 'center' });
+        gmaBubble.scrollIntoView(options);
+    } else control.scrollIntoView(options);
 }
 
 function focusGmaControl(control) {
+    if (control === gmaStatus || control === gmaSubmitBtn) fitGmaStatus();
     control.focus({ preventScroll: true });
     revealGmaControl(control);
 }
@@ -344,6 +375,17 @@ function keepGmaFocusInView() {
 const GMA_TAP_SLOP_PX = 10;
 let gmaThumbTap = null;
 let gmaTouchEdit = null;
+
+// Follow keyboard focus and the moving number after native editing, never a drag.
+function followGmaZoomedFocus(event) {
+    const control = event.target;
+    if (gmaTouchEdit || event.isComposing || !isGmaMagnified() || !control.matches(':focus-visible')) return;
+    requestAnimationFrame(() => {
+        if (!gmaTouchEdit && document.activeElement === control) keepGmaFocusInView();
+    });
+}
+gmaCard.addEventListener('focusin', followGmaZoomedFocus);
+gmaCard.addEventListener('input', followGmaZoomedFocus);
 
 // Native sliders can change on first contact, before the browser recognizes
 // a scroll or a second finger. Keep the original entry, even if invalid.
@@ -1632,6 +1674,8 @@ function focusGmaCloseControl() {
         && rect.right <= Math.min(window.innerWidth, viewport.right);
     if (!isVisible) modalContent.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     close.focus({ preventScroll: true });
+    // Native focus can leave Close partly clipped after a pinch and pan. Keep room for its focus outline.
+    if (isGmaMagnified()) close.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
 }
 
 function scheduleGmaExit(athleteSlug, profileImageId, presentationGeneration, dwell) {

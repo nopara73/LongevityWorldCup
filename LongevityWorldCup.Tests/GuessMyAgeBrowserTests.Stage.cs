@@ -321,6 +321,67 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Fact]
+    public async Task GuessStage_PinchZoomKeepsTheSliderValueAndResultFocusInView()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        await context.RouteAsync("**/api/Guess/athlete-age**", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """{"previousCrowdAge":42,"crowdAge":42,"crowdCount":4,"actualAge":41,"guessAccepted":true}"""
+        }));
+        var page = await OpenInputRoundAsync(context);
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+        // The layout viewport still contains controls outside the magnified screen.
+        Task WithinZoomAsync(string id) => page.WaitForFunctionAsync("""
+            id => {
+                const r = document.getElementById(id).getBoundingClientRect();
+                const v = visualViewport;
+                return v.scale >= 1.9 && r.width > 0 && r.height > 0
+                    && r.left >= v.offsetLeft - 1 && r.right <= v.offsetLeft + v.width + 1
+                    && r.top >= v.offsetTop - 1 && r.bottom <= v.offsetTop + v.height + 1;
+            }
+            """, id);
+
+        async Task PanAcrossSliderAsync()
+        {
+            await page.Keyboard.PressAsync("End");
+            await WithinZoomAsync("gmaBubble");
+            await page.Keyboard.PressAsync("Home");
+            await WithinZoomAsync("gmaBubble");
+        }
+
+        await PanAcrossSliderAsync();
+        await page.Keyboard.TypeAsync("35");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#closeAthleteDetailsModal")).ToBeFocusedAsync();
+        await WithinZoomAsync("closeAthleteDetailsModal");
+
+        // Pan from Close to the answer without zooming back out.
+        await Assertions.Expect(page.Locator("#gmaRealBubble.is-settled")).ToBeVisibleAsync();
+        Task TouchAsync(string type, params object[] points) =>
+            session.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
+        await TouchAsync("touchStart", new { x = 92, y = 340 });
+        await TouchAsync("touchMove", new { x = 92, y = 112 });
+        await TouchAsync("touchEnd");
+        await WithinZoomAsync("gmaRealBubble");
+
+        await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageB, slug = "stage-next-test", showSkipAll = false });
+        await Assertions.Expect(page.Locator("#gmaRange")).ToBeFocusedAsync();
+        await WithinZoomAsync("gmaBubble");
+
+        // After panning back, Skip is visible but the left edge of Close can be off screen.
+        await PanAcrossSliderAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Skip", Exact = true }).PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#closeAthleteDetailsModal")).ToBeFocusedAsync();
+        await WithinZoomAsync("closeAthleteDetailsModal");
+    }
+
+    [Fact]
     public async Task GuessStage_ShortResultsKeepBothAgesAndTheFocusedCloseInView()
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()

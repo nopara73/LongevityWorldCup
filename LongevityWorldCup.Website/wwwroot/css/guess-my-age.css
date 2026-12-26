@@ -262,6 +262,8 @@
 #detailsModal .modal-content.guess-mode {
     overflow-x: hidden;
     overflow-y: auto;
+    /* The page is already locked. Containment also blocks panning after pinch zoom. */
+    overscroll-behavior: auto;
 }
 
 /*
@@ -2331,6 +2333,35 @@
         & .gma-btn {
             min-height: 44px;
             padding: 6px min(0.6rem, 12px);
+        }
+    }
+}
+
+/* Keep a magnified message and its retry target together. The focus outline takes 6px on each side. */
+#detailsModal .gma-card.gma-magnified {
+    --gma-message-width: calc(var(--gma-view-width) - 12px);
+    & #gmaStatus:not(.gma-status--semantic) {
+        max-width: min(34rem, var(--gma-message-width));
+        scroll-margin: 6px;
+    }
+    &:not(.is-submitting, .is-revealing):has(> #gmaStatus:not([hidden])) {
+        grid-template-areas: "prompt" "slider" "status" "dock";
+        & #gmaStatus {
+            justify-self: end;
+            margin: 0 0 4px;
+        }
+        & .gma-actions {
+            width: 100%;
+        }
+        & .gma-btn {
+            min-height: 44px;
+            padding-block: 6px;
+        }
+        & .gma-btn--primary {
+            max-width: var(--gma-message-width);
+            margin-inline-start: auto;
+            padding-inline: 4px;
+            scroll-margin: 6px;
         }
     }
 }

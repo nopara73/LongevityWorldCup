@@ -2530,9 +2530,9 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     background-color: var(--lwc-surface-accent, #e7f7f8);
 }
 
-/* Enlarged text on a narrow phone: the unit cap drops under the value inside
-   the same field rather than squeezing it. */
-@container bioage-entry (max-width: 14.5rem) {
+/* Leave 6rem for the labeled example and its padding beside the widest
+   unit cap (9.5rem). Stack the unit below the value on narrower rows. */
+@container bioage-entry (max-width: 15.5rem) {
     :is(#phenoAgeForm, #bortzAgeForm).bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content .input-group {
         display: flex;
         flex-direction: column;
@@ -2582,21 +2582,17 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
         padding-inline: 8px !important;
     }
 
-    :is(#phenoAgeForm, #bortzAgeForm) :is(#lwc-step-1, #lwc-step-2) > fieldset > legend {
-        display: block;
-    }
-
-    :is(#phenoAgeForm, #bortzAgeForm) legend .category-icon {
-        display: inline-flex;
-        margin-right: 0.4rem;
-        vertical-align: middle;
+    /* Switching the legend's display type during resize can collapse the
+       nested measurement rows in Chromium. Keep the flex layout and wrap. */
+    :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 > fieldset > legend {
+        flex-wrap: wrap;
+        gap: 0.4rem;
     }
 
     :is(#phenoAgeForm, #bortzAgeForm) .bioage-domain-tally {
-        display: flex;
+        flex-basis: 100%;
         justify-content: flex-start;
         gap: 4px;
-        margin-top: 0.4rem;
         margin-left: 0;
         padding-left: 0;
     }
