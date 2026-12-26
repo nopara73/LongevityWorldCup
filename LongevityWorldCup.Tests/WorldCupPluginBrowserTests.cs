@@ -377,6 +377,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
             await page.SetViewportSizeAsync(width, height);
             await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", percent);
             await page.Locator("#review").ClickAsync();
+            await page.Locator("dialog[open]").WaitForAsync();
             await Assertions.Expect(preview).ToBeVisibleAsync();
             await page.EvaluateAsync("document.fonts.ready.then(() => true)");
             var fits = await preview.EvaluateAsync<bool>("""
@@ -403,6 +404,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
             await stage.PressAsync("Enter");
         }
         await page.Locator("#review").ClickAsync();
+        await page.Locator("dialog[open]").WaitForAsync();
         await Assertions.Expect(preview).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(stage).ToBeFocusedAsync();
