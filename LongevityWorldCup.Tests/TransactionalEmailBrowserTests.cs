@@ -177,7 +177,8 @@ public sealed class TransactionalEmailBrowserTests(
             if (name == "application")
             {
                 var crest = page.Locator(".lwc-email-crest");
-                Assert.True(await crest.EvaluateAsync<bool>("img => img.complete && !img.naturalWidth && !img.offsetHeight"));
+                Assert.True(await crest.EvaluateAsync<bool>("img => img.complete && !img.naturalWidth && !img.offsetWidth && !img.offsetHeight"),
+                    "A blocked crest should leave no image box beside the brand.");
                 var brand = page.Locator(".lwc-email-masthead .lwc-email-signoff");
                 Assert.True(await brand.IsVisibleAsync());
                 Assert.Equal("Longevity World Cup", await brand.InnerTextAsync());

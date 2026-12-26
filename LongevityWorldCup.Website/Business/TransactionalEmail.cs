@@ -273,8 +273,8 @@ internal sealed partial class TransactionalEmail
             $"<tr><td class=\"lwc-email-masthead\" bgcolor=\"{Chrome}\" style=\"background:{Chrome};background-image:radial-gradient(ellipse 60% 120% at 100% 0%,rgba(25,195,209,0.22),rgba(25,195,209,0) 70%);border-radius:14px 14px 0 0;padding:20px 5.7% 28px;overflow-wrap:anywhere;word-break:break-word;\">" +
             "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>" +
             $"<td class=\"lwc-email-signoff\" valign=\"middle\" style=\"font-family:{FontStack};font-size:15px;line-height:1.4;font-weight:700;color:#ffffff;\"><font color=\"#ffffff\">{SignOff}</font></td>" +
-            // No height and an empty alt: a client that blocks the crest then leaves no broken-picture box beside the name.
-            $"<td width=\"44\" align=\"right\" valign=\"middle\" style=\"width:44px;\"><img class=\"lwc-email-crest\" src=\"{LogoUrl}\" width=\"44\" alt=\"\" style=\"display:block;width:44px;height:auto;border:0;border-radius:11px;\" /></td></tr></table>" +
+            // Keep the crest inline. With display:block, WebKit draws a broken-image icon even with an empty alt.
+            $"<td width=\"44\" align=\"right\" valign=\"middle\" style=\"width:44px;\"><img class=\"lwc-email-crest\" src=\"{LogoUrl}\" width=\"44\" alt=\"\" style=\"display:inline;vertical-align:middle;width:44px;height:auto;border:0;border-radius:11px;\" /></td></tr></table>" +
             Opening() + "</td></tr>" +
             $"<tr><td class=\"lwc-email-accent\" bgcolor=\"{AccentBright}\" style=\"background:{AccentBright};background-image:linear-gradient(90deg,{Accent} 0%,{AccentBright} 35%,#8be6eb 50%,{AccentBright} 65%,{Accent} 100%);height:4px;line-height:4px;font-size:0;\">&nbsp;</td></tr>" +
             $"<tr><td class=\"lwc-email-card\" bgcolor=\"{Surface}\" style=\"background:{Surface};border:1px solid {Border};border-top:0;{(_closing is null ? foot : "")}padding:26px 5.7% 28px;overflow-wrap:anywhere;word-break:break-word;\">" +
