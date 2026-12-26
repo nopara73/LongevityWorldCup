@@ -286,12 +286,18 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.True(await articles.First.EvaluateAsync<bool>("e => e === window.firstFeedArticle"));
     }
 
-    [Fact]
-    public async Task DiscussionFeed_BackNavigationRestoresLoadedThreadsAndReadingPosition()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DiscussionFeed_BackNavigationRestoresLoadedThreadsAndReadingPosition(bool compact)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 844 } });
         await context.RouteAsync("**/feed-away", route => route.FulfillAsync(new() { ContentType = "text/html", Body = "<main>Another page</main>" }));
         var page = await OpenDiscussionFeedAsync(context, LargeDiscussionFeedState(45), automatic: false);
+        if (compact) {
+            await page.Locator("#lmxDiscussionJump").ClickAsync();
+            await page.Locator("#lmxFeedCompact").ClickAsync();
+        }
         var articles = page.Locator("#lmxNotes > article");
         for (var expected = 20; expected <= 40; expected += 10) {
             await page.Locator("#lmxFeedOlder").ClickAsync();
@@ -307,6 +313,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.GotoAsync("/feed-away");
         await page.GoBackAsync();
         await Assertions.Expect(articles).ToHaveCountAsync(40);
+        await Assertions.Expect(page.Locator("#lmxFeedCompact")).ToHaveAttributeAsync("aria-pressed", compact ? "true" : "false");
         Assert.Equal(key, await articles.Nth(32).GetAttributeAsync("data-feed-key"));
         await page.WaitForFunctionAsync("expected => Math.abs(document.querySelectorAll('#lmxNotes > article')[32].getBoundingClientRect().top - expected) < 4", top);
         await page.ReloadAsync();

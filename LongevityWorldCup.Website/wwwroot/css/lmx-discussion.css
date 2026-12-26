@@ -6,6 +6,85 @@
 .lmx-page #lmxNotesPanel {
     --lmx-thread: color-mix(in srgb, var(--lmx-border) 55%, var(--lmx-border-strong));
     --lmx-thread-live: var(--lmx-accent);
+    scroll-margin-block-start: var(--lwc-space-3);
+}
+
+/* Reach the discussion without scrolling past the leaderboard. */
+.lmx-page .lmx-discussion-jump,
+.lmx-page .lmx-feed-compact {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--lwc-space-2);
+    min-height: 44px;
+    padding: 0 var(--lwc-space-3);
+    border: 0;
+    border-radius: var(--lwc-radius-pill);
+    background: transparent;
+    color: var(--lmx-accent-hover);
+    font: inherit;
+    font-size: var(--lwc-type-sm);
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.lmx-page .lmx-discussion-jump {
+    position: relative;
+    min-height: max(44px, 2.75rem);
+    gap: min(var(--lwc-space-2), 8px);
+    padding-inline: min(var(--lwc-space-3), 12px);
+    background: var(--lmx-surface-accent);
+    box-shadow: inset 0 0 0 1px var(--lmx-border);
+}
+.lmx-page .lmx-discussion-jump:hover { box-shadow: inset 0 0 0 1px var(--lmx-accent); }
+.lmx-page .lmx-discussion-jump > span {
+    position: absolute;
+    top: -.5rem;
+    right: -.35rem;
+    padding: 0 .45rem;
+    box-shadow: 0 0 0 2px var(--lmx-surface);
+    border-radius: var(--lwc-radius-pill);
+    background: var(--lmx-accent);
+    color: var(--lmx-surface);
+    font-size: var(--lwc-type-xs);
+    line-height: 1.6;
+}
+.lmx-page .lmx-feed-compact { margin-inline-start: auto; }
+.lmx-page .lmx-feed-compact[hidden] { display: none; }
+.lmx-page .lmx-feed-compact:hover { background: var(--lmx-surface); }
+.lmx-page .lmx-feed-compact > span {
+    display: flex;
+    width: 2rem;
+    padding: 3px;
+    border-radius: var(--lwc-radius-pill);
+    background: var(--lmx-border-strong);
+}
+.lmx-page .lmx-feed-compact > span::before {
+    content: "";
+    width: .875rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--lmx-surface);
+}
+.lmx-page .lmx-feed-compact[aria-pressed="true"] > span {
+    justify-content: flex-end;
+    background: var(--lmx-accent);
+}
+.lmx-page :is(.lmx-discussion-jump, .lmx-feed-compact, .lmx-thread-fold, #lmxNotesTitle):focus-visible {
+    outline: 2px solid var(--lmx-accent-hover);
+    outline-offset: 2px;
+}
+.lmx-page .lmx-notes-header { gap: 0 var(--lwc-space-2); }
+@media (max-width: 480px) {
+    .lmx-page .lmx-feed-compact { padding-inline: 0; }
+    .lmx-page .lmx-feed-new { padding-inline: .55rem; }
+}
+@media (max-width: 380px) {
+    .lmx-page .lmx-feed-new > i { display: none; }
+}
+.lmx-page .is-compact .lmx-note:not(:has(> [data-discussion-replies]:not([hidden]))) > .lmx-discussion-quick-reply:not(.has-draft) {
+    display: none;
 }
 
 /* ---------------------------------------------------------- conversations */
@@ -76,6 +155,16 @@
 .lmx-page .lmx-reply-photos { --photo-height: 14rem; grid-template-columns: repeat(auto-fill, minmax(min(8rem, 100%), 1fr)); margin-top: var(--lwc-space-2); margin-bottom: 0; }
 .lmx-page .lmx-reply-photos > .lmx-note-photo:not(:only-child) img { object-fit: cover; }
 
+/* Compact photos still open in the same viewer, in the same order. */
+.lmx-page .is-compact .lmx-note > .lmx-note-photo-grid {
+    --photo-height: 6rem;
+    display: flex;
+    flex-wrap: wrap;
+}
+.lmx-page .is-compact .lmx-note > .lmx-note-photo-grid > .lmx-note-photo:not(:only-child) {
+    width: min(6rem, 100%);
+}
+
 /* The author's face anchors the thread: a ring that the line grows out of. */
 .lmx-page .lmx-discussion-post-header .lmx-discussion-author-avatar {
     box-sizing: border-box;
@@ -128,6 +217,26 @@
 /* Nothing to count yet, nothing to say. */
 .lmx-page .lmx-discussion-count-item { display: inline-flex; align-items: center; gap: .3rem; }
 .lmx-page .lmx-discussion-count-item[data-empty] { display: none; }
+.lmx-page .lmx-thread-fold {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    min-height: 32px;
+    margin-block: -5px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--lwc-radius-sm);
+    background: transparent;
+    color: var(--lmx-accent-hover);
+    font-size: var(--lwc-type-xs);
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.lmx-page .lmx-thread-fold:hover:enabled { background: var(--lmx-accent-soft); }
+.lmx-page .lmx-thread-fold:disabled { color: var(--lmx-subtle); cursor: default; }
+@media (pointer: coarse) {
+    .lmx-page .lmx-thread-fold { width: 44px; min-height: 44px; margin-block: -6px; }
+}
 
 .lmx-page .lmx-note > .lmx-post-editor { margin-top: var(--lwc-space-3); }
 
@@ -165,6 +274,57 @@
 }
 
 /* ---------------------------------------------------------------- bubbles */
+/* Show the original words on touch screens, with the whole quote linking back. */
+.lmx-page .lmx-discussion-reply-meta:has(a.lmx-discussion-context-link) {
+    align-items: flex-start;
+}
+.lmx-page .lmx-discussion-reply-byline:has(a.lmx-discussion-context-link) .lmx-discussion-author-avatar {
+    top: 0;
+    transform: none;
+}
+.lmx-page .lmx-discussion-reply-byline:has(a.lmx-discussion-context-link) .lmx-discussion-author-identity {
+    min-height: 2rem;
+}
+.lmx-page .lmx-discussion-reply-byline a.lmx-discussion-context-link {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 0 var(--lwc-space-2);
+    box-sizing: border-box;
+    min-height: 2rem;
+    padding: .25rem .5rem;
+    margin-bottom: var(--lwc-space-1);
+    border-left: 3px solid var(--lmx-accent);
+    border-radius: var(--lwc-radius-sm);
+    background: var(--lmx-surface);
+}
+.lmx-page a.lmx-discussion-context-link b {
+    flex: none;
+    max-width: calc(100% - 2rem);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.lmx-page a.lmx-discussion-context-link > span { flex: 1 1 8rem; color: var(--lmx-muted); }
+.lmx-page .lmx-discussion-context > span,
+.lmx-page a.lmx-discussion-context-link > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+    .lmx-page .lmx-discussion-reply-byline a.lmx-discussion-context-link { min-height: 44px; }
+}
+@media (max-width: 600px) {
+    .lmx-page .lmx-discussion-reply-byline a.lmx-discussion-context-link {
+        flex-basis: calc(100% + var(--lmx-discussion-indent));
+        max-width: calc(100% + var(--lmx-discussion-indent));
+        margin-left: calc(-1 * var(--lmx-discussion-indent));
+        margin-top: var(--lwc-space-2);
+    }
+}
+
 /* Replies are bubbles on the thread; your own carry the page's accent. */
 .lmx-page .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-list { gap: var(--lwc-space-2); }
 .lmx-page .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-item {
