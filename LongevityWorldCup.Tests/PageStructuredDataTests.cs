@@ -1,7 +1,9 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -10,6 +12,41 @@ namespace LongevityWorldCup.Tests;
 [Collection(HttpTestCollections.ReadOnly)]
 public sealed class PageStructuredDataTests(TestWebApplicationFactory factory)
 {
+    [Fact]
+    public async Task Home_AdvertisesFinalServiceUrlsWithoutASingleItemBreadcrumb()
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var graph = ReadGraph(await client.GetStringAsync("/"));
+        var offers = Single(graph, "Service").GetProperty("hasOfferCatalog").GetProperty("itemListElement");
+        var urls = offers.EnumerateArray().Select(item => item.GetProperty("itemOffered").GetProperty("url").GetString()).ToArray();
+        Assert.Contains("https://longevityworldcup.com/swagger/index.html", urls);
+        foreach (var url in urls)
+        {
+            using var response = await client.GetAsync(url);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        Assert.DoesNotContain(graph, node => Type(node) == "BreadcrumbList");
+    }
+
+    [Theory]
+    [InlineData("/athlete/ron-lugbill", "Ron Lugbill")]
+    [InlineData("/athlete/ron-lugbill?ctx=pheno", "Ron Lugbill")]
+    [InlineData("/league/mens?view=bortz", "Men's League")]
+    [InlineData("/flag/hungary?filters=Amateur", "Leaderboard: Hungary")]
+    [InlineData("/privacy", "Privacy Policy")]
+    [InlineData("/contribute", "Contribute")]
+    [InlineData("/swagger/index.html", "Longevity World Cup Public API")]
+    public async Task Breadcrumb_NamesTheCanonicalDestination(string path, string label)
+    {
+        using var client = factory.CreateClient();
+        var graph = ReadGraph(await client.GetStringAsync(path));
+        var items = Single(graph, "BreadcrumbList").GetProperty("itemListElement");
+        Assert.Equal(2, items.GetArrayLength());
+        Assert.Equal("https://longevityworldcup.com/", items[0].GetProperty("item").GetString());
+        Assert.Equal("https://longevityworldcup.com" + path.Split('?')[0], items[1].GetProperty("item").GetString());
+        Assert.Equal(label, items[1].GetProperty("name").GetString());
+    }
+
     [Theory]
     [InlineData("/athlete/ron-lugbill")]
     [InlineData("/athlete/ron-lugbill?ctx=pheno&source=test")]

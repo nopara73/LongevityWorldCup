@@ -1411,7 +1411,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 payload.Disqualified ? title : payload.Name,
                 payload.Disqualified ? payload.Description : "",
                 ogImageUrl
-            );
+            ) { BreadcrumbLabel = payload.Name };
 
             return true;
         }
@@ -1452,13 +1452,13 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             if (LeaderboardViewSeoBySlug.TryGetValue(slug, out var viewSeo))
                 return new SeoMeta(league.HtmlPath, viewSeo.Description, "index, follow", canonicalUrl,
                     viewSeo.Title, viewSeo.Title.Replace(" | Longevity World Cup", "", StringComparison.Ordinal),
-                    "", BuildPageOgImageUrl($"view-{slug}", BuildDefaultOgImageUrl()));
+                    "", BuildPageOgImageUrl($"view-{slug}", BuildDefaultOgImageUrl())) { BreadcrumbLabel = league.Name };
 
             var description = slug == "ultimate"
                 ? "Compare longevity athletes in the Ultimate League: Pro and Amateur rankings, biological age reduction, biomarker results, and athlete profiles."
                 : $"Explore {league.Name} longevity rankings, compare biological age reduction, and view athlete profiles and submitted biomarker results.";
             return new SeoMeta(league.HtmlPath, description, "index, follow", canonicalUrl,
-                $"{league.Name} | Longevity World Cup", league.Name, "", BuildDefaultOgImageUrl());
+                $"{league.Name} | Longevity World Cup", league.Name, "", BuildDefaultOgImageUrl()) { BreadcrumbLabel = league.Name };
         }
 
         private static bool RequestsUltimateLeague(IQueryCollection query) =>
@@ -1468,7 +1468,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         private SeoMeta GetFlagSeoMeta(FlagRouteInfo flagRoute)
         {
             var canonicalUrl = $"{SiteBaseUrl}{flagRoute.Path}";
-            var title = $"Leaderboard: {flagRoute.Name} | Longevity World Cup";
+            var label = $"Leaderboard: {flagRoute.Name}";
             var description = $"Current Longevity World Cup athletes representing {flagRoute.Name}.";
 
             return new SeoMeta(
@@ -1476,11 +1476,11 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 description,
                 "index, follow",
                 canonicalUrl,
-                title,
-                $"Leaderboard: {flagRoute.Name}",
+                $"{label} | Longevity World Cup",
+                label,
                 "",
                 BuildDefaultOgImageUrl()
-            );
+            ) { BreadcrumbLabel = label };
         }
 
         private static bool IsLeagueRoute(string? path)
@@ -1533,7 +1533,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     ["@type"] = "ListItem",
                     ["position"] = 1,
                     ["name"] = "Home",
-                    ["item"] = SiteBaseUrl
+                    ["item"] = SiteBaseUrl + "/"
                 }
             };
 
@@ -1543,7 +1543,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 {
                     ["@type"] = "ListItem",
                     ["position"] = 2,
-                    ["name"] = GetBreadcrumbLabel(seo.CanonicalPath),
+                    ["name"] = seo.BreadcrumbLabel ?? GetBreadcrumbLabel(seo.CanonicalPath),
                     ["item"] = seo.CanonicalUrl
                 });
             }
@@ -1699,7 +1699,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                             {
                                 ["@type"] = "Service",
                                 ["name"] = "Pheno Age and Bortz Age calculation API",
-                                ["url"] = $"{SiteBaseUrl}/swagger"
+                                ["url"] = $"{SiteBaseUrl}/swagger/index.html"
                             }
                         },
                         new Dictionary<string, object>
@@ -1740,19 +1740,15 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             if (dateModified.HasValue)
                 webpage["dateModified"] = dateModified.Value.ToString("yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
-            var breadcrumbList = new Dictionary<string, object>
+            var graph = new List<object> { organization, website, webpage };
+            if (breadcrumbItems.Count > 1)
             {
-                ["@type"] = "BreadcrumbList",
-                ["itemListElement"] = breadcrumbItems
-            };
-
-            var graph = new List<object>
-            {
-                organization,
-                website,
-                webpage,
-                breadcrumbList
-            };
+                graph.Add(new Dictionary<string, object>
+                {
+                    ["@type"] = "BreadcrumbList",
+                    ["itemListElement"] = breadcrumbItems
+                });
+            }
 
             if (context.Items[typeof(HighlightArticle)] is HighlightArticle article)
             {
@@ -1956,17 +1952,17 @@ $@"<div id=""{AthleteDialogRuntimeId}""
 
             return canonicalPath switch
             {
-                "/leaderboard" => "Leaderboard",
+                "/contribute" => "Contribute",
+                "/privacy" => "Privacy Policy",
+                "/swagger/index.html" => "Longevity World Cup Public API",
                 "/longevitymaxxing" => "Longevitymaxxing Challenge",
-                "/events" => "Events",
+                "/events" => "Highlights",
                 "/stories" => "Athlete media",
                 "/media" => "Media",
                 "/about" => "About",
                 "/history" => "History",
                 "/ruleset" => "Ruleset",
                 "/rejuvenation-olympics" => "Coming from the Rejuvenation Olympics?",
-                _ when canonicalPath.StartsWith("/league/", StringComparison.OrdinalIgnoreCase) => "Leaderboard",
-                _ when canonicalPath.StartsWith("/flag/", StringComparison.OrdinalIgnoreCase) => "Leaderboard",
                 _ => "Page"
             };
         }
@@ -1989,6 +1985,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             int OgImageHeight = 630
         )
         {
+            // The selected view can change the page and preview titles without renaming the canonical route.
+            public string? BreadcrumbLabel { get; init; }
             public string? OgUrl { get; init; }
             public BioageResultCard? SharedResult { get; init; }
         }
