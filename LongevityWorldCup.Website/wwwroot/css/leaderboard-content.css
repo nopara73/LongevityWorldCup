@@ -1754,6 +1754,8 @@
      --clock-history-gap:.6rem;
      display:grid;
      direction:ltr;
+     /* Leave room for scroll rounding so the oldest reading clears the clipping edge. */
+     padding-left:1px;
      grid-auto-flow:column;
      grid-auto-columns:minmax(max-content, 1fr);
      gap:var(--clock-history-gap);
