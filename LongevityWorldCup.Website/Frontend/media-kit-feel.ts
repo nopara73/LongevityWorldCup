@@ -6,7 +6,7 @@
         const kit = document.querySelector<HTMLAnchorElement>(".media-kit-primary-download");
         kit?.addEventListener("click", () => {
             kit.dataset.taken = "";
-            document.querySelectorAll<HTMLElement>("#fileList .media-file-tile").forEach(tile => {
+            document.querySelectorAll<HTMLElement>(".media-kit-main .media-file-tile").forEach(tile => {
                 tile.dataset.collected = "";
             });
         });
