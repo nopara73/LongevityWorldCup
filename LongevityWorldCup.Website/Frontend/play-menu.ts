@@ -693,6 +693,10 @@
 
         setPlayHistory(panelName, historyMode, options);
 
+        // Both the Back button and browser history can cancel a choice.
+        if (panelName === 'join' || (panelName === 'start' && activePlayPanelName === 'selection')) {
+            flow.removeSessionItem('bioageForPlay');
+        }
         if (panelName === 'join') {
             athleteSelection.closeAllLists();
             initializeJoinComparison();
@@ -1050,7 +1054,9 @@
     // else, the picker opens as before, already showing the remembered athlete.
     function openRememberedDashboard(): void {
         const rememberedAthlete = requireAthleteSelection().getSavedAthlete();
-        if (rememberedAthlete && crestAthlete === rememberedAthlete && window.persistSelectedAthlete(rememberedAthlete)) {
+        // A fresh lab sheet needs an explicit choice even with a remembered face.
+        if (!requirePlayFlow().getSessionItem('bioageForPlay')
+            && rememberedAthlete && crestAthlete === rememberedAthlete && window.persistSelectedAthlete(rememberedAthlete)) {
             showPlayPanel('dashboard', { historyMode: 'push' });
             return;
         }
@@ -1212,6 +1218,7 @@
                 if (event.animationName === 'play-dashboard-name') dashboard.removeAttribute('data-dashboard-deal');
             });
             window.addEventListener('pagehide', event => {
+                flow.removeSessionItem('bioageForPlay');
                 if (!event.persisted || activePlayPanelName !== 'dashboard') return;
                 dashboard?.removeAttribute('data-dashboard-deal');
                 cancelPlayPanelMotion();
@@ -1221,7 +1228,7 @@
             confirmAthleteButton.addEventListener('click', () => {
                 const athleteSelection = requireAthleteSelection();
                 const currentAthlete = athleteSelection.getCurrentAthlete();
-                if (!window.persistSelectedAthlete(currentAthlete)) {
+                if (!window.persistSelectedAthlete(currentAthlete, 'play')) {
                     window.customAlert(storageErrorMessage);
                     return;
                 }
