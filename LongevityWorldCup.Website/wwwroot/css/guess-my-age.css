@@ -2071,12 +2071,15 @@
     font-weight: 600;
     font-size: clamp(14px, 1rem, 20px);
 }
-/* At pinch zoom, give the limit its own line above the entry. Its text is at most 25px tall. */
+/* Keep the original gap for one line and make room for a wrapped limit. */
 #detailsModal .gma-card.gma-magnified .gma-slider-wrap:has(> #gmaEntryError:not([hidden])) {
-    margin-top: 32px;
+    margin-top: max(32px, calc(var(--gma-limit-height, 25px) + 7px));
     & #gmaEntryError {
         left: calc(var(--gma-thumb, 64px) / 2 + 8px);
         top: -6px;
+        max-width: calc(var(--gma-view-width) - 16px);
+        text-align: center;
+        text-wrap: balance;
         line-height: 1.25;
         transform: translate(-50%, -100%);
         scroll-margin: 4px;

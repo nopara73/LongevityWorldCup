@@ -322,20 +322,22 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(submit).ToBeEnabledAsync();
     }
 
-    [Fact]
-    public async Task GuessStage_MobileDecimalDigitsKeepTheirValueThroughCorrectionAndSubmit()
+    [Theory]
+    [InlineData(390, 100)]
+    [InlineData(320, 200)]
+    public async Task GuessStage_MobileDecimalDigitsKeepTheirValueThroughCorrectionAndSubmit(int width, int textPercent)
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
         {
             IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce,
-            ViewportSize = new() { Width = 390, Height = 844 }
+            ViewportSize = new() { Width = width, Height = 844 }
         });
         await context.RouteAsync("**/api/Guess/athlete-age**", route => route.FulfillAsync(new()
         {
             ContentType = "application/json",
             Body = """{"previousCrowdAge":42,"crowdAge":42,"crowdCount":4,"actualAge":41,"guessAccepted":true}"""
         }));
-        var page = await OpenInputRoundAsync(context);
+        var page = await OpenInputRoundAsync(context, textPercent);
         var entry = page.Locator("#gmaEntry");
         var slider = page.Locator("#gmaRange");
         var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
@@ -357,9 +359,12 @@ public sealed class GuessMyAgeStageBrowserTests(
                 const v = visualViewport;
                 const input = document.getElementById('gmaEntry').getBoundingClientRect();
                 const hint = document.getElementById('gmaEntryError').getBoundingClientRect();
-                return v.scale >= 2.9 && hint.height > 0 && (hint.bottom <= input.top || hint.left >= input.right)
-                    && Math.min(input.left, hint.left) >= v.offsetLeft - 1
-                    && Math.max(input.right, hint.right) <= v.offsetLeft + v.width + 1
+                const heading = document.getElementById('gmaHeading').getBoundingClientRect();
+                // If the padding cannot fit, the digits still need to fit.
+                const age = input.width <= v.width ? input : document.querySelector('#gmaBubble output').getBoundingClientRect();
+                return v.scale >= 2.9 && hint.height > 0 && hint.top >= heading.bottom && hint.bottom <= input.top
+                    && Math.min(age.left, hint.left) >= v.offsetLeft - 1
+                    && Math.max(age.right, hint.right) <= v.offsetLeft + v.width + 1
                     && Math.min(input.top, hint.top) >= v.offsetTop - 1
                     && Math.max(input.bottom, hint.bottom) <= v.offsetTop + v.height + 1;
             }
