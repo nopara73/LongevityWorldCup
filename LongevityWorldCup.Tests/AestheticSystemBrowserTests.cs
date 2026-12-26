@@ -2774,14 +2774,14 @@ public sealed class AestheticSystemBrowserTests(
             var selector = condition.Value switch
             {
                 38 => "#lwc-step-2 .biomarker-card",
+                7 when condition.Unit == "rem" => "#lwc-step-2 .biomarker-card-content",
                 15 => "#dobFieldset",
                 14 when condition.Unit == "em" => "#dobFieldset",
                 _ => throw new InvalidOperationException(
                     $"Add a rendered calculator probe for {condition.Value}{condition.Unit}.")
             };
-            // Dates stay stacked on both sides of this boundary. The same
-            // query still changes biomarker rows between stacked and grid.
-            if (condition.Value == 38)
+            // Open the rows to check their layout at 38rem and their insets at 7rem.
+            if (condition.Value is 38 or 7)
                 await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
             // Em queries use the container's font, not the root font. Give the
             // date probe a distinct font size so a rem/em mix-up cannot pass.
@@ -2803,16 +2803,20 @@ public sealed class AestheticSystemBrowserTests(
                         form.style.inlineSize = `${argument.InlineSize}px`;
                         form.style.maxInlineSize = 'none';
                         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                        const style = getComputedStyle(form.querySelector(argument.Selector));
+                        let compact = style.display === 'block';
+                        if (argument.EmDateProbe)
+                            compact = form.querySelector('#dob-month-label').getBoundingClientRect().top >= form.querySelector('#dob-year').getBoundingClientRect().bottom;
+                        if (argument.InsetProbe)
+                            compact = style.paddingLeft === '2px' && style.paddingRight === '2px';
                         return {
                             ContainerWidth: parseFloat(getComputedStyle(form).width),
-                            IsCompact: argument.EmDateProbe
-                                ? form.querySelector('#dob-month-label').getBoundingClientRect().top >= form.querySelector('#dob-year').getBoundingClientRect().bottom
-                                : getComputedStyle(form.querySelector(argument.Selector)).display === 'block',
+                            IsCompact: compact,
                             HorizontalOverflow: Math.max(0, form.scrollWidth - form.clientWidth)
                         };
                     }
                     """,
-                    new { InlineSize = inlineSize, Selector = selector, EmDateProbe = emDateProbe });
+                    new { InlineSize = inlineSize, Selector = selector, EmDateProbe = emDateProbe, InsetProbe = condition.Value == 7 });
                 Assert.Equal(inlineSize, diagnostics.ContainerWidth, 1);
                 var effectiveThreshold = condition.Value is 14 or 15 ? 19 * containerFontSize : thresholdPixels;
                 Assert.True(diagnostics.IsCompact == (inlineSize <= effectiveThreshold),

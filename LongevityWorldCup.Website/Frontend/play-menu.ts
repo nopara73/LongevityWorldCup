@@ -681,6 +681,7 @@
         const athleteSelection = requireAthleteSelection();
         clearPlayPanelHold();
         cancelPlayPanelMotion();
+        document.querySelector<HTMLDialogElement>('#joinChecklist[open]')?.close();
         clearJoinComparison();
         const preparationRunId = playPanelPreparationRunId + 1;
         playPanelPreparationRunId = preparationRunId;
@@ -881,6 +882,130 @@
             });
         });
         shareJoinBiomarkers(panel);
+        initializeJoinChecklist(panel);
+    }
+
+    function initializeJoinChecklist(panel: HTMLElement): void {
+        const dialog = document.querySelector<HTMLDialogElement>('#joinChecklist');
+        if (!dialog) return;
+        const items = dialog.querySelector<HTMLElement>('.join-checklist-items')!;
+        const complete = items.querySelector<HTMLElement>('.join-checklist-complete')!;
+        const filter = dialog.querySelector<HTMLButtonElement>('.join-checklist-filter')!;
+        const clear = dialog.querySelector<HTMLButtonElement>('.join-checklist-clear')!;
+        const status = dialog.querySelector<HTMLElement>('[role=status]')!;
+        const year = panel.querySelector('#joinProTestingWindow')?.textContent?.trim();
+        if (year) dialog.querySelector('#joinChecklistHint span')!.textContent = ` Pro requires a test from ${year}.`;
+        const hints: Record<string, string> = { rdw: 'Look for RDW-CV (%)', crp: 'hs-CRP counts too' };
+        let missingOnly = false;
+
+        // Use the lab lists for names, order and groups. Only paired markers
+        // share a key. Selections stay in this document, out of links and print.
+        const checked = new Set<string | HTMLLIElement>();
+        const tracks = Array.from(panel.querySelectorAll<HTMLButtonElement>('.join-checklist-open'), opener => {
+            const button = dialog.querySelector<HTMLButtonElement>(`[data-track="${opener.dataset.checklist}"]`)!;
+            const name = button.textContent.trim();
+            const list = document.createElement('div');
+            items.append(list);
+            let group: HTMLElement = list;
+            const rows = Array.from(opener.closest('details')!.querySelectorAll('li'), (item, index) => {
+                if (item.dataset.labGroup) {
+                    group = document.createElement('section');
+                    const heading = document.createElement('h3');
+                    heading.textContent = item.dataset.labGroup;
+                    group.append(heading);
+                    list.append(group);
+                }
+                const key = item.dataset.twin ?? item;
+                const label = document.createElement('label');
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.autocomplete = 'off';
+                const text = document.createElement('span');
+                text.textContent = item.textContent;
+                const hint = item.dataset.twin && hints[item.dataset.twin];
+                if (hint) {
+                    const note = document.createElement('small');
+                    note.textContent = hint;
+                    text.append(note);
+                }
+                label.append(input, text);
+                group.append(label);
+                input.addEventListener('change', () => {
+                    if (input.checked) checked.add(key);
+                    else checked.delete(key);
+                    const moveFocus = missingOnly && input === document.activeElement;
+                    refresh();
+                    // In the filtered view the row just checked leaves the list.
+                    if (moveFocus) {
+                        const next = rows.slice(index + 1).find(row => !row.input.checked)
+                            ?? rows.filter(row => !row.input.checked).at(-1);
+                        (next?.input ?? filter).focus();
+                    }
+                });
+                return { key, input, label };
+            });
+            const track = { name, opener, button, list, rows };
+            button.addEventListener('click', () => selectTrack(track));
+            opener.addEventListener('click', () => {
+                missingOnly = false;
+                selectTrack(track);
+            });
+            return track;
+        });
+
+        type Track = typeof tracks[number];
+        let active: Track;
+        const selectTrack = (track: Track): void => {
+            active = track;
+            for (const other of tracks) {
+                other.button.setAttribute('aria-pressed', String(other === active));
+                other.list.hidden = other !== active;
+            }
+            refresh();
+            if (!dialog.open) dialog.showModal();
+            items.scrollTop = 0;
+        };
+
+        function refresh(): void {
+            const summaries: string[] = [];
+            for (const track of tracks) {
+                const total = track.rows.length;
+                let count = 0;
+                for (const row of track.rows) {
+                    row.input.checked = checked.has(row.key);
+                    row.label.hidden = missingOnly && row.input.checked;
+                    if (row.input.checked) count++;
+                }
+                const score = `${count} / ${total}`;
+                track.button.querySelector('span')!.textContent = score;
+                track.button.style.setProperty('--progress', `${count * 100 / total}%`);
+                track.opener.querySelector('span')!.textContent = count ? score : '';
+                summaries.push(`${track.name} ${count} of ${total}`);
+                if (track === active) {
+                    const missing = total - count;
+                    filter.disabled = !missingOnly && !missing;
+                    filter.textContent = missingOnly ? `Show all (${total})`
+                        : missing ? `Show missing (${missing})` : 'All checked';
+                    complete.hidden = !missingOnly || missing > 0;
+                }
+            }
+            status.textContent = summaries.join(', ') + ' checked.';
+            clear.disabled = !checked.size;
+        }
+
+        filter.addEventListener('click', () => {
+            missingOnly = !missingOnly;
+            refresh();
+            items.scrollTop = 0;
+        });
+        clear.addEventListener('click', () => {
+            checked.clear();
+            missingOnly = false;
+            refresh();
+            items.scrollTop = 0;
+            active.button.focus();
+        });
+        dialog.querySelector('.join-checklist-done')!.addEventListener('click', () => dialog.close());
     }
 
     // A list goes to the lab as plain text, its count line and then one biomarker

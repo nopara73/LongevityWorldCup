@@ -16,6 +16,8 @@ internal static class LeagueEmblem
             .Values.SelectMany(group => group).ToDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
+    public static string Glyph(string name) => Glyphs.GetValueOrDefault(name, "fa-trophy");
+
     public static string[] Classes(string[] tracks, IEnumerable<string> divisions, IEnumerable<string> generations,
         IEnumerable<string> exclusive, IEnumerable<string> flags)
     {
@@ -23,7 +25,7 @@ internal static class LeagueEmblem
         var leagues = (tracks.Length == 1 ? tracks : Array.Empty<string>())
             .Concat(divisions.Order(StringComparer.Ordinal)).Concat(generations.Order(StringComparer.Ordinal))
             .Concat(exclusive.Order(StringComparer.Ordinal));
-        return leagues.Select(name => "fas " + Glyphs.GetValueOrDefault(name, "fa-trophy") + " filter-icon")
+        return leagues.Select(name => "fas " + Glyph(name) + " filter-icon")
             .Concat(flags.Order(StringComparer.Ordinal).Select(name => FlagIconCatalog.GetCode(name) is { } code
                 ? $"fi fi-{code} lwc-flag-icon" : "fas fa-flag filter-icon"))
             .Take(2).ToArray();
