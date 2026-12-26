@@ -20,13 +20,16 @@ public sealed partial class MediaKitBrowserTests
         """;
 
     // Each well against its file's shape, and each folder's rows: one picture height per row,
-    // and every row but the last spanning the folder.
+    // and every row but the last spanning the folder. On phones, photo folders are even
+    // columns of whole pictures, and each logo sits whole in a wide 2:1 well of its own.
     private const string SheetProblems = """
         shapes => {
             const issues = [];
             for (const image of document.querySelectorAll('#fileList .media-file-thumb img')) {
                 const well = image.parentElement.getBoundingClientRect();
-                const expected = shapes[image.dataset.path];
+                const phoneLogo = innerWidth <= 600 && image.closest('.media-kit-logos');
+                if (phoneLogo && getComputedStyle(image).objectFit !== 'contain') issues.push(`${image.dataset.path}: a logo cropped by its well`);
+                const expected = phoneLogo ? 2 : shapes[image.dataset.path];
                 // A very wide mark alone on a narrow row keeps the well deep enough for its download control.
                 const floored = well.height <= parseFloat(getComputedStyle(image.parentElement).minHeight) + 0.5 && well.width / well.height < expected;
                 if (!floored && !(Math.abs(well.width / well.height / expected - 1) < 0.015))
@@ -36,6 +39,15 @@ public sealed partial class MediaKitBrowserTests
             }
             for (const list of document.querySelectorAll('#fileList .media-kit-tiles:not(.media-kit-docs)')) {
                 const box = list.getBoundingClientRect();
+                if (getComputedStyle(list).columnCount !== 'auto') {
+                    const widths = [...list.children].map(tile => tile.getBoundingClientRect().width);
+                    if (Math.max(...widths) - Math.min(...widths) > 1) issues.push(`${list.parentElement.querySelector('.media-kit-group-title')?.textContent}: uneven columns`);
+                    for (const tile of list.children) {
+                        const t = tile.getBoundingClientRect();
+                        if (t.left < box.left - 1 || t.right > box.right + 1) issues.push(`${tile.querySelector('.media-file-name').textContent}: outside the folder`);
+                    }
+                    continue;
+                }
                 const rows = new Map();
                 for (const tile of list.children) {
                     const top = Math.round(tile.getBoundingClientRect().top);
@@ -63,6 +75,59 @@ public sealed partial class MediaKitBrowserTests
         })
         """;
 
+    [Fact]
+    public async Task PhoneFolders_KeepWholeNamesAndFullWidthLogosAsTextAndWidthChange()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 600, Height = 320 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var archive = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/MediaKit.zip*", async route => { await archive.Task; await route.FallbackAsync(); });
+        var page = await context.NewPageAsync();
+        var response = page.WaitForResponseAsync(r => new Uri(r.Url).AbsolutePath == "/assets/media-kit/MediaKit.zip");
+        int loadingTop;
+        try
+        {
+            await page.GotoAsync("/media");
+            await page.EvaluateAsync("() => document.fonts.ready");
+            loadingTop = await page.Locator("#zipPreview").EvaluateAsync<int>("e => e.offsetTop");
+        }
+        finally { archive.SetResult(); }
+        Assert.Null(await (await response).FinishedAsync());
+        await Assertions.Expect(page.Locator(".media-kit-logos")).ToBeVisibleAsync();
+        var problems = await page.EvaluateAsync<string[]>("""
+            top => {
+                const issues = [];
+                if (Math.abs(document.querySelector('#zipPreview').offsetTop - top) > 1) issues.push('cover jumped');
+                const photos = document.querySelector('.media-kit-tiles:not(.media-kit-docs, .media-kit-featured, .media-kit-logos)');
+                const columns = new Set([...photos.children].map(t => Math.round(t.getBoundingClientRect().left)));
+                if (columns.size !== 2) issues.push('expected two photo columns');
+                if ([...photos.children].some(t => t.style.flex)) issues.push('sized phone columns as desktop rows');
+                const logos = document.querySelector('.media-kit-logos');
+                if ([...logos.children].some(t => Math.abs(t.offsetWidth - logos.clientWidth) > 1)) issues.push('short logo card');
+                return issues;
+            }
+            """, loadingTop);
+        await page.SetViewportSizeAsync(320, 568);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        var clipped = await page.EvaluateAsync<string[]>("""
+            async () => {
+                await document.fonts.ready;
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const issues = [];
+                for (const name of document.querySelectorAll('.media-file-name')) {
+                    if ([name, ...name.children].some(e => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1))
+                        issues.push(name.textContent);
+                }
+                const heading = document.querySelector('.media-kit-group-title');
+                if (heading.offsetHeight > parseFloat(getComputedStyle(heading).lineHeight) + 1) issues.push('split folder name');
+                return issues;
+            }
+            """);
+        Assert.Empty(problems.Concat(clipped));
+    }
+
     [Theory]
     [InlineData(1440, 900, false, 100)]
     [InlineData(768, 1024, true, 100)]
@@ -84,7 +149,7 @@ public sealed partial class MediaKitBrowserTests
         await context.AddInitScriptAsync(HeldPreviews);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(files.Count);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(files.Count);
         await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", textSize);
         await page.EvaluateAsync("async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }");
         await Assertions.Expect(page.Locator(".media-file-thumb[data-state='loading']")).ToHaveCountAsync(shapes.Count);
@@ -103,6 +168,8 @@ public sealed partial class MediaKitBrowserTests
         Assert.Equal(wells, await page.EvaluateAsync<string[]>(WellPositions));
         var shown = await page.EvaluateAsync<string[]>("""
             () => [...document.querySelectorAll('#fileList .media-file-thumb img')]
+                // Phone logos sit whole in their 2:1 wells; SheetProblems checks they are contained.
+                .filter(image => !(innerWidth <= 600 && image.closest('.media-kit-logos')))
                 .filter(image => Math.abs(image.naturalWidth / image.naturalHeight / (image.clientWidth / image.clientHeight) - 1) > 0.02)
                 .map(image => image.dataset.path)
             """);
