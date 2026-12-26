@@ -72,6 +72,7 @@ public sealed class AthleteProfileDocumentBrowserTests(
     {
         await using var context = await NewContextAsync(width, height, dark);
         var page = await OpenProfileAsync(context);
+        await RevealAthleteStoryAsync(page);
 
         var problems = await page.EvaluateAsync<string[]>(
             """
@@ -79,7 +80,7 @@ public sealed class AthleteProfileDocumentBrowserTests(
                 const failures = [];
                 const visible = el => el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0;
                 const cards = ['#athleteRankings', '#ageVisualization', '#athlete-stats', '#modalBadgeStrip',
-                    '#athlete-biomarkers', '#athlete-proofs', '#detailsModal .events-embed']
+                    '#athlete-biomarkers', '#athleteHighlights', '#athlete-proofs']
                     .map(selector => [selector, document.querySelector(selector)])
                     .filter(([, el]) => visible(el));
                 if (cards.length < 6) failures.push(`only ${cards.length} sections rendered`);

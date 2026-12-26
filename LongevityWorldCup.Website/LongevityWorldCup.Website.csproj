@@ -88,7 +88,7 @@
   <Target Name="GenerateIndexNowContentManifest" BeforeTargets="BeforeBuild">
     <ItemGroup>
       <IndexNowDependency Include="Middleware/HtmlInjectionMiddleware.cs;Middleware/RouteCanonicalization.cs;Business/PageStructuredData.cs;Frontend/homepage.js;Frontend/site-header.js;Frontend/site-footer.js" Group="html" />
-      <IndexNowDependency Include="Business/Leaderboard*.cs;Business/PublicLeaderboard*.cs;Business/CompetitionRanking.cs;Controllers/AiController.cs;Tools/PhenoStatsCalculator.cs;Tools/*HtmlRenderer.cs;Frontend/badges.ts;Frontend/flags.ts;Frontend/age-visualization.ts;Frontend/leaderboard-page.js;Frontend/leaderboard-ordering.js;Frontend/guess-my-age.js;Frontend/leaderboard-embed-listener.js" Group="ranking" />
+      <IndexNowDependency Include="Business/Leaderboard*.cs;Business/PublicLeaderboard*.cs;Business/CompetitionRanking.cs;Controllers/AiController.cs;Tools/PhenoStatsCalculator.cs;Tools/*HtmlRenderer.cs;Frontend/badges.ts;Frontend/flags.ts;Frontend/age-visualization.ts;Frontend/leaderboard-page.js;Frontend/leaderboard-ordering.js;Frontend/guess-my-age.js;Frontend/athlete-highlights.ts" Group="ranking" />
       <IndexNowDependency Include="Tools/EventHelpers.cs;Tools/CustomEventMarkup.cs;Frontend/custom-event-markup.ts;Frontend/events-page.js" Group="events" />
       <IndexNowDependency Include="Business/HighlightArticle.cs;Business/HighlightOgImageService.cs;Tools/CustomEventMarkup.cs;Tools/HighlightArticleHtml.cs;wwwroot/css/highlight-article.css" Group="article" />
       <IndexNowDependency Include="Business/LongevitymaxxingChallengeService*.cs;Frontend/longevitymaxxing.ts" Group="challenge" />

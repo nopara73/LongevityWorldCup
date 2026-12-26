@@ -627,6 +627,86 @@ public sealed class HighlightsEventAnatomyBrowserTests(
         }
     }
 
+    // The profile dialog's story narrows with its own column, not the window.
+    internal static async Task AssertDialogStoryContainerBoundariesAsync(IPage page, ResponsiveContainerCondition[] conditions)
+    {
+        Assert.Equal(["px:520", "rem:15"], conditions.Select(c => $"{c.Unit}:{c.Value}").Order());
+        Assert.All(conditions, condition =>
+        {
+            Assert.Null(condition.Name);
+            Assert.Equal("max", condition.Bound);
+        });
+        // A rival on one day, a badge later that day, and a first day in an earlier year.
+        const string story = """
+            [
+              { "Id": "rival", "Type": 2, "Text": "slug[michael_lustgarten] rank[3] prev[siim_land]", "OccurredAt": "2025-11-22T10:00:00Z" },
+              { "Id": "badge", "Type": 5, "Text": "slug[michael_lustgarten] badge[Podium] cat[Global] val[] place[1]", "OccurredAt": "2025-11-22T09:00:00Z" },
+              { "Id": "joined", "Type": 1, "Text": "slug[michael_lustgarten]", "OccurredAt": "2024-03-28T10:00:00Z" }
+            ]
+            """;
+        Task FulfillEvents(IRoute route) => route.FulfillAsync(new() { ContentType = "application/json", Body = story });
+        await page.RouteAsync("**/api/events", FulfillEvents);
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        try
+        {
+            await NavigateAndSettleAsync(page, "/leaderboard");
+            await page.WaitForFunctionAsync("() => typeof window.openAthleteModalBySlug === 'function' && window.modulesReady");
+            await page.EvaluateAsync("() => window.openAthleteModalBySlug('michael-lustgarten', { suppressGuessMyAge: true })");
+            await page.WaitForFunctionAsync("""
+                () => {
+                    const content = document.querySelector('#detailsModal .modal-content');
+                    return content?.dataset.athleteSlug === 'michael-lustgarten' && !content.classList.contains('is-loading');
+                }
+                """);
+            await RevealAthleteStoryAsync(page);
+            foreach (var font in new[] { 16, 32 })
+            foreach (var condition in conditions)
+            foreach (var delta in new[] { -1, 0, 1 })
+            {
+                var narrowAt = 15 * font;
+                var width = (condition.Unit == "rem" ? condition.Value * font : condition.Value) + delta;
+                var scenario = $"{width}px story, {font}px text";
+                var result = await page.EvaluateAsync<JsonElement>("""
+                    async ({ font, width }) => {
+                        document.documentElement.style.fontSize = font + 'px';
+                        const root = document.querySelector('#athleteHighlights #events-embed-root');
+                        root.style.boxSizing = 'content-box';
+                        root.style.width = width + 'px';
+                        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                        const board = root.querySelector('.events-board');
+                        const rows = [...root.querySelectorAll('tr.main-row')];
+                        const day = rows.find(row => row.classList.contains('day-start'));
+                        return {
+                            width: parseFloat(getComputedStyle(root).width),
+                            node: getComputedStyle(board).getPropertyValue('--history-node').trim(),
+                            stacked: getComputedStyle(day.querySelector('td.col-date')).position === 'absolute',
+                            repeat: rows.filter(row => row.classList.contains('day-repeat')).length,
+                            overflow: Math.max(0, root.scrollWidth - root.clientWidth,
+                                ...rows.map(row => row.querySelector('.event-message-cell')).map(cell => cell.scrollWidth - cell.clientWidth))
+                        };
+                    }
+                    """, new { font, width });
+                Assert.Equal(width, result.GetProperty("width").GetDouble(), 1);
+                var narrow = width <= narrowAt;
+                Assert.True(result.GetProperty("stacked").GetBoolean() == narrow, $"{scenario}: the stamp should {(narrow ? "" : "not ")}sit above its words.");
+                Assert.Equal(narrow ? "28px" : width <= 520 ? "42px" : "48px", result.GetProperty("node").GetString());
+                Assert.Equal(1, result.GetProperty("repeat").GetInt32());
+                Assert.True(result.GetProperty("overflow").GetDouble() <= 1, $"{scenario}: the story overflows.");
+            }
+        }
+        finally
+        {
+            await page.EvaluateAsync("""
+                () => {
+                    document.documentElement.style.fontSize = '';
+                    document.querySelector('#athleteHighlights #events-embed-root')?.removeAttribute('style');
+                }
+                """);
+            await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Null });
+            await page.UnrouteAsync("**/api/events", FulfillEvents);
+        }
+    }
+
     private async Task<IBrowserContext> OpenEventsAsync(int width, string scheme)
     {
         var context = await NewContextAsync(width, scheme);
