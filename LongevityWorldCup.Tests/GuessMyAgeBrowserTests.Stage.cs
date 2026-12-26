@@ -247,21 +247,35 @@ public sealed class GuessMyAgeStageBrowserTests(
         });
         var page = await OpenInputRoundAsync(context);
         var session = await context.NewCDPSessionAsync(page);
+        await page.Keyboard.PressAsync("End");
         await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
         Task EntryInViewAsync() => page.WaitForFunctionAsync("""
             () => {
                 const r = document.getElementById('gmaEntry').getBoundingClientRect();
                 const v = visualViewport;
                 return v.scale >= 1.9 && r.width > 0 && r.left >= v.offsetLeft - 1
-                    && r.right <= v.offsetLeft + v.width + 1;
+                    && r.right <= v.offsetLeft + v.width + 1 && r.top >= v.offsetTop - 1
+                    && r.bottom <= v.offsetTop + v.height + 1;
             }
             """);
+
+        // Zooming can hide the selected age. End at the limit fires no input.
+        await page.Keyboard.PressAsync("End");
+        await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("130");
+        await EntryInViewAsync();
 
         await page.Keyboard.TypeAsync("85");
         await EntryInViewAsync();
         for (var i = 0; i < 12; i++) await page.Keyboard.DownAsync("ArrowUp");
         await page.Keyboard.UpAsync("ArrowUp");
         await Assertions.Expect(page.Locator("#gmaEntry")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#gmaEntry")).ToHaveValueAsync("97");
+        await EntryInViewAsync();
+
+        // Caret movement after another pinch should recover the same number.
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 1 });
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+        await page.Keyboard.PressAsync("Home");
         await Assertions.Expect(page.Locator("#gmaEntry")).ToHaveValueAsync("97");
         await EntryInViewAsync();
 

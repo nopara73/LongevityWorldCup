@@ -395,10 +395,14 @@ let gmaThumbTap = null;
 let gmaTouchEdit = null;
 
 // Follow keyboard focus and the moving number after native editing, never a drag.
+let gmaFocusFrame = 0;
 function followGmaZoomedFocus(event) {
     const control = event.target;
     if (gmaTouchEdit || event.isComposing || !isGmaMagnified() || !control.matches(':focus-visible')) return;
-    requestAnimationFrame(() => {
+    // A key and the resulting input can arrive in the same frame.
+    if (gmaFocusFrame) cancelAnimationFrame(gmaFocusFrame);
+    gmaFocusFrame = requestAnimationFrame(() => {
+        gmaFocusFrame = 0;
         if (!gmaTouchEdit && document.activeElement === control) keepGmaFocusInView();
     });
 }
@@ -496,9 +500,13 @@ function keepGmaHistoryInGame(event) {
 // replaces the old guess unless the player explicitly moved the caret.
 let gmaReplaceEntry = false;
 gmaEntry.addEventListener('pointerdown', () => { gmaReplaceEntry = false; });
-gmaEntry.addEventListener('keydown', event => {
+gmaSliderWrap.addEventListener('keydown', event => {
+    const move = event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End';
     // Word and line navigation also moves the caret with Ctrl, Option or Command.
-    if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') gmaReplaceEntry = false;
+    if (move && event.target === gmaEntry) gmaReplaceEntry = false;
+    // Moving the caret or pressing against a slider limit fires no input.
+    if (move || (event.target === gmaRange && (event.key === 'PageUp' || event.key === 'PageDown')))
+        followGmaZoomedFocus(event);
 });
 gmaEntry.addEventListener('focus', () => {
     gmaReplaceEntry = !!gmaEntry.value;
@@ -564,8 +572,6 @@ modalContent.addEventListener('keydown', event => {
         gmaRange.value = String(Math.max(1, age + (up ? 1 : -1)));
         syncRange(gmaRange);
         gmaEntry.select();
-        // Stepping changes the value without a native input event.
-        followGmaZoomedFocus(event);
     }
 });
 syncRange();   // initialise bubble
