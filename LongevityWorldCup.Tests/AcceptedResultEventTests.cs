@@ -201,6 +201,59 @@ public sealed class AcceptedResultEventTests
     }
 
     [Theory]
+    [InlineData(EventType.AgeImprovementTop10Change)]
+    [InlineData(EventType.BiologicalAgeImproved)]
+    [InlineData(EventType.NewRank)]
+    [InlineData(null)] // The last placement write fails after all Event inserts.
+    public async Task InterruptedClimbPublishesTheCompleteResultOnceAfterRestart(EventType? failOn)
+    {
+        using var workspace = new TestWorkspace();
+        var first = RedemptionArcTests.Panel("2025-01-01", 1);
+        first.Remove("CystatinCMgL");
+        workspace.WriteAthlete(first);
+        workspace.WriteAthleteFor("leader", Result("2025-01-01", crp: 5), Result("2026-01-01", crp: 4));
+        HashSet<string> existing;
+        EventItem accepted;
+        using (var factory = workspace.CreateFactory())
+        {
+            var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+            var events = factory.Services.GetRequiredService<EventDataService>();
+            Assert.Equal(2, athletes.GetAthleteSnapshot(Slug)!["CurrentPlacement"]!.GetValue<int>());
+            existing = events.GetEvents().Select(item => item.Id).ToHashSet();
+            var failure = failOn.HasValue
+                ? $"INSERT ON Events WHEN NEW.Type = {(int)failOn.Value}"
+                : $"UPDATE OF CurrentPlacement ON Athletes WHEN NEW.Key = '{Slug}'";
+            workspace.Execute($"""
+                CREATE TRIGGER FailClimb BEFORE {failure}
+                BEGIN SELECT RAISE(ABORT, 'Simulated standings write failure'); END;
+                """);
+            workspace.WriteAthlete(first, RedemptionArcTests.Panel("2026-08-31", 0));
+            await Assert.ThrowsAsync<SqliteException>(() => Reload(athletes));
+            // Acceptance has its own durable timestamp. No partial standings should escape the failed reload.
+            accepted = Assert.Single(events.GetEvents(), item => !existing.Contains(item.Id));
+            Assert.Equal(EventType.TestResultAccepted, accepted.Type);
+        }
+
+        workspace.Execute("DROP TRIGGER FailClimb;");
+        using var restarted = workspace.CreateFactory();
+        var recovered = restarted.Services.GetRequiredService<AthleteDataService>();
+        await Reload(recovered);
+        var published = restarted.Services.GetRequiredService<EventDataService>().GetEvents()
+            .Where(item => !existing.Contains(item.Id)).ToArray();
+        Assert.Equal(1, recovered.GetAthleteSnapshot(Slug)!["CurrentPlacement"]!.GetValue<int>());
+        Assert.Equal(accepted, Assert.Single(published, item => item.Type == EventType.TestResultAccepted));
+        var climb = Assert.Single(published, item => item.Type == EventType.NewRank);
+        Assert.Equal($"slug[{Slug}] rank[1] prev[leader] prevPlace[2]", climb.Text);
+        var pro = Assert.Single(published, item => item.Type == EventType.BecamePro);
+        AssertNoSocialDelivery(restarted, pro.Id);
+        var best = Assert.Single(published, item => item.Type == EventType.BiologicalAgeImproved);
+        Assert.Equal(new DateTime(2026, 8, 31, 0, 0, 0, DateTimeKind.Utc), best.OccurredAtUtc);
+        AssertNoSocialDelivery(restarted, best.Id);
+        Assert.Single(published, item => item.Type == EventType.AgeImprovementTop10Change);
+        Assert.Single(published, item => item.Type == EventType.PhenoAgeTop10Change);
+    }
+
+    [Theory]
     [InlineData(EventType.TestResultAccepted)]
     [InlineData(EventType.NewRank)]
     public async Task InterruptedJoinSurvivesRestartWithoutReannouncingHistoricalAthletes(EventType failOn)
