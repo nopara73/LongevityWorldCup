@@ -146,6 +146,37 @@ public sealed class DocumentationContentsBarBrowserTests(
     }
 
     [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
+    public async Task ContentsLinks_ForwardDoesNotLeaveTabInThePreviousSection(int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height },
+            HasTouch = width == 390, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/privacy");
+        foreach (var fragment in new[] { "#who-we-are", "#third-party-services" })
+        {
+            if (width == 390) await page.Locator(".documentation-nav-toggle").TapAsync();
+            await page.Locator($".documentation-nav a[href='{fragment}']").PressAsync("Enter");
+            await Assertions.Expect(page.Locator(fragment)).ToBeFocusedAsync();
+        }
+
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await Assertions.Expect(page.Locator("#who-we-are")).ToBeInViewportAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#who-we-are + p a").First).ToBeFocusedAsync();
+
+        await page.GoForwardAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await Assertions.Expect(page.Locator("#third-party-services")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#third-party-services ~ p a").First).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#third-party-services")).ToBeInViewportAsync();
+    }
+
+    [Theory]
     [InlineData("/privacy", "#storage-and-retention")]
     [InlineData("/ruleset", "#prizes-and-payouts")]
     public async Task ContentsBar_UpdatesTheLabelInTheSameClickAsTheActiveLink(string path, string href)

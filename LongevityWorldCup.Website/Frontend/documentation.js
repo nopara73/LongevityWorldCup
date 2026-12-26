@@ -357,6 +357,11 @@ function setDocumentationNavOpen(documentationNav, open) {
         updateCurrentSection();
     };
 
+    const focusHeading = target => {
+        target.setAttribute("tabindex", "-1");
+        target.focus({ preventScroll: true });
+    };
+
     navLinks.forEach(link => {
         link.addEventListener("click", event => {
             if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
@@ -387,8 +392,7 @@ function setDocumentationNavOpen(documentationNav, open) {
                 jump?.cleanup();
                 jump = null;
                 navigationDestination = { target, scrollY: window.scrollY, hash: window.location.hash };
-                target.setAttribute("tabindex", "-1");
-                target.focus({ preventScroll: true });
+                focusHeading(target);
                 setActive(target.id);
                 window.LwcDocumentationArrive(target);
             };
@@ -619,6 +623,15 @@ function setDocumentationNavOpen(documentationNav, open) {
             const bounds = target.getBoundingClientRect();
             if (bounds.bottom > getOffset() && bounds.top < window.innerHeight) {
                 navigationDestination = { target, scrollY: window.scrollY, hash: window.location.hash };
+                // History can restore the scroll position but leave Tab on an
+                // offscreen link in the previous section. Keep visible focus.
+                const focused = document.activeElement;
+                if (focused !== target && documentationArticle?.contains(focused)) {
+                    const previous = focused.getBoundingClientRect();
+                    if (previous.bottom <= 0 || previous.top >= window.innerHeight) {
+                        focusHeading(target);
+                    }
+                }
             }
         }
         updateActiveFromScroll();
