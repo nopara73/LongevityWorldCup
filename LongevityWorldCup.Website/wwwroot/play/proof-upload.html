@@ -986,6 +986,18 @@
 
         async function finishResultSubmission(submitResult, submissionContext) {
             window.LwcInitialView.hold();
+            // Recovery already verifies the exact draft before and after its request.
+            // Read that draft before clearing it. A direct reply owns its original payload.
+            if (submissionContext.applicantName === athlete.Name) {
+                try {
+                    const draws = submissionContext.draws ?? JSON.parse(getSessionItem('biomarkerData'))?.Biomarkers;
+                    const clocks = [submissionContext.clock ?? getSessionItem('bioageClock')];
+                    for (const clock of ['pheno', 'bortz']) {
+                        if (hasCompleteSubmittedBiomarkerValues({ Biomarkers: draws }, clock)) clocks.push(clock);
+                    }
+                    window.LwcResultWait?.remember(athlete, clocks, draws, submissionContext.submissionId, submissionContext.createdAt);
+                } catch (_) { /* A missing reminder must never interrupt a received result. */ }
+            }
             await window.clearProofRedactionDraft?.('result:' + (submissionContext.applicantName || athlete.Name));
             proofReturn?.finish();
             const checkoutLink = window.getApplicationCheckoutLink(submitResult);
@@ -1228,12 +1240,17 @@
                 const submissionPayloadKey = window.createApplicationSubmissionPayloadKey(applicantData);
                 const submissionId = window.createApplicationSubmissionId(submissionPayloadKey);
                 applicantData.submissionId = submissionId;
-                window.rememberPendingApplicationSubmission({
-                    submissionId: submissionId,
-                    payloadFingerprint: submissionPayloadKey,
-                    submissionKind: submissionKind,
+                const submissionContext = {
+                    submissionId,
                     applicantName: applicantData.name,
-                    accountEmail: applicantData.accountEmail
+                    accountEmail: applicantData.accountEmail,
+                    createdAt: Date.now(),
+                    clock: bioageClock,
+                    draws: biomarkerData.Biomarkers
+                };
+                window.rememberPendingApplicationSubmission({
+                    submissionId, payloadFingerprint: submissionPayloadKey, submissionKind,
+                    applicantName: applicantData.name, accountEmail: applicantData.accountEmail
                 });
 
                 const submissionWait = window.LwcWait?.start(submitButton, { message: 'Submitting...' });
@@ -1250,11 +1267,7 @@
                         if (submissionWait) void submissionWait(attempt.ok && attempt.submitResult ? 'success' : 'error');
                         else hideLoading();
                         if (attempt.ok && attempt.submitResult) {
-                            return finishResultSubmission(attempt.submitResult, {
-                                submissionId: submissionId,
-                                applicantName: applicantData.name,
-                                accountEmail: applicantData.accountEmail
-                            });
+                            return finishResultSubmission(attempt.submitResult, submissionContext);
                         } else {
                             const response = attempt.response;
                             const responseStatus = response && Number.isFinite(response.status) ? response.status : 0;
@@ -1265,11 +1278,7 @@
                                         type: `HTTP ${responseStatus}`,
                                         message: badResponse
                                     });
-                                    return finishResultSubmission({ paymentRequired: true, paymentUnavailable: true }, {
-                                        submissionId: submissionId,
-                                        applicantName: applicantData.name,
-                                        accountEmail: applicantData.accountEmail
-                                    });
+                                    return finishResultSubmission({ paymentRequired: true, paymentUnavailable: true }, submissionContext);
                                 }
                                 void window.trySendApplicationSubmissionReport(applicantData, submissionId, 'failed', submissionKind, {
                                     type: `HTTP ${responseStatus}`,

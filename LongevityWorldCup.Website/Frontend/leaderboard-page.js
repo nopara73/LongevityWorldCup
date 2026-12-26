@@ -1306,6 +1306,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             // A pull refresh can finish before the initial request. Only the
             // latest load owns the visible board, including failure handling.
             if (athleteResultsLoadPromise !== currentLoadPromise) return;
+            window.LwcResultWait?.reconcile(athletes);
             const refreshingRenderedBoard = refresh && Boolean(renderedLeaderboardSelection);
             const selectedFilters = refreshingRenderedBoard ? new Set(Array.from(runtimeRoot.querySelectorAll('.sidebar input:checked'))
                 .map(input => `${input.name}\n${input.value}`)) : null;
@@ -1925,6 +1926,7 @@ function createLeaderboardRow(athlete, serverRow) {
     }
     attachAthleteContainerClickListener(row);
     attachAthleteNameClickListeners(row);
+    if (!athlete.archivedProfile) window.LwcResultWait?.row(row);
     return row;
 }
 
@@ -2681,6 +2683,9 @@ function resetModalForLoading(athleteSlug, allowPaging = false) {
         stickyHeader.classList.remove('visible');
     }
 
+    const profile = getRuntimeElementById('athlete-profile');
+    if (profile) delete profile.dataset.athlete;
+    window.LwcResultWait?.profile();
     const athleteNameElement = getRuntimeElementById('athleteName');
     if (athleteNameElement) athleteNameElement.textContent = 'Loading...';
     getRuntimeElementById('athleteRuling').hidden = true;
@@ -7254,6 +7259,7 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
 
     const athleteProfileEl = getRuntimeElementById('athlete-profile');
     if (athleteProfileEl) {
+        athleteProfileEl.dataset.athlete = athleteData.archivedProfile || ruling ? '' : fullAthleteData.Name;
         if (isPro) athleteProfileEl.classList.add('is-pro');
         else athleteProfileEl.classList.remove('is-pro');
     }

@@ -620,3 +620,27 @@ interface Window {
         options: { readonly suppressGuessMyAge: boolean }
     ): boolean;
 }
+
+type ResultWaitClock = 'pheno' | 'bortz';
+
+interface ResultWait {
+    name: string;
+    date: string;
+    clocks: ResultWaitClock[];
+    sentAt: number;
+    receipt: string;
+    panels: { keys: string[]; signature: string; prior: number }[];
+}
+
+interface Window {
+    LwcResultWait?: {
+        remember(athlete: { Name: string; Biomarkers?: unknown }, clocks: string[], draws: unknown[],
+            submissionId: string, sentAt?: number): void;
+        read(): ResultWait[];
+        reconcile(athletes: unknown): void;
+        menu(): void;
+        form(): void;
+        profile(): void;
+        row(row: HTMLElement): void;
+    };
+}

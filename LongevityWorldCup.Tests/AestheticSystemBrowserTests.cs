@@ -1214,7 +1214,8 @@ public sealed class AestheticSystemBrowserTests(
 
     internal static async Task AssertResponsiveContainerBoundariesAsync(
         IPage page,
-        ResponsiveContainerCondition[] conditions)
+        ResponsiveContainerCondition[] conditions,
+        BrowserTestApp app)
     {
         // The generated documentation tables, homepage podium and challenge posts each share a rendered probe.
         // Keep every distinct boundary declared by their source files.
@@ -1238,6 +1239,9 @@ public sealed class AestheticSystemBrowserTests(
                         source.Where(condition => condition.Name != "lmx-board").ToArray());
                     await LongevitymaxxingChallengeBrowserTests.AssertBoardContainerBoundariesAsync(page,
                         source.Where(condition => condition.Name == "lmx-board").ToArray());
+                    break;
+                case "css/badges.css":
+                    await BioageBloodDrawDateBrowserTests.AssertSentDateBoundariesAsync(page.Context.Browser!, app, source);
                     break;
                 case "css/bioageform.css":
                 case "css/bioage-dates.css":

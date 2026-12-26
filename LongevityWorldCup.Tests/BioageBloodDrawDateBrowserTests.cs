@@ -68,6 +68,56 @@ public sealed class BioageBloodDrawDateBrowserTests(
             $"This draw is in {year} and must be accepted before the season closes.");
     }
 
+    internal static async Task AssertSentDateBoundariesAsync(IBrowser browser, BrowserTestApp app,
+        IEnumerable<AestheticSystemBrowserTests.ResponsiveContainerCondition> conditions)
+    {
+        // Isolate the season clock and saved athlete from the other container probes.
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(browser, app,
+            new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync(SelectAthlete);
+        await page.Clock.SetFixedTimeAsync(SeasonFinalizerService.ClosesAtUtc.AddDays(-2));
+        await page.GotoAsync("/bortz-age?update=1");
+        await Assertions.Expect(page.Locator(".season-stamp--field")).ToBeVisibleAsync();
+        await page.EvaluateAsync("""
+            () => {
+                const date = document.querySelector('#blood-draw-date').value;
+                window.LwcResultWait.remember(JSON.parse(sessionStorage.selectedAthlete),
+                    ['bortz'], [{ Date: date, AlbGL: 44 }], 'boundary');
+            }
+            """);
+        await Assertions.Expect(page.Locator(".blood-draw-date-control .result-wait-mark")).ToBeVisibleAsync();
+        foreach (var condition in conditions)
+        {
+            Assert.Equal("bioage-form", condition.Name);
+            Assert.Equal("em", condition.Unit);
+            Assert.True(condition is { Bound: "min", Value: 13 } or { Bound: "max", Value: 23 });
+            await page.Locator("form.bioageform").EvaluateAsync("""
+                async (form, boundary) => {
+                    const input = form.querySelector('#blood-draw-date');
+                    const mark = form.querySelector('.blood-draw-date-control .result-wait-mark');
+                    const stamp = form.querySelector('.season-stamp--field');
+                    form.style.cssText += ';box-sizing:content-box;max-inline-size:none';
+                    const em = parseFloat(getComputedStyle(form).fontSize);
+                    for (const delta of [-1, 0, 1, 0, -1]) {
+                        const width = boundary * em + delta;
+                        form.style.inlineSize = width + 'px';
+                        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                        const date = input.getBoundingClientRect();
+                        const icon = mark.getBoundingClientRect();
+                        const badge = stamp.getBoundingClientRect();
+                        const inset = parseFloat(getComputedStyle(input).paddingInlineStart);
+                        const clear = icon.bottom <= date.top + (date.height - parseFloat(getComputedStyle(input).fontSize)) / 2;
+                        if (width < 13 * em ? !clear : icon.right > date.left + inset)
+                            throw new Error('Hourglass overlaps the date at ' + width + 'px');
+                        if ((badge.top >= date.bottom) !== (width <= 23 * em))
+                            throw new Error('Season stamp on the wrong row at ' + width + 'px');
+                    }
+                }
+                """, condition.Value);
+        }
+    }
+
     [Fact]
     public async Task BortzUpdate_DateAndStampStayVisibleAcrossTextAndViewportChanges()
     {

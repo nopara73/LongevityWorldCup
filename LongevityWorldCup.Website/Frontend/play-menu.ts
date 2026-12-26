@@ -732,6 +732,9 @@
             const dashboardPicture = document.getElementById('athleteDashboardPicture');
             const dynamicActions = document.getElementById('athleteDashboardDynamicActions');
             if (!athlete || !dashboardTitle || !dashboardPicture || !dynamicActions) return;
+            if (window.LwcResultWait?.read().length) {
+                void athleteSelection.loadAthletes({ preload: true, savedSelectionTransition: false }).catch(() => {});
+            }
             const headerReady = flow.renderAthleteDashboardHeader(athlete, {
                 titleElement: dashboardTitle,
                 frameElement: dashboardPicture,
@@ -1026,6 +1029,7 @@
         const name = athlete ? flow.getAthleteCanonicalName(athlete) : '';
         crest.querySelector('.play-crest-portrait')?.remove();
         crest.classList.remove('is-remembered');
+        window.LwcResultWait?.menu();
         const button = document.getElementById('continueGameBtn');
         button?.removeAttribute('aria-description');
         if (!athlete) return;
@@ -1042,6 +1046,7 @@
                 || crest.querySelector('.play-crest-portrait') || portrait.naturalWidth < 16 || portrait.naturalHeight < 16) return;
             crest.appendChild(portrait);
             crest.classList.add('is-remembered');
+            window.LwcResultWait?.menu();
             if (!prefersReducedPlayMotion()) {
                 playAnimate(portrait, [{ opacity: 0, transform: 'scale(0.94)' }, { opacity: 1, transform: 'none' }],
                     { duration: 260, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
