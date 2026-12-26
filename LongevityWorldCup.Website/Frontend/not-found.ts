@@ -47,10 +47,6 @@ function readAddressName(): string {
         .trim();
 }
 
-function plainText(value: string): string {
-    return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-}
-
 function leagueIcon(slug: string): string {
     const words = slug.replace(/-/g, " ");
     const division = ({ mens: "men's", womens: "women's", open: "open" } as Readonly<Record<string, string>>)[slug];
@@ -87,14 +83,20 @@ function offerNearMisses(): void {
     const catalog = readNearMisses();
     const actions = document.querySelector(".not-found-actions");
     const query = readAddressName();
-    if (!catalog || !actions || !query || !window.findSimilarNames) return;
+    const normalize = window.normalizeString;
+    if (!catalog || !actions || !query || !window.findSimilarNames || !normalize) return;
 
+    // A very short fragment can start a name, but "zz" inside "Buzzeo"
+    // isn't enough to suggest a person. Keep short words in longer queries.
+    const fragment = normalize(query).length < 3;
     const people = catalog.items.map(item => {
-        const text = plainText(`${item.n} ${item.d ?? ""}`);
+        const text = normalize(`${item.n} ${item.d ?? ""}`);
         return {
             name: item.n,
             ...(item.d ? { displayName: item.d } : {}),
-            matches: (term: string) => text.includes(term)
+            matches: (term: string) => fragment
+                ? text.split(/[^\p{L}\p{N}]+/u).some(word => word.startsWith(term))
+                : text.includes(term)
         };
     });
     const found = window.findSimilarNames(query, people);

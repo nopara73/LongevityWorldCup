@@ -40,15 +40,14 @@ public sealed class HighlightCatalog(EventDataService events, IAthleteSnapshotPr
             key => athletes.GetAthleteSnapshot(key) ?? athletes.GetArchivedProfile(key), versions);
     }
 
-    /// <summary>Every public article once, under its canonical slug.</summary>
-    internal IEnumerable<HighlightArticle> All()
+    // Recovery links only need the published headings, not bodies, posters or preview metadata.
+    internal IEnumerable<(string Slug, string Title)> PublicTitles(Func<string, string> resolve)
     {
-        var feed = events.PublicFeed;
-        return feed.Highlights.Values.DistinctBy(item => item.Id)
-            .Where(item => feed.SlugsById.ContainsKey(item.Id))
-            .Select(item => Create(feed.SlugsById[item.Id], item,
-                key => athletes.GetAthleteSnapshot(key) ?? athletes.GetArchivedProfile(key), versions))
-            .ToArray();
+        foreach (var (slug, item) in events.PublicFeed.Highlights.OrderByDescending(pair => pair.Value.OccurredAtUtc))
+        {
+            var (title, _) = CustomEventMarkup.SplitTitleAndContent(item.Text);
+            yield return (slug, Headline(CustomEventMarkup.ParseLinkedSegments(title, resolve)));
+        }
     }
 
     internal static HighlightArticle Create(string slug, EventItem item, Func<string, JsonObject?> profileFor,
@@ -68,8 +67,7 @@ public sealed class HighlightCatalog(EventDataService events, IAthleteSnapshotPr
         var (title, content) = CustomEventMarkup.SplitTitleAndContent(item.Text);
         var heading = CustomEventMarkup.ParseLinkedSegments(title, Resolve);
         var body = CustomEventMarkup.ParseLinkedSegments(content, Resolve);
-        var headline = Plain(heading);
-        if (headline.Length == 0) headline = "Longevity World Cup announcement";
+        var headline = Headline(heading);
         var summary = Plain(body);
         if (summary.Length == 0) summary = headline;
         if (summary.Length > 185)
@@ -99,6 +97,9 @@ public sealed class HighlightCatalog(EventDataService events, IAthleteSnapshotPr
             Artwork = item.ToJson(versions)["Artwork"] as JsonObject
         };
     }
+
+    private static string Headline(IEnumerable<CustomEventSegment> heading) =>
+        Plain(heading) is { Length: > 0 } title ? title : "Longevity World Cup announcement";
 
     private static string Plain(IEnumerable<CustomEventSegment> parts) =>
         string.Join(' ', string.Concat(parts.Select(part => part.Text)).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));

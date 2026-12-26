@@ -11,6 +11,42 @@ public sealed class NotFoundPageBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Fact]
+    public async Task MissedLinks_OfferPublicChoicesWithoutLeavingThe404()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        var offers = page.Locator(".not-found-near__link");
+        async Task Visit(string path)
+        {
+            var response = await page.GotoAsync(path);
+            Assert.NotNull(response);
+            Assert.Equal(404, response.Status);
+            Assert.Equal("no-store", response.Headers["cache-control"]);
+            Assert.Contains("noindex", response.Headers["x-robots-tag"]);
+            await page.EvaluateAsync("async () => { await window.modulesReady; }");
+        }
+
+        await Visit("/athlete/martn-helst%C3%A1b.");
+        await Assertions.Expect(offers).ToHaveAttributeAsync("href", "/athlete/martin-helstab");
+        await Visit("/athlete/martin");
+        await Assertions.Expect(offers).ToHaveTextAsync(["Martin Helstáb", "Martin Kysucky"]);
+        await offers.First.FocusAsync();
+        Assert.True(await offers.First.EvaluateAsync<bool>("""
+            link => {
+                const row = link.parentElement;
+                row.getAnimations().forEach(animation => animation.currentTime = 0);
+                return document.activeElement === link && Number(getComputedStyle(row).opacity) > 0;
+            }
+            """));
+
+        foreach (var path in new[] { "/athlete/zz", "/athlete/mar", "/league/nope", "/athlete/%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E" })
+        {
+            await Visit(path);
+            await Assertions.Expect(page.Locator(".not-found-near, img[src=x]")).ToHaveCountAsync(0);
+        }
+    }
+
     [Theory]
     [InlineData("/no-such-page", 1440, 900)]
     [InlineData("/athletes/nobody-here/at-all", 1280, 720)]

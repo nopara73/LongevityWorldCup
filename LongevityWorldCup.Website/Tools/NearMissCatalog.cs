@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using LongevityWorldCup.Website.Business;
 
@@ -24,41 +23,23 @@ internal static class NearMissCatalog
     {
         IEnumerable<Item>? items = kind switch
         {
-            "athlete" => Athletes(athletes),
+            "athlete" => athletes.GetPublicProfileLinks().Select(profile => new Item(
+                profile.Name, "/athlete/" + profile.Slug.Replace('_', '-'),
+                profile.DisplayName == profile.Name ? null : profile.DisplayName, profile.Portrait)),
             "flag" => FlagRouteCatalog.BuildRoutes(athletes.GetPublicProfileFlags()).Select(flag => new Item(flag.Name, flag.Path)),
             "league" => LeaderboardViewCatalog.Views.Select(view => new Item(view.Name, view.HtmlPath, K: view.Slug)),
-            "highlights" => highlights.All()
-                .OrderByDescending(article => article.OccurredAtUtc)
-                .Select(article => new Item(article.Title, article.Path, article.Slug.Replace('-', ' '), $"/og/highlight/{article.Slug}.png")),
+            "highlights" => highlights.PublicTitles(athletes.GetEventFeedAthleteNames())
+                .Select(article => new Item(article.Title, HighlightArticle.PathFor(article.Slug),
+                    article.Slug.Replace('-', ' '), $"/og/highlight/{article.Slug}.png")),
             _ => null
         };
-        if (items is null) return;
+        if (items?.ToArray() is not { Length: > 0 } links) return;
         // The default encoder escapes <, > and &, so the list cannot close its script element.
-        context.Items[typeof(NearMissCatalog)] = JsonSerializer.Serialize(new { Kind = kind, Items = items.ToArray() }, Options);
+        context.Items[typeof(NearMissCatalog)] = JsonSerializer.Serialize(new { Kind = kind, Items = links }, Options);
     }
-
-    /// <summary>Only a 404 with something to offer loads the matcher and the marks.</summary>
-    internal const string HeadAssetKey = "/error/404.html#near-misses";
-
-    internal static string? HeadAssetPath(HttpContext context) =>
-        context.Items.ContainsKey(typeof(NearMissCatalog)) ? HeadAssetKey : null;
 
     internal static string Script(HttpContext context) =>
         context.Items[typeof(NearMissCatalog)] is string json
             ? $"<script type=\"application/json\" id=\"notFoundNearMisses\">{json}</script>"
             : string.Empty;
-
-    private static IEnumerable<Item> Athletes(AthleteDataService athletes)
-    {
-        static string? Text(JsonNode? node) =>
-            node is JsonValue value && value.TryGetValue(out string? text) && !string.IsNullOrWhiteSpace(text) ? text : null;
-
-        foreach (var athlete in athletes.GetAthletesSnapshot().Concat(athletes.GetArchivedProfiles()).OfType<JsonObject>())
-        {
-            if (Text(athlete["AthleteSlug"]) is not { } slug || Text(athlete["Name"]) is not { } name) continue;
-            var display = Text(athlete["DisplayName"]);
-            yield return new Item(name, "/athlete/" + slug.Replace('_', '-'), display == name ? null : display,
-                Text(athlete["ProfilePicLeaderboardThumb"]) ?? Text(athlete["ProfilePicThumb"]) ?? Text(athlete["ProfilePic"]));
-        }
-    }
 }

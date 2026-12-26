@@ -53,7 +53,8 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
                 return;
             }
 
-            switch (parts[1].ToLowerInvariant())
+            var kind = parts[1].ToLowerInvariant();
+            switch (kind)
             {
                 case "highlights":
                     if (highlights.Find(slug) is { } article)
@@ -91,8 +92,8 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
             if (canonicalPath is null)
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
-                // The 404 offers the real ones this address may have meant.
-                NearMissCatalog.Remember(context, parts[1].ToLowerInvariant(), athletes, highlights);
+                if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+                    NearMissCatalog.Remember(context, kind, athletes, highlights);
                 return;
             }
         }
