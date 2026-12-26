@@ -94,6 +94,38 @@ public sealed class ImageViewerBrowserTests(
     }
 
     [Fact]
+    public async Task HistoryReader_KeepsTheFocusedPrintInViewAfterPinchZoom()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), IsMobile = true, HasTouch = true,
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await OpenDocumentAsync(context);
+        var prints = page.Locator(".history-evidence[data-count='2']").First.Locator("img");
+        var session = await context.NewCDPSessionAsync(page);
+        await prints.Last.FocusAsync();
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+
+        // A print can be wider than the magnified view. Show as much as fits.
+        Task FocusInViewAsync() => page.WaitForFunctionAsync("""
+            () => {
+                const r = document.activeElement.getBoundingClientRect(), v = visualViewport;
+                const width = Math.min(r.right, v.offsetLeft + v.width) - Math.max(r.left, v.offsetLeft);
+                const height = Math.min(r.bottom, v.offsetTop + v.height) - Math.max(r.top, v.offsetTop);
+                return v.scale >= 1.9 && r.width && r.height && width >= Math.min(r.width, v.width) - 1
+                    && height >= Math.min(r.height, v.height) - 1;
+            }
+            """);
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(prints.First).ToBeFocusedAsync();
+        await FocusInViewAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(prints.Last).ToBeFocusedAsync();
+        await FocusInViewAsync();
+    }
+
+    [Fact]
     public async Task HistoryEvidence_OptionalMotionApisCanBeAbsent()
     {
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });

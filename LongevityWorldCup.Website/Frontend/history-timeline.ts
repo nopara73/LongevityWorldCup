@@ -69,8 +69,21 @@ interface Window {
             strip.addEventListener("focusin", event => {
                 settle(strip);
                 const image = event.target;
-                if (!(image instanceof HTMLElement) || !image.matches("img:focus-visible")
-                    || strip.scrollWidth <= strip.clientWidth) return;
+                if (!(image instanceof HTMLElement) || !image.matches("img:focus-visible")) return;
+                const view = window.visualViewport;
+                if (view && view.scale > 1) requestAnimationFrame(() => {
+                    // Let the strip snap first. A print can be inside it but
+                    // almost entirely outside the magnified part of the page.
+                    if (document.activeElement !== image) return;
+                    const r = image.getBoundingClientRect();
+                    if (r.left >= view.offsetLeft && r.right <= view.offsetLeft + view.width
+                        && r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height) return;
+                    // Balance the sticky header's padding when centering the print.
+                    image.style.scrollMarginBottom = getComputedStyle(document.documentElement).scrollPaddingTop;
+                    image.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+                    image.style.removeProperty("scroll-margin-bottom");
+                });
+                if (strip.scrollWidth <= strip.clientWidth) return;
                 // Native focus scrolling can snap back to the previous print
                 // when only a sliver of the next one is visible.
                 const bounds = strip.getBoundingClientRect();
