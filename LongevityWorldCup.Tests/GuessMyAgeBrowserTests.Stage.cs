@@ -52,9 +52,18 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(name).ToBeHiddenAsync();
         await Assertions.Expect(dialog).ToHaveAccessibleNameAsync("Guess my age!");
 
-        await dialog.GetByRole(AriaRole.Button, new() { Name = "Skip", Exact = true }).PressAsync("Enter");
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Skip", Exact = true }).FocusAsync();
+        await page.Keyboard.DownAsync("Enter");
+        var close = dialog.Locator("#closeAthleteDetailsModal");
+        await Assertions.Expect(close).ToBeFocusedAsync();
+        // Holding Skip must leave the newly named profile open until a fresh press.
+        await page.Keyboard.DownAsync("Enter");
+        await page.Keyboard.UpAsync("Enter");
         await Assertions.Expect(name).ToBeVisibleAsync();
         await Assertions.Expect(dialog).ToHaveAccessibleNameAsync("Example athlete");
+        await Assertions.Expect(close).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(dialog).ToBeHiddenAsync();
     }
 
     [Fact]
@@ -137,6 +146,56 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Fact]
+    public async Task GuessStage_UndoAndRedoStayWithinOneRound()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await OpenInputRoundAsync(context);
+        var entry = page.Locator("#gmaEntry");
+        var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
+        // The browser can direct Undo to an earlier edit behind the dialog.
+        await page.EvaluateAsync("""
+            () => {
+                const draft = document.createElement('input');
+                draft.id = 'other-draft';
+                draft.tabIndex = -1;
+                document.body.prepend(draft);
+                draft.focus();
+            }
+            """);
+        await page.Keyboard.InsertTextAsync("draft");
+        await page.Locator("#gmaRange").FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.InsertTextAsync("4");
+        await Assertions.Expect(entry).ToHaveValueAsync("4");
+
+        await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageB, slug = "stage-next-test", showSkipAll = false });
+        await Assertions.Expect(page.Locator("#gmaRange")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(entry).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(entry).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#other-draft")).ToHaveValueAsync("draft");
+        await page.Keyboard.PressAsync("Control+y");
+        await Assertions.Expect(entry).ToHaveValueAsync("");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+
+        // Tapping outside the inputs can leave the dialog itself focused.
+        await page.Locator("#gmaHeading").ClickAsync();
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(page.Locator("#other-draft")).ToHaveValueAsync("draft");
+        await entry.FocusAsync();
+        await page.Keyboard.InsertTextAsync("37");
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("Control+y");
+        await Assertions.Expect(entry).ToHaveValueAsync("37");
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+    }
+
+    [Fact]
     public async Task GuessStage_ArrowKeysCorrectTheTypedAgeWithoutJumpingToTheOtherEnd()
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
@@ -164,6 +223,18 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.PressAsync("ArrowUp");
         await Assertions.Expect(entry).ToHaveValueAsync("1");
         await Assertions.Expect(entry).ToBeFocusedAsync();
+
+        // Move the caret after Tab selects the age, then insert at each end.
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Control+ArrowRight");
+        await page.Keyboard.TypeAsync("2");
+        await Assertions.Expect(entry).ToHaveValueAsync("12");
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Control+ArrowLeft");
+        await page.Keyboard.TypeAsync("1");
+        await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("112");
     }
 
     [Fact]
@@ -330,29 +401,30 @@ public sealed class GuessMyAgeStageBrowserTests(
         Task SendAsync(string type, params object[] points) =>
             touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
 
-        await entry.TapAsync();
-        await page.Keyboard.InsertTextAsync("131");
+        await entry.FillAsync("35");
+        await range.ScrollIntoViewIfNeededAsync();
         var box = (await range.BoundingBoxAsync())!;
         var x = box.X + box.Width / 2;
         var y = box.Y + box.Height / 2;
-        // A vertical swipe starts on the track before the browser takes over scrolling.
+        await SendAsync("touchStart", new { x = x - 20, y, id = 1 }, new { x = x + 20, y, id = 2 });
+        await SendAsync("touchMove", new { x = x - 52, y, id = 1 }, new { x = x + 52, y, id = 2 });
+        await SendAsync("touchEnd");
+        await Assertions.Expect(range).ToHaveValueAsync("35");
+        await range.TapAsync();
+        await Assertions.Expect(range).ToHaveValueAsync("65");
+        await Assertions.Expect(entry).ToHaveValueAsync("65");
+
+        // Swipe last so momentum scrolling can't move the track under a later gesture.
+        await entry.FillAsync("131");
+        await range.ScrollIntoViewIfNeededAsync();
+        box = (await range.BoundingBoxAsync())!;
+        y = box.Y + box.Height / 2;
         await SendAsync("touchStart", new { x, y });
         await SendAsync("touchMove", new { x, y = y - 60 });
         await SendAsync("touchEnd");
         await Assertions.Expect(entry).ToHaveValueAsync("131");
         await Assertions.Expect(entry).ToHaveAttributeAsync("aria-invalid", "true");
         await Assertions.Expect(submit).ToBeDisabledAsync();
-
-        await entry.FillAsync("35");
-        box = (await range.BoundingBoxAsync())!;
-        y = box.Y + box.Height / 2;
-        await SendAsync("touchStart", new { x = x - 20, y, id = 1 }, new { x = x + 20, y, id = 2 });
-        await SendAsync("touchMove", new { x = x - 52, y, id = 1 }, new { x = x + 52, y, id = 2 });
-        await SendAsync("touchEnd");
-        await Assertions.Expect(range).ToHaveValueAsync("35");
-        await page.Touchscreen.TapAsync(x, y);
-        await Assertions.Expect(range).ToHaveValueAsync("65");
-        await Assertions.Expect(entry).ToHaveValueAsync("65");
     }
 
     [Theory]
@@ -416,6 +488,9 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(status).ToBeFocusedAsync();
         await Assertions.Expect(status).ToBeInViewportAsync(new() { Ratio = 1 });
         await Assertions.Expect(entry).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await Assertions.Expect(status).ToBeFocusedAsync();
         await heldGuess.FulfillAsync(new() { Status = 503, Body = "{}" });
         await Assertions.Expect(submit).ToBeFocusedAsync();
         await Assertions.Expect(submit).ToBeInViewportAsync(new() { Ratio = 1 });

@@ -143,7 +143,15 @@ const resetObserver = new MutationObserver(mutations => {
             || profileImageId !== gmaObservedProfileImageId
             || guessModeWasAbsentDuringBatch);
 
+    if (gmaWasGuessMode && (openedOrChangedAthlete || !isGuessMode || isUnavailable)) {
+        // Reattach the editor to release its native undo history. Clearing the
+        // value alone lets Redo bring a previous round's guess back.
+        gmaBubble.append(gmaEntry);
+        document.removeEventListener('beforeinput', keepGmaHistoryInGame);
+    }
+
     if (openedOrChangedAthlete) {
+        document.addEventListener('beforeinput', keepGmaHistoryInGame);
         // A hidden heading still names a dialog when referenced by aria-labelledby.
         modal.setAttribute('aria-labelledby', heading.id);
         cancelGmaPresentation();
@@ -412,10 +420,24 @@ function insertGmaDigits(digits, replace) {
     syncRange(gmaEntry);
 }
 
+// Undo can target a field behind the dialog or a disabled entry mid-reveal.
+// Listen during the round because beforeinput fires on the history target.
+function keepGmaHistoryInGame(event) {
+    if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
+    if (event.target === gmaEntry && !gmaEntry.disabled) return;
+    const focus = document.activeElement;
+    // Tab can move to the dialog itself while the controls are disabled.
+    if (focus === document.body || modalContent.closest('#detailsModal').contains(focus)) event.preventDefault();
+}
+
 // Mobile WebKit may collapse the selection after a tap. The first digit
 // replaces the old guess unless the player explicitly moved the caret.
 let gmaReplaceEntry = false;
 gmaEntry.addEventListener('pointerdown', () => { gmaReplaceEntry = false; });
+gmaEntry.addEventListener('keydown', event => {
+    // Word and line navigation also moves the caret with Ctrl, Option or Command.
+    if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') gmaReplaceEntry = false;
+});
 gmaEntry.addEventListener('focus', () => {
     gmaReplaceEntry = !!gmaEntry.value;
     gmaEntry.select();
@@ -447,15 +469,20 @@ function readGmaEntry(event) {
 }
 gmaEntry.addEventListener('input', readGmaEntry);
 gmaEntry.addEventListener('compositionend', readGmaEntry);
+let gmaEnterHeld = false;
+modalContent.addEventListener('keyup', event => {
+    if (event.key === 'Enter') gmaEnterHeld = false;
+});
 modalContent.addEventListener('keydown', event => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing || !modalContent.classList.contains('guess-mode')) return;
-    // A response can move focus to Submit or Close before the player lets go.
-    if (event.key === 'Enter' && event.repeat) {
+    const playing = modalContent.classList.contains('guess-mode');
+    if (event.key === 'Enter' && !event.repeat) gmaEnterHeld = playing;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    // Focus can move to Submit or Close before release. Skip also leaves guess mode.
+    if (event.key === 'Enter' && event.repeat && (playing || (gmaEnterHeld && event.target.id === 'closeAthleteDetailsModal'))) {
         event.preventDefault();
         return;
     }
-    if (!gmaSliderWrap.contains(event.target)) return;
-    if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') gmaReplaceEntry = false;
+    if (!playing || !gmaSliderWrap.contains(event.target)) return;
     if (event.key === 'Enter') {
         event.preventDefault();
         gmaSubmitBtn.click();

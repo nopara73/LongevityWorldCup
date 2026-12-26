@@ -1522,6 +1522,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     function wireDiscussionFeed(): void {
         wireDiscussionSearch();
+        wireDiscussionHoverRead();
         window.matchMedia(MOBILE_DISCUSSION_ACTIONS_QUERY).addEventListener("change", syncDiscussionReplyActionOrder);
         requiredButton("lmxFeedCompact").addEventListener("click", () => {
             compactDiscussion = !compactDiscussion;
@@ -2472,7 +2473,57 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         });
     }
 
-    async function acknowledgeDiscussion(article: HTMLElement, onlyReplyId?: string): Promise<void> {
+    function wireDiscussionHoverRead(): void {
+        if (typeof IntersectionObserver !== "function") return;
+        const feed = document.getElementById("lmxNotes")!;
+        let hover: {
+            article: HTMLElement; owner: string; started: number; observer: IntersectionObserver;
+            revision: number; seen: Set<string | null>;
+        } | null = null;
+        const cancel = () => {
+            hover?.observer.disconnect();
+            hover = null;
+        };
+
+        // Scrolling a new card under a stationary pointer isn't a hover gesture.
+        feed.addEventListener("pointermove", event => {
+            if (event.pointerType !== "mouse" || event.buttons || !participantState ||
+                !(event.target instanceof Element) || hover?.article.contains(event.target)) return;
+            cancel();
+            const article = event.target.closest<HTMLElement>("article.lmx-has-unread[data-feed-key]");
+            if (!article) return;
+            // Remember which messages came into view, even in a thread taller than the screen.
+            const seen = new Set<string | null>();
+            const header = document.getElementById("site-sticky-header")?.offsetHeight || 0;
+            const observer = new IntersectionObserver(entries => {
+                for (const entry of entries) {
+                    if (entry.isIntersecting && (entry.intersectionRatio >= .5 || entry.intersectionRect.height >= innerHeight / 2))
+                        seen.add((entry.target as HTMLElement).dataset.discussionReplyId ?? null);
+                }
+            }, { threshold: [.25, .5], rootMargin: `-${header}px 0px 0px` });
+            hover = { article, owner: participantState.participant.id, started: performance.now(), observer, revision: discussionReadRevision, seen };
+            article.querySelectorAll(".lmx-unread-message").forEach(reply => observer.observe(reply));
+            if (discussionUnread.get(article.dataset.feedKey!)?.hasOpeningMention) {
+                const opening = article.querySelector(".lmx-advice-context > p") ?? article.querySelector(":scope > p, .lmx-advice-story > p");
+                if (opening) observer.observe(opening);
+            }
+        });
+        // Only crossing the outer thread boundary counts. Keep clicks and drags separate.
+        feed.addEventListener("pointerleave", event => {
+            if (!hover || event.target !== hover.article || event.pointerType !== "mouse") return;
+            if (!event.buttons && !document.hidden && hover.owner === participantState?.participant.id &&
+                performance.now() - hover.started >= 200 && hover.seen.size && hover.article.getClientRects().length)
+                void acknowledgeDiscussion(hover.article, undefined, hover);
+            cancel();
+        }, true);
+        feed.addEventListener("pointerdown", cancel);
+        feed.addEventListener("pointercancel", cancel);
+        window.addEventListener("blur", cancel);
+        document.addEventListener("visibilitychange", cancel);
+    }
+
+    async function acknowledgeDiscussion(article: HTMLElement, onlyReplyId?: string,
+        hover?: { revision: number; seen: ReadonlySet<string | null> }): Promise<void> {
         if (!accessToken || !participantState) return;
         const token = accessToken;
         const owner = participantState.participant.id;
@@ -2484,14 +2535,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const revealed = new Set(Array.from(article.querySelectorAll<HTMLElement>("[data-discussion-reply-id]"))
             .filter(reply => !reply.hidden && !!reply.getClientRects().length && (!onlyReplyId || reply.dataset.discussionReplyId === onlyReplyId))
             .map(reply => reply.dataset.discussionReplyId));
+        const observedRevision = hover?.revision ?? discussionReadRevision;
         const ids = unread.notifications.filter(item => item.sourceReplyId === null ? !onlyReplyId : revealed.has(item.sourceReplyId))
             .filter(item => item.sourceReplyId !== null || !article.querySelector(".lmx-advice-context:not([open])"))
-            .filter(item => item.createdRevision <= discussionReadRevision).map(item => item.id)
+            .filter(item => item.createdRevision <= observedRevision && (!hover || hover.seen.has(item.sourceReplyId))).map(item => item.id)
             .filter(id => !discussionReadPending.has(JSON.stringify([key, id])));
         if (!ids.length) return;
         // Do not resubmit IDs already being saved; clicks on other messages can still proceed.
         const pendingKeys = ids.map(id => JSON.stringify([key, id]));
-        const observedRevision = discussionReadRevision;
         pendingKeys.forEach(pendingKey => discussionReadPending.add(pendingKey));
         try {
             for (let offset = 0; offset < ids.length; offset += 100) {
