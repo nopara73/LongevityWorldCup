@@ -147,7 +147,7 @@ const resetObserver = new MutationObserver(mutations => {
         // Reattach the editor to release its native undo history. Clearing the
         // value alone lets Redo bring a previous round's guess back.
         gmaComposition = null;
-        gmaBubble.append(gmaEntry);
+        resetGmaEntryHistory();
         document.removeEventListener('beforeinput', keepGmaHistoryInGame);
         window.visualViewport?.removeEventListener('resize', fitGmaStatus);
     }
@@ -246,18 +246,31 @@ function gmaEntryAge() {
     return /^\d{0,3}$/.test(gmaEntry.value) ? Number(gmaEntry.value) : NaN;
 }
 
+let gmaEntryHasHistory = false;
+function resetGmaEntryHistory() {
+    gmaEntryHasHistory = false;
+    gmaBubble.append(gmaEntry);
+}
+
 function syncRange(source) {
     if (!source) mountGmaDial();
     // Zero parks the thumb before the first year. Never let a range input
     // silently clamp a typed, out-of-range number to a submittable age.
     const typing = source === gmaEntry;
     if (typing) {
+        gmaEntryHasHistory = true;
         const age = gmaEntryAge();
         gmaRange.value = age >= 1 && age <= +gmaRange.max ? String(age) : '0';
     }
     const value = gmaRange.valueAsNumber;
     const previous = Number(gmaBubble.dataset.age);
-    if (!typing) gmaEntry.value = value ? String(value) : '';
+    if (!typing) {
+        const text = value ? String(value) : '';
+        // A slider change supersedes the editor's Undo steps. Otherwise Redo
+        // can append stale digits to the new age. Reset only once per drag.
+        if (gmaEntryHasHistory && text !== gmaEntry.value) resetGmaEntryHistory();
+        gmaEntry.value = text;
+    }
     const invalid = !value && !!gmaEntry.value;
     gmaEntryError.hidden = !invalid;
     if (invalid) fitGmaStatus();
@@ -284,7 +297,11 @@ function syncRange(source) {
         gmaDialHand?.classList.remove('is-clicking');
         return;
     }
-    if (typing || value === previous || prefersReducedGmaMotion()) return;
+    if (!typing) rollGmaBubble(previous, value);
+}
+
+function rollGmaBubble(previous, value) {
+    if (value === previous || prefersReducedGmaMotion()) return;
     gmaBubble.classList.toggle('gma-roll-up', value > previous);
     gmaBubble.classList.toggle('gma-roll-down', value < previous);
     if (Math.floor(value / 10) !== Math.floor(previous / 10)) gmaDialHand?.classList.add('is-clicking');
@@ -624,9 +641,12 @@ modalContent.addEventListener('keydown', event => {
         if (!Number.isFinite(age)) return;
         const up = event.key === 'ArrowUp';
         if (gmaEntry.value && (up ? age > +gmaRange.max : age < 1)) return;
+        // Keep the step in the same native Undo history as typed digits.
+        const previous = gmaRange.valueAsNumber;
         gmaRange.value = String(Math.max(1, age + (up ? 1 : -1)));
-        syncRange(gmaRange);
+        if (gmaEntry.value !== gmaRange.value) insertGmaDigits(gmaRange.value, true);
         gmaEntry.select();
+        rollGmaBubble(previous, gmaRange.valueAsNumber);
     }
 });
 syncRange();   // initialise bubble

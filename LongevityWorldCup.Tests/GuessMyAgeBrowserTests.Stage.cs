@@ -214,6 +214,46 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Fact]
+    public async Task GuessStage_RedoCannotAppendStaleDigitsAfterChangingTheAge()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await OpenInputRoundAsync(context);
+        var entry = page.Locator("#gmaEntry");
+        var range = page.Locator("#gmaRange");
+
+        // Redo used to append the old text to the new value, turning 1 into 122.
+        await entry.TapAsync();
+        await page.Keyboard.TypeAsync("2");
+        await page.Keyboard.PressAsync("ArrowDown");
+        await Assertions.Expect(entry).ToHaveValueAsync("1");
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(entry).ToHaveValueAsync("2");
+        await page.Keyboard.PressAsync("Control+y");
+        await Assertions.Expect(range).ToHaveValueAsync("1");
+
+        // A slider change supersedes the text edit, including when Home clears it.
+        await range.TapAsync();
+        await Assertions.Expect(range).ToHaveValueAsync("65");
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Control+z");
+        await page.Keyboard.PressAsync("Control+y");
+        await Assertions.Expect(entry).ToHaveValueAsync("65");
+        await page.Keyboard.TypeAsync("3");
+        await Assertions.Expect(entry).ToHaveValueAsync("3");
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Control+z");
+        await page.Keyboard.PressAsync("Control+y");
+        await Assertions.Expect(entry).ToHaveValueAsync("");
+        await Assertions.Expect(page.Locator("#guessAgeContainer .gma-btn--primary")).ToBeDisabledAsync();
+    }
+
+    [Fact]
     public async Task GuessStage_ArrowKeysCorrectTheTypedAgeWithoutJumpingToTheOtherEnd()
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
