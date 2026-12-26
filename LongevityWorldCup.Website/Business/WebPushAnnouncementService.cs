@@ -127,10 +127,10 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
         // announcement links to, or else the highlight itself above its board.
         var url = artwork is not null && Uri.TryCreate(CustomEventMarkup.GetSingleHyperlink(announcement.Text), UriKind.Absolute, out var linkedPage)
                 && linkedPage.Host is "longevityworldcup.com" or "www.longevityworldcup.com" ? linkedPage.PathAndQuery
-            : announcement.VisibleOnWebsite ? $"/events?event={announcement.Id}"
+            : announcement.VisibleOnWebsite ? "/events?event=" + Uri.EscapeDataString(announcement.Id)
             : announcement.Type == EventType.DonationReceived ? "/contribute"
             : announcement.Type != EventType.CustomEvent && EventHelpers.TryExtractSlug(announcement.Text, out var slug)
-                ? "/athlete/" + slug.Replace('_', '-')
+                ? "/athlete/" + Uri.EscapeDataString(slug.Replace('_', '-'))
                 : "/events";
         return JsonSerializer.Serialize(new
         {

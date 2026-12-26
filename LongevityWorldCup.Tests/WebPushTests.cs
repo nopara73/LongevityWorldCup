@@ -286,6 +286,22 @@ public sealed class WebPushTests
     }
 
     [Fact]
+    public void AnnouncementLinksKeepAnIndividualAwardAndRespectWebsiteVisibility()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        string Destination(EventType type, bool visible)
+        {
+            using var payload = JsonDocument.Parse(WebPushAnnouncementService.BuildPayload(
+                new("award:1&é", "slug[juno_vale] badge[Age reduction]", visible, "", null, type), new(fixture.Env)));
+            return payload.RootElement.GetProperty("url").GetString()!;
+        }
+        Assert.Equal("/events?event=award%3A1%26%C3%A9", Destination(EventType.BadgeAward, true));
+        Assert.Equal("/athlete/juno-vale", Destination(EventType.Joined, false));
+        Assert.Equal("/contribute", Destination(EventType.DonationReceived, false));
+        Assert.Equal("/events", Destination(EventType.CustomEvent, false));
+    }
+
+    [Fact]
     public void LinkedPagePayload_OpensTheLandingPageAndIncludesItsArtwork()
     {
         using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
