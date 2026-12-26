@@ -1282,7 +1282,7 @@ export class ProofRedaction {
     private pinch: { distance: number; scale: number; x: number; y: number } | null = null;
     private lastFit = 0;
     private observer: ResizeObserver;
-    private status = document.createElement('span');
+    readonly status = document.createElement('span');
     private retryButton: HTMLButtonElement;
     private undoButton: HTMLButtonElement;
     private deleteButton: HTMLButtonElement;
@@ -1444,9 +1444,8 @@ export class ProofRedaction {
         this.render();
     }
 
-    private fitScale(): number {
-        return Math.min((this.element.clientWidth - 32) / this.image.naturalWidth,
-            (this.element.clientHeight - 32) / this.image.naturalHeight, 1);
+    private fitScale(width = this.element.clientWidth, height = this.element.clientHeight): number {
+        return Math.min((width - 32) / this.image.naturalWidth, (height - 32) / this.image.naturalHeight, 1);
     }
 
     private fit(): void {
@@ -1683,11 +1682,13 @@ export class ProofRedaction {
     render(): void {
         const page = this.page;
         if (!page) return;
+        // Read the stage once, before changing the overlay or toolbar.
+        const width = this.element.clientWidth, height = this.element.clientHeight;
         const w = this.image.naturalWidth * page.scale, h = this.image.naturalHeight * page.scale;
-        const canPan = page.scale > this.fitScale() + .001;
+        const canPan = page.scale > this.fitScale(width, height) + .001;
         if (!canPan) this.tool = 'hide';
-        page.x = w <= this.element.clientWidth - 32 ? (this.element.clientWidth - w) / 2 : Math.max(this.element.clientWidth - w - 16, Math.min(16, page.x));
-        page.y = h <= this.element.clientHeight - 32 ? (this.element.clientHeight - h) / 2 : Math.max(this.element.clientHeight - h - 16, Math.min(16, page.y));
+        page.x = w <= width - 32 ? (width - w) / 2 : Math.max(width - w - 16, Math.min(16, page.x));
+        page.y = h <= height - 32 ? (height - h) / 2 : Math.max(height - h - 16, Math.min(16, page.y));
         this.sheet.style.transform = `translate(${page.x}px, ${page.y}px) scale(${page.scale})`;
         const moving = this.tool === 'move' || this.spacePan || this.gesture?.kind === 'pan';
         this.element.dataset.tool = moving ? 'move' : 'hide';
@@ -1718,13 +1719,13 @@ export class ProofRedaction {
             }
         });
         while (this.overlay.children.length > shapeIndex) this.overlay.lastElementChild?.remove();
-        this.moveButton.hidden = !canPan;
-        this.moveButton.setAttribute('aria-pressed', String(this.tool === 'move'));
-        this.undoButton.disabled = !page.undo.length;
+        this.moveButton.toggleAttribute('hidden', !canPan);
+        const pressed = String(this.tool === 'move');
+        if (this.moveButton.getAttribute('aria-pressed') !== pressed) this.moveButton.setAttribute('aria-pressed', pressed);
+        this.undoButton.toggleAttribute('disabled', !page.undo.length);
         const selected = page.areas[page.selected];
         this.deleteButton.hidden = !selected || !!this.gesture || !!this.pinch || moving;
         if (!this.deleteButton.hidden && selected) {
-            const width = this.element.clientWidth, height = this.element.clientHeight;
             const x = page.x + selected.x * page.scale, y = page.y + selected.y * page.scale;
             const right = x + selected.width * page.scale, bottom = y + selected.height * page.scale;
             // Keep removal beside the selection, clear of its 44px corner targets.
@@ -1738,16 +1739,18 @@ export class ProofRedaction {
             this.deleteButton.style.top = `${position[1]}px`;
             this.deleteButton.hidden = right < 0 || bottom < 0 || x > width || y > height;
         }
-        this.retryButton.hidden = !page.failed;
+        this.retryButton.toggleAttribute('hidden', !page.failed);
         this.element.dataset.saveState = page.failed ? 'failed' : page.revision !== page.savedRevision ? 'saving' : 'saved';
         this.element.setAttribute('aria-label', `Hide details on proof page${page.selected >= 0 ? `, area ${page.selected + 1} of ${page.areas.length} selected` : ''}`);
         const keyboard = this.element.matches(':focus-visible');
         // Do not reflow the page underneath an active finger or pointer.
-        if (!this.gesture && !this.pinch) this.status.textContent = page.failed ? 'Could not save. Retry to continue.'
+        if (this.gesture || this.pinch) return;
+        const hint = page.failed ? 'Could not save. Retry to continue.'
             : page.revision !== page.savedRevision ? 'Saving…' : page.selected >= 0
             ? keyboard ? 'Arrows: move · Shift: resize · Delete: remove' : 'Drag to adjust'
             : keyboard ? page.areas.length ? 'Enter: add · Page ↑ / ↓: select · Arrows: pan' : 'Enter: add area · Arrows: pan · + / −: zoom'
                 : moving ? 'Drag to move page' : 'Drag to hide';
+        if (this.status.textContent !== hint) this.status.textContent = hint;
     }
 
     dispose(): void {
