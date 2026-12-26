@@ -9,6 +9,12 @@ public static class LeaderboardHtmlRenderer
 {
     public const string ServerRenderedTbodyAttributes = "data-server-rendered=\"true\" aria-busy=\"false\"";
 
+    public static string RenderLeagueTitle(string title)
+    {
+        var hidden = title.Length == 0 ? " hidden" : "";
+        return $"""<h2 class="leaderboard-league-title" id="leaderboardLeagueTitle"{hidden}>{EncodeText(title)}</h2>""";
+    }
+
     // Use the same keys as updateLeaderboardSelectionSummary so loading the
     // interactive board can enable the existing controls without moving rows.
     public static string ApplySelectionChips(string html, PublicLeaderboardSelection selection, string search)

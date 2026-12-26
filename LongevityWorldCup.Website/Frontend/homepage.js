@@ -1,4 +1,5 @@
 let bitcoinDonationAddress = '';
+let bitcoinCopyAttempt = 0;
 let bitcoinCopyTimer = null;
 let cancelBitcoinCopyExit = null;
 let newsletterSubmitting = false;
@@ -17,9 +18,11 @@ const bitcoinCopyHelp = document.getElementById('bitcoinCopyHelp');
 bitcoinAddressFallback.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
+    bitcoinCopyAttempt++;
     bitcoinAddressFallback.hidden = true;
     bitcoinCopyHelp.hidden = true;
     bitcoinAddressLink.style.display = '';
+    adjustBitcoinAddressDisplay();
     bitcoinCopyButton.focus({ preventScroll: true });
 });
 bitcoinAddressFallback.addEventListener('focus', () => bitcoinAddressFallback.select());
@@ -690,6 +693,17 @@ async function copyBitcoinAddress() {
         return;
     }
 
+    const attempt = ++bitcoinCopyAttempt;
+    let copied = false;
+    try {
+        if (typeof navigator.clipboard?.writeText === 'function') {
+            await navigator.clipboard.writeText(bitcoinDonationAddress);
+            copied = true;
+        }
+    } catch (_) { /* Try the selection-based fallback below. */ }
+    // A late permission response must not replace a newer confirmation or selection.
+    if (attempt !== bitcoinCopyAttempt) return;
+
     const addressStub = bitcoinCopyButton.closest('.btc-address');
     const copyIcon = bitcoinCopyButton.querySelector('i');
     addressStub?.classList.remove('is-copied');
@@ -701,13 +715,6 @@ async function copyBitcoinAddress() {
     copiedTextElement.hidden = true;
     copiedTextElement.textContent = '';
     bitcoinCopyHelp.hidden = true;
-    let copied = false;
-    try {
-        if (typeof navigator.clipboard?.writeText === 'function') {
-            await navigator.clipboard.writeText(bitcoinDonationAddress);
-            copied = true;
-        }
-    } catch (_) { /* Try the selection-based fallback below. */ }
 
     if (!copied) {
         // Keep this entry point independent of the shared dialog's load order.
