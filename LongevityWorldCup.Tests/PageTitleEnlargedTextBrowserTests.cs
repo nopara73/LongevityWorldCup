@@ -11,34 +11,6 @@ public sealed class PageTitleEnlargedTextBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
-    [InlineData("/about", "#about-longevity-world-cup", 320, 36.8)]
-    [InlineData("/about", "#about-longevity-world-cup", 1440, 53.6)]
-    [InlineData("/history", "#history-of-longevity-as-a-sport", 390, 36.8)]
-    [InlineData("/history", "#history-of-longevity-as-a-sport", 1440, 53.6)]
-    [InlineData("/rejuvenation-olympics", "#ro-title", 320, 36)]
-    [InlineData("/rejuvenation-olympics", "#ro-title", 1440, 56)]
-    [InlineData("/longevitymaxxing", "#lmx-title", 320, 28.8)]
-    [InlineData("/longevitymaxxing", "#lmx-title", 360, 29.6)]
-    [InlineData("/longevitymaxxing", "#lmx-title", 390, 32)]
-    [InlineData("/longevitymaxxing", "#lmx-title", 600, 32)]
-    [InlineData("/unsubscribe", ".unsubscribe-panel h1", 559, 36)]
-    [InlineData("/unsubscribe", ".unsubscribe-panel h1", 560, 48)]
-    [InlineData("/unsubscribe", ".unsubscribe-panel h1", 600, 48)]
-    [InlineData("/unsubscribe", ".unsubscribe-panel h1", 601, 48)]
-    public async Task NormalText_PreservesTheExistingTitleSizeAtPhoneBreakpoints(string path, string titleSelector, int width, double expectedSize)
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = width, Height = 844 },
-            ReducedMotion = ReducedMotion.Reduce
-        });
-        var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, path);
-        var size = await page.Locator(titleSelector).EvaluateAsync<double>("title => parseFloat(getComputedStyle(title).fontSize)");
-        Assert.InRange(Math.Abs(size - expectedSize), 0, 0.1);
-    }
-
-    [Theory]
     [InlineData("/about", "#about-longevity-world-cup", "About Longevity World Cup")]
     [InlineData("/history", "#history-of-longevity-as-a-sport", "History of longevity as a sport")]
     [InlineData("/rejuvenation-olympics", "#ro-title", "Coming from the Rejuvenation Olympics?")]

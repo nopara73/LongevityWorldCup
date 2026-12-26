@@ -2252,9 +2252,10 @@ public sealed class AestheticSystemBrowserTests(
         }
     }
 
-    internal static async Task AssertControlBarContainerBoundariesAsync(
+    private static async Task AssertControlBarContainerBoundariesAsync(
         IPage page, ResponsiveContainerCondition[] conditions)
     {
+        Assert.NotEmpty(conditions);
         foreach (var condition in conditions)
         {
             Assert.Equal("lwc-bar", condition.Name);

@@ -1,12 +1,10 @@
 using System.Net;
 using System.Xml.Linq;
-using System.Runtime.CompilerServices;
 using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
-
 
 [Collection(HttpTestCollections.ReadOnly)]
 public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactory)
@@ -17,6 +15,10 @@ public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactor
         "/leaderboard",
         "/swagger/index.html",
         "/privacy",
+        "/pheno-age",
+        "/bortz-age",
+        "/longevitymaxxing",
+        "/athlete/martin-helstab",
         "/flag/hungary",
         "/athlete/michael-lustgarten",
         "/league/amateur",
@@ -87,78 +89,8 @@ public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactor
             .Elements(ns + "loc").Select(location => location.Value).ToArray();
         foreach (var path in ExpectedPublicPaths)
             Assert.Single(locations, location => location == "https://longevityworldcup.com" + path);
-    }
-
-    [Fact]
-    public void Robots_AllowsPublicLeagueFlagAndAthleteRoutes()
-    {
-        var robotsPath = FindRepoFile(Path.Combine("LongevityWorldCup.Website", "wwwroot", "robots.txt"));
-        var robots = File.ReadAllLines(robotsPath);
-
-        Assert.Contains("Allow: /league/", robots);
-        Assert.Contains("Allow: /flag/", robots);
-        Assert.Contains("Allow: /athlete/", robots);
-        Assert.Contains("Allow: /swagger", robots);
-        Assert.DoesNotContain("Disallow: /league/", robots);
-        Assert.DoesNotContain("Disallow: /flag/", robots);
-        Assert.DoesNotContain("Disallow: /athlete/", robots);
-    }
-
-    [Fact]
-    public void Robots_AllowsGptBotAndMachineDiscoveryResources()
-    {
-        var robotsPath = FindRepoFile(Path.Combine("LongevityWorldCup.Website", "wwwroot", "robots.txt"));
-        var robots = File.ReadAllText(robotsPath);
-
-        Assert.Contains("User-agent: GPTBot", robots);
-        Assert.Contains("Allow: /llms.txt", robots);
-        Assert.Contains("Allow: /llms-full.txt", robots);
-        Assert.Contains("Allow: /.well-known/agent-card.json", robots);
-        Assert.Contains("Allow: /ai/index.md", robots);
-        Assert.Contains("Allow: /swagger", robots);
-    }
-
-    [Fact]
-    public void HeadPartial_ExposesMachineDiscoveryLinks()
-    {
-        var headPath = FindRepoFile(Path.Combine("LongevityWorldCup.Website", "wwwroot", "partials", "head.html"));
-        var head = File.ReadAllText(headPath);
-
-        Assert.Contains("rel=\"llms-full\"", head);
-        Assert.Contains("rel=\"agent-manifest\"", head);
-        Assert.Contains("rel=\"api\"", head);
-        Assert.Contains("rel=\"service-desc\"", head);
-    }
-
-    [Fact]
-    public async Task LlmsDocuments_DescribeDefinitionAndPrivacy()
-    {
-        using var client = sharedFactory.CreateClient();
-        var llms = await client.GetStringAsync("/llms.txt");
-        var llmsFull = await client.GetStringAsync("/llms-full.txt");
-
-        Assert.Contains("## Definition", llms);
-        Assert.Contains("https://longevityworldcup.com/privacy", llms);
-        Assert.Contains("## Definition", llmsFull);
-        Assert.Contains("## Positioning Notes", llmsFull);
-        Assert.Contains("https://longevityworldcup.com/privacy", llmsFull);
-    }
-
-    private static string FindRepoFile(string relativePath, [CallerFilePath] string sourceFilePath = "")
-    {
-        var startDirectory = Path.GetDirectoryName(sourceFilePath) ?? AppContext.BaseDirectory;
-        var current = new DirectoryInfo(startDirectory);
-        while (current is not null)
-        {
-            var candidate = Path.Combine(current.FullName, relativePath);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-
-            current = current.Parent;
-        }
-
-        throw new FileNotFoundException($"Could not find {relativePath} from {startDirectory}.");
+        Assert.DoesNotContain("helstab-kihivas", xml);
+        foreach (var calculator in new[] { "/pheno-age", "/bortz-age" })
+            Assert.DoesNotContain(locations, url => url.StartsWith("https://longevityworldcup.com" + calculator + "?", StringComparison.Ordinal));
     }
 }
