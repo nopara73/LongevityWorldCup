@@ -47,13 +47,121 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
             () => {
                 const selected = JSON.parse(sessionStorage.selectedAthlete);
                 const other = { ...selected, Name: 'Another athlete' };
-                window.LwcResultWait.remember(other, ['pheno'], ['2026-10-02']);
-                window.LwcResultWait.remember(selected, ['pheno'], ['2026-10-01']);
+                window.LwcResultWait.remember(selected, ['pheno'], [{ Date: '2026-10-01', AlbGL: 42 }], 'mine');
+                window.LwcResultWait.remember(other, ['pheno'], [{ Date: '2026-10-02', AlbGL: 43 }], 'theirs');
             }
             """);
         var mark = page.Locator(".bioage-update-head .result-wait-mark");
         await Assertions.Expect(mark).ToContainTextAsync("1 Oct 2026");
         await Assertions.Expect(page.Locator("#mainPageTitleH2")).ToHaveTextAsync("Shared Alias");
+        await page.Locator("#blood-draw-date").FillAsync("2026-10-01");
+        await Assertions.Expect(page.Locator(".blood-draw-date-control .result-wait-mark")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#blood-draw-date")).ToBeEditableAsync();
+        await page.Locator("#blood-draw-date").FillAsync("2026-10-02");
+        await Assertions.Expect(page.Locator(".blood-draw-date-control .result-wait-mark")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task ResultWait_OnlyRetiresTheExactCorrectionAndNeverClaimsReviewApproval()
+    {
+        await using var context = await NewContextAsync(Browser, App);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/play");
+        await page.WaitForFunctionAsync("() => !!window.LwcResultWait");
+        var counts = await page.EvaluateAsync<int[]>("""
+            () => {
+                const api = window.LwcResultWait;
+                const draw = { Date: '2026-06-01', AlbGL: 44, CrpMgL: 1.2 };
+                const athlete = { Name: 'River', Biomarkers: [draw] };
+                window.persistSelectedAthlete(athlete);
+                const snapshot = (...panels) => {
+                    api.reconcile([{ ...athlete, Biomarkers: panels }]);
+                    return api.read().length;
+                };
+                api.remember(athlete, ['pheno'], [draw], 'first');
+                const alreadyPublic = snapshot(draw);
+                const corrected = { Date: draw.Date, AlbGL: 46 };
+                api.remember(athlete, ['pheno'], [corrected, corrected], 'correction');
+                api.remember(athlete, ['bortz'], [{ Date: '2026-06-02', CrpMgL: 1 }], 'second');
+                const wrong = snapshot(draw, { ...draw, CrpMgL: 1.4 });
+                const right = snapshot(draw, { ...draw, AlbGL: 46 });
+                const [remaining] = api.read();
+                if (remaining.date !== '2026-06-02') throw Error('Wrong draw removed');
+                const expired = { ...remaining, sentAt: Date.now() - 45 * 86400000 };
+                localStorage.resultsInReview = JSON.stringify([expired,
+                    { ...remaining, date: '2026-02-30' }, { ...remaining, sentAt: Date.now() + 60000 }]);
+                return [alreadyPublic, wrong, right, api.read().length, Number(!!localStorage.resultsArrived)];
+            }
+            """);
+        Assert.Equal(new[] { 1, 2, 1, 0, 0 }, counts);
+    }
+
+    [Fact]
+    public async Task ResultWait_LeavesUnrelatedEditsAndRankedRowsAloneAndClearsTheMobileSearchPortrait()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await page.WaitForSelectorAsync(".leaderboard tr[data-athlete-name]:not(.server-rendered-leaderboard-row)");
+        var name = await page.EvaluateAsync<string>("""
+            async () => {
+                const row = document.querySelector('.leaderboard tr[data-athlete-name]');
+                const athlete = { Name: row.dataset.athleteName, Biomarkers: [] };
+                window.persistSelectedAthlete(athlete);
+                window.LwcResultWait.remember(athlete, ['pheno'], [{ Date: '2026-06-01', AlbGL: 45 }], 'mine');
+                const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                await frame();
+                const mark = row.querySelector('.result-wait-mark');
+                const query = document.querySelectorAll;
+                let scans = 0;
+                document.querySelectorAll = function(selector) {
+                    if (selector === 'tbody tr[data-athlete-name]') scans++;
+                    return query.call(this, selector);
+                };
+                try {
+                    document.body.append(document.createTextNode(' '));
+                    await frame();
+                } finally { document.querySelectorAll = query; }
+                if (scans || !mark?.isConnected) throw Error('Unrelated edit rescanned the board or replaced its mark');
+                return athlete.Name;
+            }
+            """);
+        await page.Locator("#athleteSearch").FillAsync(name);
+        await Assertions.Expect(page.Locator(".leaderboard tr .result-wait-mark:visible")).ToHaveCountAsync(1);
+        await page.EvaluateAsync("() => window.persistSelectedAthlete({Name:'Another athlete'})");
+        await Assertions.Expect(page.Locator(".leaderboard tr .result-wait-mark")).ToHaveCountAsync(0);
+        await page.GotoAsync("/review?from=proof-upload");
+        await page.WaitForFunctionAsync("() => !!window.LwcResultWait");
+        await Assertions.Expect(page.Locator(".application-review-head .result-wait-mark")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task ResultWait_KeepsBothProfileDatesReadableInANarrowPicker()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 195, Height = 422 }
+        });
+        await context.AddInitScriptAsync("localStorage.gmaSkipAll='true'");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/andrew_mackintosh");
+        await page.WaitForSelectorAsync("#ageResultPicker:not([hidden])");
+        await page.EvaluateAsync("""
+            () => {
+                const athlete = { Name: 'Andrew Mackintosh' };
+                window.persistSelectedAthlete(athlete);
+                window.LwcResultWait.remember(athlete, ['pheno','bortz'], [{ Date: '2026-09-28', AlbGL: 43 }], 'mine');
+            }
+            """);
+        var picker = page.Locator("#ageResultPicker");
+        await Assertions.Expect(picker.Locator(".result-wait-mark")).ToHaveTextAsync("28 Sept 2026");
+        Assert.True(await picker.EvaluateAsync<bool>("""
+            picker => [picker, ...picker.querySelectorAll('time, .result-wait-mark, .age-result-current')]
+                .every(e => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight)
+            """));
     }
 
     [Theory]

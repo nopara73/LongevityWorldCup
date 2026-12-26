@@ -595,8 +595,7 @@ public sealed class ProofUploadBrowserTests(
                 const key = openResult('Alex River', 'pheno', '5.1');
                 window.rememberPendingApplicationSubmission({
                     submissionKind: 'result-upload', submissionId: 'first', payloadFingerprint: 'fixture',
-                    applicantName: 'Alex River', accountEmail: 'alex@example.test',
-                    resultDraw: { clocks: ['pheno'], dates: ['2026-06-01'] }
+                    applicantName: 'Alex River', accountEmail: 'alex@example.test'
                 });
                 if (change === 'unchanged' || change === 'during-recovery') return key;
                 return openResult(change === 'athlete' ? 'Blake West' : 'Alex River',
@@ -624,6 +623,7 @@ public sealed class ProofUploadBrowserTests(
         }
 
         Assert.Equal(change == "during-recovery" ? 1 : 0, requests);
+        Assert.Empty(await page.EvaluateAsync<string[]>("() => window.LwcResultWait.read().map(wait => wait.date)"));
         await Assertions.Expect(page.Locator("#character-title")).ToHaveTextAsync(change == "athlete" ? "Blake West" : "Alex River");
         Assert.Equal(change is "values" or "during-recovery" ? "7.3" : "5.1", await page.EvaluateAsync<string>(
             "key => JSON.parse(sessionStorage.getItem(key)).fields.wbc.value", draftKey));
