@@ -559,6 +559,8 @@ modalContent.addEventListener('keydown', event => {
         gmaRange.value = String(Math.max(1, age + (up ? 1 : -1)));
         syncRange(gmaRange);
         gmaEntry.select();
+        // Stepping changes the value without a native input event.
+        followGmaZoomedFocus(event);
     }
 });
 syncRange();   // initialise bubble

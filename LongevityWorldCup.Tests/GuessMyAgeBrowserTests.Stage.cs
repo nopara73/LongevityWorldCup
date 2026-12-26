@@ -238,6 +238,35 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Fact]
+    public async Task GuessStage_SteppingTheTypedAgeKeepsItInViewAtPinchZoom()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        var page = await OpenInputRoundAsync(context);
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+        Task EntryInViewAsync() => page.WaitForFunctionAsync("""
+            () => {
+                const r = document.getElementById('gmaEntry').getBoundingClientRect();
+                const v = visualViewport;
+                return v.scale >= 1.9 && r.width > 0 && r.left >= v.offsetLeft - 1
+                    && r.right <= v.offsetLeft + v.width + 1;
+            }
+            """);
+
+        await page.Keyboard.TypeAsync("85");
+        await EntryInViewAsync();
+        for (var i = 0; i < 12; i++) await page.Keyboard.DownAsync("ArrowUp");
+        await page.Keyboard.UpAsync("ArrowUp");
+        await Assertions.Expect(page.Locator("#gmaEntry")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#gmaEntry")).ToHaveValueAsync("97");
+        await EntryInViewAsync();
+    }
+
+    [Fact]
     public async Task GuessStage_InsertingTextCannotSilentlyChangeTheAge()
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
