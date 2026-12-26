@@ -37,19 +37,33 @@
         node.append(...children);
         return node;
     };
+    // Pinch zoom can leave a focused button outside the visible part of the frame.
+    main.addEventListener("focusin", ({ target }) => {
+        if (target.matches("nav button:focus-visible"))
+            target.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
+    });
+    // Holding Enter across a fast reply must not request the same view twice.
+    main.addEventListener("keydown", event => {
+        if (event.repeat && event.key === "Enter" && event.target.matches("nav button")) event.preventDefault();
+    });
     function button(label, fn, secondary = false) {
         const node = el("button", label, secondary ? "secondary" : "");
         node.type = "button";
         node.onclick = async () => {
-            if (node.disabled) return;
-            node.disabled = true;
+            if (node.disabled || node.hasAttribute("aria-disabled")) return;
+            // A disabled view button drops keyboard focus while its rows load.
+            if (node.matches("nav button:focus-visible")) node.setAttribute("aria-disabled", "true");
+            else node.disabled = true;
             main.querySelector('[role="alert"]')?.remove();
             try { await fn(); }
             catch (e) {
                 const error = el("p", e.message);
                 error.setAttribute("role", "alert");
                 main.append(error);
-            } finally { node.disabled = false; }
+            } finally {
+                node.removeAttribute("aria-disabled");
+                node.disabled = false;
+            }
         };
         return node;
     }
@@ -198,6 +212,13 @@
         return box;
     }
 
+    // Read focus just before replacing a view. A delayed reply may arrive
+    // after another button was reached, or after focus left the card.
+    function keepViewFocus(update) {
+        const focused = document.hasFocus() && main.querySelector("nav button:focus-visible");
+        update();
+        if (focused) [...main.querySelectorAll("nav button")].find(button => button.textContent === focused.textContent)?.focus();
+    }
     function standings(data, expanded = false, backToResults, resultText) {
         const { rows, total, offset = 0, kind, source } = data;
         const projection = kind === "rank" && data.projection;
@@ -365,7 +386,7 @@
         header(data.athletes.length > 1 ? "Head to head" : "Athlete results", "Best age difference · Clock age by test date");
         const nav = el("nav");
         for (const key of ["pheno", "bortz"]) {
-            const tab = button(key === "pheno" ? "Pheno age" : "Bortz age", () => compare(data, key), true);
+            const tab = button(key === "pheno" ? "Pheno age" : "Bortz age", () => keepViewFocus(() => compare(data, key)), true);
             tab.setAttribute("aria-pressed", String(clock === key));
             nav.append(tab);
         }
@@ -582,7 +603,7 @@
         }
         if (!current()) return;
         args = input;
-        render(result, backToResults, resultText);
+        keepViewFocus(() => render(result, backToResults, resultText));
         if (backToResults) main.append(button("Back to results", backToResults, true));
     }
     function render(result, backToResults, resultText) {
