@@ -2,8 +2,12 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Controllers;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -76,7 +80,7 @@ public sealed class CrowdAgeProfileImageTests
         {
             var athletes = first.Services.GetRequiredService<AthleteDataService>();
             Assert.Equal(AthleteDataService.GuessOutcome.Recorded,
-                athletes.SubmitAgeGuess(AthleteSlug, imageId, 40, id, () => true, out var previous));
+                athletes.SubmitAgeGuess(AthleteSlug, imageId, 40, id, null, out var previous));
             Assert.Null(previous);
             Assert.True(athletes.TryAddAgeGuess(AthleteSlug, imageId, 56));
         }
@@ -87,12 +91,87 @@ public sealed class CrowdAgeProfileImageTests
             AthleteSlug, imageId, 40, id, () => throw new InvalidOperationException("Replay consumed a vote"), out var original));
         Assert.Null(original);
         Assert.Throws<FormSubmissionConflictException>(() =>
-            restored.SubmitAgeGuess(AthleteSlug, imageId, 41, id, () => true, out _));
+            restored.SubmitAgeGuess(AthleteSlug, imageId, 41, id, null, out _));
         Assert.Equal(AthleteDataService.GuessOutcome.RateLimited,
-            restored.SubmitAgeGuess(AthleteSlug, imageId, 40, Guid.NewGuid(), () => false, out _));
+            restored.SubmitAgeGuess(AthleteSlug, imageId, 40, Guid.NewGuid(), () => null, out _));
         Assert.Equal((48d, 2), restored.GetCrowdStats(AthleteSlug));
         Assert.Equal(2, ReadStoredGuesses(second).Count);
     }
+
+    [Fact]
+    public void FailedCrowdAgeDraftLeavesTheQualifyingVoteRetryable()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.PrepareQualifyingVote();
+        using var factory = CreateFactory(workspace);
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        var controller = ActivatorUtilities.CreateInstance<GuessController>(factory.Services);
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        Assert.True(athletes.TryGetProfileImageId(AthleteSlug, out var imageId));
+        var submission = Guid.NewGuid();
+        JsonNode Vote(Guid id)
+        {
+            var result = Assert.IsType<OkObjectResult>(controller.PostAthleteAgeGuess(AthleteSlug, 42, imageId, id));
+            return JsonSerializer.SerializeToNode(result.Value)!;
+        }
+
+        Execute(factory, """
+            CREATE TRIGGER FailDraft BEFORE INSERT ON PendingCrowdAgeMilestones
+            BEGIN SELECT RAISE(ABORT, 'Simulated draft failure'); END;
+            """);
+        Assert.Throws<SqliteException>(() => Vote(submission));
+        Assert.Equal((40d, 99), athletes.GetCrowdStats(AthleteSlug));
+        Assert.False(athletes.TryGetCrowdAgeLeaderboardEntry(AthleteSlug, out _));
+        Assert.Equal("leader", Execute(factory, "SELECT Key FROM Athletes WHERE CrowdAgeTop10Placement=1;"));
+        Assert.Empty(events.GetEvents(EventType.CrowdAgeTop10Change));
+
+        Execute(factory, "DROP TRIGGER FailDraft;");
+        var result = Vote(submission);
+        Assert.True(result["GuessAccepted"]!.GetValue<bool>());
+        Assert.Equal(40d, result["PreviousCrowdAge"]!.GetValue<double>());
+        Assert.True(JsonNode.DeepEquals(result, Vote(submission)));
+        Assert.False(Vote(Guid.NewGuid())["GuessAccepted"]!.GetValue<bool>());
+        Assert.Equal((41d, 100), athletes.GetCrowdStats(AthleteSlug));
+        Assert.Equal(AthleteSlug, Execute(factory, "SELECT Key FROM Athletes WHERE CrowdAgeTop10Placement=1;"));
+        Assert.Equal("leader", Execute(factory, "SELECT Key FROM Athletes WHERE CrowdAgeTop10Placement=2;"));
+        var announced = Assert.Single(events.GetEvents(EventType.CrowdAgeTop10Change));
+        Assert.Equal($"slug[{AthleteSlug}] place[1] prev[leader] crowdAge[41] crowdCount[100]", announced.Text);
+    }
+
+    [Fact]
+    public void FailedCrowdAgePublicationPreservesTheVoteAndDraftForThePublisher()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.PrepareQualifyingVote();
+        using var factory = CreateFactory(workspace);
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        Assert.True(athletes.TryGetProfileImageId(AthleteSlug, out var imageId));
+        Execute(factory, $"""
+            CREATE TRIGGER FailPublication BEFORE INSERT ON Events WHEN NEW.Type={(int)EventType.CrowdAgeTop10Change}
+            BEGIN SELECT RAISE(ABORT, 'Simulated publication failure'); END;
+            """);
+
+        Assert.True(athletes.TryAddAgeGuess(AthleteSlug, imageId, 42, out var previous));
+        Assert.Equal(40d, previous);
+        Assert.Equal((41d, 100), athletes.GetCrowdStats(AthleteSlug));
+        Assert.Empty(events.GetEvents(EventType.CrowdAgeTop10Change));
+        Assert.Equal(1L, Execute(factory, "SELECT COUNT(*) FROM PendingCrowdAgeMilestones;"));
+
+        Execute(factory, "DROP TRIGGER FailPublication;");
+        Assert.Equal(1, events.PublishPendingCrowdAgeAnnouncements());
+        Assert.Equal(0, events.PublishPendingCrowdAgeAnnouncements());
+        Assert.Single(events.GetEvents(EventType.CrowdAgeTop10Change));
+    }
+
+    private static object? Execute(TestWebApplicationFactory factory, string sql) =>
+        factory.Services.GetRequiredService<DatabaseManager>().Run(sqlite =>
+        {
+            using var command = sqlite.CreateCommand();
+            command.CommandText = sql;
+            return command.ExecuteScalar();
+        });
 
     [Fact]
     public async Task ConcurrentGuessesCompeteAgainstOnlyTheEarlierVotesForTheirPhoto()
@@ -607,11 +686,23 @@ public sealed class CrowdAgeProfileImageTests
         public void WriteProfileImage(byte[] bytes)
             => File.WriteAllBytes(_profileImagePath, bytes);
 
-        public void SeedLegacyGuesses(params int[] ages)
+        public void PrepareQualifyingVote()
+        {
+            WriteProfileImage(CreateProfileImage(new Rgba32(35, 120, 210)));
+            var leader = Directory.CreateDirectory(Path.Combine(WebRoot, "athletes", "leader"));
+            File.Copy(Path.Combine(_athleteDirectory, "athlete.json"), Path.Combine(leader.FullName, "athlete.json"));
+            File.Copy(_profileImagePath, Path.Combine(leader.FullName, "leader.png"));
+            SeedGuesses("leader", Enumerable.Repeat(43, 100));
+            SeedGuesses(AthleteSlug, Enumerable.Repeat(40, 50).Concat(Enumerable.Repeat(42, 49)));
+        }
+
+        public void SeedLegacyGuesses(params int[] ages) => SeedGuesses(AthleteSlug, ages);
+
+        private void SeedGuesses(string slug, IEnumerable<int> ages)
         {
             var guesses = ages.Select((age, index) => new
             {
-                TimestampUtc = new DateTime(2026, 1, index + 1, 12, 0, 0, DateTimeKind.Utc).ToString("o"),
+                TimestampUtc = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc).AddDays(index).ToString("o"),
                 AgeGuess = age
             });
 
@@ -621,13 +712,13 @@ public sealed class CrowdAgeProfileImageTests
                 using var command = sqlite.CreateCommand();
                 command.CommandText =
                     """
-                    CREATE TABLE Athletes (
+                    CREATE TABLE IF NOT EXISTS Athletes (
                         Key TEXT PRIMARY KEY,
                         AgeGuesses TEXT NOT NULL
                     );
                     INSERT INTO Athletes (Key, AgeGuesses) VALUES (@slug, @ageGuesses);
                     """;
-                command.Parameters.AddWithValue("@slug", AthleteSlug);
+                command.Parameters.AddWithValue("@slug", slug);
                 command.Parameters.AddWithValue("@ageGuesses", JsonSerializer.Serialize(guesses));
                 command.ExecuteNonQuery();
             });
