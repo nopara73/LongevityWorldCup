@@ -25,6 +25,8 @@ public sealed partial class LeaderboardFeelBrowserTests
         {
             ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true
         });
+        // A name tap should go straight to the profile for a player who chose Skip All.
+        await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true')");
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");

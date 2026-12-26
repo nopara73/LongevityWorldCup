@@ -24,7 +24,7 @@
     .leaderboard tbody tr[data-lb-moved] > td.rank-td{ box-shadow:inset 3px 0 0 var(--lb-edge, transparent); }
     .leaderboard tbody tr[data-lb-moved="up"]{ --lb-edge:color-mix(in srgb, var(--lwc-success) 70%, transparent); }
     .leaderboard tbody tr[data-lb-moved="down"]{ --lb-edge:color-mix(in srgb, var(--lwc-danger) 35%, transparent); }
-    .leaderboard tbody tr:has(> td .rank[data-place="1"]) > td.rank-td{ box-shadow:inset 3px 0 0 var(--lwc-gold); }
+    .leaderboard tbody tr[id="rank-1"] > td.rank-td{ box-shadow:inset 3px 0 0 var(--lwc-gold); }
 }
 
 /* Flag teams share the selected clock and the leaderboard's filter rail. */
@@ -292,14 +292,14 @@
      border-radius:6px;
  }
  .leaderboard table th:nth-child(2){ text-align:left; }
- .leaderboard table tr:nth-child(even of :where(:not([hidden]))){ background-color:var(--lwc-surface-muted, rgba(240,244,248,.5)); }
+ .leaderboard table tr:is(:nth-child(even of :where(:not([hidden]))):where(:not([data-search-stripe])), [data-search-stripe="even"]){ background-color:var(--lwc-surface-muted, rgba(240,244,248,.5)); }
 
  /* Amateur (pheno age) tier – blueish hue; pro (Bortz) rows use default table styling */
  .leaderboard table tbody tr.tier-amateur{
      background-color: var(--tier-amateur-bg);
      border-left: var(--tier-amateur-border);
  }
- .leaderboard table tbody tr.tier-amateur:nth-child(even of :where(:not([hidden]))){
+ .leaderboard table tbody tr.tier-amateur:is(:nth-child(even of :where(:not([hidden]))):where(:not([data-search-stripe])), [data-search-stripe="even"]){
      background-color: var(--tier-amateur-bg-even);
  }
  .leaderboard table tbody tr.tier-amateur:hover{
@@ -614,8 +614,9 @@
  }
  .search-icon{ position:absolute; right:1rem; top:50%; transform:translateY(-50%); color:var(--primary-color); font-size:1.2rem; pointer-events:none; z-index:2; transition:color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease); }
  .search-container:focus-within .search-icon{ color:var(--secondary-color); }
+ /* Touch hover resets transforms before the browser dispatches the click. */
  .clear-icon{
-     position:absolute; right:2.2rem; top:50%; transform:translateY(-50%); width:2.75rem; height:2.75rem;
+     position:absolute; right:2.2rem; inset-block:0; margin-block:auto; width:2.75rem; height:2.75rem;
      display:inline-flex; align-items:center; justify-content:center; color:var(--primary-color); font-size:1.05rem; cursor:pointer; z-index:2;
      appearance:none; padding:0; font:inherit; line-height:1; background:transparent; border:1px solid transparent; border-radius:50%; box-sizing:border-box; opacity:0; visibility:hidden;
      transition:opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
@@ -625,7 +626,7 @@
  }
  .clear-icon:hover,
  .clear-icon:focus-visible{
-     transform:translateY(-50%);
+     transform:none;
      color:var(--secondary-color); background:rgba(8,118,133,.08); border-color:rgba(8,118,133,.22);
      box-shadow:0 3px 8px rgba(0,0,0,.08);
  }
@@ -687,8 +688,9 @@
  /* =========================
     6) Portraits & rank indicators
     ========================= */
- /* TABLE portrait (fixed 60x60) */
+ /* Keep the square even when a broken inline image would wrap its alt text. */
  .portrait{
+     display: block;
      width: var(--portrait-size);
      height: var(--portrait-size);
      border-radius: 50%;
@@ -829,6 +831,63 @@
  .leaderboard table tbody tr{ scroll-margin-top:0; }
  #athleteLeaderboard > table > tbody[data-server-rendered] > tr:target,
  #athleteLeaderboard > table > tbody > tr[aria-current="location"]{ background-color:var(--lwc-accent-soft, rgba(8,118,133,.16)); transition:background-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease); }
+ /* The rows between the leaders and an arriving athlete fold into one mark:
+    the rank column runs on dotted through their count, and a press anywhere
+    on the fold opens them in place. */
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold{
+     min-height:0;
+     padding-block:0;
+     background:transparent;
+     cursor:pointer;
+ }
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold[hidden]{ display:none; }
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold:hover{ background:transparent; transform:none; box-shadow:none; }
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold > td{ padding-block:0; border-bottom:0; }
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold > td.rank-td{
+     box-shadow:none;
+     padding-inline:0;
+     margin-right:0;
+     background:radial-gradient(circle, color-mix(in srgb, var(--lwc-accent) 70%, transparent) 1.5px, transparent 2px) center 1px / 8px 6px repeat-y;
+ }
+ #athleteLeaderboard .leaderboard-fold-button{
+     display:flex;
+     align-items:center;
+     justify-content:center;
+     flex:none;
+     width:max-content;
+     max-width:none;
+     min-width:44px;
+     min-height:3.25rem;
+     margin-inline:auto;
+     padding:0;
+     border:0;
+     background:none;
+     cursor:pointer;
+ }
+ #athleteLeaderboard .leaderboard-fold-count{
+     display:grid;
+     place-items:center;
+     flex:none;
+     width:max-content;
+     min-width:2.25rem;
+     height:1.75rem;
+     box-sizing:border-box;
+     padding:0 .375rem;
+     border:2px solid var(--lwc-accent);
+     border-radius:var(--lwc-radius-pill, 999px);
+     background:var(--lwc-surface);
+     color:var(--lwc-accent);
+     font:700 .75rem/1 Orbitron, Roboto, sans-serif;
+     letter-spacing:.02em;
+     transition:background-color var(--lwc-duration-fast, 160ms) var(--lwc-ease, ease), color var(--lwc-duration-fast, 160ms) var(--lwc-ease, ease), transform var(--lwc-duration-fast, 160ms) var(--lwc-ease, ease);
+ }
+ #athleteLeaderboard tr.leaderboard-fold:hover .leaderboard-fold-count,
+ #athleteLeaderboard .leaderboard-fold-button:focus-visible .leaderboard-fold-count{ background:var(--lwc-accent); color:var(--lwc-on-accent); }
+ #athleteLeaderboard .leaderboard-fold-button:focus-visible{ outline:none; }
+ #athleteLeaderboard .leaderboard-fold-button:focus-visible .leaderboard-fold-count{ outline:3px solid var(--lwc-accent); outline-offset:2px; }
+ @media (prefers-reduced-motion: no-preference){
+     :root:not([data-lwc-motion="off"]) #athleteLeaderboard tr.leaderboard-fold:hover .leaderboard-fold-count{ transform:scale(1.08); }
+ }
 
  /* =========================
     10) Modal
@@ -984,7 +1043,7 @@
  }
  /* The pinned buttons sit inside the reserved space. Shift their scroll
     targets below it so focusing one leaves the reader in place. */
- #detailsModal .modal-sticky-header button{
+ #detailsModal .modal-sticky-header :is(button, [role="button"]){
      scroll-margin-block:calc(-1 * var(--athlete-header-clearance, 0px)) var(--athlete-header-clearance, 0px);
  }
  .modal-sticky-header.visible{
@@ -1695,6 +1754,8 @@
      --clock-history-gap:.6rem;
      display:grid;
      direction:ltr;
+     /* Leave room for scroll rounding so the oldest reading clears the clipping edge. */
+     padding-left:1px;
      grid-auto-flow:column;
      grid-auto-columns:minmax(max-content, 1fr);
      gap:var(--clock-history-gap);
@@ -2058,11 +2119,11 @@
          margin-left:auto;
          margin-right:auto;
      }
-     html:has(body.sidebar-drawer-open){ overflow:hidden; }
+     html:has(> body.sidebar-drawer-open){ overflow:hidden; }
      body.sidebar-drawer-open{
          width:var(--sidebar-body-width, 100%);
      }
-     body:has(:where(#leaderboardFilters))::before{
+     body:has(> :where(main[data-leaderboard-page], main.homepage-main))::before{
          content:''; position:fixed; inset:0; z-index:1000; background:rgba(0,0,0,.38);
          backdrop-filter:blur(2px); -webkit-backdrop-filter:blur(2px); pointer-events:none; cursor:pointer;
          opacity:0; visibility:hidden;
@@ -2461,6 +2522,27 @@
              container: leaderboard / inline-size;
          }
 
+         /* Phone rows are grids. Avoid inheriting the table's alignment
+            through every row when restoring the full ranking. The browser
+            keeps its layout, including the natural heights of wrapped names. */
+         #athleteLeaderboard > table > tbody > tr { vertical-align: middle; }
+         #athleteLeaderboard > table > tbody > tr > td { vertical-align: middle; }
+         #athleteLeaderboard.leaderboard > table > tbody > tr:is([data-athlete-name], .tier-separator)[aria-hidden="true"] {
+             content-visibility: hidden;
+             overflow: clip;
+             block-size: 0;
+             padding-block: 0;
+             border-block: 0;
+             min-height: 0;
+         }
+
+         #athleteLeaderboard > table > tbody[data-search-paused] {
+             content-visibility: hidden;
+             block-size: 0;
+             overflow: clip;
+             transform: scaleY(0);
+         }
+
          /* A block tbody shrinks a table cell to its content: the empty state
             spans the board instead, so it stays centred. */
          .leaderboard table tbody tr.no-results,
@@ -2479,7 +2561,13 @@
              border-bottom: 1px solid var(--lwc-border, #d7e0e6);
          }
 
-         .leaderboard table tbody tr:not(.no-results):not(.tier-separator):last-child {
+         #athleteLeaderboard > table > tbody > tr.leaderboard-fold { grid-template-columns: max-content minmax(0, 1fr) auto; }
+
+         /* Leave all three digits clear of the focus stripe on a compact row. */
+         #athleteLeaderboard tr[aria-current="location"]:focus-within { box-shadow:inset 3px 0 0 var(--lwc-accent); }
+         #athleteLeaderboard tr[aria-current="location"]:focus-within > td.rank-td { box-shadow:none; }
+
+         .leaderboard table tbody tr:not(.no-results):not(.tier-separator):last-child:where(:not([data-ranked-divider])) {
              border-bottom: 0;
          }
 
@@ -2565,11 +2653,11 @@
              white-space: nowrap;
          }
 
-         .leaderboard table tbody tr:has(.rank[data-place="1"]) { --row-metal: var(--lwc-gold); }
-         .leaderboard table tbody tr:has(.rank[data-place="2"]) { --row-metal: var(--lwc-silver); }
-         .leaderboard table tbody tr:has(.rank[data-place="3"]) { --row-metal: var(--lwc-bronze); }
+         .leaderboard table tbody tr[id="rank-1"] { --row-metal: var(--lwc-gold); }
+         .leaderboard table tbody tr[id="rank-2"] { --row-metal: var(--lwc-silver); }
+         .leaderboard table tbody tr[id="rank-3"] { --row-metal: var(--lwc-bronze); }
 
-         .leaderboard table tbody tr[data-athlete-name]:has(.rank[data-place]) {
+         .leaderboard table tbody tr[data-athlete-name]:is(#rank-1, #rank-2, #rank-3) {
              background-image: linear-gradient(90deg, color-mix(in srgb, var(--row-metal) var(--medal-wash, 22%), transparent), transparent 62%);
          }
 
@@ -3350,6 +3438,9 @@
      .sidebar.expanded { display: flex; flex-direction: column; align-items: stretch; overflow: hidden; padding: var(--lwc-space-4) var(--lwc-space-4) 0; }
      .sidebar.expanded { padding-inline: min(var(--lwc-space-4), 16px); }
      .sidebar-panel { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; width: 100%; }
+     /* Counts still update as you type. Lay them out only when the drawer
+        is in use, including the closing transition. */
+     body:not(.sidebar-drawer-closing) .sidebar:not(.expanded) .sidebar-panel[inert] { display: none; }
      .sidebar .sidebar-heading,
      .sidebar:hover:not(.button-collapsed):not([aria-hidden="true"]) .sidebar-heading,
      .sidebar.expanded .sidebar-heading { position:static; flex:0 0 auto; width:100%; margin:0; padding-inline:0; }
@@ -4076,7 +4167,6 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .result-clock .biomarker-overview-current{
     font-size:1.7rem;
     font-weight:700;
-    line-height:1.1;
     letter-spacing:-.01em;
 }
 #detailsModal .result-summary.result-first-biomarker > *{ border-top:1px solid var(--athlete-modal-border); }
@@ -4092,6 +4182,12 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     line-height:1.2;
     white-space:normal;
     overflow-wrap:anywhere;
+}
+/* Let the table reserve a whole reading before sharing space among trends. */
+@container athlete-results (width > 16em) and style(--result-long-readings: no){
+    #detailsModal .biomarker-overview-table:not([data-one-test]) .biomarker-overview-current{
+        overflow-wrap:break-word;
+    }
 }
 
 /* Change since the first reading: a signed figure under the latest value. */
@@ -4154,6 +4250,18 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .biomarker-overview-history .sparkline-area path{
     fill:var(--result-accent, var(--athlete-modal-chart-pheno));
     opacity:.14;
+}
+/* Years left out of the timeline: the track breaks under a pair of slashes,
+   and the line crosses them dotted, since its slope there is not to scale. */
+#detailsModal .biomarker-overview-history .sparkline-fold{
+    fill:none;
+    stroke:var(--athlete-modal-subtle);
+    stroke-width:1.5;
+    stroke-linecap:round;
+}
+#detailsModal .biomarker-overview-history line.is-folded{
+    stroke-dasharray:.1 3.6;
+    stroke-opacity:.75;
 }
 #detailsModal .biomarker-overview-history circle,
 #detailsModal .biomarker-overview-history .is-baseline{
@@ -4225,6 +4333,18 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     border-top-width:1.5px;
 }
 #detailsModal .clock-history-reading.is-latest::before{ box-shadow:0 0 0 3px rgba(246,244,237,.08); }
+/* The same slashes break the connector across years without a test. */
+#detailsModal .clock-history-reading.is-folded::after{
+    top:.75px;
+    height:8px;
+    border-top:0;
+    color:var(--athlete-modal-subtle);
+    background:
+        linear-gradient(var(--athlete-modal-border) 0 0) left center / calc(50% - 6px) 1.5px no-repeat,
+        linear-gradient(var(--athlete-modal-border) 0 0) right center / calc(50% - 6px) 1.5px no-repeat,
+        linear-gradient(116.6deg, transparent calc(50% - .7px), currentColor 0 calc(50% + .7px), transparent 0) calc(50% - 2.5px) center / 4px 8px no-repeat,
+        linear-gradient(116.6deg, transparent calc(50% - .7px), currentColor 0 calc(50% + .7px), transparent 0) calc(50% + 2.5px) center / 4px 8px no-repeat;
+}
 
 /* Expanded result: an inset analytics panel hanging from its row. */
 #detailsModal .result-detail{
@@ -4404,6 +4524,85 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .biomarker-history-table tbody tr:last-child > *{ border-bottom:0; }
 #detailsModal .biomarker-history-table tbody tr.is-latest td:not([aria-label]){ color:var(--result-accent); }
 
+/* The ledger reads as the marker's own story: each reading sits on a lane
+   scaled to the athlete's range, stepping from the reading before; a step
+   that scores better wears the clock's colour. Opening it replays the steps. */
+#detailsModal .biomarker-history-table thead th{ overflow-wrap:anywhere; }
+/* Leave room for the dates and figures first, including at enlarged text sizes. */
+#detailsModal .result-history-lane{ display:none; }
+@media (min-width:360px){
+    @container athlete-results (min-width:18rem){
+        #detailsModal .biomarker-history-table tbody th{ white-space:nowrap; }
+        #detailsModal .biomarker-history-table tbody td{ width:100%; }
+        #detailsModal .result-history-reading{
+            display:grid;
+            grid-template-columns:minmax(0, 1fr) var(--history-figure);
+            align-items:center;
+            gap:.85rem;
+        }
+        #detailsModal .result-history-lane{ display:block; }
+    }
+}
+@container athlete-results (max-width:16rem){
+    #detailsModal .biomarker-history-table :is(th, td){ padding-inline:.4rem; }
+    #detailsModal .biomarker-history-table th:first-child{ padding-left:.4rem; }
+    #detailsModal .biomarker-history-table td{ white-space:normal; overflow-wrap:anywhere; }
+}
+#detailsModal .result-history-lane{
+    position:relative;
+    container-type:inline-size;
+    height:14px;
+}
+#detailsModal .result-history-lane::before{
+    content:"";
+    position:absolute;
+    inset:50% 0 auto;
+    height:1px;
+    background:var(--athlete-doc-rule, rgba(246,244,237,.1));
+}
+#detailsModal .result-history-cap{
+    position:absolute;
+    inset-block:0;
+    border-left:1px dashed var(--result-accent);
+    opacity:.75;
+}
+#detailsModal .result-history-step{
+    position:absolute;
+    top:50%;
+    height:3px;
+    margin-top:-1.5px;
+    border-radius:2px;
+    background:var(--athlete-modal-subtle);
+    animation:result-history-step 240ms var(--lwc-ease-standard, cubic-bezier(.2,0,0,1)) calc(var(--order) * 45ms) both;
+}
+#detailsModal .result-history-step[data-better]{ background:var(--result-better, var(--result-accent)); }
+#detailsModal .result-history-dot{
+    position:absolute;
+    top:50%;
+    left:var(--to);
+    width:8px;
+    height:8px;
+    margin:-4px 0 0 -4px;
+    box-sizing:border-box;
+    border-radius:50%;
+    background:var(--athlete-modal-muted);
+    animation:result-history-dot 240ms var(--lwc-ease-standard, cubic-bezier(.2,0,0,1)) calc(var(--order) * 45ms) both;
+}
+#detailsModal .result-history-dot.is-baseline{ border:1.5px solid var(--athlete-modal-muted); background:transparent; }
+#detailsModal .biomarker-history-table tr.is-latest .result-history-dot{
+    width:10px;
+    height:10px;
+    margin:-5px 0 0 -5px;
+    border:0;
+    background:var(--result-accent);
+}
+@keyframes result-history-dot{ from{ transform:translateX(var(--shift)); opacity:.4; } }
+@keyframes result-history-step{ from{ transform:scaleX(0); } }
+@media (prefers-reduced-motion: reduce){
+    #detailsModal .result-history-step,
+    #detailsModal .result-history-dot{ animation:none; }
+}
+
 @media (max-width:600px){
     #detailsModal .modal-content > #athlete-biomarkers{
         --result-name-width:40%;
@@ -4555,7 +4754,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 
 /* Give trends their own line when zoom or full-precision readings need the space. */
-@container athlete-results (max-width:12em) or ((max-width:38em) and style(--result-long-readings: yes)){
+@container athlete-results (max-width:16em) or ((max-width:38em) and style(--result-long-readings: yes)){
     #detailsModal .biomarkers-heading .biomarker-overview-range{ white-space:normal; text-align:left; }
     #detailsModal .biomarker-overview-table,
     #detailsModal .biomarker-overview-table > :is(thead,tbody){ display:block; }
@@ -4609,8 +4808,63 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 
 /* The wider two-line layout has room for a sparkline and its full-precision change side by side. */
-@container athlete-results (min-width:12em) and style(--result-long-readings: yes){
+@container athlete-results (min-width:12em) and ((max-width:16em) or style(--result-long-readings: yes)){
     #detailsModal .biomarker-overview-trend{ grid-template-columns:minmax(0, 1fr) min(var(--result-change-width, 0px), 60%); }
+}
+
+/* One test reads as one sheet. Dense placement fills the selected marker's
+   row before the full-width comparison, including after a resize. */
+#detailsModal .biomarker-overview-table[data-one-test]{ display:block; }
+#detailsModal .biomarker-overview-table[data-one-test] > thead,
+#detailsModal .biomarker-overview-table[data-one-test] .result-plot.is-drawn + .biomarker-history-table{
+    /* A table's intrinsic minimum width would still widen the scroller. */
+    display:block;
+    position:absolute;
+    border:0;
+    width:1px;
+    height:1px;
+    overflow:hidden;
+    clip-path:inset(50%);
+    white-space:nowrap;
+}
+#detailsModal .biomarker-overview-table[data-one-test] .biomarker-overview-history{ display:none; }
+#detailsModal .biomarker-overview-current .clock-history-reading{ display:inline; font:inherit; white-space:inherit; }
+#detailsModal .biomarker-overview-current .clock-history-reading::before{ content:none; }
+#detailsModal .biomarker-overview-table[data-one-test] > tbody{
+    display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+    grid-auto-flow:row dense;
+    column-gap:var(--result-content-inset);
+}
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-summary{
+    display:flex;
+    flex-wrap:wrap;
+    align-content:center;
+    align-items:center;
+    border-bottom:1px solid var(--athlete-doc-rule, rgba(246,244,237,.1));
+}
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-summary > :is(th,td){
+    box-sizing:border-box;
+    width:auto;
+    min-width:0;
+    max-width:100%;
+    border:0;
+}
+/* Wrap a full-precision reading below its label when the pair won't fit. */
+#detailsModal .biomarker-overview-table[data-one-test] .result-summary > th{ flex:1 0 min(100%, 7rem); }
+#detailsModal .biomarker-overview-table[data-one-test] .result-summary > td{ margin-left:auto; }
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > :is(.result-clock, .result-detail-row){ grid-column:1 / -1; }
+/* The clock's own rule closes the headline above every column at once. */
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-clock{ border-bottom:2px solid var(--athlete-modal-border); }
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-clock:has(+ .result-detail-row + .result-clock){ border-bottom-width:1px; }
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-detail-row:not([hidden]),
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-detail-row > td{ display:block; }
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-detail-row > td{ width:100%; box-sizing:border-box; }
+/* Keep the dated fallback readable when the chart is unavailable. */
+#detailsModal .biomarker-overview-table[data-one-test] .biomarker-history-table{ table-layout:fixed; }
+#detailsModal .biomarker-overview-table[data-one-test] .biomarker-history-table :is(th,td){
+    overflow-wrap:anywhere;
+    white-space:normal;
 }
 
 /* 16) Share sheet: the card a link will unfurl into, one copy action, and the
@@ -5440,10 +5694,15 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     flex:0 0 auto;
     gap:.4rem;
 }
+#detailsModal .athlete-step[hidden],
 #detailsModal .athlete-steps[hidden],
 #detailsModal .modal-content.guess-mode .athlete-steps{ display:none; }
 #detailsModal #closeAthleteDetailsModal,
 #detailsModal .modal-sticky-header .sticky-close-btn,
+#detailsModal .athlete-find,
+#detailsModal .athlete-return,
+#detailsModal .athlete-finder-back,
+#detailsModal .athlete-finder-clear,
 #detailsModal .athlete-step{
     box-sizing:border-box;
     width:var(--athlete-frame-control);
@@ -5466,12 +5725,16 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     cursor:pointer;
     transition:color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
 }
+#detailsModal .athlete-find,
+#detailsModal .athlete-finder-back,
+#detailsModal .athlete-finder-clear,
 #detailsModal .athlete-step{
     appearance:none;
     -webkit-appearance:none;
     font-size:1rem;
 }
 #detailsModal .athlete-step:not(:disabled):hover,
+#detailsModal :is(.athlete-find, .athlete-return, .athlete-finder-back, .athlete-finder-clear):is(:hover, :focus-visible),
 #detailsModal .athlete-step:focus-visible{
     color:#fff;
     background:rgba(246,244,237,.16);
@@ -5483,7 +5746,168 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     cursor:default;
     opacity:.32;
 }
-#detailsModal .athlete-step:active:not(:disabled){ background:rgba(246,244,237,.22); }
+#detailsModal :is(.athlete-find, .athlete-return, .athlete-finder-back, .athlete-finder-clear, .athlete-step):active:not(:disabled){ background:rgba(246,244,237,.22); }
+
+/* The athlete you came from waits as a face: beside the steps, and tucked
+   behind the current portrait once the header is pinned. */
+#detailsModal .athlete-return{ appearance:none; -webkit-appearance:none; overflow:hidden; }
+#detailsModal .athlete-return[hidden]{ display:none; }
+#detailsModal .athlete-return img{ width:100%; height:100%; border-radius:50%; object-fit:cover; }
+/* The pair is one target: the front portrait lets the press through. */
+#detailsModal .sticky-header-left > .athlete-return{
+    --athlete-face:2rem;
+    --athlete-face-peek:1.35rem;
+    position:relative;
+    flex:0 0 auto;
+    width:max(44px, calc(var(--athlete-face) + var(--athlete-face-peek)));
+    min-width:max(44px, calc(var(--athlete-face) + var(--athlete-face-peek)));
+    max-width:none;
+    height:max(44px, var(--athlete-face));
+    min-height:0;
+    margin-inline-end:calc(-1 * var(--athlete-face) - .65rem);
+    overflow:visible;
+    border:0;
+    border-radius:22px;
+    background:none;
+    box-shadow:none;
+}
+#detailsModal .sticky-header-left > .athlete-return img{
+    position:absolute;
+    inset:calc(50% - var(--athlete-face) / 2) auto auto 0;
+    box-sizing:border-box;
+    width:var(--athlete-face);
+    max-width:none;
+    height:var(--athlete-face);
+    border:2px solid rgba(246,244,237,.4);
+    opacity:.8;
+}
+#detailsModal .sticky-header-left > .athlete-return:is(:hover, :focus-visible) img{ opacity:1; border-color:#fff; box-shadow:0 0 0 3px rgba(246,244,237,.18); }
+#detailsModal .sticky-header-left:has(> .athlete-return:not([hidden])) .sticky-athlete-portrait{ position:relative; pointer-events:none; }
+/* The pinned name opens the list. Its mark follows the name and is the first to go when room is short. */
+#detailsModal .sticky-header-left:has(> [aria-haspopup]){ align-self:stretch; min-height:44px; cursor:pointer; }
+#detailsModal .sticky-athlete-name[aria-haspopup]{ white-space:normal; overflow-wrap:anywhere; }
+#detailsModal .sticky-athlete-name[aria-haspopup]:focus-visible{ outline:2px solid var(--athlete-modal-accent); outline-offset:2px; }
+#detailsModal .sticky-athlete-name[aria-haspopup]::after{
+    content:"\f002";
+    content:"\f002" / "";
+    margin-inline-start:.6em;
+    font-family:"Font Awesome 6 Free";
+    font-size:.72em;
+    font-weight:900;
+    opacity:.64;
+}
+#detailsModal .sticky-header-left:hover .sticky-athlete-name[aria-haspopup]::after{ opacity:1; }
+
+/* The list the visitor came from, laid over the top of the card. */
+#detailsModal .athlete-finder{
+    position:fixed;
+    inset:var(--finder-top) auto auto var(--finder-left);
+    box-sizing:border-box;
+    width:var(--finder-width);
+    height:auto;
+    max-height:var(--finder-height);
+    container:finder / inline-size;
+    margin:0;
+    padding:0;
+    border:1px solid var(--athlete-modal-border);
+    border-radius:16px;
+    background:var(--athlete-modal-surface, #10151a);
+    color:var(--athlete-modal-text);
+    box-shadow:0 24px 48px rgba(0,0,0,.5);
+    overflow:hidden;
+}
+#detailsModal .athlete-finder:popover-open{ display:flex; flex-direction:column; }
+#detailsModal .athlete-finder::backdrop{ background:rgba(0,0,0,.45); pointer-events:auto; }
+#detailsModal .athlete-finder-field{
+    --athlete-frame-control:44px;
+    display:flex;
+    flex:0 0 auto;
+    align-items:center;
+    gap:8px;
+    padding:.75rem 1.4rem;
+    border-bottom:1px solid var(--athlete-modal-border);
+}
+#detailsModal #athleteFinderSearch{
+    flex:1 1 auto;
+    min-width:0;
+    height:max(44px, 1.5rem);
+    margin:0;
+    padding:0 min(1rem, 4cqi);
+    border:1px solid var(--athlete-modal-border);
+    border-radius:22px;
+    background:rgba(255,255,255,.06);
+    color:var(--athlete-modal-text);
+    font:inherit;
+    font-size:1rem;
+    box-shadow:none;
+    outline:none;
+}
+#detailsModal #athleteFinderSearch::placeholder{ color:rgba(255,255,255,.6); opacity:1; }
+#detailsModal #athleteFinderSearch:focus{ border-color:var(--athlete-modal-accent, #7bdde3); }
+#detailsModal .athlete-finder-clear[hidden]{ display:none; }
+#detailsModal .athlete-finder-list{
+    position:relative;
+    flex:1 1 auto;
+    min-height:0;
+    max-height:none;
+    overflow-y:auto;
+    overflow-anchor:none;
+    overscroll-behavior:contain;
+    padding:.4rem .75rem .75rem;
+    scrollbar-width:thin;
+}
+#detailsModal .athlete-finder-row{
+    display:grid;
+    grid-template-columns:2.4rem 40px minmax(0, 1fr);
+    align-items:center;
+    column-gap:.75rem;
+    min-height:56px;
+    padding:.35rem .75rem .35rem .25rem;
+    box-sizing:border-box;
+    border-radius:10px;
+    color:inherit;
+    text-decoration:none;
+    text-align:left;
+    content-visibility:auto;
+    contain-intrinsic-block-size:auto 56px;
+}
+#detailsModal .athlete-finder-row img{ width:40px; height:40px; border-radius:50%; object-fit:cover; background:rgba(255,255,255,.08); }
+#detailsModal .athlete-finder-rank{ color:rgba(255,255,255,.64); font-variant-numeric:tabular-nums; text-align:right; }
+/* The result follows the name, and drops under it once the name would be squeezed. */
+#detailsModal .athlete-finder-text{ display:flex; flex-wrap:wrap; align-items:baseline; column-gap:.75rem; min-width:0; }
+#detailsModal .athlete-finder-name{ flex:1 1 8em; min-width:0; font-weight:600; overflow-wrap:anywhere; }
+#detailsModal .athlete-finder-name .highlight{
+    background:color-mix(in srgb, var(--athlete-modal-accent, #7bdde3) 26%, transparent);
+    color:inherit;
+    box-shadow:inset 0 -.12em 0 var(--athlete-modal-accent, #7bdde3);
+}
+#detailsModal .athlete-finder-metric{ margin-inline-start:auto; color:rgba(255,255,255,.72); font-size:.9rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+#detailsModal .athlete-finder-row.is-active{ background:rgba(246,244,237,.12); }
+#detailsModal .athlete-finder-row[aria-selected="true"]{
+    background:color-mix(in srgb, var(--athlete-modal-accent, #7bdde3) 14%, transparent);
+    box-shadow:inset 3px 0 0 var(--athlete-modal-accent, #7bdde3);
+}
+#detailsModal .athlete-finder-empty{ margin:2.5rem 1rem; text-align:center; color:rgba(255,255,255,.72); }
+@media (hover:hover){
+    #detailsModal .athlete-finder-row:hover{ background:rgba(246,244,237,.09); }
+}
+@media (max-width:768px){
+    #detailsModal .athlete-finder{ border-width:0; border-radius:0 0 16px 16px; }
+    #detailsModal .athlete-finder-field{ padding:max(.6rem, env(safe-area-inset-top)) 14px .6rem; }
+    #detailsModal .athlete-finder-list{ padding-inline:8px; padding-bottom:max(8px, env(safe-area-inset-bottom)); }
+    #detailsModal .athlete-finder-row{ column-gap:.6rem; grid-template-columns:2.1rem 40px minmax(0, 1fr); }
+}
+/* Give enlarged names the full line under the rank and portrait. */
+@container finder (max-width:17em){
+    #detailsModal .athlete-finder-row{ grid-template-columns:auto 40px 1fr; gap:4px 10px; padding:8px; contain-intrinsic-block-size:auto 7em; }
+    #detailsModal .athlete-finder-text{ grid-column:1 / -1; }
+    #detailsModal .athlete-finder-field{ padding-inline:6px; gap:4px; }
+    #detailsModal #athleteFinderSearch{ padding-inline:8px; }
+}
+@media (prefers-reduced-motion:no-preference){
+    #detailsModal .athlete-finder:popover-open{ animation:athlete-finder-in 180ms var(--lwc-ease, ease) both; }
+    @keyframes athlete-finder-in{ from{ opacity:0; transform:translateY(-10px); } }
+}
 
 /* Sticky header: close, a small portrait and the name, then the same steps. */
 #detailsModal .modal-sticky-header{
@@ -5532,6 +5956,10 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
         line-height:1.2;
     }
     #detailsModal .modal-sticky-header:not(.is-pro) .sticky-athlete-name{ grid-row:1 / 3; }
+    #detailsModal .sticky-header-left:has(> .athlete-return:not([hidden])){ grid-template-columns:auto auto minmax(0, 1fr); column-gap:0; }
+    #detailsModal .sticky-header-left > .athlete-return{ --athlete-face:min(2rem, 30px); --athlete-face-peek:18px; grid-column:1; grid-row:1 / 3; margin-inline-end:calc(-1 * var(--athlete-face)); }
+    #detailsModal .sticky-header-left:has(> .athlete-return:not([hidden])) .sticky-athlete-portrait{ grid-column:2; margin-inline-end:4px; }
+    #detailsModal .modal-sticky-header .sticky-header-left:has(> .athlete-return:not([hidden])) :is(.sticky-athlete-name, .sticky-pro-badge){ grid-column:3; }
     #detailsModal .modal-sticky-header .sticky-pro-badge{
         grid-column:2;
         grid-row:2;
@@ -5552,6 +5980,11 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
         justify-content:center;
     }
     #detailsModal .modal-sticky-header .athlete-steps{ order:1; }
+    /* Let the nested share dialog use the second row on short screens.
+       A wrapped duplicate name can otherwise leave less than one link visible. */
+    @media (max-height:480px){
+        #detailsModal .modal-content:has(#athleteShareMenu:not([hidden])) .modal-sticky-header .sticky-header-left{ display:none; }
+    }
 }
 @container athlete-header (max-width:12em){
     #detailsModal .modal-sticky-header .sticky-header-left{
@@ -5566,6 +5999,10 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
         white-space:normal;
         overflow-wrap:anywhere;
     }
+    #detailsModal .sticky-athlete-name[aria-haspopup]::after{ content:none; }
+    #detailsModal .sticky-header-left > .athlete-return{ grid-row:1; }
+    #detailsModal .modal-sticky-header .sticky-header-left:has(> .athlete-return:not([hidden])) .sticky-athlete-name{ grid-row:1 / 3; }
+    #detailsModal .modal-sticky-header .sticky-header-left:has(> .athlete-return:not([hidden])) .sticky-pro-badge{ grid-column:1 / 3; grid-row:2; }
 }
 
 /* On short screens an enlarged, wrapped name can use most of the card.
@@ -5575,7 +6012,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
         padding-block:min(.6rem, 8px);
         row-gap:4px;
     }
-    #detailsModal .modal-sticky-header .sticky-athlete-name{ white-space:nowrap; }
+    #detailsModal .modal-sticky-header .sticky-athlete-name:not([aria-haspopup]){ white-space:nowrap; }
 }
 
 /* Leave room for the quote and the result on short screens. */
@@ -5619,6 +6056,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     outline:none;
     box-shadow:0 0 0 3px rgba(246,244,237,.28), 0 6px 16px rgba(0,0,0,.42);
 }
+/* Keep the link's hit area without a second frame around the dashed flag. */
+#detailsModal .portrait-flag:has(> .fi-cyberspace){ border-color:transparent; }
 
 #detailsModal #athleteName{ margin-top:1.35rem; }
 
@@ -5749,6 +6188,11 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     transform:translateY(8px) scale(.99);
     transition:transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
+/* A profile that opened with the page folds into the athlete's own row on the
+   board behind it, which takes the board's "you are here" tint. */
+:root:not([data-lwc-motion="off"]) #detailsModal.fade-out.shared-profile .modal-content{
+    transform:scale(.9);
+}
 
 @media (max-width: 768px){
     #detailsModal .modal-content{ --athlete-frame-inset:14px; }
@@ -5762,6 +6206,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     }
     /* The chrome row is the sheet's top edge; the portrait starts beneath it. */
     #detailsModal .modal-content:not(.guess-mode) #athlete-profile{ padding-top:calc(var(--athlete-frame-control) + .1rem); }
+    #detailsModal .modal-content:not(.guess-mode):has(> .athlete-steps > .athlete-return:not([hidden])) #athlete-profile{ padding-top:calc(var(--athlete-frame-control) + .75rem); }
     #detailsModal #athlete-profile .portrait-wrapper{ width:min(44vw, 176px); }
     #detailsModal #athleteName{ margin-top:1rem; }
     #detailsModal .modal-sticky-header{ padding:.6rem 14px; }
@@ -5807,6 +6252,15 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal .modal-content:not(.guess-mode) #athlete-profile{ padding-top:0; }
 }
 @media (max-width: 280px){
+    /* Keep search and comparison reachable at 200% zoom. When arrows
+       are present they get their own line above the main portrait. */
+    #detailsModal .modal-content > .athlete-steps{ gap:4px; }
+    #detailsModal .modal-content:not(.guess-mode) > .athlete-steps:not([hidden]):has(.athlete-find):has(.athlete-step:not([hidden])){
+        display:grid;
+        grid-template-columns:repeat(2, 44px);
+    }
+    #detailsModal .modal-content > .athlete-steps .athlete-find{ grid-column:2; }
+    #detailsModal .modal-content:not(.guess-mode):has(> .athlete-steps .athlete-find):has(.athlete-step:not([hidden])) #athlete-profile{ padding-top:100px; }
     /* At browser zoom, keep the portrait/name intact below the control row. */
     #detailsModal .modal-sticky-header{
         display:grid;
@@ -5824,10 +6278,20 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
         justify-content:center;
     }
 }
+@media (max-width:230px){
+    #detailsModal .modal-content > .athlete-steps{ right:6px; }
+    #detailsModal #closeAthleteDetailsModal{ left:6px; }
+    #detailsModal .athlete-finder-field{ flex-wrap:wrap; }
+    #detailsModal #athleteFinderSearch{ order:1; flex-basis:100%; box-sizing:border-box; }
+    #detailsModal .athlete-finder-clear{ margin-inline-start:auto; }
+    #detailsModal .modal-content:not(.guess-mode) #athlete-profile{ padding-top:56px; }
+    #detailsModal .athlete-finder-empty{ margin:1rem 0; }
+}
 @media (prefers-reduced-motion: reduce){
     #detailsModal .modal-content,
     #detailsModal .modal-content[data-athlete-step] #athlete-profile{ animation:none; }
-    #detailsModal.fade-out .modal-content{ transform:none; transition:none; }
+    #detailsModal.fade-out .modal-content,
+    :root:not([data-lwc-motion="off"]) #detailsModal.fade-out.shared-profile .modal-content{ transform:none; transition:none; }
 }
 
 /* A genuine network wait is a compact, closable state. Cached steps hydrate in

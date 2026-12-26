@@ -515,6 +515,124 @@ public sealed class ProofUploadBrowserTests(
         Assert.Equal(ids[0], reloadedId);
     }
 
+    [Theory]
+    [InlineData("/apply", "/join")]
+    [InlineData("/proofs", "/dashboard")]
+    public async Task Back_CannotUseTheOtherFlowsResult(string oldStep, string restart)
+    {
+        await using var context = await NewContextAsync(Browser, App);
+        await RoutePageDependenciesAsync(context, delayProofHelper: false);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/play");
+        await page.EvaluateAsync("""
+            () => sessionStorage.selectedAthlete = JSON.stringify({
+                Name: 'Blake West', DateOfBirth: { Year: 1980, Month: 5, Day: 20 }, Biomarkers: []
+            })
+            """);
+        await page.GotoAsync(oldStep);
+        await page.Locator(oldStep == "/apply" ? "#name" : "#character-title").WaitForAsync();
+        await page.GotoAsync("/play");
+        var key = oldStep == "/apply" ? "bioageDraft:pheno:update:Blake%20West:v1" : "bioageDraft:pheno:v1";
+        await page.EvaluateAsync("""
+            key => {
+                sessionStorage.biomarkerDraftKey = key;
+                sessionStorage[key] = JSON.stringify({ fields: { wbc: { value: '7.3' } } });
+                sessionStorage.bioageClock = 'pheno';
+                sessionStorage.biomarkerData = JSON.stringify({ Biomarkers: [{ Date: '2026-06-01', Wbc1000cellsuL: 7.3 }] });
+                if (key.includes(':update:')) sessionStorage.bioageResultPath = '/pheno-age?update=1';
+            }
+            """, key);
+        await page.GoBackAsync();
+        await Assertions.Expect(page).ToHaveURLAsync(restart);
+        Assert.Equal(key, await page.EvaluateAsync<string>("sessionStorage.biomarkerDraftKey"));
+        Assert.True(await page.EvaluateAsync<bool>("key => !!sessionStorage[key] && !!sessionStorage.biomarkerData", key));
+    }
+
+    [Theory]
+    [InlineData("athlete")]
+    [InlineData("clock")]
+    [InlineData("values")]
+    [InlineData("during-recovery")]
+    [InlineData("unchanged")]
+    public async Task ResultUpload_OnlyRecoversTheSubmittedDraft(string change)
+    {
+        await using var context = await NewContextAsync(Browser, App);
+        await RoutePageDependenciesAsync(context, delayProofHelper: false);
+        var page = await context.NewPageAsync();
+        var requests = 0;
+        await page.RouteAsync("**/api/application/submission-status", async route =>
+        {
+            Interlocked.Increment(ref requests);
+            if (change == "during-recovery")
+            {
+                await page.EvaluateAsync("""
+                    () => {
+                        const data = JSON.parse(sessionStorage.biomarkerData);
+                        data.Biomarkers[0].Wbc1000cellsuL = 7.3;
+                        sessionStorage.biomarkerData = JSON.stringify(data);
+                        sessionStorage[sessionStorage.biomarkerDraftKey] = JSON.stringify({ fields: { wbc: { value: '7.3' } } });
+                    }
+                    """);
+            }
+            await route.FulfillAsync(new() { Json = new { success = true, paymentRequired = false } });
+        });
+        await page.GotoAsync("/play");
+        await page.WaitForFunctionAsync("() => typeof window.rememberPendingApplicationSubmission === 'function'");
+        var draftKey = await page.EvaluateAsync<string>("""
+            change => {
+                function openResult(name, clock, value) {
+                    const dob = { Year: 1980, Month: 5, Day: 20 };
+                    window.persistSelectedAthlete({ Name: name, DateOfBirth: dob, Biomarkers: [] });
+                    const key = 'bioageDraft:' + clock + ':update:' + encodeURIComponent(name) + ':v1';
+                    sessionStorage[key] = JSON.stringify({ fields: { wbc: { value } } });
+                    sessionStorage.biomarkerDraftKey = key;
+                    sessionStorage.bioageClock = clock;
+                    sessionStorage.bioageResultPath = '/' + clock + '-age?update=1';
+                    sessionStorage.biomarkerData = JSON.stringify({ DateOfBirth: dob,
+                        Biomarkers: [{ Date: '2026-06-01', Wbc1000cellsuL: Number(value) }] });
+                    return key;
+                }
+                const key = openResult('Alex River', 'pheno', '5.1');
+                window.rememberPendingApplicationSubmission({
+                    submissionKind: 'result-upload', submissionId: 'first', payloadFingerprint: 'fixture',
+                    applicantName: 'Alex River', accountEmail: 'alex@example.test'
+                });
+                if (change === 'unchanged' || change === 'during-recovery') return key;
+                return openResult(change === 'athlete' ? 'Blake West' : 'Alex River',
+                    change === 'clock' ? 'bortz' : 'pheno', change === 'values' ? '7.3' : '5.1');
+            }
+            """, change);
+
+        await page.GotoAsync("/proofs");
+        await page.WaitForFunctionAsync("""
+            () => sessionStorage.reviewSubmission ||
+                document.querySelector('#character-title')?.textContent === JSON.parse(sessionStorage.selectedAthlete).Name
+            """);
+        if (change == "unchanged")
+        {
+            Assert.Equal(1, requests);
+            Assert.Equal("first", await page.EvaluateAsync<string>("JSON.parse(sessionStorage.reviewSubmission).id"));
+            Assert.True(await page.EvaluateAsync<bool>("""
+                () => {
+                    const [wait] = window.LwcResultWait.read();
+                    return wait?.name === 'Alex River' && wait.date === '2026-06-01' && wait.clocks.join() === 'pheno';
+                }
+                """));
+            Assert.Null(await page.EvaluateAsync<string?>("key => sessionStorage.getItem(key)", draftKey));
+            return;
+        }
+
+        Assert.Equal(change == "during-recovery" ? 1 : 0, requests);
+        Assert.Empty(await page.EvaluateAsync<string[]>("() => window.LwcResultWait.read().map(wait => wait.date)"));
+        await Assertions.Expect(page.Locator("#character-title")).ToHaveTextAsync(change == "athlete" ? "Blake West" : "Alex River");
+        Assert.Equal(change is "values" or "during-recovery" ? "7.3" : "5.1", await page.EvaluateAsync<string>(
+            "key => JSON.parse(sessionStorage.getItem(key)).fields.wbc.value", draftKey));
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => !!sessionStorage.biomarkerData && !sessionStorage.reviewSubmission && !sessionStorage.contactEmail
+                && JSON.parse(localStorage.pendingApplicationSubmission).submissionId === 'first'
+            """));
+    }
+
     [Fact]
     public async Task LostResultReceipt_SurvivesAnInterveningProfileEditAndReload()
     {

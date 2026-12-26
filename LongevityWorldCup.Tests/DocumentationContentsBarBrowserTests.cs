@@ -146,6 +146,37 @@ public sealed class DocumentationContentsBarBrowserTests(
     }
 
     [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
+    public async Task ContentsLinks_ForwardDoesNotLeaveTabInThePreviousSection(int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height },
+            HasTouch = width == 390, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/privacy");
+        foreach (var fragment in new[] { "#who-we-are", "#third-party-services" })
+        {
+            if (width == 390) await page.Locator(".documentation-nav-toggle").TapAsync();
+            await page.Locator($".documentation-nav a[href='{fragment}']").PressAsync("Enter");
+            await Assertions.Expect(page.Locator(fragment)).ToBeFocusedAsync();
+        }
+
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await Assertions.Expect(page.Locator("#who-we-are")).ToBeInViewportAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#who-we-are + p a").First).ToBeFocusedAsync();
+
+        await page.GoForwardAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await Assertions.Expect(page.Locator("#third-party-services")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#third-party-services ~ p a").First).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#third-party-services")).ToBeInViewportAsync();
+    }
+
+    [Theory]
     [InlineData("/privacy", "#storage-and-retention")]
     [InlineData("/ruleset", "#prizes-and-payouts")]
     public async Task ContentsBar_UpdatesTheLabelInTheSameClickAsTheActiveLink(string path, string href)
@@ -197,6 +228,159 @@ public sealed class DocumentationContentsBarBrowserTests(
         await page.Locator(".documentation-nav a[href='#contact'], .documentation-source-link").Last.FocusAsync();
         await page.Keyboard.PressAsync("Tab");
         Assert.Equal("false", await page.Locator(".documentation-nav-toggle").GetAttributeAsync("aria-expanded"));
+    }
+
+    [Theory]
+    [InlineData(390, 844)]
+    [InlineData(844, 390)]
+    public async Task ContentsBar_PreservesKeyboardNavigationWhenTheLayoutChanges(int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1280, Height = 800 },
+            HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/privacy#storage-and-retention");
+        var toggle = page.Locator(".documentation-nav-toggle");
+        var links = page.Locator(".documentation-nav a[href^='#']");
+        var selected = page.Locator(".documentation-nav a[href='#third-party-services']");
+        await selected.FocusAsync();
+
+        // A zoom or rotation can collapse the rail while a link has focus.
+        await page.SetViewportSizeAsync(width, height);
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(selected).ToBeFocusedAsync();
+        await Assertions.Expect(selected).ToBeInViewportAsync(new() { Ratio = .99f });
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(links.First).ToBeFocusedAsync();
+        await Assertions.Expect(links.First).ToBeInViewportAsync(new() { Ratio = .99f });
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(toggle).ToBeFocusedAsync();
+        await Assertions.Expect(toggle).ToBeInViewportAsync(new() { Ratio = .99f });
+
+        // The toggle itself disappears on a wide screen.
+        await toggle.TapAsync();
+        await page.SetViewportSizeAsync(1280, 800);
+        await Assertions.Expect(page.Locator(".documentation-nav a:focus")).ToBeInViewportAsync();
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "false");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".documentation-document h2:focus")).ToBeInViewportAsync();
+    }
+
+    [Fact]
+    public async Task ContentsBar_PinchZoomKeepsKeyboardFocusThroughDismissalAndNavigation()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/privacy#storage-and-retention");
+        var toggle = page.Locator(".documentation-nav-toggle");
+        await toggle.TapAsync();
+        var readingPosition = await page.EvaluateAsync<double>("scrollY");
+        await page.Keyboard.PressAsync("End");
+        var last = page.Locator(".documentation-nav a").Last;
+        await Assertions.Expect(last).ToBeFocusedAsync();
+
+        // A pinch changes the visible area without resizing the layout viewport.
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+        Task FocusInViewAsync() => page.WaitForFunctionAsync("""
+            () => {
+                const r = document.activeElement.getBoundingClientRect();
+                const v = visualViewport;
+                return v.scale >= 1.9 && r.height > 0 && r.top >= v.offsetTop - 1
+                    && r.bottom <= v.offsetTop + v.height + 1;
+            }
+            """);
+        await FocusInViewAsync();
+        await Assertions.Expect(last).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(page.Locator(".documentation-nav a").First).ToBeFocusedAsync();
+        await FocusInViewAsync();
+
+        // Pan to the right edge. The whole link spans the screen, but its
+        // title can be completely outside the magnified viewport.
+        await page.EvaluateAsync("document.activeElement.scrollIntoView({ inline: 'end', block: 'nearest', behavior: 'instant' })");
+        await page.WaitForFunctionAsync("() => visualViewport.offsetLeft > 120");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".documentation-nav a").Nth(1)).ToBeFocusedAsync();
+        await page.WaitForFunctionAsync("""
+            () => {
+                const title = document.createRange();
+                title.selectNodeContents(document.activeElement);
+                const left = title.getBoundingClientRect().left;
+                return left >= visualViewport.offsetLeft - 1 && left < visualViewport.offsetLeft + visualViewport.width;
+            }
+            """);
+        await FocusInViewAsync();
+        await page.Keyboard.PressAsync("End");
+        await Assertions.Expect(last).ToBeFocusedAsync();
+        await FocusInViewAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(toggle).ToBeFocusedAsync();
+        await FocusInViewAsync();
+        Assert.Equal(readingPosition, await page.EvaluateAsync<double>("scrollY"));
+
+        // Reopen at higher magnification. The start of the title, including
+        // a wrapped first line, should be visible when focus leaves the list.
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await page.Keyboard.PressAsync("Enter");
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 4 });
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("ArrowDown");
+        await page.Keyboard.PressAsync("Enter");
+
+        Task FirstLineInViewAsync() => page.WaitForFunctionAsync("""
+            () => {
+                const text = document.createRange();
+                text.selectNodeContents(document.activeElement.querySelector('.documentation-chapter-title'));
+                const first = text.getClientRects()[0];
+                const v = visualViewport;
+                return v.scale >= 3.9 && first.left >= v.offsetLeft - 1 && first.left < v.offsetLeft + v.width
+                    && first.top >= v.offsetTop - 1 && first.bottom <= v.offsetTop + v.height + 1;
+            }
+            """);
+        var selected = page.Locator("#what-data-is-used");
+        await Assertions.Expect(selected).ToBeFocusedAsync();
+        await FirstLineInViewAsync();
+
+        await toggle.FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#who-we-are")).ToBeFocusedAsync();
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await Assertions.Expect(selected).ToBeFocusedAsync();
+        await FirstLineInViewAsync();
+    }
+
+    [Fact]
+    public async Task ContentsBar_RotatingAnOpenListKeepsTheLinksAndDismissalInReach()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/privacy#storage-and-retention");
+        var toggle = page.Locator(".documentation-nav-toggle");
+        await toggle.TapAsync();
+        await page.Keyboard.PressAsync("End");
+        var last = page.Locator(".documentation-nav a").Last;
+        await Assertions.Expect(last).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(844, 390);
+        await Assertions.Expect(last).ToBeInViewportAsync(new() { Ratio = .99f });
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(page.Locator(".documentation-nav a").First).ToBeInViewportAsync(new() { Ratio = .99f });
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(toggle).ToBeFocusedAsync();
+        await Assertions.Expect(toggle).ToBeInViewportAsync(new() { Ratio = .99f });
+        Assert.True(await page.EvaluateAsync<bool>("window.scrollY > innerHeight"), "Returning to the contents lost the reading position.");
     }
 
     [Theory]

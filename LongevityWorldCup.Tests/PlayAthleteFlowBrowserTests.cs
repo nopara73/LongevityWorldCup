@@ -100,30 +100,121 @@ public sealed class PlayAthleteFlowBrowserTests(
     }
 
     [Fact]
-    public async Task PlayForwardActions_KeepTheirGreenNavigationCue()
+    public async Task RememberedAthlete_OpensImmediatelyAndFollowsConfirmedSwitches()
     {
-        var app = App;
-        var browser = Browser;
-        await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
         {
-            BaseURL = app.BaseAddress.ToString(),
-            Locale = "en-US",
-            ViewportSize = new ViewportSize { Width = 1280, Height = 900 }
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
         });
-        await BrowserTestApp.RouteExternalResourcesAsync(context);
-
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/play", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.WaitForFunctionAsync(
-            "() => !document.getElementById('newGameBtn').disabled && getComputedStyle(document.getElementById('newGameBtn')).backgroundColor === 'rgb(31, 122, 56)'");
+        await page.AddInitScriptAsync("""
+            localStorage.selectedAthleteName = 'Sam Taylor';
+            const decode = HTMLImageElement.prototype.decode;
+            HTMLImageElement.prototype.decode = function () {
+                if (this.alt === 'Sam Taylor headshot') return new Promise(() => {});
+                return decode.call(this);
+            };
+            """);
+        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """
+                [{"Name":"Sam Taylor","ProfilePic":"/assets/favicon-512x512.png","Biomarkers":[]},
+                 {"Name":"Avery West","ProfilePic":"/assets/favicon-512x512.png","Biomarkers":[]}]
+                """
+        }));
+        await page.GotoAsync("/play");
+        var crest = page.Locator(".play-menu-crest.is-remembered img.play-crest-portrait");
+        await Assertions.Expect(crest).ToHaveAttributeAsync("data-athlete", "Sam Taylor");
+        await page.Locator("#continueGameBtn").PressAsync("Enter");
+        var change = page.GetByRole(AriaRole.Button, new() { Name = "Change athlete" });
+        await Assertions.Expect(change).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#athleteDashboardTitle")).ToHaveTextAsync("Sam Taylor");
+        await page.EvaluateAsync("window.firstCommand = document.querySelector('#athleteDashboardDynamicActions button')");
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#continueGameBtn")).ToBeFocusedAsync();
+        await page.Locator("#continueGameBtn").ClickAsync();
+        await Assertions.Expect(change).ToBeVisibleAsync();
+        Assert.True(await page.EvaluateAsync<bool>("() => window.firstCommand?.isConnected === true"));
+        await change.ClickAsync();
+        var input = page.Locator("#playAthleteInput");
+        await Assertions.Expect(input).ToHaveValueAsync("Sam Taylor");
+        await input.FillAsync("Avery");
+        await page.GetByRole(AriaRole.Option, new() { Name = "Avery West" }).ClickAsync();
+        await page.Locator("#playConfirmAthleteBtn").ClickAsync();
+        await Assertions.Expect(page.Locator("#athleteDashboardTitle")).ToHaveTextAsync("Avery West");
+        await page.GoBackAsync();
+        await page.Locator("#playSelectionBackBtn").ClickAsync();
+        await Assertions.Expect(crest).ToHaveAttributeAsync("data-athlete", "Avery West");
+        await page.Locator("#continueGameBtn").ClickAsync();
+        await Assertions.Expect(page.Locator("#athleteDashboardTitle")).ToHaveTextAsync("Avery West");
+        Assert.Equal("/dashboard", new Uri(page.Url).AbsolutePath);
+    }
 
-        await ExpectGreenPlayActionAsync(page.Locator("#newGameBtn"));
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("""[{"Name":"Other","DisplayName":"Former"}]""")]
+    [InlineData("""[{"Name":"Former"},{"Name":"Former"}]""")]
+    [InlineData("""[{"Name":"Former"},{"Name":"Former","Disqualification":{}}]""")]
+    [InlineData("""[{"Name":"Former","Disqualification":{}}]""")]
+    public async Task RememberedAthlete_RequiresOneActiveCanonicalName(string athletes)
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("localStorage.selectedAthleteName = 'Former'");
+        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = athletes }));
+        await page.GotoAsync("/play");
+        await page.EvaluateAsync("() => window.modulesReady");
+        await page.Locator("#continueGameBtn").ClickAsync();
+        await Assertions.Expect(page.Locator("#playAthleteInput")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#playConfirmAthleteBtn")).ToBeDisabledAsync();
+        Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('selectedAthlete')"));
+    }
 
-        await page.Locator("#newGameBtn").ClickAsync();
+    [Fact]
+    public async Task RememberedAthlete_LateDirectoryRejectsAnObsoleteSessionPreview()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("""
+            localStorage.selectedAthleteName = "Former";
+            sessionStorage.selectedAthlete = JSON.stringify({Name: "Former"});
+            """);
+        var directory = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await directory.Task;
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = """[{"Name":"Other"}]""" });
+        });
+        try
+        {
+            await page.GotoAsync("/play", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.Locator("#continueGameBtn").ClickAsync();
+            await Assertions.Expect(page.Locator("#playAthleteInput")).ToHaveValueAsync("Former");
+        }
+        finally { directory.TrySetResult(); }
+        await Assertions.Expect(page.Locator("#playAthleteInput")).ToHaveValueAsync("");
+        await Assertions.Expect(page.Locator("#playConfirmAthleteBtn")).ToBeDisabledAsync();
+    }
+
+    [Theory]
+    [InlineData(ColorScheme.Light)]
+    [InlineData(ColorScheme.Dark)]
+    public async Task PlayForwardActions_KeepTheirGreenNavigationCue(ColorScheme theme)
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1280, Height = 900 },
+            ColorScheme = theme,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/play", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var start = page.Locator("#newGameBtn");
+        await ExpectGreenPlayActionAsync(start);
+        await start.ClickAsync();
         await page.WaitForDomContentLoadedUrlAsync("**/join");
-        await page.WaitForFunctionAsync(
-            "() => !document.getElementById('joinGoProButton').disabled && getComputedStyle(document.getElementById('joinGoProButton')).backgroundColor === 'rgb(31, 122, 56)'");
-
+        await page.Mouse.MoveAsync(0, 0);
         await ExpectGreenPlayActionAsync(page.Locator("#joinGoProButton"));
     }
 
@@ -509,6 +600,23 @@ public sealed class PlayAthleteFlowBrowserTests(
         Assert.Empty(errors);
     }
 
+    // A resolved identity now opens the dashboard. Keep lookup pending until
+    // the picker is requested so these tests exercise its cached preview.
+    private static async Task OpenStoredAthletePickerAsync(IPage page)
+    {
+        var directory = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/data/athletes", async route =>
+        {
+            var athlete = await directory.Task;
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = $"[{athlete}]" });
+        });
+        await page.GotoAsync("/play", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await ExpectActivePlayPanelAsync(page, "playStartPanel");
+        await page.Locator("#continueGameBtn").ClickAsync();
+        await page.WaitForFunctionAsync("() => window.location.pathname === '/select-athlete'");
+        directory.SetResult(await page.EvaluateAsync<string>("sessionStorage.selectedAthlete"));
+    }
+
     [Fact]
     public async Task ExistingAthleteSelectionWithStoredAthlete_WaitsForProfilePictureBeforeRevealingPanel()
     {
@@ -571,11 +679,7 @@ public sealed class PlayAthleteFlowBrowserTests(
         };
         page.PageError += (_, error) => errors.Add(error);
 
-        await page.GotoAsync("/play", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await ExpectActivePlayPanelAsync(page, "playStartPanel");
-
-        await page.Locator("#continueGameBtn").ClickAsync();
-        await page.WaitForFunctionAsync("() => window.location.pathname === '/select-athlete'");
+        await OpenStoredAthletePickerAsync(page);
         await imageRequestReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await WaitForTwoAnimationFramesAsync(page);
 
@@ -660,11 +764,7 @@ public sealed class PlayAthleteFlowBrowserTests(
         };
         page.PageError += (_, error) => errors.Add(error);
 
-        await page.GotoAsync("/play", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await ExpectActivePlayPanelAsync(page, "playStartPanel");
-
-        await page.Locator("#continueGameBtn").ClickAsync();
-        await page.WaitForFunctionAsync("() => window.location.pathname === '/select-athlete'");
+        await OpenStoredAthletePickerAsync(page);
         await page.WaitForFunctionAsync(
             """
             () => window.__profilePictureDecodeCount > 0
@@ -1227,13 +1327,12 @@ public sealed class PlayAthleteFlowBrowserTests(
 
     private static async Task ExpectGreenPlayActionAsync(ILocator action)
     {
-        Assert.Contains("green", (await action.GetAttributeAsync("class"))?.Split(' ') ?? []);
-        Assert.Equal(
-            "rgb(31, 122, 56)",
-            await action.EvaluateAsync<string>("element => getComputedStyle(element).backgroundColor"));
-        Assert.Equal(
-            "rgb(255, 255, 255)",
-            await action.EvaluateAsync<string>("element => getComputedStyle(element).color"));
+        await Assertions.Expect(action).ToBeEnabledAsync();
+        await Assertions.Expect(action).ToHaveCSSAsync("background-color", "rgb(31, 122, 56)");
+        await Assertions.Expect(action).ToHaveCSSAsync("color", "rgb(255, 255, 255)");
+        await action.HoverAsync();
+        await Assertions.Expect(action).ToHaveCSSAsync("background-color", "rgb(23, 97, 45)");
+        await Assertions.Expect(action).ToHaveCSSAsync("color", "rgb(255, 255, 255)");
     }
 
     private static async Task ExpectNoPlayPanelTransitionAsync(IPage page)

@@ -11,6 +11,7 @@ var websiteRoot = args.Length > 1
     ? Path.GetFullPath(args[1])
     : Path.Combine(repoRoot, "LongevityWorldCup.Website");
 
+VersionedAssetReferences.Generate(websiteRoot);
 ScopedStylesheetGenerator.Generate(websiteRoot);
 ReadingFeel.Generate(websiteRoot);
 
@@ -64,7 +65,7 @@ foreach (var page in pages)
     documentHtml = BuildTimeline(documentHtml);
     if (page.Reference)
     {
-        documentHtml = ReferencePage.BuildDocument(RulesetFigures.Draw(documentHtml));
+        documentHtml = RulesetDestinations.Link(ReferencePage.BuildDocument(RulesetFigures.Draw(documentHtml)));
         contentsHtml = ReferencePage.BuildContents(contentsHtml, documentHtml);
     }
     else if (page.CanonicalPath is "/about" or "/privacy")
@@ -401,7 +402,7 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
     // Drawn diagrams bring their own look and motion.
     var hasFigures = documentHtml.Contains("class=\"ruleset-figure ", StringComparison.Ordinal);
     var figureStyle = hasFigures ? "\n    <link rel=\"stylesheet\" href=\"{{ASSET_RULESET_FIGURES_CSS}}\">" : string.Empty;
-    var figureScript = hasFigures ? "\n    <script src=\"{{ASSET_RULESET_FIGURES_JS}}\" defer></script>" : string.Empty;
+    var figureScript = hasFigures ? "\n    <script src=\"{{ASSET_RULESET_FIGURES_JS}}\" data-boards=\"{{RULESET_BOARDS}}\" defer></script>" : string.Empty;
     var timelineScript = hasTimeline ? "\n    <script src=\"{{ASSET_HISTORY_TIMELINE_JS}}\" defer></script>" : string.Empty;
 
     return $$"""

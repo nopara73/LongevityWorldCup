@@ -62,6 +62,42 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Fact]
+    public async Task DiscussionFeed_NewPostsButtonDoesNotTakeAPressedReply()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var state = LargeDiscussionFeedState(9);
+        var page = await OpenDiscussionFeedAsync(context, state);
+        var post = page.Locator("#lmxNotes > article").Nth(2);
+        var reply = post.Locator("[data-discussion-reply]").First;
+        await reply.EvaluateAsync("""
+            async button => {
+                await document.fonts.ready;
+                const r = button.getBoundingClientRect();
+                scrollBy({ top: r.top + r.height / 2 - 80, behavior: 'instant' });
+            }
+            """);
+        foreach (var notes in new[] { state["notes"]!.AsArray(), state["public"]!["notes"]!.AsArray() })
+        {
+            var fresh = notes[0]!.DeepClone();
+            fresh["participantId"] = "new-runner";
+            fresh["displayName"] = "New Runner";
+            notes.Insert(0, fresh);
+        }
+        await PhoneKeyboardTapBrowserTests.TapDuringUpdateAsync(reply, async () =>
+        {
+            var response = await page.RunAndWaitForResponseAsync(() => page.Clock.FastForwardAsync(61_000),
+                r => r.Url.EndsWith("/participant", StringComparison.Ordinal));
+            await response.FinishedAsync();
+        });
+        await Assertions.Expect(post.Locator("textarea")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#lmxFeedNew")).ToHaveTextAsync("New posts · 1");
+    }
+
+    [Fact]
     public async Task DiscussionFeed_StagesNewActivityWithoutMovingTheReaderOrTheirDraft()
     {
         await using var context = await NewContextAsync(Browser, App, new());
@@ -250,12 +286,18 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.True(await articles.First.EvaluateAsync<bool>("e => e === window.firstFeedArticle"));
     }
 
-    [Fact]
-    public async Task DiscussionFeed_BackNavigationRestoresLoadedThreadsAndReadingPosition()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DiscussionFeed_BackNavigationRestoresLoadedThreadsAndReadingPosition(bool compact)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 844 } });
         await context.RouteAsync("**/feed-away", route => route.FulfillAsync(new() { ContentType = "text/html", Body = "<main>Another page</main>" }));
         var page = await OpenDiscussionFeedAsync(context, LargeDiscussionFeedState(45), automatic: false);
+        if (compact) {
+            await page.Locator("#lmxDiscussionJump").ClickAsync();
+            await page.Locator("#lmxFeedCompact").ClickAsync();
+        }
         var articles = page.Locator("#lmxNotes > article");
         for (var expected = 20; expected <= 40; expected += 10) {
             await page.Locator("#lmxFeedOlder").ClickAsync();
@@ -271,6 +313,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.GotoAsync("/feed-away");
         await page.GoBackAsync();
         await Assertions.Expect(articles).ToHaveCountAsync(40);
+        await Assertions.Expect(page.Locator("#lmxFeedCompact")).ToHaveAttributeAsync("aria-pressed", compact ? "true" : "false");
         Assert.Equal(key, await articles.Nth(32).GetAttributeAsync("data-feed-key"));
         await page.WaitForFunctionAsync("expected => Math.abs(document.querySelectorAll('#lmxNotes > article')[32].getBoundingClientRect().top - expected) < 4", top);
         await page.ReloadAsync();

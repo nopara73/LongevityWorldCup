@@ -578,6 +578,7 @@ public sealed partial class NewAthleteOnboardingBrowserTests(
                 ["crp"] = "1.35",
                 ["crpUnit"] = "10"
             }, unitDefaults: mislabeledUnits);
+        if (mislabeledUnits) await ConfirmUnitsAsync(page, "creatinine", "glucose");
 
         await FlowActionDockBrowserTests.RevealBioageResultAsync(page);
         await page.WaitForSelectorAsync("#phenoAgeResult.show");
@@ -638,8 +639,14 @@ public sealed partial class NewAthleteOnboardingBrowserTests(
                 ["vitamin_dUnit"] = "1"
             }, unitDefaults: mislabeledUnits);
 
-        // Verify corrected canonical values in the real application handoff,
-        // including both common ApoA1 mistakes and HbA1c's affine conversion.
+        if (mislabeledUnits)
+        {
+            await ConfirmUnitsAsync(page, "urea", "creatinine", "cystatin_c", "glucose", "apoa1", "shbg");
+            // 5.39825 could also be eAG. Only the sheet can tell us to choose %.
+            await Assertions.Expect(page.Locator("#hba1c-unit-suggestion")).ToBeHiddenAsync();
+            await page.Locator("#hba1cUnit").SelectOptionAsync("0.0915");
+        }
+
         await FlowActionDockBrowserTests.RevealBioageResultAsync(page);
         await page.WaitForSelectorAsync("#bortzAgeResult.show");
         await page.WaitForSelectorAsync("#continueButton.show");
@@ -658,17 +665,32 @@ public sealed partial class NewAthleteOnboardingBrowserTests(
             "() => document.querySelector('#lwc-step-2')?.classList.contains('lwc-step--visible')");
     }
 
+    private static async Task ConfirmUnitsAsync(IPage page, params string[] fields)
+    {
+        foreach (var id in fields)
+        {
+            var suggestion = page.Locator($"#{id}-unit-suggestion");
+            await suggestion.ClickAsync();
+            await Assertions.Expect(suggestion).ToBeHiddenAsync();
+        }
+    }
+
     private static async Task SetFormValuesAsync(IPage page, Dictionary<string, string> values, bool unitDefaults = false)
     {
         await page.EvaluateAsync(
             """
             ({values, unitDefaults}) => {
+                // Establish the page's unit defaults before typing any measurements.
+                if (unitDefaults) {
+                    for (const [id, value] of Object.entries(values)) {
+                        if (id.endsWith('Unit')) document.getElementById(id).value = value;
+                    }
+                }
                 for (const [id, value] of Object.entries(values)) {
+                    if (unitDefaults && id.endsWith('Unit')) continue;
                     const element = document.getElementById(id);
                     if (!element) throw new Error(`Missing bioage field: ${id}`);
                     element.value = value;
-                    // Defaults may be inferred; an explicit unit change must be honored.
-                    if (unitDefaults && id.endsWith('Unit')) continue;
                     element.dispatchEvent(new Event('input', { bubbles: true }));
                     element.dispatchEvent(new Event('change', { bubbles: true }));
                 }

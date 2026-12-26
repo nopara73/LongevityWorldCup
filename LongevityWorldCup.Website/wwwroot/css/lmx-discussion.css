@@ -6,6 +6,265 @@
 .lmx-page #lmxNotesPanel {
     --lmx-thread: color-mix(in srgb, var(--lmx-border) 55%, var(--lmx-border-strong));
     --lmx-thread-live: var(--lmx-accent);
+    scroll-margin-block-start: var(--lwc-space-3);
+}
+
+/* Reach the discussion without scrolling past the leaderboard. */
+.lmx-page .lmx-discussion-jump,
+.lmx-page .lmx-feed-compact {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--lwc-space-2);
+    min-height: 44px;
+    padding: 0 var(--lwc-space-3);
+    border: 0;
+    border-radius: var(--lwc-radius-pill);
+    background: transparent;
+    color: var(--lmx-accent-hover);
+    font: inherit;
+    font-size: var(--lwc-type-sm);
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.lmx-page .lmx-discussion-jump {
+    position: relative;
+    min-height: max(44px, 2.75rem);
+    gap: min(var(--lwc-space-2), 8px);
+    padding-inline: min(var(--lwc-space-3), 12px);
+    background: var(--lmx-surface-accent);
+    box-shadow: inset 0 0 0 1px var(--lmx-border);
+}
+.lmx-page .lmx-discussion-jump:hover { box-shadow: inset 0 0 0 1px var(--lmx-accent); }
+@media (max-width: 200px) {
+    .lmx-page .lmx-discussion-jump {
+        gap: var(--lwc-space-1);
+        padding-inline: var(--lwc-space-2);
+    }
+    .lmx-page .lmx-discussion-jump > i:first-child { display: none; }
+}
+.lmx-page .lmx-discussion-jump > span {
+    position: absolute;
+    top: -.5rem;
+    right: -.35rem;
+    padding: 0 .45rem;
+    box-shadow: 0 0 0 2px var(--lmx-surface);
+    border-radius: var(--lwc-radius-pill);
+    background: var(--lmx-accent);
+    color: var(--lmx-surface);
+    font-size: var(--lwc-type-xs);
+    line-height: 1.6;
+}
+.lmx-page .lmx-feed-compact { margin-inline-start: auto; }
+.lmx-page .lmx-feed-compact[hidden] { display: none; }
+.lmx-page .lmx-feed-compact:hover { background: var(--lmx-surface); }
+.lmx-page .lmx-feed-compact > span {
+    display: flex;
+    width: 2rem;
+    padding: 3px;
+    border-radius: var(--lwc-radius-pill);
+    background: var(--lmx-border-strong);
+}
+.lmx-page .lmx-feed-compact > span::before {
+    content: "";
+    width: .875rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--lmx-surface);
+}
+.lmx-page .lmx-feed-compact[aria-pressed="true"] > span {
+    justify-content: flex-end;
+    background: var(--lmx-accent);
+}
+.lmx-page :is(.lmx-discussion-jump, .lmx-feed-compact, .lmx-thread-fold, #lmxNotesTitle):focus-visible {
+    outline: 2px solid var(--lmx-accent-hover);
+    outline-offset: 2px;
+}
+.lmx-page .lmx-notes-header { gap: 0 var(--lwc-space-2); }
+@media (max-width: 480px) {
+    .lmx-page .lmx-feed-compact { padding-inline: 0; }
+    .lmx-page .lmx-feed-new { padding-inline: .55rem; }
+}
+@media (max-width: 380px) {
+    .lmx-page .lmx-feed-new > i { display: none; }
+}
+.lmx-page .is-compact .lmx-note:not(:has(> [data-discussion-replies]:not([hidden]))) > .lmx-discussion-quick-reply:not(.has-draft) {
+    display: none;
+}
+
+/* Finding a conversation doesn't rebuild the reader's place in the feed. */
+.lmx-page .lmx-discussion-region { display: contents; }
+/* Leave room above the footer so a short result list doesn't pull the field down mid-typing. */
+.lmx-page .lmx-discussion-region:has(#lmxSearchResults:not([hidden])) {
+    display: block;
+    min-width: 0;
+    min-height: calc(100svh - 288px);
+}
+.lmx-page #lmxDiscussionBrowse {
+    background: var(--lmx-surface);
+    border-bottom: 1px solid var(--lmx-border);
+    padding-inline: var(--lmx-pad);
+}
+.lmx-page #lmxNotesPanel:has(#lmxSearchResults:not([hidden])) :is(.lmx-feed-footer, .lmx-feed-sentinel, #lmxFeedCompact, #lmxFeedNew),
+.lmx-page #lmxNotesPanel:not(.lmx-search-thread):has(#lmxSearchResults:not([hidden])) #lmxNotes,
+.lmx-page .lmx-search-thread :is(#lmxDiscussionBrowse, #lmxNotesTitle, #lmxNotes > article:not(.lmx-match)) { display: none; }
+.lmx-page .lmx-search-thread .lmx-notes-header {
+    position: sticky;
+    top: calc(var(--site-sticky-height, 3.25rem) + var(--lmx-feed-header-travel, 0px));
+    z-index: 2;
+}
+.lmx-page .lmx-search-thread :is(.lmx-note, .lmx-discussion-reply-item, .lmx-discussion-replies-toggle) {
+    scroll-margin-top: 4rem;
+}
+.lmx-page .lmx-search-thread .lmx-notes { padding-bottom: var(--lwc-space-4); }
+.lmx-page .lmx-find-bar, .lmx-page #lmxSearchResults {
+    width: min(100%, 46rem);
+    margin-inline: auto;
+}
+.lmx-page .lmx-find-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--lwc-space-3);
+    padding-block: var(--lwc-space-3);
+    flex-wrap: wrap;
+}
+.lmx-page .lmx-find-field {
+    display: flex;
+    align-items: center;
+    flex: 1 1 19rem;
+    min-width: 0;
+    padding-inline-start: .75rem;
+    gap: .5rem;
+    min-height: 44px;
+    border-radius: var(--lwc-radius-md);
+    border: 1px solid var(--lmx-border);
+    color: var(--lmx-muted);
+    background: var(--lmx-canvas);
+}
+.lmx-page .lmx-find-field:focus-within {
+    outline: 2px solid var(--lmx-accent);
+    outline-offset: 1px;
+    background: var(--lmx-surface);
+}
+.lmx-page .lmx-find-field svg { flex: none; }
+.lmx-page #lmxFind {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0;
+    font: inherit;
+    font-size: var(--lwc-type-body);
+    border: 0;
+    outline: none;
+    color: var(--lmx-ink);
+    background: transparent;
+    box-shadow: none;
+}
+.lmx-page #lmxFind::placeholder { color: var(--lmx-muted); opacity: 1; }
+.lmx-page #lmxFind::-webkit-search-cancel-button { display: none; }
+.lmx-page .lmx-find-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 .25rem;
+}
+.lmx-page .lmx-search-action, .lmx-page #lmxFindClear, .lmx-page .lmx-find-filters button {
+    min-height: 44px;
+    min-width: 44px;
+    border: 0;
+    background: transparent;
+    color: var(--lmx-accent-hover);
+    font: inherit;
+    font-size: var(--lwc-type-sm);
+    font-weight: 700;
+    cursor: pointer;
+    padding: 0;
+    touch-action: manipulation;
+}
+.lmx-page .lmx-search-action i { margin-inline-end: .45rem; }
+.lmx-page .lmx-find-filters button {
+    color: var(--lmx-muted);
+    padding-inline: .7rem;
+    position: relative;
+    isolation: isolate;
+}
+.lmx-page .lmx-find-filters button::before {
+    content: "";
+    position: absolute;
+    inset: 4px 0;
+    border-radius: var(--lwc-radius-pill);
+    z-index: -1;
+}
+.lmx-page .lmx-find-filters button:hover::before { background: var(--lmx-surface-muted); }
+.lmx-page .lmx-find-filters button[aria-pressed=true] { color: var(--lmx-accent-hover); }
+.lmx-page .lmx-find-filters button[aria-pressed=true]::before {
+    background: var(--lmx-surface-accent);
+    box-shadow: inset 0 0 0 1px var(--lmx-accent);
+}
+.lmx-page :is(.lmx-search-action, #lmxFindClear, .lmx-find-filters button, .lmx-find-match):focus-visible {
+    outline: 2px solid var(--lmx-accent-hover);
+    outline-offset: 1px;
+}
+.lmx-page .lmx-search-action:hover { text-decoration: underline; }
+.lmx-page .lmx-find-summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--lwc-space-2);
+    color: var(--lmx-muted);
+    font-size: var(--lwc-type-sm);
+    font-weight: 700;
+}
+.lmx-page .lmx-find-match {
+    display: flex;
+    gap: var(--lwc-space-3);
+    align-items: flex-start;
+    padding: var(--lwc-space-4) var(--lwc-space-2);
+    border-top: 1px solid var(--lmx-border);
+    font-size: var(--lwc-type-body);
+    line-height: 1.45;
+    color: var(--lmx-ink);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+.lmx-page .lmx-find-match:hover, .lmx-page .lmx-find-match:focus-visible { background: var(--lmx-surface-muted); }
+.lmx-page .lmx-find-match > i { align-self: center; font-size: var(--lwc-type-xs); color: var(--lmx-muted); }
+.lmx-page .lmx-match-content { flex: 1; min-width: 0; }
+.lmx-page .lmx-match-title {
+    display: flex;
+    gap: .4rem;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.lmx-page .lmx-match-text {
+    display: block;
+    margin-block: var(--lwc-space-1);
+}
+.lmx-page .lmx-match-text b { font-weight: 600; }
+.lmx-page .lmx-match-activity { font-size: var(--lwc-type-sm); color: var(--lmx-muted); }
+.lmx-page .lmx-find-match mark {
+    color: var(--lmx-accent-hover);
+    background: var(--lmx-accent-soft);
+    font-weight: 700;
+    border-radius: var(--lwc-radius-sm);
+}
+.lmx-page .lmx-search-thread ::highlight(lmx-match) {
+    color: var(--lmx-canvas);
+    background-color: var(--lmx-accent);
+}
+.lmx-page #lmxFindMore:not([hidden]) { display: flex; margin: var(--lwc-space-3) auto; }
+@media (max-width: 760px) {
+    .lmx-page .lmx-discussion-region:has(#lmxSearchResults:not([hidden])) { min-height: calc(100svh - 352px); }
+    .lmx-page .lmx-find-bar { gap: var(--lwc-space-1); padding-bottom: var(--lwc-space-1); }
+    .lmx-page .lmx-find-filters { flex: 1 1 100%; }
+    .lmx-page .lmx-find-filters button { padding-inline: .6rem; }
+    .lmx-page .lmx-find-match { padding-inline: 0; gap: var(--lwc-space-2); }
+}
+@media (max-width: 365px) {
+    .lmx-page .lmx-find-filters { column-gap: .125rem; }
+    .lmx-page .lmx-find-filters button { padding-inline: .25rem; }
 }
 
 /* ---------------------------------------------------------- conversations */
@@ -76,6 +335,16 @@
 .lmx-page .lmx-reply-photos { --photo-height: 14rem; grid-template-columns: repeat(auto-fill, minmax(min(8rem, 100%), 1fr)); margin-top: var(--lwc-space-2); margin-bottom: 0; }
 .lmx-page .lmx-reply-photos > .lmx-note-photo:not(:only-child) img { object-fit: cover; }
 
+/* Compact photos still open in the same viewer, in the same order. */
+.lmx-page .is-compact .lmx-note > .lmx-note-photo-grid {
+    --photo-height: 6rem;
+    display: flex;
+    flex-wrap: wrap;
+}
+.lmx-page .is-compact .lmx-note > .lmx-note-photo-grid > .lmx-note-photo:not(:only-child) {
+    width: min(6rem, 100%);
+}
+
 /* The author's face anchors the thread: a ring that the line grows out of. */
 .lmx-page .lmx-discussion-post-header .lmx-discussion-author-avatar {
     box-sizing: border-box;
@@ -93,6 +362,22 @@
     .lmx-page .lmx-note:hover > .lmx-discussion-post-header .lmx-discussion-author-avatar { box-shadow: 0 0 0 2px var(--lmx-thread-live), 0 6px 14px -10px rgba(0, 0, 0, .55); }
     .lmx-page .lmx-discussion-reply-item:hover > .lmx-discussion-reply-meta .lmx-discussion-author-avatar { box-shadow: 0 0 0 2px var(--lmx-thread-live); scale: 1.06; }
 }
+
+/* Keep the same person recognizable in search results and in the thread. */
+.lmx-page .lmx-discussion-author-avatar.placeholder[data-initials] {
+    display: grid;
+    place-items: center;
+    background: hsl(var(--avatar-hue) 55% 88%);
+    color: hsl(var(--avatar-hue) 65% 24%);
+    border: 0;
+    box-shadow: none;
+    font-size: min(.8rem, 14px);
+    font-weight: 700;
+    line-height: 1;
+}
+.lmx-page .lmx-discussion-author-avatar.placeholder[data-initials]::before { content: attr(data-initials); }
+.lmx-page .lmx-discussion-author-avatar.placeholder[data-initials] img { display: none; }
+.lmx-page .lmx-discussion-post-header .lmx-discussion-author-avatar.placeholder[data-initials] { font-size: min(.95rem, 16px); }
 
 /* Someone joined: a small mark on their face says so. */
 .lmx-page .lmx-joined-mark {
@@ -128,8 +413,60 @@
 /* Nothing to count yet, nothing to say. */
 .lmx-page .lmx-discussion-count-item { display: inline-flex; align-items: center; gap: .3rem; }
 .lmx-page .lmx-discussion-count-item[data-empty] { display: none; }
+.lmx-page .lmx-thread-fold {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    min-height: 32px;
+    margin-block: -5px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--lwc-radius-sm);
+    background: transparent;
+    color: var(--lmx-accent-hover);
+    font-size: var(--lwc-type-xs);
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.lmx-page .lmx-thread-fold:hover:enabled { background: var(--lmx-accent-soft); }
+.lmx-page .lmx-thread-fold:disabled { color: var(--lmx-subtle); cursor: default; }
+@media (pointer: coarse) {
+    .lmx-page .lmx-thread-fold { width: 44px; min-height: 44px; margin-block: -6px; }
+}
 
 .lmx-page .lmx-note > .lmx-post-editor { margin-top: var(--lwc-space-3); }
+
+/* One editor follows the reply being answered, including when the recipient changes. */
+.lmx-page .lmx-discussion-reply-list > .lmx-discussion-reply-slot:not(:empty) {
+    margin: 0;
+    min-width: 0;
+}
+.lmx-page .lmx-discussion-reply-slot > .lmx-discussion-reply-composer {
+    scroll-margin-block: 6rem 1rem;
+    padding: var(--lwc-space-2) var(--lwc-space-3) var(--lwc-space-3);
+    background: var(--lmx-surface);
+    border: 1px solid var(--lmx-border-strong);
+    border-radius: var(--lwc-radius-lg);
+}
+.lmx-page .lmx-discussion-reply-slot > .lmx-discussion-reply-composer:focus-within {
+    border-color: var(--lmx-accent);
+}
+.lmx-page .lmx-discussion-reply-slot .lmx-discussion-reply-composer textarea {
+    min-height: 4.5rem;
+    background: var(--lmx-canvas);
+}
+.lmx-page .lmx-discussion-reply-slot .lmx-discussion-composer-heading { margin-bottom: -.5rem; }
+.lmx-page .lmx-discussion-reply-list > .lmx-discussion-reply-slot .lmx-discussion-context {
+    background: var(--lmx-surface-muted);
+}
+@container (max-width: 380px) {
+    .lmx-page .lmx-discussion-reply-slot .lmx-discussion-discard span { display: none; }
+    .lmx-page .lmx-discussion-reply-slot .lmx-discussion-discard i { display: inline-block; }
+    .lmx-page .lmx-discussion-reply-slot .lmx-discussion-reply-actions { gap: var(--lwc-space-1); }
+}
+@media (max-width: 380px) {
+    .lmx-page .lmx-discussion-reply-slot > .lmx-discussion-reply-composer { padding-inline: var(--lwc-space-2); }
+}
 
 /* Post actions share the name's line without making it taller. */
 .lmx-page .lmx-note:not(.lmx-advice-post) .lmx-discussion-post-actions { margin: -10px -8px -10px 0; }
@@ -165,6 +502,57 @@
 }
 
 /* ---------------------------------------------------------------- bubbles */
+/* Show the original words on touch screens, with the whole quote linking back. */
+.lmx-page .lmx-discussion-reply-meta:has(a.lmx-discussion-context-link) {
+    align-items: flex-start;
+}
+.lmx-page .lmx-discussion-reply-byline:has(a.lmx-discussion-context-link) .lmx-discussion-author-avatar {
+    top: 0;
+    transform: none;
+}
+.lmx-page .lmx-discussion-reply-byline:has(a.lmx-discussion-context-link) .lmx-discussion-author-identity {
+    min-height: 2rem;
+}
+.lmx-page .lmx-discussion-reply-byline a.lmx-discussion-context-link {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 0 var(--lwc-space-2);
+    box-sizing: border-box;
+    min-height: 2rem;
+    padding: .25rem .5rem;
+    margin-bottom: var(--lwc-space-1);
+    border-left: 3px solid var(--lmx-accent);
+    border-radius: var(--lwc-radius-sm);
+    background: var(--lmx-surface);
+}
+.lmx-page a.lmx-discussion-context-link b {
+    flex: none;
+    max-width: calc(100% - 2rem);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.lmx-page a.lmx-discussion-context-link > span { flex: 1 1 8rem; color: var(--lmx-muted); }
+.lmx-page .lmx-discussion-context > span,
+.lmx-page a.lmx-discussion-context-link > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+    .lmx-page .lmx-discussion-reply-byline a.lmx-discussion-context-link { min-height: 44px; }
+}
+@media (max-width: 600px) {
+    .lmx-page .lmx-discussion-reply-byline a.lmx-discussion-context-link {
+        flex-basis: calc(100% + var(--lmx-discussion-indent));
+        max-width: calc(100% + var(--lmx-discussion-indent));
+        margin-left: calc(-1 * var(--lmx-discussion-indent));
+        margin-top: var(--lwc-space-2);
+    }
+}
+
 /* Replies are bubbles on the thread; your own carry the page's accent. */
 .lmx-page .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-list { gap: var(--lwc-space-2); }
 .lmx-page .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-item {

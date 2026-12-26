@@ -40,10 +40,12 @@
     const storageErrorMessage = 'Browser storage is unavailable. Enable storage and try again.';
     const PLAY_START_INTRO_MS = 1900;
     const PLAY_PANEL_PREPARATION_TIMEOUT_MS = 8000;
+    const PICKER_PREVIEW_TIMEOUT_MS = 1000;
     const DASHBOARD_DEALT_KEY = 'lwc:play-dashboard-dealt';
     let dashboardWasShown = false;
     let flow: PlayAthleteFlowApi | null = null;
     let athleteSelection: AthleteSelectionController | null = null;
+    let refreshPlayStart: () => void;
     let activePlayPanelName: PlayPanelName | null = null;
     let hasRenderedPlayPanel = false;
     let activePanelTransitionTimer = 0;
@@ -393,10 +395,10 @@
             : Promise.resolve();
     }
 
-    function waitForPlayPanelPreparation(promise: PromiseLike<unknown> | unknown): Promise<unknown> {
+    function waitForPlayPanelPreparation(promise: PromiseLike<unknown> | unknown, timeout = PLAY_PANEL_PREPARATION_TIMEOUT_MS): Promise<unknown> {
         let timeoutId = 0;
         const deadline = new Promise<void>(resolve => {
-            timeoutId = window.setTimeout(resolve, PLAY_PANEL_PREPARATION_TIMEOUT_MS);
+            timeoutId = window.setTimeout(resolve, timeout);
         });
 
         return Promise.race([Promise.resolve(promise).catch(() => {}), deadline])
@@ -439,20 +441,6 @@
         document.body.classList.add('play-route-hydrating');
         document.body.setAttribute('aria-busy', 'true');
         window.LwcFlowActionDock?.refreshNow?.();
-    }
-
-    function showSelectionPanelAfterPreviewReady(
-        panelName: PlayPanelName,
-        preparationRunId: number,
-        panelOptions: PlayPanelOptions = {}
-    ): void {
-        waitForPlayPanelPreparation(getAthleteSelectionPreviewReady())
-            .then(() => {
-                if (preparationRunId === playPanelPreparationRunId
-                    && getPlayPanelNameForPath() === panelName) {
-                    showPanelByName(panelName, panelOptions);
-                }
-            });
     }
 
     function getPlayUrl(panelName: PlayPanelName, options: PlayUrlOptions = {}): string {
@@ -705,6 +693,10 @@
 
         setPlayHistory(panelName, historyMode, options);
 
+        // Both the Back button and browser history can cancel a choice.
+        if (panelName === 'join' || (panelName === 'start' && activePlayPanelName === 'selection')) {
+            flow.removeSessionItem('bioageForPlay');
+        }
         if (panelName === 'join') {
             athleteSelection.closeAllLists();
             initializeJoinComparison();
@@ -714,19 +706,18 @@
         }
 
         if (panelName === 'selection') {
-            const hydratedStoredAthlete = athleteSelection.hydrateStoredAthleteSelection();
-            if (!hydratedStoredAthlete && athleteSelection.hasPendingSavedSelection()) {
+            const hydrated = athleteSelection.hydrateStoredAthleteSelection(activePlayPanelName === 'start');
+            const directory = athleteSelection.loadAthletes({ savedSelectionTransition: false }).catch(() => {});
+            if (activePlayPanelName !== 'dashboard' && (hydrated || athleteSelection.hasPendingSavedSelection())) {
+                // Let a quick preview settle, but never stack the list and image
+                // deadlines. A slow request can finish while the picker is usable.
+                const preview = hydrated ? getAthleteSelectionPreviewReady() : directory.then(getAthleteSelectionPreviewReady);
                 beginPlayPanelPreparation();
-                waitForPlayPanelPreparation(
-                    athleteSelection.loadAthletes({ savedSelectionTransition: false }))
-                    .then(() => showSelectionPanelAfterPreviewReady(panelName, preparationRunId, panelOptions));
-                return;
-            }
-
-            athleteSelection.loadAthletes().catch(() => {});
-            if (hydratedStoredAthlete) {
-                beginPlayPanelPreparation();
-                showSelectionPanelAfterPreviewReady(panelName, preparationRunId, panelOptions);
+                waitForPlayPanelPreparation(preview, PICKER_PREVIEW_TIMEOUT_MS).then(() => {
+                    if (preparationRunId === playPanelPreparationRunId && getPlayPanelNameForPath() === panelName) {
+                        showPanelByName(panelName, panelOptions);
+                    }
+                });
                 return;
             }
 
@@ -741,15 +732,19 @@
             const dashboardPicture = document.getElementById('athleteDashboardPicture');
             const dynamicActions = document.getElementById('athleteDashboardDynamicActions');
             if (!athlete || !dashboardTitle || !dashboardPicture || !dynamicActions) return;
-            const pictureReady = flow.renderAthleteDashboardHeader(athlete, {
+            if (window.LwcResultWait?.read().length) {
+                void athleteSelection.loadAthletes({ preload: true, savedSelectionTransition: false }).catch(() => {});
+            }
+            const headerReady = flow.renderAthleteDashboardHeader(athlete, {
                 titleElement: dashboardTitle,
-                frameElement: dashboardPicture
+                frameElement: dashboardPicture,
+                deferPortrait: true
             });
             const actionsReady = flow.renderDashboardActions(athlete, {
                 dynamicActionsElement: dynamicActions,
                 discountElement: document.getElementById('athleteDashboardDiscounts')
             });
-            waitForPlayPanelPreparation(Promise.allSettled([pictureReady, actionsReady])).then(() => {
+            waitForPlayPanelPreparation(Promise.allSettled([headerReady, actionsReady])).then(() => {
                 if (preparationRunId === playPanelPreparationRunId
                     && getPlayPanelNameForPath() === panelName) {
                     showPanelByName(panelName, panelOptions);
@@ -759,6 +754,7 @@
         }
 
         athleteSelection.closeAllLists();
+        if (panelName === 'start') refreshPlayStart();
         showPanelByName(panelName, panelOptions);
     }
 
@@ -825,9 +821,17 @@
     }
 
     function clearCompletedBioageHandoff(playFlow: PlayAthleteFlowApi): void {
+        window.proofRecovery?.discard();
         [
             'biomarkerData',
             'bioageClock',
+            'biomarkerDraftKey',
+            'biomarkerSheet',
+            'bioageResultPath',
+            'proofPagesReturn',
+            'proofReturn',
+            'proofTrackerTicks',
+            'bioageResumeResult',
             'chronoPhenoDifference',
             'chronoBortzDifference'
         ].forEach(key => playFlow.removeSessionItem(key));
@@ -875,6 +879,32 @@
             details.addEventListener('toggle', () => {
                 if (!details.hasAttribute('open')) clearJoinComparison();
             });
+        });
+        shareJoinBiomarkers(panel);
+    }
+
+    // A list goes to the lab as plain text, its count line and then one biomarker
+    // a line, with a link that reopens it on the same track.
+    function shareJoinBiomarkers(panel: HTMLElement): void {
+        panel.querySelectorAll<HTMLElement>('.play-join-biomarkers').forEach(block => {
+            const share = block.querySelector<HTMLElement>('.play-join-biomarkers-share');
+            if (!share) return;
+            const count = block.querySelector('summary')?.textContent?.trim() ?? '';
+            const names = Array.from(block.querySelectorAll('li'), item => item.textContent?.trim() ?? '');
+            share.dataset['shareTitle'] = count;
+            share.dataset['shareText'] = [count, '', ...names].join('\n');
+        });
+        const track = new URLSearchParams(window.location.search).get('track');
+        const card = track === 'pro' ? panel.querySelector('.play-join-card--pro')
+            : track === 'amateur' ? panel.querySelector('.play-join-card:not(.play-join-card--pro)') : null;
+        const block = card?.querySelector<HTMLElement>('.play-join-biomarkers');
+        const list = block?.querySelector('details');
+        if (!block || !list) return;
+        list.open = true;
+        // Land with the count line just below the header.
+        requestAnimationFrame(() => {
+            const top = block.getBoundingClientRect().top - (window.lwcPageHeaderInset?.(block) ?? 0) - 12;
+            if (top > 0) window.scrollBy({ top, behavior: 'instant' });
         });
     }
 
@@ -984,6 +1014,60 @@
         button.classList.add('grey', 'flow-action--secondary');
     }
 
+    // The athlete this browser last picked takes the crest: their face fills the
+    // inner ring as the mark steps back, so the title screen shows whose
+    // dashboard "I'm already an athlete" opens.
+    // Follows whoever is remembered now, so a switch on the picker shows on return.
+    let crestAthlete: PlayAthlete | null = null;
+    function renderRememberedCrest(): void {
+        const flow = requirePlayFlow();
+        const crest = document.querySelector<HTMLElement>('.play-menu-crest');
+        if (!crest || !athleteSelection) return;
+        const athlete = athleteSelection.getSavedAthlete();
+        if (athlete === crestAthlete) return;
+        crestAthlete = athlete;
+        const name = athlete ? flow.getAthleteCanonicalName(athlete) : '';
+        crest.querySelector('.play-crest-portrait')?.remove();
+        crest.classList.remove('is-remembered');
+        window.LwcResultWait?.menu();
+        const button = document.getElementById('continueGameBtn');
+        button?.removeAttribute('aria-description');
+        if (!athlete) return;
+        button?.setAttribute('aria-description', flow.getAthleteDisplayName(athlete));
+        if (!athlete.ProfilePic && !athlete.ProfilePicLeaderboardThumb && !athlete.ProfilePicThumb) return;
+        const portrait = new Image();
+        portrait.className = 'play-crest-portrait';
+        portrait.alt = '';
+        portrait.decoding = 'async';
+        portrait.dataset.athlete = name;
+        portrait.src = flow.getAthletePictureImageSrc(athlete);
+        portrait.decode().then(() => {
+            if (crestAthlete !== athlete || athleteSelection?.getSavedAthlete() !== athlete
+                || crest.querySelector('.play-crest-portrait') || portrait.naturalWidth < 16 || portrait.naturalHeight < 16) return;
+            crest.appendChild(portrait);
+            crest.classList.add('is-remembered');
+            window.LwcResultWait?.menu();
+            if (!prefersReducedPlayMotion()) {
+                playAnimate(portrait, [{ opacity: 0, transform: 'scale(0.94)' }, { opacity: 1, transform: 'none' }],
+                    { duration: 260, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+            }
+        }, () => {});
+    }
+
+    // The remembered athlete goes straight to their dashboard, whose "Change
+    // athlete" opens the picker. Until the athlete list is in, and for anyone
+    // else, the picker opens as before, already showing the remembered athlete.
+    function openRememberedDashboard(): void {
+        const rememberedAthlete = requireAthleteSelection().getSavedAthlete();
+        // A fresh lab sheet needs an explicit choice even with a remembered face.
+        if (!requirePlayFlow().getSessionItem('bioageForPlay')
+            && rememberedAthlete && crestAthlete === rememberedAthlete && window.persistSelectedAthlete(rememberedAthlete)) {
+            showPlayPanel('dashboard', { historyMode: 'push' });
+            return;
+        }
+        showPlayPanel('selection', { historyMode: 'push' });
+    }
+
     function initializePlayMenu(): void {
         document.addEventListener('pointerdown', event => trackPlayInteraction('pointer', event), true);
         document.addEventListener('keydown', event => {
@@ -1052,7 +1136,6 @@
 
             initializePlayHistory();
 
-            const hasApp = flow.hasSubmittedApplication();
             const container = document.querySelector<HTMLElement>('.play-menu-actions');
             const newBtn = document.getElementById('newGameBtn');
             const contBtn = document.getElementById('continueGameBtn');
@@ -1062,19 +1145,45 @@
                 throw new Error('Play menu controls are missing.');
             }
 
-            if (hasApp) {
-                promotePlayStartAction(contBtn);
-                demotePlayStartAction(newBtn);
-                container.insertBefore(contBtn, container.firstChild);
-            } else {
-                promotePlayStartAction(newBtn);
-                demotePlayStartAction(contBtn);
-                container.insertBefore(newBtn, container.firstChild);
-            }
+            let primary: HTMLButtonElement;
+            refreshPlayStart = () => {
+                const rememberedName = flow.getSavedSelectedAthleteName();
+                const lead = flow.hasSubmittedApplication() || rememberedName ? contBtn : newBtn;
+                if (primary !== lead) {
+                    primary = lead;
+                    const secondary = primary === contBtn ? newBtn : contBtn;
+                    demotePlayStartAction(secondary);
+                    promotePlayStartAction(primary);
+                    if (primary.nextElementSibling !== secondary) {
+                        if (primary === document.activeElement) primary.after(secondary);
+                        else secondary.before(primary);
+                    }
+                }
+                renderRememberedCrest();
+                if (rememberedName && !crestAthlete) {
+                    void requireAthleteSelection().loadAthletes({ preload: true, savedSelectionTransition: false })
+                        .then(renderRememberedCrest, () => {});
+                }
+            };
+            window.addEventListener('storage', event => {
+                if (!event.key || event.key === 'selectedAthleteName' || event.key === 'hasApplication') refreshPlayStart();
+            });
+            window.addEventListener('pageshow', event => {
+                if (!event.persisted) return;
+                refreshPlayStart();
+                // Back can restore an older dashboard without a popstate. Its commands
+                // use this tab's confirmed athlete, even if another tab changed PLAY.
+                if (activePlayPanelName === 'dashboard' && getPlayPanelNameForPath() === 'dashboard') {
+                    const confirmed = flow.getStoredSelectedAthlete();
+                    if (!confirmed || confirmed.Name !== requireAthleteSelection().getCurrentAthlete()?.Name) {
+                        showPanelForCurrentUrl();
+                    }
+                }
+            });
             window.LwcFlowActionDock?.refreshNow?.();
 
             newBtn.addEventListener('click', () => showPlayPanel('join', { historyMode: 'push' }));
-            contBtn.addEventListener('click', () => showPlayPanel('selection', { historyMode: 'push' }));
+            contBtn.addEventListener('click', openRememberedDashboard);
             const joinTrackBackButton = document.getElementById('joinTrackBackBtn');
             const joinStartAmateurButton = document.getElementById('joinStartAmateurBtn');
             const joinMobileStartAmateurButton = document.getElementById('joinMobileStartAmateurBtn');
@@ -1114,6 +1223,7 @@
                 if (event.animationName === 'play-dashboard-name') dashboard.removeAttribute('data-dashboard-deal');
             });
             window.addEventListener('pagehide', event => {
+                flow.removeSessionItem('bioageForPlay');
                 if (!event.persisted || activePlayPanelName !== 'dashboard') return;
                 dashboard?.removeAttribute('data-dashboard-deal');
                 cancelPlayPanelMotion();
@@ -1121,10 +1231,9 @@
             });
 
             confirmAthleteButton.addEventListener('click', () => {
-                const flow = requirePlayFlow();
                 const athleteSelection = requireAthleteSelection();
                 const currentAthlete = athleteSelection.getCurrentAthlete();
-                if (!flow.persistSelectedAthlete(currentAthlete)) {
+                if (!window.persistSelectedAthlete(currentAthlete, 'play')) {
                     window.customAlert(storageErrorMessage);
                     return;
                 }

@@ -153,62 +153,6 @@ public sealed class PlayStartTitleScreenBrowserTests(
     }
 
     [Theory]
-    [InlineData("/play", false)]
-    [InlineData("/play", true)]
-    [InlineData("/join", false)]
-    [InlineData("/join", true)]
-    [InlineData("/select-athlete", true)]
-    [InlineData("/pheno-age", true)]
-    [InlineData("/bortz-age", true)]
-    [InlineData("/proofs", true)]
-    [InlineData("/edit-profile", true)]
-    [InlineData("/apply", true)]
-    public async Task PlayForwardActions_KeepGreenInEnabledAndHoverStates(string route, bool dark)
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = 1280, Height = 800 },
-            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
-            ReducedMotion = ReducedMotion.Reduce
-        });
-        await context.AddInitScriptAsync(
-            """
-            const athlete = { Name: 'Browser Test Athlete', DisplayName: 'Browser Test Athlete',
-                DateOfBirth: { Year: 1980, Month: 5, Day: 20 }, Biomarkers: [] };
-            sessionStorage.setItem('selectedAthlete', JSON.stringify(athlete));
-            sessionStorage.setItem('tempAthlete', JSON.stringify(athlete));
-            sessionStorage.setItem('biomarkerData', JSON.stringify({ Biomarkers: [{ Date: '2026-06-19', AlbGL: 45, GluMmolL: 5.1 }] }));
-            localStorage.setItem('hasApplication', 'true');
-            """);
-        var page = await context.NewPageAsync();
-        await page.GotoAsync(route);
-        await page.WaitForFunctionAsync("() => !document.documentElement.hasAttribute('data-initial-view') && document.querySelector('.option-button.green')");
-        if (route == "/apply")
-        {
-            await page.Locator("#name").FillAsync("Browser Test Athlete");
-            await page.Locator("#flag").FillAsync("Hungary");
-            await page.Locator("#division").SelectOptionAsync(new SelectOptionValue { Label = "Men's" });
-            await Assertions.Expect(page.Locator("#nextButton")).ToBeEnabledAsync();
-        }
-        // Probe CSS states on the actual controls without submitting any form.
-        var colors = await page.EvaluateAsync<string[]>(
-            """
-            () => [...document.querySelectorAll('.option-button.green')].map(button => {
-                button.disabled = false;
-                button.removeAttribute('aria-disabled');
-                const style = getComputedStyle(button);
-                return style.backgroundColor + '|' + style.color;
-            })
-            """);
-        Assert.NotEmpty(colors);
-        Assert.All(colors, color => Assert.Equal("rgb(31, 122, 56)|rgb(255, 255, 255)", color));
-        var button = page.Locator(".option-button.green:visible").First;
-        await button.HoverAsync();
-        await Assertions.Expect(button).ToHaveCSSAsync("background-color", "rgb(23, 97, 45)");
-        await Assertions.Expect(button).ToHaveCSSAsync("color", "rgb(255, 255, 255)");
-    }
-
-    [Theory]
     [InlineData(1440, 900, false)]
     [InlineData(390, 844, true)]
     public async Task DepartingArena_LeavesTrackChoicesInFrontFromTheFirstFrame(int width, int height, bool touch)

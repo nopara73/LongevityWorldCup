@@ -114,6 +114,7 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
     {
         var (url, text) = topic switch
         {
+            "markers" => ("/ruleset", PluginEntry.MarkerGuide()),
             "rules" => ("/ruleset", Read("Ruleset.md")),
             "history" => ("/history", Read("LongevitySportHistory.md")),
             "rejuvenation-olympics" => ("/rejuvenation-olympics", string.Join("\n\n",

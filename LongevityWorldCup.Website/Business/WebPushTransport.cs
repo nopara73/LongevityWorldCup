@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,7 +10,7 @@ namespace LongevityWorldCup.Website.Business;
 
 public sealed record WebPushKeys(string P256dh, string Auth);
 public sealed record WebPushSubscription(string Endpoint, WebPushKeys Keys);
-internal sealed record WebPushResult(HttpStatusCode Status, TimeSpan? RetryAfter = null);
+internal sealed record WebPushResult(HttpStatusCode Status, RetryConditionHeaderValue? RetryAfter);
 
 /// <summary>RFC 8291 aes128gcm encryption and RFC 8292 VAPID using the platform cryptography APIs.</summary>
 public sealed class WebPushTransport(Config config, IHttpClientFactory http)
@@ -80,8 +81,7 @@ public sealed class WebPushTransport(Config config, IHttpClientFactory http)
         request.Content.Headers.ContentType = new("application/octet-stream");
         request.Content.Headers.ContentEncoding.Add("aes128gcm");
         using var response = await http.CreateClient(nameof(WebPushTransport)).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        var retry = response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date - now);
-        return new(response.StatusCode, retry);
+        return new(response.StatusCode, response.Headers.RetryAfter);
     }
 
     internal string Authorization(Uri endpoint, DateTimeOffset now)
