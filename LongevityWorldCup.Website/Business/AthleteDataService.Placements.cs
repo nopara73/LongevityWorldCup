@@ -33,10 +33,12 @@ public partial class AthleteDataService
                 if (place is >= 1) _previousHolders[place.Value] = slug;
         }
 
-        public IEnumerable<(string Slug, DateTime JoinedAtUtc, int? Rank, string? ReplacedSlug)> Joins(DateTime joinedAtUtc)
+        public IEnumerable<(string Slug, DateTime JoinedAtUtc, int? Rank, string? ReplacedSlug)> Joins(
+            IReadOnlyDictionary<string, DateTime> joinDates)
         {
             foreach (var slug in _newcomers)
             {
+                var joinedAtUtc = joinDates[slug];
                 if (_current.Ranks.TryGetValue(slug, out var rank))
                     yield return (slug, joinedAtUtc, rank, ReplacedAthlete(slug, rank));
                 else

@@ -200,6 +200,52 @@ public sealed class AcceptedResultEventTests
         Assert.Single(events.GetEvents(EventType.TestResultAccepted));
     }
 
+    [Theory]
+    [InlineData(EventType.TestResultAccepted)]
+    [InlineData(EventType.NewRank)]
+    public async Task InterruptedJoinSurvivesRestartWithoutReannouncingHistoricalAthletes(EventType failOn)
+    {
+        using var workspace = new TestWorkspace();
+        workspace.WriteAthlete(Result("2026-08-31", crp: 20));
+        // A pre-existing athlete can legitimately have no historical join Event.
+        workspace.Execute($"""
+            CREATE TABLE Athletes (Key TEXT PRIMARY KEY, AgeGuesses TEXT NOT NULL, JoinedAt TEXT);
+            INSERT INTO Athletes VALUES ('{Slug}', '[]', '2024-01-01T00:00:00Z');
+            """);
+
+        using (var factory = workspace.CreateFactory())
+        {
+            var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+            var events = factory.Services.GetRequiredService<EventDataService>();
+            workspace.Execute($"""
+                CREATE TRIGGER FailPublication BEFORE INSERT ON Events WHEN NEW.Type = {(int)failOn}
+                BEGIN SELECT RAISE(ABORT, 'Simulated publication failure'); END;
+                """);
+            workspace.PublishTogether("entrant", "withdrawn");
+            await Assert.ThrowsAsync<SqliteException>(() => Reload(athletes));
+            Assert.Null(athletes.GetAthleteSnapshot("entrant"));
+            Assert.Empty(events.GetEvents(EventType.Joined));
+            Assert.Empty(events.GetEvents(EventType.NewRank));
+        }
+
+        var registered = Assert.IsType<string>(workspace.Execute("SELECT JoinedAt FROM Athletes WHERE Key='entrant';"));
+        var joinedAt = DateTime.Parse(registered, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+        workspace.WithdrawFromBatch("withdrawn");
+        workspace.Execute("DROP TRIGGER FailPublication;");
+        using var restarted = workspace.CreateFactory();
+        var recovered = restarted.Services.GetRequiredService<AthleteDataService>();
+        var published = restarted.Services.GetRequiredService<EventDataService>();
+        await Reload(recovered);
+
+        var join = Assert.Single(published.GetEvents(EventType.Joined));
+        Assert.Equal("slug[entrant]", join.Text);
+        Assert.Equal(joinedAt, join.OccurredAtUtc);
+        var rank = Assert.Single(published.GetEvents(EventType.NewRank));
+        Assert.Equal($"slug[entrant] rank[1] prev[{Slug}]", rank.Text);
+        Assert.Equal(joinedAt, rank.OccurredAtUtc);
+        Assert.Single(published.GetEvents(EventType.TestResultAccepted), e => e.Text == "slug[entrant] date[2026-08-31]");
+    }
+
     [Fact]
     public async Task FailedRegistrationKeepsPublishedRosterAndRetriesBothJoins()
     {
@@ -207,15 +253,7 @@ public sealed class AcceptedResultEventTests
         using var factory = workspace.CreateFactory();
         var athletes = factory.Services.GetRequiredService<AthleteDataService>();
         var events = factory.Services.GetRequiredService<EventDataService>();
-        var database = factory.Services.GetRequiredService<DatabaseManager>();
-        object? Execute(string sql) => database.Run(sqlite =>
-        {
-            using var command = sqlite.CreateCommand();
-            command.CommandText = sql;
-            return command.ExecuteScalar();
-        });
-
-        Execute("""
+        workspace.Execute("""
             CREATE TRIGGER FailSecondJoin BEFORE INSERT ON Athletes
             WHEN NEW.Key IN ('new_one', 'new_two') AND EXISTS (
                 SELECT 1 FROM Athletes WHERE Key IN ('new_one', 'new_two'))
@@ -224,11 +262,11 @@ public sealed class AcceptedResultEventTests
         workspace.PublishTogether("new_one", "new_two");
         await Assert.ThrowsAsync<SqliteException>(() => Reload(athletes));
 
-        Assert.Equal(0L, Execute("SELECT COUNT(*) FROM Athletes WHERE Key IN ('new_one', 'new_two');"));
+        Assert.Equal(0L, workspace.Execute("SELECT COUNT(*) FROM Athletes WHERE Key IN ('new_one', 'new_two');"));
         Assert.Equal(Slug, Assert.Single(athletes.GetAthletesSnapshot())!["AthleteSlug"]!.GetValue<string>());
 
         var retryStarted = DateTime.UtcNow;
-        Execute("DROP TRIGGER FailSecondJoin;");
+        workspace.Execute("DROP TRIGGER FailSecondJoin;");
         await Reload(athletes);
         await Reload(athletes);
         Assert.Equal(3, athletes.GetAthletesSnapshot().Count);
@@ -283,6 +321,16 @@ public sealed class AcceptedResultEventTests
 
         public TestWorkspace() => WriteAthlete();
 
+        public object? Execute(string sql)
+        {
+            var options = new SqliteConnectionStringBuilder { DataSource = DatabasePath, Pooling = false };
+            using var connection = new SqliteConnection(options.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            return command.ExecuteScalar();
+        }
+
         public void WriteAthlete(params JsonObject[] results) => WriteAthleteFor(Slug, results);
 
         public void WriteAthleteFor(string slug, params JsonObject[] results) =>
@@ -294,6 +342,9 @@ public sealed class AcceptedResultEventTests
             foreach (var slug in slugs) WriteAthleteFile(batch, slug, [Result("2026-08-31")]);
             Directory.Move(batch, Path.Combine(WebRoot, "athletes", "incoming"));
         }
+
+        public void WithdrawFromBatch(string slug) =>
+            Directory.Move(Path.Combine(WebRoot, "athletes", "incoming", slug), Path.Combine(_root, slug));
 
         private static void WriteAthleteFile(string parent, string slug, JsonObject[] results)
         {
