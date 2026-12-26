@@ -259,6 +259,7 @@ function syncRange(source) {
     if (!typing) gmaEntry.value = value ? String(value) : '';
     const invalid = !value && !!gmaEntry.value;
     gmaEntryError.hidden = !invalid;
+    if (invalid) fitGmaStatus();
     gmaEntry.setAttribute('aria-invalid', String(invalid));
     gmaRange.setAttribute('aria-valuetext', value ? value + (value === 1 ? ' year' : ' years') : 'No age selected');
     gmaSubmitBtn.disabled = !value;
@@ -317,13 +318,15 @@ function isGmaMagnified() {
 
 // A pinch changes the visible width without changing the card's layout viewport.
 function fitGmaStatus(event) {
-    if (gmaStatus.hidden || gmaStatus.classList.contains('gma-status--semantic')) return;
+    const invalid = !gmaEntryError.hidden;
+    if (!invalid && (gmaStatus.hidden || gmaStatus.classList.contains('gma-status--semantic'))) return;
     const magnified = isGmaMagnified();
     gmaCard.classList.toggle('gma-magnified', magnified);
     if (magnified) gmaCard.style.setProperty('--gma-view-width', `${Math.floor(window.visualViewport.width)}px`);
     else gmaCard.style.removeProperty('--gma-view-width');
     // The message can move without resizing the card. Leave ordinary panning alone.
-    if (event && (document.activeElement === gmaStatus || document.activeElement === gmaSubmitBtn))
+    const focused = document.activeElement;
+    if (event && (focused === gmaStatus || focused === gmaSubmitBtn || (invalid && focused === gmaEntry)))
         requestAnimationFrame(keepGmaFocusInView);
 }
 
@@ -338,6 +341,7 @@ function revealGmaControl(control) {
         container: magnified ? 'all' : 'nearest'
     };
     if (magnified && control === gmaSubmitBtn && !gmaStatus.hidden) gmaStatus.scrollIntoView(options);
+    if (magnified && control === gmaEntry && !gmaEntryError.hidden) gmaEntryError.scrollIntoView(options);
     if (magnified && control === gmaRange) {
         control.scrollIntoView({ ...options, block: 'center' });
         gmaBubble.scrollIntoView(options);

@@ -2071,6 +2071,23 @@
     font-weight: 600;
     font-size: clamp(14px, 1rem, 20px);
 }
+/* At pinch zoom, give the limit its own line above the entry. Its text is at most 25px tall. */
+#detailsModal .gma-card.gma-magnified .gma-slider-wrap:has(> #gmaEntryError:not([hidden])) {
+    margin-top: 32px;
+    & #gmaEntryError {
+        left: calc(var(--gma-thumb, 64px) / 2 + 8px);
+        top: -6px;
+        line-height: 1.25;
+        transform: translate(-50%, -100%);
+        scroll-margin: 4px;
+    }
+    & #gmaBubble {
+        scroll-margin-inline: 6px;
+    }
+    & #gmaEntry {
+        scroll-margin: 6px;
+    }
+}
 /* Only a guess still pointing directly at its tick gets a pin. */
 #detailsModal #gmaBubble.gma-bubble-settled {
     --gma-guess-tone: var(--athlete-modal-cream, rgba(246,244,237,.92));

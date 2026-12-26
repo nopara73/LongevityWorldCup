@@ -310,7 +310,24 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.InsertTextAsync("１３１");
         await Assertions.Expect(entry).ToHaveAttributeAsync("aria-invalid", "true");
         await Assertions.Expect(submit).ToBeDisabledAsync();
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 3 });
+        // Read the limit and the invalid entry together before correcting the age.
+        await page.WaitForFunctionAsync("""
+            () => {
+                const v = visualViewport;
+                const input = document.getElementById('gmaEntry').getBoundingClientRect();
+                const hint = document.getElementById('gmaEntryError').getBoundingClientRect();
+                return v.scale >= 2.9 && hint.height > 0 && (hint.bottom <= input.top || hint.left >= input.right)
+                    && Math.min(input.left, hint.left) >= v.offsetLeft - 1
+                    && Math.max(input.right, hint.right) <= v.offsetLeft + v.width + 1
+                    && Math.min(input.top, hint.top) >= v.offsetTop - 1
+                    && Math.max(input.bottom, hint.bottom) <= v.offsetTop + v.height + 1;
+            }
+            """);
         await page.Keyboard.PressAsync("Backspace");
+        await Assertions.Expect(page.Locator("#gmaEntryError")).ToBeHiddenAsync();
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 1 });
         await page.Keyboard.InsertTextAsync("०");
         await Assertions.Expect(slider).ToHaveValueAsync("130");
         await entry.SelectTextAsync();
