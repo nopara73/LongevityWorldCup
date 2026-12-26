@@ -39,6 +39,25 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Fact]
+    public async Task GuessStage_DialogDoesNotAnnounceTheHiddenProfileName()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await OpenInputRoundAsync(context);
+        var dialog = page.Locator("#detailsModal");
+        var name = dialog.Locator("#athleteName");
+        await name.EvaluateAsync("heading => heading.textContent = 'Example athlete'");
+        await Assertions.Expect(name).ToBeHiddenAsync();
+        await Assertions.Expect(dialog).ToHaveAccessibleNameAsync("Guess my age!");
+
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Skip", Exact = true }).PressAsync("Enter");
+        await Assertions.Expect(name).ToBeVisibleAsync();
+        await Assertions.Expect(dialog).ToHaveAccessibleNameAsync("Example athlete");
+    }
+
+    [Fact]
     public async Task GuessStage_KeyboardKeepsTheFirstDigitWhenItMatchesTheSlider()
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()

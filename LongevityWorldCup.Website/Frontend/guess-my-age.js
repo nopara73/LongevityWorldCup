@@ -27,6 +27,7 @@ function setGmaChronoHeadingVisible(visible) {
 const gmaStatus = document.getElementById('gmaStatus');
 
 const modalContent = document.querySelector('#detailsModal .modal-content');
+const gmaProfileLabel = modalContent.closest('#detailsModal').getAttribute('aria-labelledby');
 const gmaActions = gmaCard.querySelector('.gma-actions');
 const gmaSubmitBtn = gmaActions.querySelector('.gma-btn--primary');
 const gmaPayoffRegion = document.getElementById('gmaPayoffRegion');
@@ -143,6 +144,8 @@ const resetObserver = new MutationObserver(mutations => {
             || guessModeWasAbsentDuringBatch);
 
     if (openedOrChangedAthlete) {
+        // A hidden heading still names a dialog when referenced by aria-labelledby.
+        modal.setAttribute('aria-labelledby', heading.id);
         cancelGmaPresentation();
         setGuessMyAgeParam(true);
         // hide the chrono prompt again
@@ -181,6 +184,7 @@ const resetObserver = new MutationObserver(mutations => {
         gmaCard.classList.remove('celebrate-exact', 'celebrate-better');
         clearGmaEphemera();
     } else if (!isGuessMode && gmaWasGuessMode) {
+        modal.setAttribute('aria-labelledby', gmaProfileLabel);
         cancelGmaPresentation();
         clearGmaEphemera();
         modalContent.classList.remove('gma-motion-stopped');
