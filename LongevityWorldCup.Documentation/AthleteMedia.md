@@ -2,7 +2,9 @@
 
 The story ring and [Athlete media](https://longevityworldcup.com/stories) use [one catalog](../LongevityWorldCup.Website/wwwroot/assets/athlete-media.json). Each record describes one publication. Give a shared panel one record and list every participant with a profile in `credits`. Use `guests` for other named participants.
 
-The first two items for each athlete are the opening picks. On later visits, new additions appear first until opened. The browser remembers opens locally across profiles. Catching up never removes a story. The catalog has no effect on the Podcast badge, Pro discounts, rankings or Events.
+The first two items for each athlete are the opening picks. On later visits, new additions appear first until opened. The browser remembers opens locally across profiles. Catching up never removes a story. Each viewed story gets a check and grays out immediately. Profile and podium rings keep the full count and turn gray when the visitor catches up. Use `/stories#athletes` to find an athlete, `/stories#athlete/martin-helstab` for a collection and `/stories#story/<id>` to share a single story.
+
+The original 23 podcast guests keep their free Pro upgrade. Only the guest slugs in `proUpgradeFor` on the corresponding Immortal Combat interviews qualify. Other participants and ordinary new stories earn no discount. The catalog replaces the old link field and the Podcast badge. Historical Events still point to the interview.
 
 ## Update the collection
 
@@ -16,10 +18,17 @@ node Scripts/athlete-media.mjs --links
 ```
 
 1. Check candidate names against the [video index](AgentKnowledgeBase/youtube/nopara73_adam_ficsor_youtube_videos.md), the recording or transcript and the athlete's profile. Skip uncertain matches. Choose specific works from an athlete's own site or a publisher. Avoid importing entire feeds.
-2. Use `--refresh` to add missing YouTube episodes linked from athlete profiles. Edit their provisional titles in the catalog. Existing selections and titles are preserved.
-3. For other additions, pass a JSON array of reviewed records to `--add`. Copy an example from the catalog. Use roster folder names as credit keys, with `by` for authors, `with` for participants and `about` for subjects. Supply a descriptive title, HTTPS source URL, publisher, format and `watch`, `listen` or `read`. Only include known dates, durations and languages. Use `full` for the verified parent of a clip and `alternates` for other links to the same publication. Set `featured` to include the story in the carousel on Athlete media.
-4. Run the script without options to validate offline. It rejects conflicting credits, duplicate links and missing parent recordings. Saving uses a temporary file and an atomic rename after validation. To require working HTTP responses before saving, include `--links` on the same command as `--refresh`. Some publishers block HEAD requests. Check those links individually before removing a story.
-5. Review the catalog diff and run `AthleteMediaBrowserTests`. Confirm short and long collections on a phone and a desktop.
+2. Keep each story’s `id` unchanged when correcting a title or URL. The importer assigns a stable ID on first save. If the title cannot generate a unique ID, supply a short, descriptive lowercase ID with hyphens.
+3. For additions, pass a JSON array of reviewed records to `--add`. Copy an example from the catalog. Use roster folder names as credit keys, with `by` for authors, `with` for participants and `about` for subjects. Supply a descriptive title, HTTPS source URL, publisher, format and `watch`, `listen` or `read`. Only include known dates, durations and languages. Use `full` for the verified parent of a clip and `alternates` for other links to the same publication. Set `featured` to include the story in the carousel on Athlete media.
+4. On a weekly run, add `--week-ending YYYY-MM-DD` to the `--add` command using the preceding Sunday. The importer accepts only new stories dated within those seven days and rejects new upgrade credits. Run the same import twice to check that the second pass changes nothing.
+5. Run the script without options to validate offline. It rejects conflicting credits, duplicate links and missing parent recordings. Saving uses a temporary file and an atomic rename after validation. To require working HTTP responses before saving, include `--links` on the same command as `--refresh`. Some publishers block HEAD requests. Check those links individually before removing a story.
+6. Review the catalog diff and run `AthleteMediaBrowserTests`. Confirm short and long collections on a phone and a desktop.
+
+## December 2026 review
+
+The review added 65 stories across eight languages. The catalog grew to 185 stories for 49 athletes. The additions include 29 videos, 31 audio episodes and five written works. The two Max excerpts match the original interview transcript. Benjamin Garden’s first-person video and its companion Short both credit The Longevity Athlete.
+
+All 76 YouTube entries returned a video title and channel from the World Cup’s [YouTube preview service](../LongevityWorldCup.Website/Controllers/YouTubePreviewController.cs). Check playback and publication dates separately. A channel name alone cannot confirm who is speaking in a clip.
 
 ## Launch coverage
 

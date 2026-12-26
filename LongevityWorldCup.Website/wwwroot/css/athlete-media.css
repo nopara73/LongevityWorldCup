@@ -8,15 +8,14 @@
 #detailsModal :is(.guess-mode,.is-loading,.has-load-error) .am-ring { display:none; }
 #detailsModal .am-orbit {
     position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none;
-    filter:drop-shadow(0 0 4px #37e3de5c);
 }
-#detailsModal .am-orbit circle {
-    pointer-events:stroke; stroke:currentColor; stroke-width:1.95; fill:none;
-    stroke-dasharray:174 6; stroke-dashoffset:87; stroke-linecap:round; cursor:pointer;
+#detailsModal .am-orbit circle { fill:none; }
+#detailsModal .am-orbit .am-target { pointer-events:stroke; stroke:transparent; stroke-width:7; cursor:pointer; }
+#detailsModal .am-orbit .am-track { stroke:#86939c; stroke-width:1.3; }
+#detailsModal .am-orbit .am-unread {
+    stroke:#64e5e0; stroke-width:2; stroke-linecap:round; filter:drop-shadow(0 0 4px #37e3de5c);
 }
-#detailsModal .am-ring.am-caught { color:#8196a1; }
-#detailsModal .am-caught .am-orbit { filter:none; }
-#detailsModal .am-caught circle { stroke-width:1.3; stroke-dasharray:none; }
+#detailsModal .am-ring:focus-visible { outline:none; box-shadow:none; }
 #detailsModal .am-badge svg { display:block; flex:none; }
 #detailsModal .am-badge {
     position:absolute; width:max-content; top:22%; left:89%; transform:translate(-19%,-50%);
@@ -28,7 +27,7 @@
 }
 #detailsModal .am-badge::before { content:""; position:absolute; inset:-6px 0; }
 #detailsModal .am-caught .am-badge { color:#edf6fc; background:#24313b; border:1px solid #72818a; }
-#detailsModal .am-ring:hover .am-badge { background:#bcfff5; color:#092932; }
+#detailsModal .am-ring:not(.am-caught):hover .am-badge { background:#bcfff5; color:#092932; }
 #detailsModal .am-ring:focus-visible .am-badge { outline:3px solid white; outline-offset:4px; }
 #detailsModal #athlete-profile .portrait-wrapper:has(.am-ring:hover) #modalProfilePic { transform:none; }
 @media(max-width:360px) {
@@ -99,6 +98,10 @@
     clip-path:polygon(0 48%,6% 41%,9% 14%,12% 31%,15% 19%,18% 41%,23% 28%,28% 42%,32% 11%,34% 28%,37% 3%,42% 36%,47% 20%,52% 43%,59% 32%,63% 19%,66% 42%,70% 30%,74% 39%,80% 7%,84% 31%,89% 23%,93% 40%,100% 48%,100% 52%,93% 60%,89% 77%,84% 69%,80% 93%,74% 61%,70% 70%,66% 58%,63% 81%,59% 68%,52% 57%,47% 80%,42% 64%,37% 97%,34% 72%,32% 89%,28% 58%,23% 72%,18% 59%,15% 81%,12% 69%,9% 86%,6% 59%,0 52%);
 }
 .am-tile { display:block; flex:none; position:relative; overflow:hidden; border-radius:9px; }
+.am-thumbnail { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.am-wave.am-tone-1 { transform:scaleX(-1); background:linear-gradient(90deg,#b7a4ff,#9bd3f1,#ffd3ed); }
+.am-wave.am-tone-2 { background:linear-gradient(90deg,#ffb889,#fff3b3,#fc99ab); }
+.am-wave.am-tone-3 { transform:scaleX(-1); background:linear-gradient(90deg,#73e5be,#cef3a7,#61e8e4); }
 .am-tile i { position:absolute; left:6px; bottom:6px; display:flex; align-items:center; justify-content:center; gap:5px;
     border-radius:22px; padding:5px; background:#04121cda; color:#fff; border:1px solid #ffffff33; font:700 12px Roboto,sans-serif; }
 html:has(dialog.am-dialog[open]) { overflow:hidden; }
@@ -341,13 +344,81 @@ dialog.am-dialog .am-full { align-self:flex-start; color:var(--am-teal); margin-
 .am-imprint {
     display:grid; place-items:center; width:100%; padding:0 7% 3%;
     letter-spacing:-.04em; color:white; text-align:center;
-    font:bold min(15cqw,24cqh) Georgia,serif;
+    font:bold min(14cqw,21cqh)/1.08 Georgia,serif; overflow-wrap:anywhere;
     background:linear-gradient(140deg,#98272c,#c04f43);
 }
 .am-imprint.am-color-1 { background:linear-gradient(140deg,#5a4c85,#3a2c4c); }
 .am-imprint.am-color-2 { background:linear-gradient(140deg,#244071,#275f91); }
 .am-imprint.am-color-3 { color:#24384a; background:linear-gradient(140deg,#fcf5de,#dfd2b0); }
 .am-imprint.am-color-4 { background:linear-gradient(140deg,#34726d,#13434d); }
-.am-visual .am-imprint { font-size:min(15cqw,18cqh); }
-.am-tile:has(.am-cup) i { display:none; }
+.am-visual .am-imprint { font-size:min(15cqw,18cqh); overflow-wrap:anywhere; }
+.am-tile:has(.am-cup, .am-read .am-imprint) i { display:none; }
 .am-visual .am-listen .am-wave { left:10%; right:10%; }
+
+:is(.am-dialog,main[id=athlete-media]) button[data-viewed]:focus-visible { outline-color:#c0d0d9; }
+:is(.am-shelf,#athlete-media) [data-viewed] .am-art { filter:grayscale(1) brightness(.73); }
+:is(.am-shelf,#athlete-media) [data-viewed] .am-tile i { color:#d1d9de; background:#16212b; }
+dialog.am-dialog .am-items [data-viewed] strong, #athlete-media .am-card[data-viewed] strong { color:#b6c2ca; }
+.am-viewed {
+    display:inline-grid; flex:none; place-items:center; border-radius:50%; width:21px; height:21px;
+    color:#dce5ea; border:1px solid #92a1ab; background:#21303b;
+}
+.am-card .am-viewed { position:absolute; top:8px; right:8px; }
+.am-feedback {
+    position:absolute; top:68px; right:var(--pad); z-index:2; max-width:calc(100% - 2 * var(--pad));
+    border-radius:14px; box-shadow:0 4px 20px #020a1166; background:#224453;
+    color:white; padding:8px 14px; font-weight:bold; font-size:14px;
+}
+.am-feedback:empty { display:none; }
+.am-feedback input { width:100%; min-width:0; color:white; background:none; border:none; }
+#athlete-media .am-heading h1 { margin-right:auto; }
+#athlete-media #am-directory { gap:5px; font-weight:bold; font-size:15px; min-height:44px; border-radius:24px; }
+#am-directory:hover, #am-selection a:first-of-type:hover { color:var(--am-teal); }
+.am-avatars { display:flex; margin-right:4px; padding-left:9px; }
+.am-avatars .am-portrait { margin-left:-9px; width:32px; height:32px; border:2px solid var(--am-dark); }
+#am-selection { display:flex; align-items:center; gap:16px; padding:16px 0 24px; }
+#am-selection .am-circle { margin-left:auto; }
+#am-selection .am-portrait { width:72px; height:72px; }
+#athlete-media #am-selection h2 { letter-spacing:-.6px; font-weight:bold; font-size:clamp(22px,3vw,33px); line-height:1.15; }
+#athlete-media #am-selection div a { color:var(--am-teal); font-size:15px; margin-top:6px; }
+#athlete-media #am-results.am-people-list { gap:0 32px; }
+#athlete-media .am-people-list a {
+    gap:14px; border-bottom:1px solid var(--am-line); padding:15px 0; justify-content:flex-start; overflow-wrap:anywhere;
+}
+.am-people-list .am-portrait { width:52px; height:52px; }
+#athlete-media .am-people-list strong { font-size:18px; font-weight:bold; line-height:1.15; }
+#athlete-media .am-people-list small { display:block; font-size:14px; color:var(--am-muted); margin-top:4px; }
+.am-people-list a svg { margin-left:auto; color:var(--am-muted); }
+#athlete-media .am-people-list a:hover, #athlete-media .am-people-list a:hover svg { color:var(--am-teal); }
+#athlete-media #am-filters [data-refine] { padding:0; width:40px; margin-left:auto; }
+#am-filters [aria-expanded=true], #am-filters .am-active { color:var(--am-teal); border-color:var(--am-teal); }
+#am-refine { margin-top:12px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+#athlete-media #am-refine :is(button,select) {
+    font:600 14px/1.3 Roboto,Arial,sans-serif; border:1px solid #ffffff38; background:#20313e;
+    border-radius:22px; min-height:38px; padding:0 13px; color:var(--am-ink); max-width:100%;
+}
+#athlete-media #am-refine button[aria-pressed=true] { color:#08282f; background:var(--am-teal); }
+#athlete-media #am-refine select { margin-left:auto; width:auto; cursor:pointer; }
+@media(max-width:900px) {
+    .am-search { width:100%; }
+}
+@media(max-width:465px) {
+    .am-heading { gap:10px; }
+    .am-avatars { display:none; }
+    #athlete-media .am-heading h1 { font-size:clamp(23px,7.5vw,30px); }
+    #athlete-media #am-directory { font-size:14px; gap:2px; }
+    #athlete-media #am-filters button { padding-inline:clamp(8px,2.6vw,12px); font-size:14px; }
+    #athlete-media #am-refine :is(button,select) { padding-inline:10px; margin:0; }
+    #am-selection .am-portrait { width:54px; height:54px; }
+    #am-selection { gap:11px; padding:4px 0 19px; }
+    dialog.am-dialog .am-detail .am-top { gap:6px; }
+    dialog.am-dialog .am-detail [data-back] { padding-inline:11px; }
+}
+@media(max-width:300px) {
+    .am-people-list .am-portrait, #am-selection .am-portrait { display:none; }
+    #athlete-media #am-filters [data-refine] { margin-left:0; }
+}
+@media(max-width:215px) {
+    dialog.am-dialog .am-detail .am-top>span { display:none; }
+    dialog.am-dialog .am-detail .am-top :is([data-back],button.am-circle) { width:36px; height:36px; }
+}

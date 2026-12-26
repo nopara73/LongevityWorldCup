@@ -1748,8 +1748,7 @@ html body .leaderboard table th {
     vertical-align: middle;
 }
 
-.leaderboard .badge-personal,
-.leaderboard .badge-podcast {
+.leaderboard .badge-personal {
     margin: 0;
     background: transparent !important;
     border: 0 !important;
@@ -1759,9 +1758,7 @@ html body .leaderboard table th {
 }
 
 .leaderboard .badge-personal:hover,
-.leaderboard .badge-podcast:hover,
-.leaderboard .badge-personal:focus-visible,
-.leaderboard .badge-podcast:focus-visible {
+.leaderboard .badge-personal:focus-visible {
     background: var(--lwc-surface-muted) !important;
     color: var(--lwc-accent) !important;
     box-shadow: none;

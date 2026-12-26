@@ -494,6 +494,40 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
     }
 
+    private static Dictionary<string, (int Count, string? Upgrade)> ReadStoryIndex(string webRoot)
+    {
+        var result = new Dictionary<string, (int Count, string? Upgrade)>(StringComparer.OrdinalIgnoreCase);
+        var path = Path.Combine(webRoot, "assets", "athlete-media.json");
+        if (!File.Exists(path)) return result;
+
+        using var catalog = JsonDocument.Parse(File.ReadAllBytes(path));
+        foreach (var story in catalog.RootElement.EnumerateArray())
+        {
+            var credits = story.GetProperty("credits");
+            foreach (var credit in credits.EnumerateObject())
+            {
+                var (count, upgrade) = result.GetValueOrDefault(credit.Name);
+                result[credit.Name] = (count + 1, upgrade);
+            }
+
+            if (!story.TryGetProperty("proUpgradeFor", out var guests)) continue;
+            var id = story.GetProperty("id").GetString();
+            foreach (var guest in guests.EnumerateArray())
+            {
+                var slug = guest.GetString();
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(slug)
+                    || story.GetProperty("source").GetString() != "Immortal Combat"
+                    || story.GetProperty("format").GetString() != "interview"
+                    || !credits.TryGetProperty(slug, out var role) || role.GetString() != "with")
+                    throw new InvalidDataException($"Invalid Pro upgrade credit on story {id}.");
+                var current = result[slug];
+                result[slug] = (current.Count, current.Upgrade ?? id);
+            }
+        }
+
+        return result;
+    }
+
     private async Task<(JsonArray Active, JsonArray Archived)> LoadAthletesAsync(
         List<FailedThumbnail> failedThumbnails, CancellationToken cancellationToken = default)
     {
@@ -506,6 +540,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         // Each image is published before the next athlete reuses this scan's buffer.
         using var portraitBuffer = new MemoryStream();
         var activeGeneratedProfileAssets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var stories = ReadStoryIndex(_env.WebRootPath);
         var athletesDir = Path.Combine(_env.WebRootPath, "athletes");
         var files = Directory.EnumerateFiles(athletesDir, "athlete.json", SearchOption.AllDirectories);
 
@@ -544,6 +579,16 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
             // so we can look up this JsonObject later by slug
             athlete["AthleteSlug"] = folderName.Replace('-', '_'); // e.g. "michelle_franz_montan"
+
+            // Both values come only from the editorial catalog. A story count
+            // alone never entitles an athlete to a discount.
+            athlete.Remove("ProUpgradeStoryId");
+            athlete.Remove("StoryCount");
+            if (stories.TryGetValue(folderName, out var media))
+            {
+                athlete["StoryCount"] = media.Count;
+                if (media.Upgrade is not null) athlete["ProUpgradeStoryId"] = media.Upgrade;
+            }
 
             portraitTime.Start();
             // PROFILE PIC: look for "{key}.*" in that same folder
@@ -1523,17 +1568,17 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     private static IReadOnlyList<AthleteForX> BuildAthletesForX(JsonArray snapshot)
     {
         var order = BuildRankingsOrder(snapshot, DateTime.UtcNow);
-        var extBySlug = new Dictionary<string, (string? PodcastLink, string? XHandle, string? MediaContact, string? DisplayName, string? ThreadsHandle, string? InstagramHandle)>(StringComparer.OrdinalIgnoreCase);
+        var extBySlug = new Dictionary<string, (string? EpisodeUrl, string? XHandle, string? MediaContact, string? DisplayName, string? ThreadsHandle, string? InstagramHandle)>(StringComparer.OrdinalIgnoreCase);
         foreach (var o in snapshot.OfType<JsonObject>())
         {
             var slug = o["AthleteSlug"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(slug)) continue;
-            var link = o["PodcastLink"]?.GetValue<string>() ?? o["podcastLink"]?.GetValue<string>();
+            var storyId = o["ProUpgradeStoryId"]?.GetValue<string>();
             var media = o["MediaContact"]?.GetValue<string>();
             var displayName = o["DisplayName"]?.GetValue<string>();
             var handle = AthleteSocialProfiles.ResolveMention(o, SocialPlatform.X);
             extBySlug[slug] = (
-                string.IsNullOrWhiteSpace(link) ? null : link.Trim(),
+                string.IsNullOrWhiteSpace(storyId) ? null : "https://longevityworldcup.com/stories#story/" + Uri.EscapeDataString(storyId),
                 handle,
                 string.IsNullOrWhiteSpace(media) ? null : media.Trim(),
                 string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim(),
@@ -1559,7 +1604,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             if (o["PhenoAgeDiffFromBaseline"] is JsonValue pdv && pdv.TryGetValue<double>(out var pd)) phenoDiff = pd;
             double? bortzDiff = null;
             if (o["BortzAgeDiffFromBaseline"] is JsonValue bdv && bdv.TryGetValue<double>(out var bd)) bortzDiff = bd;
-            list.Add(new AthleteForX(slug, name, rank, lowestPheno, lowestBortz, chrono, phenoDiff, bortzDiff, ext.PodcastLink, ext.XHandle, ext.MediaContact, ext.ThreadsHandle, ext.InstagramHandle));
+            list.Add(new AthleteForX(slug, name, rank, lowestPheno, lowestBortz, chrono, phenoDiff, bortzDiff, ext.EpisodeUrl, ext.XHandle, ext.MediaContact, ext.ThreadsHandle, ext.InstagramHandle));
         }
         return list;
     }

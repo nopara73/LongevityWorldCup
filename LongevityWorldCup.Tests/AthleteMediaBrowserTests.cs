@@ -40,6 +40,13 @@ public sealed class AthleteMediaBrowserTests(
         var count = await list.CountAsync();
         Assert.True(count > 2);
         Assert.Equal($"{count} stories", total);
+        await Assertions.Expect(page.Locator(".am-ring .am-unread")).ToHaveCountAsync(2);
+        await list.First.ClickAsync();
+        await Assertions.Expect(page.Locator(".am-ring .am-unread")).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(list.First.Locator(".am-art")).ToHaveCSSAsync("filter", "grayscale(1) brightness(0.73)");
+        await Assertions.Expect(list.First.Locator(".am-viewed")).ToBeVisibleAsync();
+        await Assertions.Expect(list.Nth(1).Locator(".am-viewed")).ToHaveCountAsync(0);
         await list.First.ClickAsync();
         await Assertions.Expect(page.Locator(".am-detail .am-action")).ToHaveAttributeAsync("target", "_blank");
         await page.Keyboard.PressAsync("ArrowRight");
@@ -48,6 +55,8 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(page.Locator(".am-shelf")).ToContainTextAsync("Caught up");
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator(".am-caught .am-badge")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".am-unread")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".am-track")).ToHaveCSSAsync("stroke", "rgb(134, 147, 156)");
         await page.ReloadAsync();
         await page.Locator(".am-caught .am-badge").ClickAsync();
         await Assertions.Expect(list).ToHaveCountAsync(count);
@@ -109,6 +118,93 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(page.Locator(".am-full")).ToHaveAttributeAsync("href", "https://www.youtube.com/watch?v=b3D1k1-w9K4");
     }
 
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1280)]
+    public async Task DirectoryLinksToCollectionsAndIndividualStories(int width)
+    {
+        await using var context = await ContextAsync(width);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/stories");
+        await page.Locator("#am-directory").ClickAsync();
+        var search = page.Locator(".am-search input");
+        await search.FillAsync("helstab");
+        await page.Locator("#am-results a[href='#athlete/martin-helstab']").ClickAsync();
+        await Assertions.Expect(page.Locator("#am-selection")).ToContainTextAsync("Martin Helstáb");
+        var card = page.Locator(".am-card").First;
+        var title = await card.Locator("strong").InnerTextAsync();
+        await card.ClickAsync();
+        await Assertions.Expect(page.Locator(".am-detail h2")).ToHaveTextAsync(title);
+        Assert.Contains("/stories#story/", page.Url);
+        var shared = await context.NewPageAsync();
+        await shared.GotoAsync(page.Url);
+        await Assertions.Expect(shared.Locator(".am-detail h2")).ToHaveTextAsync(title);
+        await shared.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(shared.Locator(".am-dialog")).ToBeHiddenAsync();
+        await Assertions.Expect(shared.Locator(".am-lead")).ToBeVisibleAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(card.Locator(".am-viewed")).ToBeVisibleAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(search).ToHaveValueAsync("helstab");
+        await Assertions.Expect(page.Locator("#am-results a")).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1280)]
+    public async Task PodiumRingOpensTheFullCollectionAndKeepsItsCountAfterCatchingUp(int width)
+    {
+        await using var context = await ContextAsync(width);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var ring = page.Locator(".podium-stories").First;
+        var total = int.Parse(await ring.InnerTextAsync());
+        var href = await ring.GetAttributeAsync("href");
+        var name = await ring.Locator("xpath=ancestor::div[contains(@class,'podium-item')]").Locator(".athlete-name").InnerTextAsync();
+        await ring.ClickAsync();
+        Assert.EndsWith(href!, page.Url);
+        await Assertions.Expect(page.Locator("#am-selection h2")).ToHaveTextAsync(name);
+        await Assertions.Expect(page.Locator("#am-status")).ToHaveTextAsync(total == 1 ? "1 story" : $"{total} stories");
+        for (var index = 0; index < Math.Min(2, total); index++)
+        {
+            await page.Locator(".am-card").Nth(index).ClickAsync();
+            await page.Locator("[data-close]").ClickAsync();
+            await Assertions.Expect(page.Locator(".am-dialog")).ToBeHiddenAsync();
+        }
+        await page.GoBackAsync();
+        await Assertions.Expect(ring).ToHaveAttributeAsync("data-unread", "0");
+        await Assertions.Expect(ring).ToHaveTextAsync(total.ToString());
+    }
+
+    [Fact]
+    public async Task CatalogIsTheOnlySourceForStoryCountsAndGuestUpgradeCredits()
+    {
+        await using var context = await ContextAsync(390);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/play");
+        var errors = await page.EvaluateAsync<string[]>("""
+            async () => {
+                const stories = await (await fetch('/assets/athlete-media.json')).json();
+                const roster = await (await fetch('/api/data/athletes')).json();
+                const failed = [];
+                for (const athlete of roster) {
+                    const slug = athlete.AthleteSlug;
+                    const entries = stories.filter(s => s.credits[slug]);
+                    const credit = entries.find(s => s.proUpgradeFor?.includes(slug));
+                    const price = window.proDiscounts.buildDiscountBreakdown(athlete);
+                    const guest = price.components.find(c => c.kind === 'proUpgradeStory');
+                    if ('PodcastLink' in athlete || athlete.Badges?.some(b => (b.Label ?? b.BadgeLabel) === 'Podcast')
+                        || (athlete.StoryCount ?? 0) !== entries.length || (athlete.ProUpgradeStoryId ?? null) !== (credit?.id ?? null)
+                        || (credit ? guest?.percent !== 100 || price.finalPriceUsd !== 0 : !!guest)) failed.push(slug);
+                }
+                return failed;
+            }
+            """);
+        Assert.Empty(errors);
+    }
+
+
     [Fact]
     public async Task BrowseFindsAuthoredWorkAndRecoversFromAnUnavailableCatalog()
     {
@@ -120,7 +216,8 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(retry).ToBeVisibleAsync();
         await page.UnrouteAsync("**/assets/athlete-media.json*");
         await retry.ClickAsync();
-        await page.Locator("#am-filters [data-filter=by]").ClickAsync();
+        await page.Locator("#am-filters [data-refine]").ClickAsync();
+        await page.Locator("#am-refine [data-filter=by]").ClickAsync();
         await page.Locator("#athlete-media input").FillAsync("Klaus Townsend");
         await page.Locator(".am-card").First.ClickAsync();
         await Assertions.Expect(page.Locator(".am-credits a[href='/athlete/klaus-townsend']")).ToBeVisibleAsync();

@@ -1523,6 +1523,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     phenoRankResult: phenoRankResult,
                     bortzRankResult: bortzRankResult,
                     personalLink: athlete.PersonalLink,
+                    storyCount: athlete.StoryCount,
                     profilePic: athlete.ProfilePic,
                     profilePicThumb: athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb || athlete.ProfilePic,
                     profileImageId: athlete.ProfileImageId,
@@ -1540,7 +1541,6 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     bortzAgeImprovement: Number.isFinite(athlete.BortzAgeImprovementFromWorst)
                         ? athlete.BortzAgeImprovementFromWorst
                         : null,
-                    podcastLink: athlete.PodcastLink,
                     lastMonthRank: lastMonthRank,
                     placements: athlete.Placements || [],
                     rankImproved: rankImproved,
@@ -2254,7 +2254,7 @@ function renderMediaContact(contact, isPodium, athleteName) {
 function updatePodiumLinks(row, athlete) {
     const template = document.createElement('template');
     template.innerHTML = renderPersonalLink(athlete.personalLink, athlete.displayName)
-        + renderPodcastLink(athlete.podcastLink, athlete.displayName)
+        + renderStoryCount(athlete)
         + renderMediaContact(athlete.mediaContact, true, athlete.displayName);
 
     // Keep the original link (and keyboard focus) when the live destination agrees.
@@ -2277,19 +2277,39 @@ function updatePodiumLinks(row, athlete) {
     desired.forEach((link, index) => {
         if (row.children[index] !== link) row.insertBefore(link, row.children[index] || null);
     });
+    syncPodiumRings(row);
 }
+
+function renderStoryCount({ storyCount: count, athleteSlug, displayName }) {
+    if (!Number.isInteger(count) || count < 1 || !athleteSlug) return '';
+    const label = escapeHtml(`Open ${count} ${count === 1 ? 'story' : 'stories'} about or by ${displayName}`);
+    const path = '/stories#athlete/' + encodeURIComponent(athleteSlug.replaceAll('_', '-'));
+    return `<a href="${path}" class="personal-link-icon podium-stories" data-athlete="${escapeHtml(athleteSlug)}" aria-label="${label}" title="${label}"><span>${count}</span></a>`;
+}
+
+// Reuse the visitor's progress without downloading the media catalog on the leaderboard.
+function syncPodiumRings(root) {
+    for (const link of root.querySelectorAll('.podium-stories')) {
+        try {
+            const key = 'lwc.athlete-media.v1.resolved.' + link.dataset.athlete;
+            const total = Number(link.textContent);
+            const resolved = Number(localStorage.getItem(key) ?? Math.max(0, total - 2));
+            link.dataset.unread = String(Math.max(0, total - resolved));
+            link.toggleAttribute('data-single', total === 1);
+        } catch { /* Browsing also works with storage disabled. */ }
+    }
+}
+function refreshPodiumRings() { syncPodiumRings(runtimeRoot); }
+window.addEventListener('pageshow', refreshPodiumRings);
+window.addEventListener('athlete-story-progress', refreshPodiumRings);
+window.addEventListener('storage', event => {
+    if (!event.key || event.key.startsWith('lwc.athlete-media.v1.resolved.')) refreshPodiumRings();
+});
 
 function renderPersonalLink(link, athleteName) {
     const href = window.normalizeWebUrl(link);
     if (!href) return '';
     return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" class="personal-link-icon podium-personal-link" aria-label="Visit athlete's personal page" title="${escapeHtml(`Visit personal page of ${athleteName}`)}"></a>`;
-}
-
-function renderPodcastLink(link, athleteName) {
-    const href = window.normalizeWebUrl(link);
-    if (!href) return '';
-    const label = escapeHtml(`Listen to ${athleteName}'s podcast appearance`);
-    return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" class="personal-link-icon podium-podcast-link" aria-label="${label}" title="${label}"></a>`;
 }
 
 const modal = getRuntimeElementById("detailsModal");

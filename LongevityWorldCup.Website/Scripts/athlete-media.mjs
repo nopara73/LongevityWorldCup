@@ -7,13 +7,20 @@ import { parseArgs } from 'node:util';
 
 const { values } = parseArgs({ options: {
     refresh: { type: 'boolean' }, links: { type: 'boolean' },
-    candidates: { type: 'boolean' }, add: { type: 'string' }
+    candidates: { type: 'boolean' }, add: { type: 'string' }, 'week-ending': { type: 'string' }
 }});
 const web = fileURLToPath(new URL('../wwwroot/', import.meta.url));
 const path = join(web, 'assets/athlete-media.json');
 const index = join(web, '../../LongevityWorldCup.Documentation/AgentKnowledgeBase/youtube/nopara73_adam_ficsor_youtube_videos.md');
 const json = file => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 const published = json(path);
+const ids = new Set();
+const needsIds = published.some(entry => !entry.id);
+const validDate = date => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date))
+    && new Date(date).toISOString().slice(0, 10) === date;
+const end = values['week-ending'];
+if (end !== undefined && (!validDate(end) || !values.add)) throw Error('Use --week-ending YYYY-MM-DD with --add.');
+const begin = end && new Date(Date.parse(end) - 6 * 86400000).toISOString().slice(0, 10);
 const roster = new Map();
 for (const folder of readdirSync(join(web,'athletes'), { withFileTypes:true })) {
     if (folder.isDirectory()) roster.set(folder.name, json(join(folder.parentPath, folder.name, 'athlete.json')));
@@ -53,8 +60,7 @@ function register(entry, importing = false) {
     }
     if ('rank' in entry && (!Number.isInteger(entry.rank) || entry.rank < 1)) throw Error('Invalid placement on ' + entry.url);
     if ('featured' in entry && typeof entry.featured !== 'boolean') throw Error('Invalid featured flag on ' + entry.url);
-    if (entry.date && (!/^\d{4}-\d{2}-\d{2}$/.test(entry.date)
-        || new Date(entry.date).toISOString().slice(0,10) !== entry.date)) throw Error('Invalid date ' + entry.date);
+    if (entry.date && !validDate(entry.date)) throw Error('Invalid date ' + entry.date);
     if (entry.language) new Intl.DisplayNames(['en'], {type:'language'}).of(entry.language);
     if (entry.guests && !entry.guests.every(text)) throw Error('Invalid guest on ' + entry.url);
     if (entry.cover && !['run','mic','cup'].includes(entry.cover)) throw Error('Unknown artwork ' + entry.cover);
@@ -70,6 +76,16 @@ function register(entry, importing = false) {
             return false;
         }
     }
+    if (importing && end && (!entry.date || entry.date < begin || entry.date > end)) {
+        throw Error(`Outside ${begin} through ${end} or undated: ${entry.url}`);
+    }
+    // Public story links must survive a title edit, a source redirect or a reordered catalog.
+    entry.id ??= entry.title.normalize('NFKD').replace(/\p{Mark}/gu, '').toLowerCase()
+        .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    if (typeof entry.id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.id) || ids.has(entry.id)) {
+        throw Error('Choose a distinct story ID for ' + entry.url);
+    }
+    ids.add(entry.id);
     for (const url of [entry.url, ...(entry.alternates || [])]) {
         const key = identity(url);
         if (known.has(key)) throw Error('Duplicate publication ' + url);
@@ -84,21 +100,13 @@ if (values.add) {
     }
 }
 
-let links = 0;
-for (const [slug,athlete] of roster) {
-    const url = athlete.PodcastLink?.trim();
-    if (!url) continue;
-    links++;
-    const key = identity(url);
-    if (!known.has(key) && values.refresh && key.startsWith('video:')) {
-        const entry = {
-            title:(athlete.DisplayName || athlete.Name) + ' on the podcast', url,
-            source:'Immortal Combat', kind:'watch', format:'interview', credits:{ [slug]:'with' }
-        };
-        register(entry);
-        source.push(entry);
-    }
-    if (!known.get(key)?.credits[slug]) throw Error(`Missing or conflicting episode for ${slug} at ${url}`);
+const upgrades = new Set();
+for (const entry of source) {
+    if (!('proUpgradeFor' in entry)) continue;
+    if (!Array.isArray(entry.proUpgradeFor) || entry.source !== 'Immortal Combat' || entry.format !== 'interview'
+        || entry.proUpgradeFor.some(slug => entry.credits[slug] !== 'with')) throw Error('Invalid Pro credit ' + entry.url);
+    if (end && !published.includes(entry)) throw Error('Weekly additions cannot grant a Pro upgrade.');
+    for (const slug of entry.proUpgradeFor) upgrades.add(slug);
 }
 for (const entry of source) {
     if (entry.format === 'clip' && !entry.full) throw Error('Missing full recording ' + entry.url);
@@ -135,8 +143,8 @@ if (values.links) {
 }
 const count = kind => source.filter(s => s.kind === kind).length;
 const athletes = new Set(source.flatMap(s => Object.keys(s.credits)));
-console.log(`${source.length} stories for ${athletes.size} athletes. ${count('watch')} video, ${count('listen')} audio, ${count('read')} written. All ${links} podcast links covered. ${videos.size} videos scanned.`);
-if (source.length !== published.length) {
+console.log(`${source.length} stories for ${athletes.size} athletes. ${count('watch')} video, ${count('listen')} audio, ${count('read')} written. ${upgrades.size} Pro upgrade credits. ${videos.size} videos scanned.`);
+if (source.length !== published.length || needsIds) {
     if (!values.refresh) throw Error('Dry run. Pass --refresh to save reviewed additions.');
     const tmp = path + '.' + process.pid + '.tmp';
     writeFileSync(tmp,'[\n' + source.map(s => '  ' + JSON.stringify(s)).join(',\n') + '\n]\n', {flag:'wx'});

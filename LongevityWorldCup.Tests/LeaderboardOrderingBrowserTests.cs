@@ -845,11 +845,11 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await NavigateAsync(page, "/leaderboard?sort=flag&then=hba1c");
         await Loaded(page);
         var row = page.Locator("tr[data-athlete-name='HealthOptimisers']");
-        // The test host has no live awards. Render this athlete's podcast link and submission badge.
+        // The test host has no live awards. Render this athlete's personal link and submission badge.
         await row.EvaluateAsync("""
             async row => {
                 const athlete = (await window.getSharedAthletes()).find(a => a.Name === row.dataset.athleteName);
-                window.setBadges({ ...athlete, Badges: [{ Label: 'Podcast' }, { Label: '≥2 submissions' }] }, row.querySelector('.athlete-td'));
+                window.setBadges({ ...athlete, PersonalLink: 'https://example.org', Badges: [ { Label: '≥2 submissions' }] }, row.querySelector('.athlete-td'));
             }
             """);
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);

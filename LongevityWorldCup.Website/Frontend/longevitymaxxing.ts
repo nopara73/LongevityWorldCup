@@ -555,7 +555,6 @@
         ExclusiveLeague?: string | null;
         CrowdAge?: number | null;
         CrowdCount?: number | null;
-        PodcastLink?: string | null;
         PhenoAgeImprovementFromWorst?: number | null;
         BortzAgeImprovementFromWorst?: number | null;
     }
@@ -571,7 +570,6 @@
         generation: string;
         division: string;
         exclusiveLeague: string;
-        podcastLink: string;
         rank?: number | null;
         ageReduction: number | null;
         ageReductionPercent: number | null;
@@ -9184,7 +9182,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             division: String(athlete.Division || "").trim(),
             generation,
             exclusiveLeague: String(athlete.ExclusiveLeague || "").trim(),
-            podcastLink: String(athlete.PodcastLink || "").trim(),
             bestRankCandidates: []
         };
     }
