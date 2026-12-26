@@ -69,6 +69,57 @@ public sealed class JoinComparisonBrowserTests(PlaywrightBrowserFixture browserF
     }
 
     [Fact]
+    public async Task BloodTestChecklistTracksOneDrawAcrossBothListsAndKeepsKeyboardFocusOnMissingMarkers()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1280, Height = 800 }
+        });
+        var page = await context.NewPageAsync();
+        await OpenListsAsync(page);
+        var opener = page.Locator(".join-checklist-open").First;
+        await opener.PressAsync("Enter");
+        var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Blood test checklist" });
+        var amateur = dialog.Locator("[data-track=amateur]");
+        var pro = dialog.Locator("[data-track=pro]");
+        var markers = dialog.GetByRole(AriaRole.Checkbox);
+        var filter = dialog.Locator(".join-checklist-filter");
+        await Assertions.Expect(markers).ToHaveCountAsync(9);
+        await dialog.GetByLabel("Glucose (Blood Sugar)").CheckAsync();
+        await pro.ClickAsync();
+        await Assertions.Expect(markers).ToHaveCountAsync(22);
+        await Assertions.Expect(dialog.GetByRole(AriaRole.Checkbox, new() { Name = "Glucose", Exact = true })).ToBeCheckedAsync();
+        await dialog.GetByLabel("Neutrophils").CheckAsync();
+        await Assertions.Expect(pro).ToContainTextAsync("2 / 22");
+        await Assertions.Expect(amateur).ToContainTextAsync("1 / 9");
+
+        await amateur.ClickAsync();
+        await filter.ClickAsync();
+        await Assertions.Expect(markers).ToHaveCountAsync(8);
+        await markers.First.FocusAsync();
+        for (var left = 8; left > 0; left--)
+        {
+            await Assertions.Expect(markers.First).ToBeFocusedAsync();
+            await page.Keyboard.PressAsync("Space");
+        }
+        await Assertions.Expect(filter).ToBeFocusedAsync();
+        await Assertions.Expect(dialog.GetByText("All biomarkers checked")).ToBeVisibleAsync();
+        await Assertions.Expect(amateur).ToContainTextAsync("9 / 9");
+        await Assertions.Expect(pro).ToContainTextAsync("10 / 22");
+        await pro.ClickAsync();
+        await Assertions.Expect(markers).ToHaveCountAsync(12);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(opener).ToBeFocusedAsync();
+
+        await page.Locator(".join-checklist-open").Last.ClickAsync();
+        await Assertions.Expect(dialog.Locator("input:checked:visible")).ToHaveCountAsync(10);
+        await dialog.GetByText("Clear all").ClickAsync();
+        await Assertions.Expect(dialog.Locator("input:checked")).ToHaveCountAsync(0);
+        await Assertions.Expect(amateur).ToContainTextAsync("0 / 9");
+        await Assertions.Expect(pro).ToContainTextAsync("0 / 22");
+    }
+
+    [Fact]
     public async Task TouchComparisonSurvivesPointerReleaseAndClearsWhenItsListCloses()
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -87,6 +138,14 @@ public sealed class JoinComparisonBrowserTests(PlaywrightBrowserFixture browserF
         await page.Locator(".play-join-card--pro summary").TapAsync();
         await page.Locator(".play-join-card--pro li[data-twin=crp]").TapAsync();
         await Assertions.Expect(page.Locator(".is-twin-lit[data-twin=crp]")).ToHaveCountAsync(2);
+
+        // Back from the checklist must leave the previous Play panel usable.
+        await page.Locator(".play-join-card--pro .join-checklist-open").TapAsync();
+        await Assertions.Expect(page.Locator("#joinChecklist")).ToBeVisibleAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#joinChecklist")).ToBeHiddenAsync();
+        await page.Locator("#newGameBtn").TapAsync();
+        await Assertions.Expect(page.Locator("#joinTrackPanel")).ToBeVisibleAsync();
     }
 
     [Theory]
@@ -106,7 +165,13 @@ public sealed class JoinComparisonBrowserTests(PlaywrightBrowserFixture browserF
         var cards = page.Locator(".play-join-card");
         if (amateur) await cards.First.Locator("summary").ClickAsync();
         if (pro) await cards.Last.Locator("summary").ClickAsync();
-        if (amateur || pro)
+        if (amateur && pro)
+        {
+            await cards.Last.Locator(".join-checklist-open").ClickAsync();
+            await page.Locator("#joinChecklist input:visible").First.CheckAsync();
+            await page.Locator(".join-checklist-filter").ClickAsync();
+        }
+        else if (amateur || pro)
         {
             await page.EvaluateAsync("() => Object.defineProperty(navigator, 'share', { value: undefined })");
             await page.Locator(".play-join-biomarkers-share:visible").First.ClickAsync();
