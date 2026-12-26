@@ -3550,28 +3550,31 @@ function closeModal(options) {
     if (badgeShelf) setModalBadgeExplainer(badgeShelf, null);
 
     currentAthleteModalRequestId++;
-    // Resolve the return synchronously, before measuring the closing transition.
-    // Motion can choose the visible athlete's row without racing scroll unlock.
     const returnFocusTo = resolveAthleteModalOpener(athleteDialogReturnFocus);
     const sharedProfile = Boolean(boardArrival?.pending && !returnFocusTo);
     if (boardArrival) boardArrival.pending = false;
     const closeReturn = { scrollTop: savedBodyScroll, returnFocusTo, sharedProfile };
+
+    // Keep the card and the page behind it still until their shared fade ends.
+    modal.classList.toggle('shared-profile', sharedProfile);
+    modalContent.inert = true;
+    modal.classList.add('fade-out');
+    if (modal._closeTimer) {
+        clearTimeout(modal._closeTimer);
+    }
+    modal._closeTimer = finishAfterTransition(modal, 'opacity', finishClose);
+
+    // Read the locked board after the fade has resolved styles. The row and
+    // transition then share one layout pass, even on a cold profile visit.
     modal.dispatchEvent(new CustomEvent('athlete-dialog-closing', { detail: closeReturn }));
     savedBodyScroll = closeReturn.scrollTop;
     if (sharedProfile && closeReturn.returnFocusTo) {
         boardArrival.landed = closeReturn.returnFocusTo.closest('tr[data-athlete-name], .podium-item');
         syncLeaderboardRankTarget();
     }
-    modal.classList.toggle('shared-profile', sharedProfile && !!boardArrival.landed);
     const returnFocus = captureAthleteModalOpener(closeReturn.returnFocusTo) || athleteDialogReturnFocus;
 
-    // Keep the card and the page behind it still until their shared fade ends.
-    modalContent.inert = true;
-    modal.classList.add('fade-out');
-    if (modal._closeTimer) {
-        clearTimeout(modal._closeTimer);
-    }
-    modal._closeTimer = finishAfterTransition(modal, 'opacity', () => {
+    function finishClose() {
         modal._closeTimer = 0;
         if (!modal.classList.contains('fade-out')) return;
         athleteDialogReturnFocus = null;
@@ -3579,8 +3582,6 @@ function closeModal(options) {
         modal.classList.remove('fade-out');
         modalContent.inert = false;
         releaseAthleteModal();
-        restoreBodyScroll();
-        restoreAthleteHistoryScroll();
 
         if (modalContent.classList.contains('gma-result-ready')) {
             modalContent.classList.remove('guess-mode', 'gma-fast', 'gma-result-ready');
@@ -3595,6 +3596,10 @@ function closeModal(options) {
         // focus can return, adding a long pause after the fade has finished.
 
         resetPageTitle();
+        // Finish the DOM updates before scroll restoration lays out the page
+        // so the focus check below can reuse that layout.
+        restoreBodyScroll();
+        restoreAthleteHistoryScroll();
         const returnFocusElement = resolveAthleteModalOpener(returnFocus);
         const focusTarget = returnFocusElement?.isConnected && !returnFocusElement.closest('[inert], [hidden]')
             && returnFocusElement.getClientRects().length ? returnFocusElement : document.querySelector('a.header-link');
@@ -3608,7 +3613,7 @@ function closeModal(options) {
         }
         focusTarget?.focus({ preventScroll: true });
         modal.dispatchEvent(new Event('athlete-dialog-closed'));
-    });
+    }
 }
 
 function debounceFilterAthletes(trusted) {
