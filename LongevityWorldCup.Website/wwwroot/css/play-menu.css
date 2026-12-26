@@ -2531,6 +2531,9 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
    muted foot band the apply card uses. */
 .play-hub-main .play-join-head {
     position: relative;
+    container: join-heading / inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     width: 100%;
     margin: 0;
     padding: 1.75rem 1.5rem 4.5rem;
@@ -2738,7 +2741,9 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 }
 
 .play-hub-main .play-join-card .play-join-biomarkers summary {
-    padding-inline: 0.9rem 0.6rem;
+    /* The count, checklist result and disclosure arrow must still fit at 200%. */
+    padding-inline: min(0.9rem, 14px) min(0.6rem, 10px);
+    gap: min(0.75rem, 10px);
 }
 
 .play-hub-main .play-join-card .play-join-biomarkers ul {
@@ -3554,6 +3559,47 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     }
 }
 
+.play-join-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.5rem auto 0;
+    padding: 0.4rem 0.9rem;
+    color: color-mix(in srgb, var(--lwc-accent-bright) 50%, white);
+    border: 1px solid color-mix(in srgb, var(--lwc-accent-bright) 55%, transparent);
+    background: color-mix(in srgb, var(--lwc-accent-bright) 8%, transparent);
+    font-size: 0.9375rem;
+    cursor: pointer;
+}
+
+@container join-heading (min-width: 54rem) {
+    .play-join-title { grid-area: 1 / 1; justify-self: center; max-width: calc(100% - 26rem); }
+    .play-join-check { grid-area: 1 / 1; place-self: start end; max-width: 13rem; margin: 0; }
+}
+
+.play-join-check:is(:hover, :focus-visible) {
+    background: var(--lwc-accent-bright);
+    color: var(--play-track-it-bg);
+}
+
+.join-check-result {
+    display: inline-block;
+    padding: 0.125rem 0.425rem;
+    border-radius: var(--lwc-radius-pill);
+    background: var(--lwc-accent-soft);
+    color: var(--lwc-accent);
+    font-size: var(--lwc-type-sm);
+}
+
+.join-check-result.is-complete {
+    background: var(--lwc-success-soft);
+    color: var(--lwc-success);
+}
+
+/* The expanded list already shows the count on its own checklist button. */
+details[open] .join-check-result { display: none; }
+.join-check-result.is-complete::before { content: "✓ " / ""; }
+
 /* The compact lab lists stay readable in one glance. The interactive version
    has full-height targets and keeps both tracks' counts in view. */
 .join-checklist-open {
@@ -3867,6 +3913,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
         .play-join-tagline,
         .play-join-ribbon-slot,
         .play-join-card-actions,
+        .join-check-result,
         .join-checklist-open,
         .play-join-biomarkers-share,
         .play-join-biomarkers details[open] summary::before,
