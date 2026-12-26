@@ -269,7 +269,7 @@ public sealed class DocumentationContentsBarBrowserTests(
     }
 
     [Fact]
-    public async Task ContentsBar_PinchZoomKeepsKeyboardFocusInViewWithoutScrollingTheArticle()
+    public async Task ContentsBar_PinchZoomKeepsKeyboardFocusThroughDismissalAndNavigation()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -308,6 +308,27 @@ public sealed class DocumentationContentsBarBrowserTests(
         await Assertions.Expect(toggle).ToBeFocusedAsync();
         await FocusInViewAsync();
         Assert.Equal(readingPosition, await page.EvaluateAsync<double>("scrollY"));
+
+        // Reopen at higher magnification. The start of the title, including
+        // a wrapped first line, should be visible when focus leaves the list.
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await page.Keyboard.PressAsync("Enter");
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 4 });
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("ArrowDown");
+        await page.Keyboard.PressAsync("Enter");
+
+        await Assertions.Expect(page.Locator("#what-data-is-used")).ToBeFocusedAsync();
+        await page.WaitForFunctionAsync("""
+            () => {
+                const text = document.createRange();
+                text.selectNodeContents(document.activeElement.querySelector('.documentation-chapter-title'));
+                const first = text.getClientRects()[0];
+                const v = visualViewport;
+                return v.scale >= 3.9 && first.left >= v.offsetLeft - 1 && first.left < v.offsetLeft + v.width
+                    && first.top >= v.offsetTop - 1 && first.bottom <= v.offsetTop + v.height + 1;
+            }
+            """);
     }
 
     [Fact]

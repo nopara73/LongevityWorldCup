@@ -381,6 +381,21 @@ function setDocumentationNavOpen(documentationNav, open) {
         target.focus({ preventScroll: true });
     };
 
+    const revealMagnifiedHeading = target => {
+        const view = window.visualViewport;
+        if (!view || view.scale <= 1) return;
+        // On a short screen the sticky bar leaves with keyboard focus.
+        updateGeometry();
+        const title = target.querySelector(".documentation-chapter-title, .ruleset-rule-title") || target;
+        const bounds = title.getBoundingClientRect();
+        const clipped = bounds.bottom > view.offsetTop + view.height;
+        // If even the title is taller than the visible area, reveal its first lines.
+        const excess = bounds.height - view.height;
+        if (excess > 0) title.style.scrollMarginBottom = `${-excess}px`;
+        title.scrollIntoView({ block: clipped ? "end" : "nearest", inline: "start", behavior: "instant" });
+        if (excess > 0) title.style.removeProperty("scroll-margin-bottom");
+    };
+
     navLinks.forEach(link => {
         link.addEventListener("click", event => {
             if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
@@ -412,6 +427,7 @@ function setDocumentationNavOpen(documentationNav, open) {
                 jump = null;
                 navigationDestination = { target, scrollY: window.scrollY, hash: window.location.hash };
                 focusHeading(target);
+                revealMagnifiedHeading(target);
                 setActive(target.id);
                 window.LwcDocumentationArrive(target);
             };
