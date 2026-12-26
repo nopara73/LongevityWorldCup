@@ -37,14 +37,21 @@
         node.append(...children);
         return node;
     };
-    // Pinch zoom can leave a focused button outside the visible part of the frame.
+    // At pinch zoom only part of the frame may be visible.
+    const reveal = target => target.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
     main.addEventListener("focusin", ({ target }) => {
-        if (target.matches("nav button:focus-visible"))
-            target.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
+        if (target.matches(":focus-visible") && target.matches("nav button, .paging > button, .row-name"))
+            reveal(target);
     });
-    // Holding Enter across a fast reply must not request the same view twice.
+    // A shorter final page can shrink the host frame after the focus move.
+    window.addEventListener("resize", () => {
+        const row = main.querySelector(".row-name:focus");
+        if (row && document.hasFocus()) reveal(row);
+    });
+    // Holding Enter must not repeat a request or open a just-revealed profile.
     main.addEventListener("keydown", event => {
-        if (event.repeat && event.key === "Enter" && event.target.matches("nav button")) event.preventDefault();
+        if (event.repeat && event.key === "Enter" && event.target.matches("nav button, .paging > button, article a"))
+            event.preventDefault();
     });
     function button(label, fn, secondary = false) {
         const node = el("button", label, secondary ? "secondary" : "");
@@ -52,7 +59,7 @@
         node.onclick = async () => {
             if (node.disabled || node.hasAttribute("aria-disabled")) return;
             // A disabled view button drops keyboard focus while its rows load.
-            if (node.matches("nav button:focus-visible")) node.setAttribute("aria-disabled", "true");
+            if (node.matches("nav button:focus-visible, .paging > button:focus")) node.setAttribute("aria-disabled", "true");
             else node.disabled = true;
             main.querySelector('[role="alert"]')?.remove();
             try { await fn(); }
@@ -212,12 +219,22 @@
         return box;
     }
 
+    function focusRow(index) {
+        const name = main.querySelectorAll(".row-name")[index];
+        if (!name) return;
+        // Some standings have a name without a profile link.
+        if (!name.matches("a")) name.tabIndex = -1;
+        name.focus({ preventScroll: true });
+        if (!name.matches(":focus-visible")) reveal(name);
+    }
     // Read focus just before replacing a view. A delayed reply may arrive
     // after another button was reached, or after focus left the card.
     function keepViewFocus(update) {
-        const focused = document.hasFocus() && main.querySelector("nav button:focus-visible");
+        const focused = document.hasFocus() && main.querySelector("nav button:focus-visible, .paging > button[aria-disabled]:focus");
         update();
-        if (focused) [...main.querySelectorAll("nav button")].find(button => button.textContent === focused.textContent)?.focus();
+        if (!focused) return;
+        if (focused.matches(".paging > button")) focusRow(0);
+        else [...main.querySelectorAll("nav button")].find(button => button.textContent === focused.textContent)?.focus();
     }
     function standings(data, expanded = false, backToResults, resultText) {
         const { rows, total, offset = 0, kind, source } = data;
@@ -270,7 +287,9 @@
                 r.currentStreak != null ? r.currentStreak + " day streak" : null,
                 r.date?.slice(0, 10), r.description].filter(Boolean).join(" · ");
             if (rank != null) item.append(el("b", rank, "rank" + (rank < 4 ? " top" : "")));
-            const label = div(link(r.name, r.url), el("small", meta));
+            const name = link(r.name, r.url);
+            name.className = "row-name";
+            const label = div(name, el("small", meta));
             for (const award of r.awards || [])
                 label.append(el("small", [award.league || award.category, !awardPlace && award.place && "#" + award.place].filter(Boolean).join(" · ")));
             if (kind === "roster" && r.text && ["lastTest", "firstTest"].includes(data.sort))
@@ -297,11 +316,14 @@
         }
         if (!rows.length) main.append(el("p", kind === "movement" && data.withoutPreviousRank && !total && !args.direction
             ? "No saved placements for this period." : "No results in this selection."));
-        const footer = el("footer");
+        const footer = el("footer", null, "paging");
         const tool = { standings: "get_standings", highlights: "get_highlights", challenge: "get_challenge", season: "get_season",
             roster: "list_athletes", holders: "get_badge_holders", events: "list_events", movement: "get_rank_changes" }[kind];
         if (tool && offset > 0) footer.append(button("Previous", () => load(tool, { ...pageArgs, offset: Math.max(0, offset - 10) }), true));
-        if (short) footer.append(button("Show " + (rows.length - visible.length) + " more", () => standings(data, true), true));
+        if (short) footer.append(button("Show " + (rows.length - visible.length) + " more", () => {
+            standings(data, true);
+            focusRow(visible.length);
+        }, true));
         else if (tool && offset + rows.length < total) footer.append(button("Next", () => load(tool, { ...pageArgs, offset: offset + 10 })));
         if (kind === "rank") {
             main.append(rankActions(data, resultText));

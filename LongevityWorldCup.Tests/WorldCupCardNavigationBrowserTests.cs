@@ -49,6 +49,34 @@ public sealed class WorldCupCardNavigationBrowserTests(PlaywrightBrowserFixture 
         await Assertions.Expect(pheno).ToBeFocusedAsync();
     }
 
+    [Fact]
+    public async Task Paging_ContinuesAtTheFirstNewRowWithoutOpeningItsProfile()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var (page, card) = await OpenStandingsAsync(context);
+        var rows = card.Locator("article a");
+        await rows.Last.FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.DownAsync("Enter");
+        await Assertions.Expect(card.GetByText("Sample 6", new() { Exact = true })).ToBeFocusedAsync();
+        await page.Keyboard.DownAsync("Enter");
+        await page.Keyboard.UpAsync("Enter");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(card.GetByText("Sample 7", new() { Exact = true })).ToBeFocusedAsync();
+
+        await rows.Last.FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Enter");
+        await page.WaitForFunctionAsync("() => calls.length === 1");
+        await page.EvaluateAsync("() => reply(0)");
+        await Assertions.Expect(card.GetByText("Sample 11", new() { Exact = true })).ToBeFocusedAsync();
+        await card.GetByText("Previous").PressAsync("Enter");
+        await page.WaitForFunctionAsync("() => calls.length === 2");
+        await page.EvaluateAsync("() => reply(1)");
+        await Assertions.Expect(card.GetByText("Sample 1", new() { Exact = true })).ToBeFocusedAsync();
+        Assert.False(await page.EvaluateAsync<bool>("() => opened"));
+    }
+
     private async Task<(IPage Page, IFrame Card)> OpenStandingsAsync(IBrowserContext context)
     {
         using var client = App.CreateClient();
@@ -60,14 +88,18 @@ public sealed class WorldCupCardNavigationBrowserTests(PlaywrightBrowserFixture 
             <script>
                 const frame = document.querySelector("iframe"), calls = [];
                 const send = msg => frame.contentWindow.postMessage({jsonrpc:"2.0", ...msg}, "*");
-                const rows = Array.from({length:10}, (_,i) => ({
-                    rank:i+1, name:"Sample " + (i+1), url:"https://longevityworldcup.com/sample/" + (i+1)
-                }));
-                const board = {structuredContent:{kind:"standings", title:"Standings", rows, total:10}};
-                const reply = (i, fail) => send({id:calls[i].id, result:fail ? {isError:true} : board});
+                let opened = false;
+                const board = (offset = 0) => {
+                    const rows = Array.from({length:10}, (_,i) => ({
+                        rank:i+1+offset, name:"Sample " + (i+1+offset), url:"https://longevityworldcup.com/sample/" + (i+1+offset)
+                    }));
+                    return {structuredContent:{kind:"standings", title:"Standings", rows, offset, total:20}};
+                };
+                const reply = (i, fail) => send({id:calls[i].id, result:fail ? {isError:true} : board(calls[i].params.arguments.offset)});
                 window.onmessage = ({data:m}) => {
                     if (m.method === "ui/initialize") send({id:m.id,result:{}});
-                    if (m.method === "ui/notifications/initialized") send({method:"ui/notifications/tool-result",params:board});
+                    if (m.method === "ui/notifications/initialized") send({method:"ui/notifications/tool-result",params:board()});
+                    if (m.method === "ui/open-link") { opened = true; send({id:m.id,result:{}}); }
                     if (m.method === "tools/call") calls.push(m);
                 };
             </script>
