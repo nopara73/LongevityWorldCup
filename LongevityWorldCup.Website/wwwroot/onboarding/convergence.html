@@ -3235,7 +3235,9 @@
                 // Repeated activation must not consume the choice a second time.
                 if (window.navigation) {
                     row.disabled = true;
-                    window.navigation.navigate(chosenDestination).finished.catch(() => { row.disabled = false; });
+                    // Back can interrupt the navigation before either promise settles.
+                    const { committed, finished } = window.navigation.navigate(chosenDestination);
+                    Promise.all([committed, finished]).catch(() => { row.disabled = false; });
                 } else window.location.href = chosenDestination;
             });
             holder.replaceChildren(row);
