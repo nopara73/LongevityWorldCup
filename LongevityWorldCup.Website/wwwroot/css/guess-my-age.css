@@ -994,6 +994,11 @@
     animation-fill-mode: forwards;
 }
 
+/* The takeover covers the visible dialog, including after scrolling to Submit. */
+#detailsModal .modal-content.guess-mode:has(> .gma-trollface-container) {
+    overflow: clip;
+}
+
 /* Guess mode normally hides direct modal children; this takeover is intentional. */
 #detailsModal .modal-content.guess-mode > .gma-trollface-container {
     display: flex !important;

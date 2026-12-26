@@ -224,6 +224,29 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.PressAsync("Control+y");
         await page.Keyboard.PressAsync("2");
         await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("120");
+
+        // Undo a composed correction back to an invalid age. Leaving 120
+        // enabled here would let Enter submit the edit the player just undid.
+        await entry.SelectTextAsync();
+        await page.Keyboard.InsertTextAsync("１ ０");
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await page.Keyboard.PressAsync("Shift+ArrowLeft");
+        await session.SendAsync("Input.imeSetComposition", new()
+        {
+            ["text"] = "２", ["selectionStart"] = 1, ["selectionEnd"] = 1
+        });
+        await session.SendAsync("Input.insertText", new() { ["text"] = "２" });
+        await Assertions.Expect(entry).ToHaveValueAsync("120");
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(entry).ToHaveValueAsync("１ ０");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(entry).ToHaveValueAsync("120");
+        await page.Keyboard.PressAsync("Control+y");
+        await Assertions.Expect(entry).ToHaveValueAsync("１ ０");
+        await page.Keyboard.PressAsync("Control+y");
+        await page.Keyboard.PressAsync("Backspace");
+        await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("10");
         await Assertions.Expect(page.Locator("#other-draft")).ToHaveValueAsync("draft");
     }
 

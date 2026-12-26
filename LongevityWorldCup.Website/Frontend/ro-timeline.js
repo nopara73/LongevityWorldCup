@@ -348,6 +348,18 @@
         later(settleEntrance, 520 + boardRows.length * 70 + 900);
     };
 
+    const guideViewport = () => {
+        const view = window.visualViewport;
+        const left = view?.offsetLeft || 0;
+        const top = view?.offsetTop || 0;
+        const header = document.getElementById('site-sticky-header');
+        return {
+            top: Math.max(top, header?.getBoundingClientRect().bottom || 0),
+            left, right: left + (view?.width || window.innerWidth),
+            bottom: top + (view?.height || window.innerHeight)
+        };
+    };
+
     const render = rows => {
         if (!Array.isArray(rows) || rows.length < 3) throw new Error('No standings');
         const best = Math.max(...rows.map(row => Math.abs(Math.min(0, Number(row.ageReduction) || 0))), 1);
@@ -364,6 +376,11 @@
                 && Number.isFinite(row.ageReduction) && Number(scale.toFixed(3)) < Number(cut));
             return item;
         });
+        // A board with wrapped names can be taller than its placeholders.
+        // Keep a keyboard target below it in place if it is still in view.
+        const action = guide.querySelector('.ro-actions a:focus-visible');
+        const before = action?.getBoundingClientRect();
+        const bounds = action && guideViewport();
         podium.replaceChildren(...steps);
         board.replaceChildren(...boardRows);
         board.start = 4;
@@ -373,6 +390,11 @@
         standings.classList.add('is-ready');
         onReveal(standings, () => playEntrance(rows, steps, boardRows));
         if (!standings.classList.contains('ro-reveal') && !standings.classList.contains('is-in')) reveal(standings);
+        if (before && before.top < bounds.bottom && before.bottom > bounds.top &&
+            before.left < bounds.right && before.right > bounds.left) {
+            const shift = action.getBoundingClientRect().top - before.top;
+            if (Math.abs(shift) > 1) window.scrollBy({ top: shift, behavior: 'instant' });
+        }
     };
 
     guide.addEventListener('focusin', event => {
@@ -384,15 +406,16 @@
 
         // A wide link may be visible after pinch zoom while its name is offscreen.
         const view = window.visualViewport;
-        if (view?.scale > 1 && event.target.closest('.ro-standings, .ro-actions')) {
+        if (view?.scale > 1 && event.target.matches('a')) {
             const name = event.target.querySelector('.ro-step-name, .ro-row-name');
             const label = name || event.target;
             const box = label.getBoundingClientRect();
-            const header = document.getElementById('site-sticky-header');
-            const top = Math.max(view.offsetTop, header?.getBoundingClientRect().bottom || 0);
-            if (box.left >= view.offsetLeft && box.right <= view.offsetLeft + view.width &&
-                box.top >= top && box.bottom <= view.offsetTop + view.height) return;
-            const inline = name && box.width > view.width ? 'start' : 'center';
+            const { left, top, right, bottom } = guideViewport();
+            if (box.left >= left && box.right <= right && box.top >= top && box.bottom <= bottom) return;
+            // Centering a wrapped link can show only the gap between lines.
+            // Keep wide buttons centered on their labels.
+            const prose = !event.target.closest('.ro-standings, .ro-actions');
+            const inline = (name || prose) && box.width > view.width ? 'start' : 'center';
             label.scrollIntoView({ block: 'end', inline, behavior: 'instant' });
         }
     });
@@ -415,15 +438,42 @@
         if (hadFocus) guide.querySelector('.ro-actions a[href="/leaderboard"]')?.focus();
     };
 
+    // A touch can land on a different link if the board moves between
+    // pointerdown and the browser's click. Let that press finish first.
+    let press;
+    const holdLinks = ({ isPrimary, button, target, pointerId }) => {
+        if (!isPrimary || button !== 0 || !target.closest('.ro-standings-title a, .ro-actions a')) return;
+        press = new Promise(resolve => {
+            const listeners = new AbortController();
+            const release = end => {
+                if (end.pointerId != null && end.pointerId !== pointerId) return;
+                listeners.abort();
+                // The click follows pointerup, before the next paint.
+                requestAnimationFrame(resolve);
+            };
+            for (const type of ['pointerup', 'pointercancel', 'blur', 'pagehide'])
+                window.addEventListener(type, release, { capture: type.startsWith('pointer'), signal: listeners.signal });
+        });
+    };
+    guide.addEventListener('pointerdown', holdLinks);
+
+    const finish = async rows => {
+        clearTimeout(deadline);
+        guide.removeEventListener('pointerdown', holdLinks);
+        if (press) await press;
+        if (!rows) return fail();
+        try { render(rows); }
+        catch { fail(); }
+    };
+
     const controller = new AbortController();
     // The deadline includes JSON body consumption, not just response headers.
-    const deadline = setTimeout(() => { controller.abort(); fail(); }, 10000);
+    const deadline = setTimeout(() => { controller.abort(); finish(); }, 10000);
     fetch('/api/data/standings', { signal: controller.signal, headers: { Accept: 'application/json' } })
         .then(response => {
             if (!response.ok) throw new Error(String(response.status));
             return response.json();
         })
-        .then(rows => { if (!controller.signal.aborted) render(rows); })
-        .catch(fail)
-        .finally(() => clearTimeout(deadline));
+        .catch(() => null)
+        .then(rows => { if (!controller.signal.aborted) return finish(rows); });
 })();
