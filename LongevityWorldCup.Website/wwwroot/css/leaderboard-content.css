@@ -4165,7 +4165,6 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .result-clock .biomarker-overview-current{
     font-size:1.7rem;
     font-weight:700;
-    line-height:1.1;
     letter-spacing:-.01em;
 }
 #detailsModal .result-summary.result-first-biomarker > *{ border-top:1px solid var(--athlete-modal-border); }
@@ -4181,6 +4180,12 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     line-height:1.2;
     white-space:normal;
     overflow-wrap:anywhere;
+}
+/* Let the table reserve a whole reading before sharing space among trends. */
+@container athlete-results (width > 16em) and style(--result-long-readings: no){
+    #detailsModal .biomarker-overview-table:not([data-one-test]) .biomarker-overview-current{
+        overflow-wrap:break-word;
+    }
 }
 
 /* Change since the first reading: a signed figure under the latest value. */
@@ -4243,6 +4248,18 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .biomarker-overview-history .sparkline-area path{
     fill:var(--result-accent, var(--athlete-modal-chart-pheno));
     opacity:.14;
+}
+/* Years left out of the timeline: the track breaks under a pair of slashes,
+   and the line crosses them dotted, since its slope there is not to scale. */
+#detailsModal .biomarker-overview-history .sparkline-fold{
+    fill:none;
+    stroke:var(--athlete-modal-subtle);
+    stroke-width:1.5;
+    stroke-linecap:round;
+}
+#detailsModal .biomarker-overview-history line.is-folded{
+    stroke-dasharray:.1 3.6;
+    stroke-opacity:.75;
 }
 #detailsModal .biomarker-overview-history circle,
 #detailsModal .biomarker-overview-history .is-baseline{
@@ -4314,6 +4331,18 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     border-top-width:1.5px;
 }
 #detailsModal .clock-history-reading.is-latest::before{ box-shadow:0 0 0 3px rgba(246,244,237,.08); }
+/* The same slashes break the connector across years without a test. */
+#detailsModal .clock-history-reading.is-folded::after{
+    top:.75px;
+    height:8px;
+    border-top:0;
+    color:var(--athlete-modal-subtle);
+    background:
+        linear-gradient(var(--athlete-modal-border) 0 0) left center / calc(50% - 6px) 1.5px no-repeat,
+        linear-gradient(var(--athlete-modal-border) 0 0) right center / calc(50% - 6px) 1.5px no-repeat,
+        linear-gradient(116.6deg, transparent calc(50% - .7px), currentColor 0 calc(50% + .7px), transparent 0) calc(50% - 2.5px) center / 4px 8px no-repeat,
+        linear-gradient(116.6deg, transparent calc(50% - .7px), currentColor 0 calc(50% + .7px), transparent 0) calc(50% + 2.5px) center / 4px 8px no-repeat;
+}
 
 /* Expanded result: an inset analytics panel hanging from its row. */
 #detailsModal .result-detail{
@@ -4723,7 +4752,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 
 /* Give trends their own line when zoom or full-precision readings need the space. */
-@container athlete-results (max-width:12em) or ((max-width:38em) and style(--result-long-readings: yes)){
+@container athlete-results (max-width:16em) or ((max-width:38em) and style(--result-long-readings: yes)){
     #detailsModal .biomarkers-heading .biomarker-overview-range{ white-space:normal; text-align:left; }
     #detailsModal .biomarker-overview-table,
     #detailsModal .biomarker-overview-table > :is(thead,tbody){ display:block; }
@@ -4777,7 +4806,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 
 /* The wider two-line layout has room for a sparkline and its full-precision change side by side. */
-@container athlete-results (min-width:12em) and style(--result-long-readings: yes){
+@container athlete-results (min-width:12em) and ((max-width:16em) or style(--result-long-readings: yes)){
     #detailsModal .biomarker-overview-trend{ grid-template-columns:minmax(0, 1fr) min(var(--result-change-width, 0px), 60%); }
 }
 
