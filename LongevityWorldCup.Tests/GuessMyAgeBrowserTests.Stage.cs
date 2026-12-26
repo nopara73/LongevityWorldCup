@@ -314,6 +314,47 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(entry).ToHaveValueAsync("37");
     }
 
+    [Fact]
+    public async Task GuessStage_InterruptedTouchKeepsTheEntryAndDoesNotArmSubmit()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 320, Height = 390 }
+        });
+        var page = await OpenInputRoundAsync(context, 200);
+        var range = page.Locator("#gmaRange");
+        var entry = page.Locator("#gmaEntry");
+        var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
+        var touch = await context.NewCDPSessionAsync(page);
+        Task SendAsync(string type, params object[] points) =>
+            touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
+
+        await entry.TapAsync();
+        await page.Keyboard.InsertTextAsync("131");
+        var box = (await range.BoundingBoxAsync())!;
+        var x = box.X + box.Width / 2;
+        var y = box.Y + box.Height / 2;
+        // A vertical swipe starts on the track before the browser takes over scrolling.
+        await SendAsync("touchStart", new { x, y });
+        await SendAsync("touchMove", new { x, y = y - 60 });
+        await SendAsync("touchEnd");
+        await Assertions.Expect(entry).ToHaveValueAsync("131");
+        await Assertions.Expect(entry).ToHaveAttributeAsync("aria-invalid", "true");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+
+        await entry.FillAsync("35");
+        box = (await range.BoundingBoxAsync())!;
+        y = box.Y + box.Height / 2;
+        await SendAsync("touchStart", new { x = x - 20, y, id = 1 }, new { x = x + 20, y, id = 2 });
+        await SendAsync("touchMove", new { x = x - 52, y, id = 1 }, new { x = x + 52, y, id = 2 });
+        await SendAsync("touchEnd");
+        await Assertions.Expect(range).ToHaveValueAsync("35");
+        await page.Touchscreen.TapAsync(x, y);
+        await Assertions.Expect(range).ToHaveValueAsync("65");
+        await Assertions.Expect(entry).ToHaveValueAsync("65");
+    }
+
     [Theory]
     [InlineData(320, 568)]
     [InlineData(320, 285)]

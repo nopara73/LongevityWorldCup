@@ -284,6 +284,7 @@ gmaBubble.addEventListener('animationend', event => {
 });
 
 function setGmaRangeResultState(isResult) {
+    gmaTouchEdit = null;
     gmaEntry.disabled = isResult;
     if (isResult) {
         gmaRange.setAttribute('aria-hidden', 'true');
@@ -334,6 +335,32 @@ function keepGmaFocusInView() {
 // tap opens the same numeric editor as tapping the bubble.
 const GMA_TAP_SLOP_PX = 10;
 let gmaThumbTap = null;
+let gmaTouchEdit = null;
+
+// Native sliders can change on first contact, before the browser recognizes
+// a scroll or a second finger. Keep the original entry, even if invalid.
+function cancelGmaTouchEdit() {
+    gmaThumbTap = null;
+    if (!gmaTouchEdit || gmaTouchEdit.cancelled) return;
+    gmaTouchEdit.cancelled = true;
+    gmaEntry.value = gmaTouchEdit.entry;
+    syncRange(gmaEntry);
+}
+
+modalContent.addEventListener('touchstart', event => {
+    if (event.target === gmaRange && (!gmaTouchEdit || event.touches.length === 1)) {
+        gmaTouchEdit = { entry: gmaEntry.value, age: gmaRange.value };
+    }
+    if (gmaTouchEdit && event.touches.length > 1) cancelGmaTouchEdit();
+}, { passive: true });
+
+function endGmaTouchEdit(event) {
+    if (event.type === 'touchcancel') cancelGmaTouchEdit();
+    if (!Array.from(event.touches).some(touch => touch.target === gmaRange)) gmaTouchEdit = null;
+}
+gmaRange.addEventListener('touchend', endGmaTouchEdit);
+gmaRange.addEventListener('touchcancel', endGmaTouchEdit);
+
 gmaRange.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0) return;
     gmaThumbTap = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -341,6 +368,11 @@ gmaRange.addEventListener('pointerdown', event => {
 });
 gmaRange.addEventListener('input', () => {
     gmaThumbTap = null;
+    // The remaining finger can still generate native input after cancellation.
+    if (gmaTouchEdit?.cancelled) {
+        gmaRange.value = gmaTouchEdit.age;
+        return;
+    }
     syncRange(gmaRange);
 });
 // Dragging against an endpoint can leave the value unchanged and fire no input.
@@ -349,7 +381,7 @@ gmaRange.addEventListener('pointermove', event => {
     if (tap && event.pointerId === tap.id && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > GMA_TAP_SLOP_PX)
         gmaThumbTap = null;
 });
-gmaRange.addEventListener('pointercancel', () => { gmaThumbTap = null; });
+gmaRange.addEventListener('pointercancel', cancelGmaTouchEdit);
 gmaRange.addEventListener('pointerup', event => {
     if (event.pointerId === gmaThumbTap?.id) focusGmaControl(gmaEntry);
     gmaThumbTap = null;
