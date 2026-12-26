@@ -148,6 +148,16 @@ public sealed class ImageViewerBrowserTests(
             """);
         await page.Touchscreen.TapAsync(point[0], point[1]);
         await Assertions.Expect(reader.Locator(".lwc-viewer-picture")).ToHaveAttributeAsync("alt", (await prints.First.GetAttributeAsync("alt"))!);
+
+        // Zooming again turns the toolbar into a scrollable row without a focus change.
+        await reader.Locator(".lwc-viewer-stage").FocusAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        var next = reader.Locator(".lwc-viewer-next");
+        await Assertions.Expect(next).ToBeFocusedAsync();
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 3 });
+        await page.WaitForFunctionAsync("() => visualViewport.scale > 2.9");
+        await FocusInViewAsync();
+        await Assertions.Expect(next).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(prints.First).ToBeFocusedAsync();
         await FocusInViewAsync();

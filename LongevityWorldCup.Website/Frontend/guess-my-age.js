@@ -146,6 +146,7 @@ const resetObserver = new MutationObserver(mutations => {
     if (gmaWasGuessMode && (openedOrChangedAthlete || !isGuessMode || isUnavailable)) {
         // Reattach the editor to release its native undo history. Clearing the
         // value alone lets Redo bring a previous round's guess back.
+        gmaComposition = null;
         gmaBubble.append(gmaEntry);
         document.removeEventListener('beforeinput', keepGmaHistoryInGame);
         window.visualViewport?.removeEventListener('resize', fitGmaStatus);
@@ -438,7 +439,16 @@ modalContent.closest('#detailsModal').addEventListener('touchstart', event => {
 
 function endGmaTouchEdit(event) {
     if (event.type === 'touchcancel') cancelGmaTouchEdit();
-    if (!Array.from(event.touches).some(touch => touch.target === gmaRange)) gmaTouchEdit = null;
+    if (Array.from(event.touches).some(touch => touch.target === gmaRange)) return;
+    const edit = gmaTouchEdit;
+    gmaTouchEdit = null;
+    // A thumb can fit at the screen edge while a digit falls outside it.
+    // Reveal the number only after the player finishes a real change.
+    if (edit && !edit.cancelled && edit.age !== gmaRange.value && isGmaMagnified()
+        && document.activeElement === gmaRange) {
+        const label = gmaBubble.offsetWidth > window.visualViewport.width ? gmaNumber : gmaBubble;
+        label.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    }
 }
 gmaRange.addEventListener('touchend', endGmaTouchEdit);
 gmaRange.addEventListener('touchcancel', endGmaTouchEdit);
@@ -504,11 +514,18 @@ function keepGmaHistoryInGame(event) {
     if (focus === document.body || modalContent.closest('#detailsModal').contains(focus)) event.preventDefault();
 }
 
+// The first or last key of a composition may report only keyCode 229.
+// Leave candidate selection and confirmation to the input method.
+function isGmaCompositionKey(event) {
+    return event.isComposing || event.keyCode === 229;
+}
+
 // Mobile WebKit may collapse the selection after a tap. The first digit
 // replaces the old guess unless the player explicitly moved the caret.
 let gmaReplaceEntry = false;
 gmaEntry.addEventListener('pointerdown', () => { gmaReplaceEntry = false; });
 gmaSliderWrap.addEventListener('keydown', event => {
+    if (isGmaCompositionKey(event)) return;
     const move = event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End';
     // Word and line navigation also moves the caret with Ctrl, Option or Command.
     if (move && event.target === gmaEntry) gmaReplaceEntry = false;
@@ -526,9 +543,18 @@ gmaEntry.addEventListener('beforeinput', event => {
     if (!event.cancelable || event.isComposing || !event.data) return;
     const digits = normalizeGmaDigits(event.data);
     if (digits && (replace || digits !== event.data)) {
+        // Trimming a fragment can join separate numbers. Leave an invalid
+        // edit intact so the player can see and correct the separator.
+        const { value, selectionStart, selectionEnd } = gmaEntry;
+        if (!replace && !normalizeGmaDigits(value.slice(0, selectionStart) + event.data + value.slice(selectionEnd))) return;
         event.preventDefault();
         insertGmaDigits(digits, replace);
     }
+});
+let gmaComposition = null;
+gmaEntry.addEventListener('compositionstart', () => {
+    const { value, selectionStart, selectionEnd } = gmaEntry;
+    gmaComposition = /^\d{0,3}$/.test(value) ? { value, start: selectionStart, end: selectionEnd } : null;
 });
 function readGmaEntry(event) {
     gmaReplaceEntry = false;
@@ -539,10 +565,30 @@ function readGmaEntry(event) {
     }
     // Validate the entire edit, including completed IME input. Native maxlength
     // can truncate a pasted age or split a digit before this point.
-    const digits = normalizeGmaDigits(gmaEntry.value);
+    const prior = gmaComposition;
+    gmaComposition = null;
+    const raw = gmaEntry.value;
+    const digits = normalizeGmaDigits(raw);
     // Keep a typed separator in place so typing "3 5" cannot produce 35.
     const separator = event.data && /^[\s\p{Bidi_Control}]+$/u.test(event.data);
-    if (digits && digits !== gmaEntry.value && !separator) gmaEntry.value = digits;
+    if (digits && digits !== raw && !separator) {
+        // Replacing the value sends the caret to the end. Restore its place
+        // by counting digits, since a single digit can occupy two code units.
+        const offset = index => raw.slice(0, index).match(/\p{Decimal_Number}/gu)?.length || 0;
+        const { selectionStart, selectionEnd, selectionDirection } = gmaEntry;
+        // A direct value change drops the browser's Undo step. Replay just
+        // the committed replacement when it accounts for the entire edit.
+        if (prior && document.activeElement === gmaEntry) {
+            const committed = normalizeGmaDigits(event.data || '');
+            if (committed && prior.value.slice(0, prior.start) + committed + prior.value.slice(prior.end) === digits) {
+                gmaEntry.value = prior.value;
+                gmaEntry.setSelectionRange(prior.start, prior.end);
+                insertGmaDigits(committed, false);
+            }
+        }
+        if (gmaEntry.value !== digits) gmaEntry.value = digits;
+        gmaEntry.setSelectionRange(offset(selectionStart), offset(selectionEnd), selectionDirection);
+    }
     syncRange(gmaEntry);
 }
 gmaEntry.addEventListener('input', readGmaEntry);
@@ -552,9 +598,10 @@ modalContent.addEventListener('keyup', event => {
     if (event.key === 'Enter') gmaEnterHeld = false;
 });
 modalContent.addEventListener('keydown', event => {
+    if (isGmaCompositionKey(event)) return;
     const playing = modalContent.classList.contains('guess-mode');
     if (event.key === 'Enter' && !event.repeat) gmaEnterHeld = playing;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     // Focus can move to Submit or Close before release. Skip also leaves guess mode.
     if (event.key === 'Enter' && event.repeat && (playing || (gmaEnterHeld && event.target.id === 'closeAthleteDetailsModal'))) {
         event.preventDefault();
@@ -569,7 +616,7 @@ modalContent.addEventListener('keydown', event => {
         focusGmaControl(gmaEntry);
         gmaReplaceEntry = false;
         insertGmaDigits(normalizeGmaDigits(event.key), true);
-    } else if (event.target === gmaEntry && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    } else if (event.target === gmaEntry && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
         event.preventDefault();
         // Invalid input parks the slider at zero. Step from the typed number
         // and only correct an out-of-range guess in the requested direction.

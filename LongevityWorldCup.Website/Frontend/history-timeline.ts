@@ -123,7 +123,7 @@ interface Window {
     function fitEvidenceReader(): void {
         const view = window.visualViewport;
         if (!view) return;
-        const fit = (): void => {
+        const fit = (event?: Event): void => {
             const reader = document.querySelector<HTMLElement>("dialog.lwc-viewer[open]");
             if (!reader) return;
             reader.toggleAttribute("data-history-zoom", view.scale > 1);
@@ -132,6 +132,20 @@ interface Window {
             reader.style.setProperty("--history-top", view.offsetTop + "px");
             reader.style.setProperty("--history-width", view.width + "px");
             reader.style.setProperty("--history-height", view.height + "px");
+
+            // Zoom can fold two rows into a scrolling toolbar without moving
+            // focus. Reveal its active button on resize, leaving panning alone.
+            if (event?.type === "scroll") return;
+            const control = document.activeElement;
+            const toolbar = control?.closest<HTMLElement>(".lwc-viewer-toolbar");
+            if (control && toolbar) requestAnimationFrame(() => {
+                if (document.activeElement !== control || toolbar.scrollWidth <= toolbar.clientWidth) return;
+                const button = control.getBoundingClientRect();
+                const bounds = toolbar.getBoundingClientRect();
+                const left = button.left < bounds.left + 6 ? button.left - bounds.left - 6
+                    : Math.max(0, button.right - bounds.right + 6);
+                toolbar.scrollBy({ left, behavior: "instant" });
+            });
         };
         // The reader normally suppresses vertical keys. Let them scroll
         // the failure message while focus is in the recovery panel.
@@ -147,15 +161,6 @@ interface Window {
             // showModal focuses the stage before the viewer measures the print.
             fit();
             control.closest<HTMLElement>(".lwc-viewer-feedback")?.addEventListener("keydown", readError);
-            const toolbar = control.closest<HTMLElement>(".lwc-viewer-toolbar");
-            if (toolbar && view.scale > 1) requestAnimationFrame(() => {
-                if (document.activeElement !== control || toolbar.scrollWidth <= toolbar.clientWidth) return;
-                const button = control.getBoundingClientRect();
-                const bounds = toolbar.getBoundingClientRect();
-                const left = button.left < bounds.left + 6 ? button.left - bounds.left - 6
-                    : Math.max(0, button.right - bounds.right + 6);
-                toolbar.scrollBy({ left, behavior: "instant" });
-            });
         });
     }
 

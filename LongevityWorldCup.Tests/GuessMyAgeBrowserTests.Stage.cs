@@ -193,6 +193,24 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.PressAsync("Control+y");
         await Assertions.Expect(entry).ToHaveValueAsync("37");
         await Assertions.Expect(submit).ToBeEnabledAsync();
+
+        // Undo a composed replacement, then keep typing at its end after Redo.
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("Shift+ArrowRight");
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Input.imeSetComposition", new()
+        {
+            ["text"] = "１", ["selectionStart"] = 1, ["selectionEnd"] = 1
+        });
+        await session.SendAsync("Input.insertText", new() { ["text"] = "１" });
+        await Assertions.Expect(entry).ToHaveValueAsync("17");
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(entry).ToHaveValueAsync("37");
+        await page.Keyboard.PressAsync("Control+y");
+        await Assertions.Expect(entry).ToHaveValueAsync("17");
+        await page.Keyboard.PressAsync("2");
+        await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("127");
+        await Assertions.Expect(page.Locator("#other-draft")).ToHaveValueAsync("draft");
     }
 
     [Fact]
@@ -235,6 +253,17 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.PressAsync("Control+ArrowLeft");
         await page.Keyboard.TypeAsync("1");
         await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("112");
+
+        // With Shift, select to the end or beginning of the text instead of stepping.
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.Keyboard.PressAsync("Shift+ArrowDown");
+        await page.Keyboard.TypeAsync("8");
+        await Assertions.Expect(entry).ToHaveValueAsync("18");
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await page.Keyboard.PressAsync("Shift+ArrowUp");
+        await page.Keyboard.TypeAsync("7");
+        await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("78");
     }
 
     [Fact]
@@ -262,6 +291,19 @@ public sealed class GuessMyAgeStageBrowserTests(
         // Zooming can hide the selected age. End at the limit fires no input.
         await page.Keyboard.PressAsync("End");
         await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("130");
+        await EntryInViewAsync();
+
+        // A tap inside the visible track can leave half of the age offscreen.
+        var slider = page.Locator("#gmaRange");
+        var y = await slider.EvaluateAsync<float>("""
+            slider => {
+                const r = slider.getBoundingClientRect();
+                return r.top + r.height / 2 - visualViewport.offsetTop;
+            }
+            """);
+        await page.Touchscreen.TapAsync(4, y);
+        await Assertions.Expect(slider).Not.ToHaveValueAsync("130");
+        await Assertions.Expect(slider).ToBeFocusedAsync();
         await EntryInViewAsync();
 
         await page.Keyboard.TypeAsync("85");
@@ -367,10 +409,39 @@ public sealed class GuessMyAgeStageBrowserTests(
             await Assertions.Expect(slider).ToHaveValueAsync("0");
             await Assertions.Expect(submit).ToBeDisabledAsync();
         }
+        // A space at the edge of a pasted fragment can fall between digits.
+        await entry.SelectTextAsync();
+        await page.Keyboard.InsertTextAsync("3");
+        await page.Keyboard.PressAsync("End");
+        await page.Keyboard.InsertTextAsync(" 5");
+        await Assertions.Expect(entry).ToHaveValueAsync("3 5");
+        await Assertions.Expect(slider).ToHaveValueAsync("0");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await page.Keyboard.PressAsync("Backspace");
+        await Assertions.Expect(slider).ToHaveValueAsync("35");
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+
         await entry.SelectTextAsync();
         await page.Keyboard.InsertTextAsync(" 105 ");
         await Assertions.Expect(slider).ToHaveValueAsync("105");
         await Assertions.Expect(submit).ToBeEnabledAsync();
+
+        // Replace only the first digit with a two-code-unit decimal one.
+        // Continuing at the end would silently change the guess to 102.
+        await entry.SelectTextAsync();
+        await page.Keyboard.InsertTextAsync("70");
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("Shift+ArrowRight");
+        const string one = "𝟙";
+        await cdp.SendAsync("Input.imeSetComposition", new()
+        {
+            ["text"] = one, ["selectionStart"] = one.Length, ["selectionEnd"] = one.Length
+        });
+        await cdp.SendAsync("Input.insertText", new() { ["text"] = one });
+        await page.Keyboard.PressAsync("2");
+        await Assertions.Expect(entry).ToHaveValueAsync("120");
+        await Assertions.Expect(slider).ToHaveValueAsync("120");
     }
 
     [Theory]
@@ -426,7 +497,24 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.InsertTextAsync("०");
         await Assertions.Expect(slider).ToHaveValueAsync("130");
         await entry.SelectTextAsync();
-        await page.Keyboard.InsertTextAsync("۳۵");
+        await session.SendAsync("Input.imeSetComposition", new()
+        {
+            ["text"] = "۳۵", ["selectionStart"] = 2, ["selectionEnd"] = 2
+        });
+        await session.SendAsync("Input.insertText", new() { ["text"] = "۳۵" });
+
+        // The last IME key can arrive after compositionend with only code 229.
+        // Choosing or accepting a candidate must not step or submit the guess.
+        foreach (var key in new[] { "ArrowDown", "Enter" })
+        {
+            foreach (var type in new[] { "rawKeyDown", "keyUp" })
+                await session.SendAsync("Input.dispatchKeyEvent", new()
+                {
+                    ["type"] = type, ["key"] = key, ["code"] = key, ["windowsVirtualKeyCode"] = 229
+                });
+            await Assertions.Expect(entry).ToHaveValueAsync("35");
+            await Assertions.Expect(entry).ToBeFocusedAsync();
+        }
         var request = await page.RunAndWaitForRequestAsync(() => submit.TapAsync(), "**/api/Guess/athlete-age**");
         Assert.Contains("ageGuess=35", request.Url);
         await Assertions.Expect(page.Locator("#gmaStatus")).ToContainTextAsync("Your guess: 35.");
