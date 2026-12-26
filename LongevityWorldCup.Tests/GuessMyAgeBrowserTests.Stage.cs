@@ -347,10 +347,15 @@ public sealed class GuessMyAgeStageBrowserTests(
             }
             """, id);
 
-        await page.Keyboard.PressAsync("End");
-        await WithinZoomAsync("gmaBubble");
-        await page.Keyboard.PressAsync("Home");
-        await WithinZoomAsync("gmaBubble");
+        async Task PanAcrossSliderAsync()
+        {
+            await page.Keyboard.PressAsync("End");
+            await WithinZoomAsync("gmaBubble");
+            await page.Keyboard.PressAsync("Home");
+            await WithinZoomAsync("gmaBubble");
+        }
+
+        await PanAcrossSliderAsync();
         await page.Keyboard.TypeAsync("35");
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator("#closeAthleteDetailsModal")).ToBeFocusedAsync();
@@ -368,6 +373,12 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageB, slug = "stage-next-test", showSkipAll = false });
         await Assertions.Expect(page.Locator("#gmaRange")).ToBeFocusedAsync();
         await WithinZoomAsync("gmaBubble");
+
+        // After panning back, Skip is visible but the left edge of Close can be off screen.
+        await PanAcrossSliderAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Skip", Exact = true }).PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#closeAthleteDetailsModal")).ToBeFocusedAsync();
+        await WithinZoomAsync("closeAthleteDetailsModal");
     }
 
     [Fact]
