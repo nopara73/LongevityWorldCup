@@ -40,17 +40,17 @@
     // At pinch zoom only part of the frame may be visible.
     const reveal = target => target.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
     main.addEventListener("focusin", ({ target }) => {
-        if (target.matches(":focus-visible") && target.matches("nav button, .paging > button, .row-name"))
+        if (target.matches(":focus-visible") && target.matches("nav button, .paging > button, .row-name, .result-step"))
             reveal(target);
     });
     // A shorter final page can shrink the host frame after the focus move.
     window.addEventListener("resize", () => {
-        const row = main.querySelector(".row-name:focus");
-        if (row && document.hasFocus()) reveal(row);
+        const target = main.querySelector(".row-name:focus, .result-step:focus, h1:focus");
+        if (target && document.hasFocus()) reveal(target);
     });
     // Holding Enter must not repeat a request or open a just-revealed profile.
     main.addEventListener("keydown", event => {
-        if (event.repeat && event.key === "Enter" && event.target.matches("nav button, .paging > button, article a"))
+        if (event.repeat && event.key === "Enter" && event.target.matches("nav button, .paging > button, article a, .result-step"))
             event.preventDefault();
     });
     function button(label, fn, secondary = false) {
@@ -59,7 +59,7 @@
         node.onclick = async () => {
             if (node.disabled || node.hasAttribute("aria-disabled")) return;
             // A disabled view button drops keyboard focus while its rows load.
-            if (node.matches("nav button:focus-visible, .paging > button:focus")) node.setAttribute("aria-disabled", "true");
+            if (node.matches("nav button:focus-visible, .paging > button:focus, .result-step:focus")) node.setAttribute("aria-disabled", "true");
             else node.disabled = true;
             main.querySelector('[role="alert"]')?.remove();
             try { await fn(); }
@@ -73,6 +73,11 @@
             }
         };
         return node;
+    }
+    function resultButton(label, action, secondary) {
+        const step = button(label, action, secondary);
+        step.classList.add("result-step");
+        return step;
     }
     function link(text, url) {
         if (!url || new URL(url, "https://longevityworldcup.com").origin !== "https://longevityworldcup.com")
@@ -330,7 +335,7 @@
             const apply = el("details");
             apply.append(el("summary", "How to apply"),
                 el("small", "Check the markers from one draw, then add your profile and proof on LWC."),
-                button("Check entry requirements", () => load("check_entry", {}, {backToResults}), true));
+                resultButton("Check entry requirements", () => load("check_entry", {}, {backToResults}), true));
             footer.append(apply);
         }
         footer.append(link("Open LWC ↗", source));
@@ -548,8 +553,14 @@
         }
         function preview(type, difference, row, values) {
             const current = Array.from(main.children);
+            const previewButton = row.querySelector(".result-step");
+            const backToResults = () => {
+                main.replaceChildren(...current);
+                previewButton.focus({ preventScroll: true });
+                reveal(previewButton);
+            };
             return load("preview_rank", {clock:type,difference}, {
-                from: row, backToResults: () => main.replaceChildren(...current), resultText: () => resultText(values, type)
+                from: row, backToResults, resultText: () => resultText(values, type)
             });
         }
         function compute() {
@@ -590,7 +601,7 @@
                     row.append(details);
                     const footer = el("footer");
                     const copy = button("Prepare results", () => { copy.remove(); transfer(v, type, row); }, true);
-                    footer.append(button("Preview rank", () => preview(type,n-v.age,row,v)), copy);
+                    footer.append(resultButton("Preview rank", () => preview(type,n-v.age,row,v)), copy);
                     row.append(footer);
                 }
                 results.append(row);
@@ -625,8 +636,15 @@
         }
         if (!current()) return;
         args = input;
+        const showResult = document.hasFocus() && main.querySelector(".result-step[aria-disabled]:focus");
         keepViewFocus(() => render(result, backToResults, resultText));
-        if (backToResults) main.append(button("Back to results", backToResults, true));
+        if (backToResults) main.append(resultButton("Back to results", backToResults, true));
+        if (showResult) {
+            const title = main.querySelector("h1");
+            title.tabIndex = -1;
+            title.focus({ preventScroll: true });
+            reveal(title);
+        }
     }
     function render(result, backToResults, resultText) {
         const data = result.structuredContent;

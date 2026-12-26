@@ -77,6 +77,38 @@ public sealed class WorldCupCardNavigationBrowserTests(PlaywrightBrowserFixture 
         Assert.False(await page.EvaluateAsync<bool>("() => opened"));
     }
 
+    [Fact]
+    public async Task Preview_ReturnsTheKeyboardToItsClockWithTheDrawIntact()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var (page, card) = await OpenStandingsAsync(context);
+        await page.EvaluateAsync("""
+            () => send({method:"ui/notifications/tool-result", params:{structuredContent:{kind:"calculator"}}})
+            """);
+        const string draw = "Age 42 years\nAlbumin 44 g/L\nCreatinine 77 µmol/L\nGlucose 5 mmol/L\nCRP 0.1 mg/dL\n"
+            + "Lymphocytes 30 %\nWBC 6 10⁹/L\nMCV 90 fL\nRDW 13 %\nALP 61 U/L";
+        await card.Locator("textarea").FillAsync(draw);
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Enter");
+        var preview = card.GetByText("Preview rank");
+        await preview.PressAsync("Enter");
+        await page.WaitForFunctionAsync("() => calls.length === 1");
+        Assert.Equal("clock,difference", await page.EvaluateAsync<string>("() => Object.keys(calls[0].params.arguments).sort().join()"));
+        await page.EvaluateAsync("""
+            () => send({id:calls[0].id, result:{structuredContent:{
+                kind:"rank", clock:"pheno", first:3, last:3, total:10, track:"Amateur",
+                trackFirst:1, trackLast:1, trackTotal:4, rows:[], difference:calls[0].params.arguments.difference,
+                calculator:"https://longevityworldcup.com/pheno-age"
+            }}})
+            """);
+        await Assertions.Expect(card.Locator("h1")).ToBeFocusedAsync();
+        await card.GetByText("Back to results").PressAsync("Enter");
+        await Assertions.Expect(preview).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(card.GetByText("Prepare results")).ToBeFocusedAsync();
+        Assert.Equal(draw, await card.Locator("textarea").InputValueAsync());
+    }
+
     private async Task<(IPage Page, IFrame Card)> OpenStandingsAsync(IBrowserContext context)
     {
         using var client = App.CreateClient();
