@@ -108,7 +108,6 @@ const paths = {
     out: '<path d="M5 19 19 5M6 5h13v13"/>',
     check: '<path d="m4 12 5 5 11-11"/>',
     close: '<path d="m6 6 12 12M6 18 18 6"/>',
-    grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     link: '<path d="m10 14 4-4m-5-2 3-3a5 5 0 1 1 7 7l-3 3M8 9l-3 3a5 5 0 0 0 7 7l3-3"/>',
     refine: '<path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2.5"/><circle cx="14" cy="17" r="2.5"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
@@ -128,8 +127,7 @@ function onImageError(e: Event) {
     if (e.target instanceof HTMLImageElement && e.target.closest('.am-portrait, .am-thumbnail')) e.target.remove();
 }
 
-// Use the public thumbnail in a small video tile. The portrait or editorial
-// cover underneath it also works when the publisher's CDN is unavailable.
+// Keep the portrait underneath a video thumbnail in case the publisher's CDN is unavailable.
 function videoThumbnail(story: Story) {
     const video = new URL(story.url);
     const host = video.hostname.replace(/^(www|m)\./,'');
@@ -150,7 +148,10 @@ function artwork(story: Story, large = false) {
     } else if (!story.cover) {
         contents = story.people.slice(0, 3).map(person => portrait(person, large ? 'large' : 'picture')).join('');
     }
-    if (!large && story.kind === 'watch' && !story.cover) contents += videoThumbnail(story);
+    if (large && (story.imprint || story.kind === 'listen') && story.people.length === 1) {
+        contents = portrait(story.people[0]!, 'large') + contents;
+    }
+    if (story.kind === 'watch' && !story.cover) contents += videoThumbnail(story);
     return `<span aria-hidden="true" class="am-art am-${story.cover ?? story.kind}">${contents}</span>`;
 }
 
@@ -200,28 +201,40 @@ const buttons = (length: number) => length > 1 ? `
     <button class="am-circle" data-move="-1" aria-label="Previous story">${icon('left',22)}</button>
     <button class="am-circle" data-move="1" aria-label="Next story">${icon('right',22)}</button>` : '';
 
-function detail(story: Story, index: number, length: number, shelf: boolean, person?: Contributor) {
+function adjacent(item: Story | undefined, step: -1 | 1) {
+    if (!item) return '';
+    const label = step === -1 ? 'Previous' : 'Next';
+    return `<button data-move="${step}" aria-label="${label} story, ${escape(item.title)}">
+        ${icon(step === -1 ? 'left' : 'right',22)}
+        <span><small>${label}</small><strong>${escape(item.title)}</strong></span>
+    </button>`;
+}
+
+function detail(story: Story, index: number, list: Story[]) {
     return `<article class="am-detail">
         <div class="am-top">
-            <button data-back>${icon(shelf ? 'grid' : 'left')}${shelf ? 'Collection' : person ? 'Profile' : 'All stories'}</button>
-            <span aria-live="polite">${index + 1} / ${length}</span>
+            <span class="am-type">${icon(story.kind,17)}${escape(story.format)}</span>
+            <span class="am-position" aria-live="polite">${list.length > 1 ? `${index + 1} / ${list.length}` : ''}</span>
             ${story.id ? `<button data-copy class="am-circle" aria-label="Copy story link" title="Copy story link">${icon('link',19)}</button>` : ''}
-            <button class="am-circle" data-close aria-label="Close">${icon('close',22)}</button>
+            <button class="am-circle" data-close aria-label="Close story">${icon('close',22)}</button>
         </div>
         <div class="am-feedback" role="status"></div>
-        <div class="am-visual">${artwork(story,true)}</div>
-        <div class="am-copy">
-            <span class="am-type">${icon(story.kind,16)}${escape(story.format)}</span>
-            <h2>${escape(story.title)}</h2>
-            <p class="am-meta">${meta(story,true)}</p>
-            ${story.summary ? `<p class="am-summary">${escape(story.summary)}</p>` : ''}
-            <div class="am-people">${credits(story)}</div>
-            <div class="am-actions">
-                <a class="am-action" ${external(story.url)}>${icon(story.kind)}${action(story)}${icon('out',16)}</a>
-                ${buttons(length)}
+        <div class="am-reader">
+            <div class="am-visual">${artwork(story,true)}</div>
+            <div class="am-copy">
+                <h2>${escape(story.title)}</h2>
+                <p class="am-meta">${meta(story,true)}</p>
+                ${story.summary ? `<p class="am-summary">${escape(story.summary)}</p>` : ''}
+                <div class="am-people">${credits(story)}</div>
             </div>
+        </div>
+        <div class="am-primary">
+            <a class="am-action" ${external(story.url)}>${icon(story.kind)}${action(story)}${icon('out',16)}</a>
             ${story.full ? `<a class="am-full" ${external(story.full)}>Watch the full conversation ${icon('out',15)}</a>` : ''}
         </div>
+        ${list.length > 1 ? `<nav class="am-adjacent" aria-label="Browse stories">
+            ${adjacent(list[index-1], -1)}${adjacent(list[index+1], 1)}
+        </nav>` : ''}
     </article>`;
 }
 
@@ -238,17 +251,12 @@ function readHistory() {
 }
 function remember(story: Story, catalog: Story[]) {
     readHistory();
+    if (opened.has(story.url)) return;
     opened.add(story.url);
+    // A story opened via a shared link counts on each guest's first visit, too.
+    for (const { slug } of story.people) initialArchive(slug, catalog.filter(s => slug in s.credits));
     try {
         localStorage.setItem(storageKey, JSON.stringify([...opened]));
-        // A shared interview can change several podium rings at once.
-        for (const { slug } of story.people) {
-            const items = catalog.filter(s => slug in s.credits);
-            const archive = initialArchive(slug,items);
-            const resolved = items.filter(s => opened.has(s.url) || archive.has(s.url)).length;
-            localStorage.setItem(storageKey + '.resolved.' + slug, String(resolved));
-        }
-        window.dispatchEvent(new Event('athlete-story-progress'));
     } catch { /* Session only. */ }
 }
 
@@ -263,30 +271,51 @@ function initialArchive(slug: string, items: Story[]): Set<string> {
     return new Set(older);
 }
 
-function seen(story: Story) {
-    return opened.has(story.url) ? ' data-viewed' : '';
+type IsNew = (story: Story) => boolean;
+
+function prepareCollection(slug: string, items: Story[]) {
+    readHistory();
+    const archive = initialArchive(slug,items);
+    const isNew = (s: Story) => !opened.has(s.url) && !archive.has(s.url);
+    // Only order on entry. A story stays in its original row while reading.
+    items.sort((a,b) => Number(isNew(b)) - Number(isNew(a)));
+    return isNew;
 }
 
-function viewedMark() {
-    return `<span class="am-viewed" role="img" aria-label="Viewed">${icon('check',15)}</span>`;
+function progress(items: Story[], isNew: IsNew) {
+    const viewed = items.filter(s => opened.has(s.url)).length;
+    const count = items.filter(isNew).length;
+    const total = viewed ? `${viewed} of ${items.length} viewed` : storiesLabel(items.length);
+    return count ? `${total} · <b>${count} new</b>` : total;
 }
 
-function collection(stories: Story[], person: Contributor, filter: Filter, isNew: (s: Story) => boolean) {
+function markStory(button: HTMLElement, story: Story, isNew?: IsNew) {
+    const viewed = opened.has(story.url);
+    const fresh = !!isNew?.(story);
+    if (button.hasAttribute('data-viewed') === viewed && button.hasAttribute('data-new') === fresh) return;
+    button.toggleAttribute('data-viewed', viewed);
+    button.toggleAttribute('data-new', fresh);
+    const status = select(button, '.am-state');
+    status.innerHTML = viewed ? `<span class="am-viewed" role="img" aria-label="Viewed">${icon('check',15)}</span>`
+        : fresh ? '<b>New</b>' : '';
+}
+
+function collection(stories: Story[], person: Contributor, filter: Filter) {
     const list = filterStories(stories, filter);
-    const count = stories.filter(isNew).length;
     const items = list.map((story, i) => `
-        <button data-index="${i}"${seen(story)}>
+        <button data-index="${i}">
             <span class="am-tile">${artwork(story)}<i>${icon(story.kind,14)}</i></span>
             <span class="am-caption"><strong>${escape(story.title)}</strong>
-                <small>${isNew(story) ? '<b>New</b>' : ''}${meta(story)}</small>
-            </span>${opened.has(story.url) ? viewedMark() : icon('right')}
+                <small>${meta(story)}</small>
+            </span><span class="am-state"></span>
         </button>`).join('');
-    return `<section class="am-shelf">
+    const multiple = stories.some(s => s.kind !== stories[0]?.kind);
+    return `<section class="am-shelf" data-format="${escape(filter)}">
         <div class="am-top">${portrait(person)}<div>
             <h2>${escape(person.name)}</h2>
-            <p>${storiesLabel(stories.length)} · ${count ? `<b>${count} new</b>` : 'Caught up'}</p>
+            <p aria-live="polite"></p>
         </div><button class="am-circle" data-close aria-label="Close collection">${icon('close',22)}</button></div>
-        <nav aria-label="Filter stories">${tabs(stories,filter)}</nav>
+        ${multiple ? `<nav aria-label="Filter stories">${tabs(stories,filter)}</nav>` : ''}
         <div class="am-items">${items}</div>
         <a class="am-all" href="/stories">All athlete media ${icon('right',16)}</a>
     </section>`;
@@ -299,14 +328,17 @@ type View = { owner: string; filter: Filter; url?: string; scroll: number; featu
 function viewer(parent: HTMLElement, stories: Story[], profile?: {
     person: Contributor;
     catalog: Story[];
-    isNew: (s: Story) => boolean;
+    isNew: IsNew;
     refresh: () => void;
 }) {
     const person = profile?.person;
     const dialog = document.createElement('dialog');
     dialog.className = 'am-dialog';
+    if (profile && stories.length <= 4) {
+        dialog.classList.add('am-compact');
+        dialog.style.setProperty('--am-rows', String(stories.length));
+    }
     dialog.setAttribute('data-athlete-dialog','off');
-    dialog.setAttribute('aria-labelledby','am-dialog-title');
     parent.append(dialog);
     const owner = person?.slug ?? 'media-page';
     let state: View | undefined;
@@ -314,7 +346,17 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     let list: Story[] = [];
     let index = -1;
     let lastStory = '';
+    let closing = false;
+    function syncCollection() {
+        const shelf = dialog.querySelector<HTMLElement>('.am-shelf');
+        if (!shelf || !profile) return;
+        select(shelf,'.am-top p').innerHTML = progress(stories,profile.isNew);
+        for (const row of shelf.querySelectorAll<HTMLElement>('.am-items button')) {
+            markStory(row,list[Number(row.dataset.index)]!,profile.isNew);
+        }
+    }
     function render() {
+        closing = false;
         const next: View | undefined = history.state?.mediaView;
         if (!next || next.owner !== owner) {
             if (dialog.open) dialog.close();
@@ -332,22 +374,34 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             remember(item,profile?.catalog ?? stories);
             if (!profile) parent.dispatchEvent(new Event('story-viewed'));
             profile?.refresh();
-            const collectionOpen = person ? stories.length > 1 : history.state?.mediaPage?.section?.startsWith('#athlete/');
-            dialog.innerHTML = detail(item, index, list.length, collectionOpen, person);
+            syncCollection();
+            // Keep the list mounted so returning does not reload images or lose a row.
+            const shelf = dialog.querySelector<HTMLElement>('.am-shelf');
+            if (shelf) shelf.hidden = true;
+            dialog.querySelector('.am-detail')?.remove();
+            dialog.insertAdjacentHTML('beforeend', detail(item,index,list));
             if (list.length > 1) {
                 const reader = select(dialog, '.am-detail');
+                const previous = reader.querySelector<HTMLElement>('[data-move="-1"]');
+                const nextButton = reader.querySelector<HTMLElement>('[data-move="1"]');
                 window.LwcTouch?.views(reader, {
-                    items: () => [select(reader, '[data-move="-1"]'), reader, select(reader, '[data-move="1"]')],
-                    current: () => 1,
+                    items: () => [previous,reader,nextButton].filter((e): e is HTMLElement => !!e),
+                    current: () => previous ? 1 : 0,
                     activate: button => button.click()
                 });
             }
         } else if (profile) {
-            dialog.innerHTML = collection(stories, profile.person, next.filter, profile.isNew);
+            dialog.querySelector('.am-detail')?.remove();
+            const shelf = dialog.querySelector<HTMLElement>('.am-shelf');
+            if (shelf?.dataset.format === next.filter) shelf.hidden = false;
+            else dialog.innerHTML = collection(stories, profile.person, next.filter);
+            syncCollection();
         } else return;
-        select(dialog, 'h2').id = 'am-dialog-title';
+        const title = select(dialog, item ? '.am-detail h2' : '.am-shelf h2');
+        title.id = item ? 'am-story-title' : 'am-dialog-title';
+        dialog.setAttribute('aria-labelledby',title.id);
         if (!wasOpen) dialog.showModal();
-        let focus = select(dialog, '[data-close]');
+        let focus = select(dialog, item ? '.am-detail [data-close]' : '.am-shelf [data-close]');
         if (!item) {
             const rows = select(dialog,'.am-items');
             rows.scrollTop = next.scroll;
@@ -355,8 +409,11 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             const row = rows.querySelector<HTMLElement>(`[data-index="${previous}"]`);
             if (row) {
                 focus = row;
-                row.scrollIntoView({ block: 'nearest' });
-            } else if (wasOpen) focus = select(dialog,'[aria-pressed=true]');
+                const bounds = row.getBoundingClientRect();
+                const viewport = rows.getBoundingClientRect();
+                if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom)
+                    row.scrollIntoView({ block: 'nearest' });
+            } else if (wasOpen) focus = dialog.querySelector<HTMLElement>('[aria-pressed=true]') ?? focus;
         }
         focus.focus({preventScroll:true});
     }
@@ -397,31 +454,40 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         navigate({ owner, filter: 'all', scroll: 0, featured, direct, ...(item && { url: item.url }) }, direct);
     }
     function move(by: number) {
-        if (!state || index < 0 || list.length < 2) return;
-        const item = list[(index + by + list.length) % list.length]!;
+        if (closing || !state || index < 0 || list.length < 2) return;
+        const item = list[index + by];
+        if (!item) return;
         navigate({ ...state, url: item.url }, true);
-        select(dialog, `[data-move="${by}"]`).focus({ preventScroll: true });
+        const control = dialog.querySelector<HTMLElement>(`[data-move="${by}"]`);
+        if (control) control.focus({preventScroll:true});
+        else {
+            // At the end of the list, Enter must not accidentally close the story.
+            const title = select(dialog, '.am-detail h2');
+            title.tabIndex = -1;
+            title.focus({preventScroll:true});
+        }
     }
-    function exit(closeAll = true) {
+    function exit() {
+        if (closing) return;
+        closing = true;
         if (state?.direct) {
             history.replaceState({ ...history.state, mediaView: undefined }, '', '/stories');
             render();
             return;
         }
-        history.go(closeAll && person && state?.url && stories.length > 1 ? -2 : -1);
+        history.back();
     }
     dialog.addEventListener('click', event => {
         event.stopPropagation();
-        if (!state || !(event.target instanceof Element)) return;
+        if (closing || !state || !(event.target instanceof Element)) return;
         const button = event.target.closest('button');
         if (event.target === dialog || button?.hasAttribute('data-close')) return exit();
         if (!button) return;
         const { index: row, filter, move: step } = button.dataset;
         const currentStory = list[index];
         if (button.hasAttribute('data-copy') && currentStory) void copyLink(button, currentStory);
-        else if (button.hasAttribute('data-back')) exit(false);
         else if (step) move(Number(step));
-        else if (filter) {
+        else if (filter && filter !== state.filter) {
             lastStory = '';
             navigate({owner, filter: filter as Filter, scroll: 0}, true);
         } else if (row !== undefined) {
@@ -430,7 +496,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             navigate({ ...current, url: list[Number(row)]!.url });
         }
     });
-    dialog.addEventListener('cancel', e => { e.preventDefault(); exit(false); });
+    dialog.addEventListener('cancel', e => { e.preventDefault(); exit(); });
     dialog.addEventListener('keydown', e => {
         e.stopPropagation();
         if (e.altKey || e.ctrlKey || e.metaKey || index < 0) return;
@@ -447,11 +513,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     return { open, restore(items: Story[]) {
         pool = items;
         render();
-    }, sync() {
-        if (!state || !dialog.open || state.url) return;
-        const current = dialog.querySelector<HTMLElement>('.am-items')?.scrollTop ?? 0;
-        navigate({ ...state, scroll: current }, true);
-    }, dispose() {
+    }, sync: syncCollection, dispose() {
         window.removeEventListener('popstate',render);
         dialog.close();
         dialog.remove();
@@ -462,9 +524,7 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     const items = stories.filter(s => s.people.some(p => p.slug === slug));
     const person = items[0]?.people.find(p => p.slug === slug);
     if (!person) return;
-    readHistory();
-    const archive = initialArchive(slug,items);
-    const isNew = (s: Story) => !opened.has(s.url) && !archive.has(s.url);
+    const isNew = prepareCollection(slug,items);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'am-ring';
@@ -473,7 +533,8 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     function refresh() {
         const n = items.filter(isNew).length;
         button.classList.toggle('am-caught', !n);
-        button.setAttribute('aria-label', `Open ${storiesLabel(items.length)}, ${n ? n + ' new' : 'caught up'}`);
+        const viewed = items.filter(s => opened.has(s.url)).length;
+        button.setAttribute('aria-label', `Open ${storiesLabel(items.length)}, ${viewed} viewed, ${n ? n + ' new' : 'no new stories'}`);
         const segments = Math.min(items.length, Math.max(2, n), 12);
         const arc = 360 / segments;
         const orbit = Array.from({length: Math.min(n, segments)}, (_, i) =>
@@ -481,11 +542,9 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
         button.innerHTML = `<svg class="am-orbit" viewBox="0 0 100 100" aria-hidden="true">
             <circle class="am-target" cx="50" cy="50" r="49"/>
             <circle class="am-track" cx="50" cy="50" r="49"/>${orbit}
-        </svg><span class="am-badge">${icon(n ? 'watch' : 'check',14)}<span>${items.length}<span class="am-noun"> ${items.length === 1 ? 'story' : 'stories'}</span></span></span>`;
+        </svg><span class="am-badge">${icon(viewed === items.length ? 'check' : 'watch',14)}<span>${items.length}<span class="am-noun"> ${items.length === 1 ? 'story' : 'stories'}</span></span></span>`;
     }
     refresh();
-    // Surface newly imported stories without reordering the collection while reading it.
-    items.sort((a, b) => Number(isNew(b)) - Number(isNew(a)));
     const view = viewer(modal,items,{person, catalog: stories, isNew, refresh});
     button.onclick = () => view.open(items.length === 1 ? items[0] : undefined);
     function sync(event: Event) {
@@ -512,6 +571,7 @@ function browse(root: HTMLElement, stories: Story[]) {
     const status = select(root, '#am-status');
     const feature = select(root, '#am-feature');
     const more = select(root, '.am-more');
+    const clear = select(root, '[data-clear]');
     const directory = select<HTMLAnchorElement>(root, '#am-directory');
     const selection = select(root, '#am-selection');
     const picks = stories.filter(s => s.featured);
@@ -529,6 +589,7 @@ function browse(root: HTMLElement, stories: Story[]) {
     const view = viewer(document.body, stories);
     let section: string;
     let selected: { person: Contributor; items: Story[] } | undefined;
+    let isNew: IsNew | undefined;
     let filter: Filter;
     let collection: Filter;
     let language: string;
@@ -547,6 +608,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         if (!item) return;
         feature.innerHTML = `<button class="am-lead" data-feature>
                 ${artwork(item,true)}
+                <span class="am-state"></span>
                 <span class="am-intro">
                     <span class="am-type">${icon(item.kind,15)}${escape(item.source)}</span>
                     <strong>${escape(item.title)}</strong>
@@ -564,27 +626,28 @@ function browse(root: HTMLElement, stories: Story[]) {
         return (others.length ? others : details).filter(Boolean).map(t => escape(String(t))).join(' · ');
     }
     const card = (s: Story, i: number) => `<button class="am-card" data-index="${i}">
-        <span class="am-tile">${artwork(s)}<i>${icon(s.kind,17)}${s.duration ? escape(s.duration) : ''}</i></span>
+        <span class="am-tile">${artwork(s)}<span class="am-state"></span><i>${icon(s.kind,17)}${s.duration ? escape(s.duration) : ''}</i></span>
         <small>${escape(s.source)} · ${escape(s.format)}</small>
         <strong>${escape(s.title)}</strong>
         <span>${byline(s)}</span>
     </button>`;
-    function syncViewed() {
+    function syncViewed(event?: Event) {
+        if (event instanceof StorageEvent && event.key !== storageKey) return;
         readHistory();
         for (const button of results.querySelectorAll<HTMLElement>('.am-card')) {
             const story = matches[Number(button.dataset.index)];
-            if (story && opened.has(story.url) && !button.hasAttribute('data-viewed')) {
-                button.setAttribute('data-viewed','');
-                select(button,'.am-tile').insertAdjacentHTML('beforeend', viewedMark());
-            }
+            if (story) markStory(button, story, isNew);
         }
         const pick = picks[featured];
-        feature.toggleAttribute('data-viewed', !!pick && opened.has(pick.url));
+        if (pick && !feature.hidden) markStory(select(feature, '.am-lead'), pick);
+        if (selected && isNew && matches.length === selected.items.length)
+            status.innerHTML = progress(selected.items, isNew);
     }
     function changeSection() {
         const listing = section === '#athletes';
         selected = section.startsWith('#athlete/') ? athletes.get(section.slice('#athlete/'.length).replaceAll('-','_')) : undefined;
         const person = selected?.person;
+        isNew = selected ? prepareCollection(selected.person.slug, selected.items) : undefined;
         directory.href = listing ? '/stories' : '#athletes';
         directory.innerHTML = listing ? icon('left') + 'All stories'
             : `<span class="am-avatars">${portraits}</span>Athletes ${icon('right',16)}`;
@@ -593,7 +656,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         selection.hidden = !person;
         selection.innerHTML = person ? `${portrait(person,'picture')}<div><h2>${escape(person.name)}</h2>
             <a href="/athlete/${encodeURIComponent(person.slug.replaceAll('_','-'))}">View profile ${icon('right',15)}</a></div>
-            <a href="/stories" class="am-circle" aria-label="All stories">${icon('close')}</a>` : '';
+            <a href="/stories" class="am-circle" aria-label="Close collection">${icon('close')}</a>` : '';
         results.classList.toggle('am-people-list',listing);
         filters.hidden = listing;
         if (listing) return;
@@ -616,6 +679,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         const active = collection !== 'all' || !!language;
         const home = !section && !field.value.trim() && filter === 'all' && !active;
         feature.hidden = !home || !picks.length;
+        clear.hidden = !field.value && (listing || (filter === 'all' && !active));
         if (listing) {
             const names = people.filter(({person}) => terms.every(t => normalize(person.name).includes(t)));
             results.innerHTML = names.map(({person,items}) => `<a href="#athlete/${encodeURIComponent(person.slug.replaceAll('_','-'))}">
@@ -679,7 +743,11 @@ function browse(root: HTMLElement, stories: Story[]) {
         const link = e.target.closest<HTMLAnchorElement>('#am-directory, #am-selection a[href="/stories"], .am-people-list a');
         if (link && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
             e.preventDefault();
-            history.pushState({},'',link.href);
+            if (selected && history.state?.fromDirectory) {
+                history.back();
+                return;
+            }
+            history.pushState({ fromDirectory: section === '#athletes' },'',link.href);
             restore();
             window.scrollTo(0,0);
             (selection.querySelector('a') ?? directory).focus({preventScroll:true});
@@ -688,7 +756,17 @@ function browse(root: HTMLElement, stories: Story[]) {
         const button = e.target.closest('button');
         if (!button) return;
         const data = button.dataset;
-        if (data.filter) {
+        if (button === clear) {
+            field.value = '';
+            filter = collection = 'all';
+            language = '';
+            limit = 12;
+            refine.hidden = true;
+            const picker = refine.querySelector('select');
+            if (picker) picker.value = '';
+            update();
+            field.focus({preventScroll:true});
+        } else if (data.filter) {
             if (refine.contains(button)) collection = data.filter === collection ? 'all' : data.filter as Filter;
             else filter = data.filter as Filter;
             limit = 12;

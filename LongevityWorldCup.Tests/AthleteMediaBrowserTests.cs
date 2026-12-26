@@ -50,9 +50,10 @@ public sealed class AthleteMediaBrowserTests(
         await list.First.ClickAsync();
         await Assertions.Expect(page.Locator(".am-detail .am-action")).ToHaveAttributeAsync("target", "_blank");
         await page.Keyboard.PressAsync("ArrowRight");
-        await Assertions.Expect(page.Locator(".am-top > span")).ToHaveTextAsync($"2 / {count}");
+        await Assertions.Expect(page.Locator(".am-detail .am-position")).ToHaveTextAsync($"2 / {count}");
         await page.Keyboard.PressAsync("Escape");
-        await Assertions.Expect(page.Locator(".am-shelf")).ToContainTextAsync("Caught up");
+        await Assertions.Expect(page.Locator(".am-shelf .am-top p")).ToHaveTextAsync($"2 of {count} viewed");
+        await Assertions.Expect(page.Locator(".am-items [data-viewed]")).ToHaveCountAsync(2);
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator(".am-caught .am-badge")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator(".am-unread")).ToHaveCountAsync(0);
@@ -97,7 +98,7 @@ public sealed class AthleteMediaBrowserTests(
         titles = ["First", "Second"];
         await page.ReloadAsync();
         await page.Locator(".am-badge").TapAsync();
-        await Assertions.Expect(page.Locator(".am-shelf .am-top p")).ToHaveTextAsync("2 stories · 1 new");
+        await Assertions.Expect(page.Locator(".am-shelf .am-top p")).ToHaveTextAsync("1 of 2 viewed · 1 new");
         await Assertions.Expect(page.Locator(".am-items button").First).ToContainTextAsync("Second");
     }
 
@@ -113,7 +114,7 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync("Siim Land");
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator(".am-detail h2")).ToContainTextAsync("Four sleep trackers");
-        await page.Locator(".am-detail [data-back]").ClickAsync();
+        await page.Locator(".am-detail [data-close]").ClickAsync();
         await page.Locator(".am-items button").Filter(new() { HasText = "basement herb garden" }).ClickAsync();
         await Assertions.Expect(page.Locator(".am-full")).ToHaveAttributeAsync("href", "https://www.youtube.com/watch?v=b3D1k1-w9K4");
     }
@@ -142,9 +143,9 @@ public sealed class AthleteMediaBrowserTests(
         await shared.Keyboard.PressAsync("Escape");
         await Assertions.Expect(shared.Locator(".am-dialog")).ToBeHiddenAsync();
         await Assertions.Expect(shared.Locator(".am-lead")).ToBeVisibleAsync();
-        await page.GoBackAsync();
+        await page.Locator(".am-detail [data-close]").ClickAsync();
         await Assertions.Expect(card.Locator(".am-viewed")).ToBeVisibleAsync();
-        await page.GoBackAsync();
+        await page.Locator("#am-selection .am-circle").ClickAsync();
         await Assertions.Expect(search).ToHaveValueAsync("helstab");
         await Assertions.Expect(page.Locator("#am-results a")).ToHaveCountAsync(1);
     }
@@ -152,29 +153,46 @@ public sealed class AthleteMediaBrowserTests(
     [Theory]
     [InlineData(390)]
     [InlineData(1280)]
-    public async Task PodiumRingOpensTheFullCollectionAndKeepsItsCountAfterCatchingUp(int width)
+    public async Task PodiumOpensProfilesWithoutASeparateStoryControl(int width)
     {
         await using var context = await ContextAsync(width);
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/");
+        var html = await page.GotoAsync("/");
+        Assert.DoesNotContain("podium-stories", await html!.TextAsync());
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        var ring = page.Locator(".podium-stories").First;
-        var total = int.Parse(await ring.InnerTextAsync());
-        var href = await ring.GetAttributeAsync("href");
-        var name = await ring.Locator("xpath=ancestor::div[contains(@class,'podium-item')]").Locator(".athlete-name").InnerTextAsync();
-        await ring.ClickAsync();
-        Assert.EndsWith(href!, page.Url);
-        await Assertions.Expect(page.Locator("#am-selection h2")).ToHaveTextAsync(name);
-        await Assertions.Expect(page.Locator("#am-status")).ToHaveTextAsync(total == 1 ? "1 story" : $"{total} stories");
-        for (var index = 0; index < Math.Min(2, total); index++)
-        {
-            await page.Locator(".am-card").Nth(index).ClickAsync();
-            await page.Locator("[data-close]").ClickAsync();
-            await Assertions.Expect(page.Locator(".am-dialog")).ToBeHiddenAsync();
-        }
-        await page.GoBackAsync();
-        await Assertions.Expect(ring).ToHaveAttributeAsync("data-unread", "0");
-        await Assertions.Expect(ring).ToHaveTextAsync(total.ToString());
+        await Assertions.Expect(page.Locator(".podium .podium-stories, .podium a[href^='/stories']")).ToHaveCountAsync(0);
+        await page.Locator(".podium-item.first .athlete-name").First.ClickAsync();
+        await Assertions.Expect(page.Locator("#detailsModal #athleteName")).ToBeVisibleAsync();
+    }
+
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1280)]
+    public async Task ClosingAnOlderStoryReturnsToItsFilteredRowAndPreservesNewPicks(int width)
+    {
+        await using var context = await ContextAsync(width);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/zhivko-gichev");
+        await page.Locator(".am-badge").ClickAsync();
+        var rows = page.Locator(".am-items button");
+        var read = page.Locator(".am-shelf [data-filter=read]");
+        await Assertions.Expect(rows.First).ToBeVisibleAsync();
+        var total = await rows.CountAsync();
+        await read.ClickAsync();
+        var article = rows.Filter(new() { HasText = "Competing for Bulgaria" });
+        await article.ClickAsync();
+        var detail = page.Locator(".am-detail");
+        await Assertions.Expect(detail.Locator("h2")).ToHaveTextAsync("Competing for Bulgaria");
+        await detail.Locator("[data-close]").ClickAsync();
+
+        await Assertions.Expect(article).ToBeFocusedAsync();
+        await Assertions.Expect(article.Locator(".am-viewed")).ToBeVisibleAsync();
+        await Assertions.Expect(read).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(page.Locator(".am-shelf .am-top p")).ToHaveTextAsync($"1 of {total} viewed · 2 new");
+        await Assertions.Expect(page.Locator(".am-ring .am-unread")).ToHaveCountAsync(2);
+        await page.Locator(".am-shelf [data-close]").ClickAsync();
+        await Assertions.Expect(page.Locator(".am-ring")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".am-dialog")).ToBeHiddenAsync();
     }
 
     [Fact]
@@ -225,5 +243,8 @@ public sealed class AthleteMediaBrowserTests(
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator(".am-dialog")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#athlete-media input")).ToHaveValueAsync("Klaus Townsend");
+        await page.Locator("#athlete-media [data-clear]").ClickAsync();
+        await Assertions.Expect(page.Locator("#athlete-media input")).ToHaveValueAsync("");
+        await Assertions.Expect(page.Locator(".am-lead")).ToBeVisibleAsync();
     }
 }

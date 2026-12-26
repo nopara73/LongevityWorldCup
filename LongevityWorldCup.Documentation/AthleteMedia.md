@@ -2,7 +2,7 @@
 
 The story ring and [Athlete media](https://longevityworldcup.com/stories) use [one catalog](../LongevityWorldCup.Website/wwwroot/assets/athlete-media.json). Each record describes one publication. Give a shared panel one record and list every participant with a profile in `credits`. Use `guests` for other named participants.
 
-The first two items for each athlete are the opening picks. On later visits, new additions appear first until opened. The browser remembers opens locally across profiles. Catching up never removes a story. Each viewed story gets a check and grays out immediately. Profile and podium rings keep the full count and turn gray when the visitor catches up. Use `/stories#athletes` to find an athlete, `/stories#athlete/martin-helstab` for a collection and `/stories#story/<id>` to share a single story.
+The first two items for each athlete are the opening picks. On later visits, new additions appear first until opened. The browser remembers opens locally across profiles. Each story gets a check and turns gray when opened. Collections show viewed and new counts separately. The profile ring turns gray when all stories marked New have been opened. It keeps the full count and the collection stays available. Closing a story returns to the same collection and filter. Use `/stories#athletes` to find an athlete, `/stories#athlete/martin-helstab` for a collection and `/stories#story/<id>` to share a single story.
 
 The original 23 podcast guests keep their free Pro upgrade. Only the guest slugs in `proUpgradeFor` on the corresponding Immortal Combat interviews qualify. Other participants and ordinary new stories earn no discount. The catalog replaces the old link field and the Podcast badge. Historical Events still point to the interview.
 

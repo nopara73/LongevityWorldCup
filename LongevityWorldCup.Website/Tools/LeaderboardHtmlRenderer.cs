@@ -81,13 +81,6 @@ public static class LeaderboardHtmlRenderer
         }
 
         AddLink(PublicWebUrl(athlete.Source["PersonalLink"]?.ToString()), "personal", "Visit athlete's personal page", $"Visit personal page of {name}");
-        if (athlete.Source["StoryCount"]?.GetValue<int>() is > 0 and var count)
-        {
-            var label = EncodeAttribute($"Open {count} {(count == 1 ? "story" : "stories")} about or by {name}");
-            var slug = athlete.Source["AthleteSlug"]!.GetValue<string>();
-            var path = "/stories#athlete/" + Uri.EscapeDataString(slug.Replace('_', '-'));
-            links.Append($"<a href=\"{path}\" class=\"personal-link-icon podium-stories\" data-athlete=\"{EncodeAttribute(slug)}\" aria-label=\"{label}\" title=\"{label}\"><span>{count}</span></a>");
-        }
         var contact = row.MediaContact;
         if (contact.StartsWith('@'))
             links.Append($"<span class=\"media-contact-handle\" title=\"{EncodeAttribute($"Contact {name}")}\">{EncodeText(contact)}</span>");

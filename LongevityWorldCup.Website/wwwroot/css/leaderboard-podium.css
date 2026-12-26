@@ -314,32 +314,6 @@ html body main .podium .podium-item.first img.podium-portrait{
      margin-right:0;
  }
  .podium-link-row .personal-link-icon i{ width:auto; }
- .podium-link-row .podium-stories{
-     background-image:none;
-     --story-ring:var(--lwc-accent);
-     --story-read:#86939c;
-     font:bold 15px/1 Roboto,sans-serif;
-     font-variant-numeric:tabular-nums;
- }
- .podium-stories span{
-     position:relative; display:grid; place-items:center; width:34px; height:34px;
-     border-radius:50%; background:color-mix(in srgb,var(--lwc-accent) 3%, transparent);
- }
- .podium-stories span::before{
-     content:""; position:absolute; inset:-2px; border-radius:50%;
-     background:conic-gradient(var(--story-ring) 0 32%, transparent 32% 34%, var(--story-ring) 34% 65%,
-         transparent 65% 67%, var(--story-ring) 67% 98%, transparent 98%);
-     mask:radial-gradient(closest-side,transparent 85%, black 87% 98%, transparent);
- }
- .podium-stories[data-unread="1"]:not([data-single]) span::before{
-     background:conic-gradient(var(--story-ring) 0 49%, transparent 49% 51%, var(--story-read) 51% 98%, transparent 98%);
- }
- .podium-stories[data-unread="0"] span::before{ background:var(--story-read); }
- .podium-link-row .podium-stories[data-unread="0"]{ color:var(--lwc-muted); }
- .podium-stories:focus-visible{ outline:2px solid currentColor; outline-offset:1px; }
- @media (forced-colors:active) {
-     .podium-stories span{ border:2px solid LinkText; }
- }
 
  /* =========================
     Responsive layout
