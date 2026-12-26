@@ -137,6 +137,51 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Fact]
+    public async Task GuessStage_UndoAndRedoStayWithinOneRound()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await OpenInputRoundAsync(context);
+        var entry = page.Locator("#gmaEntry");
+        var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
+        // The browser can direct Undo to an earlier edit behind the dialog.
+        await page.EvaluateAsync("""
+            () => {
+                const draft = document.createElement('input');
+                draft.id = 'other-draft';
+                draft.tabIndex = -1;
+                document.body.prepend(draft);
+                draft.focus();
+            }
+            """);
+        await page.Keyboard.InsertTextAsync("draft");
+        await page.Locator("#gmaRange").FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.InsertTextAsync("4");
+        await Assertions.Expect(entry).ToHaveValueAsync("4");
+
+        await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageB, slug = "stage-next-test", showSkipAll = false });
+        await Assertions.Expect(page.Locator("#gmaRange")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(entry).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(entry).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#other-draft")).ToHaveValueAsync("draft");
+        await page.Keyboard.PressAsync("Control+y");
+        await Assertions.Expect(entry).ToHaveValueAsync("");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+
+        await page.Keyboard.InsertTextAsync("37");
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("Control+y");
+        await Assertions.Expect(entry).ToHaveValueAsync("37");
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+    }
+
+    [Fact]
     public async Task GuessStage_ArrowKeysCorrectTheTypedAgeWithoutJumpingToTheOtherEnd()
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
@@ -416,6 +461,9 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(status).ToBeFocusedAsync();
         await Assertions.Expect(status).ToBeInViewportAsync(new() { Ratio = 1 });
         await Assertions.Expect(entry).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await Assertions.Expect(status).ToBeFocusedAsync();
         await heldGuess.FulfillAsync(new() { Status = 503, Body = "{}" });
         await Assertions.Expect(submit).ToBeFocusedAsync();
         await Assertions.Expect(submit).ToBeInViewportAsync(new() { Ratio = 1 });

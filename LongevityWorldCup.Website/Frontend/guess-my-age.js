@@ -143,7 +143,15 @@ const resetObserver = new MutationObserver(mutations => {
             || profileImageId !== gmaObservedProfileImageId
             || guessModeWasAbsentDuringBatch);
 
+    if (gmaWasGuessMode && (openedOrChangedAthlete || !isGuessMode || isUnavailable)) {
+        // Reattach the editor to release its native undo history. Clearing the
+        // value alone lets Redo bring a previous round's guess back.
+        gmaBubble.append(gmaEntry);
+        document.removeEventListener('beforeinput', keepGmaHistoryInGame);
+    }
+
     if (openedOrChangedAthlete) {
+        document.addEventListener('beforeinput', keepGmaHistoryInGame);
         // A hidden heading still names a dialog when referenced by aria-labelledby.
         modal.setAttribute('aria-labelledby', heading.id);
         cancelGmaPresentation();
@@ -410,6 +418,14 @@ function insertGmaDigits(digits, replace) {
     } catch { /* Use the input's editing API when the command isn't supported. */ }
     gmaEntry.setRangeText(digits, gmaEntry.selectionStart, gmaEntry.selectionEnd, 'end');
     syncRange(gmaEntry);
+}
+
+// Undo can target a field behind the dialog or a disabled entry mid-reveal.
+// Listen during the round because beforeinput fires on the history target.
+function keepGmaHistoryInGame(event) {
+    if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
+    if (modalContent.contains(document.activeElement) && (event.target !== gmaEntry || gmaEntry.disabled))
+        event.preventDefault();
 }
 
 // Mobile WebKit may collapse the selection after a tap. The first digit
