@@ -2305,6 +2305,11 @@
         padding: 12px;
     }
 
+    /* Leave room for the two stacked ages at 200% text size. */
+    #detailsModal .modal-content.guess-mode.gma-result-ready {
+        padding-block: 10px;
+    }
+
     #detailsModal .modal-content.guess-mode #athlete-profile {
         --gma-overlap: 0px;
         --gma-bezel-gap: 7px;
