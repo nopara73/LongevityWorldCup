@@ -98,6 +98,46 @@ public sealed class CrowdAgeProfileImageTests
         Assert.Equal(2, ReadStoredGuesses(second).Count);
     }
 
+    [Theory]
+    [InlineData(1, 101)] // A one-day lead wins even though both ages round to 45.00.
+    [InlineData(0, 100)] // An exact tie uses Name, even when the display labels sort in reverse.
+    public void QualifyingVoteUsesThePublicCrowdRankBeforeAndAfterRestart(int daysOlder, int leaderCount)
+    {
+        using var workspace = new TestWorkspace();
+        var leaderDob = DateTime.UtcNow.Date.AddDays(-16435);
+        static string BirthDate(DateTime date) => JsonSerializer.Serialize(new { date.Year, date.Month, date.Day });
+        workspace.WriteAthleteJson("Alpha", BirthDate(leaderDob));
+        workspace.PrepareQualifyingVote(leaderAge: 41, leaderCount: leaderCount);
+        workspace.WriteAthleteJson("Zulu", BirthDate(leaderDob.AddDays(-daysOlder)), name: "First");
+
+        using (var factory = CreateFactory(workspace))
+        {
+            var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+            Assert.True(athletes.TryGetProfileImageId(AthleteSlug, out var imageId));
+            Assert.True(athletes.TryAddAgeGuess(AthleteSlug, imageId, 42));
+            AssertStandings(factory);
+            var announcement = Assert.Single(factory.Services.GetRequiredService<EventDataService>().GetEvents(EventType.CrowdAgeTop10Change));
+            Assert.Equal($"slug[{AthleteSlug}] place[1] prev[leader] crowdAge[41] crowdCount[100]", announcement.Text);
+        }
+
+        using var restarted = CreateFactory(workspace);
+        AssertStandings(restarted);
+
+        static void AssertStandings(TestWebApplicationFactory factory)
+        {
+            var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+            var board = new PublicLeaderboardSnapshot(athletes.GetAthletesSnapshot(), DateTime.UtcNow.Date);
+            var rows = board.Select("/league/crowd", QueryCollection.Empty).Snapshot.Rows;
+            Assert.Equal([AthleteSlug, "leader"], rows.Select(row => row.Slug));
+            Assert.Equal(rows.Select(row => row.Slug), athletes.GetLeagueSlugsInRankOrder("crowd"));
+            Assert.True(athletes.TryGetCrowdAgeLeaderboardEntry(AthleteSlug, out var entry));
+            Assert.Equal(rows[0].EffectiveAgeReductionYears, entry.CrowdAgeDifference);
+            Assert.Equal(1, entry.Rank);
+            Assert.Equal("Zulu", entry.Name);
+            Assert.Equal(AthleteSlug, Execute(factory, "SELECT Key FROM Athletes WHERE CrowdAgeTop10Placement=1;"));
+        }
+    }
+
     [Fact]
     public void FailedCrowdAgeDraftLeavesTheQualifyingVoteRetryable()
     {
@@ -667,13 +707,14 @@ public sealed class CrowdAgeProfileImageTests
         public string WebRoot { get; }
         public string DatabasePath { get; }
 
-        public void WriteAthleteJson(string displayName, string dateOfBirth = """{ "Year": 1980, "Month": 1, "Day": 2 }""")
+        public void WriteAthleteJson(string displayName, string dateOfBirth = """{ "Year": 1980, "Month": 1, "Day": 2 }""",
+            string name = "Profile History")
         {
             File.WriteAllText(
                 Path.Combine(_athleteDirectory, "athlete.json"),
                 $$"""
                 {
-                  "Name": "Profile History",
+                  "Name": "{{name}}",
                   "DisplayName": "{{displayName}}",
                   "DateOfBirth": {{dateOfBirth}},
                   "Biomarkers": [],
@@ -686,13 +727,13 @@ public sealed class CrowdAgeProfileImageTests
         public void WriteProfileImage(byte[] bytes)
             => File.WriteAllBytes(_profileImagePath, bytes);
 
-        public void PrepareQualifyingVote()
+        public void PrepareQualifyingVote(int leaderAge = 43, int leaderCount = 100)
         {
             WriteProfileImage(CreateProfileImage(new Rgba32(35, 120, 210)));
             var leader = Directory.CreateDirectory(Path.Combine(WebRoot, "athletes", "leader"));
             File.Copy(Path.Combine(_athleteDirectory, "athlete.json"), Path.Combine(leader.FullName, "athlete.json"));
             File.Copy(_profileImagePath, Path.Combine(leader.FullName, "leader.png"));
-            SeedGuesses("leader", Enumerable.Repeat(43, 100));
+            SeedGuesses("leader", Enumerable.Repeat(leaderAge, leaderCount));
             SeedGuesses(AthleteSlug, Enumerable.Repeat(40, 50).Concat(Enumerable.Repeat(42, 49)));
         }
 

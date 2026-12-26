@@ -1904,7 +1904,7 @@
     margin: 0;
     /* Returning from the actions must reveal the number above the focused slider. */
     scroll-margin-block-start: calc(var(--gma-bubble-room) + 4px);
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
     background: linear-gradient(90deg, rgba(246,244,237,.88) 0%, rgba(246,244,237,.88) var(--percent, 50%), rgba(255,255,255,.24) var(--percent, 50%), rgba(255,255,255,.24) 100%);
     box-shadow: inset 0 1px 3px rgba(0,0,0,.35);
 }
@@ -1965,6 +1965,16 @@
 #detailsModal #gmaRange:focus-visible {
     outline: 3px solid transparent;
     outline-offset: 3px;
+}
+/* Forced colors remove the gradient that normally outlines the touch target. */
+@media (forced-colors: active) {
+    #detailsModal #gmaRange:not(:focus-visible) {
+        outline: 2px solid ButtonText;
+        outline-offset: -2px;
+    }
+    #detailsModal .gma-track-hint svg {
+        stroke: CanvasText;
+    }
 }
 #detailsModal #gmaRange::-moz-range-track {
     background: linear-gradient(90deg, rgba(246,244,237,.88) 0%, rgba(246,244,237,.88) var(--percent, 50%), rgba(255,255,255,.24) var(--percent, 50%), rgba(255,255,255,.24) 100%);

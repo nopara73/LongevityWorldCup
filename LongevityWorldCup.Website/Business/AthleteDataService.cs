@@ -1049,7 +1049,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     {
                         CrowdAge = median,
                         CrowdCount = count,
-                        CrowdAgeReduction = median - CalculateAgeAtDate(candidate.DobUtc, now.Date)
+                        CrowdAgeReduction = median - AthleteBirthDate.AgeAt(candidate.DobUtc, now)
                     };
                 }
 
@@ -1312,7 +1312,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         var candidate = sorted[index];
         entry = new CrowdAgeLeaderboardEntry(
             NormalizeAthleteSlug(candidate.Slug),
-            candidate.Name,
+            candidate.DisplayName ?? candidate.Name,
             index + 1,
             candidate.CrowdAge,
             candidate.CrowdAgeReduction,
@@ -1425,14 +1425,15 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 crowdCount = cnt;
             if (crowdCount < CrowdAgeLeaderboardMinimumGuessCount && slug != includeSlug) continue;
 
-            var name = o["DisplayName"]?.GetValue<string>() ?? o["Name"]?.GetValue<string>() ?? slug;
             if (AthleteBirthDate.ReadUtc(o) is not { } dobUtc)
                 continue;
 
-            var chronologicalAge = CalculateAgeAtDate(dobUtc, asOf);
-            var crowdAgeReduction = crowdAge - chronologicalAge;
-
-            list.Add(new CrowdAgeRankCandidate(slug, name, crowdAge, crowdAgeReduction, crowdCount, dobUtc));
+            var name = o["Name"]?.GetValue<string>() ?? slug;
+            var reduction = crowdAge - AthleteBirthDate.AgeAt(dobUtc, asOf);
+            list.Add(new CrowdAgeRankCandidate(slug, name, crowdAge, reduction, crowdCount, dobUtc)
+            {
+                DisplayName = o["DisplayName"]?.GetValue<string>()
+            });
         }
 
         return list;
@@ -1604,11 +1605,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             return false;
 
         return !previousPlace.HasValue || currentPlace < previousPlace.Value;
-    }
-
-    private static double CalculateAgeAtDate(DateTime birthDateUtc, DateTime atDateUtc)
-    {
-        return Math.Round((atDateUtc.Date - birthDateUtc.Date).TotalDays / 365.2425, 2);
     }
 
     public IReadOnlyList<string> GetRecentNewcomersForX()

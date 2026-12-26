@@ -13,7 +13,11 @@ public sealed record CrowdAgeRankCandidate(
     double CrowdAge,
     double CrowdAgeReduction,
     int CrowdCount,
-    DateTime DobUtc);
+    DateTime DobUtc)
+{
+    // Public labels can differ from the name used to break competition ties.
+    internal string? DisplayName { get; init; }
+}
 
 /// <summary>
 /// Result returned by a hypothetical Ultimate League rank preview.

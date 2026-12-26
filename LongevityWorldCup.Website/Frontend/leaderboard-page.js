@@ -1312,13 +1312,10 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 .map(input => `${input.name}\n${input.value}`)) : null;
             const refreshFocus = refresh ? document.activeElement : null;
             const refreshScroll = refresh ? window.scrollY : null;
-            // Array to store athletes with their lowest PhenoAge and age reduction
-            const nowForCrowdAgeUtc = new Date();
-            const crowdAgeAsOfUtcDate = new Date(
-                nowForCrowdAgeUtc.getUTCFullYear(),
-                nowForCrowdAgeUtc.getUTCMonth(),
-                nowForCrowdAgeUtc.getUTCDate()
-            );
+            // calculateAgeAtDate reads calendar fields. Keep the whole field on one UTC day,
+            // including when a new guess updates just one athlete in place.
+            const now = new Date();
+            const todayUtc = new Date(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
             const profileResult = athlete => {
                 // Calculate the chronological age from the athlete's DateOfBirth
                 const dob = new Date(
@@ -1327,12 +1324,11 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     athlete.DateOfBirth.Day
                 );
                 const asOf = athlete.Disqualification?.AsOf;
-                const chronologicalAgeNow = window.calculateAgeAtDate(dob, asOf ? new Date(asOf) : new Date());
-                const chronologicalAgeForCrowdAge = window.calculateAgeAtDate(dob, crowdAgeAsOfUtcDate);
+                const chronologicalAgeNow = window.calculateAgeAtDate(dob, asOf ? new Date(asOf) : todayUtc);
 
                 const crowdAge = athlete.CrowdAge;
                 const crowdCount = athlete.CrowdCount;
-                const crowdAgeReduction = Number.isFinite(crowdAge) ? crowdAge - chronologicalAgeForCrowdAge : null;
+                const crowdAgeReduction = Number.isFinite(crowdAge) ? crowdAge - chronologicalAgeNow : null;
                 const completeBiomarkerSets = athlete.Biomarkers.filter(isCompleteBiomarkerSet);
 
                 // Get birth year and generation
