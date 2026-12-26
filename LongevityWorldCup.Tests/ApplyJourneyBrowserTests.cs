@@ -12,6 +12,51 @@ public sealed class ApplyJourneyBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplicationSubmission_OnlyOffersAReviewAfterAcceptanceAndPreservesTheRememberedAthlete(bool accepted)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.RouteAsync("**/api/application/submission-report", route => route.FulfillAsync(new() { Status = 204 }));
+        await page.RouteAsync("**/api/application/application", route => route.FulfillAsync(new()
+        {
+            Status = accepted ? 200 : 400, ContentType = "application/json",
+            Body = accepted ? """{"success":true,"paymentRequired":false}""" : """{"message":"Rejected"}"""
+        }));
+        await page.GotoAsync("/apply");
+        await page.WaitForFunctionAsync("() => document.body.dataset.convergenceStage === '1'");
+        await page.EvaluateAsync("""
+            () => {
+                localStorage.selectedAthleteName = 'Another athlete';
+                fillFakeData();
+                document.getElementById('name').value = 'Lina Fox';
+                sessionStorage.bioageClock = 'pheno';
+                sessionStorage.chronoPhenoDifference = '-2';
+                sessionStorage.biomarkerData = JSON.stringify({DateOfBirth:{Year:1990,Month:1,Day:9},
+                    Biomarkers:[{Date:'2026-05-28',...Object.fromEntries(PHENO_RESULT_BIOMARKER_KEYS.map(key => [key, 5]))}]});
+                currentStage = 7;
+                goToStage(7);
+            }
+            """);
+        var sent = page.WaitForRequestAsync("**/api/application/application");
+        await page.Locator("#nextButton").ClickAsync();
+        await sent;
+        await Assertions.Expect(page.Locator("#custom-alert-close")).ToBeVisibleAsync();
+        Assert.Equal("Another athlete", await page.EvaluateAsync<string>("localStorage.selectedAthleteName"));
+        Assert.Equal(accepted ? "Lina Fox" : null, await page.EvaluateAsync<string?>("JSON.parse(localStorage.getItem('applicationInReview'))?.name"));
+        if (!accepted) return;
+
+        await page.GotoAsync("/select-athlete");
+        var input = page.Locator("#playAthleteInput");
+        await input.FillAsync("Lina Fox");
+        await Assertions.Expect(page.Locator(".athlete-option--waiting")).ToBeVisibleAsync();
+        await input.PressAsync("Enter");
+        await page.WaitForURLAsync("**/review?from=waiting-application");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("fake.athlete@longevityworldcup.com");
+    }
+
     private static Task StubAthleteChoicesAsync(IBrowserContext context) =>
         context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
         {

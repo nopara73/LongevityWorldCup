@@ -131,7 +131,7 @@
             margin: 0.75rem 0 0;
             color: var(--lwc-ink, #17212b);
             font-size: clamp(1.6rem, 1.15rem + 1.6vw, 2.15rem);
-            line-height: 1.12;
+            line-height: 1.2;
             text-align: left;
             overflow-wrap: break-word;
             hyphens: auto;
@@ -669,8 +669,7 @@
         function readStoredContactEmail() {
             const pendingContactEmail = normalizeContactEmail(pendingPaymentInvoice && pendingPaymentInvoice.accountEmail);
             if (waitingApplication) {
-                if (!waitingName) return null;
-                return pendingContactEmail || normalizeContactEmail(getLocalItem('contactEmailFor:' + waitingName));
+                return pendingContactEmail || normalizeContactEmail(reviewReceipt?.contact);
             }
             if (pendingPaymentInvoice && 'accountEmail' in pendingPaymentInvoice && !pendingContactEmail) {
                 // A result can have no contact. Keep that true after the invoice clears.
@@ -732,16 +731,18 @@
         const waitingApplication = reviewParams.get('from') === 'waiting-application';
         // The initial view is synchronous. Opening an applicant's row must leave
         // this tab's latest result or edit receipt and its contact untouched.
-        let waitingName = null;
+        const waitingRecord = waitingApplication ? getLocalItem('applicationInReview') : null;
         let reviewReceipt = null;
         if (waitingApplication) {
             try {
-                const wait = JSON.parse(getLocalItem('applicationInReview') || 'null');
-                if (typeof wait?.sentAt === 'number' && Date.now() - wait.sentAt < 45 * 24 * 60 * 60 * 1000) {
-                    waitingName = normalizeOptionalString(wait.name);
-                    if (waitingName) reviewReceipt = { kind: 'application', id: wait.waitId };
+                const wait = JSON.parse(waitingRecord);
+                const age = Date.now() - wait?.sentAt;
+                if (typeof wait?.sentAt === 'number' && age >= 0 && age < 45 * 24 * 60 * 60 * 1000
+                    && normalizeOptionalString(wait.name) && wait.name.length <= 100 && normalizeOptionalString(wait.waitId)) {
+                    reviewReceipt = { kind: 'application', id: wait.waitId, contact: wait.contact, paymentUnavailable: wait.paymentUnavailable };
                 }
             } catch (_) {}
+            if (!reviewReceipt) window.location.replace('/play');
         } else {
             try { reviewReceipt = JSON.parse(receiptRecord); } catch (_) {}
         }
@@ -817,6 +818,7 @@
         }
 
         function ownsReview() {
+            if (waitingApplication) return getLocalItem('applicationInReview') === waitingRecord;
             return getSessionItem('reviewSubmission') === receiptRecord
                 && getSessionItem(PENDING_PAYMENT_INVOICE_KEY) === tabInvoice;
         }
@@ -927,8 +929,8 @@
         }
 
         // Result and edit return routes do not represent a new application.
-        if (!isNewResultsUploaded && !isEditRequest) setLocalItem('hasApplication', 'true');
-        window.LwcInitialView.complete({ animate: false });
+        if (!waitingApplication && !isNewResultsUploaded && !isEditRequest) setLocalItem('hasApplication', 'true');
+        if (!waitingApplication || reviewReceipt) window.LwcInitialView.complete({ animate: false });
 
         // Arriving here is the milestone: the seal stamps, then the shared burst
         // lands on it once per submission.
@@ -974,6 +976,11 @@
         }
 
         window.addEventListener('storage', event => {
+            if (waitingApplication && !ownsReview()) {
+                pausePaymentChecks();
+                window.location.replace('/play');
+                return;
+            }
             if (!resumable || paymentCheckComplete
                 || (event.key !== null && event.key !== PENDING_PAYMENT_INVOICE_STORAGE_KEY)) return;
             const current = getLocalItem(PENDING_PAYMENT_INVOICE_STORAGE_KEY);
@@ -995,6 +1002,10 @@
         });
         window.addEventListener('pageshow', event => {
             if (!event.persisted) return;
+            if (waitingApplication && !ownsReview()) {
+                window.location.replace('/play');
+                return;
+            }
             paymentCheckStopped = false;
             paymentCheckAttempts = 0;
             checkPendingPayment();

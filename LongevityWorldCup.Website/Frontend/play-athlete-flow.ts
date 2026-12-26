@@ -544,8 +544,10 @@ function createAthleteSelectionController(
     let directory: PlayAthlete[] = [];
     let athletes: PlayAthlete[] = [];
     let searchDirectory: ReturnType<typeof searchEntry>[] = [];
-    // The applicant this phone is waiting for, findable by name until the list has them.
-    let waitingAthlete: PlayAthlete | null = null;
+    // A review is a navigation option, never a selectable profile. Its key
+    // stays distinct even if a public athlete has exactly the same name.
+    let waitingAthlete: PlayAthlete | undefined;
+    const optionAthletes = new WeakMap<HTMLDivElement, PlayAthlete>();
 
     function searchEntry(athlete: PlayAthlete) {
         const name = getAthleteCanonicalName(athlete);
@@ -692,13 +694,12 @@ function createAthleteSelectionController(
         resetAthletePreview({ titleElement, frameElement, defaultTitle });
     }
 
-    function findUniqueAthleteMatch(value: string): PlayAthlete | null {
+    function exactAthleteMatches(value: string): PlayAthlete[] {
         const query = normalizeAthleteSearch(value.trim());
-        if (!query) return null;
-        const foldedMatches = athletes.filter(athlete =>
+        if (!query) return [];
+        return athletes.filter(athlete =>
             normalizeAthleteSearch(getAthleteCanonicalName(athlete)) === query
             || normalizeAthleteSearch(getAthleteDisplayName(athlete)) === query);
-        return foldedMatches.length === 1 ? foldedMatches[0] ?? null : null;
     }
 
     function renderSelectedAthletePreview(
@@ -776,15 +777,17 @@ function createAthleteSelectionController(
         const name = document.createElement("span");
         name.className = "athlete-option-name";
         item.append(createAthleteOptionThumb(athlete), name);
-        item.dataset.value = athlete.Name;
-        if (typeof athlete.ProfilePic === "string") item.dataset.profilePic = athlete.ProfilePic;
+        optionAthletes.set(item, athlete);
+        const waiting = athlete === waitingAthlete;
+        if (!waiting) item.dataset.value = athlete.Name;
+        if (!waiting && typeof athlete.ProfilePic === "string") item.dataset.profilePic = athlete.ProfilePic;
 
         const displayName = getAthleteDisplayName(athlete);
         const canonicalName = getAthleteCanonicalName(athlete);
         const showCanonical = sharedDisplayNames.has(normalizeAthleteSearch(displayName)) && canonicalName !== displayName;
         const flag = window.LwcFlags?.getCanonicalFlagName(athlete.Flag) || "";
         const division = typeof athlete.Division === "string" ? athlete.Division.trim() : "";
-        item.setAttribute("aria-label", [displayName, showCanonical && canonicalName, flag, division].filter(Boolean).join(", "));
+        item.setAttribute("aria-label", [displayName, showCanonical && canonicalName, flag, division, waiting && "Application review"].filter(Boolean).join(", "));
         if (showCanonical) {
             const alias = document.createElement("small");
             alias.className = "athlete-option-canonical";
@@ -804,7 +807,7 @@ function createAthleteSelectionController(
             glyph.className = `fas ${glyphClass} athlete-option-division`;
             meta.append(glyph);
         }
-        if (athlete === waitingAthlete) {
+        if (waiting) {
             item.classList.add("athlete-option--waiting");
             const wait = document.createElement("i");
             wait.className = "fas fa-hourglass-half athlete-option-wait";
@@ -819,8 +822,8 @@ function createAthleteSelectionController(
         item.addEventListener("click", () => {
             if (!item.hasAttribute("role")) return;
             // Not on the list yet: their own name opens their review.
-            if (athlete === waitingAthlete) {
-                window.location.assign(window.LwcApplicationWait?.href || "/review");
+            if (waiting) {
+                if (athlete === waitingAthlete && window.LwcApplicationWait?.read()) window.location.assign(window.LwcApplicationWait.href);
                 return;
             }
             selectAthlete(athlete);
@@ -849,6 +852,12 @@ function createAthleteSelectionController(
         const exact = (person: typeof ordinary[number]) => person.canonical === query || person.display === query;
         const matches = ordinary.filter(exact).concat(ordinary.filter(person => !exact(person)))
             .slice(0, maxItems).map(person => person.athlete);
+        const wait = window.LwcApplicationWait?.matches(input.value);
+        if (wait) {
+            waitingAthlete ??= { Name: wait.name, Flag: wait.flag, ...(wait.portrait ? { ProfilePic: wait.portrait } : {}) };
+            matches.unshift(waitingAthlete);
+            if (matches.length > maxItems) matches.pop();
+        }
         const similarWords = new Map<PlayAthlete, readonly string[]>();
         if (!matches.length) {
             const similar = window.findSimilarNames?.(query, searchDirectory) ?? [];
@@ -888,12 +897,13 @@ function createAthleteSelectionController(
             input.parentNode?.appendChild(list);
         }
 
-        const previous = new Map<string, HTMLDivElement>();
+        const previous = new Map<PlayAthlete, HTMLDivElement>();
         const previousBoxes = new Map<HTMLDivElement, { top: number; left: number; width: number; height: number }>();
         const previousItems = getMatchOptions(list);
         previousItems.forEach(item => item.getAnimations?.().forEach(animation => animation.cancel()));
         previousItems.forEach(item => {
-            previous.set(item.dataset.value || "", item);
+            const athlete = optionAthletes.get(item);
+            if (athlete) previous.set(athlete, item);
             if (animate) {
                 previousBoxes.set(item, { top: item.offsetTop, left: item.offsetLeft, width: item.offsetWidth, height: item.offsetHeight });
             }
@@ -901,8 +911,8 @@ function createAthleteSelectionController(
         list.querySelectorAll(".autocomplete-item--leaving").forEach(item => item.remove());
 
         const ordered = matches.map((athlete, index) => {
-            const item = previous.get(athlete.Name) || createAthleteMatch(athlete);
-            previous.delete(athlete.Name);
+            const item = previous.get(athlete) || createAthleteMatch(athlete);
+            previous.delete(athlete);
             item.id = `${autocompleteListId}-option-${index}`;
             item.classList.remove("autocomplete-active");
             item.setAttribute("aria-selected", "false");
@@ -1031,15 +1041,7 @@ function createAthleteSelectionController(
                 window.LwcResultWait?.reconcile(directory);
                 athletes = directory.filter(isValidSelectedAthlete);
                 searchDirectory = athletes.filter(getAthleteCanonicalName).map(searchEntry);
-                // The day the list has the applicant, PLAY remembers them.
-                const arrived = window.LwcApplicationWait?.settle(athletes.map(athlete =>
-                    [getAthleteCanonicalName(athlete), getAthleteDisplayName(athlete)]));
-                if (arrived && !getSavedSelectedAthleteName()) setLocalItem("selectedAthleteName", arrived);
-                const wait = hasSubmittedApplication() ? window.LwcApplicationWait?.read() : null;
-                waitingAthlete = wait
-                    ? { Name: wait.name, DisplayName: wait.name, Flag: wait.flag, ...(wait.portrait ? { ProfilePic: wait.portrait } : {}) }
-                    : null;
-                if (waitingAthlete) searchDirectory.push(searchEntry(waitingAthlete));
+                window.LwcApplicationWait?.reconcile(directory);
                 const seen = new Set<string>();
                 for (const athlete of athletes) {
                     const name = normalizeAthleteSearch(getAthleteDisplayName(athlete));
@@ -1142,8 +1144,14 @@ function createAthleteSelectionController(
                     return;
                 }
 
-                const uniqueMatch = findUniqueAthleteMatch(input.value);
-                if (uniqueMatch) {
+                const exact = exactAthleteMatches(input.value);
+                if (window.LwcApplicationWait?.matches(input.value, true)) {
+                    // With a namesake, require an explicit tap or arrow choice.
+                    if (!exact.length) listElement?.querySelector<HTMLElement>(".athlete-option--waiting[role=option]")?.click();
+                    return;
+                }
+                const uniqueMatch = exact[0];
+                if (exact.length === 1 && uniqueMatch) {
                     selectAthlete(uniqueMatch);
                     if (options.focusConfirmAfterSelection !== false) {
                         focusWithoutScrolling(confirmButton);
@@ -1162,6 +1170,10 @@ function createAthleteSelectionController(
                 && event.target instanceof Element
                 && event.target.closest(autocompleteRootSelector)) return;
             closeAllLists();
+        });
+        window.addEventListener("lwc-application-wait-change", () => {
+            waitingAthlete = undefined;
+            if (document.getElementById(autocompleteListId) || document.activeElement === input) renderAthleteMatches();
         });
         // Make room when results or the keyboard change. During a scroll,
         // only fit the list to the space the reader has left available.

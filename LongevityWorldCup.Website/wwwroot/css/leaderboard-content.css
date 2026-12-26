@@ -3295,6 +3295,7 @@
      min-width: 0; margin: 0; margin-inline-start: auto;
  }
  .leaderboard-controls .leaderboard-selection-summary[hidden] { display: none; }
+ #leaderboardResultCount[hidden] { display: none; }
  #leaderboardResultCount {
      margin-inline-end: var(--lwc-space-2); color: var(--lwc-ink); font-size: var(--lwc-type-sm); font-weight: 700;
      font-variant-numeric: tabular-nums; white-space: nowrap;

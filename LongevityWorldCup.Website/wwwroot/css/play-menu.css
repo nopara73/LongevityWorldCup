@@ -581,7 +581,7 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
 }
 
 .play-join-card--pro {
-    border-color: var(--lwc-success, var(--lwc-success, #1f7a38));
+    border-color: var(--lwc-success, var(--main-action-color, #2e7d32));
     background: var(--lwc-success-soft, #f0fdf4);
     box-shadow: none;
 }
@@ -954,7 +954,7 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
         grid-area: 1 / 1;
         align-self: center;
         justify-self: start;
-        margin-left: 1.05rem;
+        margin-left: min(1.05rem, 5vw);
         z-index: 1;
         color: var(--lwc-muted, #526373);
         font-family: var(--fa-style-family-classic, "Font Awesome 6 Free");
@@ -974,7 +974,8 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
         min-width: 0;
         width: 100%;
         min-height: var(--play-search-height, 56px);
-        padding: 0.8rem 1rem 0.8rem 2.9rem;
+        /* Keep room for the name and native clear button at enlarged text sizes. */
+        padding: 0.8rem min(1rem, 5vw) 0.8rem calc(1.85rem + min(1.05rem, 5vw));
         border: 1px solid var(--lwc-border-strong, #71808d);
         border-radius: var(--radius-md, 8px);
         background: var(--lwc-surface, #fff);

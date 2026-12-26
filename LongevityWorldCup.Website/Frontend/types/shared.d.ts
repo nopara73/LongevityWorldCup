@@ -469,7 +469,8 @@ interface HighlightsFiguresApi {
 interface StashedBadge { readonly text: string; readonly html: string; }
 
 interface ApplicationWait {
-    waitId: string | null;
+    waitId: string;
+    profileImageId: string | null;
     name: string;
     sentAt: number;
     portrait: string | null;
@@ -479,9 +480,11 @@ interface ApplicationWait {
 interface ApplicationWaitApi {
     readonly href: string;
     read(): ApplicationWait | null;
-    remember(name: string, portrait: string | null, flag: string | null): string | null;
-    matches(query: string): ApplicationWait | null;
-    settle(athletes: ReadonlyArray<readonly string[]>): string | null;
+    remember(name: string, portrait: string | null, flag: string | null, receipt?: {
+        profileImageId?: string; paymentUnavailable?: boolean; contact?: string;
+    }): string | null;
+    matches(query: string, exact?: boolean): ApplicationWait | null;
+    reconcile(athletes: PlayAthlete[]): void;
     takeArrival(name: string): boolean;
 }
 

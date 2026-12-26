@@ -51,6 +51,16 @@ public sealed class SubmissionConfirmationTests
         Assert.Equal(payment != "free", response.PaymentRequired);
         Assert.Equal(payment == "unavailable" ? true : (bool?)null, response.PaymentUnavailable);
         Assert.Equal(archive ? 1 : 0, controller.Archives);
+        if (kind != "application") Assert.Null(response.ProfileImageId);
+        else if (archive)
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(Path.Combine(f.Environment.ContentRootPath, "saved.zip"));
+            var portrait = Assert.Single(zip.Entries, entry => entry.Name.EndsWith(".webp", StringComparison.Ordinal)
+                && !entry.Name.StartsWith("proof_", StringComparison.Ordinal));
+            await using var bytes = await portrait.OpenAsync();
+            var publishedId = Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(bytes));
+            Assert.Equal(publishedId, response.ProfileImageId);
+        }
         Assert.Equal(1, controller.AuditAttempts);
         var receipt = Assert.IsType<SubmissionConfirmation>(f.Store.Get("submission-1"));
         Assert.Equal(response, receipt.Response);

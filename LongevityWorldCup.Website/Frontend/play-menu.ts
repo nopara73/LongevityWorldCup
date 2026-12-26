@@ -1024,7 +1024,7 @@
     let crestWait: ApplicationWait | null = null;
     function readCrestWait(): ApplicationWait | null {
         const flow = requirePlayFlow();
-        return flow.hasSubmittedApplication() && !flow.getSavedSelectedAthleteName()
+        return !flow.getSavedSelectedAthleteName() && !flow.getSessionItem('bioageForPlay')
             ? window.LwcApplicationWait?.read() ?? null
             : null;
     }
@@ -1052,7 +1052,7 @@
         if (!crest || !athleteSelection) return;
         const athlete = athleteSelection.getSavedAthlete();
         const wait = athlete ? null : readCrestWait();
-        if (athlete === crestAthlete && wait?.name === crestWait?.name && wait?.portrait === crestWait?.portrait) return;
+        if (athlete === crestAthlete && wait?.waitId === crestWait?.waitId) return;
         crestAthlete = athlete;
         crestWait = wait;
         const name = athlete ? flow.getAthleteCanonicalName(athlete) : wait?.name || '';
@@ -1063,7 +1063,7 @@
         const button = document.getElementById('continueGameBtn');
         button?.removeAttribute('aria-description');
         if (!athlete && !wait) return;
-        button?.setAttribute('aria-description', athlete ? flow.getAthleteDisplayName(athlete) : name);
+        button?.setAttribute('aria-description', athlete ? flow.getAthleteDisplayName(athlete) : `${name}, Application review`);
         const arriving = !!athlete && !!window.LwcApplicationWait?.takeArrival(name);
         const source = athlete
             ? (athlete.ProfilePic || athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb ? flow.getAthletePictureImageSrc(athlete) : '')
@@ -1107,7 +1107,7 @@
             showPlayPanel('dashboard', { historyMode: 'push' });
             return;
         }
-        if (!rememberedAthlete && crestWait && readCrestWait()) {
+        if (!rememberedAthlete && crestWait && readCrestWait()?.waitId === crestWait.waitId) {
             window.location.assign(window.LwcApplicationWait?.href || '/review');
             return;
         }
@@ -1194,7 +1194,7 @@
             let primary: HTMLButtonElement;
             refreshPlayStart = () => {
                 const rememberedName = flow.getSavedSelectedAthleteName();
-                const lead = flow.hasSubmittedApplication() || rememberedName ? contBtn : newBtn;
+                const lead = flow.hasSubmittedApplication() || rememberedName || readCrestWait() ? contBtn : newBtn;
                 if (primary !== lead) {
                     primary = lead;
                     const secondary = primary === contBtn ? newBtn : contBtn;
@@ -1212,6 +1212,7 @@
                         .then(renderRememberedCrest, () => {});
                 }
             };
+            window.addEventListener('lwc-application-wait-change', refreshPlayStart);
             window.addEventListener('storage', event => {
                 if (!event.key || event.key === 'selectedAthleteName' || event.key === 'hasApplication') refreshPlayStart();
             });

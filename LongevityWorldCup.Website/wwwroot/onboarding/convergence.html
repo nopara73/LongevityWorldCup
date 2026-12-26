@@ -1570,19 +1570,6 @@
             return normalizeContactEmail(value) || (typeof value === 'string' ? value.trim() : '');
         }
 
-        function getAthleteContactEmailStorageKey(athleteName) {
-            const name = typeof athleteName === 'string' ? athleteName.trim() : '';
-            return name ? 'contactEmailFor:' + name : null;
-        }
-
-        function rememberAthleteContactEmail(athleteName, email) {
-            const key = getAthleteContactEmailStorageKey(athleteName);
-            const contactEmail = normalizeContactEmail(email);
-            if (key && contactEmail) {
-                setLocalItem(key, contactEmail);
-            }
-        }
-
         function isOptionalUrl(value) {
             const trimmed = normalizeOptionalUrl(value);
             if (!trimmed) return true;
@@ -1928,15 +1915,18 @@
             const submissionId = submissionContext.submissionId;
             setSessionItem('reviewSubmission', JSON.stringify({ kind: 'application', id: submissionId, paymentUnavailable }));
 
-            if (applicantName && accountEmail) rememberAthleteContactEmail(applicantName, accountEmail);
-            // Until the list has them, this phone finds the applicant by their own name and face.
-            const waitId = applicantName && !isFake
+            // The contact belongs to this receipt until publication, not to a
+            // public athlete who happens to have the same name.
+            const waitId = applicantName && submissionId && !isFake
                 ? window.LwcApplicationWait?.remember(applicantName, waitingPortrait(cardPortrait),
-                    document.getElementById('flag').value.trim() || null)
+                    document.getElementById('flag').value.trim() || null, {
+                        profileImageId: submitResult.profileImageId, paymentUnavailable, contact: accountEmail
+                    })
                 : null;
+            if (waitId) setLocalItem('hasApplication', 'true');
             if (accountEmail) {
                 setSessionItem('contactEmail', accountEmail);
-                setLocalItem('contactEmail', accountEmail);
+                if (!waitId) setLocalItem('contactEmail', accountEmail);
             }
             removeSessionItem(PENDING_PAYMENT_OFFER_KEY);
             clearCompletedBioageState();
@@ -2621,9 +2611,6 @@
                     applicantName: applicantData.name,
                     accountEmail: applicantData.accountEmail
                 });
-
-                // remember this athlete for next time
-                setLocalItem('selectedAthleteName', applicantData.name);
 
                 const applyButton = nextButton;
                 const submissionWait = window.LwcWait?.start(applyButton, { message: 'Submitting...' });
