@@ -2177,25 +2177,93 @@ interface Window {
         });
     }
 
+    // The stamp describes this sample's date window. The hypothetical rank
+    // still compares it with the current field, including other years.
+    function initializeBortzSeason(input: HTMLInputElement, control: HTMLElement) {
+        const meta = document.querySelector<HTMLMetaElement>('meta[name="lwc-season"]');
+        const year = Number(meta?.content);
+        const close = Date.parse(meta?.dataset.closesAt ?? '');
+        if (!Number.isInteger(year) || year < 1 || !Number.isFinite(close)) return;
+
+        const field = document.createElement('span');
+        field.className = 'season-stamp season-stamp--field';
+        field.setAttribute('role', 'img');
+        field.hidden = true;
+        field.innerHTML = '<span class="badge-class badge-family-rank season-stamp-badge"><i class="fa fa-ranking-star" aria-hidden="true"></i></span>'
+            + `<span class="season-stamp-tag" aria-hidden="true">LWC${String(year).slice(-2)}</span>`;
+        const rank = field.cloneNode(true) as HTMLElement;
+        rank.className = 'season-stamp season-stamp--rank';
+        control.append(field);
+
+        // The preview replaces its immediate children on load, retry and clear.
+        const preview = document.getElementById('bortzAgeRankPreview');
+        const attachRank = () => {
+            if (!rank.hidden && !rank.isConnected) preview?.querySelector('.bioage-rank-copy')?.append(rank);
+        };
+        if (preview) new MutationObserver(attachRank).observe(preview, { childList: true });
+
+        const sync = (now: Date) => {
+            // A native date input exposes the chosen calendar day at UTC midnight.
+            const sample = input.valueAsDate?.getUTCFullYear();
+            const closed = now.getTime() >= close;
+            const visible = sample !== undefined && input.validity.valid && (closed ? sample === year : now.getFullYear() > year);
+            const counts = !closed && sample === year;
+            const state = visible ? (counts ? 'counts' : 'misses') : undefined;
+            if (field.dataset.state === state) return;
+
+            // Date validation owns aria-describedby and takes precedence on errors.
+            const label = closed ? `The ${year} Bortz season has closed.`
+                : counts ? `This draw is in ${year} and must be accepted before the season closes.`
+                : `This draw is outside the ${year} Bortz season.`;
+            if (state) input.setAttribute('aria-description', label);
+            else input.removeAttribute('aria-description');
+            for (const stamp of [field, rank]) {
+                stamp.hidden = !state;
+                if (!state) {
+                    delete stamp.dataset.state;
+                    stamp.removeAttribute('aria-label');
+                    continue;
+                }
+                stamp.dataset.state = state;
+                stamp.setAttribute('aria-label', label);
+            }
+            attachRank();
+        };
+        return { close, sync };
+    }
+
     function initializeBloodDrawDate(form: HTMLFormElement, defaultToToday: boolean): void {
         const input = form.querySelector<HTMLInputElement>('#blood-draw-date');
         const control = input?.closest<HTMLElement>('.blood-draw-date-control');
         const label = control?.querySelector<HTMLElement>('.blood-draw-relative-label');
         if (!input || !control || !label) return;
 
-        const localDate = (daysAgo: number) => {
-            const date = new Date();
-            date.setDate(date.getDate() - daysAgo);
-            return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-        };
-        if (!input.value && defaultToToday) input.value = localDate(0);
+        const season = form.id === 'bortzAgeForm' ? initializeBortzSeason(input, control) : undefined;
+        const localDate = (date: Date) =>
+            `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        if (!input.value && defaultToToday) input.value = localDate(new Date());
 
         const sync = () => {
-            input.max = localDate(0);
-            label.textContent = input.value === localDate(0) ? 'Today'
-                : input.value === localDate(1) ? 'Yesterday' : '';
-            label.hidden = !label.textContent;
-            control.classList.toggle('has-relative-date', !!label.textContent);
+            const now = new Date();
+            const today = localDate(now);
+            const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+            const relative = input.value === today ? 'Today' : input.value === localDate(yesterday) ? 'Yesterday' : '';
+            setAttributeIfChanged(input, 'max', today);
+            setTextIfChanged(label, relative);
+            label.toggleAttribute('hidden', !relative);
+            control.classList.toggle('has-relative-date', !!relative);
+            season?.sync(now);
+            return now;
+        };
+        // Preserve the selected sample across local midnight. Re-arm daily so
+        // even a long-lived tab reaches the exact UTC cutoff within timer limits.
+        let timer = 0;
+        const refreshClock = () => {
+            window.clearTimeout(timer);
+            const now = sync();
+            const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+            const next = season && season.close > now.getTime() ? Math.min(midnight, season.close) : midnight;
+            timer = window.setTimeout(refreshClock, next - now.getTime());
         };
         const openPicker = () => {
             if (typeof input.showPicker === 'function' && !input.disabled) {
@@ -2206,11 +2274,11 @@ interface Window {
         input.addEventListener('input', sync);
         input.addEventListener('change', sync);
         input.addEventListener('click', openPicker);
-        window.addEventListener('pageshow', sync);
+        window.addEventListener('pageshow', refreshClock);
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) sync();
+            if (!document.hidden) refreshClock();
         });
-        sync();
+        refreshClock();
     }
 
     function initializeUpdateSheet(form: HTMLFormElement, athlete: BioageSelectedAthlete): void {
