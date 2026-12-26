@@ -426,6 +426,100 @@ public sealed partial class StickyPlayScrollBrowserTests(
         Assert.Null(failure);
     }
 
+    [Theory]
+    [InlineData(390, 530)]
+    [InlineData(1240, 520)]
+    public async Task LeaderboardToolbar_ReturnsAtItsFinalHitPosition(int width, int height)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = width, Height = height },
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await page.WaitForFunctionAsync("() => document.querySelector('main.has-dock-layout tr[data-athlete-name]') && document.fonts.status === 'loaded'");
+        await page.EvaluateAsync("scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })");
+        await page.WaitForFunctionAsync("() => document.querySelector('.leaderboard-toolbar.is-away')");
+        await WaitForFiniteAnimationsAsync(page, ".leaderboard-toolbar");
+
+        // Sample the first interactive frame, before a locator click would wait for stability.
+        var firstFrame = await page.EvaluateAsync<double[]>("""
+            async () => {
+                const toolbar = document.querySelector('.leaderboard-toolbar');
+                const search = document.getElementById('athleteSearch');
+                scrollBy({ top: -600, behavior: 'instant' });
+                const deadline = performance.now() + 3000;
+                while (toolbar.classList.contains('is-away')) {
+                    if (performance.now() > deadline) throw Error('Leaderboard tools did not return');
+                    await new Promise(requestAnimationFrame);
+                }
+                return [search.getBoundingClientRect().top, Number(getComputedStyle(toolbar).opacity)];
+            }
+            """);
+        await WaitForFiniteAnimationsAsync(page, ".leaderboard-toolbar");
+        Assert.Equal(1, firstFrame[1]);
+        Assert.Equal(firstFrame[0], await page.Locator("#athleteSearch").EvaluateAsync<double>("el => el.getBoundingClientRect().top"));
+    }
+
+    [Theory]
+    [InlineData(1440, ".join-game", 0, 250, 80)]
+    [InlineData(390, ".site-menu-toggle", 0, 250, 80)]
+    [InlineData(1440, ".site-menu-toggle", 0, 250, 0)]
+    [InlineData(390, ".site-menu-toggle", 250, 0, 0)]
+    public async Task HeaderHandoff_KeepsThePressedControlUntilRelease(
+        int width, string selector, int startY, int endY, int motionBeforePress)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = width, Height = 844 },
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync("/ruleset");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await page.WaitForFunctionAsync("() => document.documentElement.hasAttribute('data-header-condense')");
+        await PauseBrowserClockAsync(page);
+        await ScrollToAsync(startY);
+        await page.Clock.RunForAsync(500);
+
+        // Identical controls in the other header cannot finish the same native click.
+        var control = page.Locator((startY == 0 ? "#lwc-site-header " : "#site-sticky-header ") + selector);
+        await control.EvaluateAsync("""
+            el => el.addEventListener('click', event => {
+                event.preventDefault();
+                el.dataset.clicked = 'true';
+            }, { once: true })
+            """);
+        if (motionBeforePress > 0)
+        {
+            await ScrollToAsync(endY);
+            await page.Clock.RunForAsync(motionBeforePress);
+        }
+        var box = (await control.BoundingBoxAsync())!;
+        var x = box.X + box.Width / 2;
+        var y = box.Y + box.Height / 2;
+        await page.Mouse.MoveAsync(x, y);
+        Assert.True(await control.EvaluateAsync<bool>("(el, p) => el.contains(document.elementFromPoint(p.x, p.y))", new { x, y }));
+        await page.Mouse.DownAsync();
+        if (motionBeforePress == 0) await ScrollToAsync(endY);
+        await page.Clock.RunForAsync(350);
+        await page.Mouse.UpAsync();
+        Assert.Equal("true", await control.GetAttributeAsync("data-clicked"));
+        await page.Clock.RunForAsync(350);
+        await Assertions.Expect(page.Locator("#site-sticky-header")).ToHaveAttributeAsync("aria-hidden", endY == 0 ? "true" : "false");
+
+        Task ScrollToAsync(int top) => page.EvaluateAsync("""
+            top => {
+                scrollTo({ top, behavior: 'instant' });
+                dispatchEvent(new Event('scroll'));
+            }
+            """, top);
+    }
+
     [Fact]
     public async Task CondensingControls_KeepTheirLayoutAndHandOffKeyboardFocusInBothDirections()
     {

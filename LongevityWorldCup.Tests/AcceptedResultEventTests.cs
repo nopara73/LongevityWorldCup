@@ -126,34 +126,77 @@ public sealed class AcceptedResultEventTests
     }
 
     [Fact]
-    public void FailedEventInsertRollsBackTheAcceptedResultSoRetryCanFinish()
+    public void AClimbAndAJoinUseUnroundedScoresAndTheSamePreviousStandings()
+    {
+        using var workspace = new TestWorkspace();
+        const string date = "2026-08-31";
+        workspace.WriteAthlete(Result(date, crp: 1.00004));
+        workspace.WriteAthleteFor("alpha", Result(date, crp: 1.00002));
+        workspace.WriteAthleteFor("bravo", Result(date, crp: 1.00003));
+        using (var baseline = workspace.CreateFactory())
+        {
+            var before = baseline.Services.GetRequiredService<AthleteDataService>();
+            Assert.Equal(["alpha", "bravo", Slug], before.GetAthletesForX().Select(a => a.Slug));
+        }
+
+        workspace.WriteAthlete(Result(date, crp: 1));
+        workspace.WriteAthleteFor("entrant", Result(date, crp: 1.00001));
+        using var updated = workspace.CreateFactory();
+        var athletes = updated.Services.GetRequiredService<AthleteDataService>();
+        var order = athletes.GetRankingsOrder();
+        Assert.Single(order.Select(row => row!["AgeDifference"]!.GetValue<double>()).Distinct());
+        string[] expected = [Slug, "entrant", "alpha", "bravo"];
+        Assert.Equal(expected, order.Select(row => row!["AthleteSlug"]!.GetValue<string>()));
+        Assert.Equal(expected, athletes.GetAthletesForX().Select(a => a.Slug));
+        Assert.Equal(expected, athletes.GetAthletesSnapshot().OfType<JsonObject>()
+            .OrderBy(row => row["CurrentPlacement"]!.GetValue<int>()).Select(row => row["AthleteSlug"]!.GetValue<string>()));
+
+        var ranks = updated.Services.GetRequiredService<EventDataService>().GetEvents(EventType.NewRank);
+        Assert.Single(ranks, e => e.Text == $"slug[{Slug}] rank[1] prev[alpha] prevPlace[3]");
+        Assert.Single(ranks, e => e.Text == "slug[entrant] rank[2] prev[bravo]");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedReloadKeepsThePublishedRosterAndRetriesTheResultOnce(bool failAfterAcceptance)
     {
         using var workspace = new TestWorkspace();
         using var factory = workspace.CreateFactory();
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
         var events = factory.Services.GetRequiredService<EventDataService>();
         var database = factory.Services.GetRequiredService<DatabaseManager>();
         database.Run(sqlite =>
         {
             using var command = sqlite.CreateCommand();
-            command.CommandText =
-                """
-                CREATE TRIGGER FailAcceptedEvent BEFORE INSERT ON Events WHEN NEW.Type = 13
-                BEGIN SELECT RAISE(ABORT, 'Simulated event write failure'); END;
-                """;
+            command.CommandText = failAfterAcceptance
+                ? """
+                  CREATE TRIGGER FailReload BEFORE UPDATE OF TestSig ON Athletes
+                  BEGIN SELECT RAISE(ABORT, 'Simulated signature write failure'); END;
+                  """
+                : """
+                  CREATE TRIGGER FailReload BEFORE INSERT ON Events WHEN NEW.Type = 13
+                  BEGIN SELECT RAISE(ABORT, 'Simulated event write failure'); END;
+                  """;
             command.ExecuteNonQuery();
         });
 
-        var snapshot = Snapshot(Result("2026-08-31"));
-        Assert.Throws<SqliteException>(() => events.SyncAcceptedResultEvents(snapshot, AcceptedAt));
+        workspace.WriteAthlete(Result("2026-08-31"));
+        await Assert.ThrowsAsync<SqliteException>(() => Reload(athletes));
+        var published = athletes.GetAthleteSnapshot(Slug)!;
+        Assert.Empty(published["Biomarkers"]!.AsArray());
+        Assert.Equal(1, published["CurrentPlacement"]!.GetValue<int>());
         database.Run(sqlite =>
         {
             using var command = sqlite.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM AcceptedAthleteResults;";
-            Assert.Equal(0L, command.ExecuteScalar());
-            command.CommandText = "DROP TRIGGER FailAcceptedEvent;";
+            // Only a committed acceptance survives a later failure.
+            Assert.Equal(failAfterAcceptance ? 1L : 0L, command.ExecuteScalar());
+            command.CommandText = "DROP TRIGGER FailReload;";
             command.ExecuteNonQuery();
         });
-        Assert.Equal(1, events.SyncAcceptedResultEvents(snapshot, AcceptedAt));
+        await Reload(athletes);
+        Assert.Single(athletes.GetAthleteSnapshot(Slug)!["Biomarkers"]!.AsArray());
         Assert.Single(events.GetEvents(EventType.TestResultAccepted));
     }
 
@@ -165,9 +208,6 @@ public sealed class AcceptedResultEventTests
         var athletes = factory.Services.GetRequiredService<AthleteDataService>();
         var events = factory.Services.GetRequiredService<EventDataService>();
         var database = factory.Services.GetRequiredService<DatabaseManager>();
-        var reload = typeof(AthleteDataService).GetMethod("ReloadFromSourceAsync",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        Task Reload() => (Task)reload.Invoke(athletes, [CancellationToken.None])!;
         object? Execute(string sql) => database.Run(sqlite =>
         {
             using var command = sqlite.CreateCommand();
@@ -182,15 +222,15 @@ public sealed class AcceptedResultEventTests
             BEGIN SELECT RAISE(ABORT, 'Simulated second registration failure'); END;
             """);
         workspace.PublishTogether("new_one", "new_two");
-        await Assert.ThrowsAsync<SqliteException>(Reload);
+        await Assert.ThrowsAsync<SqliteException>(() => Reload(athletes));
 
         Assert.Equal(0L, Execute("SELECT COUNT(*) FROM Athletes WHERE Key IN ('new_one', 'new_two');"));
         Assert.Equal(Slug, Assert.Single(athletes.GetAthletesSnapshot())!["AthleteSlug"]!.GetValue<string>());
 
         var retryStarted = DateTime.UtcNow;
         Execute("DROP TRIGGER FailSecondJoin;");
-        await Reload();
-        await Reload();
+        await Reload(athletes);
+        await Reload(athletes);
         Assert.Equal(3, athletes.GetAthletesSnapshot().Count);
         var joined = athletes.GetAthletesJoinedData()
             .ToDictionary(row => row.Athlete["AthleteSlug"]!.GetValue<string>(), row => row.JoinedAt);
@@ -200,6 +240,13 @@ public sealed class AcceptedResultEventTests
             Assert.InRange(announcement.OccurredAtUtc, retryStarted, DateTime.UtcNow);
             Assert.Equal(announcement.OccurredAtUtc, joined[slug]);
         }
+    }
+
+    private static Task Reload(AthleteDataService athletes)
+    {
+        var reload = typeof(AthleteDataService).GetMethod("ReloadFromSourceAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        return (Task)reload.Invoke(athletes, [CancellationToken.None])!;
     }
 
     private static void AssertNoSocialDelivery(TestWebApplicationFactory factory, string eventId)

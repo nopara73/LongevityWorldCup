@@ -405,19 +405,6 @@ namespace LongevityWorldCup.Website.Controllers
                 return await BadRequestWithStatsAsync("missing_biomarker_value", "Biomarker result value is required.").ConfigureAwait(false);
             }
 
-            if (applicantData.Biomarkers?.Any() is true
-                && !HasCompleteSubmittedBiomarkerResults(applicantData.Biomarkers, chronoPhenoDifference, chronoBortzDifference, out var biomarkerResultError))
-            {
-                return await BadRequestWithStatsAsync("incomplete_biomarker_results", biomarkerResultError).ConfigureAwait(false);
-            }
-
-            if (ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicantData))
-            {
-                return await BadRequestWithStatsAsync(
-                    "missing_bortz_result",
-                    "A complete Bortz panel requires a Bortz age result.").ConfigureAwait(false);
-            }
-
             var requestFingerprint = CreateApplicationSubmissionFingerprint(applicantData);
             await using var submissionLease = await _applicationSubmissionRetries
                 .AcquireAsync(submissionId, requestFingerprint, ct)
@@ -456,6 +443,26 @@ namespace LongevityWorldCup.Website.Controllers
                     ? ReadExistingAthlete(_environment, folderKey, applicantData.Name, _athleteSnapshots)
                     : null;
                 var existingAthleteFields = existingAthlete?.Fields ?? new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+                // Reconstruct the draw from this athlete's approved file. Keep
+                // applicantData.Biomarkers scoped to the new proof images.
+                var scoringPanels = BiomarkerDraws.ForSubmission(applicantData.Biomarkers ?? [],
+                    isResultSubmissionOnly ? ApplicationPaymentPolicy.ApprovedBiomarkers(existingAthleteFields) : null);
+                if (scoringPanels.Any(BiomarkerDraws.HasExcessDifferentials))
+                {
+                    return await BadRequestWithStatsAsync("invalid_differential_total", "Combined total exceeds 100% of WBC.").ConfigureAwait(false);
+                }
+                if (scoringPanels.Count > 0 &&
+                    !HasCompleteSubmittedBiomarkerResults(scoringPanels, chronoPhenoDifference, chronoBortzDifference, out var biomarkerResultError))
+                {
+                    return await BadRequestWithStatsAsync("incomplete_biomarker_results", biomarkerResultError).ConfigureAwait(false);
+                }
+                if (ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicantData, scoringPanels))
+                {
+                    return await BadRequestWithStatsAsync(
+                        "missing_bortz_result",
+                        "A complete Bortz panel requires a Bortz age result.").ConfigureAwait(false);
+                }
+
                 var expectedAthleteSlug = existingAthlete?.Slug ?? BuildExpectedAthleteSlug(folderKey);
                 if ((isResultSubmissionOnly || isEditSubmissionOnly) && string.IsNullOrWhiteSpace(accountEmail))
                 {
@@ -539,11 +546,11 @@ namespace LongevityWorldCup.Website.Controllers
                 }
 
                 // 1) Build a temp folder with profile + proofs + athlete.json
-                var includePhenoDifference = BiomarkerPanelRequirements.HasCompletePhenoPanel(applicantData.Biomarkers?.LastOrDefault());
+                var includePhenoDifference = BiomarkerPanelRequirements.HasCompletePhenoPanel(scoringPanels.LastOrDefault());
                 var includeBortzDifference = !string.IsNullOrWhiteSpace(chronoBortzDifference);
                 var canonicalDifferences = SubmittedAgeDifferenceCalculator.Calculate(
                     applicantData.DateOfBirth ?? TryReadExistingAthleteDateOfBirth(existingAthleteFields),
-                    applicantData.Biomarkers,
+                    scoringPanels,
                     includePhenoDifference,
                     includeBortzDifference);
                 if (includePhenoDifference && canonicalDifferences.PhenoDifference is double phenoDifference)

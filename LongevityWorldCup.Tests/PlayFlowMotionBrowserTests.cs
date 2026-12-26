@@ -822,7 +822,7 @@ public sealed class PlayFlowMotionBrowserTests(
     }
 
     [Fact]
-    public async Task Press_CommandsGiveWayUnderTheFinger()
+    public async Task Press_CommandsRespondWithoutShrinking()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -837,7 +837,9 @@ public sealed class PlayFlowMotionBrowserTests(
         await page.Mouse.DownAsync();
         try
         {
-            await Assertions.Expect(back).ToHaveCSSAsync("scale", "0.965");
+            await Assertions.Expect(back).ToHaveCSSAsync("filter", "brightness(0.9)");
+            await Assertions.Expect(back).ToHaveCSSAsync("scale", "none");
+            Assert.Equal(box.Width, (await back.BoundingBoxAsync())!.Width);
         }
         finally
         {

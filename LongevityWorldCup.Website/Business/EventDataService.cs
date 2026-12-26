@@ -37,7 +37,7 @@ public record EventItem(string Id, EventType Type, string Text, DateTime Occurre
         else if (Type == EventType.CustomEvent && CustomEventArtwork.ForLinkedPage(Text) is { } artwork)
             json["Artwork"] = new JsonObject
             {
-                ["ImageUrl"] = artwork.PublicUrl,
+                ["ImageUrl"] = artwork.PublicUrl(assetVersions),
                 ["AltText"] = artwork.AltText,
                 ["LinkUrl"] = CustomEventMarkup.GetSingleHyperlink(Text)
             };
@@ -687,7 +687,7 @@ public sealed partial class EventDataService : IDisposable
         _threadsEvents.SetAthletesForThreads(items);
         _facebookEvents.SetAthletesForFacebook(items);
         _slackEvents.SetAthleteDirectory(items.Select(a => (a.Slug, a.Name, a.CurrentRank)).ToList());
-        _slackEvents.SetPodcastLinks(items.Where(a => !string.IsNullOrWhiteSpace(a.PodcastLink)).Select(a => (a.Slug, a.PodcastLink!)).ToList());
+        _slackEvents.SetEpisodeUrls(items.Where(a => !string.IsNullOrWhiteSpace(a.EpisodeUrl)).Select(a => (a.Slug, a.EpisodeUrl!)).ToList());
     }
 
     public void SetAthleteBio(IReadOnlyList<(string Slug, double? ChronologicalAge, double? LowestPhenoAge, double? LowestBortzAge)> items)

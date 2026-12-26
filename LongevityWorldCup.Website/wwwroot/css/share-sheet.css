@@ -297,6 +297,12 @@
 [data-card="page"] .lwc-share__ghost > span:nth-child(1) { display: block; left: 5.3%; top: 45.7%; width: 10%; height: 1.2%; border: 0; background: rgba(255, 255, 255, 0.22); }
 [data-card="page"] .lwc-share__ghost > span:nth-child(2) { display: block; left: 5.3%; top: 53%; width: 62%; height: 11%; border-radius: 3px; }
 
+/* A calculator result: its label, its number, the years beside it and the age lane. */
+[data-card="result"] .lwc-share__ghost > span:nth-child(1) { display: block; left: 41%; top: 23.6%; width: 18%; height: 4.4%; border-radius: 3px; }
+[data-card="result"] .lwc-share__ghost > span:nth-child(2) { display: block; left: 31%; top: 33.5%; width: 38%; height: 23%; }
+[data-card="result"] .lwc-share__ghost > span:nth-child(3) { display: block; left: 35%; top: 60.4%; width: 30%; height: 11.4%; border-radius: 999px; }
+[data-card="result"] .lwc-share__ghost > span:nth-child(4) { display: block; left: 18.3%; top: 82%; width: 63.4%; height: 0.8%; border: 0; background: rgba(255, 255, 255, 0.18); }
+
 /* A single glint crosses the finished card, once. */
 .lwc-share__glint {
     position: absolute;
@@ -335,10 +341,6 @@
     border-color: var(--lwc-accent);
     background: var(--lwc-surface-accent);
     color: var(--lwc-accent-hover);
-}
-
-.lwc-share__copy:active {
-    transform: scale(var(--lwc-motion-press-scale, 0.97));
 }
 
 .lwc-share__copy:focus-visible,
@@ -594,16 +596,12 @@
 /* 7) Motion. Everything above settles instantly without it. */
 @media (prefers-reduced-motion: no-preference) {
     .lwc-share:not([hidden]) {
-        animation: lwc-share-in 240ms var(--lwc-share-ease-out) backwards;
+        animation: lwc-share-fade 160ms var(--lwc-share-ease-out) backwards;
     }
 
     .lwc-share.is-closing {
         animation: lwc-share-out 160ms var(--lwc-ease-exit, ease-in) both;
         pointer-events: none;
-    }
-
-    .lwc-share.is-sheet:not([hidden]) {
-        animation: lwc-share-rise 300ms var(--lwc-share-ease-out) backwards;
     }
 
     .lwc-share.is-sheet.is-closing {
@@ -621,24 +619,6 @@
     .lwc-share-scrim.is-closing {
         animation: lwc-share-fade 180ms ease reverse both;
     }
-
-    /* The parts arrive in reading order: card, copy, then the tiles left to right. */
-    :is(.lwc-share:not([hidden]), #detailsModal .athlete-share-menu:not([hidden])) > :is(figure, button, .lwc-share__destinations, .athlete-share-destinations) {
-        animation: lwc-share-part 260ms var(--lwc-share-ease-out) backwards;
-    }
-
-    :is(.lwc-share:not([hidden]), #detailsModal .athlete-share-menu:not([hidden])) > button {
-        animation-delay: 40ms;
-    }
-
-    :is(.lwc-share__destinations, #detailsModal .athlete-share-destinations) > a {
-        animation: lwc-share-tile 300ms var(--lwc-share-ease-pop) backwards;
-    }
-
-    :is(.lwc-share__destinations, #detailsModal .athlete-share-destinations) > a:nth-child(1) { animation-delay: 70ms; }
-    :is(.lwc-share__destinations, #detailsModal .athlete-share-destinations) > a:nth-child(2) { animation-delay: 110ms; }
-    :is(.lwc-share__destinations, #detailsModal .athlete-share-destinations) > a:nth-child(3) { animation-delay: 150ms; }
-    :is(.lwc-share__destinations, #detailsModal .athlete-share-destinations) > a:nth-child(4) { animation-delay: 190ms; }
 
     .lwc-share__destination {
         transition: transform var(--lwc-motion-fast, 140ms) var(--lwc-share-ease-out), border-color 140ms ease, background-color 140ms ease;
@@ -678,18 +658,8 @@
     }
 }
 
-@keyframes lwc-share-in {
-    from { opacity: 0; transform: translateY(-6px) scale(0.94); }
-    to { opacity: 1; transform: none; }
-}
-
 @keyframes lwc-share-out {
     to { opacity: 0; transform: translateY(-4px) scale(0.97); }
-}
-
-@keyframes lwc-share-rise {
-    from { transform: translateY(100%); }
-    to { transform: translateY(var(--lwc-share-drag)); }
 }
 
 @keyframes lwc-share-sink {
@@ -700,11 +670,6 @@
 @keyframes lwc-share-fade {
     from { opacity: 0; }
     to { opacity: 1; }
-}
-
-@keyframes lwc-share-part {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: none; }
 }
 
 @keyframes lwc-share-tile {
@@ -743,19 +708,48 @@
     to { opacity: 1; transform: none; }
 }
 
-/* 8) Calculator outcome: the share button rides the result card's top corner. */
+/* The recipient sees the same card as in chat, separate from their own result. */
+.bioage-shared-result {
+    width: min(100%, 440px);
+    margin: var(--lwc-space-4, 1rem) auto var(--lwc-space-5, 1.5rem);
+}
+.bioage-shared-result figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--lwc-space-2, .5rem);
+    margin-bottom: var(--lwc-space-2, .5rem);
+    font-weight: 600;
+}
+.bioage-shared-result figcaption i { color: var(--lwc-accent); }
+.bioage-shared-result img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--lwc-radius-md, 10px);
+}
+.bioage-shared-result:has(~ .bioageform > #lwc-step-2.lwc-step--active) { display: none; }
+
+/* 8) Calculator outcome: the share button closes the result card's heading band. */
 .bioageform:has(> .bioage-result-share) {
     position: relative;
 }
 
 .bioageform > .bioage-result-share {
     position: absolute;
-    top: 0.75rem;
-    right: 0.75rem;
+    top: 2px;
+    right: var(--lwc-space-2, 0.5rem);
     z-index: 2;
+    box-shadow: none;
 }
 
-body:not(.bioage-result-ready) .bioageform > .bioage-result-share {
+.bioageform > .bioage-result-share:not(:hover, [aria-expanded="true"]) {
+    border-color: transparent;
+    background: transparent;
+}
+
+body:not(.bioage-result-ready) .bioageform > .bioage-result-share,
+.bioageform > .bioage-result-share:disabled {
     visibility: hidden;
 }
 
@@ -766,8 +760,25 @@ body:not(.bioage-result-ready) .bioageform > .bioage-result-share {
 }
 
 /* 9) The athlete dialog's destinations wear the same icon discs and give the same way. */
+:root #detailsModal .athlete-share-menu {
+    container-type: inline-size;
+}
+
+/* Keep the four destinations in complete rows as the sheet or text changes size. */
 :root #detailsModal .athlete-share-destinations {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(44px, 4.5em)), 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@container (width < 16.25rem) {
+    :root #detailsModal .athlete-share-destinations {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container (width < 7.5rem) {
+    :root #detailsModal .athlete-share-destinations {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 /* The intermediate breakpoint still anchors to the action row. An auto width
@@ -785,6 +796,16 @@ body:not(.bioage-result-ready) .bioageform > .bioage-result-share {
 
     :root #detailsModal .athlete-share-destinations {
         gap: 7px;
+    }
+
+    /* Reserve the narrow sheet for the labels when text is enlarged. */
+    :root #detailsModal .athlete-share-menu .athlete-share-destinations a {
+        padding: min(.55rem, 12px) 4px;
+    }
+
+    :root #detailsModal .athlete-share-menu #copyAthleteProfileLink {
+        padding: min(.55rem, 12px) 8px;
+        gap: min(.55rem, 10px);
     }
 }
 
@@ -811,8 +832,4 @@ body:not(.bioage-result-ready) .bioageform > .bioage-result-share {
 
 :root #detailsModal .athlete-share-menu .athlete-share-destinations a:active > i {
     transform: scale(0.92);
-}
-
-:root #detailsModal .athlete-share-menu #copyAthleteProfileLink:active {
-    transform: scale(var(--lwc-motion-press-scale, 0.97));
 }

@@ -268,6 +268,7 @@ public sealed class TelegramIntegrationTests
         var destination = Path.Combine(fixture.Env.WebRootPath, asset);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         File.Copy(Path.Combine(repository.FullName, "LongevityWorldCup.Website", "wwwroot", asset), destination);
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(destination)));
         var id = milestone
             ? fixture.InsertEvent(EventType.AthleteCountMilestone, "athletes[404]", clock.Now.UtcDateTime)
             : Queue(fixture, "[Coming from the Rejuvenation Olympics?](https://longevityworldcup.com/rejuvenation-olympics)");
@@ -282,8 +283,14 @@ public sealed class TelegramIntegrationTests
             Assert.StartsWith("https://longevityworldcup.com/", photo);
             Assert.InRange(doc.RootElement.GetProperty("caption").GetString()!.Length, 1, 1024);
             Assert.True(doc.RootElement.GetProperty("show_caption_above_media").GetBoolean());
-            if (milestone) Assert.EndsWith(asset, photo);
-            else Assert.True(File.Exists(Path.Combine(fixture.Env.WebRootPath, "generated", "custom-events", id + "-telegram.png")));
+            if (milestone) Assert.Equal($"https://longevityworldcup.com/{asset}?v={hash[..16]}", photo);
+            else
+            {
+                var path = new Uri(photo).AbsolutePath;
+                var png = await File.ReadAllBytesAsync(Path.Combine(fixture.Env.WebRootPath, path.TrimStart('/')));
+                var version = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(png));
+                Assert.Equal($"https://longevityworldcup.com/generated/custom-events/{id}-telegram-{version}.png", photo);
+            }
             return bodies.Count == 1
                 ? Json(HttpStatusCode.TooManyRequests, """{"ok":false,"error_code":429,"parameters":{"retry_after":172800}}""")
                 : Json(HttpStatusCode.OK, """{"ok":true,"result":{"message_id":43,"chat":{"id":-1001234567890,"type":"channel","username":"longevityworldcup"}}}""");

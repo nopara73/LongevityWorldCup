@@ -359,8 +359,7 @@ interface BadgeAthlete extends AgeVisualizationAthlete {
     readonly Slug?: unknown;
     readonly slug?: unknown;
     readonly DisplayName?: unknown;
-    readonly podcastLink?: unknown;
-    readonly PodcastLink?: unknown;
+    readonly ProUpgradeStoryId?: string;
     readonly BestBortzValues?: readonly number[];
     readonly BestMarkerValues?: readonly number[];
     readonly ChronoAge?: unknown;
@@ -384,6 +383,7 @@ interface BadgeAthlete extends AgeVisualizationAthlete {
 type DiscountComponentKind =
     | "leaderboard"
     | "discountCode"
+    | "proUpgradeStory"
     | "personalLink"
     | "perfectGuess"
     | "serverBadge";
@@ -446,6 +446,7 @@ interface LwcGuessStateApi {
     getAthleteSlug(athleteOrSlug: unknown): string;
     getProfileImageId(athleteOrSlug: unknown): string;
     get(athleteOrSlug: unknown): GuessMyAgeState | null;
+    getMany(athletes: readonly unknown[]): (GuessMyAgeState | null)[];
     set(athleteOrSlug: unknown, state: GuessMyAgeState): void;
     ensureSkipped(athleteOrSlug: unknown): GuessMyAgeState | null;
     ensureSkippedMany(athletes: readonly unknown[]): void;
@@ -486,6 +487,11 @@ interface Window {
     getIcon(link: string): string;
     slugifyName(name: string, encode?: boolean): string;
     normalizeString?: ((value: string) => string) | undefined;
+    /** People whose names nearly match a search that found nobody. `words` are the parts of the name it was read as. */
+    findSimilarNames?: ((
+        query: string,
+        people: readonly { readonly name: string; readonly displayName?: string; readonly matches: (term: string) => boolean }[]
+    ) => readonly { readonly index: number; readonly words: readonly string[] }[]) | undefined;
     escapeHTML?: ((value: string | null) => string) | undefined;
     compareAthleteRank(a: RankedAthlete, b: RankedAthlete): number;
     compareAthleteRankPhenoOnly(a: RankedAthlete, b: RankedAthlete): number;
@@ -496,7 +502,7 @@ interface Window {
     showWithDelay(element: HTMLElement): void;
     calculateAgeAtDate(birthDate: Date, atDate: Date): number;
     calculateCompletedYearsAtDate(birthDate: Date, atDate: Date): number;
-    removeAllHighlights(): void;
+    removeAllHighlights(root?: ParentNode): void;
     highlightText(element: HTMLElement, searchTerms: readonly string[]): void;
     goBackOrHome(): void;
     navigateToFlowDestination(destination: unknown): void;
@@ -509,10 +515,19 @@ interface Window {
     __pendingApplicationSubmissionFingerprint?: string;
     createApplicationSubmissionPayloadKey(applicantData: unknown): string;
     createApplicationSubmissionId(payloadFingerprint?: string): string;
+    proofRecovery: {
+        noteExpiry(id: string): void;
+        sweep(store: IDBObjectStore): void;
+        read(): string | null;
+        track(current: () => string | null): void;
+        save(raw: string, probe?: boolean): boolean;
+        discard(): void;
+    };
     beginApplicationEntry(): boolean;
     rememberPendingApplicationSubmission(details: PendingApplicationSubmissionDetails): void;
     getPendingApplicationSubmission(submissionKind?: string): PendingApplicationSubmission | null;
     clearPendingApplicationSubmission(submissionId?: string): void;
+    clearPaymentInvoiceForSubmission(submissionId: string): void;
     tryRecoverPendingApplicationSubmission(submissionKind: string): Promise<RecoveredApplicationSubmission | null>;
     submitApplicationWithRecovery(applicantData: unknown, timeoutMs?: number): Promise<ApplicationSubmissionAttempt>;
     getApplicationCheckoutLink(result: unknown): string | null;
@@ -523,6 +538,8 @@ interface Window {
     readApplicationError(response: Response | null | undefined): Promise<{ message: string; field: 'profilePic' | null }>;
     isProfileImageDataUrl(value: unknown): value is string;
     focusProfileImageRecovery(control: HTMLElement, feedback: HTMLElement): Promise<void>;
+    showUploadProblem(control: HTMLElement, feedback: HTMLElement, message: string, focus?: boolean): void;
+    clearUploadProblem(feedback: HTMLElement): void;
     extractApplicationErrorMessage(text: unknown, fallback?: string): string;
     buildApplicationSubmissionReport(
         applicantData: unknown,
@@ -582,7 +599,8 @@ interface Window {
     lwcPageHeaderInset?: (owner: Element) => number;
     lwcPopupBottom?: (owner: Element) => number;
     lwcFitSheetViewport?: (sheet: HTMLElement) => void;
-    lwcKeepPanelFocusVisible?: (panel: HTMLElement) => void;
+    lwcVisibleOption?: (list: HTMLElement) => HTMLElement | null;
+    lwcKeepPanelFocusVisible?: (panel: HTMLElement, active?: Element | null) => void;
     lwcKeepPanelWheel?: (event: WheelEvent) => void;
     lwcPopupLeftBeside?: (anchor: DOMRect, width: number, gap: number, margin: number) => number | null;
     LwcBadges?: {
