@@ -222,7 +222,9 @@
         // Focusing an offscreen square can scroll the page before its activation.
         if (calendar.contains(document.activeElement)) return;
         const block = blocks.get(entry.year);
-        if (!inFeed && block !== shown) return;
+        // At the top, keep the chosen year on the plain board. A dated card
+        // has its own day to show, including when Back returns to an older year.
+        if (!inFeed && block !== shown && !page.querySelector('.shared-highlight-date[href]')) return;
         show(block);
         setTabStop(cell);
         bringIntoView(cell);

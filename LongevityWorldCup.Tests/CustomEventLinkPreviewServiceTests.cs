@@ -35,8 +35,10 @@ public sealed class CustomEventLinkPreviewServiceTests
         Assert.Equal("https://longevityworldcup.com/assets/social/rejuvenation-olympics.png", preview.Image);
     }
 
-    [Fact]
-    public async Task FetchAsync_UsesMicrolinkMetadataForGenericExternalUrl()
+    [Theory]
+    [InlineData("https://example.com/post")]
+    [InlineData("https://www.youtube.com/watch?list=abc")]
+    public async Task FetchAsync_UsesMicrolinkMetadataForGenericExternalUrl(string url)
     {
         var handler = new RoutingHandler(request =>
         {
@@ -55,14 +57,85 @@ public sealed class CustomEventLinkPreviewServiceTests
         var (service, youtube) = CreateService(handler);
         using var cleanup = youtube;
 
-        var preview = await service.FetchAsync("https://example.com/post");
+        var preview = await service.FetchAsync(url);
 
         Assert.NotNull(preview);
+        Assert.Equal(url, preview.Url);
         Assert.Equal("Example", preview.Domain);
         Assert.Equal("Example title", preview.Title);
         Assert.Equal("Example description", preview.Description);
         Assert.Equal("https://example.com/card.jpg", preview.Image);
         Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task VideoPreview_UsesApprovedArtworkAlongsideTheYouTubeMetadata()
+    {
+        const string url = "https://www.youtube.com/watch?v=MOn4UzMVJkk";
+        using var handler = new RoutingHandler(_ => Json(HttpStatusCode.OK, """{"title":"Talk","author_name":"RAADfest"}"""));
+        var (service, youtube) = CreateService(handler);
+        using var cleanup = youtube;
+
+        var preview = await service.FetchAsync(url);
+
+        Assert.NotNull(preview);
+        Assert.Equal(url, preview.Url);
+        Assert.Equal("Talk", preview.Title);
+        Assert.Equal("RAADfest", preview.Description);
+        Assert.Equal("https://longevityworldcup.com/assets/social/valerie-orsoni-raadfest-20261217-v2.png", preview.Image);
+        Assert.Equal("www.youtube.com", Assert.Single(handler.Requests).Host);
+    }
+
+    [Theory]
+    [InlineData("timeout")]
+    [InlineData("empty")]
+    [InlineData("blank")]
+    [InlineData("oversized")]
+    public async Task UnusableMetadataPreservesTheLocalPreview(string failure)
+    {
+        using var handler = new RoutingHandler(_ => failure switch
+        {
+            "timeout" => throw new TaskCanceledException("Provider timed out."),
+            "empty" => Json(HttpStatusCode.OK, """{"data":null}"""),
+            "blank" => Json(HttpStatusCode.OK, """{"data":{"title":"  ","description":""}}"""),
+            _ => Json(HttpStatusCode.OK, "{\"data\":{\"title\":\"" + new string('x', 300_000) + "\"}}")
+        });
+        var (service, youtube) = CreateService(handler);
+        using var cleanup = youtube;
+
+        var preview = await service.FetchAsync("https://longevityworldcup.com/rejuvenation-olympics");
+
+        Assert.NotNull(preview);
+        Assert.Equal("Coming from the Rejuvenation Olympics?", preview.Title);
+        Assert.Equal("Keep competing at Longevity World Cup.", preview.Description);
+        Assert.Equal("https://longevityworldcup.com/assets/social/rejuvenation-olympics.png", preview.Image);
+    }
+
+    [Fact]
+    public async Task CredentialsAreNotForwardedToPreviewProviders()
+    {
+        using var handler = new RoutingHandler(_ => new HttpResponseMessage(HttpStatusCode.BadRequest));
+        var (service, youtube) = CreateService(handler);
+        using var cleanup = youtube;
+
+        Assert.Null(await service.FetchAsync("https://user:password@youtube.com/watch?v=k3Fr8YtH3hU"));
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task CallerCancellationStopsPreviewEvenWhenLocalArtworkExists()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var handler = new RoutingHandler(_ =>
+        {
+            cancellation.Cancel();
+            throw new OperationCanceledException(cancellation.Token);
+        });
+        var (service, youtube) = CreateService(handler);
+        using var cleanup = youtube;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.FetchAsync("https://longevityworldcup.com/rejuvenation-olympics", cancellation.Token));
     }
 
     [Fact]

@@ -831,6 +831,63 @@
  .leaderboard table tbody tr{ scroll-margin-top:0; }
  #athleteLeaderboard > table > tbody[data-server-rendered] > tr:target,
  #athleteLeaderboard > table > tbody > tr[aria-current="location"]{ background-color:var(--lwc-accent-soft, rgba(8,118,133,.16)); transition:background-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease); }
+ /* The rows between the leaders and an arriving athlete fold into one mark:
+    the rank column runs on dotted through their count, and a press anywhere
+    on the fold opens them in place. */
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold{
+     min-height:0;
+     padding-block:0;
+     background:transparent;
+     cursor:pointer;
+ }
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold[hidden]{ display:none; }
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold:hover{ background:transparent; transform:none; box-shadow:none; }
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold > td{ padding-block:0; border-bottom:0; }
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold > td.rank-td{
+     box-shadow:none;
+     padding-inline:0;
+     margin-right:0;
+     background:radial-gradient(circle, color-mix(in srgb, var(--lwc-accent) 70%, transparent) 1.5px, transparent 2px) center 1px / 8px 6px repeat-y;
+ }
+ #athleteLeaderboard .leaderboard-fold-button{
+     display:flex;
+     align-items:center;
+     justify-content:center;
+     flex:none;
+     width:max-content;
+     max-width:none;
+     min-width:44px;
+     min-height:3.25rem;
+     margin-inline:auto;
+     padding:0;
+     border:0;
+     background:none;
+     cursor:pointer;
+ }
+ #athleteLeaderboard .leaderboard-fold-count{
+     display:grid;
+     place-items:center;
+     flex:none;
+     width:max-content;
+     min-width:2.25rem;
+     height:1.75rem;
+     box-sizing:border-box;
+     padding:0 .375rem;
+     border:2px solid var(--lwc-accent);
+     border-radius:var(--lwc-radius-pill, 999px);
+     background:var(--lwc-surface);
+     color:var(--lwc-accent);
+     font:700 .75rem/1 Orbitron, Roboto, sans-serif;
+     letter-spacing:.02em;
+     transition:background-color var(--lwc-duration-fast, 160ms) var(--lwc-ease, ease), color var(--lwc-duration-fast, 160ms) var(--lwc-ease, ease), transform var(--lwc-duration-fast, 160ms) var(--lwc-ease, ease);
+ }
+ #athleteLeaderboard tr.leaderboard-fold:hover .leaderboard-fold-count,
+ #athleteLeaderboard .leaderboard-fold-button:focus-visible .leaderboard-fold-count{ background:var(--lwc-accent); color:var(--lwc-on-accent); }
+ #athleteLeaderboard .leaderboard-fold-button:focus-visible{ outline:none; }
+ #athleteLeaderboard .leaderboard-fold-button:focus-visible .leaderboard-fold-count{ outline:3px solid var(--lwc-accent); outline-offset:2px; }
+ @media (prefers-reduced-motion: no-preference){
+     :root:not([data-lwc-motion="off"]) #athleteLeaderboard tr.leaderboard-fold:hover .leaderboard-fold-count{ transform:scale(1.08); }
+ }
 
  /* =========================
     10) Modal
@@ -2502,6 +2559,12 @@
              border-bottom: 1px solid var(--lwc-border, #d7e0e6);
          }
 
+         #athleteLeaderboard > table > tbody > tr.leaderboard-fold { grid-template-columns: max-content minmax(0, 1fr) auto; }
+
+         /* Leave all three digits clear of the focus stripe on a compact row. */
+         #athleteLeaderboard tr[aria-current="location"]:focus-within { box-shadow:inset 3px 0 0 var(--lwc-accent); }
+         #athleteLeaderboard tr[aria-current="location"]:focus-within > td.rank-td { box-shadow:none; }
+
          .leaderboard table tbody tr:not(.no-results):not(.tier-separator):last-child:where(:not([data-ranked-divider])) {
              border-bottom: 0;
          }
@@ -4102,7 +4165,6 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .result-clock .biomarker-overview-current{
     font-size:1.7rem;
     font-weight:700;
-    line-height:1.1;
     letter-spacing:-.01em;
 }
 #detailsModal .result-summary.result-first-biomarker > *{ border-top:1px solid var(--athlete-modal-border); }
@@ -4118,6 +4180,12 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     line-height:1.2;
     white-space:normal;
     overflow-wrap:anywhere;
+}
+/* Let the table reserve a whole reading before sharing space among trends. */
+@container athlete-results (width > 16em) and style(--result-long-readings: no){
+    #detailsModal .biomarker-overview-table:not([data-one-test]) .biomarker-overview-current{
+        overflow-wrap:break-word;
+    }
 }
 
 /* Change since the first reading: a signed figure under the latest value. */
@@ -4180,6 +4248,18 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .biomarker-overview-history .sparkline-area path{
     fill:var(--result-accent, var(--athlete-modal-chart-pheno));
     opacity:.14;
+}
+/* Years left out of the timeline: the track breaks under a pair of slashes,
+   and the line crosses them dotted, since its slope there is not to scale. */
+#detailsModal .biomarker-overview-history .sparkline-fold{
+    fill:none;
+    stroke:var(--athlete-modal-subtle);
+    stroke-width:1.5;
+    stroke-linecap:round;
+}
+#detailsModal .biomarker-overview-history line.is-folded{
+    stroke-dasharray:.1 3.6;
+    stroke-opacity:.75;
 }
 #detailsModal .biomarker-overview-history circle,
 #detailsModal .biomarker-overview-history .is-baseline{
@@ -4251,6 +4331,18 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     border-top-width:1.5px;
 }
 #detailsModal .clock-history-reading.is-latest::before{ box-shadow:0 0 0 3px rgba(246,244,237,.08); }
+/* The same slashes break the connector across years without a test. */
+#detailsModal .clock-history-reading.is-folded::after{
+    top:.75px;
+    height:8px;
+    border-top:0;
+    color:var(--athlete-modal-subtle);
+    background:
+        linear-gradient(var(--athlete-modal-border) 0 0) left center / calc(50% - 6px) 1.5px no-repeat,
+        linear-gradient(var(--athlete-modal-border) 0 0) right center / calc(50% - 6px) 1.5px no-repeat,
+        linear-gradient(116.6deg, transparent calc(50% - .7px), currentColor 0 calc(50% + .7px), transparent 0) calc(50% - 2.5px) center / 4px 8px no-repeat,
+        linear-gradient(116.6deg, transparent calc(50% - .7px), currentColor 0 calc(50% + .7px), transparent 0) calc(50% + 2.5px) center / 4px 8px no-repeat;
+}
 
 /* Expanded result: an inset analytics panel hanging from its row. */
 #detailsModal .result-detail{
@@ -4660,7 +4752,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 
 /* Give trends their own line when zoom or full-precision readings need the space. */
-@container athlete-results (max-width:12em) or ((max-width:38em) and style(--result-long-readings: yes)){
+@container athlete-results (max-width:16em) or ((max-width:38em) and style(--result-long-readings: yes)){
     #detailsModal .biomarkers-heading .biomarker-overview-range{ white-space:normal; text-align:left; }
     #detailsModal .biomarker-overview-table,
     #detailsModal .biomarker-overview-table > :is(thead,tbody){ display:block; }
@@ -4714,7 +4806,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 
 /* The wider two-line layout has room for a sparkline and its full-precision change side by side. */
-@container athlete-results (min-width:12em) and style(--result-long-readings: yes){
+@container athlete-results (min-width:12em) and ((max-width:16em) or style(--result-long-readings: yes)){
     #detailsModal .biomarker-overview-trend{ grid-template-columns:minmax(0, 1fr) min(var(--result-change-width, 0px), 60%); }
 }
 
@@ -6094,6 +6186,11 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     transform:translateY(8px) scale(.99);
     transition:transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
+/* A profile that opened with the page folds into the athlete's own row on the
+   board behind it, which takes the board's "you are here" tint. */
+:root:not([data-lwc-motion="off"]) #detailsModal.fade-out.shared-profile .modal-content{
+    transform:scale(.9);
+}
 
 @media (max-width: 768px){
     #detailsModal .modal-content{ --athlete-frame-inset:14px; }
@@ -6191,7 +6288,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 @media (prefers-reduced-motion: reduce){
     #detailsModal .modal-content,
     #detailsModal .modal-content[data-athlete-step] #athlete-profile{ animation:none; }
-    #detailsModal.fade-out .modal-content{ transform:none; transition:none; }
+    #detailsModal.fade-out .modal-content,
+    :root:not([data-lwc-motion="off"]) #detailsModal.fade-out.shared-profile .modal-content{ transform:none; transition:none; }
 }
 
 /* A genuine network wait is a compact, closable state. Cached steps hydrate in

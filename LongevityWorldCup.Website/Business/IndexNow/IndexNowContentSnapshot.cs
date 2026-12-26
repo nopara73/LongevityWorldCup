@@ -18,7 +18,7 @@ public sealed class IndexNowContentSnapshot(
     private static readonly string[] ProfileFields =
     [
         "Name", "DisplayName", "DateOfBirth", "Division", "Generation", "ExclusiveLeague", "Flag",
-        "Why", "PersonalLink", "PodcastLink", "ProfileImageId", "Biomarkers", "Badges", "Placements", "IndexNowProofHash"
+        "Why", "PersonalLink", "StoryCount", "ProfileImageId", "Biomarkers", "Badges", "Placements", "IndexNowProofHash"
     ];
     private static readonly string[] ProfileRankPaths =
         ["/league/bortz", "/league/pheno", "/league/improvement", "/league/bortz-improvement", "/league/crowd"];
