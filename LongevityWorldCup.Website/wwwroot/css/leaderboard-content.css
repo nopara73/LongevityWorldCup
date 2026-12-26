@@ -1642,12 +1642,6 @@
      content:none;
      display:none;
  }
- #detailsModal #events-frame{
-     position:relative;
-     z-index:1;
-     display:block;
-     border-radius:0;
- }
  #detailsModal .biomarkers-section h3,
  #detailsModal .proofs-section h3{
      display:flex;

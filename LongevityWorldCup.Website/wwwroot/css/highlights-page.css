@@ -2093,6 +2093,9 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
 }
 
 .event-board-kicker {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
     color: var(--events-muted);
     font-size: .8125rem;
     font-weight: 800;
@@ -2118,6 +2121,7 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
 
 .event-board-athlete-name {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--lwc-space-3, 12px);
     min-width: 0;
@@ -2156,16 +2160,18 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
 }
 
 .event-board-athlete-text {
+    /* Move a long name below the portrait before breaking a word. */
+    flex: 1 1 min-content;
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 }
 
 .event-board-athlete-clear {
     display: inline-grid;
     flex: 0 0 auto;
     place-items: center;
-    width: 2.25rem;
-    height: 2.25rem;
+    width: 44px;
+    height: 44px;
     border: 1px solid var(--events-border);
     border-radius: 50%;
     color: var(--events-muted);

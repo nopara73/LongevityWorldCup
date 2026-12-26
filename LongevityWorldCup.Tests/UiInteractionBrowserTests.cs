@@ -73,6 +73,134 @@ public sealed class UiInteractionBrowserTests(
         Assert.True(await timeline.EvaluateAsync<bool>("(row, original) => row === original", original));
     }
 
+    [Fact]
+    public async Task AthleteHighlights_RefreshingBehindARivalKeepsTheOriginalTimeline()
+    {
+        await using var context = await NewContextAsync();
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = RivalEvent[..^1] + """
+                ,{"Id":"arrival","Type":1,"Text":"slug[siim_land]","OccurredAt":"2025-01-01T10:00:00Z"}]
+                """
+        }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/events?athlete=michael-lustgarten");
+        var row = page.Locator("main tr.main-row");
+        await Assertions.Expect(row).ToHaveCountAsync(1);
+        var original = await row.ElementHandleAsync();
+        await page.Locator(".event-board-athlete-name").ClickAsync();
+        await RevealAthleteStoryAsync(page);
+        await page.Locator("#athleteHighlights .event-athlete-link").ClickAsync();
+        await page.Locator("#detailsModal .modal-content[data-athlete-slug='siim-land']:not(.is-loading)").WaitForAsync();
+        await RevealAthleteStoryAsync(page);
+        await Assertions.Expect(page.Locator("#athleteHighlights tr.main-row")).ToHaveCountAsync(2);
+        await page.EvaluateAsync("() => window.loadEventsTable(Infinity, false, null, true, { live: true })");
+        await page.GoBackAsync();
+        await page.Locator("#detailsModal .modal-content[data-athlete-slug='michael-lustgarten']:not(.is-loading)").WaitForAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+        Assert.Equal("/events?athlete=michael-lustgarten", new Uri(page.Url).PathAndQuery);
+        await Assertions.Expect(page.Locator(".event-board-athlete-text")).ToContainTextAsync("Michael Lustgarten");
+        Assert.True(await row.EvaluateAsync<bool>("(current, original) => current === original", original));
+        Assert.Single(context.Pages);
+        await Assertions.Expect(page.Locator("#events-root")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator("#eventsTable")).ToHaveCountAsync(1);
+    }
+
+    [Fact]
+    public async Task AthleteHighlights_TiedAwardsKeepTheirDirectionDayAndDestination()
+    {
+        await using var context = await NewContextAsync();
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """
+                [
+                  {"Id":"won","Type":5,"Text":"slug[michael_lustgarten] badge[Podium] place[1]","OccurredAt":"2026-10-01T10:00:00Z"},
+                  {"Id":"also","Type":5,"Text":"slug[michael_lustgarten] badge[Best domain – liver] place[2]","OccurredAt":"2026-10-01T10:00:00Z"},
+                  {"Id":"lost","Type":5,"Text":"slug[siim_land] badge[Best domain – kidney] place[1] prev[michael_lustgarten]","OccurredAt":"2026-10-01T10:00:00Z"},
+                  {"Id":"rank","Type":2,"Text":"slug[michael_lustgarten] rank[30] prev[siim_land]","OccurredAt":"2026-08-01T10:00:00Z"},
+                  {"Id":"middle","Type":2,"Text":"slug[michael_lustgarten] rank[31]","OccurredAt":"2026-07-01T10:00:00Z"},
+                  {"Id":"first","Type":1,"Text":"slug[michael_lustgarten]","OccurredAt":"2025-01-01T10:00:00Z"}
+                ]
+                """
+        }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/michael-lustgarten");
+        await RevealAthleteStoryAsync(page);
+        var story = page.Locator("#athleteHighlights");
+        Assert.Equal(["lost", "won", "rank", "first"], await story.Locator("tr.main-row")
+            .EvaluateAllAsync<string[]>("rows => rows.map(r => r.dataset.eventId)"));
+        await Assertions.Expect(story.Locator(".athlete-highlights-count")).ToHaveTextAsync("+1");
+        var group = story.Locator("[data-event-id=won] .event-stamp-link");
+        await group.PressAsync("Enter");
+        var linked = page.Locator("main tr.is-linked");
+        await Assertions.Expect(linked).ToHaveAttributeAsync("data-event-id", "won");
+        await Assertions.Expect(linked.Locator(".badge-class")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator("main tr[data-event-id=lost]")).ToContainTextAsync("lost");
+        await Assertions.Expect(page.Locator("main tr.main-row")).ToHaveCountAsync(5);
+        var rank = page.Locator("main tr[data-event-id=rank]");
+        const string path = "/events?athlete=michael-lustgarten&event=rank";
+        await Assertions.Expect(rank.Locator(".event-permalink")).ToHaveAttributeAsync("href", path);
+        await page.GotoAsync(path);
+        await Assertions.Expect(linked).ToHaveAttributeAsync("data-event-id", "rank");
+        await Assertions.Expect(rank).ToBeFocusedAsync();
+        await Assertions.Expect(rank).ToBeInViewportAsync();
+        await page.Locator(".event-board-athlete-clear").ClickAsync();
+        await Assertions.Expect(page.Locator("#eventBoardTitle")).ToHaveTextAsync("Highlights");
+        await page.GoBackAsync();
+        await Assertions.Expect(rank).ToBeInViewportAsync();
+        Assert.Equal(path, new Uri(page.Url).PathAndQuery);
+    }
+
+    [Fact]
+    public async Task AthleteHighlights_LargeTextKeepsTheCountAndNameReadableWithoutReparsingTheFeed()
+    {
+        await using var context = await NewContextAsync(320);
+        var events = Enumerable.Range(1, 17).Select(day => new
+        {
+            Id = day.ToString(), Type = 2, Text = "slug[michael_lustgarten] rank[30] prev[siim_land]",
+            OccurredAt = $"2026-08-{day:00}T10:00:00Z"
+        }).ToArray();
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new() { Json = events }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/events?athlete=michael-lustgarten");
+        await page.Locator("main tr.main-row").First.WaitForAsync();
+        await page.EvaluateAsync("""
+            async () => {
+                document.documentElement.style.fontSize = '32px';
+                await document.fonts.ready;
+                const rows = await window.getSharedEvents();
+                window.eventReads = 0;
+                for (const row of rows) {
+                    const text = row.Text;
+                    Object.defineProperty(row, 'Text', { get() { window.eventReads++; return text; } });
+                }
+            }
+            """);
+        var link = page.Locator(".event-board-athlete-name");
+        var name = link.Locator(".event-board-athlete-text");
+        Assert.True(await name.EvaluateAsync<bool>("e => e.offsetWidth >= e.closest('h1').clientWidth / 2"));
+        await link.ClickAsync();
+        await RevealAthleteStoryAsync(page);
+        var count = page.Locator(".athlete-highlights-count");
+        await Assertions.Expect(count).ToHaveTextAsync("+13");
+        Assert.True(await count.EvaluateAsync<bool>("""
+            e => {
+                const range = document.createRange();
+                range.selectNodeContents(e);
+                const box = e.closest('#athleteHighlights').getBoundingClientRect();
+                return range.getClientRects().length === 1 && e.scrollHeight <= e.clientHeight + 1
+                    && e.getBoundingClientRect().left >= box.left && e.getBoundingClientRect().right <= box.right;
+            }
+            """));
+        await page.Locator("#athleteHighlights .event-athlete-link").First.ClickAsync();
+        await page.Locator("#detailsModal .modal-content[data-athlete-slug='siim-land']:not(.is-loading)").WaitForAsync();
+        await RevealAthleteStoryAsync(page);
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.eventReads"));
+    }
+
     // Holds the story's events until released, and reports when they were asked for.
     private static Task HoldRivalEventAsync(IBrowserContext context, TaskCompletionSource requested, TaskCompletionSource release)
         => context.RouteAsync("**/api/events**", async route =>

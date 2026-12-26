@@ -68,9 +68,8 @@
         const host = section();
         if (!host) return;
         host.hidden = true;
-        host.querySelector(".athlete-highlights-more")?.remove();
-        host.querySelector("#eventsTable tbody")?.replaceChildren();
-        const board = host.querySelector<HTMLElement>("#events-root");
+        host.querySelector("table tbody")?.replaceChildren();
+        const board = host.querySelector<HTMLElement>(".events-board");
         if (board) delete board.dataset["storyHidden"];
     }
 
@@ -89,6 +88,7 @@
         }
         waiting = new IntersectionObserver(entries => {
             if (!entries.some(entry => entry.isIntersecting)) return;
+            if (token !== generation) return;
             waiting?.disconnect();
             waiting = null;
             void tell(slug, token);
@@ -102,11 +102,25 @@
         try { await prepare(); } catch { return; }
         const load = window.loadEventsTable;
         if (token !== generation || typeof load !== "function") return;
-        const board = host.querySelector<HTMLElement>("#events-root");
-        const pageBoard = document.querySelector<HTMLElement>("[data-archived-identities]:not(#athleteHighlights *)");
-        if (!board) return;
-        if (pageBoard && board.dataset["archivedIdentities"] === "[]")
-            board.dataset["archivedIdentities"] = pageBoard.dataset["archivedIdentities"] ?? "[]";
+        // Build the table only for readers who reach it. Profile changes
+        // replace the rows and link destination, keeping the same header.
+        let board = host.querySelector<HTMLElement>(".events-board");
+        if (!board) {
+            const container = document.createElement("div");
+            container.id = "events-embed-root";
+            board = document.createElement("div");
+            board.className = "events-board";
+            const pageBoard = document.getElementById("events-root");
+            board.dataset["archivedIdentities"] = pageBoard?.dataset["archivedIdentities"] ?? host.dataset["archivedIdentities"] ?? "[]";
+            board.innerHTML = `<table>
+                <thead><tr><th colspan="3"><div class="header-bar">
+                    <a class="athlete-highlights-head" href="/events">Highlights<i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+                </div></th></tr></thead>
+                <tbody></tbody>
+            </table>`;
+            container.append(board);
+            host.append(container);
+        }
         await load(null, false, slug, true, {
             useSharedEvents: true, sameTab: true,
             story: { root: board, head: latest, tail: first, retry: () => { void tell(slug, token); } }
@@ -116,13 +130,13 @@
     }
 
     function finish(host: HTMLElement, slug: string): void {
-        const tbody = host.querySelector<HTMLTableSectionElement>("#eventsTable tbody");
-        const rows = [...host.querySelectorAll<HTMLTableRowElement>("#eventsTable tbody tr.main-row")];
+        const tbody = host.querySelector<HTMLTableSectionElement>("table tbody");
+        const rows = [...host.querySelectorAll<HTMLTableRowElement>("table tbody tr.main-row")];
         const failed = !!tbody?.querySelector(".events-recovery");
         if (!tbody || (!rows.length && !failed)) return;
         const href = athleteBoardUrl(slug);
-        host.querySelectorAll<HTMLAnchorElement>(".athlete-highlights-head").forEach(head => { head.href = href; });
-        const hidden = Number(host.querySelector<HTMLElement>("#events-root")?.dataset["storyHidden"]) || 0;
+        host.querySelector(".athlete-highlights-head")?.setAttribute("href", href);
+        const hidden = Number(host.querySelector<HTMLElement>(".events-board")?.dataset["storyHidden"]) || 0;
         const oldest = rows.at(-1);
         if (hidden > 0 && oldest) {
             // The folded middle of the story: one mark on the line, its count inside.
@@ -158,8 +172,8 @@
     function openAthlete(event: MouseEvent): void {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.defaultPrevented) return;
         const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("#athleteHighlights a[href^='/athlete/']") : null;
-        const slug = link?.dataset["athleteSlug"];
-        if (!link || !slug || typeof window.openAthleteModalBySlug !== "function") return;
+        const slug = link?.dataset["athleteSlug"] || link?.pathname.split("/")[2];
+        if (!link || !slug || link.matches(".badge-overflow-count") || typeof window.openAthleteModalBySlug !== "function") return;
         const options = { suppressGuessMyAge: true, fallbackUrl: link.href, returnFocusTo: link };
         if (window.openAthleteModalBySlug(slug, options)) event.preventDefault();
     }

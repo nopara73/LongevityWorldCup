@@ -240,7 +240,7 @@ public abstract class BrowserIntegrationTest(
         () => {
             const story = document.getElementById('athleteHighlights');
             return !!story && !story.hidden && document.fonts.status === 'loaded'
-                && story.querySelector('#events-root')?.getAttribute('aria-busy') === 'false'
+                && story.querySelector('.events-board')?.getAttribute('aria-busy') === 'false'
                 && !!story.querySelector('tr.main-row');
         }
         """);

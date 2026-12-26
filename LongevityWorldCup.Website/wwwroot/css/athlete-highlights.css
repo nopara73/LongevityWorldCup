@@ -289,7 +289,8 @@
 #events-embed-root .athlete-highlights-more-link{
     display:grid;
     place-items:center;
-    width:var(--history-node);
+    min-width:var(--history-node);
+    width:max-content;
     min-height:var(--history-line);
     border-radius:999px;
     text-decoration:none;
@@ -298,7 +299,8 @@
     display:grid;
     place-items:center;
     min-width:calc(var(--history-mark) + 6px);
-    height:calc(var(--history-mark) + 6px);
+    min-height:max(1.55rem, var(--history-mark) + 6px);
+    white-space:nowrap;
     box-sizing:border-box;
     padding:0 .3rem;
     border:2px solid var(--event-gain);
@@ -368,8 +370,24 @@
     }
     #events-embed-root .events-board td.col-date time{display:flex;align-items:baseline;gap:.35rem}
     #events-embed-root .events-board td.col-date .event-date-rest{margin:0}
-    #events-embed-root .events-board tbody tr.main-row.day-start:nth-child(n){--history-top:1.75rem}
+    #events-embed-root .events-board td.col-date .event-stamp-link{min-height:1.5rem}
+    #events-embed-root .events-board tbody tr.main-row:is(.day-start,.day-repeat):nth-child(n){--history-top:1.75rem}
+    #events-embed-root .events-board tr.day-repeat td.col-date time{
+        position:static;
+        width:auto;
+        height:auto;
+        overflow:visible;
+        clip-path:none;
+    }
+    #events-embed-root .events-board .athlete-highlights-more .athlete-td{justify-content:flex-start}
+    #events-embed-root .athlete-highlights-more td.col-avatar{grid-column:2 / -1;z-index:1}
+    #events-embed-root .athlete-highlights-head{padding-inline:.5rem;gap:.4rem;overflow-wrap:anywhere}
     #events-embed-root .events-board tbody tr.main-row.day-start[data-year]:nth-child(n){--history-top:3.5rem}
     #events-embed-root .events-board tr[data-year]::before{top:.75rem;left:var(--event-message-start);width:auto}
     #events-embed-root .events-board td.event-message .event-message-cell .event-rival{white-space:normal;overflow-wrap:anywhere}
+}
+@media (prefers-reduced-motion:reduce){
+    #events-embed-root :is(.athlete-highlights-head i,.athlete-highlights-count),
+    #events-embed-root .events-board table tbody tr.main-row:has(.event-stamp-link) > td{transition:none}
+    #events-embed-root .athlete-highlights-head:is(:hover,:focus-visible) i{transform:none}
 }
