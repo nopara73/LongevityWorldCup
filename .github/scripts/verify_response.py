@@ -52,6 +52,11 @@ def unique_fields(pairs):
     return fields
 
 
+def invalid_number(_):
+    # Python accepts NaN and +/-Infinity by default. Browser JSON parsing fails.
+    raise ValueError("Invalid JSON number")
+
+
 def verify_health(report, revision):
     if not isinstance(report, dict) or report.get("status") != "Healthy":
         raise ValueError("Expected a Healthy report")
@@ -68,6 +73,25 @@ def verify_health(report, revision):
     count = data.get("athleteCount")
     if data.get("database") != "reachable" or type(count) is not int or count <= 0:
         raise ValueError("Expected a reachable database and a nonempty athlete snapshot")
+
+
+def verify_events(events, headers):
+    if not tokens(headers, "Cache-Control").intersection({"no-cache", "no-store"}):
+        raise ValueError("Expected Cache-Control to prevent stale public Events")
+    if not isinstance(events, list):
+        raise ValueError("Expected a public Event list")
+    # PublicEventApiDocument allows opaque IDs, additional fields and an empty feed.
+    seen = set()
+    for item in events:
+        if (not isinstance(item, dict) or item.get("VisibleOnWebsite") is not True
+                or not isinstance(item.get("Id"), str) or not item["Id"].strip()
+                or not isinstance(item.get("Text"), str)
+                or not isinstance(item.get("OccurredAt"), str) or not item["OccurredAt"].strip()
+                or type(item.get("Type")) is not int or type(item.get("Relevance")) not in (int, float)):
+            raise ValueError("Invalid or nonpublic Event in the public feed")
+        if item["Id"] in seen:
+            raise ValueError("Duplicate Event ID in the public feed")
+        seen.add(item["Id"])
 
 
 def verify(method, path, status, headers, body, revision, requested_method=None):
@@ -101,15 +125,14 @@ def verify(method, path, status, headers, body, revision, requested_method=None)
 
     if len(header_values(headers, "Content-Type")) != 1 or headers.get_content_type() != "application/json":
         raise ValueError("Expected an application/json response")
-    document = json.loads(body, object_pairs_hook=unique_fields)
+    document = json.loads(body, object_pairs_hook=unique_fields, parse_constant=invalid_number)
     if path == "/health":
         verify_health(document, revision)
     elif path == "/api/data/flags":
-        if not isinstance(document, list) or not document or not all(isinstance(item, str) and item for item in document):
+        if not isinstance(document, list) or not document or not all(isinstance(item, str) and item.strip() for item in document):
             raise ValueError("Expected a nonempty list of flag names")
     elif path == "/api/events":
-        if not isinstance(document, list) or not all(isinstance(item, dict) and "Id" in item for item in document):
-            raise ValueError("Expected a public Event list")
+        verify_events(document, headers)
 
 
 if __name__ == "__main__":

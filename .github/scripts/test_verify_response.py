@@ -125,22 +125,47 @@ class ScriptResponseTests(unittest.TestCase):
 
 class PublicProbeTests(unittest.TestCase):
     def test_public_get_checks_json_and_status_in_addition_to_cors(self):
-        public = headers(Content_Type="application/json", Access_Control_Allow_Origin="*")
+        public = headers(Content_Type="application/json", Access_Control_Allow_Origin="*", Cache_Control="public, no-cache")
         verify("GET", "/api/data/flags", "200", public, b'["Hungary"]', SHA)
         verify("GET", "/api/events", "200", public, b'[]', SHA)
-        verify("GET", "/api/events", "200", public, b'[{"Id":"event"}]', SHA)
         conflicting = headers(Content_Type="application/json", Access_Control_Allow_Origin="*")
         conflicting["Content-Type"] = "text/html"
         with self.assertRaisesRegex(ValueError, "application/json"):
             verify("GET", "/api/events", "200", conflicting, b"[]", SHA)
         for path, status, body in [("/api/events", "301", b'[]'), ("/api/events", "200", b'{"error":true}'),
                                    ("/api/events", "200", b'[{}]'), ("/api/data/flags", "200", b'[]'),
+                                   ("/api/data/flags", "200", b'["  "]'),
                                    ("/api/data/flags", "200", b'<html/>')]:
             with self.subTest(path=path, status=status, body=body), self.assertRaises(ValueError):
                 verify("GET", path, status, public, body, SHA)
         public["Access-Control-Allow-Origin"] = "*"
         with self.assertRaisesRegex(ValueError, "exactly one"):
             verify("GET", "/api/events", "200", public, b'[]', SHA)
+
+    def test_event_feed_requires_distinct_public_records_with_the_documented_fields(self):
+        public = headers(Content_Type="application/json", Access_Control_Allow_Origin="*", Cache_Control="public, no-cache")
+        event = dict(Id="not-a-uuid", Type=0, Text="Update", OccurredAt="2026-10-25T14:10:37.1012345Z",
+                     Relevance=3.5, VisibleOnWebsite=True)
+
+        def check(other):
+            verify("GET", "/api/events", "200", public, json.dumps([event, other]).encode(), SHA)
+
+        other = dict(event, Id="another", Type=22, ArticlePath="/highlights/another")
+        check(other)
+        for invalid in (dict(Id="id-only"), event, dict(other, Id=None), dict(other, Id=" "),
+                        dict(other, Text=None), dict(other, OccurredAt=""), dict(other, Relevance=True),
+                        dict(other, Type="0"), dict(other, VisibleOnWebsite=False), dict(other, VisibleOnWebsite=1)):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "Event"):
+                check(invalid)
+        for invalid in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "JSON number"):
+                check(dict(other, Relevance=invalid))
+
+    def test_public_events_must_revalidate_even_when_the_feed_is_empty(self):
+        for policy in ("public, max-age=604800", "x-no-cache", ""):
+            public = headers(Content_Type="application/json", Access_Control_Allow_Origin="*", Cache_Control=policy)
+            with self.subTest(policy=policy), self.assertRaisesRegex(ValueError, "Cache-Control"):
+                verify("GET", "/api/events", "200", public, b'[]', SHA)
 
     def test_preflight_requires_exact_tokens_and_status(self):
         fields = dict(Access_Control_Allow_Origin="*", Access_Control_Allow_Methods="GET, POST",
