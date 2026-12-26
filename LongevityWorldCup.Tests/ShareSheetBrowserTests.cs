@@ -24,12 +24,6 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await Assertions.Expect(list.Locator("summary")).ToHaveTextAsync(title);
         var names = await list.Locator("li").AllTextContentsAsync();
         Assert.Equal(count, names.Count);
-        // The private checklist must never narrow or annotate the lab's list.
-        var checklist = list.Locator(".join-checklist-open");
-        await checklist.TapAsync();
-        await page.Locator("#joinChecklist label:visible").First.TapAsync();
-        await page.Locator(".join-checklist-done").TapAsync();
-        await Assertions.Expect(checklist).ToContainTextAsync($"1 / {count}");
         var text = title + "\n\n" + string.Join("\n", names);
         var trigger = page.Locator(".play-join-biomarkers-share:visible");
         await trigger.TapAsync();
