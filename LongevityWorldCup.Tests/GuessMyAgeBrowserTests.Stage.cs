@@ -79,6 +79,43 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(page.Locator("#gmaStatus")).ToContainTextAsync("Your guess: 35.");
     }
 
+    [Fact]
+    public async Task GuessStage_MobileDecimalDigitsKeepTheirValueThroughCorrectionAndSubmit()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        await context.RouteAsync("**/api/Guess/athlete-age**", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """{"previousCrowdAge":42,"crowdAge":42,"crowdCount":4,"actualAge":41,"guessAccepted":true}"""
+        }));
+        var page = await OpenInputRoundAsync(context);
+        var entry = page.Locator("#gmaEntry");
+        var slider = page.Locator("#gmaRange");
+        var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
+
+        // A phone keyboard can insert text without sending individual digit keys.
+        await entry.TapAsync();
+        await page.Keyboard.InsertTextAsync("٤5");
+        await Assertions.Expect(entry).ToHaveValueAsync("45");
+        await Assertions.Expect(slider).ToHaveAttributeAsync("aria-valuetext", "45 years");
+        await entry.SelectTextAsync();
+        await page.Keyboard.InsertTextAsync("１３１");
+        await Assertions.Expect(entry).ToHaveAttributeAsync("aria-invalid", "true");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("Backspace");
+        await page.Keyboard.InsertTextAsync("०");
+        await Assertions.Expect(slider).ToHaveValueAsync("130");
+        await entry.SelectTextAsync();
+        await page.Keyboard.InsertTextAsync("۳۵");
+        var request = await page.RunAndWaitForRequestAsync(() => submit.TapAsync(), "**/api/Guess/athlete-age**");
+        Assert.Contains("ageGuess=35", request.Url);
+        await Assertions.Expect(page.Locator("#gmaStatus")).ToContainTextAsync("Your guess: 35.");
+    }
+
     [Theory]
     [InlineData(320, 568)]
     [InlineData(568, 240)]

@@ -323,11 +323,24 @@ gmaRange.addEventListener('pointerup', event => {
     gmaThumbTap = null;
 });
 
-function replaceGmaEntry(digits) {
-    gmaEntry.value = digits;
-    // Assigning the same digit leaves the focus selection intact. Collapse it
-    // so the next digit appends instead of replacing the first one.
-    gmaEntry.setSelectionRange(digits.length, digits.length);
+function normalizeGmaDigits(text) {
+    // Decimal digits are encoded in ordered sets of ten. Adjacent sets (such
+    // as mathematical digits) share a run. Don't convert other numbers like ½.
+    return text.replace(/\p{Decimal_Number}/gu, digit => {
+        if (/\d/.test(digit)) return digit;
+        const code = digit.codePointAt(0);
+        let first = code;
+        while (/\p{Decimal_Number}/u.test(String.fromCodePoint(first - 1))) first--;
+        return String((code - first) % 10);
+    });
+}
+
+function insertGmaDigits(text, replace) {
+    const start = replace ? 0 : gmaEntry.selectionStart;
+    const end = replace ? gmaEntry.value.length : gmaEntry.selectionEnd;
+    const room = gmaEntry.maxLength - (gmaEntry.value.length - (end - start));
+    // Collapse the selection even when the new first digit matches the old one.
+    gmaEntry.setRangeText(normalizeGmaDigits(text).slice(0, room), start, end, 'end');
     syncRange(gmaEntry);
 }
 
@@ -340,28 +353,37 @@ gmaEntry.addEventListener('focus', () => {
     gmaEntry.select();
 });
 gmaEntry.addEventListener('beforeinput', event => {
-    if (gmaReplaceEntry && event.cancelable && /^\d{1,3}$/.test(event.data)) {
+    // Normalize before maxlength can split a digit made of two UTF-16 units.
+    if (event.cancelable && !event.isComposing && /^\p{Decimal_Number}{1,3}$/u.test(event.data)
+        && (gmaReplaceEntry || /\D/.test(event.data))) {
         event.preventDefault();
-        replaceGmaEntry(event.data);
+        insertGmaDigits(event.data, gmaReplaceEntry);
     }
     gmaReplaceEntry = false;
 });
-gmaEntry.addEventListener('input', () => {
+function readGmaEntry(event) {
     gmaReplaceEntry = false;
-    gmaEntry.value = gmaEntry.value.replace(/\D/g, '').slice(0, 3);
+    // Editing the value during composition cancels some phone keyboards' input.
+    if (event.isComposing) {
+        gmaSubmitBtn.disabled = true;
+        return;
+    }
+    gmaEntry.value = normalizeGmaDigits(gmaEntry.value).replace(/\D/g, '').slice(0, 3);
     syncRange(gmaEntry);
-});
+}
+gmaEntry.addEventListener('input', readGmaEntry);
+gmaEntry.addEventListener('compositionend', readGmaEntry);
 gmaSliderWrap.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') gmaReplaceEntry = false;
     if (event.key === 'Enter') {
         event.preventDefault();
         gmaSubmitBtn.click();
-    } else if (event.target === gmaRange && /^\d$/.test(event.key)) {
+    } else if (event.target === gmaRange && /^\p{Decimal_Number}$/u.test(event.key)) {
         event.preventDefault();
         focusGmaControl(gmaEntry);
         gmaReplaceEntry = false;
-        replaceGmaEntry(event.key);
+        insertGmaDigits(event.key, true);
     } else if (event.target === gmaEntry && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
         event.preventDefault();
         const age = gmaRange.valueAsNumber + (event.key === 'ArrowUp' ? 1 : -1);
