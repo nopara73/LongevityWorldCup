@@ -252,20 +252,7 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
             IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
         });
         var response = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await context.RouteAsync("**/api/data/standings", async route =>
-        {
-            await response.Task;
-            if (available)
-                await route.FulfillAsync(new()
-                {
-                    Json = Enumerable.Range(1, 4).Select(rank => new
-                    {
-                        rank, name = $"Runner {rank}", path = $"/sample/{rank}", ageReduction = rank - 8, decimals = 1
-                    })
-                });
-            else
-                await route.FulfillAsync(new() { Status = 503, Body = "{}" });
-        });
+        await HoldStandingsAsync(context, response.Task, available);
         var page = await context.NewPageAsync();
         try
         {
@@ -303,6 +290,54 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
             }
             """);
     }
+
+    [Fact]
+    public async Task Standings_WrappedNamesKeepTheFocusedJoinLinkInView()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 320, Height = 568 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var response = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await HoldStandingsAsync(context, response.Task);
+        var page = await context.NewPageAsync();
+        var join = page.Locator(".ro-actions a[href='/join']");
+        try
+        {
+            await page.GotoAsync("/rejuvenation-olympics", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important }" });
+            await page.EvaluateAsync("() => document.fonts.ready");
+            await page.Locator(".ro-standings-title a").FocusAsync();
+            await page.Keyboard.PressAsync("Tab");
+            await Assertions.Expect(join).ToBeFocusedAsync();
+            await Assertions.Expect(join).ToBeInViewportAsync();
+        }
+        finally
+        {
+            response.TrySetResult();
+        }
+
+        await page.Locator(".ro-standings.is-ready").WaitForAsync();
+        await Assertions.Expect(join).ToBeFocusedAsync();
+        await Assertions.Expect(join).ToBeInViewportAsync();
+    }
+
+    private static Task HoldStandingsAsync(IBrowserContext context, Task release, bool available = true) =>
+        context.RouteAsync("**/api/data/standings", async route =>
+        {
+            await release;
+            if (available)
+                await route.FulfillAsync(new()
+                {
+                    Json = Enumerable.Range(1, 8).Select(rank => new
+                    {
+                        rank, name = $"Runner {rank}", path = $"/sample/{rank}", ageReduction = rank - 9, decimals = 1
+                    })
+                });
+            else
+                await route.FulfillAsync(new() { Status = 503, Body = "{}" });
+        });
 
     [Fact]
     public async Task Countdown_TicksAcrossEveryInclusiveDeadline_AndDisappearsAfterFinalExpiration()

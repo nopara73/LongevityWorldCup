@@ -348,6 +348,18 @@
         later(settleEntrance, 520 + boardRows.length * 70 + 900);
     };
 
+    const guideViewport = () => {
+        const view = window.visualViewport;
+        const left = view?.offsetLeft || 0;
+        const top = view?.offsetTop || 0;
+        const header = document.getElementById('site-sticky-header');
+        return {
+            top: Math.max(top, header?.getBoundingClientRect().bottom || 0),
+            left, right: left + (view?.width || window.innerWidth),
+            bottom: top + (view?.height || window.innerHeight)
+        };
+    };
+
     const render = rows => {
         if (!Array.isArray(rows) || rows.length < 3) throw new Error('No standings');
         const best = Math.max(...rows.map(row => Math.abs(Math.min(0, Number(row.ageReduction) || 0))), 1);
@@ -364,6 +376,11 @@
                 && Number.isFinite(row.ageReduction) && Number(scale.toFixed(3)) < Number(cut));
             return item;
         });
+        // A board with wrapped names can be taller than its placeholders.
+        // Keep a keyboard target below it in place if it is still in view.
+        const action = guide.querySelector('.ro-actions a:focus-visible');
+        const before = action?.getBoundingClientRect();
+        const bounds = action && guideViewport();
         podium.replaceChildren(...steps);
         board.replaceChildren(...boardRows);
         board.start = 4;
@@ -373,6 +390,11 @@
         standings.classList.add('is-ready');
         onReveal(standings, () => playEntrance(rows, steps, boardRows));
         if (!standings.classList.contains('ro-reveal') && !standings.classList.contains('is-in')) reveal(standings);
+        if (before && before.top < bounds.bottom && before.bottom > bounds.top &&
+            before.left < bounds.right && before.right > bounds.left) {
+            const shift = action.getBoundingClientRect().top - before.top;
+            if (Math.abs(shift) > 1) window.scrollBy({ top: shift, behavior: 'instant' });
+        }
     };
 
     guide.addEventListener('focusin', event => {
@@ -388,10 +410,8 @@
             const name = event.target.querySelector('.ro-step-name, .ro-row-name');
             const label = name || event.target;
             const box = label.getBoundingClientRect();
-            const header = document.getElementById('site-sticky-header');
-            const top = Math.max(view.offsetTop, header?.getBoundingClientRect().bottom || 0);
-            if (box.left >= view.offsetLeft && box.right <= view.offsetLeft + view.width &&
-                box.top >= top && box.bottom <= view.offsetTop + view.height) return;
+            const { left, top, right, bottom } = guideViewport();
+            if (box.left >= left && box.right <= right && box.top >= top && box.bottom <= bottom) return;
             const inline = name && box.width > view.width ? 'start' : 'center';
             label.scrollIntoView({ block: 'end', inline, behavior: 'instant' });
         }
