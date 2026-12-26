@@ -103,10 +103,35 @@ public sealed class UiInteractionBrowserTests(
                     return shown(fold) && before?.id === 'rank-10' && fold.textContent === `+${Number(after?.dataset.rank) - 11}`;
                 }
                 """), await FocusDiagnosticsAsync(page));
+            Assert.True(await fold.Locator(".leaderboard-fold-count").EvaluateAsync<bool>("""
+                async count => {
+                    await document.fonts.ready;
+                    const text = document.createRange();
+                    text.selectNodeContents(count);
+                    const label = text.getBoundingClientRect();
+                    const box = count.getBoundingClientRect();
+                    return count.scrollWidth <= count.clientWidth && count.scrollHeight <= count.clientHeight
+                        && label.left >= box.left + 3 && label.right <= box.right - 3;
+                }
+                """));
+            var leader = await page.Locator("#rank-10 a.athlete-name").ElementHandleAsync();
+            await page.EvaluateAsync("""
+                document.addEventListener('lwc:standings-ready', () => window.boardFiltered = true);
+                """);
             await fold.Locator("button").FocusAsync();
             await page.Keyboard.PressAsync("Enter");
             await Assertions.Expect(fold).ToBeHiddenAsync();
             await Assertions.Expect(page.Locator("#rank-11 a.athlete-name")).ToBeFocusedAsync();
+            await Assertions.Expect(page.Locator("#leaderboard-peek")).ToBeHiddenAsync();
+            Assert.True(await leader.EvaluateAsync<bool>("link => link.isConnected && !window.boardFiltered"));
+
+            // Editing the board must not resurrect the closed profile on reload.
+            await page.Locator("#athleteSearch").FillAsync("lustgarten");
+            await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.has('search')");
+            Assert.Equal("/", new Uri(page.Url).AbsolutePath);
+            await Assertions.Expect(page.Locator("#athleteLeaderboard [aria-current=location]")).ToHaveCountAsync(0);
+            await page.Locator("#athleteSearch").ClearAsync();
+            await Assertions.Expect(page.Locator("#athleteLeaderboard tr[data-athlete-name]:visible")).ToHaveCountAsync(7);
         }
         finally { release.TrySetResult(); }
     }

@@ -14,16 +14,12 @@
 // the shared motion gate, and prefers-reduced-motion keeps all of it off apart
 // from the scroll and focus return.
 
-interface Window {
-    LwcBoardArrival?: { meet(slug: string): boolean };
-}
-
 (() => {
     const modal = document.getElementById("detailsModal");
     if (!modal) return;
 
     type Source = { readonly row: HTMLElement; readonly slug: string; readonly at: number };
-    type CloseReturn = { scrollTop: number; returnFocusTo: HTMLElement | null };
+    type CloseReturn = { scrollTop: number; returnFocusTo: HTMLElement | null; sharedProfile: boolean };
     type Figure = { readonly prefix: string; readonly sign: string; readonly value: number; readonly decimals: number; readonly suffix: string };
     type Swipe = { readonly id: number; readonly x: number; readonly y: number; readonly t: number; dx: number; active: boolean; readonly profile: HTMLElement };
 
@@ -194,50 +190,19 @@ interface Window {
         return body.scrollTop;
     }
 
-    // A profile that opened with the page has nothing to return to. Its
-    // visitor meets the athlete's own row instead, below everyone ahead of
-    // them, and watches the card fold into it. Guess My Age keeps its own close.
-    const startParams = new URLSearchParams(location.search);
-    let startsOnProfile = !startParams.has("guessmyage")
-        && (/^\/athlete\/[^/]+\/?$/i.test(location.pathname) || startParams.has("athlete"));
-    let openedWithPage = false;
-
-    function settleInto(row: HTMLElement): void {
-        row.parentElement?.querySelectorAll("[aria-current='location']").forEach(other => other.removeAttribute("aria-current"));
-        row.setAttribute("aria-current", "location");
-        const card = content();
-        if (!card || !enabled()) return;
-        const rowRect = row.getBoundingClientRect();
-        const cardRect = card.getBoundingClientRect();
-        if (!inViewport(rowRect) || !cardRect.height) return;
-        const x = Math.min(cardRect.width, Math.max(0, rowRect.left + rowRect.width / 2 - cardRect.left));
-        const y = Math.min(cardRect.height, Math.max(0, rowRect.top + rowRect.height / 2 - cardRect.top));
-        card.style.setProperty("--athlete-arrival-origin", `${Math.round(x)}px ${Math.round(y)}px`);
-        card.dataset["athleteArrival"] = "";
-    }
-
     function onClosing(state: CloseReturn): void {
-        clearMotion();
-        resetCounts();
+        // Read the locked board before the other close handlers remove the
+        // story ring, counts and any open profile controls.
         const slug = currentSlug();
-        const arrived = openedWithPage && !state.returnFocusTo;
-        openedWithPage = false;
-        let row = slug !== openerSlug || arrived ? findRow(slug) : null;
-        if (arrived && !row && window.LwcBoardArrival?.meet(slug)) row = findRow(slug);
+        const row = state.sharedProfile || slug !== openerSlug ? findRow(slug) : null;
         if (row) {
             const link = row.querySelector<HTMLElement>("a.athlete-name") || row.querySelector<HTMLElement>("a.athlete-profile-link");
             if (shown(link)) state.returnFocusTo = link;
         }
         const target = row ?? state.returnFocusTo;
         if (shown(target)) state.scrollTop = bringRowIntoView(target) ?? state.scrollTop;
-        if (arrived && row) settleInto(row);
-    }
-
-    function clearArrival(): void {
-        const card = content();
-        if (!card || !("athleteArrival" in card.dataset)) return;
-        delete card.dataset["athleteArrival"];
-        card.style.removeProperty("--athlete-arrival-origin");
+        clearMotion();
+        resetCounts();
     }
 
     // A horizontal swipe drags the profile and steps on release.
@@ -588,11 +553,6 @@ interface Window {
     // --- Dialog lifecycle --------------------------------------------------------------
 
     let wasOpen = isOpen();
-    // The page may already show the profile it was opened with.
-    if (wasOpen) {
-        openedWithPage = startsOnProfile;
-        startsOnProfile = false;
-    }
     let observedContent: HTMLElement | null = null;
     let figuresFor = "";
 
@@ -640,8 +600,6 @@ interface Window {
             const source = pendingSource && performance.now() - pendingSource.at < 1500 ? pendingSource : null;
             pendingSource = null;
             openerSlug = source?.slug || currentSlug();
-            openedWithPage = startsOnProfile && !source;
-            startsOnProfile = false;
             const currentGeneration = generation;
             if (source && enabled()) requestAnimationFrame(() => {
                 if (currentGeneration === generation && enabled()) playSafely(() => enterFromRow(source));
@@ -660,8 +618,8 @@ interface Window {
         resetCounts();
         figuresFor = "";
     });
-    modal.addEventListener("athlete-dialog-closing", event => onClosing((event as CustomEvent<CloseReturn>).detail));
-    modal.addEventListener("athlete-dialog-closed", () => { clearMotion(); clearArrival(); });
+    modal.addEventListener("athlete-dialog-closing", event => onClosing((event as CustomEvent<CloseReturn>).detail), true);
+    modal.addEventListener("athlete-dialog-closed", clearMotion);
     modal.addEventListener("athlete-dialog-ready", () => playSafely(enterStep));
     observeContent();
 

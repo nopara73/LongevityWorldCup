@@ -840,17 +840,25 @@
      background:transparent;
      cursor:pointer;
  }
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold[hidden]{ display:none; }
  #athleteLeaderboard > table > tbody > tr.leaderboard-fold:hover{ background:transparent; transform:none; box-shadow:none; }
  #athleteLeaderboard > table > tbody > tr.leaderboard-fold > td{ padding-block:0; border-bottom:0; }
  #athleteLeaderboard > table > tbody > tr.leaderboard-fold > td.rank-td{
+     box-shadow:none;
+     padding-inline:0;
+     margin-right:0;
      background:radial-gradient(circle, color-mix(in srgb, var(--lwc-accent) 70%, transparent) 1.5px, transparent 2px) center 1px / 8px 6px repeat-y;
  }
  #athleteLeaderboard .leaderboard-fold-button{
      display:flex;
      align-items:center;
      justify-content:center;
-     width:100%;
+     flex:none;
+     width:max-content;
+     max-width:none;
+     min-width:44px;
      min-height:3.25rem;
+     margin-inline:auto;
      padding:0;
      border:0;
      background:none;
@@ -859,10 +867,12 @@
  #athleteLeaderboard .leaderboard-fold-count{
      display:grid;
      place-items:center;
+     flex:none;
+     width:max-content;
      min-width:2.25rem;
      height:1.75rem;
      box-sizing:border-box;
-     padding:0 .5rem;
+     padding:0 .375rem;
      border:2px solid var(--lwc-accent);
      border-radius:var(--lwc-radius-pill, 999px);
      background:var(--lwc-surface);
@@ -2548,6 +2558,12 @@
              padding: 0.45rem 0.6rem 0.45rem 0.4rem;
              border-bottom: 1px solid var(--lwc-border, #d7e0e6);
          }
+
+         #athleteLeaderboard > table > tbody > tr.leaderboard-fold { grid-template-columns: max-content minmax(0, 1fr) auto; }
+
+         /* Leave all three digits clear of the focus stripe on a compact row. */
+         #athleteLeaderboard tr[aria-current="location"]:focus-within { box-shadow:inset 3px 0 0 var(--lwc-accent); }
+         #athleteLeaderboard tr[aria-current="location"]:focus-within > td.rank-td { box-shadow:none; }
 
          .leaderboard table tbody tr:not(.no-results):not(.tier-separator):last-child:where(:not([data-ranked-divider])) {
              border-bottom: 0;
@@ -6143,8 +6159,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 /* A profile that opened with the page folds into the athlete's own row on the
    board behind it, which takes the board's "you are here" tint. */
-:root:not([data-lwc-motion="off"]) #detailsModal.fade-out .modal-content[data-athlete-arrival]{
-    transform-origin:var(--athlete-arrival-origin, 50% 50%);
+:root:not([data-lwc-motion="off"]) #detailsModal.fade-out.shared-profile .modal-content{
     transform:scale(.9);
 }
 
@@ -6245,7 +6260,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal .modal-content,
     #detailsModal .modal-content[data-athlete-step] #athlete-profile{ animation:none; }
     #detailsModal.fade-out .modal-content,
-    :root:not([data-lwc-motion="off"]) #detailsModal.fade-out .modal-content[data-athlete-arrival]{ transform:none; transition:none; }
+    :root:not([data-lwc-motion="off"]) #detailsModal.fade-out.shared-profile .modal-content{ transform:none; transition:none; }
 }
 
 /* A genuine network wait is a compact, closable state. Cached steps hydrate in
