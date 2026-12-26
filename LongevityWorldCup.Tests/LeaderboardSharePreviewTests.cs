@@ -148,6 +148,25 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
         Assert.Contains("v=", image.Query);
     }
 
+    [Theory]
+    [InlineData("/leaderboard", "Hungary,Canada", "/assets/og-image.png")]
+    [InlineData("/league/womens", "Hungary,United States", "/assets/og-image.png")]
+    [InlineData("/leaderboard", "Hungary", "/og/leaderboard.png")]
+    public async Task GenericAndNeutralShareUrlsOnlyKeepBoardParameters(string path, string filters, string imagePath)
+    {
+        using var client = factory.CreateClient();
+        var html = await client.GetStringAsync(path + "?filters=" + Uri.EscapeDataString(filters)
+            + "&utm_source=tracking&search=Town%20%26%20City&thenDir=desc&extra=unrelated");
+        var share = new Uri(Meta(html, "og:url"));
+        Assert.Equal("https://longevityworldcup.com" + path, share.GetLeftPart(UriPartial.Path));
+        var query = new QueryString(share.Query).ToQuery();
+        Assert.Equal(3, query.Count);
+        Assert.Equal(filters, query["filters"].ToString());
+        Assert.Equal("Town & City", query["search"].ToString());
+        Assert.Equal("desc", query["thenDir"].ToString());
+        Assert.Equal(imagePath, new Uri(Meta(html, "og:image")).AbsolutePath);
+    }
+
     [Fact]
     public async Task UnsupportedMultiFlagSelectionsStayGenericAndUnknownRoutesStillReturn404()
     {

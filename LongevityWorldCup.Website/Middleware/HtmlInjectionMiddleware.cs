@@ -217,10 +217,11 @@ namespace LongevityWorldCup.Website.Middleware
                             seo = seo with { PageTitle = $"{(selection.ByFlag ? selection.RailTitle : selection.DocumentTitle)} | Longevity World Cup" };
                         var title = selection.ByFlag ? selection.RailTitle : selection.DocumentTitle.Length > 0 ? selection.DocumentTitle : selection.RailTitle;
                         // Keep search canonical policy separate from a social object's exact selected view.
-                        seo = seo with { OgTitle = title, OgImageUrl = BuildDefaultOgImageUrl(),
-                            OgUrl = SiteBaseUrl + leaderboardPath + context.Request.QueryString };
                         if (_leagueOgImages.IsConfigured && _leagueOgImages.TryGetLeaderboardPayload(snapshot, leaderboardPath, context.Request.Query, out var payload))
                             seo = seo with { OgTitle = payload.PreviewTitle, OgImageUrl = _leagueOgImages.BuildVersionedImageUrl(SiteBaseUrl, payload), OgUrl = SiteBaseUrl + payload.SharePath };
+                        else
+                            seo = seo with { OgTitle = title, OgImageUrl = BuildDefaultOgImageUrl(),
+                                OgUrl = SiteBaseUrl + LeaderboardShareView.SharePathWithBoardParameters(leaderboardPath, context.Request.Query) };
                     }
 
                     if (usesSharedHead)

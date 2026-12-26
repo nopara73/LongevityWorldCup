@@ -13,6 +13,11 @@ internal sealed record LeaderboardShareView(PublicLeaderboardSelection Selection
         || (path.StartsWith("/flag/", StringComparison.Ordinal) &&
             FlagRouteCatalog.TryResolve(path[6..], snapshot.DistinctFlagNames(), out _));
 
+    // Keep the same selection parameters as the leaderboard share sheet, including on generic cards.
+    internal static string SharePathWithBoardParameters(string path, IQueryCollection query) =>
+        path + QueryString.Create(query.Where(pair => pair.Key is
+            "view" or "filters" or "group" or "search" or "sort" or "dir" or "then" or "thenDir" or "redact" or "redacted" or "guessmyage"));
+
     internal static bool TryCreate(PublicLeaderboardSnapshot snapshot, string path, IQueryCollection query,
         out LeaderboardShareView share)
     {
@@ -55,7 +60,7 @@ internal sealed record LeaderboardShareView(PublicLeaderboardSelection Selection
         if (legacySlug is not null) sharePath = legacySlug == "ultimate" ? "/leaderboard" : "/league/" + legacySlug;
         if (neutral)
         {
-            sharePath = path + QueryString.Create(query.Where(pair => new[] { "view", "filters", "group", "search", "sort", "dir", "then", "thenDir", "redact", "redacted", "guessmyage" }.Contains(pair.Key)));
+            sharePath = SharePathWithBoardParameters(path, query);
             parameters["preview"] = "neutral";
             legacySlug = null;
         }
