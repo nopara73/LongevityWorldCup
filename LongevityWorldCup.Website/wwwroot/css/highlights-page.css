@@ -1239,17 +1239,22 @@ main.event-board-page {
 .event-board-page .events-month-calendar { display: none; }
 @media (max-width: 1279.98px) {
     .event-board-page .events-board tbody tr.events-month-row > th { min-height: 44px; }
-    .event-board-page .events-board tbody tr.events-month-row.is-pinned > th { cursor: pointer; }
+    /* WebKit only turns a tap into a click on an interactive target. Let the
+       native button cover the month and day as well as the chevron. */
+    .event-board-page .events-day-chip { margin-right: 36px; }
     .event-board-page .events-board .events-month-calendar {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
         display: grid;
-        place-items: center;
-        flex: none;
-        width: 32px;
+        place-items: center end;
+        box-sizing: border-box;
+        width: 100%;
         min-width: 0;
-        height: 32px;
+        height: 100%;
         min-height: 0;
-        margin: -4px calc(var(--lwc-space-2, 8px) * -1) -4px var(--lwc-space-1, 4px);
-        padding: 0;
+        margin: 0;
+        padding: 0 calc(var(--feed-pad-x) + 2px) 0 0;
         border: 0;
         border-radius: var(--radius-md, 8px);
         background: transparent;
@@ -1288,10 +1293,11 @@ main.event-board-page {
             gap: 4px;
             letter-spacing: .04em;
         }
-        .event-board-page .events-month-label { grid-row: span 2; }
+        .event-board-page .events-day-chip { margin: 0 0 36px; }
         .event-board-page .events-board .events-month-calendar {
-            justify-self: center;
-            margin: 0;
+            align-items: end;
+            padding-right: calc(var(--feed-pad-x) + 1.125rem - 6px);
+            padding-bottom: calc(var(--lwc-space-2, 8px) + 10px);
         }
     }
 }
@@ -1299,11 +1305,14 @@ main.event-board-page {
    pass over it as the next month pins. */
 .event-pulse-drop {
     --drop-top: calc(max(3.25rem, var(--site-sticky-height, 0px)) + var(--drop-band-height));
+    --pulse-width: calc(var(--drop-width) - 2 * var(--feed-pad-x) - 2px);
     position: fixed;
     z-index: 2;
     top: var(--drop-top);
-    left: var(--drop-left, 0px);
-    width: var(--drop-width, 100%);
+    /* Keep a partial year anchored under the chevron without a blank panel to its left. */
+    right: calc(100% - var(--drop-left) - var(--drop-width));
+    width: max-content;
+    max-width: var(--drop-width);
     max-height: calc(100dvh - var(--drop-top));
     overflow: auto;
     overscroll-behavior: contain;
@@ -1314,7 +1323,6 @@ main.event-board-page {
     border-radius: 0 0 var(--radius-lg, 12px) var(--radius-lg, 12px);
     background: var(--events-header-bg);
     box-shadow: 0 18px 28px -18px rgba(15, 23, 42, .55);
-    container-type: inline-size;
 }
 .event-pulse-drop[hidden] { display: none; }
 /* On short screens leave the full seven-day column and year controls side by side. */
@@ -1388,7 +1396,7 @@ main.event-board-page { position: relative; }
 .event-pulse-rail, .event-pulse-slot[hidden], .event-pulse[hidden], .event-pulse-year[hidden] { display: none; }
 .event-pulse,
 :is(.event-pulse-slot, .event-pulse-rail)[data-waiting]::before {
-    --pulse-step: clamp(14px, calc((100cqi - 14px) / 53), 17px);
+    --pulse-step: clamp(14px, calc((var(--pulse-width, 100cqi) - 14px) / 53), 17px);
     --pulse-mark: calc(var(--pulse-step) - 3px);
     --pulse-years: 30px;
     --event-pulse-month: color-mix(in srgb, var(--lwc-border-strong) 70%, transparent);

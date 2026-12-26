@@ -35,12 +35,30 @@ public sealed partial class HighlightsTimelineBrowserTests
         var sheet = page.Locator("#eventPulseDrop");
         await page.Locator("tr.main-row[data-event-id='story-71']").WaitForAsync(new() { State = WaitForSelectorState.Attached });
         await page.Locator("tr.main-row[data-event-id='story-12']").ScrollIntoViewIfNeededAsync();
+        // WebKit need not synthesize a click on a non-interactive text span.
+        // Both the label and the day must hit the actual button.
+        Assert.True(await button.EvaluateAsync<bool>("""
+            button => ['.events-month-label', '.events-day-chip'].every(selector => {
+                const box = button.parentElement.querySelector(selector).getBoundingClientRect();
+                return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === button;
+            })
+            """));
         await button.TapAsync();
         await Assertions.Expect(sheet).ToBeVisibleAsync();
         Assert.True(await sheet.EvaluateAsync<bool>("""
             sheet => sheet.getBoundingClientRect().bottom <= innerHeight + 1 &&
                 sheet.scrollHeight <= sheet.clientHeight + 1 && sheet.scrollWidth <= sheet.clientWidth + 1
             """));
+        // Only five weeks of 2026 exist. Keep the sheet close to its controls.
+        if (width == 768)
+            Assert.True(await sheet.EvaluateAsync<bool>("""
+                sheet => {
+                    const grid = sheet.querySelector('.event-pulse-grid');
+                    const nav = grid.parentElement;
+                    const style = getComputedStyle(nav);
+                    return nav.clientWidth - grid.offsetWidth <= parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 1;
+                }
+                """));
 
         // A touch pan cancels the pointer and never clicks. Keep the same calendar
         // and avoid measuring unrelated months even as the pinned band changes.
