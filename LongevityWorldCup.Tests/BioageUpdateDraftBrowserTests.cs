@@ -30,6 +30,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
+            ReducedMotion = ReducedMotion.Reduce,
             ViewportSize = new() { Width = width, Height = 844 }
         });
         var page = await context.NewPageAsync();
@@ -59,14 +60,19 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await Assertions.Expect(page.Locator("#blood-draw-date")).ToBeEditableAsync();
         if (width == 390)
         {
-            await page.SetViewportSizeAsync(195, 422);
-            Assert.True(await page.Locator("#blood-draw-date").EvaluateAsync<bool>("""
-                input => {
-                    const date = input.getBoundingClientRect();
-                    const mark = input.parentElement.querySelector('.result-wait-mark').getBoundingClientRect();
-                    return mark.bottom <= date.top + (date.height - parseFloat(getComputedStyle(input).fontSize)) / 2;
-                }
-                """));
+            // Keep the form below 13em even when Chromium uses overlay scrollbars.
+            foreach (var (viewport, size) in new[] { (195, "100%"), (364, "150%") })
+            {
+                await page.SetViewportSizeAsync(viewport, 422);
+                await page.EvaluateAsync("size => document.documentElement.style.fontSize = size", size);
+                Assert.True(await page.Locator("#blood-draw-date").EvaluateAsync<bool>("""
+                    input => {
+                        const date = input.getBoundingClientRect();
+                        const mark = input.parentElement.querySelector('.result-wait-mark').getBoundingClientRect();
+                        return mark.bottom <= date.top + (date.height - parseFloat(getComputedStyle(input).fontSize)) / 2;
+                    }
+                    """));
+            }
         }
         await page.Locator("#blood-draw-date").FillAsync("2026-10-02");
         await Assertions.Expect(page.Locator(".blood-draw-date-control .result-wait-mark")).ToHaveCountAsync(0);

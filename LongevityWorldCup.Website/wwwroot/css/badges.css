@@ -794,7 +794,7 @@ html body .bioageform .blood-draw-date-control.is-result-sent input{ border-styl
     html body .bioageform .blood-draw-date-control.is-result-sent .blood-draw-relative-label{ margin-inline-start:calc(2.6rem + 1px); }
 }
 @container bioage-form (width < 13em){
-    .blood-draw-date-control > .result-wait-mark{ align-self:start; justify-self:end; margin:-.8rem .7rem 0 0; }
+    .blood-draw-date-control > .result-wait-mark{ align-self:start; justify-self:end; margin:-.95rem 1.6rem 0 0; }
 }
 @container bioage-form (max-width:23em){
     .bioage-update .is-result-sent .season-stamp--field{ grid-area:2 / 1; justify-self:center; margin:0; }
