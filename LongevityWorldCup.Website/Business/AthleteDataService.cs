@@ -226,7 +226,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     {
         ReloadCrowdStatsCore();
         // A portrait change can remove a competitor without creating a Crowd Age Event.
-        SyncCrowdAgeTop10Placements(asOfUtc, emitEvents: false);
+        RefreshCrowdAgeTop10Placements(asOfUtc);
         var standings = new ScoredRoster(GetAthletesSnapshot(), asOfUtc);
         HydrateStandingsIntoAthletesJson(standings, joinDates);
         HydratePlacementsIntoAthletesJson();
@@ -1003,19 +1003,18 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         => TryAddAgeGuess(athleteSlug, profileImageId, ageGuess, out _);
 
     public bool TryAddAgeGuess(string athleteSlug, string profileImageId, int ageGuess, out double? previousCrowdAge)
-        => SubmitAgeGuess(athleteSlug, profileImageId, ageGuess, null, static () => true, out previousCrowdAge) == GuessOutcome.Recorded;
+        => SubmitAgeGuess(athleteSlug, profileImageId, ageGuess, null, null, out previousCrowdAge) == GuessOutcome.Recorded;
 
     internal enum GuessOutcome { ProfileChanged, RateLimited, Recorded, Replayed }
 
+    private readonly record struct GuessResult(GuessOutcome Outcome, double? PreviousMedian = null,
+        double Median = 0, int Count = 0, bool Queued = false);
+
     internal GuessOutcome SubmitAgeGuess(string athleteSlug, string profileImageId, int ageGuess,
-        Guid? submissionId, Func<bool> tryAccept, out double? previousCrowdAge)
+        Guid? submissionId, Func<CrowdAgeGuessRateLimiter.Reservation?>? reserve, out double? previousCrowdAge)
     {
         using var operation = _reloadOperations.Enter();
         previousCrowdAge = null;
-        double? priorMedian = null;
-        int cnt;
-        double median;
-
         _reloadLock.Wait();
         try
         {
@@ -1025,80 +1024,64 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 return GuessOutcome.ProfileChanged;
             }
 
-            cnt = 0;
-            median = 0;
+            var now = DateTime.UtcNow;
+            // Snapshot the field before entering SQLite. The 100th vote can qualify the subject.
+            var field = GetCrowdAgeRankCandidates(now, includeSlug: canonicalAthleteSlug);
             var submission = FormSubmission.Create("age-guess", submissionId, new { canonicalAthleteSlug, profileImageId, ageGuess });
-
-            var outcome = _db.Run(sqlite =>
+            var result = _db.Run(sqlite =>
             {
                 using var transaction = sqlite.BeginTransaction(deferred: false);
-                // A replay must keep the original comparison, even after other people vote.
+                // A replay keeps the original comparison and consumes no rate limit.
                 if (submission?.Read(sqlite, transaction) is string previous)
+                    return new GuessResult(GuessOutcome.Replayed, JsonSerializer.Deserialize<double?>(previous));
+
+                using var reservation = reserve?.Invoke();
+                if (reserve is not null && reservation is null) return new GuessResult(GuessOutcome.RateLimited);
+
+                var vote = AppendAgeGuess(sqlite, transaction, canonicalAthleteSlug, currentProfileImageId, ageGuess, now);
+                if (vote is null) return new GuessResult(GuessOutcome.ProfileChanged);
+                var (priorMedian, median, count) = vote.Value;
+                var subject = field.FindIndex(candidate => candidate.Slug == canonicalAthleteSlug);
+                if (subject >= 0)
                 {
-                    priorMedian = JsonSerializer.Deserialize<double?>(previous);
-                    return GuessOutcome.Replayed;
+                    var candidate = field[subject];
+                    field[subject] = candidate with
+                    {
+                        CrowdAge = median,
+                        CrowdCount = count,
+                        CrowdAgeReduction = median - CalculateAgeAtDate(candidate.DobUtc, now.Date)
+                    };
                 }
-                if (!tryAccept()) return GuessOutcome.RateLimited;
-                using var selectJsonCmd = sqlite.CreateCommand();
-                selectJsonCmd.Transaction = transaction;
-                selectJsonCmd.CommandText =
-                    "SELECT AgeGuesses FROM Athletes WHERE Key = @key";
-                selectJsonCmd.Parameters.AddWithValue("@key", canonicalAthleteSlug);
-                if (selectJsonCmd.ExecuteScalar() is not string existingJson)
-                    return GuessOutcome.ProfileChanged;
 
-                var ageArray = JsonSerializer.Deserialize<List<JsonObject>>(existingJson) ?? [];
-                var ages = GetSortedGuesses(ageArray, currentProfileImageId);
-                if (ages.Count > 0)
-                    priorMedian = GetMedian(ages);
-
-                ageArray.Add(new JsonObject
-                {
-                    ["TimestampUtc"] = DateTime.UtcNow.ToString("o"),
-                    ["AgeGuess"] = ageGuess,
-                    [ProfileImageIdProperty] = currentProfileImageId
-                });
-
-                // store back
-                var updatedJson = JsonSerializer.Serialize(ageArray);
-                using var updateCmd = sqlite.CreateCommand();
-                updateCmd.Transaction = transaction;
-                updateCmd.CommandText =
-                    "UPDATE Athletes SET AgeGuesses = @ages WHERE Key = @key";
-                updateCmd.Parameters.AddWithValue("@ages", updatedJson);
-                updateCmd.Parameters.AddWithValue("@key", canonicalAthleteSlug);
-                if (updateCmd.ExecuteNonQuery() != 1)
-                    return GuessOutcome.ProfileChanged;
-
+                var queued = SaveCrowdAgeTop10Placements(sqlite, transaction, field, now, canonicalAthleteSlug);
                 submission?.Complete(sqlite, transaction, JsonSerializer.Serialize(priorMedian));
                 transaction.Commit();
-                var index = ages.BinarySearch(ageGuess);
-                ages.Insert(index < 0 ? ~index : index, ageGuess);
-                median = GetMedian(ages);
-                cnt = ages.Count;
-                return GuessOutcome.Recorded;
+                reservation?.Commit();
+                return new GuessResult(GuessOutcome.Recorded, priorMedian, median, count, queued);
             });
 
-            previousCrowdAge = priorMedian;
-            if (outcome != GuessOutcome.Recorded) return outcome;
+            previousCrowdAge = result.PreviousMedian;
+            if (result.Outcome != GuessOutcome.Recorded) return result.Outcome;
+
             lock (_athletesJsonLock)
             {
-                var athleteJson = _athletes
-                    .OfType<JsonObject>()
-                    .FirstOrDefault(o => string.Equals(
-                        o["AthleteSlug"]?.GetValue<string>(),
-                        canonicalAthleteSlug,
-                        StringComparison.OrdinalIgnoreCase));
-
-                if (athleteJson != null)
-                {
-                    athleteJson["CrowdCount"] = cnt;
-                    athleteJson["CrowdAge"] = median;
-                }
+                var athlete = FindAthleteBySlugLocked(canonicalAthleteSlug)!;
+                athlete["CrowdCount"] = result.Count;
+                athlete["CrowdAge"] = result.Median;
             }
 
-            // A guess changes Crowd Age only. The Event directory uses Ultimate standings.
-            SyncCrowdAgeTop10Placements(DateTime.UtcNow, emitEvents: true, eventSubjectSlugs: [canonicalAthleteSlug]);
+            if (result.Queued)
+            {
+                try
+                {
+                    _eventDataService.PublishPendingCrowdAgeAnnouncements();
+                }
+                catch (SqliteException ex)
+                {
+                    // The vote and draft are durable. The scheduled publisher retries the draft.
+                    _logger?.LogWarning(ex, "Deferred Crowd Age announcement for {AthleteSlug}", canonicalAthleteSlug);
+                }
+            }
         }
         finally
         {
@@ -1107,6 +1090,34 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         AthletesChanged?.Invoke();
         return GuessOutcome.Recorded;
+    }
+
+    private static (double? PreviousMedian, double Median, int Count)? AppendAgeGuess(
+        SqliteConnection sqlite, SqliteTransaction transaction, string slug, string imageId, int guess, DateTime now)
+    {
+        using var command = sqlite.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT AgeGuesses FROM Athletes WHERE Key=@slug";
+        command.Parameters.AddWithValue("@slug", slug);
+        if (command.ExecuteScalar() is not string history) return null;
+
+        var guesses = JsonSerializer.Deserialize<List<JsonObject>>(history) ?? [];
+        var ages = GetSortedGuesses(guesses, imageId);
+        double? previous = ages.Count > 0 ? GetMedian(ages) : null;
+        guesses.Add(new JsonObject
+        {
+            ["TimestampUtc"] = now.ToString("o"),
+            ["AgeGuess"] = guess,
+            [ProfileImageIdProperty] = imageId
+        });
+
+        command.CommandText = "UPDATE Athletes SET AgeGuesses=@ages WHERE Key=@slug";
+        command.Parameters.AddWithValue("@ages", JsonSerializer.Serialize(guesses));
+        if (command.ExecuteNonQuery() != 1) return null;
+
+        var index = ages.BinarySearch(guess);
+        ages.Insert(index < 0 ? ~index : index, guess);
+        return (previous, GetMedian(ages), ages.Count);
     }
 
     /// <summary>
@@ -1392,13 +1403,13 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             row.BiologicalAge!.Value, row.AgeReduction!.Value)).ToList();
     }
 
-    private IReadOnlyList<CrowdAgeRankCandidate> GetCrowdAgeRankCandidates(DateTime? asOfUtc = null)
+    private List<CrowdAgeRankCandidate> GetCrowdAgeRankCandidates(DateTime? asOfUtc = null, string? includeSlug = null)
     {
         lock (_athletesJsonLock)
-            return BuildCrowdAgeRankCandidates(_athletes, (asOfUtc ?? DateTime.UtcNow).Date);
+            return BuildCrowdAgeRankCandidates(_athletes, (asOfUtc ?? DateTime.UtcNow).Date, includeSlug);
     }
 
-    private static List<CrowdAgeRankCandidate> BuildCrowdAgeRankCandidates(JsonArray athletes, DateTime asOf)
+    private static List<CrowdAgeRankCandidate> BuildCrowdAgeRankCandidates(JsonArray athletes, DateTime asOf, string? includeSlug)
     {
         var list = new List<CrowdAgeRankCandidate>();
         foreach (var o in athletes.OfType<JsonObject>())
@@ -1412,7 +1423,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             int crowdCount = 0;
             if (o["CrowdCount"] is JsonValue cc && cc.TryGetValue<int>(out var cnt))
                 crowdCount = cnt;
-            if (crowdCount < CrowdAgeLeaderboardMinimumGuessCount) continue;
+            if (crowdCount < CrowdAgeLeaderboardMinimumGuessCount && slug != includeSlug) continue;
 
             var name = o["DisplayName"]?.GetValue<string>() ?? o["Name"]?.GetValue<string>() ?? slug;
             if (AthleteBirthDate.ReadUtc(o) is not { } dobUtc)
@@ -1427,94 +1438,66 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return list;
     }
 
-    private IReadOnlyList<(string Slug, int Place, double CrowdAge, int CrowdCount)> GetCrowdAgeTop10Snapshot(DateTime asOfUtc)
+    private void RefreshCrowdAgeTop10Placements(DateTime asOfUtc)
     {
-        return CompetitionRanking.SortByCrowdAgeRules(GetCrowdAgeRankCandidates(asOfUtc))
-            .Take(10)
-            .Select((candidate, index) => (
-                candidate.Slug,
-                Place: index + 1,
-                candidate.CrowdAge,
-                candidate.CrowdCount))
-            .ToList();
-    }
-
-    private void SyncCrowdAgeTop10Placements(DateTime asOfUtc, bool emitEvents, IEnumerable<string>? eventSubjectSlugs = null)
-    {
-        var currentTop10 = GetCrowdAgeTop10Snapshot(asOfUtc);
-        var currentBySlug = currentTop10.ToDictionary(x => x.Slug, x => x, StringComparer.OrdinalIgnoreCase);
-        var eventSubjects = BuildTop10EventSubjectSet(emitEvents, eventSubjectSlugs);
-        var changed = new List<(string AthleteSlug, DateTime OccurredAtUtc, int Place, int? PreviousPlace, string? PreviousSlug, double CrowdAge, int CrowdCount)>();
-        var nowUtc = DateTime.UtcNow;
-
+        var field = GetCrowdAgeRankCandidates(asOfUtc);
         _db.Run(sqlite =>
         {
-            using var tx = sqlite.BeginTransaction();
-
-            using var select = sqlite.CreateCommand();
-            select.Transaction = tx;
-            select.CommandText = $"SELECT Key, {CrowdAgeTop10PlacementColumn} FROM Athletes";
-
-            var stored = new List<(string Slug, int? Place)>();
-            using (var r = select.ExecuteReader())
-            {
-                while (r.Read())
-                {
-                    var slug = r.GetString(0);
-                    var place = r.IsDBNull(1) ? (int?)null : r.GetInt32(1);
-                    stored.Add((slug, place));
-                }
-            }
-
-            var previousSlugByPlace = stored
-                .Where(x => x.Place is >= 1 and <= 10)
-                .GroupBy(x => x.Place!.Value)
-                .ToDictionary(g => g.Key, g => g.First().Slug);
-
-            using var update = sqlite.CreateCommand();
-            update.Transaction = tx;
-            update.CommandText = $"UPDATE Athletes SET {CrowdAgeTop10PlacementColumn}=@place WHERE Key=@slug";
-            var pPlace = update.Parameters.Add("@place", SqliteType.Integer);
-            var pSlug = update.Parameters.Add("@slug", SqliteType.Text);
-
-            foreach (var (slug, previousPlace) in stored)
-            {
-                currentBySlug.TryGetValue(slug, out var current);
-                int? currentPlace = current.Place is >= 1 and <= 10 ? current.Place : null;
-
-                if (emitEvents &&
-                    currentPlace.HasValue &&
-                    previousPlace != currentPlace)
-                {
-                    previousSlugByPlace.TryGetValue(currentPlace.Value, out var previousSlug);
-                    if (string.Equals(previousSlug, slug, StringComparison.OrdinalIgnoreCase))
-                        previousSlug = null;
-
-                    if (ShouldEmitTop10PlacementChangeEvent(slug, previousPlace, currentPlace.Value, previousSlug, eventSubjects))
-                    {
-                        changed.Add((
-                            slug,
-                            nowUtc,
-                            currentPlace.Value,
-                            previousPlace,
-                            previousSlug,
-                            current.CrowdAge,
-                            current.CrowdCount));
-                    }
-                }
-
-                if (previousPlace == currentPlace) continue;
-
-                pPlace.Value = currentPlace.HasValue ? currentPlace.Value : DBNull.Value;
-                pSlug.Value = slug;
-                update.ExecuteNonQuery();
-            }
-
-            tx.Commit();
+            using var transaction = sqlite.BeginTransaction();
+            SaveCrowdAgeTop10Placements(sqlite, transaction, field, asOfUtc, votedSlug: null);
+            transaction.Commit();
         });
+    }
 
-        if (changed.Count > 0)
-            _eventDataService.CreateCrowdAgeTop10ChangeEvents(changed);
+    private static bool SaveCrowdAgeTop10Placements(SqliteConnection sqlite, SqliteTransaction transaction,
+        IEnumerable<CrowdAgeRankCandidate> field, DateTime now, string? votedSlug)
+    {
+        var current = CompetitionRanking.SortByCrowdAgeRules(
+                field.Where(candidate => candidate.CrowdCount >= CrowdAgeLeaderboardMinimumGuessCount))
+            .Take(10)
+            .Select((candidate, index) => (Candidate: candidate, Place: index + 1))
+            .ToDictionary(row => row.Candidate.Slug, StringComparer.Ordinal);
+
+        // Only the previous and current top ten can need a placement update.
+        using var command = sqlite.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            SELECT Key, {CrowdAgeTop10PlacementColumn} FROM Athletes
+            WHERE {CrowdAgeTop10PlacementColumn} IS NOT NULL;
+            """;
+        var previous = new Dictionary<string, int>(StringComparer.Ordinal);
+        var previousHolders = new Dictionary<int, string>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                var slug = reader.GetString(0);
+                var place = reader.GetInt32(1);
+                previous[slug] = place;
+                previousHolders.TryAdd(place, slug);
+            }
+        }
+
+        command.CommandText = $"UPDATE Athletes SET {CrowdAgeTop10PlacementColumn}=@place WHERE Key=@slug";
+        var placeParameter = command.Parameters.Add("@place", SqliteType.Integer);
+        var slugParameter = command.Parameters.Add("@slug", SqliteType.Text);
+        foreach (var slug in previous.Keys.Union(current.Keys, StringComparer.Ordinal))
+        {
+            var ranked = current.TryGetValue(slug, out var row);
+            if (ranked && previous.TryGetValue(slug, out var oldPlace) && oldPlace == row.Place) continue;
+            placeParameter.Value = ranked ? row.Place : DBNull.Value;
+            slugParameter.Value = slug;
+            command.ExecuteNonQuery();
+        }
+
+        // A refresh or a passive shift never creates an announcement.
+        if (votedSlug is null || !current.TryGetValue(votedSlug, out var subject) ||
+            !previousHolders.TryGetValue(subject.Place, out var displaced)) return false;
+        int? from = previous.TryGetValue(votedSlug, out var prior) ? prior : null;
+        if (!CrowdAgeAnnouncementPolicy.IsEligibleChange(subject.Place, from)) return false;
+
+        return EventDataService.QueueCrowdAgeTop10Changes(sqlite, transaction,
+            [(votedSlug, now, subject.Place, from, displaced, subject.Candidate.CrowdAge, subject.Candidate.CrowdCount)], now);
     }
 
     private IReadOnlyList<AgeImprovementLeaderboardEntry> GetAgeImprovementStandings(string clock) =>
@@ -1522,9 +1505,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     private void SyncAgeImprovementTop10Placements(IEnumerable<PhenoStatsCalculator.Result> scores, IReadOnlySet<string> changed)
     {
-        var subjects = BuildTop10EventSubjectSet(emitEvents: true, changed);
-        SyncAgeImprovementTop10Placements("pheno", PhenoImprovementTop10PlacementColumn, scores, subjects);
-        SyncAgeImprovementTop10Placements("bortz", BortzImprovementTop10PlacementColumn, scores, subjects);
+        SyncAgeImprovementTop10Placements("pheno", PhenoImprovementTop10PlacementColumn, scores, changed);
+        SyncAgeImprovementTop10Placements("bortz", BortzImprovementTop10PlacementColumn, scores, changed);
     }
 
     private void SyncAgeImprovementTop10Placements(
@@ -1606,17 +1588,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         if (changed.Count > 0)
             _eventDataService.CreateAgeImprovementTop10ChangeEvents(changed, skipIfExists: true);
-    }
-
-    private static HashSet<string> BuildTop10EventSubjectSet(bool emitEvents, IEnumerable<string>? eventSubjectSlugs)
-    {
-        if (!emitEvents)
-            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        return (eventSubjectSlugs ?? Enumerable.Empty<string>())
-            .Where(slug => !string.IsNullOrWhiteSpace(slug))
-            .Select(slug => slug.Trim())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     internal static bool ShouldEmitTop10PlacementChangeEvent(
