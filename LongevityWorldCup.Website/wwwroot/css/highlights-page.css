@@ -1127,6 +1127,10 @@ main.event-board-page {
     box-shadow: 0 10px 18px -16px rgba(15, 23, 42, .55);
 }
 
+.event-board-page .events-board tbody tr.events-month-row.is-pinned {
+    box-shadow: var(--lwc-elevation-bar);
+}
+
 .event-board-page .events-board tbody tr.events-month-row.is-pinned > th::after {
     transform: scaleX(1);
 }
@@ -1234,6 +1238,7 @@ main.event-board-page {
    unfolds under the band, on the day being read, wherever the reader is. */
 .event-board-page .events-month-calendar { display: none; }
 @media (max-width: 1279.98px) {
+    .event-board-page .events-board tbody tr.events-month-row > th { min-height: 44px; }
     .event-board-page .events-board tbody tr.events-month-row.is-pinned > th { cursor: pointer; }
     .event-board-page .events-board .events-month-calendar {
         display: grid;
@@ -1276,15 +1281,32 @@ main.event-board-page {
         outline: 2px solid currentColor;
         outline-offset: -2px;
     }
+    @container (max-width: 15rem) {
+        .event-board-page .events-board tbody tr.events-month-row > th {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 4px;
+            letter-spacing: .04em;
+        }
+        .event-board-page .events-month-label { grid-row: span 2; }
+        .event-board-page .events-board .events-month-calendar {
+            justify-self: center;
+            margin: 0;
+        }
+    }
 }
 /* The sheet is the band's own colour, hung from its lower edge. Bands still
    pass over it as the next month pins. */
 .event-pulse-drop {
+    --drop-top: calc(max(3.25rem, var(--site-sticky-height, 0px)) + var(--drop-band-height));
     position: fixed;
     z-index: 2;
-    top: var(--drop-top, 0px);
+    top: var(--drop-top);
     left: var(--drop-left, 0px);
     width: var(--drop-width, 100%);
+    max-height: calc(100dvh - var(--drop-top));
+    overflow: auto;
+    overscroll-behavior: contain;
     box-sizing: border-box;
     padding: var(--lwc-space-2, 8px) var(--feed-pad-x) var(--lwc-space-3, 12px);
     border: 1px solid var(--events-border);
@@ -1295,10 +1317,22 @@ main.event-board-page {
     container-type: inline-size;
 }
 .event-pulse-drop[hidden] { display: none; }
+/* On short screens leave the full seven-day column and year controls side by side. */
+@media (max-height: 380px) and (min-width: 460px) {
+    .event-pulse-drop { padding-block: 4px; }
+    .event-pulse-drop .event-pulse { flex-direction: row; align-items: center; }
+    .event-pulse-drop .event-pulse-grid { min-width: 0; }
+    .event-pulse-drop .event-pulse-years {
+        max-width: 35%;
+        justify-content: center;
+        margin-block: 3px;
+    }
+}
 @media (min-width: 1280px) {
     .event-pulse-drop { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
+    .event-board-page .events-board tbody tr.events-month-row:is(.is-pinned, :focus-within) .events-month-calendar,
     .event-board-page .events-board .events-month-calendar,
     .event-board-page .events-month-calendar::before { transition: none; }
 }

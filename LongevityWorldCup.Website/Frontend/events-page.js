@@ -1397,7 +1397,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const stickyTop = first?.classList.contains('events-month-row') ? parseFloat(getComputedStyle(first).top) || 0 : 0;
             const group = firstEndingAfter(table.tBodies, stickyTop, body => body.getBoundingClientRect().bottom);
             const bounds = group?.getBoundingClientRect();
-            const heading = bounds?.top < stickyTop - 1 && group.firstElementChild?.classList.contains('events-month-row')
+            const heading = bounds?.top <= stickyTop && group.firstElementChild?.classList.contains('events-month-row')
                 ? group.firstElementChild : null;
             const band = heading?.getBoundingClientRect();
             // Read the expanded story's end before writing either reading indicator.
@@ -1405,7 +1405,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 const end = row.classList.contains('is-open') && row.nextElementSibling?.classList.contains('details-row')
                     ? row.nextElementSibling : row;
                 return end.getBoundingClientRect().bottom;
-            }) : null;
+            }) ?? group._readingRows.at(-1) : null;
             // The card and its focused target can be months away from the first
             // readable row, especially when the jump leaves neighbours in view.
             const atTop = !heading && group === table.tBodies[0];
@@ -1413,6 +1413,8 @@ const eventsPageAssets = document.currentScript.dataset;
                 ? document.activeElement.getBoundingClientRect() : null;
             const sharedDay = atTop || (linked && linked.bottom > (band?.bottom ?? stickyTop) && linked.top < innerHeight)
                 ? table._sharedDay : null;
+            const readingDay = sharedDay || current?.dataset.day || (atTop ? group?._readingRows?.[0]?.dataset.day : null);
+            window.highlightsCalendar?.setReadingDay(readingDay, !!current);
             if (lastHeading !== heading && lastHeading) {
                 lastHeading.classList.remove('is-pinned');
                 lastHeading.style.removeProperty('--handoff');
@@ -1445,9 +1447,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     }
                 }
             }
-            const readingDay = sharedDay || current?.dataset.day || (atTop ? group?._readingRows?.[0]?.dataset.day : null);
-            window.highlightsCalendar?.setReadingDay(readingDay, !!current);
-            window.highlightsCalendar?.followBand?.(heading);
+            window.highlightsCalendar?.followBand?.(heading, band);
             if (lastRow !== current) {
                 lastRow?.classList.remove('is-current-day');
                 lastRow = current;
