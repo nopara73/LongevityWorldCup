@@ -620,8 +620,10 @@ function readGmaEntry(event) {
         gmaEntry.setSelectionRange(gmaCorrection.caret, gmaCorrection.caret);
     if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') gmaCorrection = null;
     const digits = normalizeGmaDigits(raw);
-    // Keep a typed separator in place so typing "3 5" cannot produce 35.
-    const separator = event.data && /^[\s\p{Bidi_Control}]+$/u.test(event.data);
+    // Deleting a digit beside a separator, or replaying that deletion, must
+    // leave the separator in place. Backspace in "3 5" should leave "3 ".
+    const separator = /^[\s\p{Bidi_Control}]+$/u.test(event.data || '')
+        || (/^(delete|history)/.test(event.inputType) && /[\s\p{Bidi_Control}]/u.test(raw));
     if (digits && digits !== raw && !separator) {
         // Replacing the value sends the caret to the end. Restore its place
         // by counting digits, since a single digit can occupy two code units.

@@ -478,6 +478,17 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(entry).ToHaveValueAsync("3 5");
         await Assertions.Expect(slider).ToHaveValueAsync("0");
         await Assertions.Expect(submit).ToBeDisabledAsync();
+        // Erasing the last digit must not also erase the separator and
+        // silently join the next digit to the first number.
+        await page.Keyboard.PressAsync("Backspace");
+        await Assertions.Expect(entry).ToHaveValueAsync("3 ");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(entry).ToHaveValueAsync("3 5");
+        await page.Keyboard.PressAsync("Control+y");
+        await page.Keyboard.PressAsync("5");
+        await Assertions.Expect(entry).ToHaveValueAsync("3 5");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
         await page.Keyboard.PressAsync("ArrowLeft");
         await page.Keyboard.PressAsync("Backspace");
         await Assertions.Expect(slider).ToHaveValueAsync("35");
