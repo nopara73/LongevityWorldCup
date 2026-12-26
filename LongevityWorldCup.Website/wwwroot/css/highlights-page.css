@@ -1127,6 +1127,10 @@ main.event-board-page {
     box-shadow: 0 10px 18px -16px rgba(15, 23, 42, .55);
 }
 
+.event-board-page .events-board tbody tr.events-month-row.is-pinned {
+    box-shadow: var(--lwc-elevation-bar);
+}
+
 .event-board-page .events-board tbody tr.events-month-row.is-pinned > th::after {
     transform: scaleX(1);
 }
@@ -1230,6 +1234,117 @@ main.event-board-page {
     display: block;
 }
 
+/* Below the rail's width the pinned band also carries the day calendar: it
+   unfolds under the band, on the day being read, wherever the reader is. */
+.event-board-page .events-month-calendar { display: none; }
+@media (max-width: 1279.98px) {
+    .event-board-page .events-board tbody tr.events-month-row > th { min-height: 44px; }
+    /* WebKit only turns a tap into a click on an interactive target. Let the
+       native button cover the month and day as well as the chevron. */
+    .event-board-page .events-day-chip { margin-right: 36px; }
+    .event-board-page .events-board .events-month-calendar {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        display: grid;
+        place-items: center end;
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        height: 100%;
+        min-height: 0;
+        margin: 0;
+        padding: 0 calc(var(--feed-pad-x) + 2px) 0 0;
+        border: 0;
+        border-radius: var(--radius-md, 8px);
+        background: transparent;
+        box-shadow: none;
+        color: var(--events-header-action);
+        cursor: pointer;
+        visibility: hidden;
+        opacity: 0;
+        transition: opacity 200ms var(--feed-ease, ease), visibility 0s 200ms;
+    }
+    /* Focusing the band's own button must not scroll the band out of its pin,
+       and a focused button never vanishes from under the keyboard. */
+    .event-board-page .events-board tbody tr.events-month-row .events-month-calendar { scroll-margin: 0; }
+    .event-board-page .events-board tbody tr.events-month-row:is(.is-pinned, :focus-within) .events-month-calendar {
+        visibility: visible;
+        opacity: 1;
+        transition: opacity 200ms var(--feed-ease, ease);
+    }
+    .event-board-page .events-month-calendar::before {
+        content: "\f078";
+        font-family: var(--fa-style-family-classic, "Font Awesome 6 Free");
+        font-size: 12px;
+        font-weight: 900;
+        line-height: 1;
+        transition: transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+    }
+    .event-board-page .events-month-calendar[aria-expanded="true"]::before { transform: rotate(180deg); }
+    .event-board-page .events-board .events-month-calendar:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -2px;
+    }
+    @container (max-width: 15rem) {
+        .event-board-page .events-board tbody tr.events-month-row > th {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 4px;
+            letter-spacing: .04em;
+        }
+        .event-board-page .events-day-chip { margin: 0 0 36px; }
+        .event-board-page .events-board .events-month-calendar {
+            align-items: end;
+            padding-right: calc(var(--feed-pad-x) + 1.125rem - 6px);
+            padding-bottom: calc(var(--lwc-space-2, 8px) + 10px);
+        }
+    }
+}
+/* The sheet is the band's own colour, hung from its lower edge. Bands still
+   pass over it as the next month pins. */
+.event-pulse-drop {
+    --drop-top: calc(max(3.25rem, var(--site-sticky-height, 0px)) + var(--drop-band-height));
+    --pulse-width: calc(var(--drop-width) - 2 * var(--feed-pad-x) - 2px);
+    position: fixed;
+    z-index: 2;
+    top: var(--drop-top);
+    /* Keep a partial year anchored under the chevron without a blank panel to its left. */
+    right: calc(100% - var(--drop-left) - var(--drop-width));
+    width: max-content;
+    max-width: var(--drop-width);
+    max-height: calc(100dvh - var(--drop-top));
+    overflow: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+    padding: var(--lwc-space-2, 8px) var(--feed-pad-x) var(--lwc-space-3, 12px);
+    border: 1px solid var(--events-border);
+    border-top: 0;
+    border-radius: 0 0 var(--radius-lg, 12px) var(--radius-lg, 12px);
+    background: var(--events-header-bg);
+    box-shadow: 0 18px 28px -18px rgba(15, 23, 42, .55);
+}
+.event-pulse-drop[hidden] { display: none; }
+/* On short screens leave the full seven-day column and year controls side by side. */
+@media (max-height: 380px) and (min-width: 460px) {
+    .event-pulse-drop { padding-block: 4px; }
+    .event-pulse-drop .event-pulse { flex-direction: row; align-items: center; }
+    .event-pulse-drop .event-pulse-grid { min-width: 0; }
+    .event-pulse-drop .event-pulse-years {
+        max-width: 35%;
+        justify-content: center;
+        margin-block: 3px;
+    }
+}
+@media (min-width: 1280px) {
+    .event-pulse-drop { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .event-board-page .events-board tbody tr.events-month-row:is(.is-pinned, :focus-within) .events-month-calendar,
+    .event-board-page .events-board .events-month-calendar,
+    .event-board-page .events-month-calendar::before { transition: none; }
+}
+
 /* The row whose day the band is showing gets a quiet marker on its date. */
 .event-board-page .events-board tbody tr.main-row.is-current-day > td.col-date {
     color: var(--secondary-color, #087685);
@@ -1281,7 +1396,7 @@ main.event-board-page { position: relative; }
 .event-pulse-rail, .event-pulse-slot[hidden], .event-pulse[hidden], .event-pulse-year[hidden] { display: none; }
 .event-pulse,
 :is(.event-pulse-slot, .event-pulse-rail)[data-waiting]::before {
-    --pulse-step: clamp(14px, calc((100cqi - 14px) / 53), 17px);
+    --pulse-step: clamp(14px, calc((var(--pulse-width, 100cqi) - 14px) / 53), 17px);
     --pulse-mark: calc(var(--pulse-step) - 3px);
     --pulse-years: 30px;
     --event-pulse-month: color-mix(in srgb, var(--lwc-border-strong) 70%, transparent);

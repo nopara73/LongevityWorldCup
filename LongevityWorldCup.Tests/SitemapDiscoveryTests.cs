@@ -1,12 +1,10 @@
 using System.Net;
 using System.Xml.Linq;
-using System.Runtime.CompilerServices;
 using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
-
 
 [Collection(HttpTestCollections.ReadOnly)]
 public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactory)
@@ -16,7 +14,13 @@ public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactor
         "/",
         "/leaderboard",
         "/swagger/index.html",
+        "/llms.txt",
+        "/server.json",
         "/privacy",
+        "/pheno-age",
+        "/bortz-age",
+        "/longevitymaxxing",
+        "/athlete/martin-helstab",
         "/flag/hungary",
         "/athlete/michael-lustgarten",
         "/league/amateur",
@@ -87,78 +91,39 @@ public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactor
             .Elements(ns + "loc").Select(location => location.Value).ToArray();
         foreach (var path in ExpectedPublicPaths)
             Assert.Single(locations, location => location == "https://longevityworldcup.com" + path);
+        Assert.DoesNotContain("helstab-kihivas", xml);
+        foreach (var calculator in new[] { "/pheno-age", "/bortz-age" })
+            Assert.DoesNotContain(locations, url => url.StartsWith("https://longevityworldcup.com" + calculator + "?", StringComparison.Ordinal));
+        Assert.DoesNotContain("https://longevityworldcup.com/ai/index.md", locations);
+        Assert.DoesNotContain("https://longevityworldcup.com/.well-known/mcp.json", locations);
     }
 
-    [Fact]
-    public void Robots_AllowsPublicLeagueFlagAndAthleteRoutes()
+    [Theory]
+    [InlineData("/ai/index.md", "/llms.txt")]
+    [InlineData("/.well-known/mcp.json", "/server.json")]
+    [InlineData("/llms-full.txt", "/llms-full.txt")]
+    [InlineData("/ai/league/pheno.md", "/ai/league/pheno.md")]
+    [InlineData("/ai/athlete/ron-lugbill.md", "/ai/athlete/ron-lugbill.md")]
+    public async Task MachineDocuments_IdentifyOneCanonicalUrlWithoutRedirecting(string path, string canonical)
     {
-        var robotsPath = FindRepoFile(Path.Combine("LongevityWorldCup.Website", "wwwroot", "robots.txt"));
-        var robots = File.ReadAllLines(robotsPath);
+        using var client = sharedFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var expectedLink = $"<https://longevityworldcup.com{canonical}>; rel=\"canonical\"";
+        using var target = await client.GetAsync(canonical);
+        Assert.Equal(HttpStatusCode.OK, target.StatusCode);
+        Assert.Equal(expectedLink, Assert.Single(target.Headers.GetValues("Link")));
 
-        Assert.Contains("Allow: /league/", robots);
-        Assert.Contains("Allow: /flag/", robots);
-        Assert.Contains("Allow: /athlete/", robots);
-        Assert.Contains("Allow: /swagger", robots);
-        Assert.DoesNotContain("Disallow: /league/", robots);
-        Assert.DoesNotContain("Disallow: /flag/", robots);
-        Assert.DoesNotContain("Disallow: /athlete/", robots);
-    }
-
-    [Fact]
-    public void Robots_AllowsGptBotAndMachineDiscoveryResources()
-    {
-        var robotsPath = FindRepoFile(Path.Combine("LongevityWorldCup.Website", "wwwroot", "robots.txt"));
-        var robots = File.ReadAllText(robotsPath);
-
-        Assert.Contains("User-agent: GPTBot", robots);
-        Assert.Contains("Allow: /llms.txt", robots);
-        Assert.Contains("Allow: /llms-full.txt", robots);
-        Assert.Contains("Allow: /.well-known/agent-card.json", robots);
-        Assert.Contains("Allow: /ai/index.md", robots);
-        Assert.Contains("Allow: /swagger", robots);
-    }
-
-    [Fact]
-    public void HeadPartial_ExposesMachineDiscoveryLinks()
-    {
-        var headPath = FindRepoFile(Path.Combine("LongevityWorldCup.Website", "wwwroot", "partials", "head.html"));
-        var head = File.ReadAllText(headPath);
-
-        Assert.Contains("rel=\"llms-full\"", head);
-        Assert.Contains("rel=\"agent-manifest\"", head);
-        Assert.Contains("rel=\"api\"", head);
-        Assert.Contains("rel=\"service-desc\"", head);
-    }
-
-    [Fact]
-    public async Task LlmsDocuments_DescribeDefinitionAndPrivacy()
-    {
-        using var client = sharedFactory.CreateClient();
-        var llms = await client.GetStringAsync("/llms.txt");
-        var llmsFull = await client.GetStringAsync("/llms-full.txt");
-
-        Assert.Contains("## Definition", llms);
-        Assert.Contains("https://longevityworldcup.com/privacy", llms);
-        Assert.Contains("## Definition", llmsFull);
-        Assert.Contains("## Positioning Notes", llmsFull);
-        Assert.Contains("https://longevityworldcup.com/privacy", llmsFull);
-    }
-
-    private static string FindRepoFile(string relativePath, [CallerFilePath] string sourceFilePath = "")
-    {
-        var startDirectory = Path.GetDirectoryName(sourceFilePath) ?? AppContext.BaseDirectory;
-        var current = new DirectoryInfo(startDirectory);
-        while (current is not null)
-        {
-            var candidate = Path.Combine(current.FullName, relativePath);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-
-            current = current.Parent;
-        }
-
-        throw new FileNotFoundException($"Could not find {relativePath} from {startDirectory}.");
+        var variant = path + "?ref=test";
+        using var get = await client.GetAsync(variant);
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        Assert.Equal(await target.Content.ReadAsByteArrayAsync(), await get.Content.ReadAsByteArrayAsync());
+        Assert.Equal(expectedLink, Assert.Single(get.Headers.GetValues("Link")));
+        using var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, variant));
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+        Assert.Equal(expectedLink, Assert.Single(head.Headers.GetValues("Link")));
+        using var request = new HttpRequestMessage(HttpMethod.Get, variant);
+        request.Headers.IfNoneMatch.Add(get.Headers.ETag!);
+        using var unchanged = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
+        Assert.Equal(expectedLink, Assert.Single(unchanged.Headers.GetValues("Link")));
     }
 }

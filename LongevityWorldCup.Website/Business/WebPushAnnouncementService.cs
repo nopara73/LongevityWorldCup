@@ -64,7 +64,7 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
                 store.QueueAutomatic(item, subject, now);
                 break; // One automatic announcement per tick; retain per-athlete cooldowns.
             }
-            foreach (var announcement in store.Pending())
+            foreach (var announcement in store.Pending(now))
             {
                 ct.ThrowIfCancellationRequested();
                 if (deliveries.SuppressIfSuperseded(SocialDeliveryStore.WebPush, announcement.Id,
@@ -77,36 +77,49 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
                 foreach (var recipient in store.Recipients(announcement.Id, now))
                 {
                     ct.ThrowIfCancellationRequested();
-                    try
-                    {
-                        var result = await transport.SendAsync(recipient.Subscription, payload, topic, now, ct);
-                        if ((int)result.Status is >= 200 and < 300)
-                            store.Record(announcement.Id, recipient, "sent", null, null, now);
-                        else if (result.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone)
-                            store.Unsubscribe(recipient.Subscription);
-                        else if (result.Status == HttpStatusCode.TooManyRequests || (int)result.Status >= 500)
-                            Retry(announcement.Id, recipient, "HTTP" + (int)result.Status, result.RetryAfter, now);
-                        else
-                            store.Record(announcement.Id, recipient, "failed", "HTTP" + (int)result.Status, null, now);
-                    }
-                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-                    catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or CryptographicException or ArgumentException)
-                    {
-                        // Endpoint URLs and encryption keys are capabilities: do not include exception messages in logs.
-                        Retry(announcement.Id, recipient, ex.GetType().Name, null, now);
-                    }
+                    await DeliverAsync(announcement.Id, recipient, payload, topic, ct);
                 }
                 var progress = store.Progress(announcement.Id);
                 if (progress.Pending > 0) continue;
+                var completedAt = time.GetUtcNow();
                 if (progress.Accepted == 0) deliveries.Skip(SocialDeliveryStore.WebPush, announcement.Id,
-                    progress.Total == 0 ? "NoSubscribers" : "NoAcceptedDeliveries", now);
+                    progress.Total == 0 ? "NoSubscribers" : "NoAcceptedDeliveries", completedAt);
                 else deliveries.Complete(SocialDeliveryStore.WebPush, announcement.Id,
-                    new($"accepted:{progress.Accepted}", $"https://longevityworldcup.com/events?event={announcement.Id}"), now);
+                    new($"accepted:{progress.Accepted}", $"https://longevityworldcup.com/events?event={announcement.Id}"), completedAt);
                 log.LogInformation("Website push Event {EventId}: {Accepted} provider acceptances out of {Total} remaining subscription records.",
                     announcement.Id, progress.Accepted, progress.Total);
             }
         }
         finally { _dispatchGate.Release(); }
+    }
+
+    private async Task DeliverAsync(string id, PushRecipient recipient, string payload, string topic, CancellationToken ct)
+    {
+        WebPushResult result;
+        try
+        {
+            result = await transport.SendAsync(recipient.Subscription, payload, topic, time.GetUtcNow(), ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or CryptographicException or ArgumentException)
+        {
+            // Endpoint URLs and encryption keys are capabilities: do not include exception messages in logs.
+            Retry(id, recipient, ex.GetType().Name, null, time.GetUtcNow());
+            return;
+        }
+
+        var receivedAt = time.GetUtcNow();
+        if ((int)result.Status is >= 200 and < 300)
+            store.Record(id, recipient, "sent", null, null, receivedAt);
+        else if (result.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+            store.Unsubscribe(recipient.Subscription);
+        else if (result.Status == HttpStatusCode.TooManyRequests || (int)result.Status >= 500)
+        {
+            var delay = result.RetryAfter?.Delta ?? (result.RetryAfter?.Date - receivedAt);
+            Retry(id, recipient, "HTTP" + (int)result.Status, delay, receivedAt);
+        }
+        else
+            store.Record(id, recipient, "failed", "HTTP" + (int)result.Status, null, receivedAt);
     }
 
     private void Retry(string id, PushRecipient recipient, string code, TimeSpan? retryAfter, DateTimeOffset now)
@@ -123,12 +136,15 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
         var title = Clamp(CustomEventMarkup.ToPlainText(titleRaw, mentionResolver: mentionResolver).Trim(), 100, 512);
         var body = Clamp(CustomEventMarkup.ToPlainText(contentRaw, mentionResolver: mentionResolver).Trim(), 200, 1400);
         var artwork = announcement.Type == EventType.CustomEvent ? CustomEventArtwork.ForLinkedPage(announcement.Text) : null;
-        var url = announcement.Type == EventType.DonationReceived ? "/contribute"
+        // A tap opens what the notification announced: a page of this site that the
+        // announcement links to, or else the highlight itself above its board.
+        var url = artwork is not null && Uri.TryCreate(CustomEventMarkup.GetSingleHyperlink(announcement.Text), UriKind.Absolute, out var linkedPage)
+                && linkedPage.Host is "longevityworldcup.com" or "www.longevityworldcup.com" ? linkedPage.PathAndQuery
+            : announcement.VisibleOnWebsite ? "/events?event=" + Uri.EscapeDataString(announcement.Id)
+            : announcement.Type == EventType.DonationReceived ? "/contribute"
             : announcement.Type != EventType.CustomEvent && EventHelpers.TryExtractSlug(announcement.Text, out var slug)
-                ? "/athlete/" + slug.Replace('_', '-')
-                : artwork is not null && Uri.TryCreate(CustomEventMarkup.GetSingleHyperlink(announcement.Text), UriKind.Absolute, out var linkedPage)
-                    && linkedPage.Host is "longevityworldcup.com" or "www.longevityworldcup.com" ? linkedPage.PathAndQuery
-                    : announcement.VisibleOnWebsite ? $"/events?event={announcement.Id}" : "/events";
+                ? "/athlete/" + Uri.EscapeDataString(slug.Replace('_', '-'))
+                : "/events";
         return JsonSerializer.Serialize(new
         {
             id = announcement.Id, title, body,

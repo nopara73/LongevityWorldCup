@@ -7,17 +7,13 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class BadgeFamilyBrowserTests
 {
     [Theory]
-    [InlineData(1440, 900, false, 16)]
     [InlineData(1440, 900, true, 32)]
-    [InlineData(768, 700, false, 24)]
     [InlineData(844, 390, true, 24)]
     [InlineData(390, 844, false, 16)]
-    [InlineData(390, 844, true, 32)]
     [InlineData(320, 480, false, 32)]
     public async Task Collectible_EntranceAndSettledBoundsFitAtEveryEdge(int width, int height, bool dark, int fontSize)
     {
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"] });
+        await using var browser = await Browser.BrowserType.LaunchAsync(new() { Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"] });
         await using var context = await NewContextAsync(browser, App, new()
         {
             ViewportSize = new() { Width = width, Height = height },

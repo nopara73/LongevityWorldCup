@@ -12,6 +12,243 @@ public sealed class ApplyJourneyBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    private static Task StubAthleteChoicesAsync(IBrowserContext context) =>
+        context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """
+                [
+                  {"Name":"Juno Vale","Flag":"Iceland","Division":"Women's","DateOfBirth":{"Year":1984,"Month":2,"Day":29},"LowestBortzAge":38,"Biomarkers":[]},
+                  {"Name":"Juno Vales","DateOfBirth":{"Year":1987,"Month":5,"Day":16},"Biomarkers":[]},
+                  {"Name":"Mira North","DisplayName":"Mira"},
+                  {"Name":"Mira West","DisplayName":"Mira"}
+                ]
+                """
+        }));
+
+    [Theory]
+    [InlineData(390, false)]
+    [InlineData(1440, false)]
+    [InlineData(390, true)]
+    public async Task ExistingName_MovesTheDraftInTheCurrentTab(int width, bool cancelFirst)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        await StubAthleteChoicesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/apply");
+        await page.EvaluateAsync("""
+            () => {
+                sessionStorage.setItem("selectedAthlete", JSON.stringify({Name:"Another athlete"}));
+                sessionStorage.setItem("bioageClock", "pheno");
+                sessionStorage.setItem("bioageDraft:pheno:v1", JSON.stringify({
+                    version:1, clock:"pheno", step:2, fields:{albumin:{value:"4.31"}}
+                }));
+            }
+            """);
+        await page.Locator("#name").FillAsync("Juno Vale");
+        await page.Locator("#name").BlurAsync();
+        var action = page.Locator("#nameAthleteMatch").GetByRole(AriaRole.Button);
+        await Assertions.Expect(action).ToHaveAccessibleNameAsync(new System.Text.RegularExpressions.Regex("Juno Vale"));
+        var errors = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        page.PageError += (_, message) => errors.Enqueue(message);
+        if (cancelFirst)
+        {
+            // Back can restore the application and interrupt its pending navigation.
+            Assert.True(await action.EvaluateAsync<bool>("""
+                row => {
+                    let cancelled = false;
+                    navigation.addEventListener('navigate', function cancelOnce(event) {
+                        if (event.destination.sameDocument) return;
+                        event.preventDefault();
+                        cancelled = event.defaultPrevented;
+                        navigation.removeEventListener('navigate', cancelOnce);
+                    });
+                    row.click();
+                    return cancelled;
+                }
+                """));
+        }
+        if (width == 390) await action.PressAsync("Enter");
+        else await action.ClickAsync(new() { Modifiers = [KeyboardModifier.Control] });
+        await page.WaitForURLAsync("**/pheno-age?update=1");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("4.31");
+        Assert.Equal("Juno Vale", await page.EvaluateAsync<string>("JSON.parse(sessionStorage.selectedAthlete).Name"));
+        await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("");
+        Assert.Single(context.Pages);
+        Assert.Empty(errors);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExistingAthlete_OnlyMovesTheChosenPanelAndKeepsItsExactUnits(bool throughPlay)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        await StubAthleteChoicesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/bortz-age");
+        await FillBioageStepOneAsync(page, "2026-08-14");
+        await FillBortzBiomarkersAsync(page);
+        await page.Locator("#albuminUnit").SelectOptionAsync("0.1");
+        await page.Locator("#albumin").FillAsync("4.3810");
+        // These options have the same conversion factor, but different labels.
+        await page.Locator("#wbcUnit").SelectOptionAsync(new SelectOptionValue { Index = 1 });
+        await RevealBioageResultAsync(page);
+        const string readPanel = """
+            () => [...document.querySelectorAll('.biomarker-card input, .biomarker-card select, #blood-draw-date')]
+                .map(field => [field.id, field.value, field.selectedIndex].join(':'))
+            """;
+        var expected = await page.EvaluateAsync<string[]>(readPanel);
+        Assert.Equal(45, expected.Length);
+        const string other = """{"version":1,"clock":"pheno","step":2,"fields":{"albumin":{"value":"39"}}}""";
+        await page.EvaluateAsync("raw => sessionStorage.setItem('bioageDraft:pheno:v1', raw)", other);
+
+        if (throughPlay)
+        {
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("4.3810");
+            await page.GotoAsync("/play");
+            await page.Locator("#continueGameBtn").ClickAsync();
+            await page.Locator("#playAthleteInput").FillAsync("Juno Vale");
+            await page.Locator(".athlete-option[data-value='Juno Vale']").ClickAsync();
+            await page.Locator("#playConfirmAthleteBtn").ClickAsync();
+            await page.Locator("[data-dashboard-destination='/bortz-age']").ClickAsync();
+        }
+        else
+        {
+            await page.Locator("#continueButton").ClickAsync();
+            await page.Locator("#name").FillAsync("Juno Vale");
+            await page.Locator("#name").BlurAsync();
+            await page.Locator("#nameAthleteMatch button").EvaluateAsync("row => { row.click(); row.click(); }");
+        }
+
+        await page.WaitForURLAsync("**/bortz-age?update=1");
+        await Assertions.Expect(page.Locator("#mainPageTitleH2")).ToHaveTextAsync("Juno Vale");
+        await Assertions.Expect(page.Locator("#dob-day")).ToHaveValueAsync("29");
+        Assert.Equal(expected, await page.EvaluateAsync<string[]>(readPanel));
+        Assert.Equal(other, await page.EvaluateAsync<string>("sessionStorage.getItem('bioageDraft:pheno:v1')"));
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('bioageDraft:bortz:v1')"));
+        await Assertions.Expect(page.Locator("#continueButton")).ToBeHiddenAsync();
+        if (!throughPlay)
+        {
+            await page.GoBackAsync();
+            await page.Locator("#nameAthleteMatch button").ClickAsync();
+            await page.WaitForURLAsync("**/bortz-age?update=1");
+            await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("4.3810");
+        }
+    }
+
+    [Fact]
+    public async Task LeavingThePicker_CancelsTheOfferWithoutLosingThePublicDraft()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        await StubAthleteChoicesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/pheno-age");
+        await FillBioageStepOneAsync(page, "2026-08-14");
+        await page.Locator("#albumin").FillAsync("43.001");
+        await page.GotoAsync("/play");
+        await page.Locator("#continueGameBtn").ClickAsync();
+        await page.Locator("#playAthleteInput").FillAsync("Juno");
+        await page.GoBackAsync();
+        await page.Locator("#continueGameBtn").ClickAsync();
+        await page.Locator("#playAthleteInput").FillAsync("Juno Vales");
+        await page.Locator(".athlete-option[data-value='Juno Vales']").ClickAsync();
+        await page.Locator("#playConfirmAthleteBtn").ClickAsync();
+        await page.Locator("[data-dashboard-destination='/pheno-age']").ClickAsync();
+        await Assertions.Expect(page.Locator("#mainPageTitleH2")).ToHaveTextAsync("Juno Vales");
+        await Assertions.Expect(page.Locator("#albumin")).ToBeEmptyAsync();
+        await page.GotoAsync("/pheno-age");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("43.001");
+    }
+
+    [Fact]
+    public async Task ExistingUpdate_LeavesThePublicSheetOutOfTheNextAthletesUpdate()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        await StubAthleteChoicesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/apply");
+        await page.EvaluateAsync("""
+            () => {
+                const sheet = { version:1, clock:'pheno', step:2, fields:{albumin:{value:'39'}} };
+                sessionStorage.setItem('bioageClock', 'pheno');
+                sessionStorage.setItem('bioageDraft:pheno:v1', JSON.stringify(sheet));
+                sessionStorage.setItem('bioageDraft:pheno:update:Juno%20Vale:v1', JSON.stringify({
+                    ...sheet, athleteName:'Juno Vale', fields:{albumin:{value:'43'}}
+                }));
+            }
+            """);
+        await page.Locator("#name").FillAsync("Juno Vale");
+        await page.Locator("#name").BlurAsync();
+        await page.Locator("#nameAthleteMatch button").ClickAsync();
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("43");
+        await page.GotoAsync("/select-athlete");
+        await page.Locator("#playAthleteInput").FillAsync("Juno Vales");
+        await page.Locator(".athlete-option[data-value='Juno Vales']").ClickAsync();
+        await page.Locator("#playConfirmAthleteBtn").ClickAsync();
+        await page.Locator("[data-dashboard-destination='/pheno-age']").ClickAsync();
+        await Assertions.Expect(page.Locator("#mainPageTitleH2")).ToHaveTextAsync("Juno Vales");
+        await Assertions.Expect(page.Locator("#albumin")).ToBeEmptyAsync();
+        Assert.Equal("39", await page.EvaluateAsync<string>("JSON.parse(sessionStorage['bioageDraft:pheno:v1']).fields.albumin.value"));
+    }
+
+    [Theory]
+    [InlineData(320, 640, 160)]
+    [InlineData(844, 390, 100)]
+    public async Task AthleteMatch_StaysQuietWhileTypingAndFitsTheName(int width, int height, int percent)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
+        });
+        await StubAthleteChoicesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/apply");
+        await page.WaitForFunctionAsync("() => !!document.querySelector('#flag[data-keydown-listener]')");
+        await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", percent);
+        var name = page.Locator("#name");
+        await name.FocusAsync();
+        Assert.Equal(0, await page.EvaluateAsync<int>("""
+            () => {
+                const observer = new MutationObserver(() => {});
+                observer.observe(document.querySelector('#nameAthleteMatch'), {attributes:true, childList:true, subtree:true});
+                const field = document.getElementById('name');
+                for (const value of ['M','Mi','Mir','Mira']) {
+                    field.value = value;
+                    field.dispatchEvent(new Event('input', {bubbles:true}));
+                }
+                const count = observer.takeRecords().length;
+                observer.disconnect();
+                return count;
+            }
+            """));
+        await name.BlurAsync();
+        await Assertions.Expect(page.Locator("#nameError")).ToHaveTextAsync("An athlete with that name is already registered.");
+        await Assertions.Expect(page.Locator("#nameAthleteMatch button")).ToHaveCountAsync(0);
+        await name.FillAsync("Juno Vale");
+        await name.BlurAsync();
+        var action = page.Locator("#nameAthleteMatch button");
+        await Assertions.Expect(action).ToBeVisibleAsync();
+        await page.EvaluateAsync("() => document.fonts.ready");
+        Assert.True(await action.EvaluateAsync<bool>("""
+            row => {
+                const name = row.querySelector('.application-athlete-match-name');
+                const meta = row.querySelector('.application-athlete-match-meta');
+                return meta.scrollHeight <= meta.clientHeight + 1
+                    && name.scrollWidth <= name.clientWidth + 1 && name.clientHeight <= 2 * parseFloat(getComputedStyle(name).lineHeight) + 1
+                    && row.scrollWidth <= row.clientWidth + 1 && row.clientHeight >= 44;
+            }
+            """));
+        await ExpectNoHorizontalOverflowAsync(page);
+    }
+
     [Theory]
     [InlineData(320)]
     [InlineData(390)]
@@ -381,7 +618,7 @@ public sealed class ApplyJourneyBrowserTests(
                 const foot = document.querySelector('.application-review-foot');
                 const footStyle = getComputedStyle(foot);
                 const footContent = foot.getBoundingClientRect().width - parseFloat(footStyle.paddingLeft) - parseFloat(footStyle.paddingRight);
-                const home = document.querySelector('.application-review-actions .option-button').getBoundingClientRect();
+                const home = document.querySelector('.application-review-actions .back-button').getBoundingClientRect();
                 const footInset = foot.getBoundingClientRect().left + parseFloat(footStyle.paddingLeft);
                 return [rect.width, visual.top - rect.top, visual.width, title.top - visual.bottom,
                     titleStyle.textAlign === 'left' ? 1 : 0, Math.abs(home.width - footContent), parseFloat(getComputedStyle(panel).borderTopLeftRadius),

@@ -57,10 +57,10 @@ test('a previous failed deployment is not a CI dependency on itself', () => {
 });
 
 function harness({ event = 'workflow_run', runs = complete(), trigger = run('dotnet', 3), master = sha } = {}) {
-    const outputs = {}, failures = [], messages = [];
+    const outputs = {}, failures = [], messages = [], summaries = [];
     let requests = 0;
     return {
-        outputs, failures, messages,
+        outputs, failures, messages, summaries,
         context: { eventName: event, repo: { owner: 'owner', repo: 'site' }, ref: 'refs/heads/master',
             sha: event === 'workflow_run' ? otherSha : sha, payload: { workflow_run: trigger } },
         github: {
@@ -71,7 +71,12 @@ function harness({ event = 'workflow_run', runs = complete(), trigger = run('dot
                 return typeof runs === 'function' ? runs(++requests) : runs;
             }
         },
-        core: { setOutput: (key, value) => { outputs[key] = value; }, setFailed: value => failures.push(value), info: value => messages.push(value) },
+        core: {
+            setOutput: (key, value) => { outputs[key] = value; },
+            setFailed: value => failures.push(value),
+            info: value => messages.push(value),
+            summary: { addRaw: text => ({ write: async () => { summaries.push(text); } }) }
+        },
         sleep: async () => { throw new Error('Unexpected waiting'); }
     };
 }
@@ -81,6 +86,23 @@ test('automatic deployment uses the tested head SHA, not workflow_run’s defaul
     await gate(h);
     assert.deepEqual(h.outputs, { deploy: 'true', sha });
     assert.deepEqual(h.failures, []);
+    assert.deepEqual(h.summaries, []);
+});
+test('a successful no-op reports the tested commit and why it did not deploy', async () => {
+    for (const [options, reason] of [
+        [{ master: otherSha }, otherSha],
+        [{ runs: [run('dotnet', 3)] }, 'Waiting for CodeQL'],
+        [{ trigger: run('codeql', 2) }, 'run 3']
+    ]) {
+        const h = harness(options);
+        await gate(h);
+        assert.deepEqual(h.outputs, { deploy: 'false' });
+        assert.deepEqual(h.failures, []);
+        assert.equal(h.summaries.length, 1);
+        assert.match(h.summaries[0], /Production deployment skipped/);
+        assert.ok(h.summaries[0].includes(sha));
+        assert.ok(h.summaries[0].includes(reason));
+    }
 });
 test('early or late duplicate completion events cannot deploy', async () => {
     for (const runs of [complete(), [run('dotnet', 3, { status: 'in_progress' }), run('codeql', 2)]]) {
@@ -119,6 +141,7 @@ for (const event of ['workflow_dispatch', 'repository_dispatch']) {
         await gate(h);
         assert.equal(waits, 1);
         assert.equal(h.outputs.deploy, 'true');
+        assert.deepEqual(h.summaries, []);
         const failed = harness({ event, runs: [run('dotnet', 3, { conclusion: 'failure' }), run('codeql', 2)] });
         await gate(failed);
         assert.deepEqual(failed.outputs, { deploy: 'false' });

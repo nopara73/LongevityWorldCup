@@ -239,21 +239,34 @@ html:not([data-lwc-motion="on"]) .lb-rail-balloon, html:not([data-lwc-motion="on
     .lb-rail-balloon, .lb-rail-track::before{ transition:none !important; }
 }
 
-/* League masthead: on a league, its emblem (the glyph
-   or flag from its filter tile) sits in an accent tile beside the league's
-   name, set large as the board's title, with the ranking explanation under
-   it. A combined league (e.g. a generation and a division) wears the second
-   emblem as a badge on the tile's corner. The rail's sideways name steps aside
-   because the masthead names the league. */
-main[data-leaderboard-page="full"][data-league] .leaderboard-identity{
-    display:grid; grid-template-columns:auto minmax(0, 1fr); grid-template-areas:"emblem title" "emblem text";
-    align-items:center; column-gap:var(--lwc-space-4, 16px); row-gap:4px;
+/* League masthead: on a league, the page is titled with it. Its emblem (the
+   glyph or flag from its filter tile) leads, the page's own title steps back to
+   the line above, and the league's name is the headline with its share button.
+   The taller block grows into the space above it, so picking or clearing a
+   league does not push the board down. A combined league (e.g. a
+   generation and a division) wears the second emblem as a badge on the tile's
+   corner. The rail's sideways name steps aside because the masthead names it. */
+main[data-leaderboard-page="full"] > .leaderboard-masthead{ container:league-masthead / inline-size; }
+main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row{
+    display:grid; grid-template-columns:auto fit-content(100%) auto minmax(0, 1fr);
+    grid-template-areas:"emblem page share ." "emblem title share .";
+    align-items:center;
+}
+main[data-leaderboard-page="full"][data-league] > .leaderboard-masthead{ padding-top:0; }
+main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1{ display:contents; }
+main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1 > span{
+    grid-area:page; align-self:end; color:var(--lwc-muted); font-size:var(--lwc-type-sm, .875rem); font-weight:700; line-height:1.3; letter-spacing:0;
+}
+main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1 > .lwc-share-trigger,
+main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1::after{
+    /* The pending share button's flex basis has no effect in this grid. */
+    grid-area:share; width:var(--lwc-share-trigger-size); margin-inline-start:var(--lwc-space-3, 12px);
 }
 main[data-leaderboard-page="full"] .league-emblem{ display:none; }
 main[data-leaderboard-page="full"][data-league] .league-emblem:not([hidden]){
-    --emblem-size:max(56px, 2.25rem);
-    grid-area:emblem; position:relative; display:grid; place-items:center; align-self:start;
-    width:var(--emblem-size); height:var(--emblem-size); margin-block:4px; box-sizing:border-box;
+    --emblem-size:max(64px, 2.5rem);
+    grid-area:emblem; position:relative; display:grid; place-items:center;
+    width:var(--emblem-size); height:var(--emblem-size); margin:2px var(--lwc-space-4, 16px) 2px 1px; box-sizing:border-box;
     border-radius:var(--lwc-radius-md, 10px); background:var(--lwc-accent); color:var(--lwc-on-accent, #fff);
     box-shadow:0 12px 24px -16px color-mix(in srgb, var(--lwc-accent) 85%, transparent);
 }
@@ -272,31 +285,35 @@ main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-ma
 main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-badge{
     position:absolute; right:-9px; bottom:-9px; display:grid; place-items:center; box-sizing:border-box;
     width:max(28px, 1.35rem); height:max(28px, 1.35rem); margin:0; border-radius:50%; background-color:var(--lwc-surface); color:var(--lwc-accent);
-    box-shadow:0 0 0 2px var(--lwc-surface-muted), inset 0 0 0 1.5px var(--lwc-accent); font-size:.85rem; line-height:1;
+    box-shadow:0 0 0 2px var(--lwc-canvas), inset 0 0 0 1.5px var(--lwc-accent); font-size:.85rem; line-height:1;
 }
 main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-badge svg{ width:.9rem; height:.9rem; }
 main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-badge.lwc-flag-icon{
-    height:auto; aspect-ratio:4 / 3; border-radius:2px; box-shadow:0 0 0 1px var(--lwc-border), 0 0 0 3px var(--lwc-surface-muted);
+    height:auto; aspect-ratio:4 / 3; border-radius:2px; box-shadow:0 0 0 1px var(--lwc-border), 0 0 0 3px var(--lwc-canvas);
 }
 main[data-leaderboard-page="full"][data-league] .league-emblem-mark.lwc-flag-icon + .league-emblem-badge{ position:static; align-self:end; }
 main[data-leaderboard-page="full"][data-league] .leaderboard-league-title{
-    grid-area:title; align-self:end; margin:0;
-    font-size:clamp(1.35rem, 1.1rem + 1vw, 1.85rem); font-weight:800; line-height:1.15; letter-spacing:-.01em;
+    grid-area:title; align-self:start; margin:0; min-width:0;
+    font-size:clamp(1.5rem, 1.15rem + 1.6vw, 2.25rem); font-weight:800; line-height:1.12; letter-spacing:-.015em; text-wrap:balance;
 }
-main[data-leaderboard-page="full"][data-league] .leaderboard-identity > .ranking-explanation{ grid-area:text; align-self:start; }
 main[data-leaderboard-page="full"][data-league] #athleteLeaderboard .collapsed-title{ display:none; }
 @media (max-width:600px){
-    main[data-leaderboard-page="full"][data-league] .leaderboard-identity{ column-gap:var(--lwc-space-3, 12px); }
-    main[data-leaderboard-page="full"][data-league] .league-emblem:not([hidden]){ --emblem-size:max(46px, 1.875rem); }
+    main[data-leaderboard-page="full"][data-league] .league-emblem:not([hidden]){ --emblem-size:max(52px, 2rem); margin-inline-end:var(--lwc-space-3, 12px); }
     main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-mark{ font-size:1.35rem; }
     main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-mark svg{ width:1.35rem; height:1.35rem; }
     main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-badge{ width:max(24px, 1.25rem); height:max(24px, 1.25rem); right:-7px; bottom:-7px; }
 }
-main[data-leaderboard-page="full"][data-league] .leaderboard-controls-status{
-    container:league-status / inline-size;
-}
-@container league-status (max-width:18rem){
-    main[data-leaderboard-page="full"][data-league] .leaderboard-identity{
-        grid-template-areas:"emblem title" "text text";
+/* A badge hangs off the tile's corner, so the name keeps clear of it. */
+main[data-leaderboard-page="full"][data-league] .league-emblem:not(:has(> .league-emblem-mark.lwc-flag-icon)):has(> .league-emblem-badge){ margin-inline-end:22px; }
+/* Narrow or enlarged: the name takes the full width under its emblem. */
+@container league-masthead (max-width:18rem){
+    main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row{
+        grid-template-columns:auto minmax(0, 1fr); grid-template-areas:"emblem share" "page page" "title title";
     }
+    main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1 > .lwc-share-trigger{ justify-self:end; }
+    main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1 > span{ margin-top:var(--lwc-space-2, 8px); }
 }
+/* The rule under a league reads as a sentence, never one word on its own line. */
+main[data-leaderboard-page="full"][data-league] .leaderboard-identity > .ranking-explanation{ text-wrap:pretty; }
+/* One league: its chip already takes it off, so "Clear all" waits for a second choice. */
+main[data-leaderboard-page="full"][data-league] .leaderboard-selection-summary:not(:has(.leaderboard-selection-chip:nth-child(2))) > .leaderboard-clear-all{ display:none; }

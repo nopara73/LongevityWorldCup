@@ -68,12 +68,12 @@ interface Window {
     const notTappable = ":disabled, [aria-disabled='true'], .no-results, .tier-separator, .leaderboard-skeleton-row, .events-skeleton-row";
     // Gestures never start on something that already owns a drag.
     const gestureExclusions = "a, button, input, select, textarea, canvas, iframe, video, [contenteditable]:not([contenteditable='false']), [role='button'], [role='slider'], [role='spinbutton'], [role='menu'], [role='listbox'], .cropper-container, .athlete-share-menu, .site-menu, .sidebar-filter-list, [data-lwc-no-gesture]";
-    // Calendar squares already own a whole day slot. Extending an isolated one
-    // into an empty day would make the date under a finger ambiguous.
+    // The Highlights band, years and day squares own their touch targets.
+    // Moving that calendar must not remeasure the feed or extend a date into another.
     // Search evidence, filters, empty-state buttons and rank ticks own their touch targets in CSS.
     // Growing them again can intercept nearby taps and rescan the page on each key.
     const smallControls = [
-        "button:not(.event-pulse-cell, .search-reason, .leaderboard-selection-chip, .lb-rail-tick, .show-all-athletes-btn)",
+        "button:not(.event-pulse-cell, .event-pulse-year-button, .events-month-calendar, .search-reason, .leaderboard-selection-chip, .lb-rail-tick, .show-all-athletes-btn)",
         "[role='button']", "summary", "label.view-badge", "a.modal-link",
         ".athlete-step", ".close", ".sticky-close-btn", ".clear-icon", ".image-nav",
         // Follow icons already have 44px targets. Their menu entrance briefly scales them down.

@@ -409,10 +409,8 @@ const eventsPageAssets = document.currentScript.dataset;
     }
 
     function athletePodcastUrl(athlete){
-        if (!athlete) return '';
-        const keys = lowerKeyMap(athlete);
-        const url = String(athlete[keys.podcastlink || keys.podcasturl || keys.podcast] || '').trim();
-        return isSafeHttpUrl(url) ? url : '';
+        const id = athlete?.ProUpgradeStoryId;
+        return id ? `/stories#story/${encodeURIComponent(id)}` : '';
     }
 
     function extractSlugs(text){
@@ -1137,7 +1135,10 @@ const eventsPageAssets = document.currentScript.dataset;
         const heading=document.createElement('tr');
         heading.className='events-month-row';
         heading.dataset.month=month;
-        heading.innerHTML=`<th colspan="3" scope="rowgroup"><span class="events-month-label">${esc(date.toLocaleDateString(undefined,{calendar:'gregory',month:'long',year:'numeric'}))}</span><span class="events-day-chip" aria-hidden="true"></span></th>`;
+        // On the Highlights page a pinned band also opens the day calendar from wherever the reader is.
+        const calendarName=table.closest('.event-board-page')?document.querySelector('.event-pulse')?.getAttribute('aria-label'):null;
+        const calendarButton=calendarName?`<button type="button" class="events-month-calendar" aria-expanded="false" aria-controls="eventPulseDrop" aria-label="${esc(calendarName)}"></button>`:'';
+        heading.innerHTML=`<th colspan="3" scope="rowgroup"><span class="events-month-label">${esc(date.toLocaleDateString(undefined,{calendar:'gregory',month:'long',year:'numeric'}))}</span><span class="events-day-chip" aria-hidden="true"></span>${calendarButton}</th>`;
         group._readingRows = [];
         group.appendChild(heading);
         monthHeadingObserver?.observe(heading);
@@ -1390,13 +1391,14 @@ const eventsPageAssets = document.currentScript.dataset;
         let frame = 0;
         let lastRow = null;
         let lastHeading = null;
+        let readingLink = false;
         const update = () => {
             frame = 0;
             const first = table.tBodies[0]?.firstElementChild;
             const stickyTop = first?.classList.contains('events-month-row') ? parseFloat(getComputedStyle(first).top) || 0 : 0;
             const group = firstEndingAfter(table.tBodies, stickyTop, body => body.getBoundingClientRect().bottom);
             const bounds = group?.getBoundingClientRect();
-            const heading = bounds?.top < stickyTop - 1 && group.firstElementChild?.classList.contains('events-month-row')
+            const heading = bounds?.top <= stickyTop && group.firstElementChild?.classList.contains('events-month-row')
                 ? group.firstElementChild : null;
             const band = heading?.getBoundingClientRect();
             // Read the expanded story's end before writing either reading indicator.
@@ -1404,7 +1406,20 @@ const eventsPageAssets = document.currentScript.dataset;
                 const end = row.classList.contains('is-open') && row.nextElementSibling?.classList.contains('details-row')
                     ? row.nextElementSibling : row;
                 return end.getBoundingClientRect().bottom;
-            }) : null;
+            }) ?? group._readingRows.at(-1) : null;
+            // The card and its focused target can be months away from the first
+            // readable row, especially when the jump leaves neighbours in view.
+            const atTop = !heading && group === table.tBodies[0];
+            const linked = table._sharedDay && document.activeElement?.id === 'linked-highlight'
+                ? document.activeElement.getBoundingClientRect() : null;
+            // Moving focus into the calendar must not switch away from a linked
+            // day when more rows arrive. Resume following as soon as the reader moves on.
+            if (linked) readingLink = linked.bottom > (band?.bottom ?? stickyTop) && linked.top < innerHeight;
+            else if (readingLink && (current !== lastRow ||
+                !heading?.querySelector('.events-month-calendar:is(:focus, [aria-expanded="true"])'))) readingLink = false;
+            const sharedDay = atTop || readingLink ? table._sharedDay : null;
+            const readingDay = sharedDay || current?.dataset.day || (atTop ? group?._readingRows?.[0]?.dataset.day : null);
+            window.highlightsCalendar?.setReadingDay(readingDay, !!current);
             if (lastHeading !== heading && lastHeading) {
                 lastHeading.classList.remove('is-pinned');
                 lastHeading.style.removeProperty('--handoff');
@@ -1437,8 +1452,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     }
                 }
             }
-            const readingDay = current?.dataset.day || (!heading && group === table.tBodies[0] ? group?._readingRows?.[0]?.dataset.day : null);
-            window.highlightsCalendar?.setReadingDay(readingDay, !!current);
+            window.highlightsCalendar?.followBand?.(heading, band);
             if (lastRow !== current) {
                 lastRow?.classList.remove('is-current-day');
                 lastRow = current;
@@ -2142,6 +2156,7 @@ const eventsPageAssets = document.currentScript.dataset;
             }
             target?.focus({ preventScroll: true });
         }
+        queueMonthHandoff();
     });
 
     function renderRows(rows, athletesIndex, linkNames, options){
@@ -2182,16 +2197,20 @@ const eventsPageAssets = document.currentScript.dataset;
         }
         // Never offer an old server-rendered snapshot after a correction.
         // The updated row remains the destination and owns the fresh share.
-        if (requested?.group && sharedDate) {
-            const group = rows.find(row => row.linkedGroup);
+        if (chapters) table._sharedDay = null;
+        if (sharedDate) {
+            const item = requested?.group ? rows.find(row => row.linkedGroup) : requested?.item;
             const card = sharedDate.closest('.shared-highlight');
-            const signature = group && JSON.stringify([group.primarySlug, group.items, options.snapshotFor(group.primarySlug)?.slice(0, 2)]);
-            if (!group || card.querySelectorAll('.shared-highlight-awards li').length !== group.items.length
-                || (card._groupSignature && card._groupSignature !== signature)) {
+            const signature = item && JSON.stringify([item.type, item.text, item.items,
+                item.slugs.map(slug => options.snapshotFor(slug)?.slice(0, 2))]);
+            if (!item || Date.parse(item.displayOccurredAt || item.occurredAt) !== Date.parse(sharedDate.querySelector('time').dateTime)
+                || (requested.group && card.querySelectorAll('.shared-highlight-awards li').length !== item.items.length)
+                || (card._eventSignature && card._eventSignature !== signature)) {
                 window.LwcShare?.discard(card.querySelector('[data-lwc-share]'));
                 card.remove();
+                document.title = 'Highlights | Longevity World Cup';
                 sharedDate = null;
-            } else card._groupSignature = signature;
+            } else card._eventSignature = signature;
         }
         resetFeedMore(table);
         // Reconcile by event identity. Retained rows carry their controls and
@@ -2258,7 +2277,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 return;
             }
             if (retained?._groupShare) window.LwcShare?.discard(retained._groupShare);
-            if (requested?.group && !r.linkedGroup && tr.id === 'linked-highlight') {
+            if (!sharedDate && !r.linkedGroup && tr.id === 'linked-highlight') {
                 tr.removeAttribute('id');
                 tr.removeAttribute('tabindex');
             }
@@ -2891,8 +2910,12 @@ const eventsPageAssets = document.currentScript.dataset;
             };
             window.highlightsCalendar?.update(units, reveal);
             const linked = units[requestedIndex]?.[0];
-            if (sharedDate) linkSharedDate(sharedDate, linked, requestedEventId, reveal);
-            if (requested?.group && linked && !restoredFeed?.rendered && !timelineRows.length) {
+            if (sharedDate) {
+                table._sharedDay = linked?.dataset.day;
+                linkSharedDate(sharedDate, linked, requestedEventId, reveal);
+            }
+            if (requested?.group && linked && (!sharedDate || location.hash === '#linked-highlight')
+                && !restoredFeed?.rendered && !timelineRows.length) {
                 // Use the calendar's cancellable batches. Never take back the scroll
                 // position on refresh, Back, or after the reader starts interacting.
                 const pending = table._feedPending;
@@ -3458,8 +3481,9 @@ const eventsPageAssets = document.currentScript.dataset;
             rows = applyArrivalOrderEpsilon(rows, 1);
             // Syndication links point to individual awards, including badges the timeline groups or omits.
             const requested = fullTimeline ? requestedHighlight() : null;
-            const linkedBadge = requested?.id && !requested.group
-                ? rows.find(row => row.type === EVENT_TYPE.BadgeAward && row.id === requested.id) : null;
+            // Retain the announced event itself before a same-day crowd folds it into a different row.
+            if (requested?.id && !requested.group) requested.item = rows.find(row => row.id === requested.id);
+            const linkedBadge = requested?.item?.type === EVENT_TYPE.BadgeAward ? requested.item : null;
             if (linkedBadge) rows = rows.filter(row => row !== linkedBadge);
             rows = groupBadgeBursts(rows, 60000, fullTimeline ? { linkedBadge, groupId: requested.group ? requested.id : null } : null);
 

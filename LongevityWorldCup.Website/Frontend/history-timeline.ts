@@ -69,8 +69,21 @@ interface Window {
             strip.addEventListener("focusin", event => {
                 settle(strip);
                 const image = event.target;
-                if (!(image instanceof HTMLElement) || !image.matches("img:focus-visible")
-                    || strip.scrollWidth <= strip.clientWidth) return;
+                if (!(image instanceof HTMLElement) || !image.matches("img:focus-visible")) return;
+                const view = window.visualViewport;
+                if (view && view.scale > 1) requestAnimationFrame(() => {
+                    // Let the strip snap first. A print can be inside it but
+                    // almost entirely outside the magnified part of the page.
+                    if (document.activeElement !== image) return;
+                    const r = image.getBoundingClientRect();
+                    if (r.left >= view.offsetLeft && r.right <= view.offsetLeft + view.width
+                        && r.top >= view.offsetTop && r.bottom <= view.offsetTop + view.height) return;
+                    // Balance the sticky header's padding when centering the print.
+                    image.style.scrollMarginBottom = getComputedStyle(document.documentElement).scrollPaddingTop;
+                    image.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+                    image.style.removeProperty("scroll-margin-bottom");
+                });
+                if (strip.scrollWidth <= strip.clientWidth) return;
                 // Native focus scrolling can snap back to the previous print
                 // when only a sliver of the next one is visible.
                 const bounds = strip.getBoundingClientRect();
@@ -105,6 +118,52 @@ interface Window {
         });
     }
 
+    // The fixed reader fills the layout viewport. After a pinch, anchor its
+    // controls to the smaller, movable part of the page in view.
+    function fitEvidenceReader(): void {
+        const view = window.visualViewport;
+        if (!view) return;
+        const fit = (event?: Event): void => {
+            const reader = document.querySelector<HTMLElement>("dialog.lwc-viewer[open]");
+            if (!reader) return;
+            reader.toggleAttribute("data-history-zoom", view.scale > 1);
+            if (view.scale <= 1) return;
+            reader.style.setProperty("--history-left", view.offsetLeft + "px");
+            reader.style.setProperty("--history-top", view.offsetTop + "px");
+            reader.style.setProperty("--history-width", view.width + "px");
+            reader.style.setProperty("--history-height", view.height + "px");
+
+            // Zoom can fold two rows into a scrolling toolbar without moving
+            // focus. Reveal its active button on resize, leaving panning alone.
+            if (event?.type === "scroll") return;
+            const control = document.activeElement;
+            const toolbar = control?.closest<HTMLElement>(".lwc-viewer-toolbar");
+            if (control && toolbar) requestAnimationFrame(() => {
+                if (document.activeElement !== control || toolbar.scrollWidth <= toolbar.clientWidth) return;
+                const button = control.getBoundingClientRect();
+                const bounds = toolbar.getBoundingClientRect();
+                const left = button.left < bounds.left + 6 ? button.left - bounds.left - 6
+                    : Math.max(0, button.right - bounds.right + 6);
+                toolbar.scrollBy({ left, behavior: "instant" });
+            });
+        };
+        // The reader normally suppresses vertical keys. Let them scroll
+        // the failure message while focus is in the recovery panel.
+        const readError = (event: KeyboardEvent): void => {
+            if (view.scale > 1 && ["PageUp", "PageDown", "ArrowUp", "ArrowDown"].includes(event.key))
+                event.stopPropagation();
+        };
+        view.addEventListener("resize", fit);
+        view.addEventListener("scroll", fit);
+        document.addEventListener("focusin", event => {
+            const control = event.target;
+            if (!(control instanceof HTMLElement) || !control.closest("dialog.lwc-viewer[open]")) return;
+            // showModal focuses the stage before the viewer measures the print.
+            fit();
+            control.closest<HTMLElement>(".lwc-viewer-feedback")?.addEventListener("keydown", readError);
+        });
+    }
+
     function start(): void {
         const timeline = document.querySelector<HTMLElement>(".documentation-timeline");
         if (!timeline) return;
@@ -112,6 +171,7 @@ interface Window {
         if (!entries.length) return;
         timeline.dataset.live = "";
         gatherEvidence(entries);
+        fitEvidenceReader();
 
         // Decorations (all aria-hidden).
         const fill = document.createElement("span");
