@@ -359,8 +359,7 @@ interface BadgeAthlete extends AgeVisualizationAthlete {
     readonly Slug?: unknown;
     readonly slug?: unknown;
     readonly DisplayName?: unknown;
-    readonly podcastLink?: unknown;
-    readonly PodcastLink?: unknown;
+    readonly ProUpgradeStoryId?: string;
     readonly BestBortzValues?: readonly number[];
     readonly BestMarkerValues?: readonly number[];
     readonly ChronoAge?: unknown;
@@ -384,6 +383,7 @@ interface BadgeAthlete extends AgeVisualizationAthlete {
 type DiscountComponentKind =
     | "leaderboard"
     | "discountCode"
+    | "proUpgradeStory"
     | "personalLink"
     | "perfectGuess"
     | "serverBadge";
@@ -619,4 +619,28 @@ interface Window {
         slug: string,
         options: { readonly suppressGuessMyAge: boolean }
     ): boolean;
+}
+
+type ResultWaitClock = 'pheno' | 'bortz';
+
+interface ResultWait {
+    name: string;
+    date: string;
+    clocks: ResultWaitClock[];
+    sentAt: number;
+    receipt: string;
+    panels: { keys: string[]; signature: string; prior: number }[];
+}
+
+interface Window {
+    LwcResultWait?: {
+        remember(athlete: { Name: string; Biomarkers?: unknown }, clocks: string[], draws: unknown[],
+            submissionId: string, sentAt?: number): void;
+        read(): ResultWait[];
+        reconcile(athletes: unknown): void;
+        menu(): void;
+        form(): void;
+        profile(): void;
+        row(row: HTMLElement): void;
+    };
 }

@@ -17,6 +17,74 @@ public partial class AthleteDataService
 {
     private const int PlacementPeriodCount = (int)PlacementPeriod.Yearly + 1;
 
+    private sealed class PlacementChanges
+    {
+        private readonly ScoredRoster _current;
+        private readonly IReadOnlySet<string> _newcomers;
+        private readonly Dictionary<int, string> _previousHolders = new();
+        public IReadOnlyDictionary<string, int?> Previous { get; }
+
+        public PlacementChanges(ScoredRoster current, IReadOnlyDictionary<string, int?> previous, IReadOnlySet<string> newcomers)
+        {
+            _current = current;
+            Previous = previous;
+            _newcomers = newcomers;
+            foreach (var (slug, place) in previous)
+                if (place is >= 1) _previousHolders[place.Value] = slug;
+        }
+
+        public IEnumerable<(string Slug, DateTime JoinedAtUtc, int? Rank, string? ReplacedSlug)> Joins(
+            IReadOnlyDictionary<string, DateTime> joinDates)
+        {
+            foreach (var slug in _newcomers)
+            {
+                var joinedAtUtc = joinDates[slug];
+                if (_current.Ranks.TryGetValue(slug, out var rank))
+                    yield return (slug, joinedAtUtc, rank, ReplacedAthlete(slug, rank));
+                else
+                    yield return (slug, joinedAtUtc, null, null);
+            }
+        }
+
+        public List<(string Slug, DateTime OccurredAtUtc, int Rank, string? ReplacedSlug)> Climbs(
+            IReadOnlySet<string> changed, DateTime nowUtc)
+        {
+            var climbs = new List<(string, DateTime, int, string?)>();
+            foreach (var slug in changed)
+            {
+                // A first result or a passive shift cannot be a climb.
+                if (_newcomers.Contains(slug) || !_current.Ranks.TryGetValue(slug, out var rank) ||
+                    Previous.GetValueOrDefault(slug) is not int previous || rank >= previous) continue;
+                climbs.Add((slug, nowUtc, rank, ReplacedAthlete(slug, rank)));
+            }
+            return climbs;
+        }
+
+        private string? ReplacedAthlete(string slug, int rank)
+        {
+            if (_previousHolders.TryGetValue(rank, out var holder) && !string.Equals(holder, slug, StringComparison.OrdinalIgnoreCase))
+                return holder;
+
+            // A gap in the saved placements can still have a displaced athlete below it.
+            string? displaced = null;
+            var closest = int.MaxValue;
+            foreach (var (other, place) in Previous)
+            {
+                if (place is not int oldRank || oldRank < rank || oldRank >= closest ||
+                    string.Equals(other, slug, StringComparison.OrdinalIgnoreCase)) continue;
+                if (_current.Ranks.TryGetValue(other, out var now) && now <= oldRank) continue;
+
+                closest = oldRank;
+                displaced = other;
+            }
+            if (displaced is not null || rank >= _current.Order.Length) return displaced;
+
+            // Otherwise use the next row. Two newcomers cannot displace one another.
+            var next = _current.Order[rank].Slug;
+            return _newcomers.Contains(slug) && _newcomers.Contains(next) ? null : next;
+        }
+    }
+
     public int?[] GetPlacements(string athleteSlug)
     {
         return _db.Run(sqlite =>
@@ -48,12 +116,13 @@ public partial class AthleteDataService
         await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var ranks = BuildRankMap(GetRankingsOrder());
+            var standings = new ScoredRoster(GetAthletesSnapshot(), DateTime.UtcNow);
+            var ranks = standings.Ranks;
             if (ranks.Count == 0) return 0;
 
             var stored = _db.Run(sqlite => SavePlacements(sqlite, ranks, period, cancellationToken));
             PublishPlacements(stored);
-            PushAthleteDirectoryToEvents();
+            PushAthleteDirectoryToEvents(standings);
             return ranks.Count;
         }
         finally

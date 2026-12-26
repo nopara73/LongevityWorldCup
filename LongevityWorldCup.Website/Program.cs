@@ -229,6 +229,7 @@ namespace LongevityWorldCup.Website
                     Path.Combine(sp.GetRequiredService<IWebHostEnvironment>().ContentRootPath, "wwwroot"),
                 sp.GetRequiredService<TimeProvider>()));
             builder.Services.AddSingleton<CrowdAgeGuessRateLimiter>();
+            builder.Services.AddSingleton<NewsletterRateLimiter>();
             builder.Services.AddSingleton<AthleteDataCorrections>();
             builder.Services.AddSingleton(CompetitionRuling.MacLeod);
             builder.Services.AddSingleton<AthleteDataService>();

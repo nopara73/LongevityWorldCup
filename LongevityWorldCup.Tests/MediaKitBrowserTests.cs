@@ -737,7 +737,12 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         page.PageError += (_, error) => errors.Add(error);
         await page.GotoAsync("/media");
         await Assertions.Expect(page.Locator(".media-file-row")).ToHaveCountAsync(PressKitAssetCount + 1);
-        if (enlarged) await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        if (enlarged)
+        {
+            // The wider gaps can wrap the tiles before ResizeObserver recalculates their widths.
+            await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+            await page.EvaluateAsync("async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }");
+        }
         var team = page.Locator(".media-kit-group").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = "Team", Exact = true }) }).Locator("ul:not(.media-kit-docs)");
         var list = await team.ElementHandleAsync() ?? throw new InvalidOperationException();
         // Enlarging text can wrap the old half-width tiles before the sheet resizes them.

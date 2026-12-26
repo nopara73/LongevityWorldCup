@@ -41,6 +41,36 @@ def post_id(url):
     return "t3_" + match[1].lower()
 
 
+def verify_attempt(db, row, prepared, observation):
+    posted_at = timestamp(observation["postedAtUtc"])
+
+    def in_window(attempted_at):
+        return -60 <= (posted_at - timestamp(attempted_at)).total_seconds() <= 7200
+
+    if not in_window(row["FirstAttemptAtUtc"]):
+        raise ValueError("Post time is outside this attempt's receipt window")
+    # Removed bodies may be hidden or changed by IFTTT's link shortener.
+    bodies = None
+    if observation["outcome"] == "visible":
+        text = observation.get("text", "")
+        decoded = html.unescape(re.sub(r"<br\s*/?>", "\n", text, flags=re.I))
+        bodies = (normalize(text), normalize(decoded))
+        if normalize(prepared["Text"]) not in bodies:
+            raise ValueError("Post body does not match the immutable attempt")
+    if row["RemoteCid"]:
+        return  # Recovery of an already identified post.
+
+    # Like receipt matching, include confirmed attempts when ruling out ambiguity.
+    title = normalize(prepared["Title"])
+    for other in db.execute("""SELECT RecordJson,FirstAttemptAtUtc FROM SocialDeliveries
+            WHERE Platform='reddit' AND EventId<>? AND FirstAttemptAtUtc IS NOT NULL
+            AND RecordJson IS NOT NULL""", (row["EventId"],)):
+        if in_window(other["FirstAttemptAtUtc"]):
+            candidate = json.loads(other["RecordJson"])
+            if normalize(candidate["Title"]) == title and (bodies is None or normalize(candidate["Text"]) in bodies):
+                raise ValueError("Post cannot be matched uniquely to an attempt")
+
+
 def schema(db):
     db.execute("""CREATE TABLE IF NOT EXISTS RedditDeliveryChecks (
         EventId TEXT PRIMARY KEY, CheckedAtUtc TEXT NOT NULL, Outcome TEXT NOT NULL,
@@ -112,30 +142,22 @@ def observe(db, observation, now):
         if row["RemoteCid"] and cid and cid != row["RemoteCid"]:
             raise ValueError("Post ID conflicts with the existing receipt")
         if outcome in ("visible", "removed", "rejected"):
+            if cid and db.execute("SELECT 1 FROM SocialDeliveries WHERE Platform='reddit' AND RemoteCid=? AND EventId<>?", (cid, event_id)).fetchone():
+                raise ValueError("Post already belongs to another Event")
             prepared = json.loads(row["RecordJson"])
             if (observation.get("author", "").casefold() != "nopara73"
                     or normalize(observation.get("title", "")) != normalize(prepared["Title"])):
                 raise ValueError("Observation does not match the author and immutable title")
             if outcome in ("visible", "removed") and not cid:
                 raise ValueError("Visible/removed observations require the actual post URL")
+            if outcome == "visible" and parsed.hostname == "ifttt.com":
+                raise ValueError("Visibility requires public Reddit evidence")
+            # A listing may be valid evidence. A permalink must refer to this post.
+            permalink = re.match(r"^/(?:r/([^/]+)/)?comments/([^/]+)", parsed.path.casefold())
+            if cid and permalink and (permalink[1] not in (None, "longevityworldcup") or "t3_" + permalink[2] != cid):
+                raise ValueError("Evidence identifies a different post")
             if outcome == "visible" or (outcome == "removed" and not row["RemoteCid"]):
-                text = observation.get("text", "")
-                decoded = html.unescape(re.sub(r"<br\s*/?>", "\n", text, flags=re.I))
-                if outcome == "visible" and normalize(prepared["Text"]) not in (normalize(text), normalize(decoded)):
-                    raise ValueError("Post body does not match the immutable attempt")
-                posted_at = timestamp(observation["postedAtUtc"])
-                if not -60 <= (posted_at - timestamp(row["FirstAttemptAtUtc"])).total_seconds() <= 7200:
-                    raise ValueError("Post time is outside this attempt's receipt window")
-                if outcome == "removed":
-                    # Removed bodies can be hidden or changed by IFTTT's link shortener.
-                    # Require a unique title/author/time match instead of assuming body equality.
-                    matches = 0
-                    for other in db.execute("SELECT RecordJson,FirstAttemptAtUtc FROM SocialDeliveries WHERE Platform='reddit' AND FirstAttemptAtUtc IS NOT NULL AND RecordJson IS NOT NULL"):
-                        if (-60 <= (posted_at - timestamp(other["FirstAttemptAtUtc"])).total_seconds() <= 7200
-                                and normalize(json.loads(other["RecordJson"])["Title"]) == normalize(prepared["Title"])):
-                            matches += 1
-                    if matches != 1:
-                        raise ValueError("Removed post cannot be matched uniquely to an attempt")
+                verify_attempt(db, row, prepared, observation)
         if outcome == "rejected" and parsed.hostname != "ifttt.com":
             raise ValueError("A submission rejection needs matching IFTTT activity evidence")
         if outcome == "blocked" and (row["FirstAttemptAtUtc"] or row["LastErrorCode"] != "BlockedLink"):
@@ -150,8 +172,6 @@ def observe(db, observation, now):
                 RemoteCid=COALESCE(?,RemoteCid),NextAttemptAtUtc=NULL,UpdatedAtUtc=? WHERE EventId=? AND Platform='reddit'""",
                        (code, post_url, cid, now.isoformat(), event_id))
         elif outcome == "visible":
-            if db.execute("SELECT 1 FROM SocialDeliveries WHERE Platform='reddit' AND RemoteCid=? AND EventId<>?", (cid, event_id)).fetchone():
-                raise ValueError("Post already belongs to another Event")
             status = "sent"
             db.execute("""UPDATE SocialDeliveries SET Status='sent',LastErrorCode=NULL,RemoteUri=?,RemoteCid=?,
                 NextAttemptAtUtc=NULL,UpdatedAtUtc=? WHERE EventId=? AND Platform='reddit'""", (post_url, cid, now.isoformat(), event_id))
@@ -168,14 +188,18 @@ def observe(db, observation, now):
             db.execute("INSERT OR IGNORE INTO RedditBlockedLinks VALUES (?,?,?,?)", (link, evidence, reason, now.isoformat()))
         notify = outcome in ("removed", "rejected", "blocked", "unconfirmed") or (outcome == "visible" and
             (row["Status"] == "failed" or (previous_notice and previous_notice["Outcome"] == "unconfirmed")))
-        # Notification identity excludes changing check timestamps and prose, preventing repeat alerts.
-        notice = hashlib.sha256(f"{event_id}|{outcome}|{post_url or ''}|{observation.get('reasonCode','')}".encode()).hexdigest() if notify else None
-        if notice:
-            outcome_key = notice
+        notice = None
+        if notify:
+            # Preserve the original key (including acknowledged notices) across permalink aliases.
+            notice_url = post_url
+            if previous_notice and cid and previous_notice["PostUrl"] and post_id(previous_notice["PostUrl"]) == cid:
+                notice_url = previous_notice["PostUrl"]
+            outcome_key = hashlib.sha256(f"{event_id}|{outcome}|{notice_url or ''}|{observation.get('reasonCode','')}".encode()).hexdigest()
+            notice = outcome_key
             if previous_notice:
                 notice = previous_notice["NotificationKey"] if previous_notice["OutcomeKey"] == outcome_key else hashlib.sha256((outcome_key + previous_notice["NotificationKey"]).encode()).hexdigest()
             db.execute("INSERT OR IGNORE INTO RedditDeliveryNotices VALUES (?,?,?,?,?,?,?,?,NULL)",
-                       (notice, event_id, outcome, outcome_key, reason, evidence, post_url, now.isoformat()))
+                       (notice, event_id, outcome, outcome_key, reason, evidence, notice_url, now.isoformat()))
         db.execute("""INSERT INTO RedditDeliveryChecks(EventId,CheckedAtUtc,Outcome,Reason,EvidenceUrl,PostUrl)
             VALUES (?,?,?,?,?,?) ON CONFLICT(EventId) DO UPDATE SET CheckedAtUtc=excluded.CheckedAtUtc,
             Outcome=excluded.Outcome,Reason=excluded.Reason,EvidenceUrl=excluded.EvidenceUrl,

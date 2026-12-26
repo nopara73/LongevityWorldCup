@@ -7,6 +7,50 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
+    [Fact]
+    public async Task DiscussionRead_LeavingAHoveredThreadReadsOnlyTheMessagesShown()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() {
+            ViewportSize = new() { Width = 1280, Height = 1000 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var state = DiscussionWorkspaceState();
+        var unread = ReadPostContext(10, "p7", 5, "r4");
+        var thread = unread["threads"]![0]!;
+        thread["unreadCount"] = 2;
+        // The earlier reply hasn't been loaded.
+        thread["notifications"]!.AsArray().Add(ReadPostContext(10, "p7", 5, "r2", notification: 82)
+            ["threads"]![0]!["notifications"]![0]!.DeepClone());
+        state["readContext"] = unread;
+        var receipts = new List<JsonObject>();
+        await context.RouteAsync("**/api/longevitymaxxing/discussion/read", route => {
+            receipts.Add(JsonNode.Parse(route.Request.PostData!)!.AsObject());
+            return FulfillJsonAsync(route, AcknowledgeBrowserUnread(state, route.Request.PostData!).ToJsonString());
+        });
+        var page = await OpenDiscussionPolishAsync(context, state, "#discussion");
+        var post = DiscussionThread(page, "p7", 5);
+        var fold = post.Locator("[data-discussion-fold]");
+        var reply = post.Locator("[data-discussion-reply-id=r4]");
+        await fold.PressAsync("Enter");
+        await Assertions.Expect(reply).ToBeHiddenAsync();
+        await post.HoverAsync();
+        await page.Clock.RunForAsync(400);
+        await page.Mouse.MoveAsync(1, 1);
+        await fold.PressAsync("Enter");
+        await reply.Locator("[data-discussion-reply-body]").HoverAsync();
+        await page.Clock.RunForAsync(400);
+        await post.Locator("[data-discussion-reply-id=r3]").HoverAsync();
+        await Assertions.Expect(post.Locator(".lmx-discussion-count")).ToHaveTextAsync("2 new replies");
+        Assert.Empty(receipts);
+
+        await page.Mouse.MoveAsync(1, 1);
+        await Assertions.Expect(post.Locator(".lmx-discussion-count")).ToHaveTextAsync("1 new reply");
+        await Assertions.Expect(reply.Locator("[data-unread-marker]")).ToHaveCountAsync(0);
+        var receipt = Assert.Single(receipts);
+        Assert.Equal("00000000000000000000000000000081", (string?)Assert.Single(receipt["notificationIds"]!.AsArray()));
+        Assert.Equal(10, (int?)receipt["observedRevision"]);
+        await Assertions.Expect(fold).ToBeFocusedAsync();
+    }
+
     [Theory]
     [InlineData(390, ColorScheme.Light)]
     [InlineData(390, ColorScheme.Dark)]
