@@ -1164,7 +1164,7 @@ function gmaTriggerTrollAnimation() {
             }
 
             cancel();
-            gmaRange.focus({ preventScroll: true });
+            focusGmaControl(gmaRange);
         }, GMA_TROLL_RECOVERY_MS);
     }, GMA_TROLL_REDIRECT_MS);
 }
