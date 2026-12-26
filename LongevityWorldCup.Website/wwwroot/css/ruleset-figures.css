@@ -19,7 +19,7 @@
     line-height: 1.35;
 }
 
-.documentation-document .ruleset-faq-answer .ruleset-figure {
+.documentation-document .ruleset-faq-answer :is(.ruleset-figure, .rs-figure-link) {
     margin: 1rem 0 1.2rem;
     /* Reclaim the answer's side padding when a diagram has less than 9rem for its labels. */
     margin-inline: clamp(-0.8rem, calc(50% - 4.5rem), 0rem);
@@ -732,7 +732,13 @@
 }
 
 .documentation-document a.rs-figure-link .ruleset-figure {
+    margin: 0;
     transition: border-color var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease);
+}
+
+/* In a narrow answer the arrow can wrap with the last word. */
+.documentation-document a.rs-figure-link .rf-title {
+    display: block;
 }
 
 .documentation-document a.rs-figure-link .rf-title::after {

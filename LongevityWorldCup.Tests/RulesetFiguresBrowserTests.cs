@@ -390,6 +390,19 @@ public sealed class RulesetFiguresBrowserTests(
         var problems = await FindClippedWordsAsync(page);
         Assert.True(problems.Length == 0, $"{width}px / {textPercent}% / {theme}: {string.Join("; ", problems)}");
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
+        if (width == 320 && textPercent == 200)
+        {
+            // A non-overlay scrollbar can take another 15px out of this viewport.
+            await page.SetViewportSizeAsync(width - 15, 900);
+            Assert.True(await page.Locator(".ruleset-figure--steps").EvaluateAsync<bool>("""
+                figure => {
+                    const link = figure.closest('a');
+                    const title = figure.querySelector('.rf-title');
+                    return title.scrollWidth <= title.clientWidth + 1 && figure.scrollWidth <= figure.clientWidth + 1 &&
+                        link.clientWidth >= figure.offsetWidth;
+                }
+                """));
+        }
     }
 
     /// <summary>Words that leave their plate, leave their box, break inside, or run over another word.</summary>
