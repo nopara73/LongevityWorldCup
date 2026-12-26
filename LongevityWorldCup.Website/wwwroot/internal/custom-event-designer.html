@@ -71,6 +71,7 @@
         }
 
         :focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+        input, textarea, button, summary { scroll-margin-block: 6px; }
 
         .page {
             max-width: 1380px;
@@ -196,16 +197,15 @@
         .tool-btn:hover { background: var(--chip); color: var(--text); }
 
         .mention-suggestions {
-            position: static;
-            z-index: 20;
+            min-width: 0;
             border: 1px solid var(--line-strong);
             border-radius: var(--radius-sm);
             background: rgba(9,9,9,0.96);
             box-shadow: 0 10px 30px rgba(0,0,0,0.35);
-            max-height: 220px;
+            max-height: min(220px, 45dvh);
             overflow-y: auto;
             padding: 4px;
-            margin-top: -6px;
+            margin-top: 6px;
             width: 100%;
         }
 
@@ -219,9 +219,10 @@
             color: var(--text);
             padding: 8px 10px;
             display: grid;
-            grid-template-columns: minmax(0, 1fr) auto;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             align-items: center;
             gap: 12px;
+            overflow-wrap: anywhere;
             text-align: left;
             cursor: pointer;
         }
@@ -235,16 +236,12 @@
             color: var(--text);
             text-align: left;
             min-width: 0;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
         }
 
         .mention-option-name {
             font-size: 12px;
             color: var(--muted);
             text-align: right;
-            white-space: nowrap;
         }
 
         /* Destinations: an even grid of toggle chips. */
@@ -387,8 +384,6 @@
             opacity: 0.42;
         }
 
-        #postEventBtn { min-width: 132px; }
-
         #manualCopyDialog {
             width: min(34rem, 92vw);
             padding: var(--pad);
@@ -399,7 +394,12 @@
         }
 
         #manualCopyDialog::backdrop { background: rgba(0,0,0,0.65); }
-        #manualCopyDialog form { display: grid; gap: 12px; }
+        #manualCopyDialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+        #manualCopyText {
+            field-sizing: content;
+            min-height: calc(1lh + 22px);
+            max-height: min(48dvh, 20rem);
+        }
         #manualCopyDialog button { justify-self: end; }
 
         /* Generated hash / SQL / command: code wells. */
@@ -539,17 +539,6 @@
             letter-spacing: 0.01em;
         }
 
-        .preview-surface {
-            border-radius: var(--radius-sm);
-            border: 1px solid rgba(255,255,255,0.08);
-            background: rgba(0,0,0,0.22);
-            padding: 14px;
-            width: 100%;
-            max-width: 100%;
-        }
-
-        .preview-surface.fit-content { width: 100%; max-width: 100%; }
-
         .formatted strong { font-weight: 700; }
         .formatted .strong { color: #ff4081; font-weight: 700; }
         .formatted a { color: #0645ad; text-decoration: underline; }
@@ -618,6 +607,7 @@
 
         .event-content {
             color: #5a5a5a;
+            overflow-wrap: anywhere;
             font-size: 13px;
             line-height: 1.45;
             padding: 10px 0;
@@ -653,6 +643,9 @@
 
         .instagram-menu { margin-left: auto; letter-spacing: 2px; }
         .instagram-media { overflow: hidden; }
+        .instagram-media .custom-event-image-frame { aspect-ratio: 4 / 5; }
+        .preview-attachment { display: contents; }
+        .x-actions[hidden] { display: none; }
         .instagram-actions { display: flex; gap: 14px; padding: 12px 14px 6px; }
         .instagram-actions svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
         .instagram-caption { padding: 8px 14px 16px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -714,7 +707,7 @@
         }
 
         .x-name { font-weight: 700; color: #e7e9ea; }
-        .x-handle, .x-meta { color: #71767b; }
+        .x-handle, .x-meta { color: #71767b; overflow-wrap: anywhere; }
 
         .x-text {
             white-space: pre-wrap;
@@ -727,6 +720,7 @@
 
         .x-actions {
             display: flex;
+            flex-wrap: wrap;
             justify-content: space-between;
             max-width: 360px;
             color: #71767b;
@@ -854,6 +848,7 @@
             position: relative;
             width: 100%;
             aspect-ratio: 1200 / 675;
+            container-type: inline-size;
             overflow: hidden;
         }
 
@@ -865,6 +860,7 @@
             height: 675px;
             background: #050505 url("{{ASSET_CUSTOM_EVENT_IMAGE}}") center / cover no-repeat;
             transform-origin: top left;
+            transform: scale(calc(100cqw / 1200px));
         }
 
         .custom-event-image-frame {
@@ -1013,47 +1009,30 @@
         .push-preview-domain { margin-bottom: 6px; color: var(--dim); font-size: 12px; }
         .push-preview-body { white-space: pre-wrap; margin: 6px 0 0; color: var(--muted); }
 
-        /* ---------- The composer stays beside its previews ----------
-           Wide screens hold the editor in view while the previews scroll;
-           the editor scrolls inside itself when it outgrows the window.
-           Direct Queue (the secret and its button) rests on the editor's
-           foot, so queueing is always one step away. */
-        .editor-panel {
-            --dock-bg: #0d0d0d;
-            scrollbar-width: thin;
-            scrollbar-color: var(--line-strong) transparent;
-        }
-
+        /* Scroll the editor as one surface. No pinned child can cover a
+           switch, a keyboard focus ring or a queue receipt. */
         @media (min-width: 1081px) {
             .editor-panel {
                 position: sticky;
                 top: 24px;
                 max-height: calc(100dvh - 48px);
                 overflow-y: auto;
-                overscroll-behavior: contain;
+                scroll-padding-block: 8px;
+                scrollbar-width: thin;
+                scrollbar-color: var(--line-strong) transparent;
             }
 
-            .editor-panel > .panel-head {
-                position: sticky;
-                top: 0;
-                z-index: 3;
-                background: var(--dock-bg);
-            }
+            .editor-panel .check { gap: 6px; padding: 6px; }
+            .panel-head { padding-block: 12px; min-height: 54px; }
+            .editor-section { padding-block: 12px; }
+            .editor-section:not(.payload-box) { gap: 10px; }
+            details.payload-box summary { min-height: 44px; padding-block: 10px; margin-block: -12px; }
         }
 
         .queue-dock {
-            position: sticky;
-            bottom: 0;
-            z-index: 3;
             gap: 10px;
-            padding-top: 14px;
-            padding-bottom: 16px;
-            border-top: 1px solid var(--line-strong);
-            border-radius: 0 0 var(--radius) var(--radius);
-            background:
-                linear-gradient(var(--pink-soft), transparent 70%) top / 100% 3px no-repeat,
-                var(--dock-bg);
-            box-shadow: 0 -18px 28px -12px rgba(0,0,0,0.7);
+            padding-block: 12px;
+            background: linear-gradient(var(--pink-soft), transparent 70%) top / 100% 3px no-repeat;
         }
 
         .queue-row {
@@ -1064,8 +1043,9 @@
         }
 
         .queue-row #postEventBtn {
-            min-height: 42px;
-            padding-inline: 20px;
+            min-width: 132px;
+            min-height: 44px;
+            padding-inline: 16px;
             box-shadow: 0 6px 18px -6px rgba(255,64,129,0.6);
         }
 
@@ -1073,12 +1053,7 @@
 
         .queue-results:not(:has(> button:not([hidden]), > .post-status:not(:empty))) { display: none; }
 
-        /* On touch screens the keyboard owns the bottom while writing. */
-        @media (max-width: 1080px) and (pointer: coarse) {
-            .editor-panel:has(:is(#titleInput, #contentInput):focus) .queue-dock { position: static; box-shadow: none; }
-        }
-
-        details.payload-box[open] > .payload-actions + .token { margin-top: 10px; }
+        .queue-row label, .post-status { min-width: 0; overflow-wrap: anywhere; }
 
         @media (prefers-reduced-motion: no-preference) {
             .queue-row #postEventBtn { transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease; }
@@ -1091,7 +1066,7 @@
         }
 
         @media (max-width: 720px) {
-            .queue-dock { padding-top: 12px; padding-bottom: 12px; gap: 8px; }
+            .queue-dock { gap: 8px; }
             :root { --pad: 16px; }
             body { padding: 16px; }
             .checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1110,12 +1085,20 @@
         }
 
         @media (pointer: coarse) {
-            .tool-btn, button, .check { min-height: 44px; }
+            .tool-btn, .preview-copy-btn, button, .check { min-height: 44px; }
             input[type="text"], input[type="password"], textarea { font-size: 16px; }
+        }
+
+        @media (max-width: 360px) {
+            .check { gap: 5px; padding-inline: 5px; }
+            .tool-btn { padding-inline: 4px; }
         }
 
         @media (max-width: 280px) {
             .queue-row { grid-template-columns: minmax(0, 1fr); }
+            .queue-row #postEventBtn { min-width: 0; }
+            .mention-option { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+            .mention-option-name { text-align: left; }
             :root { --pad: 10px; }
             body { padding: 8px; }
             h1, h2, button, .x-name, .x-handle, .x-meta, .slack-author { overflow-wrap: anywhere; }
@@ -1125,10 +1108,10 @@
             .preview-copy-btn { max-width: 100%; }
             .payload-actions > button { min-width: 0; max-width: 100%; }
             .x-post, .slack-message { grid-template-columns: minmax(0, 1fr); }
-            .x-actions, .instagram-head { flex-wrap: wrap; }
+            .instagram-head { flex-wrap: wrap; }
             .instagram-head .x-name { min-width: 0; flex: 1; }
             .instagram-menu { margin-left: 0; }
-            .preview-surface, .slack-shell, .push-preview { padding: 8px; }
+            .slack-shell, .push-preview { padding: 8px; }
         }
     </style>
 </head>
@@ -1180,6 +1163,24 @@
                 </div>
             </section>
 
+            <section class="editor-section payload-box queue-dock" aria-labelledby="queueDockTitle">
+                <h2 id="queueDockTitle">Direct Queue</h2>
+                <div class="queue-row">
+                    <label>
+                        <span>Secret</span>
+                        <input id="designerSecretInput" type="password" autocomplete="off" />
+                    </label>
+                    <button id="postEventBtn" type="button">Queue Event</button>
+                </div>
+                <div class="payload-actions queue-results">
+                    <button id="copyCleanupCommandBtn" class="secondary" type="button" disabled hidden>Copy Cleanup SQL</button>
+                    <div id="directPostStatus" class="post-status" aria-live="polite"></div>
+                </div>
+                <div id="redditLinkNotice" class="validation-hint" role="status" hidden></div>
+                <textarea id="cleanupCommandOutput" class="token" aria-label="Generated cleanup SQL" readonly hidden></textarea>
+                <div id="postValidationHint" class="validation-hint" hidden>Title and at least one destination are required before queueing.</div>
+            </section>
+
             <details class="editor-section payload-box">
                 <summary>Live test checklist</summary>
                 <ol class="live-checklist">
@@ -1206,24 +1207,6 @@
                 </div>
                 <div id="commandValidationHint" class="validation-hint" hidden>Title is required before the command can be generated or copied.</div>
             </details>
-
-            <section class="editor-section payload-box queue-dock" aria-labelledby="queueDockTitle">
-                <h2 id="queueDockTitle">Direct Queue</h2>
-                <div class="queue-row">
-                    <label>
-                        <span>Secret</span>
-                        <input id="designerSecretInput" type="password" autocomplete="off" />
-                    </label>
-                    <button id="postEventBtn" type="button">Queue Event</button>
-                </div>
-                <div class="payload-actions queue-results">
-                    <button id="copyCleanupCommandBtn" class="secondary" type="button" disabled hidden>Copy Cleanup SQL</button>
-                    <div id="directPostStatus" class="post-status" aria-live="polite"></div>
-                </div>
-                <div id="redditLinkNotice" class="validation-hint" role="status" hidden></div>
-                <textarea id="cleanupCommandOutput" class="token" aria-label="Generated cleanup SQL" readonly hidden></textarea>
-                <div id="postValidationHint" class="validation-hint" hidden>Title and at least one destination are required before queueing.</div>
-            </section>
         </div>
 
         <div class="preview-stack">
@@ -1263,6 +1246,7 @@
 
     <script src="{{ASSET_SUBMISSION_RETRY_JS}}"></script>
     <script src="{{ASSET_CUSTOM_EVENT_MARKUP_JS}}"></script>
+    <script src="{{ASSET_CUSTOM_EVENT_PREVIEWS_JS}}"></script>
     <script>
         const LIMITS = { x: 280, threads: 500, mastodon: 500, nostr: 16000, reddit: 40000, bluesky: 300, instagram: 2200, telegram: 4096 };
         const SECRET_HASH_ALGORITHM = "pbkdf2-sha256";
@@ -1316,7 +1300,7 @@
         let mentionDirectoryPending = true;
         let activeMentionContext = null;
         let activeMentionIndex = 0;
-        let previewCopyPayloads = new Map();
+        const previewCopyPayloads = new Map();
         let ogPreviewCache = new Map();
         let ogPreviewPending = new Set();
         let imagePreviewCache = new Map();
@@ -1717,7 +1701,11 @@
                 })
                 .finally(() => {
                     ogPreviewPending.delete(url);
-                    update();
+                    for (const card of socialCards.values()) {
+                        if (card.ogUrl === url) {
+                            setPreviewMarkup(card.attachment, renderOgCard(url, card.key !== "bluesky"));
+                        }
+                    }
                 });
         }
 
@@ -1795,7 +1783,8 @@
                 })
                 .finally(() => {
                     imagePreviewPending.delete(key);
-                    update();
+                    const card = socialCards.get(platformKey);
+                    if (card?.imageKey === key) updatePreviewImage(card, titleRaw, contentRaw);
                 });
 
             return key;
@@ -1851,12 +1840,6 @@
             }
 
             return `${titleText}\n\n${applySlackMarkupToText(contentRaw)}`;
-        }
-
-        function registerPreviewCopyText(value) {
-            const key = `preview-${previewCopyPayloads.size + 1}`;
-            previewCopyPayloads.set(key, String(value || ""));
-            return key;
         }
 
         function renderSlackPreviewMessage(titleRaw, contentRaw) {
@@ -1988,8 +1971,10 @@
         }
 
         function closeMentionSuggestions() {
-            mentionSuggestions.hidden = true;
-            mentionSuggestions.innerHTML = "";
+            if (!mentionSuggestions.hidden) {
+                mentionSuggestions.hidden = true;
+                mentionSuggestions.replaceChildren();
+            }
             activeMentionContext = null;
             activeMentionIndex = 0;
         }
@@ -2002,7 +1987,6 @@
             if (wrap && mentionSuggestions.parentElement !== wrap) {
                 wrap.appendChild(mentionSuggestions);
             }
-            mentionSuggestions.style.maxHeight = "220px";
         }
 
         function applyMentionSuggestion(item) {
@@ -2025,26 +2009,28 @@
 
             positionMentionSuggestions(activeMentionContext.target);
 
-            mentionSuggestions.innerHTML = matches.map((item, index) => `
-                <button type="button" class="mention-option${index === activeMentionIndex ? " is-active" : ""}" data-slug="${escapeHtml(item.slug)}">
-                    <span class="mention-option-slug">${escapeHtml(item.slug)}</span>
-                    <span class="mention-option-name">${escapeHtml(item.name || item.slug)}</span>
-                </button>
-            `).join("");
-
-            Array.from(mentionSuggestions.querySelectorAll(".mention-option")).forEach((button, index) => {
-                button.addEventListener("mousedown", event => {
-                    event.preventDefault();
-                    applyMentionSuggestion(matches[index]);
+            const buttons = mentionSuggestions.children;
+            if (buttons.length !== matches.length || matches.some((item, i) => buttons[i].dataset.slug !== item.slug)) {
+                mentionSuggestions.innerHTML = matches.map(item => `
+                    <button type="button" class="mention-option" data-slug="${escapeHtml(item.slug)}">
+                        <span class="mention-option-slug">${escapeHtml(item.slug)}</span>
+                        <span class="mention-option-name">${escapeHtml(item.name || item.slug)}</span>
+                    </button>
+                `).join("");
+                matches.forEach((item, i) => {
+                    buttons[i].addEventListener("mousedown", event => {
+                        event.preventDefault();
+                        applyMentionSuggestion(item);
+                    });
                 });
-            });
-
-            const activeButton = mentionSuggestions.querySelector(".mention-option.is-active");
-            if (activeButton) {
-                activeButton.scrollIntoView({ block: "nearest" });
             }
 
             mentionSuggestions.hidden = false;
+            const activeButton = buttons[activeMentionIndex];
+            if (activeButton.classList.contains("is-active")) return;
+            mentionSuggestions.querySelector(".is-active")?.classList.remove("is-active");
+            activeButton.classList.add("is-active");
+            activeButton.scrollIntoView({ block: "nearest" });
         }
 
         function updateMentionSuggestions(target) {
@@ -2617,151 +2603,6 @@
             return settings;
         }
 
-        function renderTextPreviewCard(platformKey, postText, clickableMentions, rawCopyText, ogPreviewUrl) {
-            const meta = PLATFORM_PREVIEW_META[platformKey] || PLATFORM_PREVIEW_META.x;
-            const copyKey = registerPreviewCopyText(rawCopyText);
-            const ogCardHtml = renderOgCard(ogPreviewUrl, platformKey !== "bluesky");
-            const visibleText = platformKey === "x"
-                ? getXPreviewVisibleText(postText)
-                : postText;
-            return `
-                <div class="panel preview-block">
-                    <div class="preview-title">
-                        <h2>${escapeHtml(meta.label)} Preview</h2>
-                        <button type="button" class="preview-copy-btn" data-copy-key="${escapeHtml(copyKey)}">Copy Text</button>
-                    </div>
-                    <div class="preview-surface fit-content" style="border:0;background:transparent;padding:0;">
-                        <div class="x-post">
-                            ${renderPlatformAvatar(platformKey)}
-                            <div class="x-main">
-                                <div class="x-head">
-                                    <span class="x-name">${escapeHtml(meta.name)}</span>
-                                    <span class="x-handle">${escapeHtml(meta.handle)}</span>
-                                    <span class="x-meta">now</span>
-                                </div>
-                                <div class="x-text">${formatPlainPostTextToHtml(visibleText, clickableMentions)}</div>
-                                ${ogCardHtml}
-                                ${platformKey === "telegram" ? "" : `<div class="x-actions">${platformKey === "reddit" ? '<span>↑</span><span>↓</span><span>Comment</span><span>Share</span>' : '<span>Reply</span><span>Repost</span><span>Like</span><span>View</span>'}</div>`}
-                            </div>
-                        </div>
-                    </div>    
-                </div>`;
-        }
-
-        function renderSlackPreviewCard(titleRaw, contentRaw, ogPreviewUrl) {
-            const meta = PLATFORM_PREVIEW_META.slack;
-            const copyKey = registerPreviewCopyText(buildSlackRawMessage(titleRaw, contentRaw));
-            const ogCardHtml = renderOgCard(ogPreviewUrl);
-            return `
-                <div class="panel preview-block">
-                    <div class="preview-title">
-                        <h2>${escapeHtml(meta.label)} Preview</h2>
-                        <button type="button" class="preview-copy-btn" data-copy-key="${escapeHtml(copyKey)}">Copy Text</button>
-                    </div>
-                    <div class="preview-surface fit-content" style="border:0;background:transparent;padding:0;">
-                        <div class="slack-shell">
-                            <div class="slack-message">
-                                ${renderPlatformAvatar("slack", "slack-avatar")}
-                                <div class="slack-body">
-                                    <div class="slack-author-row">
-                                        <span class="slack-author">${escapeHtml(meta.name)}</span>
-                                        <span class="slack-app-badge">APP</span>
-                                        <span class="slack-timestamp">now</span>
-                                    </div>
-                                    <div class="slack-text">${renderSlackPreviewMessage(titleRaw, contentRaw)}</div>
-                                    ${ogCardHtml}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>`;
-        }
-
-        function renderImageFallbackHtml(layout, scale, frameHeight) {
-            return `
-                <div class="image-stage-frame" style="height:${frameHeight}px;">
-                    <div class="image-stage" style="transform:scale(${scale});">
-                        <div class="image-card" style="width:${layout.cardWidth}px;height:${layout.cardHeight}px;padding:${layout.padding};">
-                            <div class="image-text formatted" style="font-size:${layout.fontSize};line-height:${layout.lineHeight};">${layout.textHtml}</div>
-                        </div>
-                    </div>
-                </div>`;
-        }
-
-        function renderImagePreviewCard(platformKey, postText, titleRaw, contentRaw, clickableMentions, rawCopyText) {
-            const meta = PLATFORM_PREVIEW_META[platformKey] || PLATFORM_PREVIEW_META.x;
-            const layout = getImagePreviewLayout([titleRaw, contentRaw].filter(Boolean).join("\n\n"), platformKey);
-            const frameWidth = 560;
-            const scale = frameWidth / 1200;
-            const frameHeight = 675 * scale;
-            const copyKey = registerPreviewCopyText(rawCopyText);
-            const previewKey = buildImagePreviewKey(platformKey, titleRaw, contentRaw);
-            const previewImageUrl = imagePreviewCache.get(previewKey);
-            const imageHtml = previewImageUrl
-                ? `<div class="custom-event-image-frame"${platformKey === "instagram" ? ' style="aspect-ratio:4/5;"' : ""}><img alt="Generated custom event preview" src="${escapeHtml(previewImageUrl)}"></div>`
-                : platformKey === "instagram"
-                    ? `<div class="custom-event-image-frame" style="aspect-ratio:4/5;display:grid;place-items:center;"><span>${imagePreviewCache.has(previewKey) ? "Image preview unavailable" : "Rendering image…"}</span></div>`
-                    : renderImageFallbackHtml(layout, scale, frameHeight);
-
-            if (platformKey === "instagram") {
-                return `<div class="panel preview-block">
-                    <div class="preview-title">
-                        <h2>Instagram Preview</h2>
-                        <button type="button" class="preview-copy-btn" data-copy-key="${escapeHtml(copyKey)}">Copy Text</button>
-                    </div>
-                    <div class="instagram-post">
-                        <div class="instagram-head">${renderPlatformAvatar("instagram")}
-                            <span class="x-name">longevityworldcup</span><span class="instagram-menu" aria-hidden="true">•••</span>
-                        </div>
-                        <div class="instagram-media">${imageHtml}</div>
-                        <div class="instagram-actions" aria-hidden="true">
-                            <svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/></svg>
-                            <svg viewBox="0 0 24 24"><path d="M21 11.5A9.5 9.5 0 1 1 5 4.4a9.5 9.5 0 0 1 16 7.1Z"/><path d="m19 18 2 3-6-1"/></svg>
-                            <svg viewBox="0 0 24 24"><path d="m22 2-8 20-4-8-8-4 20-8ZM10 14 22 2"/></svg>
-                        </div>
-                        <div class="instagram-caption"><strong>longevityworldcup</strong> ${escapeHtml(postText).replace(/\n/g, "<br>")}</div>
-                    </div>
-                </div>`;
-            }
-
-            return `
-                <div class="panel preview-block">
-                    <div class="preview-title">
-                        <h2>${escapeHtml(meta.label)} Preview</h2>
-                        <button type="button" class="preview-copy-btn" data-copy-key="${escapeHtml(copyKey)}">Copy Text</button>
-                    </div>
-                    <div class="preview-surface fit-content" style="border:0;background:transparent;padding:0;">
-                        <div class="x-post">
-                            ${renderPlatformAvatar(platformKey)}
-                            <div class="x-main">
-                                <div class="x-head">
-                                    <span class="x-name">${escapeHtml(meta.name)}</span>
-                                    <span class="x-handle">${escapeHtml(meta.handle)}</span>
-                                    <span class="x-meta">now</span>
-                                </div>
-                                <div class="x-text">${formatPlainPostTextToHtml(postText, clickableMentions)}</div>
-                                <div class="x-media">
-                                    ${imageHtml}
-                                </div>
-                                <div class="x-actions"><span>Reply</span><span>Repost</span><span>Like</span><span>View</span></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>`;
-        }
-
-        function renderPlatformPreviewCard(plan, titleRaw, contentRaw, fallbackTextPost, fallbackImagePost, clickableMentions, rawCopyText, ogPreviewUrl) {
-            if (plan.mode === "slack") {
-                return renderSlackPreviewCard(plan.titleRaw || "", plan.contentRaw || "", ogPreviewUrl);
-            }
-
-            if (plan.mode === "image") {
-                return renderImagePreviewCard(plan.key, plan.postText || fallbackImagePost, titleRaw, contentRaw, clickableMentions, rawCopyText);
-            }
-
-            return renderTextPreviewCard(plan.key, plan.postText || fallbackTextPost, clickableMentions, rawCopyText, ogPreviewUrl);
-        }
-
         function pushPreviewText(raw, maxCharacters, maxBytes) {
             const text = plainTextWithLabels(raw).trim();
             const parts = Array.from(mastodonSegmenter.segment(text), part => part.segment);
@@ -2774,31 +2615,13 @@
             return clipped + "…";
         }
 
-        function renderPushPreview(titleRaw, contentRaw) {
-            if (!sendWebPush.checked) return "";
-            return `<div class="panel preview-block" id="webPushPreview">
-                <div class="preview-title"><h2>Website push Preview</h2></div>
-                <div class="push-preview">
-                    <svg class="push-preview-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a2 2 0 0 0-2 2v.35A6 6 0 0 0 6 10v5l-2 3v1h16v-1l-2-3v-5a6 6 0 0 0-4-5.65V4a2 2 0 0 0-2-2Zm-3 19a3 3 0 0 0 6 0Z"/></svg>
-                    <div class="push-preview-body-wrap">
-                        <div class="push-preview-domain">longevityworldcup.com</div>
-                        <strong class="push-preview-title">${escapeHtml(pushPreviewText(titleRaw, 100, 512))}</strong>
-                        <p class="push-preview-body">${escapeHtml(pushPreviewText(contentRaw, 200, 1400))}</p>
-                    </div>
-                </div>
-            </div>`;
-        }
-
         function update() {
-            saveSendToSettings();
-
             const titleRaw = titleInput.value.trim();
             const contentRaw = contentInput.value.trim();
-            const combinedRaw = contentRaw ? `${titleRaw}\n\n${contentRaw}` : titleRaw;
             const hasTitle = !!titleRaw;
             const payload = buildEventPayload();
             const hasDestination = hasSelectedDestination(payload);
-            previewCopyPayloads = new Map();
+            previewCopyPayloads.clear();
             previewCopyPayloads.set("webpage", buildPlatformRawText("webpage", null, titleRaw, contentRaw, sendWebpage.checked));
 
             webpagePreviewBlock.style.display = sendWebpage.checked ? "" : "none";
@@ -2809,47 +2632,10 @@
             postValidationHint.hidden = (!titleValidationRevealed || hasTitle)
                 && (!destinationValidationRevealed || hasDestination);
 
-            document.getElementById("eventTitlePreview").innerHTML = renderWebpageMarkup(normalizeNewlines(titleRaw).replace(/\n+/g, " ").trim());
-            document.getElementById("eventContentPreview").innerHTML = contentRaw ? renderWebpageMarkupWithBreaks(contentRaw) : "";
+            setPreviewMarkup(document.getElementById("eventTitlePreview"), renderWebpageMarkup(normalizeNewlines(titleRaw).replace(/\n+/g, " ").trim()));
+            setPreviewMarkup(document.getElementById("eventContentPreview"), contentRaw ? renderWebpageMarkupWithBreaks(contentRaw) : "");
 
-            const selectedPlans = getSelectedPlatformPlans(titleRaw, contentRaw, sendWebpage.checked);
-            selectedPlans.forEach(plan => {
-                const ogPreviewUrl = getOgPreviewUrl(plan.key, plan);
-                if (ogPreviewUrl) {
-                    ensureOgPreview(ogPreviewUrl);
-                }
-                if (plan.mode === "image") {
-                    ensureImagePreview(plan.key, titleRaw, contentRaw);
-                }
-            });
-
-            const titleText = collapseWhitespace(plainTextWithLabels(titleRaw, slug => resolveMentionSlug(slug, "x")));
-            const bodyText = plainTextWithLabels(contentRaw, slug => resolveMentionSlug(slug, "x"));
-            const singleHyperlink = getSingleHyperlink(combinedRaw);
-            const eventUrl = singleHyperlink || (sendWebpage.checked && containsHyperlink(combinedRaw)
-                ? buildPreviewEventUrl(titleRaw, contentRaw)
-                : null);
-
-            socialPreviewList.innerHTML = selectedPlans.map(plan =>
-                renderPlatformPreviewCard(
-                    plan,
-                    titleRaw,
-                    contentRaw,
-                    buildTextPost(titleText, bodyText, eventUrl),
-                    buildImageCaption(titleText, eventUrl ?? "", plan.limit ?? LIMITS.x),
-                    collectClickableMentions(combinedRaw, plan.key),
-                    buildPlatformRawText(plan.key, plan, titleRaw, contentRaw, sendWebpage.checked),
-                    getOgPreviewUrl(plan.key, plan)
-                )
-            ).join("") + renderPushPreview(titleRaw, contentRaw);
-
-            // The fallback canvas keeps the same framing as the generated image,
-            // including when the preview is narrower than the desktop card.
-            socialPreviewList.querySelectorAll(".image-stage-frame").forEach(frame => {
-                const width = frame.getBoundingClientRect().width;
-                frame.style.height = `${width * 675 / 1200}px`;
-                frame.querySelector(".image-stage").style.transform = `scale(${width / 1200})`;
-            });
+            updateSocialPreviews(titleRaw, contentRaw);
 
             if (hasTitle) {
                 const payloadJsonText = JSON.stringify(payload);
@@ -2933,6 +2719,7 @@
                 manualCopyText.value = value;
                 manualCopyDialog.showModal();
                 manualCopyText.select();
+                manualCopyText.scrollTop = 0;
                 return false;
             }
         }
@@ -3052,6 +2839,7 @@
         [sendWebpage, sendSlack, sendX, sendThreads, sendFacebook, sendMastodon, sendNostr, sendReddit, sendBluesky, sendWebPush, sendInstagram, sendTelegram].forEach(el => {
             el.addEventListener("change", () => {
                 destinationValidationRevealed = true;
+                saveSendToSettings();
                 clearCleanupCommand();
                 update();
             });
@@ -3081,9 +2869,15 @@
         designerSecretInput.addEventListener("input", clearGeneratedSecretHash);
         postEventBtn.addEventListener("click", postEvent);
         updateSecretHashControls();
-        window.addEventListener("resize", update);
+
+        // Keep the focused control visible when switching between one and two columns.
+        matchMedia("(min-width: 1081px)").addEventListener("change", () => {
+            const focused = document.activeElement;
+            if (focused?.closest(".page")) focused.scrollIntoView({ block: "nearest" });
+        });
 
         loadSendToSettings();
+        saveSendToSettings();
         update();
         window.LwcInitialView.complete();
 

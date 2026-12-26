@@ -34,6 +34,10 @@ public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserF
         var selected = await manual.EvaluateAsync<string>("el => el.value.slice(el.selectionStart, el.selectionEnd)");
         Assert.Contains("Week one\n**New results**", selected);
         Assert.Equal(await page.EvaluateAsync<string>("() => window.blockedText"), selected);
+        Assert.True(await manual.EvaluateAsync<bool>("""
+            field => field.scrollHeight <= field.clientHeight + 1 && field.scrollWidth <= field.clientWidth + 1
+                && field.clientHeight <= 5 * parseFloat(getComputedStyle(field).lineHeight) + 20
+            """), "Four short lines should fit without a scrollbar or a large empty area.");
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(copy).ToBeFocusedAsync();
         await copy.ClickAsync();

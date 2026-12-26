@@ -273,6 +273,64 @@ public sealed class InternalToolsDashboardBrowserTests(
         Assert.True(callout.GetProperty("padding").GetDouble() >= 12);
     }
 
+    [Fact]
+    public async Task Designer_EditingBesidePreviewsRetainsControlsAndFocusAcrossBreakpoints()
+    {
+        await using var context = await NewContextAsync(1440, ColorScheme.Dark);
+        await context.RouteAsync("**/api/**", route => route.FulfillAsync(new() { Status = 503 }));
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(1440, 900);
+        await page.GotoAsync(Designer);
+        var editor = page.Locator("#contentInput");
+        await editor.FillAsync("Results");
+        await page.Locator("#sendMastodon").CheckAsync();
+        await editor.FocusAsync();
+        await editor.PressAsync("End");
+        await page.EvaluateAsync("window.scrollTo(0, document.documentElement.scrollHeight)");
+        await Assertions.Expect(page.Locator("#postEventBtn")).ToBeInViewportAsync(new() { Ratio = 1 });
+        var mastodon = page.Locator(".preview-block").Filter(new() { HasText = "Mastodon Preview" });
+        var copy = await mastodon.Locator("button").ElementHandleAsync();
+        await page.Keyboard.TypeAsync(" today");
+        Assert.True(await copy.EvaluateAsync<bool>("button => button.isConnected"));
+        await Assertions.Expect(mastodon.Locator(".x-text")).ToContainTextAsync("Results today");
+        await editor.PressAsync("Shift+ArrowLeft");
+        await page.SetViewportSizeAsync(390, 844);
+        await Assertions.Expect(editor).ToBeFocusedAsync();
+        await Assertions.Expect(editor).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.True(await editor.EvaluateAsync<bool>("e => e.value.slice(e.selectionStart, e.selectionEnd) === 'y'"));
+        await copy.FocusAsync();
+        await page.SetViewportSizeAsync(1440, 900);
+        await Assertions.Expect(mastodon.Locator("button")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task Designer_MentionChoicesStayReachableInAShortEditor()
+    {
+        await using var context = await NewContextAsync(1200, ColorScheme.Dark);
+        await context.RouteAsync("**/api/custom-event-preview/**", route => route.FulfillAsync(new() { Status = 503 }));
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = JsonSerializer.Serialize(Enumerable.Range(1, 8).Select(i => new { AthleteSlug = $"runner-{i}", Name = $"Runner {i}" }))
+        }));
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(1200, 485);
+        await page.GotoAsync(Designer);
+        await page.Locator("#contentInput").FillAsync("[mention](runner-");
+        var active = page.Locator(".mention-option.is-active");
+        await Assertions.Expect(active).ToHaveAttributeAsync("data-slug", "runner-1");
+        var first = await active.ElementHandleAsync();
+        await page.Keyboard.PressAsync("ArrowUp");
+        await Assertions.Expect(active).ToHaveAttributeAsync("data-slug", "runner-8");
+        Assert.True(await first.EvaluateAsync<bool>("option => option.isConnected"));
+        Assert.True(await active.EvaluateAsync<bool>("""
+            option => {
+                const r = option.getBoundingClientRect();
+                return option.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }
+            """));
+    }
+
     [Theory]
     [InlineData(1440, ColorScheme.Light)]
     [InlineData(1440, ColorScheme.Dark)]
@@ -330,6 +388,17 @@ public sealed class InternalToolsDashboardBrowserTests(
         foreach (var id in new[] { "sendThreads", "sendFacebook", "sendMastodon", "sendNostr", "sendReddit", "sendBluesky", "sendWebPush", "sendInstagram" })
             await page.Locator("#" + id).CheckAsync();
         await page.Locator("#webPushPreview").WaitForAsync();
+
+        await page.EvaluateAsync("window.scrollTo(0, 0)");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const queue = document.querySelector('#postEventBtn').closest('section');
+                const last = document.querySelector('.check:last-child').getBoundingClientRect();
+                return queue.getBoundingClientRect().top >= last.bottom
+                    && queue.previousElementSibling.contains(document.querySelector('.checks'))
+                    && queue.scrollWidth <= queue.clientWidth;
+            }
+            """), "Direct Queue should follow the last channel without covering any switches.");
 
         var layout = await page.EvaluateAsync<JsonElement>(
             """
