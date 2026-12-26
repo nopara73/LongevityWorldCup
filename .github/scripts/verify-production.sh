@@ -82,15 +82,18 @@ script_headers="$work/script-headers"
 mkdir "$script_headers"
 for script_path in "$publish_output"/wwwroot/js/*.js; do
   script_name="$(basename "$script_path")"
+  expected_hash="$(sha256sum "$script_path")"
+  expected_hash="${expected_hash%% *}"
+  # Match AssetVersionProvider and browser imports. A commit-only query or
+  # another host can bypass a stale cached response on the public site.
+  version="$(printf '%.16s' "$expected_hash")"
   # Retry a temporary transfer failure before judging the deployed bytes.
   if ! script_status="$(curl -fsS --max-time 10 --retry 1 --retry-delay 1 --retry-max-time 12 --write-out '%{http_code}' \
-    "https://www.longevityworldcup.com/js/$script_name?v=$verified_sha" \
+    "https://longevityworldcup.com/js/$script_name?v=$version" \
     -D "$script_headers/$script_name" -o "$downloaded_script")" || [ "$script_status" != 200 ]; then
     echo "Could not download deployed script: $script_name (HTTP $script_status)" >&2
     exit 1
   fi
-  expected_hash="$(sha256sum "$script_path")"
-  expected_hash="${expected_hash%% *}"
   actual_hash="$(sha256sum "$downloaded_script")"
   actual_hash="${actual_hash%% *}"
   if [ "$expected_hash" != "$actual_hash" ]; then

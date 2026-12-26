@@ -1,4 +1,5 @@
 from email.message import Message
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -121,6 +122,45 @@ class ScriptResponseTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "Service-Worker-Allowed"):
                 self.worker.write_bytes(f"HTTP/2 200\r\nContent-Type: text/javascript\r\n{invalid}\r\n\r\n".encode())
                 verify_scripts(self.published, self.responses)
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sha256sum"), "Production uses sh and sha256sum")
+    def test_script_checksum_uses_the_same_cache_key_as_the_rendered_page(self):
+        script = Path(__file__).with_name("verify-production.sh")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Isolate the shell's download and checksum. No network, service or header checks here.
+            for tool in ("seq", "mkdir", "basename", "sha256sum", "rm"):
+                (root / tool).symlink_to(shutil.which(tool))
+            for tool in ("git", "sudo", "python3"):
+                (root / tool).symlink_to(shutil.which("true"))
+            asset = root / "wwwroot/js/icons.js"
+            asset.parent.mkdir(parents=True)
+            asset.write_bytes(b"current")
+            version = hashlib.sha256(asset.read_bytes()).hexdigest()[:16]
+            browser_url = f"https://longevityworldcup.com/js/icons.js?v={version}"
+            curl = root / "curl"
+            curl.write_text(r"""#!/bin/sh
+set -eu
+body=current
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "$BROWSER_URL" ]; then body=$CACHED; fi
+  if [ "$1" = "-o" ]; then output=$2; fi
+  shift
+done
+printf '%s' "$body" > "$output"
+printf '200'
+""")
+            curl.chmod(0o700)
+            for cached in ("current", "stale"):
+                with self.subTest(cached=cached), tempfile.TemporaryDirectory(dir=root) as work:
+                    result = subprocess.run(["/bin/sh", script, SHA, work, root, root], timeout=10,
+                                            env=dict(PATH=directory, BROWSER_URL=browser_url, CACHED=cached),
+                                            capture_output=True, text=True)
+                    if cached == "current":
+                        self.assertEqual(0, result.returncode, result.stderr)
+                    else:
+                        self.assertNotEqual(0, result.returncode)
+                        self.assertIn("content differs from the verified artifact: icons.js", result.stderr)
 
 
 class PublicProbeTests(unittest.TestCase):
