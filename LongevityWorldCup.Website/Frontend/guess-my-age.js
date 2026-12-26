@@ -534,6 +534,10 @@ gmaEntry.addEventListener('beforeinput', event => {
     if (!event.cancelable || event.isComposing || !event.data) return;
     const digits = normalizeGmaDigits(event.data);
     if (digits && (replace || digits !== event.data)) {
+        // Trimming a fragment can join separate numbers. Leave an invalid
+        // edit intact so the player can see and correct the separator.
+        const { value, selectionStart, selectionEnd } = gmaEntry;
+        if (!replace && !normalizeGmaDigits(value.slice(0, selectionStart) + event.data + value.slice(selectionEnd))) return;
         event.preventDefault();
         insertGmaDigits(digits, replace);
     }

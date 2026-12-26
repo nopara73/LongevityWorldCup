@@ -396,6 +396,19 @@ public sealed class GuessMyAgeStageBrowserTests(
             await Assertions.Expect(slider).ToHaveValueAsync("0");
             await Assertions.Expect(submit).ToBeDisabledAsync();
         }
+        // A space at the edge of a pasted fragment can fall between digits.
+        await entry.SelectTextAsync();
+        await page.Keyboard.InsertTextAsync("3");
+        await page.Keyboard.PressAsync("End");
+        await page.Keyboard.InsertTextAsync(" 5");
+        await Assertions.Expect(entry).ToHaveValueAsync("3 5");
+        await Assertions.Expect(slider).ToHaveValueAsync("0");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await page.Keyboard.PressAsync("Backspace");
+        await Assertions.Expect(slider).ToHaveValueAsync("35");
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+
         await entry.SelectTextAsync();
         await page.Keyboard.InsertTextAsync(" 105 ");
         await Assertions.Expect(slider).ToHaveValueAsync("105");
