@@ -47,18 +47,25 @@ async function gate({ github, context, core, sleep = ms => new Promise(resolve =
     }
     const sha = automatic ? trigger.head_sha : context.sha;
     if (!/^[a-f0-9]{40}$/.test(sha || '')) throw new Error('Invalid deployment commit.');
+    // A successful gate can skip every deployment step. The Actions run can
+    // also be filed under a newer master SHA than the commit that triggered it.
+    async function skip(reason) {
+        core.info(`Skipping deployment of ${sha}. ${reason}`);
+        await core.summary.addRaw(`### Production deployment skipped\n\nThis run did not deploy \`${sha}\`. ${reason}\n`).write();
+    }
     const deadline = now() + timeoutMs;
     let previousMessage;
     while (true) {
         const { data: branch } = await github.rest.git.getRef({ ...context.repo, ref: 'heads/master' });
         if (branch.object.sha !== sha) {
-            core.info(`Skipping superseded commit ${sha}; master is ${branch.object.sha}.`);
-            return;
+            return skip(`Master has moved to \`${branch.object.sha}\`.`);
         }
         const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
             ...context.repo, head_sha: sha, branch: 'master', event: 'push', per_page: 100
         });
         const result = assess(runs, sha, repository);
+        // A new completion event checks again. Explicit manual requests wait here.
+        if (automatic && result.state === 'waiting') return skip(result.reason);
         if (result.reason !== previousMessage) core.info(result.reason);
         previousMessage = result.reason;
         if (result.state === 'ready') {
@@ -67,8 +74,7 @@ async function gate({ github, context, core, sleep = ms => new Promise(resolve =
             const last = [...result.checked].sort((a, b) =>
                 b.updated_at.localeCompare(a.updated_at) || b.id - a.id)[0];
             if (automatic && last.id !== trigger.id) {
-                core.info(`Run ${last.id} owns deployment after the final CI completion.`);
-                return;
+                return skip(`Only the completion event for CI run ${last.id} can start deployment.`);
             }
             core.setOutput('sha', sha);
             core.setOutput('deploy', 'true');
@@ -79,9 +85,6 @@ async function gate({ github, context, core, sleep = ms => new Promise(resolve =
             core.setFailed(result.reason);
             return;
         }
-        // Completion events will wake deployment again. Explicit manual requests
-        // wait here, but cannot bypass missing, running, failed or cancelled CI.
-        if (automatic) return;
         if (now() >= deadline) {
             core.setFailed(`Timed out waiting for CI on ${sha}.`);
             return;

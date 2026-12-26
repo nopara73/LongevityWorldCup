@@ -41,12 +41,12 @@ public sealed class SlackEventService : IDisposable
         lock (_lockObj) _bio = map;
     }
 
-    public void SetPodcastLinks(IReadOnlyList<(string Slug, string PodcastLink)> items)
+    public void SetEpisodeUrls(IReadOnlyList<(string Slug, string EpisodeUrl)> items)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var i in items)
         {
-            if (!string.IsNullOrWhiteSpace(i.PodcastLink)) map[i.Slug] = i.PodcastLink.Trim();
+            if (!string.IsNullOrWhiteSpace(i.EpisodeUrl)) map[i.Slug] = i.EpisodeUrl.Trim();
         }
 
         lock (_lockObj) _podcastBySlug = map;
@@ -143,7 +143,7 @@ public sealed class SlackEventService : IDisposable
             if (list.Count == 1)
             {
                 var single = list[0];
-                message = SlackMessageBuilder.ForEventText(single.Type, single.Raw, SlugToNameResolve, getPodcastLinkForSlug: GetPodcast, getChronoAgeForSlug: GetChrono);
+                message = SlackMessageBuilder.ForEventText(single.Type, single.Raw, SlugToNameResolve, getEpisodeUrlForSlug: GetPodcast, getChronoAgeForSlug: GetChrono);
             }
             else
             {
@@ -164,7 +164,7 @@ public sealed class SlackEventService : IDisposable
 
     private string BuildMessage(EventType type, string rawText)
     {
-        return SlackMessageBuilder.ForEventText(type, rawText, SlugToNameResolve, getPodcastLinkForSlug: GetPodcastLinkForSlug, getChronoAgeForSlug: GetChronoAgeForSlug);
+        return SlackMessageBuilder.ForEventText(type, rawText, SlugToNameResolve, getEpisodeUrlForSlug: GetEpisodeUrlForSlug, getChronoAgeForSlug: GetChronoAgeForSlug);
     }
 
     private double? GetChronoAgeForSlug(string slug)
@@ -175,7 +175,7 @@ public sealed class SlackEventService : IDisposable
         }
     }
 
-    private string? GetPodcastLinkForSlug(string slug)
+    private string? GetEpisodeUrlForSlug(string slug)
     {
         lock (_lockObj)
         {

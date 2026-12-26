@@ -693,6 +693,10 @@
 
         setPlayHistory(panelName, historyMode, options);
 
+        // Both the Back button and browser history can cancel a choice.
+        if (panelName === 'join' || (panelName === 'start' && activePlayPanelName === 'selection')) {
+            flow.removeSessionItem('bioageForPlay');
+        }
         if (panelName === 'join') {
             athleteSelection.closeAllLists();
             initializeJoinComparison();
@@ -728,6 +732,9 @@
             const dashboardPicture = document.getElementById('athleteDashboardPicture');
             const dynamicActions = document.getElementById('athleteDashboardDynamicActions');
             if (!athlete || !dashboardTitle || !dashboardPicture || !dynamicActions) return;
+            if (window.LwcResultWait?.read().length) {
+                void athleteSelection.loadAthletes({ preload: true, savedSelectionTransition: false }).catch(() => {});
+            }
             const headerReady = flow.renderAthleteDashboardHeader(athlete, {
                 titleElement: dashboardTitle,
                 frameElement: dashboardPicture,
@@ -873,6 +880,32 @@
                 if (!details.hasAttribute('open')) clearJoinComparison();
             });
         });
+        shareJoinBiomarkers(panel);
+    }
+
+    // A list goes to the lab as plain text, its count line and then one biomarker
+    // a line, with a link that reopens it on the same track.
+    function shareJoinBiomarkers(panel: HTMLElement): void {
+        panel.querySelectorAll<HTMLElement>('.play-join-biomarkers').forEach(block => {
+            const share = block.querySelector<HTMLElement>('.play-join-biomarkers-share');
+            if (!share) return;
+            const count = block.querySelector('summary')?.textContent?.trim() ?? '';
+            const names = Array.from(block.querySelectorAll('li'), item => item.textContent?.trim() ?? '');
+            share.dataset['shareTitle'] = count;
+            share.dataset['shareText'] = [count, '', ...names].join('\n');
+        });
+        const track = new URLSearchParams(window.location.search).get('track');
+        const card = track === 'pro' ? panel.querySelector('.play-join-card--pro')
+            : track === 'amateur' ? panel.querySelector('.play-join-card:not(.play-join-card--pro)') : null;
+        const block = card?.querySelector<HTMLElement>('.play-join-biomarkers');
+        const list = block?.querySelector('details');
+        if (!block || !list) return;
+        list.open = true;
+        // Land with the count line just below the header.
+        requestAnimationFrame(() => {
+            const top = block.getBoundingClientRect().top - (window.lwcPageHeaderInset?.(block) ?? 0) - 12;
+            if (top > 0) window.scrollBy({ top, behavior: 'instant' });
+        });
     }
 
     let joinChoiceTimer = 0;
@@ -996,6 +1029,7 @@
         const name = athlete ? flow.getAthleteCanonicalName(athlete) : '';
         crest.querySelector('.play-crest-portrait')?.remove();
         crest.classList.remove('is-remembered');
+        window.LwcResultWait?.menu();
         const button = document.getElementById('continueGameBtn');
         button?.removeAttribute('aria-description');
         if (!athlete) return;
@@ -1012,6 +1046,7 @@
                 || crest.querySelector('.play-crest-portrait') || portrait.naturalWidth < 16 || portrait.naturalHeight < 16) return;
             crest.appendChild(portrait);
             crest.classList.add('is-remembered');
+            window.LwcResultWait?.menu();
             if (!prefersReducedPlayMotion()) {
                 playAnimate(portrait, [{ opacity: 0, transform: 'scale(0.94)' }, { opacity: 1, transform: 'none' }],
                     { duration: 260, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
@@ -1024,7 +1059,9 @@
     // else, the picker opens as before, already showing the remembered athlete.
     function openRememberedDashboard(): void {
         const rememberedAthlete = requireAthleteSelection().getSavedAthlete();
-        if (rememberedAthlete && crestAthlete === rememberedAthlete && window.persistSelectedAthlete(rememberedAthlete)) {
+        // A fresh lab sheet needs an explicit choice even with a remembered face.
+        if (!requirePlayFlow().getSessionItem('bioageForPlay')
+            && rememberedAthlete && crestAthlete === rememberedAthlete && window.persistSelectedAthlete(rememberedAthlete)) {
             showPlayPanel('dashboard', { historyMode: 'push' });
             return;
         }
@@ -1186,6 +1223,7 @@
                 if (event.animationName === 'play-dashboard-name') dashboard.removeAttribute('data-dashboard-deal');
             });
             window.addEventListener('pagehide', event => {
+                flow.removeSessionItem('bioageForPlay');
                 if (!event.persisted || activePlayPanelName !== 'dashboard') return;
                 dashboard?.removeAttribute('data-dashboard-deal');
                 cancelPlayPanelMotion();
@@ -1195,7 +1233,7 @@
             confirmAthleteButton.addEventListener('click', () => {
                 const athleteSelection = requireAthleteSelection();
                 const currentAthlete = athleteSelection.getCurrentAthlete();
-                if (!window.persistSelectedAthlete(currentAthlete)) {
+                if (!window.persistSelectedAthlete(currentAthlete, 'play')) {
                     window.customAlert(storageErrorMessage);
                     return;
                 }

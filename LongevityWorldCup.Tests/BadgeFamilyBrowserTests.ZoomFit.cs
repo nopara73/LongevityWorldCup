@@ -36,7 +36,7 @@ public sealed partial class BadgeFamilyBrowserTests
             michael["Badges"] = new JsonArray(
                 new JsonObject { ["BadgeLabel"] = "Age reduction", ["LeagueCategory"] = "Amateur", ["LeagueValue"] = "Amateur", ["Place"] = 1 },
                 new JsonObject { ["BadgeLabel"] = "Crowd – most guessed", ["Place"] = 1 },
-                new JsonObject { ["BadgeLabel"] = "Podcast" },
+                new JsonObject { ["BadgeLabel"] = "Perfect application" },
                 new JsonObject { ["BadgeLabel"] = "S25", ["Place"] = 1 },
                 new JsonObject { ["BadgeLabel"] = "≥2 submissions" });
         });
