@@ -52,9 +52,18 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(name).ToBeHiddenAsync();
         await Assertions.Expect(dialog).ToHaveAccessibleNameAsync("Guess my age!");
 
-        await dialog.GetByRole(AriaRole.Button, new() { Name = "Skip", Exact = true }).PressAsync("Enter");
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Skip", Exact = true }).FocusAsync();
+        await page.Keyboard.DownAsync("Enter");
+        var close = dialog.Locator("#closeAthleteDetailsModal");
+        await Assertions.Expect(close).ToBeFocusedAsync();
+        // Holding Skip must leave the newly named profile open until a fresh press.
+        await page.Keyboard.DownAsync("Enter");
+        await page.Keyboard.UpAsync("Enter");
         await Assertions.Expect(name).ToBeVisibleAsync();
         await Assertions.Expect(dialog).ToHaveAccessibleNameAsync("Example athlete");
+        await Assertions.Expect(close).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(dialog).ToBeHiddenAsync();
     }
 
     [Fact]
