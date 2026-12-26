@@ -25,6 +25,135 @@ public sealed class GuessMyAgeStageBrowserTests(
         }
         """;
 
+    private static async Task<IPage> OpenInputRoundAsync(IBrowserContext context, int textPercent = 100)
+    {
+        await context.RouteAsync("**/api/data/athletes*", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = "[]"
+        }));
+        var page = await context.NewPageAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/leaderboard?search=stage-input-test");
+        await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", textPercent);
+        await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageA, slug = "stage-input-test", showSkipAll = false });
+        return page;
+    }
+
+    [Fact]
+    public async Task GuessStage_KeyboardKeepsTheFirstDigitWhenItMatchesTheSlider()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }
+        });
+        await context.RouteAsync("**/api/Guess/athlete-age**", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """{"previousCrowdAge":42,"crowdAge":42,"crowdCount":4,"actualAge":41,"guessAccepted":true}"""
+        }));
+        var page = await OpenInputRoundAsync(context);
+        var slider = page.Locator("#gmaRange");
+        var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
+        await Assertions.Expect(slider).ToBeFocusedAsync();
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+
+        // Exercise input during the opening fade without racing the animation clock.
+        await page.EvaluateAsync("""
+            () => document.getAnimations().filter(a => a.animationName === 'gma-control-fade')
+                .forEach(a => { a.pause(); a.currentTime = 0; })
+            """);
+        for (var i = 0; i < 3; i++) await page.Keyboard.PressAsync("ArrowRight");
+        await Assertions.Expect(slider).ToHaveValueAsync("3");
+        await page.Keyboard.TypeAsync("35");
+        await Assertions.Expect(page.Locator("#gmaEntry")).ToHaveValueAsync("35");
+        await Assertions.Expect(slider).ToHaveAttributeAsync("aria-valuetext", "35 years");
+        await Assertions.Expect(page.Locator(".gma-slider-wrap")).ToHaveCSSAsync("opacity", "1");
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Skip", Exact = true })).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator(".gma-actions")).ToHaveCSSAsync("opacity", "1");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(submit).ToBeFocusedAsync();
+        var request = await page.RunAndWaitForRequestAsync(
+            () => page.Keyboard.PressAsync("Enter"), "**/api/Guess/athlete-age**");
+        Assert.Contains("ageGuess=35", request.Url);
+        await Assertions.Expect(page.Locator("#gmaStatus")).ToContainTextAsync("Your guess: 35.");
+    }
+
+    [Theory]
+    [InlineData(320, 568)]
+    [InlineData(568, 240)]
+    public async Task GuessStage_EnlargedTouchRoundsKeepTheActiveControlAndErrorVisible(int width, int height)
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = width, Height = height }
+        });
+        var pending = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/Guess/athlete-age**", route =>
+        {
+            pending.TrySetResult(route);
+            return Task.CompletedTask;
+        });
+        var page = await OpenInputRoundAsync(context, 200);
+        var slider = page.Locator("#gmaRange");
+        var entry = page.Locator("#gmaEntry");
+        var status = page.Locator("#gmaStatus");
+        var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
+        await Assertions.Expect(slider).ToBeFocusedAsync();
+        await Assertions.Expect(slider).ToBeInViewportAsync(new() { Ratio = 1 });
+        var point = await slider.EvaluateAsync<float[]>("""
+            range => {
+                const rect = range.getBoundingClientRect();
+                const thumb = parseFloat(getComputedStyle(range).getPropertyValue('--gma-thumb-size'));
+                return [rect.left + thumb / 2, rect.top + rect.height / 2];
+            }
+            """);
+        var x = point[0];
+        var y = point[1];
+        // Dragging past the minimum sends no input event. Only a tap should open the editor.
+        var touch = await context.NewCDPSessionAsync(page);
+        await touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchStart", ["touchPoints"] = new[] { new { x, y } } });
+        await touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchMove", ["touchPoints"] = new[] { new { x = x - 30, y } } });
+        await touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchEnd", ["touchPoints"] = Array.Empty<object>() });
+        await touch.DetachAsync();
+        await Assertions.Expect(slider).ToBeFocusedAsync();
+        await page.Touchscreen.TapAsync(x, y);
+        await Assertions.Expect(entry).ToBeFocusedAsync();
+        await Assertions.Expect(entry).ToBeInViewportAsync(new() { Ratio = 1 });
+        await page.Keyboard.TypeAsync("131");
+        await Assertions.Expect(entry).ToHaveAttributeAsync("aria-invalid", "true");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#gmaEntryError")).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => document.getElementById('gmaEntryError').getBoundingClientRect().left
+                > document.getElementById('gmaBubble').getBoundingClientRect().right
+            """));
+        await page.Keyboard.PressAsync("Backspace");
+        await Assertions.Expect(slider).ToHaveValueAsync("13");
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+        await page.Keyboard.PressAsync("Enter");
+        var heldGuess = await pending.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Contains("ageGuess=13", heldGuess.Request.Url);
+        await Assertions.Expect(status).ToBeFocusedAsync();
+        await Assertions.Expect(status).ToBeInViewportAsync(new() { Ratio = 1 });
+        await Assertions.Expect(entry).ToBeDisabledAsync();
+        await heldGuess.FulfillAsync(new() { Status = 503, Body = "{}" });
+        await Assertions.Expect(submit).ToBeFocusedAsync();
+        await Assertions.Expect(submit).ToBeInViewportAsync(new() { Ratio = 1 });
+        await Assertions.Expect(status).ToBeInViewportAsync(new() { Ratio = .99f });
+        await Assertions.Expect(entry).ToHaveValueAsync("13");
+        if (width > height)
+            await Assertions.Expect(page.Locator("#athlete-profile .portrait-wrapper")).ToBeInViewportAsync(new() { Ratio = 1 });
+
+        await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageB, slug = "stage-next-test", showSkipAll = true });
+        await Assertions.Expect(slider).ToBeFocusedAsync();
+        await Assertions.Expect(slider).ToBeInViewportAsync(new() { Ratio = 1 });
+        await Assertions.Expect(entry).ToHaveValueAsync("");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+    }
+
     [Theory]
     [InlineData(1920, 1080)]
     [InlineData(1440, 900)]
