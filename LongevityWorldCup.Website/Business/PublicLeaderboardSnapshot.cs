@@ -73,13 +73,16 @@ public sealed class PublicLeaderboardSnapshot
         // Flag competitions compare the whole cohort, even on an old flag-filtered URL.
         var (flagNames, selectedFlags) = MatchFlags(byFlag ? [] : filters);
         var tracks = filters.Where(f => f.Equals("professional", StringComparison.OrdinalIgnoreCase) || f.Equals("amateur", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        bool Matches(bool isPro, string division, string generation, string exclusiveLeague, string flag) =>
+        bool MatchesCohort(bool isPro, string division, string generation, string exclusiveLeague) =>
             (tracks.Length != 1 || isPro == tracks[0].Equals("professional", StringComparison.OrdinalIgnoreCase)) &&
             (divisions.Count == 0 || divisions.Contains(division)) &&
             (generations.Count == 0 || generations.Contains(generation)) &&
-            (exclusive.Count == 0 || exclusive.Contains(exclusiveLeague)) &&
-            (flagNames is null || flagNames.Contains(flag));
-        var cohort = Order(view!).Where(a => Matches(a.IsPro, a.Row.Division, a.Row.Generation, a.Row.ExclusiveLeague, a.Row.Flag)).ToList();
+            (exclusive.Count == 0 || exclusive.Contains(exclusiveLeague));
+        bool MatchesFlag(string flag) => flagNames is null || flagNames.Contains(flag);
+        // Keep the field before applying a country. The standing compares this
+        // country with its peers without selecting and ranking all rows again.
+        var field = Order(view!).Where(a => MatchesCohort(a.IsPro, a.Row.Division, a.Row.Generation, a.Row.ExclusiveLeague)).ToList();
+        var cohort = flagNames is null ? field : field.Where(a => MatchesFlag(a.Row.Flag)).ToList();
         // Search is applied by the client. A generation or flag can also surface
         // archived profiles even when it has no remaining competitors.
         var showArchives = !byFlag && (generations.Count > 0 || flagNames is not null)
@@ -135,8 +138,9 @@ public sealed class PublicLeaderboardSnapshot
         {
             ActiveFilters = activeFilters,
             Archives = showArchives ? Archives.Where(a => (view != "bortz" || a.IsPro) &&
-                Matches(a.IsPro, a.Division, a.Generation, a.ExclusiveLeague, a.Flag)).ToArray() : [],
+                MatchesCohort(a.IsPro, a.Division, a.Generation, a.ExclusiveLeague) && MatchesFlag(a.Flag)).ToArray() : [],
             Flag = selectedFlags.Count == 1 ? selectedFlags[0] : null,
+            FlagField = selectedFlags.Count == 1 ? field : [],
             Ordering = ordering,
             LeagueTitle = leagueTitle,
             EmblemClasses = leagueTitle.Length == 0 ? [] : LeagueEmblem.Classes(
@@ -269,6 +273,7 @@ public sealed record PublicLeaderboardSelection(string View, LeaderboardSnapshot
     public IReadOnlyList<(string Group, string Value)> ActiveFilters { get; init; } = [];
     public IReadOnlyList<string> Filters => ActiveFilters.Select(filter => filter.Value).Order(StringComparer.OrdinalIgnoreCase).ToArray();
     public FlagRouteInfo? Flag { get; init; }
+    internal IReadOnlyList<PublicAthlete> FlagField { get; init; } = [];
     public IReadOnlyList<string> EmblemClasses { get; init; } = [];
     public string LeagueTitle { get; init; } = "";
     public string DocumentTitle { get; init; } = "";

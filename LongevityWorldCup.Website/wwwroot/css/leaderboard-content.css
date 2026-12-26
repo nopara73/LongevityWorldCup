@@ -5176,6 +5176,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     color:var(--lwc-accent); font-weight:700; text-decoration:none; overflow-wrap:anywhere;
 }
 .flag-team-board > span:nth-child(2) { flex:1 1 auto; min-width:0; }
+.flag-team-board > :is(.flag-team-icon, .fa-arrow-right) { flex:none; }
 .flag-leaderboard .flag-team-board .flag-team-icon { font-size:1.1rem; }
 .flag-leaderboard .flag-team-board .flag-team-icon .fi { width:1.5rem; }
 .flag-team-board > .fa-arrow-right { transition:translate var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease); }
@@ -5196,7 +5197,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 .flag-standing {
     --lwc-unit:1%;
     display:grid; grid-template-columns:auto auto minmax(4rem, 1fr) auto auto auto; align-items:center; gap:var(--lwc-space-3);
-    flex:1 1 100%; box-sizing:border-box; min-height:52px; margin-block:var(--lwc-space-1);
+    flex:1 1 100%; box-sizing:border-box; min-width:0; min-height:52px; margin-block:var(--lwc-space-1);
     padding:var(--lwc-space-2) var(--lwc-space-4) var(--lwc-space-2) var(--lwc-space-3);
     border:1px solid var(--lwc-border); border-radius:var(--lwc-radius-md); background:var(--lwc-surface);
     color:var(--lwc-ink); text-decoration:none;
@@ -5244,22 +5245,31 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 @keyframes lwc-flag-standing-piece { from { transform:scaleX(0); } }
 @keyframes lwc-flag-standing-rank { 40% { transform:scale(1.14); } }
 @media (scripting: enabled) {
-    .flag-standing-strip > i { animation:lwc-flag-standing-piece 260ms var(--lwc-ease, ease) calc(120ms + var(--order, 0) * 60ms) both; }
+    .flag-standing-strip > i { animation:lwc-flag-standing-piece 260ms var(--lwc-ease, ease) 120ms both; }
+    .flag-standing-strip > i:nth-child(2) { animation-delay:180ms; }
+    .flag-standing-strip > i:nth-child(3) { animation-delay:240ms; }
     .flag-standing-rank:is([data-rank="1"], [data-rank="2"], [data-rank="3"]) { animation:lwc-flag-standing-rank 300ms var(--lwc-ease-pop, ease) 80ms; }
 }
-@media (max-width:768px) {
-    .flag-standing { grid-template-columns:auto auto minmax(3rem, 1fr) auto auto; gap:var(--lwc-space-2); padding-inline:var(--lwc-space-2) var(--lwc-space-3); }
+@media (max-width:768px), (max-width:932px) and (max-height:480px) {
+    .flag-standing {
+        grid-template-columns:auto auto minmax(0, 1fr) auto auto;
+        gap:6px; min-height:44px; margin-block:0; padding:4px 8px;
+    }
+    .flag-standing-rank { min-width:1.75rem; height:1.75rem; }
+    .flag-standing-icon .fi { width:1.75rem; }
     .flag-standing-faces { display:none; }
     .flag-standing-score { font-size:1rem; }
     .flag-standing-score small { font-size:var(--lwc-type-xs); }
 }
-@media (max-width:340px) {
-    .flag-standing { grid-template-columns:auto auto minmax(0, 1fr); grid-template-areas:"rank icon score" "strip strip strip"; row-gap:var(--lwc-space-2); }
+/* Stack the score only when larger type leaves too little room for the bars.
+   Keep the navigation cue on the same full-width touch target. */
+@container league-status (max-width:15rem) {
+    .flag-standing { grid-template-columns:auto auto minmax(0, 1fr) auto; grid-template-areas:"rank icon strip arrow" "score score score score"; }
     .flag-standing-rank { grid-area:rank; }
     .flag-standing-icon { grid-area:icon; }
-    .flag-standing-score { grid-area:score; white-space:normal; }
+    .flag-standing-score { grid-area:score; white-space:normal; overflow-wrap:anywhere; }
     .flag-standing-strip { grid-area:strip; }
-    .flag-standing > .fa-arrow-right { display:none; }
+    .flag-standing > .fa-arrow-right { grid-area:arrow; }
 }
 @media (prefers-reduced-motion: reduce) {
     .flag-standing, .flag-standing > .fa-arrow-right, .flag-team-board > .fa-arrow-right { transition:none; }

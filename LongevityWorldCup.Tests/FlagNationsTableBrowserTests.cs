@@ -44,6 +44,132 @@ public sealed class FlagNationsTableBrowserTests(PlaywrightBrowserFixture browse
         await Assertions.Expect(team.Locator(".flag-team-athletes")).ToBeVisibleAsync();
     }
 
+    // A document navigation commits before the server rows become interactive.
+    // Only check return focus after the new document has restored its controls.
+    private static async Task WaitForBoardAsync(IPage page)
+    {
+        await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
+        await page.WaitForFunctionAsync("() => document.getElementById('leaderboardStatus')?.textContent.trim() === 'Leaderboard loaded.'");
+    }
+
+    [Theory]
+    [InlineData(1440, "/flag/hungary")]
+    [InlineData(390, "/league/pheno?filters=hungary")]
+    [InlineData(320, "/flag/hungary")]
+    public async Task CountryBoard_FirstAthleteStaysPutAndStandingLeadsToTheSameTeam(int width, string path)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce,
+            HasTouch = width <= 390, IsMobile = width <= 390
+        });
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        var page = await context.NewPageAsync();
+        var first = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible").First;
+        var standing = page.Locator("#flagStanding");
+        const string top = "e => e.getBoundingClientRect().top";
+        double initial;
+        try
+        {
+            await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.EvaluateAsync("() => document.fonts.ready");
+            await Assertions.Expect(page.Locator("tbody[data-server-rendered] tr[data-athlete-name]").First).ToBeVisibleAsync();
+            initial = await first.EvaluateAsync<double>(top);
+        }
+        finally { release.TrySetResult(); }
+        await WaitForBoardAsync(page);
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        Assert.InRange(Math.Abs(await first.EvaluateAsync<double>(top) - initial), 0, 1);
+        var arrow = standing.Locator(".fa-arrow-right");
+        await Assertions.Expect(arrow).ToBeVisibleAsync();
+        var height = await standing.EvaluateAsync<double>("e => e.getBoundingClientRect().height");
+        Assert.InRange(height, 44, width <= 390 ? 48 : 52);
+        await ExpectNoHorizontalOverflowAsync(page);
+        var rank = await standing.Locator(".flag-standing-rank").TextContentAsync();
+        var clock = await standing.GetAttributeAsync("data-clock");
+        var score = await standing.Locator(".flag-standing-score").TextContentAsync();
+        if (width <= 390) await arrow.TapAsync();
+        else await standing.PressAsync("Enter");
+        await WaitForBoardAsync(page);
+        var team = page.Locator("#flag-team-hungary[open]");
+        await Assertions.Expect(team.Locator("summary")).ToBeFocusedAsync();
+        await Assertions.Expect(team.Locator(".flag-team-rank")).ToHaveTextAsync(rank!);
+        await Assertions.Expect(team).ToHaveAttributeAsync("data-clock", clock!);
+        await Assertions.Expect(team.Locator(".flag-team-score")).ToHaveTextAsync(score!);
+        var board = team.Locator(".flag-team-board");
+        await board.PressAsync("Enter");
+        await WaitForBoardAsync(page);
+        await Assertions.Expect(standing).ToHaveAttributeAsync("data-clock", clock!);
+        await Assertions.Expect(standing.Locator(".flag-standing-score")).ToHaveTextAsync(score!);
+        await page.GoBackAsync();
+        await WaitForBoardAsync(page);
+        await Assertions.Expect(board).ToBeFocusedAsync();
+        if (width == 320)
+        {
+            await page.GoBackAsync();
+            await WaitForBoardAsync(page);
+            await Assertions.Expect(standing).ToBeFocusedAsync();
+            await page.GoForwardAsync();
+            await WaitForBoardAsync(page);
+            await Assertions.Expect(board).ToBeFocusedAsync();
+        }
+    }
+
+    [Fact]
+    public async Task IncompleteTeam_RetainsItsStandingAndRestoresItsInvitationAfterSearch()
+    {
+        var (context, page) = await OpenAsync(390, 844, false);
+        await using var _ = context;
+        var team = page.Locator(".flag-team:has(> .flag-seat)").First;
+        var id = await team.GetAttributeAsync("id");
+        var score = await team.Locator(".flag-team-score").TextContentAsync();
+        await team.Locator("summary").ClickAsync();
+        await team.Locator(".flag-team-board").ClickAsync();
+        await WaitForBoardAsync(page);
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var standing = page.Locator("#flagStanding");
+        await Assertions.Expect(standing.Locator(".flag-standing-rank")).ToHaveTextAsync("—");
+        await Assertions.Expect(standing.Locator(".flag-standing-score")).ToHaveTextAsync(score!);
+        await Assertions.Expect(page.Locator("#flagPageInvitation")).ToBeVisibleAsync();
+        Assert.Equal("#" + id, await standing.EvaluateAsync<string>("link => link.hash"));
+        await standing.EvaluateAsync("""
+            link => {
+                window.standingChanges = [];
+                new MutationObserver(changes => standingChanges.push(...changes))
+                    .observe(link, { attributes: true, childList: true, subtree: true });
+            }
+            """);
+        await page.Locator("#athleteSearch").FillAsync("zzzzqq");
+        await Assertions.Expect(page.Locator("#flagPageInvitation")).ToBeHiddenAsync();
+        await page.Locator("#athleteSearch").FillAsync("");
+        await Assertions.Expect(page.Locator("#flagPageInvitation")).ToBeVisibleAsync();
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.standingChanges.length"));
+        await standing.ClickAsync();
+        await WaitForBoardAsync(page);
+        await Assertions.Expect(page.Locator("#" + id + "[open] summary")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task FlagFragment_OpensOnlyItsTargetWithoutRebuildingTheTable()
+    {
+        var (context, page) = await OpenAsync(390, 844, false);
+        await using var _ = context;
+        await page.EvaluateAsync("""
+            () => {
+                window.otherSummary = document.querySelector('#flag-team-hungary summary');
+                location.hash = 'flag-team-australia';
+            }
+            """);
+        await Assertions.Expect(page.Locator("#flag-team-australia[open] summary")).ToBeFocusedAsync();
+        Assert.True(await page.EvaluateAsync<bool>("() => window.otherSummary === document.querySelector('#flag-team-hungary summary')"));
+        await Assertions.Expect(page.Locator(".flag-team[open]")).ToHaveCountAsync(1);
+    }
+
     private static double Number(string value) => double.Parse(value, CultureInfo.InvariantCulture);
 
     [Theory]
