@@ -46,6 +46,30 @@ public sealed class SeasonAwardTests : IDisposable
         Assert.Equal(bothSeasons, RefreshMedals());
     }
 
+    [Fact]
+    public void ProfileKeepsBothTenthPlaceMedalsAfterAnOlderFinishIsBackfilled()
+    {
+        const string slug = "finisher_10";
+        Finish(2026, 10, slug, "BortzAge");
+        Assert.Equal([("S26", 10, slug)], RefreshMedals());
+
+        Finish(2025, 10, slug);
+        Finish(2027, 11, slug, "BortzAge");
+        RefreshMedals();
+
+        var athletes = _factory.Services.GetRequiredService<AthleteDataService>();
+        athletes.RefreshBadgesFromDatabase();
+        var profile = athletes.GetAthleteSnapshot(slug);
+        Assert.NotNull(profile);
+        var medals = from badge in profile["Badges"]!.AsArray()
+                     let label = badge!["Label"]!.GetValue<string>()
+                     where label is "S25" or "S26" or "S27"
+                     orderby label
+                     select (label, badge!["Place"]!.GetValue<int>());
+
+        Assert.Equal([("S25", 10), ("S26", 10)], medals);
+    }
+
     [Theory]
     [InlineData(2025, "S25", 20)]
     [InlineData(2026, "S26", 10)]
