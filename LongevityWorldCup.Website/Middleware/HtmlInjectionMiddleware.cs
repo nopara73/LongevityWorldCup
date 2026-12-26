@@ -116,10 +116,12 @@ namespace LongevityWorldCup.Website.Middleware
         public async Task Invoke(HttpContext context)
         {
             var path = context.Request.Path.Value;
+            string? nearMisses = null;
             if (string.Equals(path, "/error/404.html", StringComparison.OrdinalIgnoreCase))
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
                 context.Response.Headers.CacheControl = "no-store";
+                nearMisses = NearMissCatalog.Script(context);
             }
             var article = context.Items[typeof(HighlightArticle)] as HighlightArticle;
             var templatePath = ResolveHtmlTemplatePath(path);
@@ -251,7 +253,7 @@ namespace LongevityWorldCup.Website.Middleware
                             .Replace("{{SEO_OG_IMAGE_WIDTH}}", seo.OgImageWidth.ToString(CultureInfo.InvariantCulture))
                             .Replace("{{SEO_OG_IMAGE_HEIGHT}}", seo.OgImageHeight.ToString(CultureInfo.InvariantCulture))
                             .Replace("{{SEO_STRUCTURED_DATA}}", BuildStructuredDataJson(seo, context, pageSelection));
-                        head = ApplyHeadAssets(head, path ?? string.Empty);
+                        head = ApplyHeadAssets(head, path ?? string.Empty, !string.IsNullOrEmpty(nearMisses));
                     }
 
                     // Replace placeholders within leaderboardContent first (since it contains nested placeholders)
@@ -352,6 +354,9 @@ namespace LongevityWorldCup.Website.Middleware
                     bodyContent = bodyContent.Replace("<!--SHARED-HIGHLIGHT-->",
                         context.Items[typeof(SharedHighlight)] is SharedHighlight shared ? SharedHighlightHtml.Render(shared) : string.Empty, StringComparison.Ordinal);
 
+                    if (nearMisses is not null)
+                        bodyContent = bodyContent.Replace("<!--NEAR-MISSES-->", nearMisses, StringComparison.Ordinal);
+
                     // Write the modified content to the response
                     context.Response.ContentType = "text/html";
                     context.Response.Headers["X-Robots-Tag"] = seo.Robots;
@@ -385,9 +390,12 @@ namespace LongevityWorldCup.Website.Middleware
                 : null;
         }
 
-        private string ApplyHeadAssets(string html, string path)
+        private string ApplyHeadAssets(string html, string path, bool hasNearMisses)
         {
-            var config = GetHeadAssetConfig(path);
+            var config = hasNearMisses
+                ? new HeadAssetConfig(IncludeValidator: false,
+                    ModulePaths: ["/js/misc.js", "/js/flags.js", "/js/leagueIcons.js", "/js/not-found.js"])
+                : GetHeadAssetConfig(path);
             var optionalHeadScripts = BuildOptionalHeadScripts(config);
             var pageDataPrefetch = BuildPageDataPrefetch(path);
             var usesSharedPageData = pageDataPrefetch.Length > 0;
