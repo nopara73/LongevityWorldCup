@@ -1523,6 +1523,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     phenoRankResult: phenoRankResult,
                     bortzRankResult: bortzRankResult,
                     personalLink: athlete.PersonalLink,
+                    storyCount: athlete.StoryCount,
                     profilePic: athlete.ProfilePic,
                     profilePicThumb: athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb || athlete.ProfilePic,
                     profileImageId: athlete.ProfileImageId,
@@ -1540,7 +1541,6 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     bortzAgeImprovement: Number.isFinite(athlete.BortzAgeImprovementFromWorst)
                         ? athlete.BortzAgeImprovementFromWorst
                         : null,
-                    podcastLink: athlete.PodcastLink,
                     lastMonthRank: lastMonthRank,
                     placements: athlete.Placements || [],
                     rankImproved: rankImproved,
@@ -2254,7 +2254,7 @@ function renderMediaContact(contact, isPodium, athleteName) {
 function updatePodiumLinks(row, athlete) {
     const template = document.createElement('template');
     template.innerHTML = renderPersonalLink(athlete.personalLink, athlete.displayName)
-        + renderPodcastLink(athlete.podcastLink, athlete.displayName)
+        + renderStoryCount(athlete)
         + renderMediaContact(athlete.mediaContact, true, athlete.displayName);
 
     // Keep the original link (and keyboard focus) when the live destination agrees.
@@ -2277,19 +2277,39 @@ function updatePodiumLinks(row, athlete) {
     desired.forEach((link, index) => {
         if (row.children[index] !== link) row.insertBefore(link, row.children[index] || null);
     });
+    syncPodiumRings(row);
 }
+
+function renderStoryCount({ storyCount: count, athleteSlug, displayName }) {
+    if (!Number.isInteger(count) || count < 1 || !athleteSlug) return '';
+    const label = escapeHtml(`Open ${count} ${count === 1 ? 'story' : 'stories'} about or by ${displayName}`);
+    const path = '/stories#athlete/' + encodeURIComponent(athleteSlug.replaceAll('_', '-'));
+    return `<a href="${path}" class="personal-link-icon podium-stories" data-athlete="${escapeHtml(athleteSlug)}" aria-label="${label}" title="${label}"><span>${count}</span></a>`;
+}
+
+// Reuse the visitor's progress without downloading the media catalog on the leaderboard.
+function syncPodiumRings(root) {
+    for (const link of root.querySelectorAll('.podium-stories')) {
+        try {
+            const key = 'lwc.athlete-media.v1.resolved.' + link.dataset.athlete;
+            const total = Number(link.textContent);
+            const resolved = Number(localStorage.getItem(key) ?? Math.max(0, total - 2));
+            link.dataset.unread = String(Math.max(0, total - resolved));
+            link.toggleAttribute('data-single', total === 1);
+        } catch { /* Browsing also works with storage disabled. */ }
+    }
+}
+function refreshPodiumRings() { syncPodiumRings(runtimeRoot); }
+window.addEventListener('pageshow', refreshPodiumRings);
+window.addEventListener('athlete-story-progress', refreshPodiumRings);
+window.addEventListener('storage', event => {
+    if (!event.key || event.key.startsWith('lwc.athlete-media.v1.resolved.')) refreshPodiumRings();
+});
 
 function renderPersonalLink(link, athleteName) {
     const href = window.normalizeWebUrl(link);
     if (!href) return '';
     return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" class="personal-link-icon podium-personal-link" aria-label="Visit athlete's personal page" title="${escapeHtml(`Visit personal page of ${athleteName}`)}"></a>`;
-}
-
-function renderPodcastLink(link, athleteName) {
-    const href = window.normalizeWebUrl(link);
-    if (!href) return '';
-    const label = escapeHtml(`Listen to ${athleteName}'s podcast appearance`);
-    return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" class="personal-link-icon podium-podcast-link" aria-label="${label}" title="${label}"></a>`;
 }
 
 const modal = getRuntimeElementById("detailsModal");
@@ -2620,7 +2640,28 @@ function resetAthleteEventsFrame(athleteSlug) {
     return freshFrame;
 }
 
+// Fetch the catalog only after a visitor opens a profile. A slow response
+// must never decorate a different athlete after paging or closing.
+let removeStoryRing;
+async function attachStoryRing(athletes, slug, requestId) {
+    try {
+        const media = await import(leaderboardPageAssets.media);
+        const stories = await media.loadStories(leaderboardPageAssets, athletes);
+        if (requestId !== currentAthleteModalRequestId) return;
+        removeStoryRing = media.mountProfile(modal, stories, slug);
+    } catch (error) {
+        console.warn('Athlete media unavailable', error);
+    }
+}
+
+function clearStoryRing() {
+    removeStoryRing?.();
+    removeStoryRing = null;
+}
+modal.addEventListener('athlete-dialog-closing', clearStoryRing);
+
 function resetModalForLoading(athleteSlug, allowPaging = false) {
+    clearStoryRing();
     const modalContent = runtimeRoot.querySelector('.modal-content');
     if (!modalContent) return null;
     // A direct profile is already readable while its directory loads. Keep
@@ -3765,13 +3806,13 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
         sidebarToggle.setAttribute('aria-description', `${filterCount} active ${filterCount === 1 ? 'filter' : 'filters'}`);
     }
 
-    // Removing obsolete buttons first leaves the survivors in their natural tab order.
+    // The filter menu can have a different order from the shared link. Keep
+    // surviving chips in place and insert only new choices into their group.
     currentSelectionChoices = choices;
     const keys = new Set(choices.map(choice => choice.key));
     const missing = Array.from(previous.values()).filter(chip => !keys.has(chip.dataset.chipKey));
     for (const chip of missing) chip.remove();
-    let next = chips.firstElementChild;
-    for (const choice of choices) {
+    for (const [index, choice] of choices.entries()) {
         let button = previous.get(choice.key);
         if (!button) {
             button = document.createElement('button');
@@ -3788,8 +3829,8 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
             updateLeaderboardText(button.firstElementChild, choice.label);
             button.setAttribute('aria-label', `Remove ${choice.label} filter`);
         }
-        if (button !== next) chips.insertBefore(button, next);
-        next = button.nextElementSibling;
+        if (!button.parentNode) chips.insertBefore(button, chips.children[index] ?? null);
+        choice.button = button;
     }
     const clear = getRuntimeElementById('clearLeaderboardSelection');
     if (clear.disabled) clear.disabled = false;
@@ -3801,8 +3842,8 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
     if (!moveChips) return;
 
     // Read final positions together before attaching or animating any copies.
-    const moves = choices.flatMap((choice, index) => {
-        const chip = chips.children[index];
+    const moves = choices.flatMap(choice => {
+        const chip = choice.button;
         // A new search chip has no source to fly from. Reading its bounds
         // would lay out the entire board just before we filter the rows.
         if (!canMoveChip(choice.key) || (!choice.source && !before.has(chip))) return [];
@@ -5217,6 +5258,7 @@ function measureCollapsedTitleHeight() {
 
 const fullLeaderboard = runtimeRoot.closest('main[data-leaderboard-page="full"]');
 const leagueEmblem = fullLeaderboard?.querySelector('.league-emblem');
+const leagueHeading = (fullLeaderboard || runtimeRoot).querySelector('#leaderboardLeagueTitle');
 
 function leagueEmblemClasses(state) {
     // Follow the filter panel's group order. Sort within a group so server
@@ -5282,7 +5324,6 @@ function updateLeagueMasthead(state, heading, titleChanged, animateLeague) {
 
 function updateLeaderboardTitles(state, animateLeague = false) {
     const presentation = buildLeaderboardPresentation(state);
-    const leagueHeading = getRuntimeElementById('leaderboardLeagueTitle');
     if (leagueHeading) {
         const title = presentation.leagueTitle || '';
         const titleChanged = leagueHeading.textContent !== title;
@@ -5488,11 +5529,12 @@ getRuntimeElementById('leaderboardSelectionChips')?.addEventListener('click', ev
     const neighbor = button.nextElementSibling || button.previousElementSibling || toggle;
     currentSelectionChoices.find(item => item.key === button.dataset.chipKey)?.remove();
     performFilter({ animateLeague: event.isTrusted });
-    (neighbor?.isConnected ? neighbor : toggle)?.focus({ preventScroll: true });
+    // A collapsed masthead can move the next keyboard target out of view.
+    (neighbor?.isConnected ? neighbor : toggle)?.focus({ preventScroll: event.detail !== 0 });
 });
-getRuntimeElementById('clearLeaderboardSelection')?.addEventListener('click', () => {
+getRuntimeElementById('clearLeaderboardSelection')?.addEventListener('click', event => {
     showAllAthletes();
-    getRuntimeElementById('athleteSearch')?.focus({ preventScroll: true });
+    getRuntimeElementById('athleteSearch')?.focus({ preventScroll: event.detail !== 0 });
 });
 getRuntimeElementById('showLeaderboardResults')?.addEventListener('click', event => closeSidebar({ restoreFocus: true, focusVisible: event.detail === 0 }));
 clearSidebarFiltersButton?.addEventListener('click', function (event) {
@@ -7028,6 +7070,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
                 history.replaceState({ ...history.state, modal: 'details', athlete: athleteSlug }, '', window.location.href);
             }
 
+            if (!athleteData.archivedProfile) attachStoryRing(athletes, fullAthleteData.AthleteSlug, requestId);
             modal.dispatchEvent(new Event('athlete-dialog-ready'));
             if (!modalContent.classList.contains('guess-mode')) preloadAthleteDialogNeighbours();
 

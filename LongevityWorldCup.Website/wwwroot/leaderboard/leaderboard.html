@@ -28,7 +28,13 @@
 <body>
     <!--HEADER-->
     <main data-leaderboard-page="full">
-        <h1 id="leaderboardTitle" class="lwc-share-host">Longevity leaderboard</h1>
+        <div class="leaderboard-masthead">
+            <div class="leaderboard-masthead-row">
+                <span class="league-emblem" aria-hidden="true" hidden></span>
+                <h1 id="leaderboardTitle" class="lwc-share-host"><span>Longevity leaderboard</span></h1>
+                <!--LEADERBOARD-LEAGUE-TITLE-->
+            </div>
+        </div>
         <!--LEADERBOARD-CONTENT-->
         <div id="leaderboardBackAction" class="options-container" data-aos="fade" data-aos-duration="700" data-aos-delay="700">
             <button class="option-button back-button" onclick="window.goBackOrHome()">

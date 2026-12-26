@@ -80,7 +80,7 @@ public sealed class PageStructuredData(AthleteDataService athletes)
             };
         }
         else if (canonicalPath == "/about") page["@type"] = "AboutPage";
-        else if (canonicalPath == "/media") page["@type"] = "CollectionPage";
+        else if (canonicalPath is "/media" or "/stories") page["@type"] = "CollectionPage";
 
         if (subject is null) return;
         page["mainEntity"] = Reference((string)subject["@id"]);

@@ -62,7 +62,7 @@ def seconds(value):
     return int(hours) * 3600 + int(minutes) * 60 + float(rest)
 
 
-def read_results(path):
+def read_results(path, coverage_file=None):
     root = ET.parse(path).getroot()
     definitions = {}
     for test in root.findall(".//{*}UnitTest"):
@@ -77,6 +77,41 @@ def read_results(path):
                             seconds=seconds(result.attrib.get("duration", "0:0:0"))))
     if not results:
         raise ValueError(f"No executed tests in {path}")
+
+    # A method can still be present after losing one of its data rows.
+    # VSTest records an entry per execution, even for a shared theory ID.
+    entries = Counter((entry.get("testId"), entry.get("executionId"))
+                      for entry in root.findall("{*}TestEntries/{*}TestEntry"))
+    if entries != Counter((row["id"], row["executionId"]) for row in results):
+        raise ValueError(f"Test entries do not match recorded executions in {path}")
+
+    summaries = root.findall("{*}ResultSummary")
+    if len(summaries) != 1:
+        raise ValueError(f"Expected one test run summary in {path}")
+    summary = summaries[0]
+    if summary.get("outcome") != "Completed":
+        raise ValueError(f"Test run failed, skipped or aborted in {path} (outcome: {summary.get('outcome')})")
+    if any(info.get("outcome") in {"Error", "Failed", "Aborted"} for info in summary.findall(".//{*}RunInfo")):
+        raise ValueError(f"Test runner reported an error in {path}")
+    counters = summary.findall("{*}Counters")
+    if len(counters) != 1:
+        raise ValueError(f"Expected one set of test counters in {path}")
+    counts = counters[0].attrib
+    expected = dict.fromkeys(("total", "executed", "passed"), str(len(results)))
+    if {key: value for key, value in counts.items() if value != "0"} != expected:
+        raise ValueError(f"Test counters do not match {len(results)} passing executions in {path}: {counts}")
+
+    if coverage_file is not None:
+        # VSTest stores attachments under <run>/In/<host>. Compare the file
+        # already found in the artifact, never open a path supplied by the TRX.
+        links = [link.get("href", "").replace("\\", "/") for link in summary.findall(".//{*}UriAttachment/{*}A")]
+        coverage_links = [link for link in links if link.split("/")[-1] == "coverage.json"]
+        # Older MSBuild timing seeds wrote an unattached file at the shard root.
+        if coverage_links or coverage_file != "coverage.json":
+            deployment = root.find("{*}TestSettings/{*}Deployment")
+            run = deployment.get("runDeploymentRoot") if deployment is not None else None
+            if not run or len(coverage_links) != 1 or coverage_file != f"{run}/In/{coverage_links[0]}":
+                raise ValueError(f"Expected this run's coverage attachment in {path}")
     return results
 
 
@@ -188,18 +223,28 @@ def extract_seed_plan(directory, output):
 
 
 def aggregate(plan, directory, output):
-    reports, coverage = {}, []
+    reports, coverage = {}, {}
+    website = "LongevityWorldCup.Website.dll"
     for shard in plan["shards"]:
         folder = latest_attempt(directory, f"test-results-{shard['index']}")
-        reports[shard["index"]] = read_results(folder / "tests.trx")
-        # VSTest attaches coverage to the TRX. Older timing seeds used the shard root.
         files = list(folder.rglob("coverage.json"))
         if len(files) != 1:
             raise ValueError(f"Expected one coverage.json in {folder}, found {len(files)}")
-        coverage.append(json.loads(files[0].read_text()))
+        reports[shard["index"]] = read_results(folder / "tests.trx", files[0].relative_to(folder).as_posix())
+        coverage[folder] = json.loads(files[0].read_text())
+        if not coverage[folder].get(website):
+            raise ValueError(f"Missing website coverage in {folder}")
     total, timings = verify_results(plan, reports)
-    merged = merge_coverage(coverage)
+    merged = merge_coverage(coverage.values())
     totals = coverage_totals(merged)
+    if not coverage_totals({website: merged[website]})["linesCovered"]:
+        raise ValueError("No website lines executed in combined coverage")
+    # Every runner uses the same instrumented build. The merge takes the union
+    # of line and branch identities, so even equal-sized, different sets fail.
+    for folder, report in coverage.items():
+        observed = coverage_totals(report)
+        if any(observed[key] != totals[key] for key in ("linesValid", "branchesValid")):
+            raise ValueError(f"Source lines or branches missing from coverage in {folder}")
     output.mkdir(parents=True, exist_ok=True)
     (output / "coverage.json").write_text(json.dumps(merged))
     (output / "timings.json").write_text(json.dumps(timings))

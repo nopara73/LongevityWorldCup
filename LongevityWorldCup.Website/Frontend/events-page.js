@@ -409,10 +409,8 @@ const eventsPageAssets = document.currentScript.dataset;
     }
 
     function athletePodcastUrl(athlete){
-        if (!athlete) return '';
-        const keys = lowerKeyMap(athlete);
-        const url = String(athlete[keys.podcastlink || keys.podcasturl || keys.podcast] || '').trim();
-        return isSafeHttpUrl(url) ? url : '';
+        const id = athlete?.ProUpgradeStoryId;
+        return id ? `/stories#story/${encodeURIComponent(id)}` : '';
     }
 
     function extractSlugs(text){
