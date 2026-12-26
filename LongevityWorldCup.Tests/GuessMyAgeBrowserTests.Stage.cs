@@ -179,6 +179,7 @@ public sealed class GuessMyAgeStageBrowserTests(
 
     [Theory]
     [InlineData(320, 568)]
+    [InlineData(320, 285)]
     [InlineData(568, 240)]
     public async Task GuessStage_EnlargedTouchRoundsKeepTheActiveControlAndErrorVisible(int width, int height)
     {
@@ -241,8 +242,10 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(submit).ToBeFocusedAsync();
         await Assertions.Expect(submit).ToBeInViewportAsync(new() { Ratio = 1 });
         await Assertions.Expect(status).ToBeInViewportAsync(new() { Ratio = .99f });
+        await Assertions.Expect(submit).ToHaveAccessibleDescriptionAsync(await status.InnerTextAsync());
         await Assertions.Expect(entry).ToHaveValueAsync("13");
-        if (width > height)
+        // A short keyboard viewport still stacks the portrait on narrow phones.
+        if (width >= 560 && width > height)
             await Assertions.Expect(page.Locator("#athlete-profile .portrait-wrapper")).ToBeInViewportAsync(new() { Ratio = 1 });
 
         await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageB, slug = "stage-next-test", showSkipAll = true });
@@ -250,6 +253,10 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(slider).ToBeInViewportAsync(new() { Ratio = 1 });
         await Assertions.Expect(entry).ToHaveValueAsync("");
         await Assertions.Expect(submit).ToBeDisabledAsync();
+        await Assertions.Expect(submit).ToHaveAccessibleDescriptionAsync("");
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Assertions.Expect(entry).ToHaveValueAsync("1");
+        await Assertions.Expect(page.Locator("#gmaBubble")).ToBeInViewportAsync(new() { Ratio = 1 });
     }
 
     [Theory]
