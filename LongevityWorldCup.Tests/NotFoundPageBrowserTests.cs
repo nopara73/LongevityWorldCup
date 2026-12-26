@@ -11,6 +11,43 @@ public sealed class NotFoundPageBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    internal static async Task AssertContainerBoundariesAsync(IPage page, ResponsiveContainerCondition[] conditions)
+    {
+        Assert.Equal([14d, 18d], conditions.Select(c => c.Value).Order());
+        Assert.All(conditions, c =>
+        {
+            Assert.Null(c.Name);
+            Assert.Equal("max", c.Bound);
+            Assert.Equal("em", c.Unit);
+        });
+        await page.SetViewportSizeAsync(1280, 800);
+        await NavigateAndSettleAsync(page, "/league/gen");
+        var list = page.Locator(".not-found-near");
+        await Assertions.Expect(list.Locator("a")).ToHaveCountAsync(4);
+        foreach (var font in new[] { 16, 32 })
+        foreach (var condition in conditions)
+        foreach (var delta in new[] { -1, 0, 1 })
+        {
+            var width = condition.Value * font + delta;
+            var result = await list.EvaluateAsync<double[]>("""
+                (list, { font, width }) => {
+                    list.style.fontSize = font + 'px';
+                    list.style.width = width + 'px';
+                    const link = list.querySelector('a');
+                    const mark = link.querySelector('.not-found-near__mark').getBoundingClientRect();
+                    const name = link.querySelector('.not-found-near__name').getBoundingClientRect();
+                    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+                    return [list.getBoundingClientRect().width, parseFloat(getComputedStyle(link).gap) / rem,
+                        name.top >= mark.bottom ? 1 : 0, list.scrollWidth - list.clientWidth];
+                }
+                """, new { font, width });
+            Assert.Equal(width, result[0], 1);
+            Assert.Equal(width <= 18 * font ? 0.5 : 0.75, result[1], 2);
+            Assert.Equal(width <= 14 * font ? 1 : 0, result[2]);
+            Assert.InRange(result[3], 0, 1);
+        }
+    }
+
     [Fact]
     public async Task MissedLinks_OfferPublicChoicesWithoutLeavingThe404()
     {
@@ -30,7 +67,10 @@ public sealed class NotFoundPageBrowserTests(
         await Visit("/athlete/martn-helst%C3%A1b.");
         await Assertions.Expect(offers).ToHaveAttributeAsync("href", "/athlete/martin-helstab");
         await Visit("/athlete/martin");
-        await Assertions.Expect(offers).ToHaveTextAsync(["Martin Helstáb", "Martin Kysucky"]);
+        // The directory order for tied matches differs across filesystems.
+        await Assertions.Expect(offers).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".not-found-near__link[href='/athlete/martin-helstab']")).ToHaveTextAsync("Martin Helstáb");
+        await Assertions.Expect(page.Locator(".not-found-near__link[href='/athlete/martin-kysucky']")).ToHaveTextAsync("Martin Kysucky");
         await offers.First.FocusAsync();
         Assert.True(await offers.First.EvaluateAsync<bool>("""
             link => {
