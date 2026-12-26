@@ -873,6 +873,32 @@
                 if (!details.hasAttribute('open')) clearJoinComparison();
             });
         });
+        shareJoinBiomarkers(panel);
+    }
+
+    // A list goes to the lab as plain text, its count line and then one biomarker
+    // a line, with a link that reopens it on the same track.
+    function shareJoinBiomarkers(panel: HTMLElement): void {
+        panel.querySelectorAll<HTMLElement>('.play-join-biomarkers').forEach(block => {
+            const share = block.querySelector<HTMLElement>('.play-join-biomarkers-share');
+            if (!share) return;
+            const count = block.querySelector('summary')?.textContent?.trim() ?? '';
+            const names = Array.from(block.querySelectorAll('li'), item => item.textContent?.trim() ?? '');
+            share.dataset['shareTitle'] = count;
+            share.dataset['shareText'] = [count, '', ...names].join('\n');
+        });
+        const track = new URLSearchParams(window.location.search).get('track');
+        const card = track === 'pro' ? panel.querySelector('.play-join-card--pro')
+            : track === 'amateur' ? panel.querySelector('.play-join-card:not(.play-join-card--pro)') : null;
+        const block = card?.querySelector<HTMLElement>('.play-join-biomarkers');
+        const list = block?.querySelector('details');
+        if (!block || !list) return;
+        list.open = true;
+        // Land with the count line just below the header.
+        requestAnimationFrame(() => {
+            const top = block.getBoundingClientRect().top - (window.lwcPageHeaderInset?.(block) ?? 0) - 12;
+            if (top > 0) window.scrollBy({ top, behavior: 'instant' });
+        });
     }
 
     let joinChoiceTimer = 0;

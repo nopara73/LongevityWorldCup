@@ -1607,9 +1607,14 @@ export class ProofRedaction {
 
     private keydown(event: KeyboardEvent): void {
         if (!this.page || event.target !== this.element) return;
-        // Keep browser zoom and tab-navigation shortcuts native. Only Undo is
-        // owned by the editor when a platform command modifier is held.
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() !== 'z') return;
+        // Only claim Undo. Treating Redo as another Undo can uncover private details.
+        if (event.ctrlKey || event.metaKey) {
+            if (event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.undo();
+            return;
+        }
         if (event.code === 'Space' && !event.altKey) {
             event.preventDefault();
             event.stopPropagation();
@@ -1623,12 +1628,10 @@ export class ProofRedaction {
         const page = this.page;
         const area = page.areas[page.selected];
         const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
-        if (!['Enter', 'Delete', 'Backspace', 'Escape', 'PageUp', 'PageDown', '+', '=', '-', 'z', 'Z', ...arrows].includes(event.key)) return;
-        if (event.key.toLowerCase() === 'z' && !(event.ctrlKey || event.metaKey)) return;
+        if (!['Enter', 'Delete', 'Backspace', 'Escape', 'PageUp', 'PageDown', '+', '=', '-', ...arrows].includes(event.key)) return;
         if (event.key === 'Escape' && page.selected < 0 && !this.gesture) return;
         event.preventDefault();
         event.stopPropagation();
-        if (event.key.toLowerCase() === 'z') { this.undo(); return; }
         if (event.key === '+' || event.key === '=') { this.zoom(1.4); return; }
         if (event.key === '-') { this.zoom(1 / 1.4); return; }
         if (event.key === 'PageUp' || event.key === 'PageDown') {

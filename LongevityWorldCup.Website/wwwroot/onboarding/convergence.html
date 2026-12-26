@@ -1911,7 +1911,7 @@
             const applicantName = submissionContext.applicantName || null;
             const accountEmail = normalizeContactEmail(submissionContext.accountEmail);
             const submissionId = submissionContext.submissionId;
-            setSessionItem('reviewSubmission', JSON.stringify({ kind: 'application', id: submissionId }));
+            setSessionItem('reviewSubmission', JSON.stringify({ kind: 'application', id: submissionId, paymentUnavailable }));
 
             if (applicantName && accountEmail) rememberAthleteContactEmail(applicantName, accountEmail);
             if (accountEmail) {
@@ -1935,6 +1935,7 @@
                 if (invoiceId) {
                     const pendingInvoiceInfo = JSON.stringify({
                         invoiceId: invoiceId,
+                        canResumeCheckout: true,
                         applicantName: applicantName,
                         accountEmail: accountEmail,
                         submissionType: 'application',
