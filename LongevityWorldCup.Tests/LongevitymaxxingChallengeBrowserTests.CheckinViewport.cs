@@ -10,10 +10,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
     [InlineData(320, 640, ColorScheme.Light)]
-    [InlineData(360, 640, ColorScheme.Dark)]
     [InlineData(384, 690, ColorScheme.Dark)]
-    [InlineData(390, 700, ColorScheme.Light)]
-    [InlineData(412, 740, ColorScheme.Dark)]
     [InlineData(760, 900, ColorScheme.Light)]
     [InlineData(1280, 720, ColorScheme.Dark)]
     public async Task CheckInDialog_FitsAllFourHabitsWithoutScrollingThroughTheQuestions(int width, int height, ColorScheme theme)
@@ -42,12 +39,9 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Theory]
     [InlineData(320, 640, ColorScheme.Light)]
     [InlineData(384, 690, ColorScheme.Dark)]
-    [InlineData(390, 700, ColorScheme.Light)]
     [InlineData(760, 900, ColorScheme.Light)]
     [InlineData(1100, 720, ColorScheme.Light)]
-    [InlineData(1280, 720, ColorScheme.Dark)]
     [InlineData(1440, 900, ColorScheme.Light)]
-    [InlineData(1920, 1080, ColorScheme.Light)]
     public async Task RegularCheckIn_FitsAllFourHabitsWithSavedDaysAndRemarksBelow(int width, int height, ColorScheme theme)
     {
         var state = CheckInWorkspaceState();

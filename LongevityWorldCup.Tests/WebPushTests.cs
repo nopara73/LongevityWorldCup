@@ -247,6 +247,95 @@ public sealed class WebPushTests
     }
 
     [Fact]
+    public async Task DeferredRetriesLeaveRoomForNewAnnouncementsInTheNextBatch()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var store = new WebPushStore(fixture.Database);
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        store.Subscribe(Subscription(), clock.GetUtcNow().AddMinutes(-1));
+        var ids = Enumerable.Range(0, 21).Select(i => fixture.Events.CreateCustomEvent(
+            $"Announcement {i}", "", clock.GetUtcNow().UtcDateTime.AddSeconds(i - 20),
+            deliveryTargets: new(false, false, false, false, false, SendToWebPush: true))).ToArray();
+        var requests = 0;
+        var status = HttpStatusCode.ServiceUnavailable;
+        var transport = Transport(Configured(), _ => { requests++; return new(status); });
+        var service = new WebPushAnnouncementService(fixture.Events, store, transport, new(fixture.Database),
+            new(fixture.Env), NullLogger<WebPushAnnouncementService>.Instance, clock, fixture.Athletes, fixture.ThreadsEvents);
+
+        await service.DispatchAsync();
+        Assert.Equal(20, requests);
+        Assert.Equal((0, 0, 0), store.Progress(ids[^1]));
+
+        status = HttpStatusCode.Created;
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await service.DispatchAsync();
+        Assert.Equal((0, 1, 1), store.Progress(ids[^1]));
+        Assert.Equal(21, requests);
+        Assert.All(ids[..^1], id => Assert.Equal((1, 0, 1), store.Progress(id)));
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await service.DispatchAsync();
+        Assert.Equal(41, requests);
+        Assert.All(ids, id => Assert.Equal((0, 1, 1), store.Progress(id)));
+        Assert.Empty(store.Pending());
+    }
+
+    [Fact]
+    public void DeferredDeviceDoesNotHideAnUntriedRecipientOrBlockFinalizationAfterOptOut()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var store = new WebPushStore(fixture.Database);
+        var now = DateTimeOffset.UtcNow;
+        store.Subscribe(Subscription("https://fcm.googleapis.com/send/one"), now.AddMinutes(-1));
+        store.Subscribe(Subscription("https://fcm.googleapis.com/send/two"), now.AddMinutes(-1));
+        var id = fixture.Events.CreateCustomEvent("Mixed recipients", "",
+            deliveryTargets: new(false, false, false, false, false, SendToWebPush: true));
+        store.Prepare(Assert.Single(store.Pending(now)), "{}", now);
+        var recipients = store.Recipients(id, now);
+
+        store.Record(id, recipients[0], "pending", "HTTP503", now.AddHours(1), now);
+        Assert.Equal(id, Assert.Single(store.Pending(now)).Id);
+        Assert.Equal(recipients[1], Assert.Single(store.Recipients(id, now)));
+        store.Record(id, recipients[1], "sent", null, null, now);
+        Assert.Empty(store.Pending(now));
+
+        store.Unsubscribe(recipients[0].Subscription);
+        Assert.Equal(id, Assert.Single(store.Pending(now)).Id);
+        Assert.Equal((0, 1, 1), store.Progress(id));
+    }
+
+    [Theory]
+    [InlineData("delay")]
+    [InlineData("date")]
+    [InlineData("network")]
+    public async Task RetryTimingAccountsForTimeSpentWaitingForTheProvider(string failure)
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var store = new WebPushStore(fixture.Database);
+        var clock = new Clock(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+        store.Subscribe(Subscription(), clock.GetUtcNow().AddMinutes(-1));
+        var id = fixture.Events.CreateCustomEvent("Slow provider", "",
+            deliveryTargets: new(false, false, false, false, false, SendToWebPush: true));
+        var delay = TimeSpan.FromMinutes(failure == "network" ? 2 : 5);
+        var transport = Transport(Configured(), _ =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(12));
+            if (failure == "network") throw new HttpRequestException();
+            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            response.Headers.RetryAfter = failure == "date" ? new(clock.GetUtcNow() + delay) : new(delay);
+            return response;
+        });
+        var service = new WebPushAnnouncementService(fixture.Events, store, transport, new(fixture.Database),
+            new(fixture.Env), NullLogger<WebPushAnnouncementService>.Instance, clock, fixture.Athletes, fixture.ThreadsEvents);
+
+        await service.DispatchAsync();
+
+        var due = clock.GetUtcNow() + delay;
+        Assert.Empty(store.Recipients(id, due.AddTicks(-1)));
+        Assert.Equal(1, Assert.Single(store.Recipients(id, due)).Attempts);
+    }
+
+    [Fact]
     public async Task ExpiredSubscriptions_AreRemovedAndNoSubscribersDoesNotBecomeABacklog()
     {
         using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
@@ -283,6 +372,22 @@ public sealed class WebPushTests
             + "\n\n" + new string('\u0001', 199) + "b" + new string('\u0301', 500);
         var escapedPayload = WebPushAnnouncementService.BuildPayload(new("abc", escaped, true, "", null), new(fixture.Env));
         Assert.True(Encoding.UTF8.GetByteCount(escapedPayload) <= WebPushTransport.MaxPayloadBytes);
+    }
+
+    [Fact]
+    public void AnnouncementLinksKeepAnIndividualAwardAndRespectWebsiteVisibility()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        string Destination(EventType type, bool visible)
+        {
+            using var payload = JsonDocument.Parse(WebPushAnnouncementService.BuildPayload(
+                new("award:1&é", "slug[juno_vale] badge[Age reduction]", visible, "", null, type), new(fixture.Env)));
+            return payload.RootElement.GetProperty("url").GetString()!;
+        }
+        Assert.Equal("/events?event=award%3A1%26%C3%A9", Destination(EventType.BadgeAward, true));
+        Assert.Equal("/athlete/juno-vale", Destination(EventType.Joined, false));
+        Assert.Equal("/contribute", Destination(EventType.DonationReceived, false));
+        Assert.Equal("/events", Destination(EventType.CustomEvent, false));
     }
 
     [Fact]
@@ -363,7 +468,8 @@ public sealed class WebPushTests
             Assert.Contains("Benjamin Garden", payload.RootElement.GetProperty("title").GetString());
             Assert.DoesNotContain("slug[", prepared.Payload);
             if (type == EventType.PhenoAgeTop10Change) Assert.Contains("Pheno Age", prepared.Payload);
-            Assert.Equal("/athlete/benjamin-garden", payload.RootElement.GetProperty("url").GetString());
+            // A tap opens the highlight itself, above its board.
+            Assert.Equal($"/events?event={rank}", payload.RootElement.GetProperty("url").GetString());
         }
         store.Subscribe(Subscription("https://fcm.googleapis.com/send/late"), now.GetUtcNow().AddSeconds(1));
         succeeds = true;
@@ -391,7 +497,7 @@ public sealed class WebPushTests
         });
         using var donationPayload = JsonDocument.Parse(payloadText);
         Assert.Contains("0.00961973 BTC", donationPayload.RootElement.GetProperty("title").GetString());
-        Assert.Equal("/contribute", donationPayload.RootElement.GetProperty("url").GetString());
+        Assert.Equal($"/events?event={donation.Id}", donationPayload.RootElement.GetProperty("url").GetString());
     }
     [Fact]
     public async Task PreparedPushStopsWhenTheAwardChangesHands()

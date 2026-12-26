@@ -66,6 +66,61 @@ public sealed class HighlightArticleBrowserTests(
     }
 
     [Fact]
+    public async Task SharedGroup_KeepsItsCardAndLocalYearUntilTheReaderFollowsItsDate()
+    {
+        var events = App.Services.GetRequiredService<EventDataService>();
+        var day = new DateTime(2025, 1, 1, 0, 15, 0, DateTimeKind.Utc);
+        events.CreateNewRankEvents(Enumerable.Range(1, 65).Select(i => ("siim_land", day.AddDays(i), 4, (string?)null)));
+        events.CreateBadgeAwardEvents([
+            ("siim_land", day, "Age reduction", "Global", null, 1, false, null, null),
+            ("siim_land", day, "Best domain – liver", "Global", null, 2, false, null, null)
+        ], skipIfExists: false);
+        var id = events.PublicFeed.Items.First(e => e.Type == EventType.BadgeAward && e.OccurredAtUtc == day).Id;
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, TimezoneId = "America/Los_Angeles", ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/events?badges=" + id);
+        var date = page.Locator(".shared-highlight-date[href]");
+        var selected = page.Locator(".event-pulse-cell[aria-current=date][data-day='2024-12-31']");
+        await Assertions.Expect(date).ToContainTextAsync("31 December 2024");
+        await Assertions.Expect(selected).ToBeVisibleAsync();
+        await Assertions.Expect(date).ToBeInViewportAsync();
+        await date.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#linked-highlight")).ToBeFocusedAsync();
+        await Assertions.Expect(selected).ToBeVisibleAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(date).ToBeFocusedAsync();
+        await Assertions.Expect(date).ToBeInViewportAsync();
+        await Assertions.Expect(selected).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task WithdrawnHighlight_DiscardsItsShareAndKeepsTheBoard()
+    {
+        var events = App.Services.GetRequiredService<EventDataService>();
+        var day = new DateTime(2025, 3, 5, 14, 0, 0, DateTimeKind.Utc);
+        events.CreateJoinedEventsForAthletes([("siim_land", day, null, null), ("tiat_lim", day.AddDays(1), null, null)]);
+        var id = events.PublicFeed.Items.Single(e => e.Type == EventType.Joined && e.OccurredAtUtc == day).Id;
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/events?event=" + id);
+        await page.Locator(".shared-highlight [data-lwc-share]").PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".lwc-share")).ToBeVisibleAsync();
+        await page.EvaluateAsync("""
+            async id => {
+                const remaining = (await window.getSharedEvents()).filter(item => item.Id !== id);
+                window.getSharedEvents = async () => remaining;
+                await window.loadEventsTable(Infinity, false, null, true, {live: true});
+            }
+            """, id);
+        await Assertions.Expect(page.Locator(".shared-highlight, #linked-highlight")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".lwc-share")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("tr.main-row").First).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task SharedDate_RevealsAnOlderMemberAgainAfterTheGroupCloses()
     {
         var events = App.Services.GetRequiredService<EventDataService>();
@@ -93,6 +148,7 @@ public sealed class HighlightArticleBrowserTests(
         await date.WaitForAsync();
         Assert.InRange(await page.EvaluateAsync<int>("window.initialRows"), 1, 40);
         await Assertions.Expect(date).ToContainTextAsync("17 March 2024");
+        await Assertions.Expect(page.Locator(".event-pulse-cell[aria-current=date][data-day='2024-3-17']")).ToBeVisibleAsync();
         await page.EvaluateAsync("document.documentElement.style.fontSize='200%'");
         Assert.True(await page.Locator(".shared-highlight").EvaluateAsync<bool>("card => card.scrollWidth <= card.clientWidth"));
         var member = page.Locator($".event-crowd-member.is-linked[data-event-id='{id}']");

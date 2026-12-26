@@ -89,7 +89,6 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
             "Opening a profile must never paint the game, including its exit animation.");
         await Assertions.Expect(page.Locator("#guessAgeContainer")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#athleteBio")).ToBeVisibleAsync();
-        await CaptureProfile(page, $"profile-no-game-flash-{width}");
     }
 
     [Theory]
@@ -124,10 +123,12 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll','true')");
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var response = await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => !document.querySelector('.leaderboard table tbody').hasAttribute('data-server-rendered') && document.getElementById('leaderboardStatus').textContent === 'Leaderboard loaded.'");
         await WaitForLocalStylesheetsAsync(page);
         Assert.Equal(initial, await ReadRows(page));
+        if (path == "/leaderboard" || path.StartsWith("/league/") || path.StartsWith("/flag/"))
+            await PageStructuredDataBrowserTests.AssertHydratedListAsync(page, response!);
         if (path == "/")
         {
             Assert.Equal(["", "2", "3"], await staticPage.Locator(".podium-rank").AllTextContentsAsync());
@@ -164,7 +165,6 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         var initial = await ProfileFacts(staticPage);
         Assert.False(string.IsNullOrWhiteSpace(initial[0]));
         Assert.DoesNotContain("Loading", initial[0]);
-        await CaptureProfile(staticPage, $"{slug}-{width}-initial");
 
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
@@ -191,7 +191,6 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
         Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth"));
         await card.EvaluateAsync("card => card.scrollTo({ top: 0, behavior: 'instant' })");
-        await CaptureProfile(page, $"{slug}-{width}-interactive");
         await page.Locator("#closeAthleteDetailsModal").ClickAsync();
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         Assert.Equal("/", new Uri(page.Url).AbsolutePath);
@@ -335,11 +334,4 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
 
     private static Task<string[]> ProfileFacts(IPage page) => page.EvaluateAsync<string[]>(
         "() => ['athleteName', 'athleteRankings', 'athleteBio', 'chronologicalAge', 'lowestPhenoAge', 'lowestBortzAge', 'ageReduction', 'ageReductionPercent', 'bortzAgeReduction', 'bortzAgeReductionPercent'].map(id => document.getElementById(id)?.textContent.trim() ?? '')");
-
-    private static async Task CaptureProfile(IPage page, string name)
-    {
-        var directory = Path.Combine(FindRepositoryRoot(), ".artifacts", "public-rendering");
-        Directory.CreateDirectory(directory);
-        await page.ScreenshotAsync(new() { Path = Path.Combine(directory, name + ".png") });
-    }
 }

@@ -1,7 +1,7 @@
 <link rel="stylesheet" href="{{ASSET_GUESS_MY_AGE_CSS}}">
 
 <div id="guessAgeContainer" class="gma-card">
-    <h3 class="gma-heading">Guess my age!</h3>
+    <h3 id="gmaHeading" class="gma-heading">Guess my age!</h3>
     <h3 class="chrono-age-heading" style="display: none;"><template data-gma-result-heading>My real age is:</template></h3>
     <p id="gmaStatus" class="smaller-text" role="status" aria-atomic="true" tabindex="-1" hidden></p>
     <div class="gma-slider-wrap gma-empty">
@@ -21,7 +21,7 @@
         <span id="gmaBubble">
             <output for="gmaRange" aria-hidden="true">?</output>
             <input id="gmaEntry" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off"
-                   maxlength="3" placeholder="?" aria-label="Type your guess in years" aria-describedby="gmaEntryError" />
+                   spellcheck="false" placeholder="?" aria-label="Type your guess in years" aria-describedby="gmaEntryError" />
         </span>
         <span id="gmaEntryError" role="alert" hidden>Enter 1–130</span>
     </div>
@@ -31,7 +31,7 @@
     <div class="gma-actions">
         <button id="gmaSkipAll" class="gma-btn gma-btn--ghost" style="display: none;" title="The Guess my age game will no longer appear for any athlete">Skip all</button>
         <button class="gma-btn gma-btn--ghost">Skip</button>
-        <button class="gma-btn gma-btn--primary" disabled>Submit</button>
+        <button class="gma-btn gma-btn--primary" aria-describedby="gmaStatus" disabled>Submit</button>
     </div>
 </div>
 

@@ -36,7 +36,7 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
                     Assert.Contains(condition.Value, new[] { 14d, 48d, 54d });
                     Assert.Equal(condition.Value == 54 ? "min" : "max", condition.Bound);
                     var threshold = condition.Value * fontSize;
-                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    foreach (var delta in condition.BoundaryOffsets)
                     {
                         var width = threshold + delta;
                         var diagnostics = await page.EvaluateAsync<double[]>("""
