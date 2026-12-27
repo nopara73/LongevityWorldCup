@@ -2572,14 +2572,17 @@
         previousEvents: number;
         previousSessions: number;
     } {
-        const sessionGroups = Array.from(groupBy(events, e => e.sessionHash).values());
-        const sessionCounts = sessionGroups.map(items => items.length);
-        const topSessionEvents = sessionCounts.length ? Math.max(...sessionCounts) : 0;
-        const noisySessions = sessionGroups.filter(isNoisySession).length;
+        const sessionGroups = groupBy(events, e => e.sessionHash);
+        let topSessionEvents = 0;
+        let noisySessions = 0;
+        for (const items of sessionGroups.values()) {
+            topSessionEvents = Math.max(topSessionEvents, items.length);
+            if (isNoisySession(items)) noisySessions++;
+        }
         return {
             events: events.length,
-            sessions: sessionGroups.length,
-            cleanSessions: Math.max(0, sessionGroups.length - noisySessions),
+            sessions: sessionGroups.size,
+            cleanSessions: sessionGroups.size - noisySessions,
             noisySessions,
             topSessionEvents,
             topSessionShare: events.length ? topSessionEvents / events.length : 0,
@@ -2590,12 +2593,16 @@
 
     function isNoisySession(events: DashboardEvent[]): boolean {
         if (events.length < 20) return false;
-        const bursts = collapseEventBursts(events);
-        const largestBurst = bursts.length ? Math.max(...bursts.map(group => group.count)) : 0;
-        const pageViews = events.filter(isPageViewEvent).length;
-        return largestBurst >= 20 ||
-            (events.length >= 40 && largestBurst / events.length >= 0.6) ||
-            (pageViews >= 20 && pageViews / events.length >= 0.6);
+        const counts = new Map<string, number>();
+        let pageViews = 0;
+        for (const event of events) {
+            const key = burstSignature(event);
+            const count = (counts.get(key) ?? 0) + (event.collapsedCount || 1);
+            if (count >= 20) return true;
+            counts.set(key, count);
+            if (isPageViewEvent(event)) pageViews++;
+        }
+        return pageViews >= 20 && pageViews / events.length >= 0.6;
     }
 
     function isPageViewEvent(event: DashboardEvent): boolean {
