@@ -40,6 +40,16 @@ public sealed partial class HighlightsTimelineBrowserTests
         // same indicator, including the reader's localized digits.
         await page.EvaluateAsync("() => loadEventsTable(null, false, null, true, { live: true })");
         await AssertReadingDayAsync(page, "reading-12");
+        // Only the bottom padding remains. Both indicators should now
+        // follow the first readable story.
+        await page.Locator("tr.main-row[data-event-id='reading-12']").EvaluateAsync("""
+            row => {
+                const band = row.parentElement.querySelector('.events-month-row');
+                const end = row.nextElementSibling.getBoundingClientRect().bottom;
+                scrollBy({ top: end - band.getBoundingClientRect().bottom - 8, behavior: 'instant' });
+            }
+            """);
+        await AssertReadingDayAsync(page, "reading-13");
         await page.EvaluateAsync("""
             () => {
                 const row = document.querySelector('tr.main-row[data-event-id="reading-61"]');
@@ -61,6 +71,8 @@ public sealed partial class HighlightsTimelineBrowserTests
         var chip = page.Locator(".events-month-row.is-pinned .events-day-chip");
         await Assertions.Expect(chip).ToHaveTextAsync(day!);
         await Assertions.Expect(chip).ToHaveAttributeAsync("aria-hidden", "true");
+        await Assertions.Expect(page.Locator(".event-pulse-cell[aria-current='date']"))
+            .ToHaveAttributeAsync("data-day", (await row.GetAttributeAsync("data-day"))!);
         Assert.True(await chip.EvaluateAsync<bool>("el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight"));
     }
 

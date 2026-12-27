@@ -1366,14 +1366,17 @@ const eventsPageAssets = document.currentScript.dataset;
         const update = () => {
             frame = 0;
             const first = table.tBodies[0]?.firstElementChild;
-            const stickyTop = first?.classList.contains('events-month-row') ? parseFloat(getComputedStyle(first).top) || 0 : 0;
+            const monthStyle = first?.classList.contains('events-month-row') ? getComputedStyle(first) : null;
+            const stickyTop = parseFloat(monthStyle?.top) || 0;
             const group = firstEndingAfter(table.tBodies, stickyTop, body => body.getBoundingClientRect().bottom);
             const bounds = group?.getBoundingClientRect();
             const heading = bounds?.top <= stickyTop && group.firstElementChild?.classList.contains('events-month-row')
                 ? group.firstElementChild : null;
             const band = heading?.getBoundingClientRect();
-            // Read the expanded story's end before writing either reading indicator.
-            const current = band ? firstEndingAfter(group._readingRows, band.bottom + 1, row => {
+            // Once less than a line remains below the band, follow the next
+            // readable story. An open story includes its expanded details.
+            const lineHeight = parseFloat(monthStyle?.lineHeight) || 1;
+            const current = band ? firstEndingAfter(group._readingRows, band.bottom + lineHeight, row => {
                 const end = row.classList.contains('is-open') && row.nextElementSibling?.classList.contains('details-row')
                     ? row.nextElementSibling : row;
                 return end.getBoundingClientRect().bottom;
