@@ -1514,11 +1514,18 @@ interface Window {
         }
     }
 
+    // Leaving a page saves its draft even when nothing was typed. Only a birth
+    // year or a marker makes a draft somebody's work.
+    function hasTypedBioageDraft(draft: BioageDraft | null, clock: BioageClock): boolean {
+        return !!draft && (!!draft.fields['dob-year']?.value
+            || Object.values(panelFields(clock)).some(id => draft.fields[id]?.value?.trim()));
+    }
+
     // A visitor can start on one clock and find their report suits the other.
     // The other clock opens with the same birth date, draw and every shared
-    // marker, unless it already has a draft of its own.
+    // marker, unless something was already typed into it.
     function carriedBioageDraft(clock: BioageClock): BioageDraft | null {
-        if (isUpdateMode() || getSessionItem(getBioageDraftKey(clock)) !== null) return null;
+        if (isUpdateMode() || hasTypedBioageDraft(readBioageDraft(clock, null, true), clock)) return null;
         const params = new URLSearchParams(window.location.search);
         if (params.get('fake') === '1' || hasPanelPrefill(clock, params) || getSessionItem('biomarkerData')) return null;
         const from: BioageClock = clock === 'pheno' ? 'bortz' : 'pheno';
