@@ -373,6 +373,7 @@ public sealed class BioageRankPreviewBrowserTests(
         else await neighbour.ClickAsync();
 
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
-        Assert.Equal(href, new Uri(page.Url).AbsolutePath);
+        // The address follows the dialog, so wait for it.
+        await Assertions.Expect(page).ToHaveURLAsync(new Uri(App.BaseAddress, href!).ToString());
     }
 }
