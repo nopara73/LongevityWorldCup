@@ -5,10 +5,19 @@ using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Processing;
 using System.Buffers.Text;
+using System.IO.Compression;
 
 namespace LongevityWorldCup.Website.Business;
 
-internal sealed record ApplicationImage(byte[] Bytes, string Extension);
+internal sealed record ApplicationImage(byte[] Bytes, string Extension)
+{
+    internal async Task WriteAsync(ZipArchive archive, string name, CancellationToken ct)
+    {
+        var entry = archive.CreateEntry($"{name}.{Extension}", CompressionLevel.NoCompression);
+        await using var output = await entry.OpenAsync(ct);
+        await output.WriteAsync(Bytes, ct);
+    }
+}
 
 internal sealed class ApplicationImages(ILogger logger)
 {

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using MimeKit;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Compression;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text;
@@ -472,7 +473,6 @@ namespace LongevityWorldCup.Website.Controllers
                     acceptedResponse = response;
                 }
 
-                // 1) Build a temp folder with profile + proofs + athlete.json
                 var includePhenoDifference = BiomarkerPanelRequirements.HasCompletePhenoPanel(scoringPanels.LastOrDefault());
                 var includeBortzDifference = !string.IsNullOrWhiteSpace(chronoBortzDifference);
                 var canonicalDifferences = SubmittedAgeDifferenceCalculator.Calculate(
@@ -504,12 +504,6 @@ namespace LongevityWorldCup.Website.Controllers
                         applicantData.Name);
                 }
                 AddReplyToIfValid(message, accountEmail, displayNameOrName);
-
-                var tempRoot = submissionWorkspace.RootPath;
-                var athleteFolder = Path.Combine(tempRoot, folderKey);
-                Directory.CreateDirectory(athleteFolder);
-
-                // 1a) Write athlete.json
 
                 object? athleteJsonObject;
                 if (isResultSubmissionOnly)
@@ -545,110 +539,102 @@ namespace LongevityWorldCup.Website.Controllers
                     });
                 }
 
-                var athleteJson = JsonSerializer.Serialize(athleteJsonObject, CachedJsonSerializerOptions);
-                await System.IO.File.WriteAllTextAsync(Path.Combine(athleteFolder, "athlete.json"), athleteJson, ct);
-
-                // 1b) Save profile picture
+                var attachmentFilename = $"{folderKey}.zip";
+                var zipPath = Path.Combine(submissionWorkspace.RootPath, attachmentFilename);
+                var crpNotes = GetReportedCrpNotes(applicantData);
                 string? applicationProfileImageId = null;
-                var hasSubmittedProfileImage = ApplicationImages.IsSubmittedImageData(applicantData.ProfilePic);
-                if (!string.IsNullOrWhiteSpace(applicantData.ProfilePic) && !hasSubmittedProfileImage
-                    && (!isEditSubmissionOnly || applicantData.ProfilePic.AsSpan().TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
+                await using (var archive = await ZipFile.OpenAsync(zipPath, ZipArchiveMode.Create, ct))
                 {
-                    _logger.LogError(
-                        "Application submission rejected because profile image was present but was not image data. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
-                        submissionId,
-                        submissionKind,
-                        profilePicLength);
-                    return await ProfileBadRequestWithStatsAsync("invalid_profile_image", "Please choose your profile picture again.").ConfigureAwait(false);
-                }
+                    // Recovery can have just the ZIP. Keep private lab wording outside
+                    // the files the reviewer extracts for publication.
+                    archive.Comment = string.Join(Environment.NewLine, crpNotes);
+                    await using (var json = await archive.CreateEntry("athlete.json").OpenAsync(ct))
+                        await JsonSerializer.SerializeAsync(json, athleteJsonObject, CachedJsonSerializerOptions, ct);
 
-                if (hasSubmittedProfileImage)
-                {
-                    var parsedProfile = ApplicationImages.Decode(applicantData.ProfilePic);
-                    if (parsedProfile is null)
+                    var hasSubmittedProfileImage = ApplicationImages.IsSubmittedImageData(applicantData.ProfilePic);
+                    if (!string.IsNullOrWhiteSpace(applicantData.ProfilePic) && !hasSubmittedProfileImage
+                        && (!isEditSubmissionOnly || applicantData.ProfilePic.AsSpan().TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
                     {
                         _logger.LogError(
-                            "Application submission rejected because profile image could not be parsed. SubmissionId={SubmissionId} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
+                            "Application submission rejected because profile image was present but was not image data. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
                             submissionId,
+                            submissionKind,
                             profilePicLength);
-                        return await ProfileBadRequestWithStatsAsync("profile_image_parse_failed", "Please choose your profile picture again.").ConfigureAwait(false);
+                        return await ProfileBadRequestWithStatsAsync("invalid_profile_image", "Please choose your profile picture again.").ConfigureAwait(false);
                     }
 
-                    var profileImage = _images.OptimizeProfile(parsedProfile, submissionId);
-                    if (profileImage is null)
-                        return await ProfileBadRequestWithStatsAsync("profile_image_processing_failed", "The profile image could not be processed. Please upload a smaller image and try again.").ConfigureAwait(false);
-
-                    // Match the published portrait after optimization, including on a recovered receipt.
-                    if (!isEditSubmissionOnly && !isResultSubmissionOnly)
-                        applicationProfileImageId = Convert.ToHexStringLower(SHA256.HashData(profileImage.Bytes));
-                    await System.IO.File.WriteAllBytesAsync(Path.Combine(athleteFolder, $"{folderKey}.{profileImage.Extension}"), profileImage.Bytes, ct);
-                }
-
-                // 1c) Save each proof
-                if (applicantData.ProofPics != null)
-                {
-                    int idx = 1;
-                    foreach (var b64 in applicantData.ProofPics)
+                    if (hasSubmittedProfileImage)
                     {
-                        var parsedProof = ApplicationImages.Decode(b64);
-                        if (parsedProof is null)
+                        var parsedProfile = ApplicationImages.Decode(applicantData.ProfilePic);
+                        if (parsedProfile is null)
                         {
                             _logger.LogError(
-                                "Application submission rejected because proof image could not be parsed. SubmissionId={SubmissionId} ProofIndex={ProofIndex} ProofDataUrlLength={ProofDataUrlLength}",
+                                "Application submission rejected because profile image could not be parsed. SubmissionId={SubmissionId} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
                                 submissionId,
-                                idx,
-                                b64?.Length ?? 0);
-                            return await ProofBadRequestWithStatsAsync("proof_parse_failed", $"Proof image {idx} could not be read. Please upload a smaller image or PDF page and try again.", idx).ConfigureAwait(false);
+                                profilePicLength);
+                            return await ProfileBadRequestWithStatsAsync("profile_image_parse_failed", "Please choose your profile picture again.").ConfigureAwait(false);
                         }
 
-                        var proofImage = _images.OptimizeProof(parsedProof, submissionId, idx);
-                        if (proofImage is null)
-                            return await ProofBadRequestWithStatsAsync("proof_processing_failed", $"Proof image {idx} could not be processed. Please upload a smaller image or PDF page and try again.", idx).ConfigureAwait(false);
+                        var profileImage = _images.OptimizeProfile(parsedProfile, submissionId);
+                        if (profileImage is null)
+                            return await ProfileBadRequestWithStatsAsync("profile_image_processing_failed", "The profile image could not be processed. Please upload a smaller image and try again.").ConfigureAwait(false);
 
-                        var proofName = $"proof_{idx}.{proofImage.Extension}";
-                        await System.IO.File.WriteAllBytesAsync(Path.Combine(athleteFolder, proofName), proofImage.Bytes, ct);
-                        idx++;
+                        // Match the published portrait after optimization, including on a recovered receipt.
+                        if (!isEditSubmissionOnly && !isResultSubmissionOnly)
+                            applicationProfileImageId = Convert.ToHexStringLower(SHA256.HashData(profileImage.Bytes));
+                        await profileImage.WriteAsync(archive, folderKey, ct);
                     }
 
-                    await TrackApplicationProofEventAsync(
-                        outcome: "succeeded",
-                        submissionKind: submissionKind,
-                        proofCount: applicantData.ProofPics.Count,
-                        errorCode: null,
-                        proofIndex: null,
-                        durationMs: ElapsedMilliseconds(startedAt),
-                        ct: ct).ConfigureAwait(false);
+                    if (applicantData.ProofPics != null)
+                    {
+                        int idx = 1;
+                        foreach (var b64 in applicantData.ProofPics)
+                        {
+                            var parsedProof = ApplicationImages.Decode(b64);
+                            if (parsedProof is null)
+                            {
+                                _logger.LogError(
+                                    "Application submission rejected because proof image could not be parsed. SubmissionId={SubmissionId} ProofIndex={ProofIndex} ProofDataUrlLength={ProofDataUrlLength}",
+                                    submissionId,
+                                    idx,
+                                    b64?.Length ?? 0);
+                                return await ProofBadRequestWithStatsAsync("proof_parse_failed", $"Proof image {idx} could not be read. Please upload a smaller image or PDF page and try again.", idx).ConfigureAwait(false);
+                            }
+
+                            var proofImage = _images.OptimizeProof(parsedProof, submissionId, idx);
+                            if (proofImage is null)
+                                return await ProofBadRequestWithStatsAsync("proof_processing_failed", $"Proof image {idx} could not be processed. Please upload a smaller image or PDF page and try again.", idx).ConfigureAwait(false);
+
+                            await proofImage.WriteAsync(archive, $"proof_{idx}", ct);
+                            idx++;
+                        }
+
+                        await TrackApplicationProofEventAsync(
+                            outcome: "succeeded",
+                            submissionKind: submissionKind,
+                            proofCount: applicantData.ProofPics.Count,
+                            errorCode: null,
+                            proofIndex: null,
+                            durationMs: ElapsedMilliseconds(startedAt),
+                            ct: ct).ConfigureAwait(false);
+                    }
                 }
 
-                // 2) Zip the folder
-                var zipPath = Path.Combine(tempRoot, $"{folderKey}.zip");
-                if (System.IO.File.Exists(zipPath))
-                    System.IO.File.Delete(zipPath);
-                System.IO.Compression.ZipFile.CreateFromDirectory(
-                    sourceDirectoryName: athleteFolder,
-                    destinationArchiveFileName: zipPath,
-                    compressionLevel: System.IO.Compression.CompressionLevel.Optimal,
-                    includeBaseDirectory: false
-                );
-                var crpNotes = GetReportedCrpNotes(applicantData);
-                if (crpNotes.Count > 0)
-                {
-                    // Recovery sometimes has only the ZIP. Archive comments stay outside the
-                    // athlete directory when the reviewer extracts it for publication.
-                    using var archive = System.IO.Compression.ZipFile.Open(zipPath, System.IO.Compression.ZipArchiveMode.Update);
-                    archive.Comment = string.Join(Environment.NewLine, crpNotes);
-                }
+                // Only a finalized ZIP is eligible for timeout recovery.
                 recoverableZipPath = zipPath;
                 recoverableFolderKey = folderKey;
                 var zipSizeBytes = new FileInfo(zipPath).Length;
 
-                // 3) Attach the ZIP
-                var attachmentFilename = $"{folderKey}.zip";
-                builder.Attachments.Add(attachmentFilename,
-                                        await System.IO.File.ReadAllBytesAsync(zipPath, ct),
-                                        new ContentType("application", "zip"));
+                // Read the ZIP directly while MailKit sends it. The workspace outlives the message.
+                await using var attachment = System.IO.File.OpenRead(zipPath);
+                builder.Attachments.Add(new MimePart("application", "zip")
+                {
+                    Content = new MimeContent(attachment),
+                    ContentDisposition = new ContentDisposition(ContentDisposition.Attachment),
+                    ContentTransferEncoding = ContentEncoding.Base64,
+                    FileName = attachmentFilename
+                });
 
-                // 3a) Prepare email body based on submission type
                 var paymentAmountUsd = hasFreePass ? 0m : applicantData.PaymentOffer?.AmountUsd ?? 0m;
                 var paymentCurrency = string.IsNullOrWhiteSpace(applicantData.PaymentOffer?.Currency)
                     ? "USD"

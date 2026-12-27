@@ -51,6 +51,9 @@ public sealed class SubmissionConfirmationTests
         Assert.Equal(payment != "free", response.PaymentRequired);
         Assert.Equal(payment == "unavailable" ? true : (bool?)null, response.PaymentUnavailable);
         Assert.Equal(archive ? 1 : 0, controller.Archives);
+        Assert.Equal("applicant_ada.zip", controller.AttachmentName);
+        if (archive)
+            Assert.Equal(await File.ReadAllBytesAsync(Path.Combine(f.Environment.ContentRootPath, "saved.zip")), controller.AttachmentBytes);
         if (kind != "application") Assert.Null(response.ProfileImageId);
         else if (archive)
         {
@@ -553,6 +556,8 @@ public sealed class SubmissionConfirmationTests
         NullLogger<ApplicationController>.Instance, f.Retries, new ApplicationPaymentStore(f.Database), f.Provider)
     {
         public string? AuditBody;
+        public string? AttachmentName;
+        public byte[]? AttachmentBytes;
         public int AuditAttempts;
         public int Archives;
         public bool CancelSuccessReport;
@@ -565,6 +570,14 @@ public sealed class SubmissionConfirmationTests
         {
             AuditAttempts++;
             AuditBody = message.TextBody;
+            var attachment = Assert.IsType<MimePart>(Assert.Single(message.Attachments));
+            AttachmentName = attachment.FileName;
+            if (archive)
+            {
+                using var bytes = new MemoryStream();
+                attachment.Content!.DecodeTo(bytes);
+                AttachmentBytes = bytes.ToArray();
+            }
             Assert.Equal("reviewer@example.test", Assert.Single(message.To.Mailboxes).Address);
             return archive ? Task.FromException(new IOException("audit unavailable")) : Task.CompletedTask;
         }
