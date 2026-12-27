@@ -196,9 +196,10 @@ public sealed class CustomEventImageService
 
     private LayoutResult FindBestLayout(IReadOnlyList<CustomEventSegment> segments, CancellationToken ct)
     {
+        var tokens = Tokenize(segments);
         for (var fontSize = FontMax; ; fontSize -= 1f)
         {
-            var layouts = BuildLayouts(segments, fontSize, ct);
+            var layouts = BuildLayouts(tokens, fontSize, ct);
             var bestFit = layouts.Where(x => x.Fits).MaxBy(ScoreLayout);
             if (bestFit is not null)
                 return bestFit;
@@ -210,11 +211,12 @@ public sealed class CustomEventImageService
         }
     }
 
+    private static int MaxLines(float lineHeight) => (int)((CardMaxHeight - VerticalPadding * 2 + 0.5f) / lineHeight);
+
     private static LayoutResult LimitToCard(LayoutResult layout)
     {
         var lineHeight = LineHeightFor(layout.FontSize);
-        var maxLines = (int)((layout.CardHeight - VerticalPadding * 2 + 0.5f) / lineHeight);
-        var lines = layout.Lines.Take(maxLines).ToArray();
+        var lines = layout.Lines.Take(MaxLines(lineHeight)).ToArray();
         var last = lines[^1].Runs.ToList();
         var maxWidth = layout.CardWidth - (HorizontalPadding + HorizontalTextSafetyInset) * 2;
         var marker = new WrappedRun("…", CustomEventTextStyle.Regular,
@@ -236,14 +238,13 @@ public sealed class CustomEventImageService
         };
     }
 
-    private IReadOnlyList<LayoutResult> BuildLayouts(IReadOnlyList<CustomEventSegment> segments, float fontSize, CancellationToken ct)
+    private IReadOnlyList<LayoutResult> BuildLayouts(IReadOnlyList<CustomEventSegment> tokens, float fontSize, CancellationToken ct)
     {
         var regularFamily = _regularFamily ?? throw new InvalidOperationException("Regular font was not loaded.");
         var boldFamily = _boldFamily ?? throw new InvalidOperationException("Bold font was not loaded.");
         var regularFont = regularFamily.CreateFont(fontSize, FontStyle.Regular);
         var boldFont = boldFamily.CreateFont(fontSize, FontStyle.Bold);
         var measurements = new RunMeasurements(regularFont, boldFont, ct);
-        var tokens = measurements.MeasureRuns(segments);
         var layouts = new List<LayoutResult>();
 
         for (var cardWidth = CardMinWidth; cardWidth <= CardMaxWidth; cardWidth += CardWidthStep)
@@ -300,6 +301,18 @@ public sealed class CustomEventImageService
             runs.RemoveAt(runs.Count - 1);
     }
 
+    // A whitespace run must stop at a hard break, including after trailing spaces.
+    private static List<CustomEventSegment> Tokenize(IReadOnlyList<CustomEventSegment> segments)
+    {
+        var tokens = new List<CustomEventSegment>();
+        foreach (var segment in segments)
+        {
+            foreach (var match in Regex.EnumerateMatches(segment.Text, @"\n|[^\S\n]+|\S+"))
+                tokens.Add(new CustomEventSegment(segment.Text.Substring(match.Index, match.Length), segment.Style));
+        }
+        return tokens;
+    }
+
     // Measurements and word breaks are valid for every candidate width at
     // this font size. Discard them when the layout moves to a smaller font.
     private sealed class RunMeasurements(Font regular, Font bold, CancellationToken ct)
@@ -308,22 +321,7 @@ public sealed class CustomEventImageService
         private readonly Dictionary<string, int[]> _breaks = new(StringComparer.Ordinal);
         public float LineHeight { get; } = LineHeightFor(regular.Size);
 
-        public List<WrappedRun> MeasureRuns(IReadOnlyList<CustomEventSegment> segments)
-        {
-            var runs = new List<WrappedRun>();
-            foreach (var segment in segments)
-            {
-                foreach (var text in Regex.Split(segment.Text, "(\n|\\s+)"))
-                {
-                    if (text.Length != 0)
-                        runs.Add(Measure(text, segment.Style));
-                }
-            }
-
-            return runs;
-        }
-
-        private WrappedRun Measure(string text, CustomEventTextStyle style)
+        public WrappedRun Measure(string text, CustomEventTextStyle style)
         {
             if (_runs.TryGetValue((text, style), out var run)) return run;
 
@@ -375,11 +373,11 @@ public sealed class CustomEventImageService
         }
     }
 
-    private static WrappedLayout WrapSegments(List<WrappedRun> tokens, RunMeasurements measurements, int maxWidth)
+    private static WrappedLayout WrapSegments(IReadOnlyList<CustomEventSegment> tokens, RunMeasurements measurements, int maxWidth)
     {
         var lines = new List<WrappedLine>();
         var currentSegments = new List<WrappedRun>();
-        var maxLines = (int)((CardMaxHeight - VerticalPadding * 2 + 0.5f) / measurements.LineHeight);
+        var maxLines = MaxLines(measurements.LineHeight);
         var currentWidth = 0f;
         var maxLineWidth = 0f;
 
@@ -396,9 +394,10 @@ public sealed class CustomEventImageService
             currentWidth = 0f;
         }
 
-        foreach (var token in tokens)
+        foreach (var (text, style) in tokens)
         {
             if (lines.Count > maxLines) break;
+            var token = measurements.Measure(text, style);
             if (token.Text == "\n")
             {
                 FlushLine(true);
@@ -440,8 +439,7 @@ public sealed class CustomEventImageService
         if (lines.Count == 0)
             lines.Add(new WrappedLine(Array.Empty<WrappedRun>(), 0f));
 
-        var lineHeight = measurements.LineHeight;
-        return new WrappedLayout(lines.ToArray(), maxLineWidth, lines.Count * lineHeight, lineHeight);
+        return new WrappedLayout(lines.ToArray(), maxLineWidth, lines.Count * measurements.LineHeight);
     }
 
     private void DrawCard(Image<Rgba32> image, LayoutResult layout)
@@ -712,7 +710,7 @@ public sealed class CustomEventImageService
     }
 
     private sealed record WrappedLine(IReadOnlyList<WrappedRun> Runs, float Width);
-    private sealed record WrappedLayout(IReadOnlyList<WrappedLine> Lines, float MaxLineWidth, float TotalHeight, float LineHeight);
+    private sealed record WrappedLayout(IReadOnlyList<WrappedLine> Lines, float MaxLineWidth, float TotalHeight);
     private sealed record LayoutResult(
         float FontSize,
         Font RegularFont,

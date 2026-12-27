@@ -93,7 +93,8 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
         Assert.NotNull(next);
         Assert.NotEqual(first.Value.PublicUrl, next.Value.PublicUrl);
         Assert.Equal(original, await File.ReadAllBytesAsync(first.Value.FullPath));
-        Assert.Equal(first, await images.RenderAsync(id, announcement, _ => "Sample Athlete"));
+        var withTrailingSpaces = announcement.Replace(".\n", ".  \n");
+        Assert.Equal(first, await images.RenderAsync(id, withTrailingSpaces, _ => "Sample Athlete"));
 
         using var client = sharedFactory.CreateClient();
         foreach (var asset in new[] { first.Value, next.Value })
