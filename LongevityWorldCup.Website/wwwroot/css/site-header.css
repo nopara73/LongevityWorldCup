@@ -2650,7 +2650,10 @@ body.site-menu-open {
 @media (scripting: enabled) {
     body:not(.play-flow-route, .has-site-menu) :is(.site-header-actions, .site-sticky-actions)::after {
         content: "";
-        flex: 0 0 var(--site-nav-toggle);
+        /* Match the button's intrinsic width. A flex basis alone lets
+           WebKit and Firefox wrap this space onto a second line. */
+        flex: none;
+        width: var(--site-nav-toggle);
         height: var(--site-nav-toggle);
     }
 }
