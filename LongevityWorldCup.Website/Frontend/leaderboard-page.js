@@ -4873,12 +4873,29 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
             (!generations.length || generations.includes(athlete.generation.toLowerCase())) &&
             (!exclusiveLeagues.length || exclusiveLeagues.includes((athlete.exclusiveLeague || '').toLowerCase()));
     };
+    const flagsByView = new Map();
+    const candidates = state => {
+        const athletes = getAthletesForView(state.view);
+        if (state.flags.length !== 1) return athletes;
+        // The sidebar asks for each flag in order. Preserve the view's order
+        // in each group without rescanning the whole field for every flag.
+        if (!flagsByView.has(state.view)) {
+            const groups = new Map();
+            for (const athlete of athletes) {
+                const key = athlete.flagFilterKey;
+                if (!groups.has(key)) groups.set(key, []);
+                groups.get(key).push(athlete);
+            }
+            flagsByView.set(state.view, groups);
+        }
+        return flagsByView.get(state.view).get(getFlagFilterKey(state.flags[0])) ?? [];
+    };
     const getField = state => {
         const key = JSON.stringify([state.view, state.divisions, state.flags, state.generations, state.exclusiveLeagues, state.leagueTracks]);
         if (leaderboardSearchFields.has(key)) return leaderboardSearchFields.get(key);
         const filtersUsed = hasActiveLeaderboardFilterState(state);
         const matches = cohortFilter(state);
-        const cohort = getAthletesForView(state.view).filter(matches);
+        const cohort = candidates(state).filter(matches);
 
         // Fix rank and displayed precision before search or the display limit.
         // Keep these on entries so sidebar previews cannot mutate the table's athletes.
