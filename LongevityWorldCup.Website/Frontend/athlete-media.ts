@@ -77,6 +77,47 @@ function loadStyle(url: string) {
     });
 }
 
+// A profile followed from a story closes back onto that story, the way a
+// profile opened in place closes back onto its page. The story's page notes
+// the link it left by; the profile adopts the story as its calling page.
+const returnKey = 'lwc.athlete-media.profile-return';
+document.addEventListener('click', event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href^="/athlete/"]') : null;
+    if (!link?.closest('#athlete-media, dialog.am-dialog')) return;
+    history.replaceState({ ...history.state, storyVia: link.getAttribute('href') }, '');
+    try {
+        sessionStorage.setItem(returnKey, JSON.stringify({ from: location.href, to: link.href }));
+    } catch { /* Without storage, closing the profile reveals the board as before. */ }
+}, true);
+
+function adoptStoryReturn() {
+    const state = history.state;
+    const depth = state?.athleteDialogDepth;
+    if (state?.modal !== 'details' || (Number.isInteger(depth) && depth > 0)) return;
+    let saved: { from?: unknown; to?: unknown } | null = null;
+    try { saved = JSON.parse(sessionStorage.getItem(returnKey) ?? 'null'); } catch { return; }
+    const current = window.navigation?.currentEntry;
+    const previous = current && window.navigation!.entries()[current.index - 1];
+    if (!saved || !previous || previous.url !== saved.from || current.url !== saved.to) return;
+    // One visit above the story: every close control now steps back onto it.
+    history.replaceState({ ...state, athleteDialogDepth: 1 }, '');
+}
+adoptStoryReturn();
+
+// Back on the story, focus lands on the name that was followed.
+function returnToFollowedLink() {
+    const via = history.state?.storyVia;
+    if (typeof via !== 'string') return false;
+    const scope = document.querySelector('dialog.am-dialog[open]') ?? document.getElementById('athlete-media');
+    const link = [...scope?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? []].find(a => a.getAttribute('href') === via);
+    if (!link) return false;
+    history.replaceState({ ...history.state, storyVia: undefined }, '');
+    link.focus({ preventScroll: true, focusVisible: true });
+    return true;
+}
+window.addEventListener('pageshow', event => { if (event.persisted) returnToFollowedLink(); });
+
 // Use current public names and portraits. A withdrawn profile cannot leave a
 // broken profile link in a panel, even with an older cached catalog.
 export async function loadStories(assets: DOMStringMap, roster: Athlete[]): Promise<Story[]> {
@@ -418,7 +459,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
                     row.scrollIntoView({ block: 'nearest' });
             } else if (wasOpen) focus = dialog.querySelector<HTMLElement>('[aria-pressed=true]') ?? focus;
         }
-        focus.focus({preventScroll:true});
+        if (!(item && returnToFollowedLink())) focus.focus({preventScroll:true});
     }
     const link = (story: Story) => '/stories#story/' + encodeURIComponent(story.id);
     let copyAttempt = 0;
@@ -551,6 +592,7 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     const items = stories.filter(s => s.people.some(p => p.slug === slug));
     const person = items[0]?.people.find(p => p.slug === slug);
     if (!person) return;
+    adoptStoryReturn();
     const isNew = prepareCollection(slug,items);
     const button = document.createElement('button');
     button.type = 'button';
@@ -771,6 +813,7 @@ function browse(root: HTMLElement, stories: Story[]) {
     window.addEventListener('storage',syncViewed);
     document.body.addEventListener('story-viewed',syncViewed);
     restore();
+    returnToFollowedLink();
     root.addEventListener('click', e => {
         if (!(e.target instanceof Element)) return;
         const link = e.target.closest<HTMLAnchorElement>('#am-directory, #am-selection a[href="/stories"], .am-people-list a');

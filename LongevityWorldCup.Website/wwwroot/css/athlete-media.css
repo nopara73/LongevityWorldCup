@@ -227,6 +227,8 @@ dialog.am-dialog .am-credits :is(a,span,small) { font-size:14px; }
 dialog.am-dialog .am-credits small { color:var(--am-muted); text-transform:capitalize; }
 dialog.am-dialog .am-credits a { gap:7px; font-weight:bold; min-height:38px; }
 dialog.am-dialog .am-credits a:hover { color:var(--am-teal); text-decoration:underline; }
+/* A name followed to its profile comes back ringed together with its portrait. */
+dialog.am-dialog .am-credits a:focus-visible { border-radius:99px; outline-offset:4px; }
 .am-credits .am-portrait { height:33px; width:33px; border:1px solid #ffffff70; }
 
 .am-primary { flex:none; display:flex; flex-direction:column; padding:14px 32px 26px; }

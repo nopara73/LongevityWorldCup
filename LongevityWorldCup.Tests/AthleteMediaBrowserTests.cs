@@ -121,8 +121,10 @@ public sealed class AthleteMediaBrowserTests(
         await page.Locator(".am-items button").Filter(new() { HasText = "Four sleep trackers" }).ClickAsync();
         await page.Locator(".am-credits a[href='/athlete/siim-land']").ClickAsync();
         await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync("Siim Land");
-        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#detailsModal .am-badge")).ToBeVisibleAsync();
+        await page.Locator("#closeAthleteDetailsModal").ClickAsync();
         await Assertions.Expect(page.Locator(".am-detail h2")).ToContainTextAsync("Four sleep trackers");
+        await Assertions.Expect(page.Locator(".am-credits a[href='/athlete/siim-land']")).ToBeFocusedAsync();
         await page.Locator(".am-detail [data-close]").ClickAsync();
         await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "Inside Dave Pascoe" })).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "basement herb garden" })).ToHaveCountAsync(0);
