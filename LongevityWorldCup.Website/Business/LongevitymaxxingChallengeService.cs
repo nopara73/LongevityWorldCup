@@ -3052,7 +3052,7 @@ public sealed partial class LongevitymaxxingChallengeService
         var best = new CategoryTotals(
             scores.Values.Max(s => s.Sleep), scores.Values.Max(s => s.Exercise),
             scores.Values.Max(s => s.Nutrition), scores.Values.Max(s => s.Vices));
-        var athleteTieBreaks = BuildAthleteTieBreaks();
+        var athleteTieBreaks = GetAthleteTieBreaks();
         var rows = participants.Select(p =>
         {
             var score = scores[p.Id];
@@ -3240,18 +3240,43 @@ public sealed partial class LongevitymaxxingChallengeService
         return true;
     }
 
-    private Dictionary<string, AthleteTieBreak> BuildAthleteTieBreaks()
+    private readonly Lock _athleteTieBreakLock = new();
+    private string? _athleteTieBreakETag;
+    private IReadOnlyDictionary<string, AthleteTieBreak> _athleteTieBreaks =
+        new Dictionary<string, AthleteTieBreak>(StringComparer.OrdinalIgnoreCase);
+
+    private IReadOnlyDictionary<string, AthleteTieBreak> GetAthleteTieBreaks()
+    {
+        if (_athletes is null) return _athleteTieBreaks;
+        lock (_athleteTieBreakLock)
+        {
+            var (tag, snapshot) = _athletes.GetAthletesIfChanged(_athleteTieBreakETag);
+            if (snapshot is not null)
+            {
+                _athleteTieBreaks = BuildAthleteTieBreaks(snapshot);
+                _athleteTieBreakETag = tag;
+            }
+            return _athleteTieBreaks;
+        }
+    }
+
+    private static Dictionary<string, AthleteTieBreak> BuildAthleteTieBreaks(JsonArray snapshot)
     {
         var result = new Dictionary<string, AthleteTieBreak>(StringComparer.OrdinalIgnoreCase);
-        var snapshot = _athletes?.GetAthletesSnapshot();
-        if (snapshot is null)
-            return result;
-
         var placements = snapshot.OfType<JsonObject>()
             .Where(athlete => !string.IsNullOrWhiteSpace(athlete["AthleteSlug"]?.GetValue<string>()))
             .Select(TryReadCurrentPlacement)
             .OfType<int>()
-            .ToArray();
+            .OrderDescending();
+        // The first occurrence of a rank excludes everyone tied at that rank.
+        var athletesBehind = new Dictionary<int, int>();
+        var count = 0;
+        foreach (var placement in placements)
+        {
+            athletesBehind.TryAdd(placement, count);
+            count++;
+        }
+
         foreach (var athlete in snapshot.OfType<JsonObject>())
         {
             var slug = athlete["AthleteSlug"]?.GetValue<string>();
@@ -3264,7 +3289,7 @@ public sealed partial class LongevitymaxxingChallengeService
                 placement,
                 AthleteBirthDate.ReadUtc(athlete))
             {
-                AthletesBehind = placement is { } rank ? placements.Count(otherRank => otherRank > rank) : 0
+                AthletesBehind = placement is { } rank ? athletesBehind[rank] : 0
             };
             foreach (var key in BuildAthleteTieBreakKeys(slug))
                 result[key] = tieBreak;

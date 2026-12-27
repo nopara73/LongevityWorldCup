@@ -16,7 +16,9 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         var window = GetLeaderboardScoringWindow(settings, now);
         var score = new ParticipantScores(settings, participant, byDay, window.StartDay, window.EndDay);
-        var athlete = GetAthleteTieBreak(BuildAthleteTieBreaks(), participant.AthleteSlug);
+        var athlete = participant.AthleteSlug is null
+            ? AthleteTieBreak.None
+            : GetAthleteTieBreak(GetAthleteTieBreaks(), participant.AthleteSlug);
         return new(score.TotalPoints, athlete.AthletesBehind);
     }
 }
