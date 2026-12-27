@@ -656,6 +656,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         html = html.Replace("class=\"podium\" aria-busy=\"true\" style=\"display:none;\"", $"class=\"podium\" data-server-rendered=\"true\" aria-busy=\"false\" style=\"display:{podiumDisplay};\"", StringComparison.Ordinal);
                         table = new LeaderboardSnapshot(selection.IsDefault ? visible.Skip(3).ToList() : visible);
                     }
+                    if (!isPreview && !selection.ByFlag)
+                        html = html.Replace("<!--LEADERBOARD-INITIAL-RAIL-->", $"<script>reserveRankRail({total})</script>", StringComparison.Ordinal);
                     var archivesOnly = table.Rows.Count == 0 && selection.Archives.Count > 0;
                     if (archivesOnly)
                         html = html.Replace("id=\"leaderboardColumns\"", "id=\"leaderboardColumns\" hidden", StringComparison.Ordinal);

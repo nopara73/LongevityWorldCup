@@ -19,6 +19,60 @@ public sealed partial class LeaderboardFeelBrowserTests
     }
 
     [Theory]
+    [InlineData("/leaderboard", 390)]
+    [InlineData("/leaderboard", 768)]
+    [InlineData("/leaderboard?sort=pheno&then=age", 390)]
+    public async Task Rail_KeepsTheFirstScoresInPlaceWhileScriptsLoad(string path, int width)
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 900 },
+            HasTouch = true, IsMobile = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/js/leaderboard-feel.js*", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        var rows = page.Locator(Rows);
+        static Task<double[]> ReadAsync(ILocator rows) => rows.EvaluateAllAsync<double[]>("""
+            async rows => {
+                await document.fonts.ready;
+                return rows.slice(0, 5).flatMap(row => {
+                    const name = row.querySelector('.athlete-name').getBoundingClientRect();
+                    const value = row.querySelector('.leaderboard-order-value') || row.querySelector('.age-reduction');
+                    const range = document.createRange();
+                    range.selectNodeContents(value);
+                    return [name.left, range.getBoundingClientRect().right, row.getBoundingClientRect().height];
+                });
+            }
+            """);
+        double[] firstPaint;
+        try
+        {
+            await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.Commit });
+            await page.Locator(".server-rendered-leaderboard-row").Nth(4).WaitForAsync();
+            await page.Locator("#leaderboardBackAction").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+            await Assertions.Expect(page.Locator(".lb-rail")).ToHaveCountAsync(0);
+            firstPaint = await ReadAsync(rows);
+        }
+        finally { release.TrySetResult(); }
+
+        // The held script registers the rail at DOMContentLoaded. The ranking
+        // becomes interactive separately, once the athlete data is ready.
+        await page.Locator(".lb-rail").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await page.WaitForFunctionAsync("() => document.getElementById('leaderboardStatus').textContent === 'Leaderboard loaded.'");
+        await page.Locator("#athleteLeaderboard.has-rank-rail").WaitForAsync();
+        var ready = await ReadAsync(rows);
+        Assert.Equal(15, firstPaint.Length);
+        Assert.Equal(firstPaint.Length, ready.Length);
+        for (var i = 0; i < ready.Length; i++)
+            Assert.InRange(Math.Abs(firstPaint[i] - ready[i]), 0, 1);
+    }
+
+    [Theory]
     [InlineData(390)]
     [InlineData(768)]
     public async Task Rail_ReflowsTicksWithThePinnedHeadWithoutReplacingFocusedTargets(int width)

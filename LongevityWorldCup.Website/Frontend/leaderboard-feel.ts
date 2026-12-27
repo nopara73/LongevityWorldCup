@@ -15,6 +15,10 @@
 // the shared gate (first trusted press) and prefers-reduced-motion keeps all of
 // it off; the rail still works without motion.
 
+// The full leaderboard's head reserves space while the server rows are parsed.
+declare const rankRailViewport: MediaQueryList;
+declare function reserveRankRail(count: number, fontSize?: string): boolean;
+
 function initializeLeaderboardFeel(): void {
     const main = document.querySelector<HTMLElement>('main[data-leaderboard-page="full"]');
     const board = document.getElementById("athleteLeaderboard");
@@ -27,7 +31,6 @@ function initializeLeaderboardFeel(): void {
     const root = document.documentElement;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const motionChanges = window.matchMedia(reduced.media);
-    const phone = window.matchMedia("(max-width: 768px)");
     const rowSelector = "tr[data-athlete-name]";
 
     function moving(): boolean {
@@ -72,10 +75,9 @@ function initializeLeaderboardFeel(): void {
         const headHeight = head.getBoundingClientRect().height;
         const stuck = box.top < top - 1 && box.bottom > top + headHeight * 2;
         if ((board!.dataset["headStuck"] === "true") !== stuck) {
-            // Folding the sponsor note must not move the rows beneath a pointer
-            // or keyboard focus. Keep the head's flow height while its contents
-            // condense; natural content growth can still enlarge the table row.
-            head.style.height = stuck ? `${headHeight}px` : "";
+            // Only the table layout folds a sponsor note. On phones the head
+            // is a block and must grow when the score wraps onto a second line.
+            head.style.height = stuck && getComputedStyle(head).display === "table-header-group" ? `${headHeight}px` : "";
             board!.dataset["headStuck"] = String(stuck);
         }
         if (!stuck) return;
@@ -265,22 +267,18 @@ function initializeLeaderboardFeel(): void {
         railDirty = false;
         balloonRow = null;
         railFont = getComputedStyle(root).fontSize;
-        const fits = phone.matches && window.innerWidth >= 360 && window.innerHeight >= 500
-            && parseFloat(railFont) <= 20 && !byFlag?.checked;
-        railRows = fits ? shownRows() : [];
+        railRows = rankRailViewport.matches && !byFlag?.checked ? shownRows() : [];
         const count = railRows.length;
-        if (count >= 30) {
-            // Place the fixed scrubber inside the board, including with classic scrollbars.
-            const inset = document.documentElement.clientWidth - board!.getBoundingClientRect().right;
-            rail.style.right = `${inset + 2}px`;
-        }
-        board!.classList.toggle("has-rank-rail", count >= 30);
-        if (count < 30) {
+        if (!reserveRankRail(count, railFont)) {
+            railRows = [];
             tickKey = "";
             if (track.childElementCount) track.replaceChildren();
             hideRail();
             return;
         }
+        // Place the fixed scrubber inside the board, including with classic scrollbars.
+        const inset = document.documentElement.clientWidth - board!.getBoundingClientRect().right;
+        rail.style.right = `${inset + 2}px`;
         const stops = [0, 0.25, 0.5, 0.75, 1].map(fraction => Math.min(count - 1, Math.round(fraction * (count - 1))));
         const marks = [...new Set(stops)].map(index => ({ index, section: false }));
         const separator = body.querySelector<HTMLTableRowElement>("tr.tier-separator");
@@ -392,7 +390,7 @@ function initializeLeaderboardFeel(): void {
         }
         if (!track.isConnected) rail.prepend(track);
         if (railDirty) buildRail();
-        if (railRows.length < 30) return;
+        if (!railRows.length) return;
         const sticky = stickyTop();
         const headHeight = head.getBoundingClientRect().height;
         const line = sticky + headHeight + 8;
@@ -513,7 +511,7 @@ function initializeLeaderboardFeel(): void {
     if (typeof ResizeObserver === "function") {
         new ResizeObserver(() => {
             if (landing && Math.abs(window.scrollY - landing.y) <= 1) alignLanding();
-            if (phone.matches && railFont !== getComputedStyle(root).fontSize) railDirty = true;
+            if (rankRailViewport.matches && railFont !== getComputedStyle(root).fontSize) railDirty = true;
             queueHead();
             queueRail();
         }).observe(table);

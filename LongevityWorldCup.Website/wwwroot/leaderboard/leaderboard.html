@@ -9,6 +9,15 @@
     <link rel="stylesheet" href="{{ASSET_LEADERBOARD_FEEL_CSS}}">
     <link rel="stylesheet" href="{{ASSET_LEADERBOARD_LANE_CSS}}">
     <script>
+        // Reserve space before the first scores are painted. Use the same
+        // rule when the field, viewport or text size changes.
+        const rankRailViewport = matchMedia('(min-width: 360px) and (max-width: 768px) and (min-height: 500px)');
+        function reserveRankRail(count, fontSize) {
+            const fits = count >= 30 && rankRailViewport.matches &&
+                parseFloat(fontSize ?? getComputedStyle(document.documentElement).fontSize) <= 20;
+            return document.getElementById('athleteLeaderboard').classList.toggle('has-rank-rail', fits);
+        }
+
         // A native handoff must capture the parsed board, not an empty body.
         // Ordinary loads keep their progressive server-rendered content.
         if (document.activeViewTransition && window.navigation?.activation?.from?.url

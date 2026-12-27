@@ -622,7 +622,9 @@ interface Window {
         if (document.activeElement !== next) return;
         const rect = next.getBoundingClientRect();
         const header = parseFloat(getComputedStyle(root).scrollPaddingTop) || 64;
-        const outOfView = rect.top < header + 4 || rect.bottom > window.innerHeight - 12;
+        // Result links reserve extra space for the pinned tools and table headings.
+        const margin = parseFloat(getComputedStyle(next).scrollMarginTop) || 0;
+        const outOfView = rect.top < header + Math.max(4, margin) || rect.bottom > window.innerHeight - 12;
         if (outOfView) next.scrollIntoView({ block: direction < 0 ? "start" : "nearest", inline: "nearest", behavior: reduced.matches ? "auto" : "smooth" });
         else {
             const scroller = next.closest<HTMLElement>("[data-lwc-scroller], .view-switcher-chips, .leaderboard-selection-chips, .table-wrapper, .archive-table-wrapper");
@@ -640,25 +642,26 @@ interface Window {
     }
 
     function moveInRows(body: Element, current: HTMLElement, key: string): boolean {
-        const rows = Array.from(body.children).filter(row => row instanceof HTMLTableRowElement && visible(row) && focusablesIn(row).length > 0);
+        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return false;
         const row = current.closest("tr");
-        if (!row) return false;
-        const index = rows.indexOf(row);
-        if (index < 0) return false;
-        const column = Math.max(0, focusablesIn(row).indexOf(current));
-        let target = index;
-        if (key === "ArrowDown") target = index + 1;
-        else if (key === "ArrowUp") target = index - 1;
-        else if (key === "Home") target = 0;
-        else if (key === "End") target = rows.length - 1;
-        else return false;
-        if (target < 0 || target >= rows.length) { pulseRing("bump", key === "ArrowUp" ? -1 : 1); return true; }
-        const nextRow = rows[target];
-        if (!nextRow) return false;
-        const candidates = focusablesIn(nextRow);
-        const next = candidates[Math.min(column, candidates.length - 1)];
-        if (!next) return false;
-        settleFocus(next, target < index ? -1 : 1);
+        if (!row || row.parentElement !== body || !visible(row)) return false;
+        const actions = focusablesIn(row);
+        if (!actions.length) return false;
+        const column = Math.max(0, actions.indexOf(current));
+
+        // Walk only as far as the next usable row. Checking every control
+        // on the full leaderboard would force layout on each keystroke.
+        const step = key === "ArrowUp" || key === "End" ? "previousElementSibling" : "nextElementSibling";
+        const start = key === "Home" ? body.firstElementChild : key === "End" ? body.lastElementChild : row[step];
+        for (let target = start; target; target = target[step]) {
+            if (!(target instanceof HTMLTableRowElement) || !visible(target)) continue;
+            const candidates = focusablesIn(target);
+            const next = candidates[Math.min(column, candidates.length - 1)];
+            if (!next) continue;
+            settleFocus(next, key === "ArrowUp" || key === "Home" ? -1 : 1);
+            return true;
+        }
+        pulseRing("bump", key === "ArrowUp" ? -1 : 1);
         return true;
     }
 
