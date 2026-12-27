@@ -3964,7 +3964,7 @@ public sealed partial class LongevitymaxxingChallengeService
                 await _profilePictureWarmupSlots.WaitAsync().ConfigureAwait(false);
                 try
                 {
-                    _ = TryBuildGravatarProfilePictureUrl(participant);
+                    await WarmGravatarAsync(participant, CancellationToken.None);
                 }
                 catch (Exception ex)
                 {
@@ -4013,120 +4013,123 @@ public sealed partial class LongevitymaxxingChallengeService
     private string GetGravatarMissingMarkerPath(string participantId)
         => Path.Combine(_environment.WebRootPath, "generated", "longevitymaxxing", "profile-pictures", $"{participantId}.gravatar.{GravatarMissingCacheVersion}.missing");
 
-    private string? TryBuildGravatarProfilePictureUrl(ParticipantRecord participant)
+    private async Task WarmGravatarAsync(ParticipantRecord participant, CancellationToken ct)
     {
-        var gravatarPath = GetGravatarProfilePicturePath(participant.Id);
-        if (File.Exists(gravatarPath))
-            return BuildGeneratedProfilePictureUrl(gravatarPath);
+        // An upload may have arrived while this participant waited for a download slot.
+        if (HasCachedProfilePicture(participant) || HasFreshGravatarMissingMarker(participant)) return;
 
         var missingPath = GetGravatarMissingMarkerPath(participant.Id);
-        if (HasFreshGravatarMissingMarker(participant))
-            return null;
-
-        GravatarAvatar? avatar;
+        Image? avatar;
         try
         {
-            avatar = FetchGravatarProfilePicture(participant);
+            using var client = _httpClientFactory.CreateClient(nameof(LongevitymaxxingChallengeService));
+            avatar = await FetchGravatarAsync(client, participant, ct);
             if (avatar is null)
             {
                 WriteGravatarMissingMarker(missingPath);
-                return null;
+                return;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "Longevitymaxxing Gravatar profile picture lookup failed for participant {ParticipantId}", participant.Id);
+            // Invalid image bytes are a failed lookup too. Do not fetch the same
+            // unreadable image again on every leaderboard request.
+            _logger.LogWarning("Gravatar lookup failed for participant {ParticipantId}. ExceptionType={ExceptionType}",
+                participant.Id, ex.GetType().Name);
             WriteGravatarMissingMarker(missingPath);
-            return null;
+            return;
         }
 
-        try
+        using (avatar)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(gravatarPath)!);
-            var tempPath = $"{gravatarPath}.{Guid.NewGuid():N}.tmp";
-            try
-            {
-                using var input = new MemoryStream(avatar.Bytes);
-                using var image = ImageInput.Load(input);
-                image.Mutate(ctx => ctx
-                    .AutoOrient()
-                    .Resize(new ResizeOptions
-                    {
-                        Size = new Size(ProfilePictureSize, ProfilePictureSize),
-                        Mode = ResizeMode.Crop,
-                        Position = AnchorPositionMode.Center
-                    }));
-                image.Metadata.ExifProfile = null;
-                image.Save(tempPath, new WebpEncoder
+            ct.ThrowIfCancellationRequested();
+            if (HasCachedProfilePicture(participant)) return;
+            var path = GetGravatarProfilePicturePath(participant.Id);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            avatar.Mutate(ctx => ctx
+                .AutoOrient()
+                .Resize(new ResizeOptions
                 {
-                    FileFormat = WebpFileFormatType.Lossy,
-                    Quality = 86
-                });
-
-                File.Move(tempPath, gravatarPath, overwrite: true);
-                TryDeleteFile(missingPath);
-                return BuildGeneratedProfilePictureUrl(gravatarPath);
-            }
-            catch
-            {
-                TryDeleteFile(tempPath);
-                throw;
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Longevitymaxxing Gravatar profile picture cache failed for participant {ParticipantId}", participant.Id);
-            return avatar.Url;
+                    Size = new Size(ProfilePictureSize, ProfilePictureSize),
+                    Mode = ResizeMode.Crop,
+                    Position = AnchorPositionMode.Center
+                }));
+            avatar.Metadata.ExifProfile = null;
+            await GeneratedImage.SaveWebpAsync(path, avatar, 86, ct);
+            TryDeleteFile(missingPath);
         }
     }
 
-    private GravatarAvatar? FetchGravatarProfilePicture(ParticipantRecord participant)
+    private static async Task<Image?> FetchGravatarAsync(HttpClient client, ParticipantRecord participant, CancellationToken ct)
     {
         var hash = HashGravatarEmail(participant.Email);
-        var hashAvatarUrl = $"https://www.gravatar.com/avatar/{hash}?s={ProfilePictureSize}&r=pg&d=404";
-        var hashAvatar = FetchGravatarImageUrl(hashAvatarUrl);
-        if (hashAvatar is not null)
-            return new GravatarAvatar(hashAvatarUrl, hashAvatar);
+        var byEmail = await FetchGravatarImageAsync(client,
+            $"https://www.gravatar.com/avatar/{hash}?s={ProfilePictureSize}&r=pg&d=404", ct);
+        if (byEmail is not null) return byEmail;
 
-        var profileSlug = NormalizeGravatarProfileSlug(participant.DisplayName);
-        if (profileSlug is null)
-            return null;
+        var slug = NormalizeGravatarProfileSlug(participant.DisplayName);
+        if (slug is null) return null;
 
-        var profileUrl = $"https://gravatar.com/{Uri.EscapeDataString(profileSlug)}.json";
-        using var request = CreateGravatarRequest(profileUrl, "application/json");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        using var client = _httpClientFactory.CreateClient(nameof(LongevitymaxxingChallengeService));
-        using var profileResponse = client.Send(request, cts.Token);
-        if (profileResponse.StatusCode == HttpStatusCode.NotFound)
-            return null;
+        var profileUrl = $"https://gravatar.com/{Uri.EscapeDataString(slug)}.json";
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(3));
+        using var response = await GetGravatarAsync(client, profileUrl, "application/json", deadline.Token);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        await response.Content.LoadIntoBufferAsync(1024 * 1024, deadline.Token);
+        await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+        using var profile = await JsonDocument.ParseAsync(stream, cancellationToken: deadline.Token);
+        var url = GetGravatarProfileAvatarUrl(profile.RootElement);
+        if (string.IsNullOrWhiteSpace(url)) return null;
 
-        profileResponse.EnsureSuccessStatusCode();
-        using var profileStream = profileResponse.Content.ReadAsStreamAsync(cts.Token).GetAwaiter().GetResult();
-        using var profile = JsonDocument.Parse(profileStream);
-        var avatarUrl = GetGravatarProfileAvatarUrl(profile.RootElement);
-        if (string.IsNullOrWhiteSpace(avatarUrl))
-            return null;
-
-        avatarUrl = BuildSizedGravatarAvatarUrl(avatarUrl);
-        var profileAvatar = FetchGravatarImageUrl(avatarUrl);
-        return profileAvatar is null ? null : new GravatarAvatar(avatarUrl, profileAvatar);
+        return await FetchGravatarImageAsync(client, BuildSizedGravatarAvatarUrl(url), ct);
     }
 
-    private byte[]? FetchGravatarImageUrl(string url)
+    private static async Task<Image?> FetchGravatarImageAsync(HttpClient client, string url, CancellationToken ct)
     {
-        using var request = CreateGravatarRequest(url, "image/*");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        using var client = _httpClientFactory.CreateClient(nameof(LongevitymaxxingChallengeService));
-        using var response = client.Send(request, cts.Token);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-            return null;
-
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(3));
+        using var response = await GetGravatarAsync(client, url, "image/*", deadline.Token);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
-        var mediaType = response.Content.Headers.ContentType?.MediaType ?? "";
-        if (!mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        if (response.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
             return null;
 
-        return response.Content.ReadAsByteArrayAsync(cts.Token).GetAwaiter().GetResult();
+        await response.Content.LoadIntoBufferAsync(MaxProfilePictureUploadBytes, deadline.Token);
+        await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+        return await ImageInput.LoadAsync(stream, deadline.Token);
+    }
+
+    private static async Task<HttpResponseMessage> GetGravatarAsync(HttpClient client, string url, string accept,
+        CancellationToken ct)
+    {
+        // Both the profile thumbnail and each redirect come from a remote response.
+        var address = new Uri(url, UriKind.Absolute);
+        for (var redirects = 0; redirects <= 3; redirects++)
+        {
+            var host = address.IdnHost;
+            if (address.Scheme != Uri.UriSchemeHttps || !address.IsDefaultPort || address.UserInfo.Length != 0
+                || !(host.Equals("gravatar.com", StringComparison.OrdinalIgnoreCase)
+                    || host.EndsWith(".gravatar.com", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Unexpected Gravatar address.");
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, address);
+            request.Headers.UserAgent.ParseAdd(GravatarUserAgent);
+            request.Headers.Accept.ParseAdd(accept);
+            var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.StatusCode is not (HttpStatusCode.MovedPermanently or HttpStatusCode.Found
+                or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect))
+                return response;
+
+            using (response)
+            {
+                if (response.Headers.Location is not { } location)
+                    throw new InvalidDataException("Missing Gravatar redirect address.");
+                address = new Uri(address, location);
+            }
+        }
+
+        throw new InvalidDataException("Too many Gravatar redirects.");
     }
 
     private static string BuildSizedGravatarAvatarUrl(string url)
@@ -4135,14 +4138,6 @@ public sealed partial class LongevitymaxxingChallengeService
             return url;
 
         return $"{url}?s={ProfilePictureSize}&r=pg";
-    }
-
-    private static HttpRequestMessage CreateGravatarRequest(string url, string accept)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.UserAgent.ParseAdd(GravatarUserAgent);
-        request.Headers.Accept.ParseAdd(accept);
-        return request;
     }
 
     private static string HashGravatarEmail(string email)
@@ -4374,7 +4369,6 @@ public sealed partial class LongevitymaxxingChallengeService
 
     private sealed record AthleteProfile(string Slug, string DisplayName);
 
-    private sealed record GravatarAvatar(string Url, byte[] Bytes);
 
     private sealed record ValidatedCheckIn(
         LongevitymaxxingCheckInRequest Request,

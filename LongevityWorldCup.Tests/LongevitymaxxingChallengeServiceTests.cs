@@ -1753,6 +1753,40 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
     }
 
     [Fact]
+    public async Task InvalidGravatarDoesNotRestartTheDownloadOnEveryLeaderboardRefresh()
+    {
+        using var fixture = TestChallengeFixture.Create(gravatarResponse: [1, 2, 3]);
+        fixture.InsertConfirmedParticipant("broken@example.com", "Broken Bea");
+        var now = DateTimeOffset.Parse("2026-06-09T09:00:00Z");
+        fixture.Service.GetPublicState(now);
+
+        Assert.True(await WaitUntilAsync(() =>
+            Directory.EnumerateFiles(fixture.ContentRoot, "*.missing", SearchOption.AllDirectories).Any(),
+            TimeSpan.FromSeconds(5)));
+        Assert.Null(Assert.Single(fixture.Service.GetPublicState(now).Leaderboard).ProfileImageUrl);
+        Assert.Single(fixture.Http.Requests);
+    }
+
+    [Fact]
+    public async Task GravatarFallbackSkipsAnUnrelatedThumbnailProvider()
+    {
+        using var picture = CreatePngStream();
+        using var fixture = TestChallengeFixture.Create(
+            profileJson: """{"entry":[{"thumbnailUrl":"https://images.example.test/avatar/profile-hash"}]}""",
+            profileImageResponse: picture.ToArray());
+        fixture.InsertConfirmedParticipant("profile@example.com", "person");
+        var now = DateTimeOffset.Parse("2026-06-09T09:00:00Z");
+        fixture.Service.GetPublicState(now);
+
+        Assert.True(await WaitUntilAsync(() =>
+            Directory.EnumerateFiles(fixture.ContentRoot, "*.missing", SearchOption.AllDirectories).Any()
+                || fixture.Http.Requests.Count > 2,
+            TimeSpan.FromSeconds(5)));
+        Assert.Equal(2, fixture.Http.Requests.Count);
+        Assert.Null(Assert.Single(fixture.Service.GetPublicState(now).Leaderboard).ProfileImageUrl);
+    }
+
+    [Fact]
     public async Task GravatarWarmupSlotsDoNotBlockAnIndependentServiceInstance()
     {
         using var gravatar = CreatePngStream();

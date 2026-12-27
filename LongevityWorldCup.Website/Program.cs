@@ -286,10 +286,10 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<ILoggerProvider>(_ => new SlackErrorLoggerProvider(appConfig.SlackErrorWebhookUrl));
             // Webhook paths, invoice IDs and profile hashes identify private requests.
             // Credentials and POST bodies must stay with the configured provider.
-            static void ConfigurePrivateClient(IHttpClientBuilder client, bool allowRedirects = false) =>
+            static void ConfigurePrivateClient(IHttpClientBuilder client) =>
                 client.RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
                 {
-                    AllowAutoRedirect = allowRedirects,
+                    AllowAutoRedirect = false,
                     UseCookies = false,
                     ActivityHeadersPropagator = null
                 });
@@ -347,8 +347,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<ThreadsFillerPostLogService>();
             builder.Services.AddSingleton<FacebookFillerPostLogService>();
             builder.Services.AddSingleton<ILongevitymaxxingEmailSender, SmtpLongevitymaxxingEmailSender>();
-            // Gravatar can redirect the public picture to its CDN.
-            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(LongevitymaxxingChallengeService)), allowRedirects: true);
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(LongevitymaxxingChallengeService)));
             builder.Services.AddSingleton<LongevitymaxxingChallengeService>();
             ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(BtcpayInvoiceClient)));
             builder.Services.AddSingleton<IBtcpayInvoiceClient, BtcpayInvoiceClient>();
