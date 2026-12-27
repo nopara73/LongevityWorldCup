@@ -436,22 +436,33 @@
         if (!isPrimary || button !== 0 || !target.closest('.ro-standings-title a, .ro-actions a')) return;
         press = new Promise(resolve => {
             const listeners = new AbortController();
-            const release = end => {
-                if (end.pointerId != null && end.pointerId !== pointerId) return;
+            let fallback;
+            const done = () => {
                 listeners.abort();
-                // The click follows pointerup, before the next paint.
+                clearTimeout(fallback);
                 requestAnimationFrame(resolve);
             };
-            for (const type of ['pointerup', 'pointercancel', 'blur', 'pagehide'])
-                window.addEventListener(type, release, { capture: type.startsWith('pointer'), signal: listeners.signal });
+            const release = end => {
+                if (end.pointerId != null && end.pointerId !== pointerId) return;
+                // Touch browsers can hit-test the click several frames after
+                // pointerup. A drag or long press may produce no click at all.
+                if (end.type === 'pointerup') fallback = setTimeout(done, 500);
+                else done();
+            };
+            for (const type of ['pointerup', 'pointercancel', 'click', 'blur', 'pagehide'])
+                window.addEventListener(type, release, { capture: type === 'click' || type.startsWith('pointer'), signal: listeners.signal });
         });
     };
     guide.addEventListener('pointerdown', holdLinks);
 
     const finish = async rows => {
         clearTimeout(deadline);
+        while (press) {
+            const current = press;
+            press = null;
+            await current;
+        }
         guide.removeEventListener('pointerdown', holdLinks);
-        if (press) await press;
         // The board can grow with wrapped names or disappear on failure.
         // Keep a visible keyboard target below it in place.
         const action = guide.querySelector('.ro-actions a:focus-visible');

@@ -370,7 +370,8 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
     [Theory]
     [InlineData(true, ".ro-actions .ro-button", "/join")]
     [InlineData(false, ".ro-standings-title a", "/leaderboard")]
-    public async Task Standings_DoNotReplaceTheLinkUnderAFinger(bool available, string selector, string destination)
+    [InlineData(true, ".ro-actions .ro-button", null)]
+    public async Task Standings_DoNotReplaceTheLinkUnderAFinger(bool available, string selector, string? destination)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -396,6 +397,9 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
                 }
                 """);
             var link = page.Locator(selector);
+            // A canceled tap still produces pointerup. The board must recover without a click.
+            if (destination is null)
+                await link.EvaluateAsync("a => a.addEventListener('touchend', e => e.preventDefault(), { once: true, passive: false })");
             await link.EvaluateAsync("a => a.scrollIntoView({ block: 'center', behavior: 'instant' })");
             var box = (await link.BoundingBoxAsync())!;
             await touch.SendAsync("Input.dispatchTouchEvent", new()
@@ -413,10 +417,11 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
         // Give the response a chance to change the layout before the finger lifts.
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         await touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchEnd", ["touchPoints"] = Array.Empty<object>() });
-        await page.WaitForFunctionAsync("() => typeof window.tapped === 'string'");
-        Assert.Equal(destination, await page.EvaluateAsync<string>("() => window.tapped"));
+        if (destination is not null)
+            await page.WaitForFunctionAsync("() => typeof window.tapped === 'string'");
         if (available) await page.Locator(".ro-standings.is-ready").WaitForAsync();
         else await Assertions.Expect(page.Locator(".ro-standings")).ToHaveCountAsync(0);
+        Assert.Equal(destination, await page.EvaluateAsync<string?>("() => window.tapped"));
     }
 
     private static Task HoldStandingsAsync(IBrowserContext context, Task release, bool available = true) =>
