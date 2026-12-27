@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
@@ -9,6 +10,7 @@ namespace LongevityWorldCup.Website
     public class Config
     {
         private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+        private static readonly SemaphoreSlim SaveGate = new(1, 1);
         private const string DefaultConfigFilePath = "config.json";
         private const string RuntimeConfigFileName = "runtime-config.json";
         private string? _configFilePath;
@@ -101,33 +103,58 @@ namespace LongevityWorldCup.Website
 
         internal static async Task<Config> LoadAsync(string configFilePath, string runtimeConfigFilePath)
         {
-            if (!File.Exists(configFilePath))
-                throw new FileNotFoundException("Configuration file not found.");
-
-            string json = await File.ReadAllTextAsync(configFilePath);
-
-            // Ensure deserialization doesn't return null
-            var config = JsonSerializer.Deserialize<Config>(json);
-            if (config is null)
-                throw new InvalidDataException("Configuration file content is invalid.");
-
+            var settings = await ReadSettingsAsync(configFilePath, runtimeConfigFilePath);
+            var config = settings.Deserialize<Config>() ?? throw new InvalidDataException("Configuration file content is invalid.");
             config._configFilePath = configFilePath;
             config._runtimeConfigFilePath = runtimeConfigFilePath;
-            await config.ApplyRuntimeConfigIfCurrentAsync();
             return config;
         }
 
-        // Save configuration to the file
-        public async Task SaveAsync()
+        public Task SaveAsync() => SaveAsync(null);
+
+        internal Task SaveXTokensAsync() => SaveAsync(new { XAccessToken, XRefreshToken });
+
+        internal Task SaveFacebookTokensAsync() => SaveAsync(new { FacebookUserAccessToken, FacebookPageAccessToken });
+
+        internal Task SaveThreadsTokensAsync() => SaveAsync(new
         {
-            string json = JsonSerializer.Serialize(this, JsonOptions); // Use cached options
+            ThreadsAccessToken, ThreadsAccessTokenExpiresAtUtc, ThreadsAccessTokenLastRefreshAttemptAtUtc
+        });
+
+        internal Task SaveInstagramTokensAsync() => SaveAsync(new
+        {
+            InstagramAccessToken, InstagramAccessTokenExpiresAtUtc, InstagramAccessTokenLastRefreshAttemptAtUtc
+        });
+
+        private async Task SaveAsync(object? updates)
+        {
+            // Refresh jobs can run together and may hold different snapshots. Merge only the
+            // issuing provider's fields into the latest file, including settings unknown to us.
+            await SaveGate.WaitAsync();
             try
             {
-                await File.WriteAllTextAsync(ConfigFilePath, json);
+                var settings = updates is not null && File.Exists(ConfigFilePath)
+                    ? await ReadSettingsAsync(ConfigFilePath, RuntimeConfigFilePath)
+                    : JsonSerializer.SerializeToNode(this)!.AsObject();
+                if (updates is not null)
+                    Apply(settings, updates, ignoreNull: false);
+
+                try
+                {
+                    await WriteSettingsAsync(ConfigFilePath, settings);
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // The writable sidecar may contain only the explicitly listed token fields.
+                    var runtime = settings.Deserialize<RuntimeConfig>()!;
+                    var path = RuntimeConfigFilePath;
+                    PrivateFiles.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+                    await WriteSettingsAsync(path, runtime);
+                }
             }
-            catch (UnauthorizedAccessException)
+            finally
             {
-                await SaveRuntimeConfigAsync();
+                SaveGate.Release();
             }
         }
 
@@ -138,57 +165,58 @@ namespace LongevityWorldCup.Website
             return this;
         }
 
-        private async Task ApplyRuntimeConfigIfCurrentAsync()
+        private static async Task<JsonObject> ReadSettingsAsync(string primaryPath, string runtimePath)
         {
-            if (!File.Exists(RuntimeConfigFilePath))
-                return;
+            if (!File.Exists(primaryPath))
+                throw new FileNotFoundException("Configuration file not found.");
 
-            var configLastWriteUtc = File.GetLastWriteTimeUtc(ConfigFilePath);
-            var runtimeLastWriteUtc = File.GetLastWriteTimeUtc(RuntimeConfigFilePath);
-            if (runtimeLastWriteUtc < configLastWriteUtc)
-                return;
+            var settings = JsonSerializer.Deserialize<JsonObject>(await ReadFileAsync(primaryPath))
+                ?? throw new InvalidDataException("Configuration file content is invalid.");
+            if (!File.Exists(runtimePath) || File.GetLastWriteTimeUtc(runtimePath) < File.GetLastWriteTimeUtc(primaryPath))
+                return settings;
 
-            var json = await File.ReadAllTextAsync(RuntimeConfigFilePath);
-            RuntimeConfig? runtimeConfig;
             try
             {
-                runtimeConfig = JsonSerializer.Deserialize<RuntimeConfig>(json);
+                var runtime = JsonSerializer.Deserialize<RuntimeConfig>(await ReadFileAsync(runtimePath));
+                if (runtime is not null)
+                    Apply(settings, runtime, ignoreNull: true);
             }
             catch (JsonException)
             {
-                return;
+                // A malformed sidecar must not prevent loading a valid primary configuration.
+            }
+            return settings;
+        }
+
+        private static void Apply(JsonObject settings, object updates, bool ignoreNull)
+        {
+            foreach (var field in JsonSerializer.SerializeToElement(updates).EnumerateObject())
+            {
+                if (!ignoreNull || field.Value.ValueKind != JsonValueKind.Null)
+                    settings[field.Name] = JsonValue.Create(field.Value);
+            }
+        }
+
+        private static async Task<string> ReadFileAsync(string path)
+        {
+            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan));
+            return await reader.ReadToEndAsync();
+        }
+
+        private static Task WriteSettingsAsync<T>(string path, T settings)
+        {
+            if (File.Exists(path))
+            {
+                // A rename only checks directory permissions on Unix. Respect the existing
+                // file's permissions and never replace a symlink to a managed config file.
+                if ((File.GetAttributes(path) & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint)) != 0)
+                    throw new UnauthorizedAccessException();
+                using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
             }
 
-            if (runtimeConfig is null)
-                return;
-
-            ApplyRuntimeConfig(runtimeConfig);
-        }
-
-        private async Task SaveRuntimeConfigAsync()
-        {
-            var runtimePath = RuntimeConfigFilePath;
-            var runtimeDirectory = Path.GetDirectoryName(Path.GetFullPath(runtimePath));
-            if (!string.IsNullOrWhiteSpace(runtimeDirectory))
-                Directory.CreateDirectory(runtimeDirectory);
-
-            var runtimeConfig = RuntimeConfig.From(this);
-            var json = JsonSerializer.Serialize(runtimeConfig, JsonOptions);
-            await File.WriteAllTextAsync(runtimePath, json);
-        }
-
-        private void ApplyRuntimeConfig(RuntimeConfig runtimeConfig)
-        {
-            XAccessToken = runtimeConfig.XAccessToken ?? XAccessToken;
-            XRefreshToken = runtimeConfig.XRefreshToken ?? XRefreshToken;
-            ThreadsAccessToken = runtimeConfig.ThreadsAccessToken ?? ThreadsAccessToken;
-            ThreadsAccessTokenExpiresAtUtc = runtimeConfig.ThreadsAccessTokenExpiresAtUtc ?? ThreadsAccessTokenExpiresAtUtc;
-            ThreadsAccessTokenLastRefreshAttemptAtUtc = runtimeConfig.ThreadsAccessTokenLastRefreshAttemptAtUtc ?? ThreadsAccessTokenLastRefreshAttemptAtUtc;
-            FacebookUserAccessToken = runtimeConfig.FacebookUserAccessToken ?? FacebookUserAccessToken;
-            FacebookPageAccessToken = runtimeConfig.FacebookPageAccessToken ?? FacebookPageAccessToken;
-            InstagramAccessToken = runtimeConfig.InstagramAccessToken ?? InstagramAccessToken;
-            InstagramAccessTokenExpiresAtUtc = runtimeConfig.InstagramAccessTokenExpiresAtUtc ?? InstagramAccessTokenExpiresAtUtc;
-            InstagramAccessTokenLastRefreshAttemptAtUtc = runtimeConfig.InstagramAccessTokenLastRefreshAttemptAtUtc ?? InstagramAccessTokenLastRefreshAttemptAtUtc;
+            return PrivateFiles.WriteAtomicAsync(path, overwrite: true,
+                (output, ct) => JsonSerializer.SerializeAsync(output, settings, JsonOptions, ct), CancellationToken.None);
         }
 
         private static string GetDefaultRuntimeConfigFilePath()
@@ -208,23 +236,6 @@ namespace LongevityWorldCup.Website
             public string? InstagramAccessToken { get; set; }
             public string? InstagramAccessTokenExpiresAtUtc { get; set; }
             public string? InstagramAccessTokenLastRefreshAttemptAtUtc { get; set; }
-
-            public static RuntimeConfig From(Config config)
-            {
-                return new RuntimeConfig
-                {
-                    XAccessToken = config.XAccessToken,
-                    XRefreshToken = config.XRefreshToken,
-                    ThreadsAccessToken = config.ThreadsAccessToken,
-                    ThreadsAccessTokenExpiresAtUtc = config.ThreadsAccessTokenExpiresAtUtc,
-                    ThreadsAccessTokenLastRefreshAttemptAtUtc = config.ThreadsAccessTokenLastRefreshAttemptAtUtc,
-                    FacebookUserAccessToken = config.FacebookUserAccessToken,
-                    FacebookPageAccessToken = config.FacebookPageAccessToken,
-                    InstagramAccessToken = config.InstagramAccessToken,
-                    InstagramAccessTokenExpiresAtUtc = config.InstagramAccessTokenExpiresAtUtc,
-                    InstagramAccessTokenLastRefreshAttemptAtUtc = config.InstagramAccessTokenLastRefreshAttemptAtUtc
-                };
-            }
         }
     }
 

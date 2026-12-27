@@ -272,7 +272,7 @@ public class FacebookApiClient
 
             try
             {
-                await _config.SaveAsync();
+                await _config.SaveFacebookTokensAsync();
             }
             catch (Exception ex)
             {

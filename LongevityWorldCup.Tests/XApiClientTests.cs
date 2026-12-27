@@ -131,6 +131,11 @@ public sealed class XApiClientTests
             }.UseFilePathsForTesting(
                 Path.Combine(root, "config.json"),
                 Path.Combine(root, "runtime-config.json"));
+            var path = Path.Combine(root, "config.json");
+            await File.WriteAllTextAsync(path, """
+                {"XAccessToken":"old-access","XRefreshToken":"old-refresh","SmtpServer":"manual",
+                 "ThreadsAccessToken":"renewed","Extra":{"Value":123}}
+                """);
             var handler = new ConcurrentRefreshHandler();
             var preview = CreatePreviewService();
             var environment = new ProductionEnvironment(root);
@@ -157,6 +162,12 @@ public sealed class XApiClientTests
             Assert.Equal(2, handler.NewAccessTweetCount);
             Assert.Equal("new-access", config.XAccessToken);
             Assert.Equal("new-refresh", config.XRefreshToken);
+            using var saved = JsonDocument.Parse(await File.ReadAllTextAsync(path));
+            Assert.Equal("new-access", saved.RootElement.GetProperty("XAccessToken").GetString());
+            Assert.Equal("new-refresh", saved.RootElement.GetProperty("XRefreshToken").GetString());
+            Assert.Equal("manual", saved.RootElement.GetProperty("SmtpServer").GetString());
+            Assert.Equal("renewed", saved.RootElement.GetProperty("ThreadsAccessToken").GetString());
+            Assert.Equal(123, saved.RootElement.GetProperty("Extra").GetProperty("Value").GetInt32());
         }
         finally
         {

@@ -279,7 +279,7 @@ namespace LongevityWorldCup.Website
             if (builder.Configuration.GetValue("EnableSubmissionConfirmations", builder.Environment.IsProduction()))
                 builder.Services.AddHostedService<SubmissionConfirmationWorker>();
 
-            var appConfig = Config.LoadAsync().GetAwaiter().GetResult();
+            var appConfig = await Config.LoadAsync();
             builder.Services.AddSingleton(appConfig);
             builder.Services.AddSingleton<ILoggerProvider>(_ => new DailyFileLoggerProvider());
             builder.Services.AddSingleton<ILoggerProvider>(_ => new SlackErrorLoggerProvider(appConfig.SlackErrorWebhookUrl));
@@ -665,7 +665,6 @@ namespace LongevityWorldCup.Website
             };
 
             // Serialize to JSON and atomically publish it so parallel test hosts do not see a partial file.
-            string json = JsonSerializer.Serialize(defaultConfig, JsonOptions); // Use cached options
             string configDirectory = Path.GetDirectoryName(Path.GetFullPath(configFilePath))
                 ?? Directory.GetCurrentDirectory();
             string tempConfigFilePath = Path.Combine(
@@ -674,7 +673,8 @@ namespace LongevityWorldCup.Website
 
             try
             {
-                File.WriteAllText(tempConfigFilePath, json);
+                using (var output = PrivateFiles.CreateNew(tempConfigFilePath))
+                    JsonSerializer.Serialize(output, defaultConfig, JsonOptions);
                 File.Move(tempConfigFilePath, configFilePath);
             }
             catch (IOException) when (File.Exists(configFilePath))

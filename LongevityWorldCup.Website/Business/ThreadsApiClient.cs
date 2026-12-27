@@ -569,7 +569,7 @@ public class ThreadsApiClient
     {
         try
         {
-            await _config.SaveAsync();
+            await _config.SaveThreadsTokensAsync();
         }
         catch (Exception ex)
         {

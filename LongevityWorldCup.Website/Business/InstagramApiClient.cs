@@ -36,7 +36,7 @@ public sealed class InstagramApiClient(Config config, IHttpClientFactory clients
             if (ParseTime(config.InstagramAccessTokenLastRefreshAttemptAtUtc) is { } attempt && now - attempt < RefreshRetryInterval) return;
 
             config.InstagramAccessTokenLastRefreshAttemptAtUtc = now.UtcDateTime.ToString("o");
-            await config.SaveAsync();
+            await config.SaveInstagramTokensAsync();
             if (expiry is { } expired && expired <= now)
             {
                 log.LogWarning("Instagram token has expired; account authorization is required");
@@ -57,7 +57,7 @@ public sealed class InstagramApiClient(Config config, IHttpClientFactory clients
                 await VerifyAccountTokenAsync(token, ct);
                 config.InstagramAccessToken = token;
                 config.InstagramAccessTokenExpiresAtUtc = time.GetUtcNow().AddSeconds(seconds).UtcDateTime.ToString("o");
-                await config.SaveAsync();
+                await config.SaveInstagramTokensAsync();
                 log.LogInformation("Instagram token renewed until {ExpiresAtUtc}", config.InstagramAccessTokenExpiresAtUtc);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)

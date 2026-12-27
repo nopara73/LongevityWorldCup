@@ -324,7 +324,7 @@ public class XApiClient
 
             try
             {
-                await _config.SaveAsync();
+                await _config.SaveXTokensAsync();
             }
             catch (Exception ex)
             {
