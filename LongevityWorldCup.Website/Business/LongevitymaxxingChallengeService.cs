@@ -354,7 +354,7 @@ public sealed partial class LongevitymaxxingChallengeService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Longevitymaxxing newsletter subscription failed for {Email}", participant!.Email);
+            _logger.LogWarning(ex, "Longevitymaxxing newsletter subscription failed.");
         }
 
         return new LongevitymaxxingAccessResult(participant!.AccessToken, GetParticipantState(participant.AccessToken, now));
@@ -4068,7 +4068,8 @@ public sealed partial class LongevitymaxxingChallengeService
         var profileUrl = $"https://gravatar.com/{Uri.EscapeDataString(profileSlug)}.json";
         using var request = CreateGravatarRequest(profileUrl, "application/json");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        using var profileResponse = _httpClientFactory.CreateClient().Send(request, cts.Token);
+        using var client = _httpClientFactory.CreateClient(nameof(LongevitymaxxingChallengeService));
+        using var profileResponse = client.Send(request, cts.Token);
         if (profileResponse.StatusCode == HttpStatusCode.NotFound)
             return null;
 
@@ -4088,7 +4089,8 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         using var request = CreateGravatarRequest(url, "image/*");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        using var response = _httpClientFactory.CreateClient().Send(request, cts.Token);
+        using var client = _httpClientFactory.CreateClient(nameof(LongevitymaxxingChallengeService));
+        using var response = client.Send(request, cts.Token);
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
 

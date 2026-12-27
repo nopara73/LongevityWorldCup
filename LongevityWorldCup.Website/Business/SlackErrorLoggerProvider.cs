@@ -1,165 +1,135 @@
-using System.Collections.Concurrent;
-using System.Text;
-using System.Text.Json;
-using Microsoft.Extensions.Logging;
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LongevityWorldCup.Website.Business;
 
-public sealed class SlackErrorLoggerProvider : ILoggerProvider
+public sealed class SlackErrorLoggerProvider : ILoggerProvider, IAsyncDisposable
 {
+    private static readonly TimeSpan Window = TimeSpan.FromMinutes(5);
+    private const int Capacity = 128;
+    private readonly TimeProvider _time;
+    private readonly HttpClient _client;
     private readonly string? _webhookUrl;
-    private readonly ConcurrentDictionary<string, DateTime> _recentErrors = new(StringComparer.Ordinal);
-    private readonly TimeSpan _dedupeWindow = TimeSpan.FromMinutes(5);
-    private readonly HttpClient _httpClient = new();
+    private readonly Lock _gate = new();
+    private readonly HashSet<string> _recent = new(StringComparer.Ordinal);
+    private readonly Queue<(long Timestamp, string Key)> _expiry = new();
+    private readonly Channel<string> _alerts = Channel.CreateBounded<string>(
+        new BoundedChannelOptions(Capacity) { SingleReader = true });
+    private readonly Task _dispatch;
     private int _disposed;
 
-    public SlackErrorLoggerProvider(string? webhookUrl)
+    public SlackErrorLoggerProvider(string? webhookUrl) : this(webhookUrl, TimeProvider.System,
+        new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { }
+
+    internal SlackErrorLoggerProvider(string? webhookUrl, TimeProvider time, HttpMessageHandler handler)
     {
+        _time = time;
         _webhookUrl = webhookUrl;
+        _client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+        _dispatch = string.IsNullOrWhiteSpace(webhookUrl) ? Task.CompletedTask : DispatchAsync();
     }
 
-    public ILogger CreateLogger(string categoryName)
-    {
-        return new SlackErrorLogger(this, categoryName);
-    }
+    public ILogger CreateLogger(string categoryName) => string.IsNullOrWhiteSpace(_webhookUrl)
+        ? NullLogger.Instance : new SlackErrorLogger(this, categoryName);
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 1)
-            return;
-
-        _httpClient.Dispose();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _alerts.Writer.TryComplete();
+        _client.Dispose();
     }
 
-    private bool ShouldSend(string dedupeKey)
+    public async ValueTask DisposeAsync()
     {
-        var now = DateTime.UtcNow;
-        foreach (var pair in _recentErrors)
-        {
-            if (now - pair.Value > _dedupeWindow)
-                _recentErrors.TryRemove(pair.Key, out _);
-        }
-
-        if (_recentErrors.TryGetValue(dedupeKey, out var seenAt) && now - seenAt <= _dedupeWindow)
-            return false;
-
-        _recentErrors[dedupeKey] = now;
-        return true;
+        Dispose();
+        await _dispatch.ConfigureAwait(false);
     }
 
-    private async Task SendAsync(string text)
+    private void Enqueue(string alert)
     {
-        if (Volatile.Read(ref _disposed) == 1 || string.IsNullOrWhiteSpace(_webhookUrl))
-            return;
+        // Do not delay a request or grow memory and HTTP work during an outage.
+        // All occurrences are still recorded separately in the local log.
+        lock (_gate)
+        {
+            var timestamp = _time.GetTimestamp();
+            while (_expiry.TryPeek(out var head) && _time.GetElapsedTime(head.Timestamp, timestamp) >= Window)
+                _recent.Remove(_expiry.Dequeue().Key);
 
-        try
-        {
-            var payload = JsonSerializer.Serialize(new { text });
-            using var req = new HttpRequestMessage(HttpMethod.Post, _webhookUrl);
-            req.Content = new StringContent(payload, Encoding.UTF8, "application/json");
-            using var _ = await _httpClient.SendAsync(req);
-        }
-        catch
-        {
+            if (_recent.Contains(alert)) return;
+            var utc = _time.GetUtcNow().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            if (!_alerts.Writer.TryWrite($"{alert}\nUTC: {utc}")) return;
+
+            if (_recent.Count == Capacity) _recent.Remove(_expiry.Dequeue().Key);
+            _recent.Add(alert);
+            _expiry.Enqueue((timestamp, alert));
         }
     }
 
-    private sealed class SlackErrorLogger : ILogger
+    private async Task DispatchAsync()
     {
-        private readonly SlackErrorLoggerProvider _provider;
-        private readonly string _categoryName;
-
-        public SlackErrorLogger(SlackErrorLoggerProvider provider, string categoryName)
+        await foreach (var text in _alerts.Reader.ReadAllAsync().ConfigureAwait(false))
         {
-            _provider = provider;
-            _categoryName = categoryName;
+            if (Volatile.Read(ref _disposed) != 0) break;
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, _webhookUrl)
+                {
+                    Content = JsonContent.Create(new { text, mrkdwn = false, unfurl_links = false, unfurl_media = false })
+                };
+                using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            }
+            catch
+            {
+                // A failed alert must not create a recursive error or stop the next one.
+            }
         }
+    }
 
+    private sealed class SlackErrorLogger(SlackErrorLoggerProvider provider, string category) : ILogger
+    {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
-        public bool IsEnabled(LogLevel logLevel)
+        public bool IsEnabled(LogLevel level) => level is LogLevel.Error or LogLevel.Critical
+            && Volatile.Read(ref provider._disposed) == 0;
+
+        public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
         {
-            return logLevel >= LogLevel.Error;
+            if (!IsEnabled(level)) return;
+
+            // Render the template only. Arguments, exception messages and stack traces
+            // may contain contact details, credentials and request-specific paths.
+            var summary = Describe(state);
+            if (summary is null && exception is null && eventId.Id == 0) return;
+            var alert = $"{level} in {category}";
+            if (eventId.Id != 0) alert += $" (event {eventId.Id})";
+            if (summary is not null) alert += "\n" + summary;
+            if (exception is not null) alert += "\n" + exception.GetType().FullName;
+            provider.Enqueue(alert.Length > 2900 ? alert[..2900] : alert);
         }
 
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        private static string? Describe<TState>(TState state)
         {
-            if (!IsEnabled(logLevel) || string.IsNullOrWhiteSpace(_provider._webhookUrl))
-                return;
+            if (state is not IReadOnlyList<KeyValuePair<string, object?>> { Count: > 0 } fields ||
+                fields[^1] is not { Key: "{OriginalFormat}", Value: string template }) return null;
 
-            var message = formatter(state, exception);
-            if (string.IsNullOrWhiteSpace(message) && exception is null)
-                return;
-
-            var dedupeKey = $"{logLevel}|{_categoryName}|{eventId.Id}|{eventId.Name}|{message}|{exception?.GetType().FullName}|{exception?.Message}";
-            if (!_provider.ShouldSend(dedupeKey))
-                return;
-
-            _ = _provider.SendAsync(BuildPayload(logLevel, eventId, message, exception));
-        }
-
-        private string BuildPayload(LogLevel logLevel, EventId eventId, string? message, Exception? exception)
-        {
-            var text = new StringBuilder();
-            text.Append("```");
-            text.Append('\n');
-            text.Append("Level: ").Append(logLevel);
-            text.Append('\n');
-            text.Append("Source: ").Append(_categoryName);
-
-            if (eventId.Id != 0 || !string.IsNullOrWhiteSpace(eventId.Name))
+            // Keep the diagnostic codes that distinguish otherwise identical alerts.
+            foreach (var (key, value) in fields)
             {
-                text.Append('\n');
-                text.Append("EventId: ").Append(eventId.Id);
-                if (!string.IsNullOrWhiteSpace(eventId.Name))
-                    text.Append(" / ").Append(eventId.Name);
-            }
-
-            if (!string.IsNullOrWhiteSpace(message))
-            {
-                text.Append('\n');
-                text.Append('\n');
-                text.Append("Message:");
-                text.Append('\n');
-                text.Append(Trim(message));
-            }
-
-            if (exception is not null)
-            {
-                text.Append('\n');
-                text.Append('\n');
-                text.Append("Exception: ").Append(exception.GetType().FullName ?? exception.GetType().Name);
-                if (!string.IsNullOrWhiteSpace(exception.Message))
+                var code = (key, value) switch
                 {
-                    text.Append('\n');
-                    text.Append("ExceptionMessage:");
-                    text.Append('\n');
-                    text.Append(Trim(exception.Message));
-                }
-
-                if (!string.IsNullOrWhiteSpace(exception.StackTrace))
-                {
-                    text.Append('\n');
-                    text.Append('\n');
-                    text.Append("StackTrace:");
-                    text.Append('\n');
-                    text.Append(Trim(exception.StackTrace));
-                }
+                    ("StatusCode" or "Status", HttpStatusCode or int) => value.ToString(),
+                    ("ErrorType" or "ExceptionType", string { Length: <= 128 } type)
+                        when type.EndsWith("Exception", StringComparison.Ordinal) && type.All(char.IsAsciiLetterOrDigit) => type,
+                    _ => null
+                };
+                if (code is not null)
+                    template = template.Replace("{" + key + "}", code, StringComparison.Ordinal);
             }
-
-            text.Append('\n');
-            text.Append('\n');
-            text.Append("UTC: ").Append(DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss"));
-            text.Append('\n');
-            text.Append("```");
-            return text.ToString();
-        }
-
-        private static string Trim(string value)
-        {
-            const int maxLength = 3000;
-            var normalized = value.Replace("\r\n", "\n", StringComparison.Ordinal).Trim();
-            return normalized.Length <= maxLength ? normalized : normalized[..maxLength];
+            return template;
         }
     }
 }
