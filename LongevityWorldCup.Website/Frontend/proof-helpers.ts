@@ -37,7 +37,7 @@ interface PdfViewport {
 
 interface PdfPage {
     getViewport: (options: { scale: number }) => PdfViewport;
-    render: (options: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport }) => { promise: Promise<void> };
+    render: (options: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport }) => { promise: Promise<void>; cancel?: () => void };
     getTextContent?: () => Promise<{ items: { str?: string; transform?: number[]; width?: number; height?: number }[] }>;
     getOperatorList?: () => Promise<{ fnArray: number[]; argsArray: (unknown[] | null)[] }>;
 }
@@ -970,7 +970,8 @@ function findPdfContent(pixels: ImageData): ProofArea | undefined {
 }
 
 async function fingerprintPdfText(page: PdfPage): Promise<string> {
-    const text = await page.getTextContent?.().catch(() => undefined);
+    if (!page.getTextContent) return '';
+    const text = await waitForPdfWorker(page.getTextContent().catch(() => undefined));
     const characters = text?.items.map(item => item.str || '').join('').normalize('NFKC').replace(/\s/g, '');
     return characters ? fingerprintProofSource(new TextEncoder().encode(characters).buffer) : '';
 }
@@ -979,7 +980,7 @@ async function hasPrintedTextOnly(page: PdfPage): Promise<boolean> {
     // A shared letterhead can be the only text layer on otherwise different scans.
     const ops = window.pdfjsLib?.OPS;
     if (!ops || !page.getOperatorList) return false;
-    const painting = await page.getOperatorList().catch(() => undefined);
+    const painting = await waitForPdfWorker(page.getOperatorList().catch(() => undefined));
     if (!painting) return false;
     const opaqueOps = new Set(Object.entries(ops).filter(([name]) => name.startsWith('paint') || name === 'shadingFill').map(([, id]) => id));
     if (!opaqueOps.size) return false;
@@ -2691,7 +2692,7 @@ window.setupProofUploadHTML = function (
                                     hitImageLimit = true;
                                     break;
                                 }
-                                const page = await pdfDoc.getPage(pageNum);
+                                const page = await waitForPdfWorker(pdfDoc.getPage(pageNum));
                                 let viewport = page.getViewport({ scale: 1.5 });
                                 const longestSide = Math.max(viewport.width, viewport.height);
                                 if (!Number.isFinite(longestSide) || Math.min(viewport.width, viewport.height) <= 0) {
@@ -2706,7 +2707,7 @@ window.setupProofUploadHTML = function (
                                 const context = canvas.getContext('2d', { willReadFrequently: maskDraft.available });
                                 if (!context) throw new Error('Canvas context unavailable.');
                                 try {
-                                    await page.render({ canvasContext: context, viewport }).promise;
+                                    await renderPdfPage(page, context, viewport);
                                     const encoded = await encodeProofCanvas(canvas);
                                     const rendition = await imageFingerprint(encoded.source);
                                     const optimizedPage = redactedImages.get(rendition) || encoded.source;
@@ -2728,7 +2729,7 @@ window.setupProofUploadHTML = function (
                         } catch (error) {
                             pageFailure = error;
                         } finally {
-                            await pdfDoc.destroy?.();
+                            void disposePdf(pdfDoc);
                         }
                         const documentKeys: string[] = [];
                         if (maskDraft.available && prepared.length === pageCount) {
@@ -3002,25 +3003,65 @@ function createProofPasswordDialog(fileName: string, unlock: (password: string) 
     };
 }
 
+// Workers can stop responding after the PDF.js script has loaded. Limit each
+// request separately so an entire report need not finish within one minute.
+function watchPdfWorker<T>(work: Promise<T>) {
+    let deadline: number | undefined;
+    let cancel!: (reason: Error) => void;
+    const stopped = new Promise<never>((_, reject) => { cancel = reject; });
+    const pause = () => window.clearTimeout(deadline);
+    const resume = () => {
+        pause();
+        deadline = window.setTimeout(() => cancel(new Error('PDF worker timed out.')), 60_000);
+    };
+    resume();
+    return { promise: Promise.race([work, stopped]).finally(pause), pause, resume, cancel };
+}
+
+export function waitForPdfWorker<T>(work: Promise<T>): Promise<T> {
+    return watchPdfWorker(work).promise;
+}
+
+export async function renderPdfPage(page: PdfPage, canvasContext: CanvasRenderingContext2D, viewport: PdfViewport): Promise<void> {
+    const render = page.render({ canvasContext, viewport });
+    try {
+        await waitForPdfWorker(render.promise);
+    } catch (error) {
+        render.cancel?.();
+        throw error;
+    }
+}
+
+// Cleanup must never hold up the next file or discard pages already prepared.
+export async function disposePdf(resource: { destroy?: () => Promise<void> }): Promise<void> {
+    try { await resource.destroy?.(); } catch { /* Worker already gone. */ }
+}
+
 async function openProofPdf(data: ArrayBuffer, fileName: string, isActive?: () => boolean): Promise<PdfDocument | null> {
     const library = await ensurePdfJsReady();
     const task = library.getDocument({ data });
+    const opening = watchPdfWorker(task.promise);
     let prompt: ReturnType<typeof createProofPasswordDialog> | undefined;
     let reply: ((password: string | Error) => void) | undefined;
     let skipped = false;
     const skip = () => {
         skipped = true;
-        // PDF.js rejects the pending password request when its callback receives an Error.
-        reply?.(new Error('PDF skipped'));
+        // Release the queue even if the worker never acknowledges the skip.
+        const error = new Error('PDF skipped');
+        opening.cancel(error);
+        reply?.(error);
         prompt?.close();
     };
     task.onPassword = (updatePassword, reason) => {
+        if (!task.onPassword || skipped) { updatePassword(new Error('PDF skipped')); return; }
         reply = updatePassword;
-        if (skipped || isActive?.() === false) { skip(); return; }
+        if (isActive?.() === false) { skip(); return; }
+        opening.pause(); // Never time out a person entering their password.
         if (!prompt) {
             prompt = createProofPasswordDialog(fileName, password => {
                 const answer = reply;
                 reply = undefined;
+                opening.resume();
                 answer?.(password);
             }, skip);
             window.addEventListener('pagehide', skip);
@@ -3028,15 +3069,16 @@ async function openProofPdf(data: ArrayBuffer, fileName: string, isActive?: () =
         prompt.ask(reason === library.PasswordResponses.INCORRECT_PASSWORD);
     };
     try {
-        const pdf = await task.promise;
+        const pdf = await opening.promise;
         if (!skipped) return pdf;
-        await pdf.destroy?.();
+        void disposePdf(pdf);
         return null;
     } catch (error) {
-        await task.destroy?.();
+        void disposePdf(task);
         if (skipped) return null;
         throw error;
     } finally {
+        task.onPassword = null;
         window.removeEventListener('pagehide', skip);
         prompt?.close();
     }

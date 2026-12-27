@@ -766,6 +766,43 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     }
 
     [Fact]
+    public async Task StalledPdfPage_KeepsCompletedPagesAndProcessesTheRemainingFiles()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, false);
+        var images = await CreatePagesAsync(2);
+        await UploadAsync(page, [images[0]]);
+        var original = Assert.Single(await ReadSourcesAsync(page));
+        await page.Clock.InstallAsync();
+        await page.EvaluateAsync("""
+            window.pdfjsLib = { getDocument: () => ({ promise: Promise.resolve({
+                numPages: 2,
+                getPage: async number => ({
+                    getViewport: () => ({ width: 16, height: 16 }),
+                    render({ canvasContext }) {
+                        canvasContext.fillRect(0, 0, 16, 16);
+                        return { promise: number === 1 ? Promise.resolve() : new Promise(done => window.finishPage = done) };
+                    }
+                }),
+                destroy: () => new Promise(() => {})
+            }) }) };
+            """);
+        await page.Locator("#proofPicInput").SetInputFilesAsync(new FilePayload[]
+        {
+            new() { Name = "report.pdf", MimeType = "application/pdf", Buffer = [1] }, images[1]
+        });
+        await page.WaitForFunctionAsync("() => !!window.finishPage");
+        await page.Clock.FastForwardAsync(90_000);
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#submitButton")).ToBeEnabledAsync();
+        var completed = await ReadSourcesAsync(page);
+        Assert.Equal(3, completed.Length);
+        Assert.Equal(original, completed[0]);
+        await page.EvaluateAsync("() => window.finishPage()");
+        Assert.Equal(completed, await ReadSourcesAsync(page));
+    }
+
+    [Fact]
     public async Task SkippingAProtectedPdfAfterARetry_PreservesEarlierProofsAndFinishesTheSelection()
     {
         await using var context = await NewContextAsync(Browser, App, new());
@@ -774,6 +811,7 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await UploadAsync(page, [images[0]]);
         var original = Assert.Single(await ReadSourcesAsync(page));
 
+        await page.Clock.InstallAsync();
         // The browser suite runs offline. Exercise the PDF.js password callback, including
         // the worker's rejection, while processing real images on either side of the PDF.
         await page.EvaluateAsync("""
@@ -801,6 +839,8 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await Assertions.Expect(password).ToBeFocusedAsync();
         await DialogKeyboardBrowserTests.AssertTabLoopAsync(password, dialog.Locator("button[type=submit]"));
         await password.FillAsync("incorrect");
+        await page.Clock.FastForwardAsync(90_000);
+        await Assertions.Expect(password).ToHaveValueAsync("incorrect");
         await password.PressAsync("Enter");
         await Assertions.Expect(password).ToHaveAttributeAsync("aria-invalid", "true");
         await Assertions.Expect(password).ToHaveValueAsync("");
