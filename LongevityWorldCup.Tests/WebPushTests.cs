@@ -204,6 +204,79 @@ public sealed class WebPushTests
     }
 
     [Fact]
+    public async Task ScheduledWebsitePushWaitsForPublicationButPushOnlyDoesNot()
+    {
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create(clock: clock);
+        var store = new WebPushStore(fixture.Database);
+        store.Subscribe(Subscription(), clock.GetUtcNow().AddMinutes(-1));
+        var due = clock.GetUtcNow().AddMinutes(5);
+        var targets = new CustomEventDeliveryTargets(true, false, false, false, false, SendToWebPush: true);
+        var scheduled = fixture.Events.CreateCustomEvent("Upcoming article", "Read it here.", due.UtcDateTime, deliveryTargets: targets);
+        var pushOnly = fixture.Events.CreateCustomEvent("Push only", "No article.", due.UtcDateTime,
+            deliveryTargets: targets with { SendToWebpage = false });
+        var requests = 0;
+        var transport = Transport(Configured(), _ => { requests++; return new(HttpStatusCode.Created); });
+        var service = new WebPushAnnouncementService(fixture.Events, store, transport, new(fixture.Database),
+            new(fixture.Env), NullLogger<WebPushAnnouncementService>.Instance, clock, fixture.Athletes, fixture.ThreadsEvents);
+
+        clock.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromTicks(1));
+        await service.DispatchAsync();
+        Assert.Equal(1, requests);
+        Assert.Equal((0, 1, 1), store.Progress(pushOnly));
+        Assert.Equal((0, 0, 0), store.Progress(scheduled));
+        Assert.Null(Assert.Single(store.Pending()).Payload);
+
+        clock.Advance(TimeSpan.FromTicks(1));
+        await service.DispatchAsync();
+        Assert.Equal(2, requests);
+        Assert.Equal((0, 1, 1), store.Progress(scheduled));
+        Assert.Empty(store.Pending());
+    }
+
+    [Fact]
+    public async Task ConcurrentWorkersSendOncePerRecipientEvenWithAnOlderBatch()
+    {
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create(clock: clock);
+        using var other = new DatabaseManager(dbPath: fixture.Database.DbPath);
+        var store = new WebPushStore(fixture.Database);
+        foreach (var device in new[] { "one", "two" })
+            store.Subscribe(Subscription("https://fcm.googleapis.com/send/" + device), clock.GetUtcNow().AddMinutes(-1));
+        var id = fixture.Events.CreateCustomEvent("New article", "One push per device.",
+            deliveryTargets: new(true, false, false, false, false, SendToWebPush: true));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new List<string>();
+        var transport = AsyncTransport(Configured(), async request =>
+        {
+            requests.Add(request.RequestUri!.AbsolutePath);
+            if (started.TrySetResult()) await finish.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            return new(HttpStatusCode.Created);
+        });
+        WebPushAnnouncementService Worker(DatabaseManager db) => new(fixture.Events, new(db), transport, new(db),
+            new(fixture.Env), NullLogger<WebPushAnnouncementService>.Instance, clock, fixture.Athletes, fixture.ThreadsEvents);
+
+        // The first worker has read both recipients. Let another poll finish while its first request is in flight.
+        var first = Worker(fixture.Database).DispatchAsync();
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await Worker(other).DispatchAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            finish.TrySetResult();
+            await first;
+        }
+        clock.Advance(TimeSpan.FromHours(1));
+        await Worker(other).DispatchAsync();
+        Assert.Equal(["/send/one", "/send/two"], requests.Order());
+        Assert.Equal((0, 2, 2), store.Progress(id));
+        Assert.Empty(store.Pending());
+    }
+
+    [Fact]
     public async Task Dispatch_FreezeRecipientsAndRetryOnlyFailedDevicesAcrossServiceRestart()
     {
         using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
@@ -536,12 +609,15 @@ public sealed class WebPushTests
         using var key = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         return new(endpoint, new(WebPushTransport.Encode(WebPushTransport.PublicBytes(key.ExportParameters(false))), WebPushTransport.Encode(RandomNumberGenerator.GetBytes(16))));
     }
-    private static WebPushTransport Transport(Config config, Func<HttpRequestMessage, HttpResponseMessage>? handle = null) => new(config, new Factory(new(new Handler(handle ?? (_ => new(HttpStatusCode.Created))))));
+    private static WebPushTransport Transport(Config config, Func<HttpRequestMessage, HttpResponseMessage>? handle = null) =>
+        AsyncTransport(config, request => Task.FromResult(handle is null ? new HttpResponseMessage(HttpStatusCode.Created) : handle(request)));
+    private static WebPushTransport AsyncTransport(Config config, Func<HttpRequestMessage, Task<HttpResponseMessage>> handle) =>
+        new(config, new Factory(new(new Handler(handle))));
     private static byte[] D(string value) => WebPushTransport.Decode(value);
     private static long Count(DatabaseManager db, string table) => db.Run(sqlite => { using var cmd = sqlite.CreateCommand(); cmd.CommandText = "SELECT COUNT(*) FROM " + table; return (long)cmd.ExecuteScalar()!; });
-    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> handle) : HttpMessageHandler
+    private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> handle) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => Task.FromResult(handle(request));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => handle(request);
     }
     private sealed class Factory(HttpClient http) : IHttpClientFactory { public HttpClient CreateClient(string name) => http; }
     private sealed class Clock(DateTimeOffset now) : TimeProvider

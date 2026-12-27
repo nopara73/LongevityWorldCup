@@ -185,17 +185,20 @@ public sealed class WebPushStore
         using var cmd = sqlite.CreateCommand();
         // Filter before the batch limit. SQLite sorts unscheduled recipients (NULL) first.
         // No pending recipients means the announcement needs preparation or finalization.
-        cmd.CommandText = """
+        cmd.CommandText = $"""
             SELECT e.Id, e.Text, e.VisibleOnWebsite, d.UpdatedAtUtc, d.RecordJson, e.Type
             FROM Events e JOIN SocialDeliveries d ON d.EventId = e.Id AND d.Platform = 'webpush'
-            WHERE d.Status = 'pending' AND (@dueBy IS NULL OR COALESCE((
-                SELECT r.NextAttemptAtUtc FROM WebPushDeliveries r
-                WHERE r.EventId = d.EventId AND r.Status = 'pending'
-                ORDER BY r.NextAttemptAtUtc LIMIT 1
-            ), '') <= @dueBy)
+            WHERE d.Status = 'pending'
+              AND (@now IS NULL OR {EventDataService.DeliverableEvent})
+              AND (@now IS NULL OR COALESCE((
+                  SELECT r.NextAttemptAtUtc FROM WebPushDeliveries r
+                  WHERE r.EventId = d.EventId AND r.Status = 'pending'
+                  ORDER BY r.NextAttemptAtUtc LIMIT 1
+              ), '') <= @now)
             ORDER BY e.OccurredAt, e.Id LIMIT 20;
             """;
-        cmd.Parameters.AddWithValue("@dueBy", dueBy is null ? DBNull.Value : Stamp(dueBy.Value));
+        cmd.Parameters.AddWithValue("@custom", (int)EventType.CustomEvent);
+        cmd.Parameters.AddWithValue("@now", dueBy is null ? DBNull.Value : Stamp(dueBy.Value));
         using var reader = cmd.ExecuteReader();
         var result = new List<PushAnnouncement>();
         while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2) != 0,
@@ -242,6 +245,28 @@ public sealed class WebPushStore
         var result = new List<PushRecipient>();
         while (reader.Read()) result.Add(new(reader.GetString(0), new(reader.GetString(1), new(reader.GetString(2), reader.GetString(3))), reader.GetInt32(4)));
         return result;
+    });
+
+    internal bool TryClaim(string eventId, PushRecipient recipient, DateTimeOffset now) => _db.Run(sqlite =>
+    {
+        using var cmd = sqlite.CreateCommand();
+        // Reserve only the device about to be contacted. A second worker may already have read
+        // the same batch. Record replaces this deadline with the outcome or actual retry time.
+        cmd.CommandText = """
+            UPDATE WebPushDeliveries SET NextAttemptAtUtc = @until
+            WHERE EventId = @event AND SubscriptionId = @sub AND Status = 'pending' AND Attempts = @attempts
+              AND (NextAttemptAtUtc IS NULL OR NextAttemptAtUtc <= @now)
+              AND EXISTS(SELECT 1 FROM WebPushSubscriptions WHERE Id = @sub AND P256dh = @key AND Auth = @auth);
+            """;
+        cmd.Parameters.AddWithValue("@event", eventId);
+        cmd.Parameters.AddWithValue("@sub", recipient.Id);
+        cmd.Parameters.AddWithValue("@key", recipient.Subscription.Keys.P256dh);
+        cmd.Parameters.AddWithValue("@auth", recipient.Subscription.Keys.Auth);
+        cmd.Parameters.AddWithValue("@attempts", recipient.Attempts);
+        cmd.Parameters.AddWithValue("@now", Stamp(now));
+        // Outlast the 15-second HTTP timeout without stranding a device if the worker stops.
+        cmd.Parameters.AddWithValue("@until", Stamp(now.AddMinutes(2)));
+        return cmd.ExecuteNonQuery() == 1;
     });
 
     internal void Record(string eventId, PushRecipient recipient, string status, string? code, DateTimeOffset? retryAt, DateTimeOffset now) => _db.Run(sqlite =>

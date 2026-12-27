@@ -77,6 +77,7 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
                 foreach (var recipient in store.Recipients(announcement.Id, now))
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (!store.TryClaim(announcement.Id, recipient, time.GetUtcNow())) continue;
                     await DeliverAsync(announcement.Id, recipient, payload, topic, ct);
                 }
                 var progress = store.Progress(announcement.Id);
