@@ -1869,6 +1869,7 @@
 /* The fill and both numbers use the native thumb's travel, including during resize. */
 #detailsModal #gmaRange,
 #detailsModal #gmaRealBubble,
+#detailsModal .gma-miss-icon,
 #detailsModal .gma-gap,
 #detailsModal #gmaBubble {
     --percent: calc(var(--gma-thumb, 64px) / 2 + var(--gma-travel) * var(--gma-frac));
@@ -2182,9 +2183,34 @@
 /* A plain miss reuses the empty button row for a stacked guess. Don't reserve
    multiple rows of invisible buttons when text is enlarged. */
 #detailsModal .gma-card:has(.gma-gap[data-tone="plain"]) {
-    --gma-empty-row: min(56px, var(--gma-dock-height, 3.5rem));
-    grid-template-rows: auto auto auto max(0px, var(--gma-empty-row) - var(--gma-stack-room, 0px));
+    --gma-miss-room: max(30px, min(56px, var(--gma-dock-height, 3.5rem)) - var(--gma-stack-room, 0px));
+    grid-template-rows: auto auto auto var(--gma-miss-room);
 }
+/* Only a submitted miss gets a passenger on the thumb. */
+#detailsModal .gma-miss-icon {
+    position: absolute;
+    z-index: 2;
+    pointer-events: none;
+    left: var(--percent);
+    top: calc(var(--gma-bubble-room) + var(--gma-track, 3rem) / 2);
+    transform: translate(-50%, -50%);
+    font: calc(var(--gma-thumb, 64px) * .83) / 1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
+}
+
+/* Use the empty action slot without contributing any height to the game. */
+#detailsModal .gma-card:has(> .gma-miss-scene) {
+    position: relative;
+}
+#detailsModal .gma-miss-scene {
+    position: absolute;
+    grid-area: dock;
+    place-self: center;
+    width: 100%;
+    height: calc(var(--gma-miss-room, var(--gma-dock-height)) + min(1.5 * var(--gma-slider-gap), 28px));
+    object-fit: contain;
+    pointer-events: none;
+}
+
 /* When there is a banner, the hidden actions still size its shared dock. */
 #detailsModal .gma-actions.gma-actions-hide {
     max-height: none;
@@ -2275,6 +2301,45 @@
     }
 }
 
+@media (max-width: 420px), (max-height: 480px) {
+    /* Stacked ages and enlarged text need the width the card normally gives
+       to margins. Keep both marks beside the copy instead of on separate rows. */
+    #detailsModal .gma-card:has(.gma-gap:is([data-tone="first"], [data-tone="crowd"])) {
+        & .gma-actions-hide {
+            max-height: var(--gma-dock-height);
+        }
+        & .gma-payoff-region:has(.gma-pop-banner) {
+            width: auto;
+            margin-inline: calc(8px - var(--gma-card-inset));
+        }
+        & .gma-pop-banner {
+            flex-wrap: nowrap;
+            padding: 4px 2px;
+            column-gap: 0;
+            border-radius: 1.5em;
+        }
+        & .gma-pop-banner-copy {
+            flex: 1 1 min-content;
+        }
+    }
+}
+
+/* When text grows on a short screen, recover space from the ruler and
+   padding around the numbers. The type and the thumb stay full size. */
+@media (max-width: 420px) and (max-height: 760px), (max-height: 480px) {
+    #detailsModal .modal-content.guess-mode .gma-card:has(.gma-gap) {
+        --gma-ruler-room: 15px;
+        --gma-slider-gap: 9px;
+        --gma-track: min(2.4rem, var(--gma-thumb));
+        & .gma-slider-wrap {
+            --gma-bubble-room: calc(var(--gma-bubble-font) + 39px);
+        }
+        & #gmaRealBubble,
+        & #gmaBubble.gma-bubble-settled {
+            padding: 5px 8px;
+        }
+    }
+}
 @media (max-width: 420px) {
     #detailsModal .modal-content.guess-mode #athlete-profile {
         --gma-portrait-max: min(300px, 70vw);
