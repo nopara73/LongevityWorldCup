@@ -31,6 +31,10 @@ public sealed class SeasonAwardTests : IDisposable
     [Fact]
     public async Task ScheduledRefreshRetriesMissingMedalsAndPublishesThemOnProfiles()
     {
+        // Only the scheduled job should award this medal. A database notification
+        // can otherwise publish it as soon as the finish is inserted.
+        var athletes = _factory.Services.GetRequiredService<AthleteDataService>();
+        _db.DatabaseChanged -= athletes.OnDatabaseChanged;
         Finish(2026, 1, "finisher_1", "BortzAge");
         var finalizer = _factory.Services.GetRequiredService<SeasonFinalizerService>();
         var clock = new AfterClose();
@@ -39,13 +43,14 @@ public sealed class SeasonAwardTests : IDisposable
             CREATE TRIGGER InterruptMedals BEFORE INSERT ON BadgeAwards WHEN NEW.BadgeLabel='S26'
             BEGIN SELECT RAISE(ABORT, 'Interrupted medals'); END;
             """);
-        await Assert.ThrowsAsync<SqliteException>(async () =>
+        var error = await Assert.ThrowsAsync<SqliteException>(async () =>
             await new SeasonFinalizerJob(finalizer, _badges, clock).Execute(null!));
+        Assert.Contains("Interrupted medals", error.Message);
         Execute("DROP TRIGGER InterruptMedals;");
 
         // Quartz creates a new job on the next scheduled run.
         await new SeasonFinalizerJob(finalizer, _badges, clock).Execute(null!);
-        var profile = _factory.Services.GetRequiredService<AthleteDataService>().GetAthleteSnapshot("finisher_1")!;
+        var profile = athletes.GetAthleteSnapshot("finisher_1")!;
         var medal = Assert.Single(profile["Badges"]!.AsArray(), badge => badge!["Label"]!.GetValue<string>() == "S26");
         Assert.Equal(1, medal!["Place"]!.GetValue<int>());
 
