@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using LongevityWorldCup.Website.Tools;
@@ -467,6 +468,44 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return result;
     }
 
+    private static async Task<(JsonObject Athlete, string? Source)> ReadAthleteFileAsync(
+        string path, bool keepSource, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+                JsonNode? root;
+                string? source;
+                if (bytes is [0 or >= 0x80, ..])
+                {
+                    // Ordinary JSON starts with ASCII. Preserve the older reader's
+                    // BOM detection for UTF-8, UTF-16 and UTF-32 files.
+                    using var reader = new StreamReader(new MemoryStream(bytes));
+                    source = reader.ReadToEnd();
+                    root = JsonNode.Parse(source);
+                }
+                else
+                {
+                    root = JsonNode.Parse(bytes);
+                    source = keepSource ? Encoding.UTF8.GetString(bytes) : null;
+                }
+
+                if (root is not JsonObject profile) throw new JsonException("Expected a profile object.");
+                return (profile, source);
+            }
+            catch (IOException) when (attempt < 5)
+            {
+                await Task.Delay(50, ct).ConfigureAwait(false);
+            }
+            catch (JsonException error)
+            {
+                throw new JsonException($"Invalid athlete data in {path}.", error);
+            }
+        }
+    }
+
     private async Task<LoadedRoster> LoadAthletesAsync(
         List<FailedThumbnail> failedThumbnails, CancellationToken cancellationToken = default)
     {
@@ -488,22 +527,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // retry read in case the file is mid-write
-            string text = "";
-            for (int i = 0; ; i++)
-            {
-                try
-                {
-                    text = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
-                    break;
-                }
-                catch (IOException) when (i < 5)
-                {
-                    await Task.Delay(50, cancellationToken).ConfigureAwait(false);
-                }
-            }
-
-            var athlete = JsonNode.Parse(text)!.AsObject();
+            var (athlete, source) = await ReadAthleteFileAsync(file, previewRevisions is not null, cancellationToken)
+                .ConfigureAwait(false);
             if (athlete["Biomarkers"] is JsonArray reports)
             {
                 var draws = BiomarkerDraws.ForScoring(reports);
@@ -551,7 +576,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 // Use the bytes represented in this scan. The files may already
                 // have changed again by the time the reviewer polls the website.
                 if (previewRevisions is not null)
-                    previewRevisions[slug] = AthleteFiles.PreviewRevision(text, profileImageId, proofUrls);
+                    previewRevisions[slug] = AthleteFiles.PreviewRevision(source!, profileImageId, proofUrls);
             }
         }
 
@@ -622,39 +647,32 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     {
         if (node is JsonObject obj)
         {
-            var keys = obj.Select(kv => kv.Key).ToList();
-            foreach (var key in keys)
-            {
-                var val = obj[key];
-                if (CanonicalDate(val) is { } date)
-                {
-                    obj[key] = date;
-                }
-                else if (val is not null)
-                {
-                    CanonicalizeIsoDatesInPlace(val);
-                }
-            }
+            // Replacing a value preserves its position and the order of public JSON.
+            for (var i = 0; i < obj.Count; i++)
+                if (Normalize(obj.GetAt(i).Value) is { } date) obj.SetAt(i, date);
         }
         else if (node is JsonArray arr)
         {
-            for (int i = 0; i < arr.Count; i++)
-            {
-                var val = arr[i];
-                if (CanonicalDate(val) is { } date)
-                {
-                    arr[i] = date;
-                }
-                else if (val is not null)
-                {
-                    CanonicalizeIsoDatesInPlace(val);
-                }
-            }
+            for (var i = 0; i < arr.Count; i++)
+                if (Normalize(arr[i]) is { } date) arr[i] = date;
         }
-        static string? CanonicalDate(JsonNode? value) =>
-            value is JsonValue scalar && scalar.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text)
-            && IsoDateLike.IsMatch(text) && DateOnly.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+
+        static string? Normalize(JsonNode? value)
+        {
+            if (value is JsonObject or JsonArray)
+            {
+                CanonicalizeIsoDatesInPlace(value);
+                return null;
+            }
+            if (value is not JsonValue scalar || !scalar.TryGetValue<string>(out var text)
+                || text is not { Length: >= 8 and <= 11 } || text[4] != '-') return null;
+
+            // Most dates in the source are already yyyy-MM-dd.
+            if (text.Length == 10 && text[7] == '-' && char.IsAsciiDigit(text[^1])) return null;
+            return IsoDateLike.IsMatch(text)
+                && DateOnly.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
                 ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
+        }
     }
 
     // Detect and emit athlete-count milestones (retroactive + ongoing).
