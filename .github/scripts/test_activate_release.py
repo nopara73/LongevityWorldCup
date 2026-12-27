@@ -41,19 +41,23 @@ class ReleaseTests(unittest.TestCase):
         self.manifest = write(self.root, "manifest", f"{digest}  ./check-in.js\n")
 
     def test_preparation_and_switch_keep_late_writes_and_prune_only_owned_assets(self):
+        pending = write(self.live, "config.json.0123456789abcdef0123456789abcdef.tmp", "rotated")
+        pending.chmod(0o600)
         candidate = self.root / "candidate"
         release.stage_release(self.live, self.published, candidate, self.manifest)
         self.assertEqual((self.live / "app.dll").read_text(), "old")
         self.assertFalse((candidate / "config.json").exists())
+        self.assertFalse((candidate / pending.name).exists())
         self.assertFalse((candidate / "wwwroot/generated").exists())
+        pending.replace(self.live / "config.json")
         write(self.live, "wwwroot/generated/just-uploaded", "late")
         release.switch_release(self.live, candidate, self.root / "previous")
 
         self.assertEqual((self.live / "app.dll").read_text(), "new")
         self.assertEqual((self.live / "wwwroot/css/main.css").read_text(), "new style")
         self.assertEqual((self.live / "wwwroot/assets/content-images/legacy").read_text(), "host artwork")
-        self.assertEqual((self.live / "config.json").read_text(), "live configuration")
-        self.assertEqual((self.live / "config.json").stat().st_mode & 0o777, 0o640)
+        self.assertEqual((self.live / "config.json").read_text(), "rotated")
+        self.assertEqual((self.live / "config.json").stat().st_mode & 0o777, 0o600)
         self.assertEqual((self.live / "config.json.bak-1").read_text(), "backup")
         self.assertEqual((self.live / "AppData/subscriptions.txt").read_text(), "original")
         self.assertEqual((self.live / "wwwroot/generated/just-uploaded").read_text(), "late")

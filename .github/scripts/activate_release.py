@@ -21,7 +21,9 @@ class ReleaseRecoveryError(OSError):
 
 def stage_release(live, published, candidate, manifest):
     candidate.mkdir()
-    runtime_excludes = ["--exclude=/" + pattern for pattern in RUNTIME_PATHS]
+    # A token write may finish between rsync's scan and copy. Leave its
+    # private scratch file behind and transfer config.json only after stop.
+    runtime_excludes = ["--exclude=/" + pattern for pattern in (*RUNTIME_PATHS, "config.json.*.tmp")]
     owned_excludes = ["--exclude=/wwwroot/" + name for name in OWNED_WEB_DIRS]
 
     # Build from published bytes first. Only host files outside the pruned directories
