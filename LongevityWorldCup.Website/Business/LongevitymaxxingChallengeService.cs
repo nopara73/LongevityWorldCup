@@ -400,11 +400,8 @@ public sealed partial class LongevitymaxxingChallengeService
         var publicState = BuildPublicState(settings, now, out var checkIns);
         var byDay = checkIns.GetValueOrDefault(participant.Id) ?? [];
         var eligibleDays = BuildEligibleDays(settings, participant, byDay, now);
-        var participantSummary = ToParticipantSummary(
-            settings,
-            participant,
-            byDay,
-            now);
+        var row = publicState.Leaderboard.Single(entry => entry.ParticipantId == participant.Id);
+        var participantSummary = ToParticipantSummary(participant, row, now);
         var discussion = BuildDiscussionFeedWindow(participant.Id, now, MaxDiscussionThreads);
 
         return new LongevitymaxxingParticipantState(
@@ -2350,9 +2347,6 @@ public sealed partial class LongevitymaxxingChallengeService
         return update.ExecuteNonQuery() > 0;
     }
 
-    private void MarkParticipantInactive(string participantId, DateTimeOffset now, string reason)
-        => _db.Run(sqlite => MarkParticipantInactive(sqlite, participantId, now, reason));
-
     private static void MarkParticipantInactive(SqliteConnection sqlite, string participantId, DateTimeOffset now, string reason)
     {
         using var update = sqlite.CreateCommand();
@@ -2391,52 +2385,82 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var settings = BuildSettings();
-        var participants = GetConfirmedParticipants()
-            .Where(p => p.StoppedEmailsAtUtc is null)
-            .Where(p => p.ChallengeInactiveAtUtc is null)
-            .ToList();
-        var checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToHashSet(StringComparer.Ordinal));
-        var candidates = new List<LongevitymaxxingReminderCandidate>();
-
-        foreach (var participant in participants)
+        return _db.Run(sqlite =>
         {
-            var tz = ResolveTimeZone(participant.TimeZoneId);
-            var localNow = TimeZoneInfo.ConvertTime(now, tz);
-            if (localNow.Hour < settings.DailyReminderHourLocal)
-                continue;
+            var candidates = new List<LongevitymaxxingReminderCandidate>();
+            using var query = CreateDailyReminderQuery(sqlite);
+            foreach (var participant in GetConfirmedParticipants(sqlite, transaction: null))
+            {
+                if (participant.StoppedEmailsAtUtc is not null || participant.ChallengeInactiveAtUtc is not null)
+                    continue;
 
-            var targetDate = DateOnly.FromDateTime(localNow.DateTime).AddDays(-1);
-            if (targetDate < GetJoinedLocalDate(participant))
-                continue;
+                var status = ReadDailyReminderStatus(query, settings, participant, now);
+                if (!status.IsDue)
+                    continue;
 
-            var challengeDay = DayFromDate(settings, targetDate);
-            if (challengeDay is null)
-                continue;
+                candidates.Add(new LongevitymaxxingReminderCandidate(
+                    participant.Id,
+                    participant.Email,
+                    participant.DisplayName,
+                    participant.TimeZoneId,
+                    participant.AccessToken,
+                    participant.StopToken,
+                    status.Day,
+                    status.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    status.CountsForScore,
+                    GetPendingDiscussionDigest(participant.Id)));
+            }
+            return candidates;
+        });
+    }
 
-            if (checkIns.TryGetValue(participant.Id, out var byDay) && byDay.ContainsKey(challengeDay.Value))
-                continue;
-            byDay ??= [];
+    private readonly record struct DailyReminderStatus(
+        int Day, DateOnly Date, bool CountsForScore, bool IsDue, bool Inactive);
 
-            if (HasMissedScoredDayInactiveThreshold(settings, participant, byDay, targetDate))
-                continue;
+    private static SqliteCommand CreateDailyReminderQuery(SqliteConnection sqlite)
+    {
+        // The first check-in anchors practice after a time-zone change. For a missed
+        // streak, only the last check-in on or before the local target matters.
+        var query = sqlite.CreateCommand();
+        query.CommandText = """
+            SELECT
+                (SELECT MIN(ChallengeDay) FROM LongevitymaxxingCheckIns
+                 WHERE ParticipantId = @id AND ChallengeDay > 0),
+                (SELECT MAX(ChallengeDay) FROM LongevitymaxxingCheckIns
+                 WHERE ParticipantId = @id AND ChallengeDay <= @day),
+                EXISTS (SELECT 1 FROM LongevitymaxxingReminderLog
+                        WHERE ParticipantId = @id AND ChallengeDay = @day AND Kind = 'daily');
+            """;
+        query.Parameters.Add("@id", SqliteType.Text);
+        query.Parameters.Add("@day", SqliteType.Integer);
+        return query;
+    }
 
-            if (WasReminderSent(participant.Id, challengeDay.Value, "daily"))
-                continue;
+    private static DailyReminderStatus ReadDailyReminderStatus(
+        SqliteCommand query, ChallengeSettings settings, ParticipantRecord participant, DateTimeOffset now)
+    {
+        var localNow = TimeZoneInfo.ConvertTime(now, ResolveTimeZone(participant.TimeZoneId));
+        var reachedReminderHour = localNow.Hour >= settings.DailyReminderHourLocal;
+        // A catch-up can reactivate a participant even before the next reminder.
+        if (!reachedReminderHour && participant.ChallengeInactiveAtUtc is null)
+            return default;
 
-            candidates.Add(new LongevitymaxxingReminderCandidate(
-                participant.Id,
-                participant.Email,
-                participant.DisplayName,
-                participant.TimeZoneId,
-                participant.AccessToken,
-                participant.StopToken,
-                challengeDay.Value,
-                targetDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                CountsForScore(settings, participant, byDay, challengeDay.Value),
-                GetPendingDiscussionDigest(participant.Id)));
-        }
+        var target = DateOnly.FromDateTime(localNow.DateTime).AddDays(-1);
+        var joined = GetJoinedLocalDate(participant);
+        if (target < joined || DayFromDate(settings, target) is not { } day)
+            return default;
 
-        return candidates;
+        query.Parameters["@id"].Value = participant.Id;
+        query.Parameters["@day"].Value = day;
+        using var reader = query.ExecuteReader();
+        reader.Read();
+        int? first = reader.IsDBNull(0) ? null : reader.GetInt32(0);
+        int? last = reader.IsDBNull(1) ? null : reader.GetInt32(1);
+        var alreadySent = reader.GetBoolean(2);
+        var start = GetParticipationStart(DayFromDate(settings, joined) ?? PracticeCheckInDay, first);
+        var inactive = HasMissedScoredDayInactiveThreshold(start.FirstScoredDay, day, last);
+        var due = reachedReminderHour && !inactive && last != day && !alreadySent;
+        return new(day, target, day != start.PracticeDay, due, inactive);
     }
 
     private LongevitymaxxingDiscussionDigest GetPendingDiscussionDigest(string participantId)
@@ -2542,36 +2566,18 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var settings = BuildSettings();
-        ReactivateMissedDayInactiveParticipantsIfCaughtUp(settings, now);
-        var participants = GetConfirmedParticipants()
-            .Where(p => p.ChallengeInactiveAtUtc is null)
-            .ToList();
-        var checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToHashSet(StringComparer.Ordinal));
-
-        foreach (var participant in participants)
+        _db.Run(sqlite =>
         {
-            var tz = ResolveTimeZone(participant.TimeZoneId);
-            var localNow = TimeZoneInfo.ConvertTime(now, tz);
-            if (localNow.Hour < settings.DailyReminderHourLocal)
-                continue;
-
-            var targetDate = DateOnly.FromDateTime(localNow.DateTime).AddDays(-1);
-            if (targetDate < GetJoinedLocalDate(participant))
-                continue;
-
-            var challengeDay = DayFromDate(settings, targetDate);
-            if (challengeDay is null)
-                continue;
-
-            checkIns.TryGetValue(participant.Id, out var byDay);
-            byDay ??= [];
-
-            if (byDay.ContainsKey(challengeDay.Value))
-                continue;
-
-            if (HasMissedScoredDayInactiveThreshold(settings, participant, byDay, targetDate))
-                MarkParticipantInactive(participant.Id, now, ChallengeInactiveReasonMissedScoredDays);
-        }
+            using var query = CreateDailyReminderQuery(sqlite);
+            foreach (var participant in GetConfirmedParticipants(sqlite, transaction: null))
+            {
+                var status = ReadDailyReminderStatus(query, settings, participant, now);
+                if (status.Inactive && participant.ChallengeInactiveAtUtc is null)
+                    MarkParticipantInactive(sqlite, participant.Id, now, ChallengeInactiveReasonMissedScoredDays);
+                else if (!status.Inactive && participant.ChallengeInactiveAtUtc is not null)
+                    ReactivateParticipantChallenge(sqlite, participant.Id, now);
+            }
+        });
     }
 
     private void ReactivateMissedDayInactiveParticipantIfCaughtUp(ParticipantRecord participant, DateTimeOffset now)
@@ -2579,41 +2585,11 @@ public sealed partial class LongevitymaxxingChallengeService
         if (participant.ChallengeInactiveAtUtc is null)
             return;
 
-        var settings = BuildSettings();
-        var checkIns = GetCheckInsFor(new HashSet<string>(StringComparer.Ordinal) { participant.Id });
-        checkIns.TryGetValue(participant.Id, out var byDay);
-        byDay ??= [];
-        if (HasMissedScoredDayInactiveThreshold(settings, participant, byDay, now))
-            return;
-
-        _db.Run(sqlite => ReactivateParticipantChallenge(sqlite, participant.Id, now));
-    }
-
-    private void ReactivateMissedDayInactiveParticipantsIfCaughtUp(ChallengeSettings settings, DateTimeOffset now)
-    {
-        var inactiveParticipants = GetConfirmedParticipants()
-            .Where(p => p.ChallengeInactiveAtUtc is not null)
-            .ToList();
-        if (inactiveParticipants.Count == 0)
-            return;
-
-        var checkIns = GetCheckInsFor(inactiveParticipants.Select(p => p.Id).ToHashSet(StringComparer.Ordinal));
-        var caughtUpIds = inactiveParticipants
-            .Where(participant =>
-            {
-                checkIns.TryGetValue(participant.Id, out var byDay);
-                byDay ??= [];
-                return !HasMissedScoredDayInactiveThreshold(settings, participant, byDay, now);
-            })
-            .Select(participant => participant.Id)
-            .ToList();
-        if (caughtUpIds.Count == 0)
-            return;
-
         _db.Run(sqlite =>
         {
-            foreach (var participantId in caughtUpIds)
-                ReactivateParticipantChallenge(sqlite, participantId, now);
+            using var query = CreateDailyReminderQuery(sqlite);
+            if (!ReadDailyReminderStatus(query, BuildSettings(), participant, now).Inactive)
+                ReactivateParticipantChallenge(sqlite, participant.Id, now);
         });
     }
 
@@ -2674,20 +2650,26 @@ public sealed partial class LongevitymaxxingChallengeService
         if (now < challengeStartsAtUtc)
             return [];
 
-
-
-        return GetConfirmedParticipants()
-            .Where(participant => participant.StoppedEmailsAtUtc is null)
-            .Where(participant => participant.ChallengeInactiveAtUtc is null)
-            .Where(participant => !WasChallengeStartEmailSent(participant.Id))
-            .Select(participant => new LongevitymaxxingChallengeStartCandidate(
-                participant.Id,
-                participant.Email,
-                participant.DisplayName,
-                participant.TimeZoneId,
-                participant.AccessToken,
-                participant.StopToken))
-            .ToList();
+        return _db.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = """
+                SELECT Id, Email, DisplayName, TimeZoneId, AccessToken, StopToken
+                FROM LongevitymaxxingParticipants p
+                WHERE ConfirmedAtUtc IS NOT NULL
+                  AND StoppedEmailsAtUtc IS NULL
+                  AND ChallengeInactiveAtUtc IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM LongevitymaxxingChallengeStartEmailLog sent
+                      WHERE sent.ParticipantId = p.Id);
+                """;
+            var candidates = new List<LongevitymaxxingChallengeStartCandidate>();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                candidates.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                    reader.GetString(3), reader.GetString(4), reader.GetString(5)));
+            return candidates;
+        });
     }
 
     public void MarkChallengeStartSent(string participantId, DateTimeOffset? nowUtc = null)
@@ -3146,7 +3128,7 @@ public sealed partial class LongevitymaxxingChallengeService
             _history = history;
             var start = GetParticipationStart(settings, participant, history);
             _practiceDay = start.PracticeDay;
-            ChallengeInactive = HasMissedScoredDayInactiveThreshold(history, start.FirstScoredDay, endDay);
+            int? lastCheckInDay = null;
             for (var day = startDay; day <= endDay; day++)
             {
                 if (!history.TryGetValue(day, out var checkIn))
@@ -3155,6 +3137,7 @@ public sealed partial class LongevitymaxxingChallengeService
                     continue;
                 }
 
+                lastCheckInDay = day;
                 CheckedInDays++;
                 CurrentStreak++;
                 if (day != _practiceDay)
@@ -3171,6 +3154,7 @@ public sealed partial class LongevitymaxxingChallengeService
                 if (start.FirstCheckInDay < day && !history.ContainsKey(day - 1))
                     HasComeback = true;
             }
+            ChallengeInactive = HasMissedScoredDayInactiveThreshold(start.FirstScoredDay, endDay, lastCheckInDay);
         }
 
         private int PointsFor(CheckInRecord checkIn) =>
@@ -3197,47 +3181,8 @@ public sealed partial class LongevitymaxxingChallengeService
         }
     }
 
-    private bool IsParticipantInactive(
-        ChallengeSettings settings,
-        ParticipantRecord participant,
-        IReadOnlyDictionary<int, CheckInRecord> byDay,
-        DateTimeOffset now)
-        => HasMissedScoredDayInactiveThreshold(settings, participant, byDay,
-            settings.StartDate.AddDays(GetLeaderboardScoringWindow(settings, now).EndDay - 1));
-
-    private bool HasMissedScoredDayInactiveThreshold(
-        ChallengeSettings settings,
-        ParticipantRecord participant,
-        IReadOnlyDictionary<int, CheckInRecord> byDay,
-        DateTimeOffset now)
-    {
-        var tz = ResolveTimeZone(participant.TimeZoneId);
-        var localNow = TimeZoneInfo.ConvertTime(now, tz);
-        var targetDate = DateOnly.FromDateTime(localNow.DateTime).AddDays(-1);
-        return HasMissedScoredDayInactiveThreshold(settings, participant, byDay, targetDate);
-    }
-
-    private static bool HasMissedScoredDayInactiveThreshold(
-        ChallengeSettings settings,
-        ParticipantRecord participant,
-        IReadOnlyDictionary<int, CheckInRecord> byDay,
-        DateOnly targetDate)
-    {
-        var start = GetParticipationStart(settings, participant, byDay);
-        return HasMissedScoredDayInactiveThreshold(byDay, start.FirstScoredDay, DayFromDate(settings, targetDate) ?? 0);
-    }
-
-    private static bool HasMissedScoredDayInactiveThreshold(
-        IReadOnlyDictionary<int, CheckInRecord> byDay, int firstScoredDay, int lastDay)
-    {
-        var firstDay = lastDay - MaxConsecutiveMissedScoredDaysForDailyReminders + 1;
-        if (firstDay < firstScoredDay)
-            return false;
-
-        for (var day = firstDay; day <= lastDay; day++)
-            if (byDay.ContainsKey(day)) return false;
-        return true;
-    }
+    private static bool HasMissedScoredDayInactiveThreshold(int firstScoredDay, int lastDay, int? lastCheckInDay)
+        => lastDay - Math.Max(firstScoredDay - 1, lastCheckInDay ?? 0) >= MaxConsecutiveMissedScoredDaysForDailyReminders;
 
     private readonly Lock _athleteTieBreakLock = new();
     private string? _athleteTieBreakETag;
@@ -3402,6 +3347,12 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         var signupDay = DayFromDate(settings, GetJoinedLocalDate(participant)) ?? PracticeCheckInDay;
         var firstCheckIn = byDay.Keys.Where(day => day > 0).Min(day => (int?)day);
+        return GetParticipationStart(signupDay, firstCheckIn);
+    }
+
+    private static (int PracticeDay, int? FirstCheckInDay, int FirstScoredDay) GetParticipationStart(
+        int signupDay, int? firstCheckIn)
+    {
         // Editing the time zone can move signup past an existing practice check-in.
         var practiceDay = Math.Min(signupDay, firstCheckIn ?? signupDay);
         return (practiceDay, firstCheckIn, Math.Max(signupDay, practiceDay + 1));
@@ -3991,60 +3942,6 @@ public sealed partial class LongevitymaxxingChallengeService
         }
 
         return rows;
-    }
-
-    private bool WasReminderSent(string participantId, int challengeDay, string kind)
-    {
-        return _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                """
-                SELECT 1 FROM LongevitymaxxingReminderLog
-                WHERE ParticipantId = @participantId AND ChallengeDay = @day AND Kind = @kind
-                LIMIT 1;
-                """;
-            Add(cmd, "@participantId", participantId);
-            Add(cmd, "@day", challengeDay);
-            Add(cmd, "@kind", kind);
-            return cmd.ExecuteScalar() is not null;
-        });
-    }
-
-    private bool WasChallengeStartEmailSent(string participantId)
-    {
-        return _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                """
-                SELECT 1 FROM LongevitymaxxingChallengeStartEmailLog
-                WHERE ParticipantId = @participantId
-                LIMIT 1;
-                """;
-            Add(cmd, "@participantId", participantId);
-            return cmd.ExecuteScalar() is not null;
-        });
-    }
-
-    private void MarkReminderSent(string participantId, int challengeDay, string kind, DateTimeOffset? nowUtc)
-    {
-        var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        _db.Run(sqlite =>
-        {
-            using var insert = sqlite.CreateCommand();
-            insert.CommandText =
-                """
-                INSERT OR IGNORE INTO LongevitymaxxingReminderLog
-                (ParticipantId, ChallengeDay, Kind, SentAtUtc)
-                VALUES (@participantId, @day, @kind, @sent);
-                """;
-            Add(insert, "@participantId", participantId);
-            Add(insert, "@day", challengeDay);
-            Add(insert, "@kind", kind);
-            Add(insert, "@sent", now.ToString("o"));
-            insert.ExecuteNonQuery();
-        });
     }
 
     private static (int Sleep, int Exercise, int Nutrition, int Vices) ValidateAnswers(int sleep, int exercise, int nutrition, int vices)
@@ -4709,15 +4606,13 @@ public sealed partial class LongevitymaxxingChallengeService
         }
     }
 
-    private LongevitymaxxingParticipantSummary ToParticipantSummary(
-        ChallengeSettings settings,
+    private static LongevitymaxxingParticipantSummary ToParticipantSummary(
         ParticipantRecord participant,
-        IReadOnlyDictionary<int, CheckInRecord> byDay,
+        LongevitymaxxingLeaderboardRow row,
         DateTimeOffset now)
     {
         var localToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, ResolveTimeZone(participant.TimeZoneId)).DateTime);
         var daysIn = Math.Max(0, localToday.DayNumber - GetJoinedLocalDate(participant).DayNumber);
-        var challengeInactive = IsParticipantInactive(settings, participant, byDay, now);
 
         return new LongevitymaxxingParticipantSummary(
             participant.Id,
@@ -4725,10 +4620,10 @@ public sealed partial class LongevitymaxxingChallengeService
             participant.DisplayName,
             participant.TimeZoneId,
             participant.AthleteSlug,
-            BuildAthleteUrl(participant.AthleteSlug),
-            BuildCachedProfilePictureUrl(participant),
-            participant.StoppedEmailsAtUtc is not null,
-            challengeInactive,
+            row.AthleteUrl,
+            row.ProfileImageUrl,
+            row.ChallengeEmailsStopped,
+            row.ChallengeInactive,
             daysIn);
     }
 
