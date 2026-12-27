@@ -4,7 +4,7 @@ public sealed partial class LongevitymaxxingChallengeService
 {
     private LongevitymaxxingCharacterAllowance GetCharacterAllowance(ParticipantRecord participant, DateTimeOffset now)
     {
-        var checkIns = GetCheckInsFor(new HashSet<string>(StringComparer.Ordinal) { participant.Id });
+        var checkIns = GetCheckInsFor([participant.Id]);
         return GetCharacterAllowance(BuildSettings(), participant, checkIns.GetValueOrDefault(participant.Id) ?? [], now);
     }
 
