@@ -239,9 +239,31 @@ public sealed class SocialJobIntegrationTests
 
     private sealed class AnnouncementTimeProvider(DateTimeOffset now) : TimeProvider
     {
-        private DateTimeOffset _now = now;
-        public override DateTimeOffset GetUtcNow() => _now;
-        public void Advance(TimeSpan duration) => _now += duration;
+        private long _utcTicks = now.UtcTicks;
+        public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _utcTicks), TimeSpan.Zero);
+        public void Advance(TimeSpan duration) => Interlocked.Add(ref _utcTicks, duration.Ticks);
+
+        public TaskCompletionSource<(TimeSpan Delay, Action Wake)> Scheduled { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new Alarm(delay => Scheduled.TrySetResult((delay, () => callback(state))));
+            timer.Change(dueTime, period);
+            return timer;
+        }
+
+        private sealed class Alarm(Action<TimeSpan> schedule) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                if (dueTime != Timeout.InfiniteTimeSpan) schedule(dueTime);
+                return true;
+            }
+
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => default;
+        }
     }
 
     [Fact]
@@ -1092,6 +1114,36 @@ public sealed class SocialJobIntegrationTests
 
         Assert.True(immediateDispatchTriggered);
         Assert.Equal((1, null), fixture.ReadPlatformState(eventId, "Facebook"));
+        Assert.Single(fixture.FacebookRequests);
+    }
+
+    [Fact]
+    public async Task ImmediateDispatch_SchedulesItsOwnWakeupForAFutureArticle()
+    {
+        var clock = new AnnouncementTimeProvider(DateTimeOffset.UtcNow);
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var fixture = SocialJobFixture.Create(clock: clock, enableEventDispatch: true,
+            onFacebookRequest: () => { sent.TrySetResult(); return Task.CompletedTask; });
+        var delay = TimeSpan.FromMinutes(5);
+        var events = fixture.Events;
+        events.CreateCustomEvent("Future news", "Read the new article.", clock.GetUtcNow().Add(delay).UtcDateTime,
+            deliveryTargets: new(true, false, false, false, true));
+
+        await events.StartAsync(default);
+        try
+        {
+            events.StartEventDispatch();
+            var alarm = await clock.Scheduled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(delay, alarm.Delay);
+            Assert.Empty(fixture.FacebookRequests);
+            clock.Advance(delay);
+            alarm.Wake();
+            await sent.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            await events.StopAsync(default);
+        }
         Assert.Single(fixture.FacebookRequests);
     }
 

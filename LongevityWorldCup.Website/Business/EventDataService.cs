@@ -240,6 +240,8 @@ public sealed partial class EventDataService : BackgroundService
     {
         if (!_dispatchConfigured) return;
 
+        using var publication = _clock.CreateTimer(_ => RequestDispatch(), null,
+            Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         try
         {
             await foreach (var _ in _dispatchRequests.Reader.ReadAllAsync(stoppingToken))
@@ -247,6 +249,15 @@ public sealed partial class EventDataService : BackgroundService
                 if (stoppingToken.IsCancellationRequested) return;
                 try
                 {
+                    // An article can become public while SQLite is idle. Re-arm before
+                    // contacting providers so even a slow send cannot lose the wakeup.
+                    var delay = Timeout.InfiniteTimeSpan;
+                    if (PublicFeed.NextPublicationUtc is { } due)
+                    {
+                        var remaining = due - _clock.GetUtcNow().UtcDateTime;
+                        delay = TimeSpan.FromMilliseconds(Math.Clamp(remaining.TotalMilliseconds, 1, TimeSpan.FromDays(1).TotalMilliseconds));
+                    }
+                    publication.Change(delay, Timeout.InfiniteTimeSpan);
                     await DispatchPendingEventsAsync(stoppingToken);
                 }
                 catch (Exception ex)
