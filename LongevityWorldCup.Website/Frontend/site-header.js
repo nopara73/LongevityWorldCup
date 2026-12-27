@@ -82,11 +82,13 @@ window.lwcKeepPanelWheel = event => {
     const limit = panel.scrollHeight - panel.clientHeight;
     if (event.deltaY < 0 ? panel.scrollTop <= 0 : panel.scrollTop >= limit - .5) event.preventDefault();
 };
-// Only carry a visible highlight through a refit. The reader may have
-// scrolled to a different part of the list since the last arrow key.
-window.lwcVisibleOption = list => {
-    const option = list.querySelector('[role="option"][aria-selected="true"]');
+// Viewport units can shrink a list before its resize handler runs. Retain
+// the last revealed option while the reader hasn't scrolled away from it.
+const revealedOptions = new WeakMap();
+window.lwcVisibleOption = (list, option = list.querySelector('[role="option"][aria-selected="true"]')) => {
     if (!option) return null;
+    const last = revealedOptions.get(list);
+    if (last?.option === option && last.top === list.scrollTop) return option;
     const box = option.getBoundingClientRect();
     const top = list.getBoundingClientRect().top + list.clientTop;
     return box.top >= top - 1 && box.bottom <= top + list.clientHeight + 1 ? option : null;
@@ -94,7 +96,13 @@ window.lwcVisibleOption = list => {
 // Comboboxes keep DOM focus in the input. Scroll only the panel, even
 // when its keyboard selection is an active descendant.
 window.lwcKeepPanelFocusVisible = (panel, active = document.activeElement) => {
-    if (!active || !panel.contains(active) || active === panel || panel.scrollHeight <= panel.clientHeight) return;
+    if (!active || !panel.contains(active) || active === panel) return;
+    if (panel.scrollHeight > panel.clientHeight) revealPanelItem(panel, active);
+    if (active.getAttribute('role') === 'option') {
+        revealedOptions.set(panel, { option: active, top: panel.scrollTop });
+    }
+};
+function revealPanelItem(panel, active) {
     const bounds = panel.getBoundingClientRect();
     const item = active.getBoundingClientRect();
     const top = bounds.top + panel.clientTop + 6;
@@ -104,7 +112,7 @@ window.lwcKeepPanelFocusVisible = (panel, active = document.activeElement) => {
     const delta = item.height > bottom - top ? (item.top + item.bottom - top - bottom) / 2
         : item.top < top ? item.top - top : Math.max(0, item.bottom - bottom);
     if (Math.abs(delta) > 1) panel.scrollBy({ top: delta, behavior: 'instant' });
-};
+}
 // Fixed sheets use layout coordinates. The keyboard can shorten or pan only the visual viewport.
 window.lwcFitSheetViewport = sheet => {
     const view = window.visualViewport;

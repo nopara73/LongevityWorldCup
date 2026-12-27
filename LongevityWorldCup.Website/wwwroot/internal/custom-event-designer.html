@@ -202,7 +202,7 @@
             border-radius: var(--radius-sm);
             background: rgba(9,9,9,0.96);
             box-shadow: 0 10px 30px rgba(0,0,0,0.35);
-            max-height: min(220px, 45dvh);
+            max-height: min(220px, 45dvh, var(--mention-room, 220px));
             overflow-y: auto;
             padding: 4px;
             margin-top: 6px;
@@ -1300,6 +1300,7 @@
         let mentionDirectoryPending = true;
         let activeMentionContext = null;
         let activeMentionIndex = 0;
+        let mentionScrollTop = 0;
         const previewCopyPayloads = new Map();
         let ogPreviewCache = new Map();
         let ogPreviewPending = new Set();
@@ -2030,8 +2031,31 @@
             if (activeButton.classList.contains("is-active")) return;
             mentionSuggestions.querySelector(".is-active")?.classList.remove("is-active");
             activeButton.classList.add("is-active");
-            activeButton.scrollIntoView({ block: "nearest" });
+            revealMention(activeButton);
         }
+
+        function revealMention(button) {
+            const view = window.visualViewport;
+            const shortened = view && view.height < innerHeight - 1;
+            mentionSuggestions.style.setProperty("--mention-room", shortened ? Math.floor(view.height * 0.4) + "px" : "");
+            button.scrollIntoView({ block: "nearest", behavior: "instant" });
+            if (shortened) {
+                // scrollIntoView can leave the active button behind the phone keyboard.
+                const box = button.getBoundingClientRect();
+                const top = view.offsetTop + 5;
+                const delta = box.top < top ? box.top - top : Math.max(0, box.bottom - view.offsetTop - view.height + 5);
+                if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+            }
+            mentionScrollTop = mentionSuggestions.scrollTop;
+        }
+
+        function refitMentionSuggestions() {
+            if (mentionSuggestions.hidden || mentionSuggestions.scrollTop !== mentionScrollTop) return;
+            const active = mentionSuggestions.querySelector(".is-active");
+            if (active) revealMention(active);
+        }
+        window.addEventListener("resize", refitMentionSuggestions);
+        window.visualViewport?.addEventListener("resize", refitMentionSuggestions);
 
         function updateMentionSuggestions(target) {
             const context = getMentionContext(target);

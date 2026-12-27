@@ -316,7 +316,8 @@ public sealed class InternalToolsDashboardBrowserTests(
         var page = await context.NewPageAsync();
         await page.SetViewportSizeAsync(1200, 485);
         await page.GotoAsync(Designer);
-        await page.Locator("#contentInput").FillAsync("[mention](runner-");
+        var editor = page.Locator("#contentInput");
+        await editor.FillAsync("[mention](runner-");
         var active = page.Locator(".mention-option.is-active");
         await Assertions.Expect(active).ToHaveAttributeAsync("data-slug", "runner-1");
         var first = await active.ElementHandleAsync();
@@ -329,6 +330,18 @@ public sealed class InternalToolsDashboardBrowserTests(
                 return option.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
             }
             """));
+        await page.SetViewportSizeAsync(1200, 340);
+        await Assertions.Expect(active).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await Assertions.Expect(active).ToHaveAttributeAsync("data-slug", "runner-8");
+        await Assertions.Expect(editor).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(editor).ToHaveValueAsync("[mention](runner-");
+        await page.SetViewportSizeAsync(390, 844);
+        var title = page.Locator("#titleInput");
+        await title.FillAsync("[mention](runner-");
+        await title.PressAsync("ArrowUp");
+        await Assertions.Expect(active).ToHaveAttributeAsync("data-slug", "runner-8");
+        await PhoneKeyboardTapBrowserTests.AssertAboveKeyboardAsync(title, active);
     }
 
     [Theory]

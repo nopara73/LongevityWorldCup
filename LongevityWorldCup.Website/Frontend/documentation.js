@@ -151,6 +151,7 @@ function setDocumentationNavOpen(documentationNav, open) {
             // WebKit can leave focus on the article after a pointer click.
             // The next navigation key should operate the newly opened list.
             documentationNavToggle.focus({ preventScroll: true });
+            scheduleGeometry(true);
             placeInk(false);
         }
     });
@@ -687,7 +688,7 @@ function setDocumentationNavOpen(documentationNav, open) {
     };
 
     let lastOffset = getOffset();
-    const updateGeometry = () => {
+    const updateGeometry = (refit = false) => {
         const offset = getOffset();
         document.documentElement.style.setProperty("--documentation-anchor-offset", `${offset}px`);
         if (documentationNavToggle) {
@@ -695,8 +696,22 @@ function setDocumentationNavOpen(documentationNav, open) {
             // Pinch zoom can leave most of the layout viewport below the visible screen.
             const view = window.visualViewport;
             const bottom = view?.scale > 1 ? view.height + view.offsetTop : innerHeight;
-            const available = Math.max(44, bottom - documentationNavToggle.getBoundingClientRect().bottom - 8);
-            documentationNav.style.setProperty("--documentation-list-height", `${available}px`);
+            let available = bottom - documentationNavToggle.getBoundingClientRect().bottom - 8;
+            // The enlarged cover can leave less than one link below the
+            // toggle. Move it up only when opening or refitting this menu.
+            if (refit && linksContainer && compactContents.matches && documentationNav.classList.contains("is-open") && !(view?.scale > 1)) {
+                const row = linksContainer.querySelector("a:focus") || linksContainer.querySelector("a");
+                const needed = (row?.offsetHeight || 44) + 12;
+                if (available < needed) {
+                    const top = parseFloat(getComputedStyle(documentationNav).top);
+                    const shift = documentationNav.getBoundingClientRect().top - top;
+                    if (shift > 1) {
+                        window.scrollBy({ top: shift, behavior: "instant" });
+                        available = bottom - documentationNavToggle.getBoundingClientRect().bottom - 8;
+                    }
+                }
+            }
+            documentationNav.style.setProperty("--documentation-list-height", `${Math.max(44, available)}px`);
         }
         // Text, loaded fonts and the header action can resize without a viewport
         // event. Keep a selected heading clear while the reader remains there.
@@ -718,7 +733,7 @@ function setDocumentationNavOpen(documentationNav, open) {
         if (geometryFrame) return;
         geometryFrame = requestAnimationFrame(() => {
             geometryFrame = 0;
-            updateGeometry();
+            updateGeometry(repositionInk);
             if (repositionInk) {
                 if (linksContainer && documentationNav.classList.contains("is-open")) window.lwcKeepPanelFocusVisible?.(linksContainer);
                 placeInk(false);
@@ -752,7 +767,7 @@ function setDocumentationNavOpen(documentationNav, open) {
     });
     window.addEventListener("resize", () => {
         adaptContents(document.activeElement);
-        updateGeometry();
+        updateGeometry(true);
         revealActiveLink();
         if (linksContainer && documentationNav.classList.contains("is-open")) window.lwcKeepPanelFocusVisible?.(linksContainer);
         placeInk(false);

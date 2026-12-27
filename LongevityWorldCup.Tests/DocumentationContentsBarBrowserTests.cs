@@ -359,6 +359,30 @@ public sealed class DocumentationContentsBarBrowserTests(
     }
 
     [Fact]
+    public async Task ContentsBar_EnlargedCoverLeavesRoomForFocusedLinksOnShortScreens()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 620, Height = 480 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset");
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        var toggle = page.Locator(".documentation-nav-toggle");
+        await toggle.PressAsync("Enter");
+        await page.Keyboard.PressAsync("End");
+        var links = page.Locator(".documentation-nav a");
+        await Assertions.Expect(links.Last).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(620, 339);
+        await Assertions.Expect(links.Last).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(links.First).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(toggle).ToBeFocusedAsync();
+        await Assertions.Expect(toggle).ToBeInViewportAsync(new() { Ratio = 0.99f });
+    }
+
+    [Fact]
     public async Task ContentsBar_RotatingAnOpenListKeepsTheLinksAndDismissalInReach()
     {
         await using var context = await NewContextAsync(Browser, App, new()

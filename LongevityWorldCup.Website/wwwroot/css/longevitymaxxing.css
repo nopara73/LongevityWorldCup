@@ -1035,8 +1035,9 @@
 }
 
 .lmx-mention-options {
-    max-height: min(16rem, 42vh);
+    max-height: min(16rem, 42vh, var(--lmx-options-room, 100vh));
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 0.25rem;
     border: 1px solid var(--lmx-border-strong);
     border-radius: 8px;
@@ -1473,7 +1474,7 @@
     position: relative;
     margin-top: var(--lwc-space-2);
     z-index: 20;
-    max-height: min(14rem, 38vh);
+    max-height: min(14rem, 38vh, var(--lmx-options-room, 100vh));
     overflow-y: auto;
     padding: var(--lwc-space-1);
     box-sizing: border-box;
@@ -2171,14 +2172,16 @@ body.lmx-checkin-dialog-open{
 .lmx-checkin-dialog-panel {
     /* Give the fields, heading and actions 14rem before spending space on
        the two outer margins and the two inner edges. */
-    --lmx-checkin-space: clamp(6px, (100dvh - 14rem) / 4, 1rem);
+    --lmx-checkin-height: var(--lwc-sheet-height, 100dvh);
+    --lmx-checkin-top: calc(100dvh - var(--lwc-sheet-bottom, 0px) - var(--lmx-checkin-height));
+    --lmx-checkin-space: clamp(6px, (var(--lmx-checkin-height) - 14rem) / 4, 1rem);
     --lmx-action-gap: min(var(--lwc-space-2), var(--lmx-checkin-space));
     position: fixed;
-    top: 50%;
+    top: calc(var(--lmx-checkin-top) + var(--lmx-checkin-height) / 2);
     left: 50%;
     z-index: 9999;
     width: min(42rem, calc(100% - 2rem));
-    max-height: calc(100dvh - 2 * var(--lmx-checkin-space));
+    max-height: calc(var(--lmx-checkin-height) - 2 * var(--lmx-checkin-space));
     box-sizing: border-box;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -2243,10 +2246,10 @@ body.lmx-checkin-dialog-open{
 
 @media (max-width: 620px) {
     .lmx-checkin-dialog-panel {
-        top: 0;
+        top: var(--lmx-checkin-top);
         left: 0;
         width: 100%;
-        height: 100dvh;
+        height: var(--lmx-checkin-height);
         max-height: none;
         padding: 0.75rem;
         border: 0;
@@ -6475,11 +6478,22 @@ html body .lmx-page #lmxAccessTabs .lmx-tab[aria-selected="true"] {
 .lmx-checkin-note-editor[data-remarks]::after {
     grid-area: 1 / 1;
     max-height: min(24rem, 50dvh, var(--lmx-note-room, 50dvh));
+    /* Leave room for a full line, the border and fractional line rounding. */
+    padding-block: clamp(2px, (var(--lmx-note-room, 50dvh) - 1lh - 4px) / 2, 0.7rem);
 }
 
-.lmx-checkin-dialog-panel .lmx-checkin-note-editor {
+.lmx-checkin-dialog-panel .lmx-mention-field {
     /* Keep the caret visible at either end of a long draft, including its focus ring. */
     --lmx-note-room: max(3rem, var(--lmx-fields-height, 100dvh) - 12px);
+}
+
+.lmx-checkin-dialog-panel .lmx-mention-field:has(.lmx-mention-options:not([hidden])) {
+    /* Share the space above Save, including the gap and focus clearance. */
+    --lmx-mention-gap: min(0.3rem, 6px);
+    --lmx-combined-room: calc(var(--lmx-fields-height, 100dvh) - var(--lmx-mention-gap) - 12px);
+    --lmx-options-room: min(16rem, 42dvh, max(3rem, var(--lmx-combined-room) / 2));
+    --lmx-note-room: max(44px, var(--lmx-combined-room) - var(--lmx-options-room));
+    row-gap: var(--lmx-mention-gap);
 }
 
 .lmx-checkin-dialog-panel .lmx-checkin-card textarea {
@@ -7558,7 +7572,7 @@ html body .lmx-page #lmxAccessTabs:has(> .lwc-segment-glide[data-ready]) .lmx-ta
 .lmx-checkin-dialog-panel .lmx-checkin-card {
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - 4 * var(--lmx-checkin-space) - 2px);
+    max-height: calc(var(--lmx-checkin-height) - 4 * var(--lmx-checkin-space) - 2px);
 }
 
 .lmx-checkin-dialog-panel .lmx-checkin-card > :is(h3, .lmx-practice-note) {
@@ -7588,7 +7602,7 @@ html body .lmx-page #lmxAccessTabs:has(> .lwc-segment-glide[data-ready]) .lmx-ta
 
     /* The shelf takes what the questions, remarks and Save leave of the screen. */
     .lmx-checkin-dialog-panel .lmx-checkin-fields {
-        --lmx-garden: clamp(48px, calc(100dvh - 39.25rem - var(--lmx-practice, 0px)), 116px);
+        --lmx-garden: clamp(48px, calc(var(--lmx-checkin-height) - 39.25rem - var(--lmx-practice, 0px)), 116px);
         position: relative;
         padding-top: calc(var(--lmx-garden) + var(--lwc-space-2));
     }
@@ -7677,12 +7691,12 @@ html body .lmx-page #lmxAccessTabs:has(> .lwc-segment-glide[data-ready]) .lmx-ta
    rests under the thumb instead of floating above a blank end. */
 @media (max-width: 620px) {
     .lmx-checkin-dialog-panel .lmx-checkin-card {
-        height: calc(var(--lwc-tap-height, 100dvh) - 2 * var(--lmx-phone-padding) - 4px);
+        height: calc(var(--lwc-tap-height, var(--lmx-checkin-height)) - 2 * var(--lmx-phone-padding) - 4px);
         max-height: none;
     }
 
     .lmx-checkin-dialog-panel .lmx-checkin-fields {
-        --lmx-garden: clamp(48px, calc(var(--lwc-tap-height, 100dvh) - 42.75rem - var(--lmx-practice, 0px)), 116px);
+        --lmx-garden: clamp(48px, calc(var(--lwc-tap-height, var(--lmx-checkin-height)) - 42.75rem - var(--lmx-practice, 0px)), 116px);
         display: flex;
         flex: 1 1 auto;
         flex-direction: column;

@@ -962,7 +962,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         fitActionCard();
         fillTimeZones(requiredSelect("lmxSignupTimeZone"));
         fillTimeZones(requiredSelect("lmxEditTimeZone"));
-        initTimeZonePickers();
+        initSuggestionPickers();
         renderQuestionPreview();
         wireForms();
         wireLeaderboardPager();
@@ -3183,22 +3183,33 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     const checkInFieldsResize = new ResizeObserver(entries => {
         const fields = entries[0]?.target.closest<HTMLElement>(".lmx-checkin-fields");
         if (!fields?.isConnected) return;
-        const height = entries.find(entry => entry.target === fields)?.contentRect.height;
+        // The garden adds scrollable padding at the tall breakpoint. Its
+        // appearance must not resize the list under a press as the keyboard closes.
+        const height = entries.find(entry => entry.target === fields)?.borderBoxSize[0]?.blockSize;
         if (height) {
-            fields.querySelector<HTMLElement>(".lmx-checkin-note-editor")?.style.setProperty("--lmx-fields-height", height + "px");
+            fields.querySelector<HTMLElement>(".lmx-mention-field")?.style.setProperty("--lmx-fields-height", height + "px");
         }
         // A new line can grow the note without changing the surrounding panel.
         if (fields.contains(document.activeElement)) {
-            requestAnimationFrame(() => window.lwcKeepPanelFocusVisible?.(fields));
+            requestAnimationFrame(() => {
+                if (!fields.contains(document.activeElement)) return;
+                if (document.activeElement?.hasAttribute("aria-activedescendant")) refitInlineSuggestions();
+                else window.lwcKeepPanelFocusVisible?.(fields);
+            });
         }
     });
 
     function observeCheckInFields(panel: HTMLElement): void {
         const fields = panel.querySelector(".lmx-checkin-fields");
         if (!fields) return;
-        checkInFieldsResize.observe(fields);
+        checkInFieldsResize.observe(fields, { box: "border-box" });
         const note = fields.querySelector("textarea");
         if (note) checkInFieldsResize.observe(note);
+    }
+
+    function fitCheckInViewport(): void {
+        const panel = document.getElementById("lmxParticipantPanel");
+        if (panel) window.lwcFitSheetViewport?.(panel);
     }
 
     function openCheckInDialog(): void {
@@ -3214,6 +3225,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         checkInDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         document.body.appendChild(panel);
         panel.classList.add("lmx-checkin-dialog-panel");
+        fitCheckInViewport();
+        window.visualViewport?.addEventListener("resize", fitCheckInViewport);
+        window.visualViewport?.addEventListener("scroll", fitCheckInViewport);
         observeCheckInFields(panel);
         panel.setAttribute("role", "dialog");
         panel.setAttribute("aria-modal", "true");
@@ -3235,6 +3249,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const backdrop = document.getElementById("lmxCheckinDialogBackdrop");
         const wasOpen = !!panel?.classList.contains("lmx-checkin-dialog-panel");
         if (!panel || !wasOpen) return;
+        window.visualViewport?.removeEventListener("resize", fitCheckInViewport);
+        window.visualViewport?.removeEventListener("scroll", fitCheckInViewport);
         checkInFieldsResize.disconnect();
         const returnToStory = dismissed && getAdviceCheckInBeingCorrected() !== null;
         if (returnToStory) adviceCheckInEditing = null;
@@ -4327,6 +4343,36 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         </form>`;
     }
 
+    // Inline results have two scroll boundaries: their own list and the
+    // surrounding page or check-in fields. Keep the editor above the results.
+    function revealInlineSuggestion(list: HTMLElement, option: HTMLElement): void {
+        const fields = list.closest<HTMLElement>(".lmx-checkin-dialog-panel .lmx-checkin-fields");
+        const view = window.visualViewport;
+        if (!fields) {
+            // With a soft keyboard, vh still includes the obscured part of the page.
+            list.style.setProperty("--lmx-options-room", view && view.height < innerHeight - 1
+                ? Math.floor(view.height * 0.4) + "px" : "");
+        }
+        window.lwcKeepPanelFocusVisible?.(list, option);
+        if (fields) {
+            window.lwcKeepPanelFocusVisible?.(fields, list);
+            return;
+        }
+        const box = list.getBoundingClientRect();
+        const bottom = (window.lwcPopupBottom?.(list) ?? innerHeight) - 6;
+        const top = Math.max(view?.offsetTop ?? 0, window.lwcPageHeaderInset?.(list) ?? 0) + 6;
+        const delta = box.top < top ? box.top - top : Math.max(0, box.bottom - bottom);
+        if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+    }
+
+    function refitInlineSuggestions(): void {
+        const id = document.activeElement?.getAttribute("aria-activedescendant");
+        const option = id && document.getElementById(id);
+        const list = option && option.parentElement;
+        if (option && list && list.matches(".lmx-athlete-options, .lmx-mention-options")
+            && window.lwcVisibleOption?.(list, option)) revealInlineSuggestion(list, option);
+    }
+
     function wireMentionAutocomplete(textarea: HTMLTextAreaElement, onValueChanged: () => void): void {
         const controlledList = document.getElementById(textarea.getAttribute("aria-controls") || "");
         if (!(controlledList instanceof HTMLElement)) {
@@ -4492,7 +4538,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const activeOption = currentFocus >= 0 ? options[currentFocus] : null;
             if (activeOption) {
                 textarea.setAttribute("aria-activedescendant", activeOption.id);
-                activeOption.scrollIntoView({ block: "nearest" });
+                revealInlineSuggestion(list, activeOption);
             } else {
                 textarea.removeAttribute("aria-activedescendant");
             }
@@ -10421,7 +10467,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 input.setAttribute("aria-activedescendant", activeItem.id);
             }
             activeItem?.classList.add("autocomplete-active");
-            activeItem?.scrollIntoView({ block: "nearest" });
+            if (activeItem instanceof HTMLElement && activeItem.parentElement) {
+                revealInlineSuggestion(activeItem.parentElement, activeItem);
+            }
         }
     }
 
@@ -10979,14 +11027,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         else close();
     }
 
-    function initTimeZonePickers(): void {
+    function initSuggestionPickers(): void {
         let refitFrame = 0;
         const scheduleRefit = () => {
-            if (refitFrame || !document.querySelector("[data-timezone-picker].open")) return;
+            if (refitFrame || (!document.activeElement?.hasAttribute("aria-activedescendant")
+                && !document.querySelector("[data-timezone-picker].open"))) return;
             refitFrame = requestAnimationFrame(() => {
                 refitFrame = 0;
                 const picker = document.querySelector<HTMLElement>("[data-timezone-picker].open");
                 if (picker) fitTimeZonePicker(picker);
+                else refitInlineSuggestions();
             });
         };
         window.addEventListener("resize", scheduleRefit);

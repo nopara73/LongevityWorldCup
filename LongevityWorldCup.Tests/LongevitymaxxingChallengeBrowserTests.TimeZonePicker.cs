@@ -7,6 +7,28 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SignupSuggestions_ResizeFollowsOnlyTheKeyboardSelection(bool timeZone)
+    {
+        await using var context = await NewTimeZoneContextAsync(touch: true);
+        var (page, id) = await PrepareTimeZonePickerAsync(context, false);
+        if (timeZone)
+            await page.Locator("#" + id + "Button").ClickAsync();
+        else
+            await page.Locator(".lmx-identity-options label").Filter(new() { HasText = "Yes" }).ClickAsync();
+        var input = page.Locator(timeZone ? "#" + id + "Search" : "#lmxSignupAthlete");
+        if (!timeZone) await input.FillAsync("a");
+        var list = page.Locator(timeZone ? "#" + id + "List" : "#lmxSignupAthlete-autocomplete-list");
+        await list.GetByRole(AriaRole.Option).Nth(5).WaitForAsync();
+        await input.PressAsync("ArrowUp");
+        await PhoneKeyboardTapBrowserTests.AssertSuggestionSurvivesResizeAsync(input, list);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(list).ToBeHiddenAsync();
+        await Assertions.Expect(timeZone ? page.Locator("#" + id + "Button") : input).ToBeFocusedAsync();
+    }
+
+    [Theory]
     [InlineData(false, "São Paulo", "America/Sao_Paulo")]
     [InlineData(true, "Zürich", "Europe/Zurich")]
     public async Task TimeZoneSearch_AccentedCitySelectsTheMatchingZone(bool profile, string city, string zone)

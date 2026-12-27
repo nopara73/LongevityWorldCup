@@ -3470,7 +3470,7 @@ if (athleteFinder) {
             const from = rows.indexOf(active || athleteFinderList.querySelector('[aria-selected="true"]'));
             const row = rows[Math.max(0, Math.min(rows.length - 1, from + (event.key === 'ArrowDown' ? 1 : -1)))];
             setActiveAthleteFinderRow(row);
-            row?.scrollIntoView({ block: 'nearest' });
+            if (row) window.lwcKeepPanelFocusVisible(athleteFinderList, row);
         } else if (event.key === 'Enter') {
             event.preventDefault();
             chooseFromAthleteFinder(active, true);
@@ -3485,7 +3485,13 @@ if (athleteFinder) {
         event.stopPropagation();
         chooseFromAthleteFinder(row, false);
     });
-    const refit = () => { if (isAthleteFinderOpen()) placeAthleteFinder(); };
+    const refit = () => {
+        if (!isAthleteFinderOpen()) return;
+        // The selected row is the current profile. Arrow keys move a separate highlight.
+        const active = window.lwcVisibleOption(athleteFinderList, activeFinderRow);
+        placeAthleteFinder();
+        if (active) window.lwcKeepPanelFocusVisible(athleteFinderList, active);
+    };
     window.addEventListener('resize', refit);
     window.visualViewport?.addEventListener('resize', refit);
     window.visualViewport?.addEventListener('scroll', refit);

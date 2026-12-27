@@ -619,7 +619,7 @@ interface Window {
     lwcPageHeaderInset?: (owner: Element) => number;
     lwcPopupBottom?: (owner: Element) => number;
     lwcFitSheetViewport?: (sheet: HTMLElement) => void;
-    lwcVisibleOption?: (list: HTMLElement) => HTMLElement | null;
+    lwcVisibleOption?: (list: HTMLElement, option?: HTMLElement | null) => HTMLElement | null;
     lwcKeepPanelFocusVisible?: (panel: HTMLElement, active?: Element | null) => void;
     lwcKeepPanelWheel?: (event: WheelEvent) => void;
     lwcPopupLeftBeside?: (anchor: DOMRect, width: number, gap: number, margin: number) => number | null;

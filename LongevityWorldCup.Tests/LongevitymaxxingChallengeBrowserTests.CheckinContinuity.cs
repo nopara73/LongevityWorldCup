@@ -513,6 +513,38 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.Equal("Changed before retry.", requests[1]["note"]!.GetValue<string>());
     }
 
+    [Fact]
+    public async Task CheckInMentions_ResizeFollowsOnlyTheKeyboardSelection()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var state = JsonSerializer.SerializeToNode(BuildParticipantState(
+            includeMentionParticipants: true, includeDiscussionIdentityParticipants: true))!.AsObject();
+        var page = await OpenCheckInWorkspaceAsync(context, state, direct: true);
+        var panel = page.Locator(".lmx-checkin-dialog-panel");
+        var note = panel.Locator("textarea:visible");
+        await note.FillAsync("Draft @");
+        await note.PressAsync("ArrowUp");
+        await PhoneKeyboardTapBrowserTests.AssertSuggestionSurvivesResizeAsync(note, panel.Locator(".lmx-mention-options"));
+        await page.SetViewportSizeAsync(844, 358);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await note.PressAsync("ArrowUp");
+        await Assertions.Expect(panel.Locator(".lmx-mention-options [aria-selected=true]")).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        Assert.True(await note.EvaluateAsync<bool>("""
+            el => el.scrollHeight <= el.clientHeight
+                && el.getBoundingClientRect().top >= el.closest('.lmx-checkin-fields').getBoundingClientRect().top + 2
+            """), "The one-line note and its focus ring must fit above the selected mention.");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(note).ToBeFocusedAsync();
+        await Assertions.Expect(note).ToHaveValueAsync("Draft @");
+        Assert.Equal(7, await note.EvaluateAsync<int>("e => e.selectionStart"));
+        await Assertions.Expect(panel.Locator("button[type='submit']:visible")).ToBeInViewportAsync(new() { Ratio = 1 });
+    }
+
     private static JsonObject CheckInWorkspaceState() => JsonSerializer.SerializeToNode(BuildParticipantState(includeMissedCatchUpDay: true))!.AsObject();
     private static JsonNode SavedCheckIn(string note, int value = 1) => JsonSerializer.SerializeToNode(new { sleep = value, exercise = value, nutrition = value, vices = value, note, images = Array.Empty<object>() })!;
 
