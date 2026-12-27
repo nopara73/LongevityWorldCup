@@ -470,7 +470,26 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
     {
         await using var context = await ContextAsync();
         var page = await FixtureAsync(context);
-        await page.EvaluateAsync("() => { document.styleSheets[0].insertRule('#hover:hover { background: rgb(255,0,0) }'); LwcTouch.refresh(); }");
+        var scans = await page.EvaluateAsync<int>("""
+            async () => {
+                const frame = () => new Promise(requestAnimationFrame);
+                await frame();
+                const sheet = document.styleSheets[0], rules = sheet.cssRules;
+                let scans = 0;
+                Object.defineProperty(sheet, 'cssRules', { configurable: true, get() { scans++; return rules; } });
+                window.dispatchEvent(new Event('resize'));
+                await frame();
+                delete sheet.cssRules;
+
+                // A resize queued first must still allow an explicit refresh to see new rules.
+                sheet.insertRule('#hover:hover { background: rgb(255,0,0) }');
+                window.dispatchEvent(new Event('resize'));
+                LwcTouch.refresh();
+                await frame();
+                return scans;
+            }
+            """);
+        Assert.Equal(0, scans);
         await page.Locator("#hover").TapAsync();
         await Expect(page.Locator("html")).ToHaveAttributeAsync("data-lwc-touch", "touch");
         await Expect(page.Locator("#hover")).Not.ToHaveCSSAsync("background-color", "rgb(255, 0, 0)");

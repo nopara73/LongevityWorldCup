@@ -1024,12 +1024,24 @@ interface Window {
     }
 
     let pending = false;
+    let checkStyles = false;
+
     function refresh(): void {
+        checkStyles = true;
+        queueLayout();
+    }
+
+    // A phone toolbar can resize the viewport throughout a swipe.
+    // Hover rules inside inactive media queries were covered at load.
+    function queueLayout(): void {
         if (pending) return;
         pending = true;
         requestAnimationFrame(() => {
             pending = false;
-            stripHover();
+            if (checkStyles) {
+                checkStyles = false;
+                stripHover();
+            }
             if (!supportsTouch()) return;
             growTargets();
             findScrollers(document);
@@ -1086,7 +1098,7 @@ interface Window {
         });
     });
     observer.observe(root, { childList: true, subtree: true });
-    window.addEventListener("resize", refresh, { passive: true });
+    window.addEventListener("resize", queueLayout, { passive: true });
     window.matchMedia(reduced.media).addEventListener("change", cancelGestures);
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", refresh, { once: true });
