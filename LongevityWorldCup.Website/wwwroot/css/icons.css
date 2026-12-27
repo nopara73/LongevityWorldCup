@@ -307,13 +307,21 @@ i[data-lwc-icon-typed] {
 }
 i[data-lwc-icon-typed] { --lwc-icon-stroke: 2.2; }
 
-/* Controls drawn inside fixed badge boxes keep the nominal size and a firmer pen. */
-.badge-class i[data-lwc-icon][data-lwc-icon-tier] {
+/* Fixed badge boxes use the same pen at every size, including the first paint. */
+.badge-class i[data-lwc-icon] {
     display: flex;
     align-items: center;
     justify-content: center;
     --lwc-icon-optical: 1.05;
     --lwc-icon-stroke: 2.6;
+}
+
+/* The artwork includes the picker's white field, rounded corners and dashed edge. */
+.fi-cyberspace {
+    background-image: url("../assets/flags/cyberspace.svg");
+    background-color: transparent !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
 }
 
 /* Public-domain flags outside the bundled flag-icons set. */
@@ -324,7 +332,7 @@ i[data-lwc-icon-typed] { --lwc-icon-stroke: 2.2; }
 /* https://liberland.org/about and https://docs.liberland.org/media/press-kit */
 .fi-liberland { background-image: url("../assets/flags/liberland.webp"); }
 /* https://commons.wikimedia.org/wiki/File:Flag_of_Rapa_Nui,_Chile.svg */
-.fi-rapa-nui { background-image: url("../assets/flags/rapa-nui.svg?v=2"); }
+.fi-rapa-nui { background-image: url("../assets/flags/rapa-nui.svg"); }
 /* https://commons.wikimedia.org/wiki/File:Flag_of_Sealand.svg */
 .fi-sealand { background-image: url("../assets/flags/sealand.svg"); }
 
@@ -352,7 +360,6 @@ i[data-lwc-icon-typed] { --lwc-icon-stroke: 2.2; }
 .fi-conquer-aging { background-image: url("../assets/flags/conquer-aging.svg"); }
 .fi-coral-sea-kingdom { background-image: url("../assets/flags/coral-sea-kingdom.webp"); }
 .fi-cospaia { background-image: url("../assets/flags/cospaia.webp"); }
-.fi-cyberspace { background-image: url("../assets/flags/cyberspace-freedom.svg"); }
 .fi-druze { background-image: url("../assets/flags/druze.webp"); }
 .fi-enclava { background-image: url("../assets/flags/enclava.webp"); }
 .fi-enenkio { background-image: url("../assets/flags/enenkio.webp"); }

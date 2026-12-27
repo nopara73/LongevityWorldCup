@@ -11,6 +11,7 @@ var websiteRoot = args.Length > 1
     ? Path.GetFullPath(args[1])
     : Path.Combine(repoRoot, "LongevityWorldCup.Website");
 
+VersionedAssetReferences.Generate(websiteRoot);
 ScopedStylesheetGenerator.Generate(websiteRoot);
 ReadingFeel.Generate(websiteRoot);
 
@@ -64,7 +65,7 @@ foreach (var page in pages)
     documentHtml = BuildTimeline(documentHtml);
     if (page.Reference)
     {
-        documentHtml = ReferencePage.BuildDocument(RulesetFigures.Draw(documentHtml));
+        documentHtml = RulesetDestinations.Link(ReferencePage.BuildDocument(RulesetFigures.Draw(documentHtml)));
         contentsHtml = ReferencePage.BuildContents(contentsHtml, documentHtml);
     }
     else if (page.CanonicalPath is "/about" or "/privacy")
@@ -73,6 +74,10 @@ foreach (var page in pages)
     }
 
     documentHtml = BuildCover(BuildNextSteps(documentHtml));
+    if (page.CanonicalPath == "/about")
+    {
+        documentHtml = AboutPage.BuildPictures(documentHtml);
+    }
 
     var pageHtml = NormalizeGeneratedHtml(RenderPage(title, documentHtml, contentsHtml, page));
 
@@ -227,7 +232,7 @@ static string BuildCover(string documentHtml)
 {
     return Regex.Replace(
         documentHtml,
-        "(?<title><h1\\b[^>]*>.*?</h1>)(?<lede>(?:\\s*<p(?:\\s[^>]*)?>(?:(?!<img\\b|</p>).)*</p>)*)",
+        "(?<title><h1\\b[^>]*>.*?</h1>)(?<lede>(?:\\s*<p><img\\b[^>]*></p>)?(?:\\s*<p(?:\\s[^>]*)?>(?:(?!<img\\b|</p>).)*</p>)*)",
         match => $"<div class=\"documentation-cover\">\n{match.Groups["title"].Value}{match.Groups["lede"].Value}\n</div>",
         RegexOptions.Singleline,
         TimeSpan.FromSeconds(1));
@@ -375,13 +380,19 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
     var canonicalPath = WebUtility.HtmlEncode(page.CanonicalPath);
     var sourceUrl = WebUtility.HtmlEncode(page.SourceUrl);
     var pageClass = WebUtility.HtmlEncode("documentation-page-" + page.CanonicalPath.Trim('/'));
+    var pageStyle = page.CanonicalPath switch
+    {
+        "/about" => AboutPage.Style,
+        _ when page.Reference => ReferencePage.Style,
+        _ => string.Empty
+    };
     // Pages with a dated timeline load the living-timeline layer.
     var hasTimeline = documentHtml.Contains("class=\"documentation-timeline\"", StringComparison.Ordinal);
     var timelineStyle = hasTimeline ? "\n    <link rel=\"stylesheet\" href=\"{{ASSET_HISTORY_TIMELINE_CSS}}\">" : string.Empty;
     // Drawn diagrams bring their own look and motion.
     var hasFigures = documentHtml.Contains("class=\"ruleset-figure ", StringComparison.Ordinal);
     var figureStyle = hasFigures ? "\n    <link rel=\"stylesheet\" href=\"{{ASSET_RULESET_FIGURES_CSS}}\">" : string.Empty;
-    var figureScript = hasFigures ? "\n    <script src=\"{{ASSET_RULESET_FIGURES_JS}}\" defer></script>" : string.Empty;
+    var figureScript = hasFigures ? "\n    <script src=\"{{ASSET_RULESET_FIGURES_JS}}\" data-boards=\"{{RULESET_BOARDS}}\" defer></script>" : string.Empty;
     var timelineScript = hasTimeline ? "\n    <script src=\"{{ASSET_HISTORY_TIMELINE_JS}}\" defer></script>" : string.Empty;
 
     return $$"""
@@ -1020,36 +1031,6 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
             outline-offset: 2px;
         }
 
-        /* About opens on the champion's silhouette, edge to edge under the cover. */
-        .documentation-page-about .documentation-document p:has(> img) {
-            display: block;
-            margin: 0 calc(-1 * var(--doc-pad));
-            padding: 0;
-            border: 0;
-            border-bottom: 1px solid var(--lwc-border, rgba(15, 23, 42, 0.12));
-            border-radius: 0;
-            background: none;
-        }
-
-        .documentation-page-about .documentation-document p > img {
-            width: 100%;
-            max-width: none;
-            max-height: none;
-            aspect-ratio: 16 / 9;
-            border-radius: 0;
-            object-fit: cover;
-            object-position: 50% 8%;
-        }
-
-        .documentation-page-about .documentation-document p:has(> img) + p {
-            margin: 0.85rem 0 0;
-            padding-left: 0.85rem;
-            border-left: 3px solid var(--lwc-accent, var(--primary-color));
-            color: var(--lwc-muted, #506176);
-            font-size: var(--lwc-type-sm, 0.875rem);
-            line-height: 1.5;
-        }
-
         /* History: dated entries on a rail, one marker per entry, the date in a
            pill above a short title. Announced entries are hollow. */
         .documentation-timeline {
@@ -1259,7 +1240,7 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
             .documentation-nav-current {
                 display: flex;
                 align-items: center;
-                gap: 0.65rem;
+                gap: min(0.65rem, 10px);
                 min-width: 0;
             }
 
@@ -1269,9 +1250,9 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
                 display: inline-grid;
                 flex: 0 0 auto;
                 place-items: center;
-                min-width: 1.85rem;
-                height: 1.85rem;
-                padding: 0 0.3rem;
+                min-width: min(1.85rem, 36px);
+                min-height: min(1.85rem, 36px);
+                padding: 0 min(0.3rem, 5px);
                 border-radius: var(--lwc-radius-sm, 4px);
                 background: var(--lwc-accent, var(--primary-color));
                 color: var(--lwc-on-accent, #ffffff);
@@ -1293,10 +1274,10 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
-                gap: 0.75rem;
+                gap: min(0.75rem, 12px);
                 width: 100%;
                 min-height: 52px;
-                padding: 0.65rem 0.75rem 0.65rem 1rem;
+                padding: min(0.65rem, 8px) min(0.75rem, 12px) min(0.65rem, 8px) min(1rem, 16px);
                 border: 0;
                 border-radius: 0;
                 background: transparent;
@@ -1321,13 +1302,13 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
                 box-sizing: border-box;
                 display: inline-grid;
                 place-items: center;
-                flex: 0 0 2rem;
-                width: 2rem;
-                height: 2rem;
+                flex: none;
+                width: min(2rem, 36px);
+                height: min(2rem, 36px);
                 border: 1px solid var(--lwc-accent, var(--primary-color));
                 border-radius: var(--lwc-radius-pill, 999px);
                 color: var(--lwc-accent, var(--primary-color));
-                font-size: 1.15rem;
+                font-size: min(1.15rem, 22px);
                 line-height: 1;
             }
 
@@ -1399,7 +1380,7 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
         /* Reserve the bar for fragments and focused document controls, while
            the sticky toggle can use the space immediately below the header. */
         :root:has(.documentation-nav:is(.is-enhanced, .documentation-js *)) .documentation-document :is([id], a, button, input, select, textarea, summary, li) {
-            scroll-margin-top: max(0px, calc(var(--documentation-anchor-offset, 0px) - max(3.25rem, var(--site-sticky-height, 0px))));
+            scroll-margin-top: max(0px, calc(var(--documentation-anchor-offset, 0px) - var(--site-sticky-height, 3.25rem)));
         }
 
         @media (max-width: 600px) {
@@ -1440,10 +1421,6 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
             .documentation-document p:has(> img) {
                 margin: 1.35rem 0 1.6rem;
                 padding: 0.4rem;
-            }
-
-            .documentation-page-about .documentation-document p > img {
-                aspect-ratio: 4 / 3;
             }
 
             .documentation-document .documentation-next {
@@ -1495,7 +1472,7 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
                 transition: none;
             }
         }
-    </style>{{(page.Reference ? ReferencePage.Style : string.Empty)}}
+    </style>{{pageStyle}}
     <link rel="stylesheet" href="{{"{{ASSET_DOCUMENTATION_READING_CSS}}"}}">{{timelineStyle}}{{figureStyle}}
 </head>
 <body>

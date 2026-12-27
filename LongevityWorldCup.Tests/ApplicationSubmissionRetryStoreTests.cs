@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
 using Microsoft.Extensions.Caching.Memory;
 using Xunit;
@@ -37,8 +38,12 @@ public sealed class ApplicationSubmissionRetryStoreTests
         {
             Assert.True(first.ShouldProcess);
             first.Complete(response);
+            Assert.False(first.ShouldProcess);
+            Assert.Throws<InvalidOperationException>(() => first.Complete(response with { InvoiceId = "invoice-2" }));
         }
 
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(fixture.ResponseFile));
         await using var retry = await store.AcquireAsync("submission-1", "fingerprint-1", CancellationToken.None);
 
         Assert.False(retry.ShouldProcess);
@@ -122,6 +127,53 @@ public sealed class ApplicationSubmissionRetryStoreTests
         Assert.Null(retry.CachedResponse);
     }
 
+    [Theory]
+    [InlineData("locked")]
+    [InlineData("truncated")]
+    [InlineData("missing-expiration")]
+    [InlineData("missing-payment-decision")]
+    public async Task UnreadableResponse_BlocksDuplicateWorkUntilTheOriginalCanBeRecovered(string fault)
+    {
+        using var fixture = new RetryStoreFixture();
+        var response = new ApplicationSubmissionResponse(true, true, "https://pay.example.test/invoice", "invoice-1");
+        await using (var first = await fixture.CreateStore().AcquireAsync("submission", "payload", default))
+            first.Complete(response);
+
+        var path = fixture.ResponseFile;
+        var saved = await File.ReadAllTextAsync(path);
+        var record = JsonNode.Parse(saved)!.AsObject();
+        if (fault == "missing-expiration") record.Remove("ExpiresAtUtc");
+        if (fault == "missing-payment-decision") record["Response"]!.AsObject().Remove("PaymentRequired");
+        await File.WriteAllTextAsync(path, fault == "truncated" ? saved[..8] : record.ToJsonString());
+
+        var store = fixture.CreateStore();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using (fault == "locked" ? File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+        {
+            await Assert.ThrowsAsync<SubmissionRecoveryException>(() =>
+                store.AcquireAsync("submission", "payload", timeout.Token).AsTask());
+            await Assert.ThrowsAsync<SubmissionRecoveryException>(() =>
+                store.GetCompletedResponseAsync("submission", timeout.Token).AsTask());
+        }
+
+        await File.WriteAllTextAsync(path, saved);
+        await using var retry = await store.AcquireAsync("submission", "payload", timeout.Token);
+        Assert.Equal(response, retry.CachedResponse);
+    }
+
+    [Fact]
+    public async Task CacheRefusingNewEntries_PreservesTheAcceptedResponseAcrossRestarts()
+    {
+        using var fixture = new RetryStoreFixture();
+        var store = fixture.CreateStore(sizeLimit: 1);
+        var response = new ApplicationSubmissionResponse(true, false, null, null);
+        await using (var first = await store.AcquireAsync("submission", "payload", default))
+            first.Complete(response);
+
+        Assert.Equal(response, await store.GetCompletedResponseAsync("submission", default));
+        Assert.Equal(response, await fixture.CreateStore().GetCompletedResponseAsync("submission", default));
+    }
+
     [Fact]
     public async Task CancelledResponseRecovery_AllowsTheSameSubmissionToRecoverOnRetry()
     {
@@ -199,9 +251,11 @@ public sealed class ApplicationSubmissionRetryStoreTests
             Guid.NewGuid().ToString("N"),
             "application-submission-responses");
 
-        public ApplicationSubmissionRetryStore CreateStore(Action? beforeFirstCacheRead = null)
+        public string ResponseFile => Assert.Single(Directory.GetFiles(_storageDirectory, "*.json"));
+
+        public ApplicationSubmissionRetryStore CreateStore(Action? beforeFirstCacheRead = null, long? sizeLimit = null)
         {
-            IMemoryCache cache = new MemoryCache(new MemoryCacheOptions());
+            IMemoryCache cache = new MemoryCache(new MemoryCacheOptions { SizeLimit = sizeLimit });
             if (beforeFirstCacheRead is not null)
             {
                 cache = new FirstReadCallbackCache(cache, beforeFirstCacheRead);

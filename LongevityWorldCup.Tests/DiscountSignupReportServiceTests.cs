@@ -1,13 +1,216 @@
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website;
 using LongevityWorldCup.Website.Business;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
 
 public sealed class DiscountSignupReportServiceTests
 {
+    private static readonly DateTimeOffset Submitted = new(2026, 5, 12, 9, 0, 0, TimeSpan.Zero);
+
+    private static DiscountSignupApplication Signup(string id, string? invoice = null) =>
+        new(id, DiscountCodes.MightyKlaus, Submitted, "Applicant", null, "applicant@example.test", "applicant",
+            "full-application", 60m, "USD", true, invoice, null);
+
+    private static BtcpayInvoiceLookupResult PartialPayment => BtcpayInvoiceClient.ParseInvoiceJson(
+        """{"status":"Settled","amount":"60","currency":"USD","paidAmount":"42.50"}""");
+
+    [Fact]
+    public async Task RetryingAnApplicationNextMonthKeepsItsOriginalReportingPeriod()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        var application = Signup("retry");
+        await fixture.Service.RecordApplicationAsync(application);
+        await fixture.Service.RecordApplicationAsync(application with
+        {
+            SubmittedAtUtc = Submitted.AddMonths(1), InvoiceId = "invoice"
+        });
+        await fixture.Service.UpdatePaymentStatusForInvoiceAsync("invoice", PartialPayment, Submitted.AddMonths(1));
+
+        var report = await fixture.Service.SendPreviousMonthReportAsync(Submitted.AddMonths(1));
+        Assert.Equal(1, report.CompletedCount);
+        Assert.Equal(1, report.PaidCount);
+        Assert.Equal(0, (await fixture.Service.SendPreviousMonthReportAsync(Submitted.AddMonths(2))).CompletedCount);
+    }
+
+    [Fact]
+    public async Task ConfirmedInvoiceCannotBeReassignedToAnotherApplicationOrReplacedOnReplay()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        await fixture.Service.RecordApplicationAsync(Signup("first", "original"));
+        await fixture.Service.UpdatePaymentStatusForInvoiceAsync("original", PartialPayment, Submitted);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.RecordApplicationAsync(Signup("first", "other")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.RecordApplicationAsync(Signup("second", "original")));
+
+        var report = await fixture.Service.SendPreviousMonthReportAsync(Submitted.AddMonths(1));
+        Assert.Equal(1, report.CompletedCount);
+        Assert.Equal(1, report.PaidCount);
+        Assert.Contains("original; paid USD 42.5", Assert.Single(fixture.Email.Sent).Body);
+    }
+
+    [Fact]
+    public async Task CaseOnlySubmissionMismatchCannotSupplyAMissingInvoice()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        await fixture.Service.RecordApplicationAsync(Signup("First"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            fixture.Service.RecordApplicationAsync(Signup("first", "someone-elses-invoice")));
+
+        await fixture.Service.RecordApplicationAsync(Signup("First", "original"));
+        await fixture.Service.UpdatePaymentStatusForInvoiceAsync("original", PartialPayment, Submitted);
+        var report = await fixture.Service.SendPreviousMonthReportAsync(Submitted.AddMonths(1));
+        Assert.Equal(1, report.PaidCount);
+        Assert.Equal(["original"], fixture.Btcpay.RequestedInvoiceIds);
+    }
+
+    [Fact]
+    public async Task CaseDistinctInvoiceIdsDoNotSharePayments()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        await fixture.Service.RecordApplicationAsync(Signup("first", "AbC"));
+        await fixture.Service.RecordApplicationAsync(Signup("second", "abc"));
+        await fixture.Service.UpdatePaymentStatusForInvoiceAsync("AbC", PartialPayment, Submitted);
+
+        var report = await fixture.Service.SendPreviousMonthReportAsync(Submitted.AddMonths(1));
+        Assert.Equal(2, report.CompletedCount);
+        Assert.Equal(1, report.PaidCount);
+        Assert.Equal(42.50m, Assert.Single(report.PaidTotals).Amount);
+        Assert.Equal(2, fixture.Btcpay.RequestedInvoiceIds.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Fact]
+    public async Task ANewerReceiptSupersedesAPartialPaymentAndSurvivesLateOrEmptyResponses()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        await fixture.Service.RecordApplicationAsync(Signup("first", "invoice"));
+        var service = fixture.Service;
+        await service.UpdatePaymentStatusForInvoiceAsync("invoice", PartialPayment, Submitted);
+        var settled = BtcpayInvoiceClient.ParseInvoiceJson(
+            """{"status":"Settled","amount":"60","currency":"USD","paidAmount":"60"}""");
+        await service.UpdatePaymentStatusForInvoiceAsync("invoice", settled, Submitted.AddHours(2));
+        await service.UpdatePaymentStatusForInvoiceAsync("invoice", PartialPayment, Submitted.AddHours(1));
+        fixture.Btcpay.Results["invoice"] = BtcpayInvoiceClient.ParseInvoiceJson(
+            """{"status":"Settled","amount":"60","currency":"EUR","paidAmount":"0"}""");
+
+        var report = await service.SendPreviousMonthReportAsync(Submitted.AddMonths(1));
+        Assert.Equal(new DiscountSignupPaidTotal("USD", 60m), Assert.Single(report.PaidTotals));
+    }
+
+    [Fact]
+    public async Task ReportFindsOnlyUnambiguousRecoveredApplicationPaymentsDuringProviderOutage()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        var payments = new ApplicationPaymentStore(fixture.Database);
+        void Recover(string submission, string invoice, string type = "application", string store = "store")
+        {
+            var config = new Config { BTCPayBaseUrl = "https://pay.example.test/", BTCPayStoreId = store };
+            var request = new BtcpayInvoiceCreateRequest(60m, "USD", "order-" + invoice, null, null,
+                new Dictionary<string, object?> { ["submissionId"] = submission, ["submissionType"] = type });
+            payments.Register(config, request, Submitted);
+            var now = Submitted.AddMinutes(2);
+            var lease = payments.TryClaim(request.OrderId, now)!;
+            payments.Save(lease, lease.Payment with
+            {
+                InvoiceId = invoice, State = "Sent", PaidInvoice = PartialPayment,
+                PaymentObservedAtUtc = now, SentAtUtc = now
+            }, now);
+        }
+
+        // The checkout response was lost. Only the reconciliation worker received these invoices.
+        Recover("paid", "late-invoice");
+        Recover("ambiguous", "one");
+        Recover("ambiguous", "two");
+        Recover("different-store", "other-store", store: "elsewhere");
+        Recover("different-kind", "result-invoice", type: "result");
+        Recover("somebody-else", "wrong-owner");
+        fixture.Btcpay.Results["wrong-owner"] = PartialPayment;
+        await fixture.Service.RecordApplicationAsync(Signup("linked-to-another-submission", "wrong-owner"));
+        foreach (var id in new[] { "paid", "ambiguous", "different-store", "different-kind" })
+            await fixture.Service.RecordApplicationAsync(Signup(id));
+
+        var result = await fixture.Service.SendPreviousMonthReportAsync(Submitted.AddMonths(1));
+
+        Assert.Equal(5, result.CompletedCount);
+        Assert.Equal(1, result.PaidCount);
+        Assert.Equal(42.50m, Assert.Single(result.PaidTotals).Amount);
+        Assert.Contains("late-invoice; paid USD 42.5", Assert.Single(fixture.Email.Sent).Body);
+        Assert.Equal(["late-invoice"], fixture.Btcpay.RequestedInvoiceIds);
+    }
+
+    [Fact]
+    public async Task OlderUnpaidRefreshCannotEraseAConfirmedPartialPayment()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        await fixture.Service.RecordApplicationAsync(Signup("paid", "invoice"));
+        await fixture.Service.UpdatePaymentStatusForInvoiceAsync("invoice", PartialPayment, Submitted.AddHours(1));
+        fixture.Btcpay.Results["invoice"] = BtcpayInvoiceClient.ParseInvoiceJson(
+            """{"status":"New","amount":"60","currency":"USD","paidAmount":"0"}""");
+
+        var result = await fixture.Service.SendPreviousMonthReportAsync(Submitted.AddMonths(1));
+
+        Assert.Equal(1, result.PaidCount);
+        Assert.Equal(42.50m, Assert.Single(result.PaidTotals).Amount);
+        Assert.Contains("invoice; paid USD 42.5", Assert.Single(fixture.Email.Sent).Body);
+    }
+
+    [Fact]
+    public async Task OverlappingRequestsDeliverOneReportAndARejectedDeliveryCanBeRetried()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        var date = Submitted.AddMonths(1);
+        fixture.Email.BeforeDelivery = () => throw new InvalidOperationException("rejected");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.SendPreviousMonthReportAsync(date));
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Email.BeforeDelivery = () => { entered.TrySetResult(); return release.Task; };
+        var first = fixture.Service.SendPreviousMonthReportAsync(date);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var second = fixture.Service.SendPreviousMonthReportAsync(date);
+        release.SetResult();
+
+        var results = await Task.WhenAll(first, second);
+        Assert.Single(results, item => item.Sent);
+        Assert.Single(results, item => item.Reason == "already sent");
+        Assert.Single(fixture.Email.Sent);
+    }
+
+    [Fact]
+    public async Task AmbiguousDisplayNamesDoNotGrantAcceptanceToAnUnmatchedSignup()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        foreach (var slug in new[] { "alex_one", "alex_two" })
+            fixture.Athletes.Snapshot.Add(new JsonObject { ["AthleteSlug"] = slug, ["DisplayName"] = "Alex" });
+        await fixture.Service.RecordApplicationAsync(Signup("unknown") with { DisplayName = "Alex" });
+        await fixture.Service.RecordApplicationAsync(Signup("known") with { DisplayName = "Alex", ExpectedAthleteSlug = "alex-two" });
+
+        var result = await fixture.Service.SendPreviousMonthReportAsync(Submitted.AddMonths(1));
+
+        Assert.Equal(1, result.AcceptedCount);
+        var body = Assert.Single(fixture.Email.Sent).Body;
+        Assert.Contains("accepted as alex_two", body);
+        Assert.DoesNotContain("accepted as alex_one", body);
+    }
+
+    [Fact]
+    public async Task DiagnosticsExcludeInvoiceDetailsAndReportRecipients()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        await fixture.Service.RecordApplicationAsync(Signup("private", "private-invoice"));
+        fixture.Btcpay.Results["private-invoice"] = BtcpayInvoiceLookupResult.Failure("name@example.test");
+
+        var result = await fixture.Service.SendPreviousMonthReportAsync(Submitted.AddMonths(1));
+
+        Assert.True(result.Sent);
+        Assert.NotEmpty(fixture.Log.Messages);
+        Assert.All(fixture.Log.Messages, text =>
+        {
+            Assert.DoesNotContain("private-invoice", text);
+            Assert.DoesNotContain("@", text);
+        });
+    }
+
     [Fact]
     public async Task SendReportForPeriodCountsCompletedPaidAndAcceptedApplications()
     {
@@ -180,7 +383,8 @@ public sealed class DiscountSignupReportServiceTests
             FakeAthleteSnapshotProvider athletes,
             FakeBtcpayInvoiceClient btcpay,
             RecordingReportEmailSender email,
-            DiscountSignupReportService service)
+            DiscountSignupReportService service,
+            EmailTestLogger<DiscountSignupReportService> log)
         {
             _root = root;
             Database = database;
@@ -188,6 +392,7 @@ public sealed class DiscountSignupReportServiceTests
             Btcpay = btcpay;
             Email = email;
             Service = service;
+            Log = log;
         }
 
         public DatabaseManager Database { get; }
@@ -195,6 +400,7 @@ public sealed class DiscountSignupReportServiceTests
         public FakeBtcpayInvoiceClient Btcpay { get; }
         public RecordingReportEmailSender Email { get; }
         public DiscountSignupReportService Service { get; }
+        public EmailTestLogger<DiscountSignupReportService> Log { get; }
 
         public static DiscountReportFixture Create()
         {
@@ -207,25 +413,30 @@ public sealed class DiscountSignupReportServiceTests
             var email = new RecordingReportEmailSender();
             var config = new Config
             {
+                BTCPayBaseUrl = "https://pay.example.test",
+                BTCPayStoreId = "store",
                 EmailFrom = "from@example.test",
                 SmtpServer = "smtp.example.test",
                 SmtpPort = 587,
                 SmtpUser = "smtp-user",
                 SmtpPassword = "smtp-password"
             };
+            var log = new EmailTestLogger<DiscountSignupReportService>();
             var service = new DiscountSignupReportService(
                 database,
                 athletes,
                 btcpay,
                 email,
                 config,
-                NullLogger<DiscountSignupReportService>.Instance);
+                new ApplicationPaymentStore(database),
+                log);
 
-            return new DiscountReportFixture(root, database, athletes, btcpay, email, service);
+            return new DiscountReportFixture(root, database, athletes, btcpay, email, service, log);
         }
 
         public void Dispose()
         {
+            Service.Dispose();
             Database.Dispose();
             try
             {
@@ -249,7 +460,7 @@ public sealed class DiscountSignupReportServiceTests
         public Task<BtcpayInvoiceRecoveryResult> FindInvoiceByOrderIdAsync(Config config, string orderId, CancellationToken ct = default)
             => throw new NotSupportedException();
 
-        public Dictionary<string, BtcpayInvoiceLookupResult> Results { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, BtcpayInvoiceLookupResult> Results { get; } = new(StringComparer.Ordinal);
         public List<string> RequestedInvoiceIds { get; } = [];
 
         public Task<BtcpayInvoiceCreateResult> CreateInvoiceAsync(Config config, BtcpayInvoiceCreateRequest request, CancellationToken ct = default)
@@ -268,11 +479,12 @@ public sealed class DiscountSignupReportServiceTests
     private sealed class RecordingReportEmailSender : IDiscountSignupReportEmailSender
     {
         public List<SentEmail> Sent { get; } = [];
+        public Func<Task>? BeforeDelivery { get; set; }
 
-        public Task SendAsync(Config config, IReadOnlyList<string> recipientEmails, string subject, string textBody, CancellationToken ct = default)
+        public async Task SendAsync(Config config, IReadOnlyList<string> recipientEmails, string subject, string textBody, CancellationToken ct = default)
         {
-            Sent.Add(new SentEmail([.. recipientEmails], subject, textBody));
-            return Task.CompletedTask;
+            if (BeforeDelivery is not null) await BeforeDelivery();
+            lock (Sent) Sent.Add(new SentEmail([.. recipientEmails], subject, textBody));
         }
     }
 

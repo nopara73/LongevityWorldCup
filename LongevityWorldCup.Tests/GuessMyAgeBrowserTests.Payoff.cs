@@ -63,9 +63,8 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
         // Stop the reveal/cleanup timers before submitting, not after a response round trip.
         await PauseClockAsync(page);
         await page.Locator("#guessAgeContainer .gma-btn--primary").EvaluateAsync("button => button.click()");
-        await page.WaitForFunctionAsync(
-            "() => document.getElementById('gmaStatus')?.textContent?.includes('Actual age:') === true");
         await AdvanceRevealUntilAsync(page, "() => !!document.querySelector('#gmaRealBubble.is-settled')");
+        Assert.Contains("Actual age:", await page.Locator("#gmaStatus").TextContentAsync());
     }
 
     [Fact]

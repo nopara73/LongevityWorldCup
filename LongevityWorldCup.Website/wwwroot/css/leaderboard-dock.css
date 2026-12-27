@@ -14,7 +14,8 @@
     background: var(--lwc-surface);
     border-radius: 0 0 var(--lwc-radius-lg) var(--lwc-radius-lg);
     box-shadow: 0 0 0 1px var(--lwc-border), var(--lwc-shadow-md);
-    transition: translate 220ms var(--lwc-ease-standard, ease), opacity 160ms ease, visibility 0s;
+    /* Returning controls are interactive immediately. Show them in place over the rows. */
+    transition: none;
 }
 
 /* Phones dock the tools row alone (the rankings row has already passed under
@@ -59,7 +60,16 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > .flag-leaderboard :is(a
     scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + 8px);
 }
 main[data-leaderboard-page="full"] #athleteLeaderboard .flag-section-heading ~ * :is(a, button, summary, [tabindex]) {
-    scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + max(37px, 2.25rem) + 8px);
+    scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + max(37px, 3.5rem) + 8px);
+}
+
+/* On short screens a wrapped track label can cover the focused team.
+   Let the label scroll with the rows and release its reserved space. */
+@media screen and (max-height: 560px) {
+    .flag-leaderboard:has(.flag-team :focus-visible) .flag-section-heading { position: static; }
+    main[data-leaderboard-page="full"] #athleteLeaderboard .flag-section-heading ~ .flag-team :is(a, summary) {
+        scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + 8px);
+    }
 }
 
 @media screen and (min-width: 933px), screen and (min-width: 769px) and (min-height: 481px) {

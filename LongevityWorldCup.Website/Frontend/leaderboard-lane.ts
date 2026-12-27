@@ -21,7 +21,7 @@
         return row?.parentElement === body && !row.hidden && row.style.display !== "none" ? row : null;
     };
     const shareOf = (row: HTMLTableRowElement): number | null => {
-        if (row.classList.contains("server-rendered-leaderboard-row")) {
+        if (body.dataset.serverRendered === "true") {
             return row.dataset.reach === undefined ? null : Number(row.dataset.reach);
         }
         const value = standings.getLeaderboardFigure?.(row.dataset.athleteName!);
@@ -110,5 +110,5 @@
     document.addEventListener("lwc:standings-ready", refresh);
     if (typeof ResizeObserver === "function") new ResizeObserver(refresh).observe(table);
     else window.addEventListener("resize", refresh, { passive: true });
-    fine.addEventListener?.("change", refresh);
+    window.matchMedia(fine.media).addEventListener?.("change", refresh);
 })();

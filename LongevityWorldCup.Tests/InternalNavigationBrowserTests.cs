@@ -51,6 +51,10 @@ public sealed class InternalNavigationBrowserTests(
         using var client = App.CreateClient();
         var home = await client.GetStringAsync("/");
         Assert.Contains("<a id=\"viewAllAthletesBtn\" href=\"/leaderboard\"", home);
+        Assert.Contains("<a id=\"homeStandings\" href=\"/leaderboard\"", home);
+        var filtered = await client.GetStringAsync("/?view=pheno&search=michael&sort=age");
+        foreach (var id in new[] { "homeStandings", "viewAllAthletesBtn" })
+            Assert.Contains($"id=\"{id}\" href=\"/leaderboard?view=pheno&amp;search=michael&amp;sort=age\"", filtered);
         Assert.Contains("<a href=\"/play\" class=\"join-game\"", home);
         foreach (var view in new[] { "bortz", "pheno", "improvement", "bortz-improvement", "crowd" })
         {
@@ -87,7 +91,9 @@ public sealed class InternalNavigationBrowserTests(
         Assert.Contains("search=michael", href);
         Assert.EndsWith("#rank-1", href);
 
-        var newPage = await context.RunAndWaitForPageAsync(() => link.ClickAsync(new() { Button = MouseButton.Middle }));
+        var heading = page.Locator("#homeStandings");
+        await Assertions.Expect(heading).ToHaveAttributeAsync("href", href);
+        var newPage = await context.RunAndWaitForPageAsync(() => heading.ClickAsync(new() { Button = MouseButton.Middle }));
         // Middle-click opens a background tab. Activate it before waiting for
         // rendering work that Chromium may suspend in a hidden document.
         await newPage.BringToFrontAsync();

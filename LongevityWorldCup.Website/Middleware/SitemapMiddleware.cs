@@ -1,6 +1,5 @@
 using LongevityWorldCup.Website.Business;
-using Microsoft.Net.Http.Headers;
-using System.Text;
+using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Middleware;
 
@@ -14,11 +13,26 @@ public sealed class SitemapMiddleware(RequestDelegate next, SitemapService sitem
             return;
         }
 
+        var isHead = HttpMethods.IsHead(context.Request.Method);
+        if (!isHead && !HttpMethods.IsGet(context.Request.Method))
+        {
+            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            context.Response.Headers.Allow = "GET, HEAD";
+            return;
+        }
+
+        var document = sitemap.GetDocument();
+        context.Response.Headers.CacheControl = "public, max-age=300, must-revalidate";
+        context.Response.Headers.ETag = document.ETag;
+        if (PublicGetCacheHeaders.RequestHasMatchingETag(context.Request.Headers, document.ETag))
+        {
+            context.Response.StatusCode = StatusCodes.Status304NotModified;
+            return;
+        }
+
         context.Response.ContentType = "application/xml; charset=utf-8";
-        context.Response.Headers[HeaderNames.CacheControl] = "public, max-age=300, must-revalidate";
-        var xml = sitemap.BuildXml();
-        context.Response.ContentLength = Encoding.UTF8.GetByteCount(xml);
-        if (!HttpMethods.IsHead(context.Request.Method))
-            await context.Response.WriteAsync(xml, context.RequestAborted);
+        context.Response.ContentLength = document.Content.Length;
+        if (!isHead)
+            await context.Response.Body.WriteAsync(document.Content, context.RequestAborted);
     }
 }

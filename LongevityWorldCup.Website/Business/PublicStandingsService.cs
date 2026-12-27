@@ -9,29 +9,26 @@ public sealed class PublicStandingsService(IAthleteSnapshotProvider athletes, Ti
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private readonly object _gate = new();
-    private string? _sourceKey;
+    private DateTime _sourceDay;
+    private string? _sourceETag;
     private PublicStandings? _cached;
 
     public PublicStandings Get()
     {
         lock (_gate)
         {
-            var source = athletes.GetAthletesSnapshot();
             var day = _clock.GetUtcNow().UtcDateTime.Date;
-            var key = day.ToString("O") + PublicGetCacheHeaders.BuildWeakJsonETag(source);
-            if (key == _sourceKey) return _cached!;
+            var (tag, board) = athletes.GetLeaderboardIfChanged(day, _sourceDay == day ? _sourceETag : null);
+            if (board is null) return _cached!;
 
-            var board = new PublicLeaderboardSnapshot(source, day);
-            var bySlug = board.Athletes.ToDictionary(a => a.Row.Slug);
-            // Select precision across the entire league before taking the preview:
-            // eighth and ninth can round to the same displayed score.
-            var rows = board.Select("/leaderboard", QueryCollection.Empty).Snapshot.Rows.Take(8)
+            var rows = board.UltimateRows.Take(8)
                 .Select(row => new PublicStanding(row.Rank, row.DisplayName, row.AthletePath,
                     row.LeaderboardThumbnailUrl, row.EffectiveAgeReductionYears, row.MetricDecimals,
-                    PreviousPlacement(bySlug[row.Slug].Source, PlacementPeriod.Monthly))).ToArray();
+                    PreviousPlacement(board.Athletes[row.Rank - 1].Source, PlacementPeriod.Monthly))).ToArray();
             _cached = new PublicStandings(Array.AsReadOnly(rows),
                 PublicGetCacheHeaders.BuildWeakJsonETag(rows));
-            _sourceKey = key;
+            _sourceDay = day;
+            _sourceETag = tag;
             return _cached;
         }
     }

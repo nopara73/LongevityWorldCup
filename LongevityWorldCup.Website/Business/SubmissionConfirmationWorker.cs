@@ -50,7 +50,16 @@ public sealed class SubmissionConfirmationDispatcher(SubmissionConfirmationStore
         foreach (var key in store.GetDue(clock.GetUtcNow()))
         {
             ct.ThrowIfCancellationRequested();
-            var lease = store.TryClaim(key, clock.GetUtcNow());
+            SubmissionConfirmationLease? lease;
+            try
+            {
+                lease = store.TryClaim(key, clock.GetUtcNow());
+            }
+            catch (InvalidDataException)
+            {
+                logger.LogError("Unreadable submission confirmation. ReceiptKey={ReceiptKey}", key);
+                continue;
+            }
             if (lease is null) continue;
             await DeliverAsync(lease, ct);
         }

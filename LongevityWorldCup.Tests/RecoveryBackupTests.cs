@@ -3,13 +3,102 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Jobs;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Quartz;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
 
 public sealed class RecoveryBackupTests
 {
+    [Theory]
+    [InlineData("missing roster")]
+    [InlineData("unmatched proof")]
+    [InlineData("empty database")]
+    [InlineData("invalid profile")]
+    public async Task IncompleteCompetitionDataCannotReplaceAVerifiedDailyCopy(string problem)
+    {
+        using var fixture = new Fixture();
+        var original = await fixture.Service.CreateVerifiedAsync();
+        var athlete = Path.Combine(fixture.Site, "wwwroot/athletes/example/athlete.json");
+        switch (problem)
+        {
+            case "missing roster":
+                File.Delete(athlete); // The directory and proofs still exist.
+                break;
+            case "unmatched proof":
+                var added = Directory.CreateDirectory(Path.Combine(fixture.Site, "wwwroot/athletes/partial"));
+                await File.WriteAllTextAsync(Path.Combine(added.FullName, "proof_1.webp"), "other proof");
+                break;
+            case "invalid profile":
+                await File.WriteAllTextAsync(athlete, "null");
+                break;
+            case "empty database":
+                fixture.Db.Run(database =>
+                {
+                    using var drop = database.CreateCommand();
+                    drop.CommandText = "DROP TABLE Results";
+                    drop.ExecuteNonQuery();
+                });
+                break;
+        }
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.CreateVerifiedAsync());
+        Assert.Equal(original.Sha256, await RecoveryBundle.HashAsync(original.Path, CancellationToken.None));
+        var restored = await RecoveryBundle.ExtractVerifiedAsync(original.Path, Path.Combine(fixture.Root, "last-good"));
+        Assert.Equal(1, restored.TableRows["Results"]);
+        Assert.Empty(Directory.GetDirectories(fixture.Service.BackupDirectory, ".pending-*"));
+    }
+
+    [Fact]
+    public async Task ShutdownDuringBackup_RecordsTheVerifiedArchiveWithoutClaimingAnActiveSchedule()
+    {
+        using var fixture = new Fixture();
+        var capturing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        fixture.Clock.OnRead = () =>
+        {
+            capturing.TrySetResult();
+            if (!resume.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException("Backup did not resume.");
+        };
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(fixture.Service);
+        var name = Guid.NewGuid().ToString("N");
+        services.AddQuartz(name, q =>
+        {
+            var job = new JobKey("DatabaseBackupJob");
+            q.AddJob<DatabaseBackupJob>(o => o.WithIdentity(job));
+            q.AddTrigger(t => t.ForJob(job).WithIdentity("DatabaseBackupTrigger")
+                .WithCronSchedule("0 5 0 * * ?", x => x.InTimeZone(TimeZoneInfo.Utc)));
+            q.AddTrigger(t => t.ForJob(job).WithIdentity("DatabaseBackupTrigger_Immediate").StartNow());
+        });
+        await using var provider = services.BuildServiceProvider();
+        var scheduler = provider.GetRequiredKeyedService<IScheduler>(name);
+        await scheduler.Start();
+        try
+        {
+            await capturing.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        finally
+        {
+            var shutdown = scheduler.Shutdown(waitForJobsToComplete: true);
+            resume.Set();
+            await shutdown;
+        }
+
+        var archive = Assert.Single(Directory.GetFiles(fixture.Service.BackupDirectory, "*.zip"));
+        using var status = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(fixture.Service.BackupDirectory, "schedule-status.json")));
+        var receipt = status.RootElement;
+        Assert.Contains(receipt.GetProperty("Status").GetString(), new[] { "ShuttingDown", "Shutdown" });
+        Assert.Equal(JsonValueKind.Null, receipt.GetProperty("NextRunUtc").ValueKind);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(archive))),
+            receipt.GetProperty("Backup").GetProperty("Sha256").GetString());
+    }
+
     [Fact]
     public async Task RealBundleRestoresCommittedDatabaseProofsSubscribersAndSidecarsWithoutCredentials()
     {
@@ -20,6 +109,8 @@ public sealed class RecoveryBackupTests
             command.CommandText = "INSERT INTO Results VALUES ('athlete-two', -17.3);";
             command.ExecuteNonQuery();
         });
+        // A reviewer can be between copying a profile and atomically publishing it.
+        await File.WriteAllTextAsync(Path.Combine(fixture.Site, "wwwroot/athletes/example/.athlete.json.pending.tmp"), "partial");
         var result = await fixture.Service.CreateVerifiedAsync();
         var destination = Path.Combine(fixture.Root, "restored");
         var verified = await RecoveryBundle.ExtractVerifiedAsync(result.Path, destination);

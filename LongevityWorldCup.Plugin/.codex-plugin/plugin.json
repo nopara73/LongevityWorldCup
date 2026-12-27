@@ -1,6 +1,6 @@
 {
   "name": "longevity-world-cup",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Check Longevity World Cup entry requirements, calculate scores, preview ranks and explore public results. ChatGPT processes values shared in chat. The plugin sends no laboratory measurements to LWC. LWC uses tool inputs only to answer your request and keeps connection logs without tool inputs for about 14 days for operations and security.",
   "author": {
     "name": "Longevity World Cup",
@@ -98,7 +98,7 @@
         }
       },
       "publication": {
-        "release_notes": "Clarifies what data LWC receives and how long it keeps access logs. The proof guide explains what to hide and links to the on-device editor."
+        "release_notes": "Writing and fact-checking use the marker guide without opening a personal checklist. Requested entry checks still show both tracks."
       }
     }
   }

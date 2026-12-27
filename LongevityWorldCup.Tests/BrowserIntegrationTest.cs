@@ -200,6 +200,14 @@ public abstract class BrowserIntegrationTest(
         }
     }
 
+    protected static async Task ScrollToAndDecodeImageAsync(ILocator image)
+    {
+        await image.EvaluateAsync("img => img.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        // Scrolling schedules the lazy load. Chromium can reject decode() before it starts.
+        await Assertions.Expect(image).ToHaveJSPropertyAsync("complete", true);
+        await image.EvaluateAsync("img => img.decode()");
+    }
+
     // Scroll/view timelines settle at a scroll position, not after elapsed time.
     // Poll finite clock-driven effects with a deadline instead of awaiting every
     // animation's finished promise. A paused effect holds its sampled position.
@@ -219,6 +227,25 @@ public abstract class BrowserIntegrationTest(
             """, selector, new() { Timeout = 10_000 });
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     }
+
+    // A profile tells its story once the reader nears the end of its biomarkers.
+    protected static async Task RevealAthleteStoryAsync(IPage page)
+    {
+        // The compact loading card already contains the proofs element, but
+        // cannot scroll far enough to trigger the story's observer.
+        await page.Locator("#detailsModal .modal-content[data-athlete-slug]:not(.is-loading) #athlete-proofs").EvaluateAsync(
+            "proofs => proofs.scrollIntoView({ block: 'end', behavior: 'instant' })");
+        await WaitForAthleteStoryAsync(page);
+    }
+
+    protected static Task WaitForAthleteStoryAsync(IPage page) => page.WaitForFunctionAsync("""
+        () => {
+            const story = document.getElementById('athleteHighlights');
+            return !!story && !story.hidden && document.fonts.status === 'loaded'
+                && story.querySelector('.events-board')?.getAttribute('aria-busy') === 'false'
+                && !!story.querySelector('tr.main-row');
+        }
+        """);
 
     protected async Task RouteAthleteFixtureAsync(IBrowserContext context, Action<JsonArray> transform)
     {

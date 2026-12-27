@@ -3,6 +3,7 @@ using LongevityWorldCup.Website.Tools;
 using Microsoft.Playwright;
 using System.Text.Json;
 using Xunit;
+using static LongevityWorldCup.Tests.BioageBrowserActions;
 using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 
 namespace LongevityWorldCup.Tests;
@@ -96,7 +97,7 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
                 await page.Locator("#neutrophil_percentageUnit").SelectOptionAsync(new SelectOptionValue { Label = "10⁹/L" });
                 await page.Locator("#neutrophil_percentage").FillAsync("4.198");
                 await page.Locator("#monocyte_percentageUnit").SelectOptionAsync(new SelectOptionValue { Label = "10⁹/L" });
-                await page.Locator("#monocyte_percentage").FillAsync("0.473");
+                await page.Locator("#monocyte_percentage").FillAsync("0.471");
             }
         }
 
@@ -235,15 +236,14 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
         await FillBortzBiomarkersAsync(page);
         await RevealBioageResultAsync(page);
         await Assertions.Expect(page.Locator("#validAgeInput")).ToBeVisibleAsync();
-        await page.Locator($"#{missing}").FillAsync("");
+        await EditBiomarkerAsync(page, page.Locator($"#{missing}"), "");
         await Assertions.Expect(page.Locator("#continueButton")).ToBeHiddenAsync();
         await RevealBioageResultAsync(page);
         await Assertions.Expect(page.Locator(".bioage-partial-review")).ToContainTextAsync("21 measurements");
         await Assertions.Expect(page.Locator("#validAgeInput")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator(".bioage-clock-coverage.is-scored")).ToHaveCountAsync(phenoComplete ? 1 : 0);
         await CaptureAsync(page, $"review-{width}-{missing}");
-        await page.Locator("#continueButton").ClickAsync(new() { Scroll = ScrollMode.None });
-        await page.WaitForDocumentLoadedAsync("/proofs");
+        await ContinueToProofsAsync(page);
         await page.WaitForFunctionAsync("() => document.querySelector('#uploadProofButton')?.dataset.listener === 'true'");
         Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('pendingPaymentOffer')"));
         Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('chronoBortzDifference')"));

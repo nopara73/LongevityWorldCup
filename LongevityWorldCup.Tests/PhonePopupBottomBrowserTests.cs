@@ -8,6 +8,100 @@ namespace LongevityWorldCup.Tests;
 public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Theory]
+    [InlineData("/leaderboard", "#sample", ".lwc-tip.is-open", 390)]
+    // Keep the athlete card scrollable even with the compact landscape header and no badges.
+    [InlineData("/events", ".event-message a[data-athlete-slug]", "#eventAthletePreview", 320)]
+    public async Task ReadingPopup_EndSurvivesKeyboardResize(string path, string trigger, string selector, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 844, Height = height }, ReducedMotion = ReducedMotion.Reduce
+        });
+        await MockBadgeAwardAsync(context);
+        var page = await context.NewPageAsync();
+        if (trigger == "#sample") await page.Clock.InstallAsync();
+        await NavigateAndSettleAsync(page, path);
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
+        await page.Keyboard.PressAsync("Tab");
+        var owner = page.Locator(trigger).First;
+        if (trigger == "#sample")
+        {
+            await page.EvaluateAsync("""
+                () => {
+                    const button = document.createElement('button');
+                    button.id = 'sample';
+                    button.textContent = 'Details';
+                    button.title = 'Long content with all words preserved. '.repeat(80);
+                    button.style.cssText = 'position:fixed;top:120px;left:30%';
+                    document.body.append(button);
+                }
+                """);
+        }
+        else await StickyHeaderPopupBrowserTests.PositionAsync(owner, 202);
+        await owner.EvaluateAsync("e => e.focus({preventScroll:true})");
+        var panel = page.Locator(selector);
+        await Assertions.Expect(panel).ToBeVisibleAsync();
+        await owner.PressAsync("Tab");
+        await AssertEndSurvivesRefitAsync(panel, () => SetKeyboardViewportAsync(page, height - 64));
+        await page.Keyboard.PressAsync("Control+Home");
+        await SetKeyboardViewportAsync(page, height - 90);
+        Assert.Equal(0, await panel.EvaluateAsync<double>("e => e.scrollTop"));
+        if (selector == "#eventAthletePreview") await StickyHeaderPopupBrowserTests.AssertMidpointSurvivesRefitAsync(panel);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(owner).ToBeFocusedAsync();
+        // Cross both the warm and the ordinary keyboard tooltip delays.
+        if (trigger == "#sample") await page.Clock.RunForAsync(1000);
+        await Assertions.Expect(panel).ToBeHiddenAsync();
+    }
+
+    [Theory]
+    [InlineData("/leaderboard", "#leaderboardTitle [data-lwc-share]", ".lwc-share", 844, 390)]
+    [InlineData("/athlete/michael-lustgarten", "#shareAthleteProfile", "#athleteShareMenu", 844, 270)]
+    [InlineData("/leaderboard", "[aria-controls=site-menu]:visible", ".site-menu-body", 1024, 470)]
+    public async Task Menu_JumpsKeepTheEdgeActionVisible(string path, string trigger, string selector, int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.AddInitScriptAsync("Object.defineProperty(navigator, 'share', {value: undefined});");
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, path);
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
+        var owner = page.Locator(trigger).First;
+        await owner.PressAsync("Enter");
+        var panel = page.Locator(selector);
+        await Assertions.Expect(panel).ToBeVisibleAsync();
+        var actions = panel.Locator("button:enabled:visible, a[href]:visible");
+        await AssertEndSurvivesRefitAsync(panel, () => selector == ".site-menu-body"
+            ? page.SetViewportSizeAsync(width, height - 64) : SetKeyboardViewportAsync(page, height - 64));
+        await Assertions.Expect(actions.Last).ToBeFocusedAsync();
+        await Assertions.Expect(actions.Last).ToBeInViewportAsync(new() { Ratio = 1 });
+        await page.Keyboard.PressAsync("Control+Home");
+        await Assertions.Expect(actions.First).ToBeFocusedAsync();
+        await Assertions.Expect(actions.First).ToBeInViewportAsync(new() { Ratio = 1 });
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(owner).ToBeFocusedAsync();
+    }
+
+    internal static async Task AssertEndSurvivesRefitAsync(ILocator panel, Func<Task> refit)
+    {
+        var page = panel.Page;
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.True(await panel.EvaluateAsync<bool>("e => e.contains(document.activeElement)"));
+        var previous = await panel.EvaluateAsync<int>("e => e.scrollHeight - e.clientHeight");
+        Assert.True(previous > 0);
+        await page.Keyboard.PressAsync("Control+End");
+        await page.WaitForFunctionAsync("e => e.scrollTop + e.clientHeight >= e.scrollHeight - 1", await panel.ElementHandleAsync());
+        await refit();
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var edges = await panel.EvaluateAsync<double[]>("e => [e.scrollTop, e.scrollHeight - e.clientHeight]");
+        Assert.True(edges[1] > previous, $"The scroll range should grow beyond {previous}px, got {edges[1]}px.");
+        Assert.InRange(edges[0], edges[1] - 1, edges[1] + 1);
+        Assert.True(await panel.EvaluateAsync<bool>("e => e.contains(document.activeElement)"));
+    }
+
     [Fact]
     public async Task TouchRowPreview_LeavesTheGestureAreaClear()
     {

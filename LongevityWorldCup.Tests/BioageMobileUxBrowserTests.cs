@@ -46,37 +46,73 @@ public sealed class BioageMobileUxBrowserTests(
                 "key => sessionStorage.getItem(key)?.includes('6.54') === true",
                 draftKey);
 
-            await page.EvaluateAsync(
+            // Read both writes in the outgoing document. The restored page
+            // reloads once it sees that its draft was cleared.
+            var saved = await page.EvaluateAsync<string?[]>(
                 """
                     key => {
                         window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
                         sessionStorage.removeItem(key);
                         window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-                    }
-                    """,
-                draftKey);
-            await page.EvaluateAsync(
-                """
-                    () => {
                         const input = document.querySelector('#wbc');
                         input.value = '6.55';
                         input.dispatchEvent(new Event('input', { bubbles: true }));
+                        const afterInput = sessionStorage.getItem(key);
+                        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+                        return [afterInput, sessionStorage.getItem(key)];
                     }
-                    """);
-            Assert.Null(await page.EvaluateAsync<string?>(
-                "key => sessionStorage.getItem(key)",
-                draftKey));
-            await page.EvaluateAsync(
-                "() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))");
-
-            Assert.Null(await page.EvaluateAsync<string?>(
-                "key => sessionStorage.getItem(key)",
-                draftKey));
+                    """,
+                draftKey);
+            Assert.Null(saved[0]);
+            Assert.Null(saved[1]);
         }
         finally
         {
             await page.CloseAsync();
         }
+    }
+
+    [Theory]
+    [InlineData("pheno", false)]
+    [InlineData("bortz", false)]
+    [InlineData("pheno", true)]
+    [InlineData("bortz", true)]
+    public async Task CachedBack_UsesTheCurrentCalculatorDraft(string clock, bool cleared)
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"/{clock}-age");
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, "2026-09-01");
+        var marker = page.Locator("#wbc");
+        await marker.FillAsync("5.1");
+        await page.EvaluateAsync("""
+            ({ key, cleared }) => {
+                dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+                if (cleared) sessionStorage.removeItem(key);
+                else {
+                    const next = JSON.parse(sessionStorage.getItem(key));
+                    next.fields.wbc.value = '7.3';
+                    next.fields['blood-draw-date'].value = '2026-09-03';
+                    sessionStorage.setItem(key, JSON.stringify(next));
+                }
+                dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+            }
+            """, new { key = $"bioageDraft:{clock}:v1", cleared });
+        if (cleared)
+        {
+            await Assertions.Expect(page.Locator("#lwc-step-1")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#dob-year")).ToHaveValueAsync("");
+            await Assertions.Expect(marker).ToHaveValueAsync("");
+            return;
+        }
+        await Assertions.Expect(marker).ToHaveValueAsync("7.3");
+        await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-09-03");
+        await marker.FillAsync("6.2");
+        await page.ReloadAsync();
+        await Assertions.Expect(marker).ToHaveValueAsync("6.2");
     }
 
     [Fact]

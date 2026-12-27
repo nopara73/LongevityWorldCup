@@ -313,7 +313,6 @@ h2 {
 
     .option-button:hover {
         background: linear-gradient(135deg, #4fa3e8, #5eb2f2); /* Brightened gradient */
-        transform: scale(1.03); /* Slight enlarge effect */
         box-shadow: 0 6px 12px rgba(0, 0, 0, 0.2); /* Enhanced shadow on hover */
     }
 
@@ -527,7 +526,6 @@ body.athlete-scroll-locked {
     text-align: center;
     font-family: 'Roboto', sans-serif;
     box-shadow: var(--lwc-shadow-md);
-    animation: customAlertIn var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
 
 .custom-alert-panel::before {
@@ -611,7 +609,6 @@ body.athlete-scroll-locked {
         animation: alertTurnOut 160ms ease-in both;
     }
     .custom-alert-mark.is-turning-out::after, .custom-alert-mark.is-turning-out i { animation: none; }
-    #custom-alert button:active { scale: .97; }
 }
 
 @keyframes alertRailIn { from { transform: scaleX(0); } }
@@ -758,7 +755,7 @@ body.athlete-scroll-locked {
     }
 }
 
-/* Phones: the alert rises as a bottom sheet, with OK under the thumb. */
+/* The alert fades in as a whole. Keep OK in place under the thumb. */
 @media (max-width: 600px) {
     .custom-alert-stack { width: 100%; }
     #custom-alert {
@@ -774,21 +771,10 @@ body.athlete-scroll-locked {
         border-bottom: 0;
         border-left: 0;
         border-radius: var(--lwc-radius-lg) var(--lwc-radius-lg) 0 0;
-        animation-name: customAlertSheetIn;
     }
 
     #custom-alert p {
         max-width: 30rem;
-    }
-}
-
-@keyframes customAlertSheetIn {
-    from {
-        transform: translateY(100%);
-    }
-
-    to {
-        transform: none;
     }
 }
 
@@ -932,7 +918,9 @@ body.athlete-scroll-locked {
     z-index: 999;
     background: var(--background-color);
     color: var(--light-text-color);
-    padding: calc(0.25rem + env(safe-area-inset-top, 0px)) 1rem 0.25rem;
+    --sticky-pad: min(var(--space-1), 4px);
+    --sticky-gap: min(var(--space-2), 8px);
+    padding: calc(var(--sticky-pad) + env(safe-area-inset-top, 0px)) 1rem var(--sticky-pad);
     /* Keep its layout and invitation clock through each fallback handoff. */
     display: flex;
     visibility: hidden;
@@ -984,8 +972,7 @@ body.athlete-scroll-locked {
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    min-height: 2.75rem;
-    padding: 0 0.25rem;
+    min-height: 44px;
     box-sizing: border-box;
     border-radius: 6px;
     text-decoration: none;
@@ -1331,7 +1318,6 @@ header[role="banner"] .tagline {
 .option-button.green:hover {
     background: var(--primary-color-hover);
     box-shadow: none;
-    transform: translateY(-1px);
 }
 
 .option-button.green {
@@ -1654,10 +1640,10 @@ textarea:focus-visible {
         border: 1px solid ButtonText;
     }
 }
-/* Match the sticky link's 2.75rem height plus its header's vertical padding,
-   including when readers enlarge the text. Reserve it before the bar appears. */
+/* Reserve the bar before it appears. Once measured, its wrapped height
+   includes the safe area and the reader's text size. */
 html {
-    scroll-padding-top: max(3.25rem, var(--site-sticky-height, 0px));
+    scroll-padding-top: var(--site-sticky-height, 3.25rem);
 }
 
 /* Let text, rather than a reserved button width, determine compact rows. */
@@ -1704,13 +1690,12 @@ html {
 }
 
 .site-sticky-header {
-    box-sizing: border-box;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: var(--sticky-gap);
 }
 
 .site-sticky-header-link {
-    flex: 1 1 min-content;
+    flex: 1;
     min-width: min-content;
 }
 
@@ -1728,7 +1713,7 @@ html {
 }
 
 :root .documentation-nav {
-    --documentation-nav-offset: max(4.25rem, calc(var(--site-sticky-height, 0px) + 1rem));
+    --documentation-nav-offset: calc(var(--site-sticky-height, 3.25rem) + 1rem);
 }
 
 /* ==========================================================================
@@ -1910,7 +1895,6 @@ header[role="banner"] .join-game:not(.scrolled-button) .join-game-end {
 
 .site-sticky-header-link {
     gap: var(--space-3);
-    padding-left: 0;
     justify-content: flex-start;
 }
 
@@ -1931,7 +1915,8 @@ header[role="banner"] .join-game:not(.scrolled-button) .join-game-end {
 .scrolled-button {
     min-width: 0;
     max-width: 100%;
-    padding-inline: clamp(8px, 3vw, 16px);
+    padding: min(var(--space-2), 8px) clamp(8px, 3vw, 16px);
+    white-space: nowrap;
     font-size: 0.9rem;
     letter-spacing: 0.04em;
 }
@@ -2066,7 +2051,7 @@ header[role="banner"] .join-game:not(.scrolled-button) .join-game-end {
     }
 
     .site-sticky-header {
-        --chrome-gutter: var(--space-4);
+        --chrome-gutter: min(var(--space-4), 4vw);
     }
 
     .site-sticky-header-logo {
@@ -2075,13 +2060,49 @@ header[role="banner"] .join-game:not(.scrolled-button) .join-game-end {
     }
 
     .site-sticky-header-title {
-        padding-left: var(--space-2);
+        padding-left: var(--sticky-gap);
+        text-wrap: balance;
     }
 
     .site-sticky-header-link {
-        gap: var(--space-2);
+        gap: var(--sticky-gap);
     }
 
+    .scrolled-button {
+        padding-inline: var(--sticky-gap);
+    }
+}
+
+/* Leave room for both actions next to a two-line title at double size. */
+@media (max-width: 384px) {
+    .site-sticky-header {
+        --chrome-gutter: min(var(--space-2), 8px);
+        --sticky-gap: 5px;
+    }
+}
+
+@media (max-width: 360px) {
+    .site-sticky-header-logo {
+        width: 20px;
+        height: 20px;
+    }
+
+    .site-sticky-header-title {
+        font-size: 0.9rem;
+        letter-spacing: 0;
+    }
+
+    .scrolled-button {
+        letter-spacing: 0.02em;
+    }
+}
+
+/* The logo is already hidden at this width. */
+@media (max-width: 300px) {
+    .site-sticky-header-title {
+        border-left: 0;
+        padding-left: 0;
+    }
 }
 
 @media (min-width: 440px) and (max-width: 640px) {
@@ -2272,14 +2293,18 @@ header[role="banner"] > .site-menu-toggle {
     margin-left: calc(var(--space-2) - var(--space-5));
 }
 
-/* PLAY and Menu share alignment and corners; only PLAY gets the green glow. */
+/* Keep the title alongside Play as text grows. The menu can drop below
+   Play before the entire group needs another row. */
 .site-sticky-actions {
     display: flex;
-    flex: 0 0 auto;
-    align-items: stretch;
-    gap: var(--space-2);
+    flex: 1;
+    min-width: min-content;
+    max-width: max-content;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--sticky-gap);
     margin-left: auto;
-    max-width: 100%;
 }
 
 :is(.site-header-actions, .site-sticky-actions) > .site-menu-toggle {
@@ -2446,13 +2471,10 @@ body.site-menu-open {
     opacity: 1;
     scale: 1;
     translate: 0 0;
-    transition:
-        opacity var(--lwc-motion-fast, 140ms) var(--lwc-ease-enter, ease-out),
-        scale var(--lwc-motion-slow, 280ms) var(--lwc-ease-pop, ease-out),
-        translate var(--lwc-motion-slow, 280ms) var(--lwc-ease-enter, ease-out);
+    transition: opacity var(--lwc-motion-fast, 140ms) var(--lwc-ease-enter, ease-out);
 }
 
-/* Phones: a sheet that rises from the bottom edge under the thumb. */
+/* The sheet opens in place and follows the user's drag. */
 .site-menu[data-layout="sheet"] .site-menu-panel {
     left: 0;
     right: 0;
@@ -2461,14 +2483,14 @@ body.site-menu-open {
     padding: var(--space-3) var(--space-4) max(var(--space-5), env(safe-area-inset-bottom, 0px));
     border-width: 1px 0 0;
     border-radius: 20px 20px 0 0;
-    translate: 0 105%;
-    transition: translate var(--lwc-motion-base, 200ms) var(--lwc-ease-exit, ease-in);
+    opacity: 0;
+    transition: opacity var(--lwc-motion-base, 200ms) var(--lwc-ease-exit, ease-in);
     touch-action: auto;
 }
 
 .site-menu[data-layout="sheet"].is-open .site-menu-panel {
-    translate: 0 0;
-    transition: translate var(--lwc-motion-slow, 280ms) var(--lwc-ease-enter, ease-out);
+    opacity: 1;
+    transition: opacity var(--lwc-motion-fast, 140ms) var(--lwc-ease-enter, ease-out);
 }
 
 .site-menu[data-layout="sheet"] .site-menu-panel.is-dragging {
@@ -2556,7 +2578,6 @@ body.site-menu-open {
         transition: none;
     }
 
-    .site-menu.is-open .site-menu-body .footer-link,
     header[role="banner"],
     header[role="banner"] .header-link {
         animation: none;
@@ -2669,7 +2690,10 @@ body.site-menu-open {
 @media (scripting: enabled) {
     body:not(.play-flow-route, .has-site-menu) :is(.site-header-actions, .site-sticky-actions)::after {
         content: "";
-        flex: 0 0 var(--site-nav-toggle);
+        /* Match the button's intrinsic width. A flex basis alone lets
+           WebKit and Firefox wrap this space onto a second line. */
+        flex: none;
+        width: var(--site-nav-toggle);
         height: var(--site-nav-toggle);
     }
 }
@@ -2687,8 +2711,8 @@ header[role="banner"] .site-header-actions .join-game { margin: 0; }
 }
 
 
-html:has(#site-menu[open]) { overflow: hidden; }
-html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
+html:has(> body > #site-menu[open]) { overflow: hidden; }
+html:has(> body > #site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
 .site-menu.is-open .site-menu-body .footer-link:focus-visible { animation: none; }
 #site-menu .site-menu-follow .footer-link { scroll-margin-block: 3rem; }
 #site-menu .site-menu-follow .footer-link-label {
@@ -2761,16 +2785,6 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .site-menu.is-open .site-menu-pages .footer-link {
-        animation: site-menu-tile-in 260ms var(--lwc-ease-enter, cubic-bezier(0, 0, 0, 1)) backwards;
-        animation-delay: calc(60ms + var(--site-menu-i, 0) * 35ms);
-    }
-
-    .site-menu.is-open .site-menu-follow .footer-link {
-        animation: site-menu-icon-in 200ms var(--lwc-ease-pop, cubic-bezier(0.34, 1.4, 0.64, 1)) backwards;
-        animation-delay: calc(90ms + var(--site-menu-i, 0) * 12ms);
-    }
-
     /* Closing folds the tiles away quickly instead of fading the panel alone. */
     .site-menu.is-closing .site-menu-pages .footer-link,
     .site-menu.is-closing .site-menu-follow .footer-link {
@@ -2789,17 +2803,6 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
     #site-menu.is-closing .footer-link:focus-visible {
         outline-color: transparent;
     }
-}
-
-/* The deal moves the tiles and icons, never fades them: the panel's first
-   visible frame already holds readable links (see "Keep menu content
-   readable during arrival"). */
-@keyframes site-menu-tile-in {
-    from { transform: translateY(8px); }
-}
-
-@keyframes site-menu-icon-in {
-    from { transform: scale(0.6); }
 }
 
 /* Both sets keep their layout. The one progress value moves the real links,

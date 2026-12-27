@@ -32,6 +32,88 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
     }
 
     [Fact]
+    public async Task Standings_KeepTheFocusedContactWhenTheDirectoryArrives()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        // Reach the published link before the page's own DOMContentLoaded
+        // handlers run, even when the directory is already in the cache.
+        await page.AddInitScriptAsync("""
+            document.addEventListener('DOMContentLoaded', () => {
+                const link = document.querySelector('tbody[data-server-rendered] a.media-contact');
+                if (!link) return;
+                link.focus();
+                const name = link.closest('tr').querySelector('.athlete-name').firstChild;
+                window.earlyContact = { link, name, href: link.href, focused: document.activeElement === link };
+            }, { once: true });
+            """);
+        await page.GotoAsync("/league/pheno", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        Assert.True(await page.EvaluateAsync<bool>("window.earlyContact?.focused === true"));
+
+        await page.WaitForFunctionAsync("() => document.getElementById('leaderboardStatus').textContent === 'Leaderboard loaded.'");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const { link, href, name } = window.earlyContact;
+                return document.activeElement === link && link.href === href
+                    && !link.hasAttribute('data-contact-glyph') && name.isConnected;
+            }
+            """));
+    }
+
+    [Theory]
+    [InlineData(320)]
+    [InlineData(390)]
+    [InlineData(1440)]
+    public async Task ArrowUp_KeepsThePreviousAthleteBelowThePinnedControls(int width)
+    {
+        var (context, page) = await OpenAsync(width, reduce: true);
+        await using var _ = context;
+        var current = page.Locator(Rows + " + tr[data-athlete-name] a.athlete-name").Nth(40);
+        await current.EvaluateAsync("""
+            link => {
+                link.focus({ preventScroll: true });
+                link.scrollIntoView({ block: 'center', behavior: 'instant' });
+            }
+            """);
+        await page.WaitForFunctionAsync("() => document.querySelector('#athleteLeaderboard').dataset.headStuck === 'true'");
+        await WaitForHeadingMotionAsync(page);
+        if (width == 320)
+        {
+            // The score heading wraps after the reader enlarges the text mid-table.
+            await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+            await page.WaitForFunctionAsync("""
+                () => {
+                    const head = document.getElementById('leaderboardColumns');
+                    return head.offsetHeight >= head.rows[0].offsetHeight
+                        && parseFloat(getComputedStyle(document.activeElement).scrollMarginTop) >= head.offsetHeight;
+                }
+                """);
+        }
+        // Begin just below the pinned headings, as after scrolling the board by hand.
+        await current.EvaluateAsync("""
+            link => {
+                const cells = link.closest('table').querySelectorAll('thead th');
+                const bottom = Math.max(...Array.from(cells, cell => cell.getBoundingClientRect().bottom));
+                scrollBy({ top: link.getBoundingClientRect().top - bottom - 28, behavior: 'instant' });
+            }
+            """);
+        await page.Keyboard.PressAsync("ArrowUp");
+        Assert.True(await current.EvaluateAsync<bool>("""
+            from => {
+                const link = from.closest('tr').previousElementSibling.querySelector('a.athlete-name');
+                if (!link || document.activeElement !== link) return false;
+                const rect = link.getBoundingClientRect();
+                const cells = link.closest('table').querySelectorAll('thead th');
+                return Array.from(cells).every(cell => cell.getBoundingClientRect().bottom <= rect.top + 1)
+                    && link.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+            }
+            """));
+    }
+
+    [Fact]
     public async Task CondensedSponsorHeading_DropsTheHiddenLinkTargetAndCentersItsLabel()
     {
         var (context, page) = await OpenAsync(reduce: true);

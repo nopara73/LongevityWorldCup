@@ -171,7 +171,9 @@ public sealed class AestheticSystemPageTests(TestWebApplicationFactory sharedFac
 
         var html = await client.GetStringAsync(path);
 
-        Assert.Contains("/css/error-system.css?v=20261212-1", html);
+        var css = await client.GetByteArrayAsync("/css/error-system.css");
+        var version = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(css))[..16];
+        Assert.Contains($"/css/error-system.css?v={version}\"", html);
         Assert.Contains("<figure class=\"visual\">", html);
         Assert.Contains("src=\"/error/herold.png\"", html);
         Assert.Contains("alt=\"Herold waiting through a temporary outage\" width=\"480\" height=\"480\"", html);

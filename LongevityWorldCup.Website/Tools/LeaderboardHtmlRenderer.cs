@@ -9,6 +9,12 @@ public static class LeaderboardHtmlRenderer
 {
     public const string ServerRenderedTbodyAttributes = "data-server-rendered=\"true\" aria-busy=\"false\"";
 
+    public static string RenderLeagueTitle(string title)
+    {
+        var hidden = title.Length == 0 ? " hidden" : "";
+        return $"""<h2 class="leaderboard-league-title" id="leaderboardLeagueTitle"{hidden}>{EncodeText(title)}</h2>""";
+    }
+
     // Use the same keys as updateLeaderboardSelectionSummary so loading the
     // interactive board can enable the existing controls without moving rows.
     public static string ApplySelectionChips(string html, PublicLeaderboardSelection selection, string search)
@@ -75,8 +81,6 @@ public static class LeaderboardHtmlRenderer
         }
 
         AddLink(PublicWebUrl(athlete.Source["PersonalLink"]?.ToString()), "personal", "Visit athlete's personal page", $"Visit personal page of {name}");
-        var podcastLabel = $"Listen to {name}'s podcast appearance";
-        AddLink(PublicWebUrl(athlete.Source["PodcastLink"]?.ToString()), "podcast", podcastLabel, podcastLabel);
         var contact = row.MediaContact;
         if (contact.StartsWith('@'))
             links.Append($"<span class=\"media-contact-handle\" title=\"{EncodeAttribute($"Contact {name}")}\">{EncodeText(contact)}</span>");
@@ -174,8 +178,6 @@ public static class LeaderboardHtmlRenderer
             .Append(rank)
             .Append("\" class=\"tier-")
             .Append(tier)
-            .Append(" server-rendered-leaderboard-row\" data-tier=\"")
-            .Append(tier)
             .Append("\" data-athlete-name=\"")
             .Append(EncodeAttribute(row.AthleteName ?? row.DisplayName))
             .Append('"');
@@ -185,7 +187,7 @@ public static class LeaderboardHtmlRenderer
             sb.Append(" data-reach=\"").Append(reach.ToString("0.###", CultureInfo.InvariantCulture)).Append('"');
         }
         sb.Append('>');
-        sb.Append("<td data-label=\"Rank\" class=\"rank-td\"><span class=\"rank\"");
+        sb.Append("<td class=\"rank-td\"><span class=\"rank\"");
         if (row.Rank is >= 1 and <= 3)
         {
             sb.Append(" data-place=\"").Append(rank).Append('"');
@@ -193,7 +195,7 @@ public static class LeaderboardHtmlRenderer
         sb.Append('>')
             .Append(rank)
             .Append("</span></td>");
-        sb.Append("<td data-label=\"Athlete\" class=\"athlete-td\">");
+        sb.Append("<td class=\"athlete-td\">");
         if (!string.IsNullOrWhiteSpace(thumbnail))
         {
             sb.Append("<a class=\"portrait-wrapper athlete-profile-link\" href=\"")
@@ -208,17 +210,17 @@ public static class LeaderboardHtmlRenderer
         }
         sb.Append("<div class=\"athlete-identity\"><a class=\"athlete-name\" href=\"")
             .Append(athletePath)
-            .Append("\">")
+            .Append("\"><span class=\"athlete-name-content\">")
             .Append(displayName)
-            .Append("</a><span class=\"athlete-name-links\"></span></div>");
+            .Append("</span></a><span class=\"athlete-name-links\"></span></div>");
         sb.Append("<div class=\"badge-section\"></div>");
         sb.Append("</td>");
-        sb.Append("<td data-label=\"Sponsor\" class=\"sponsor-td\"></td>");
+        sb.Append("<td class=\"sponsor-td\"></td>");
         sb.Append("<td data-label=\"").Append(EncodeAttribute(metricLabel)).Append("\" class=\"age-reduction-td\"><span class=\"age-reduction\">")
             .Append(ageReduction)
             .Append("</span></td>");
         foreach (var field in ordering.Columns) sb.Append(LeaderboardOrderingHtmlRenderer.Cell(row, field));
-        sb.Append("<td data-label=\"Media contact\" class=\"media-contact-td\">")
+        sb.Append("<td class=\"media-contact-td\">")
             .Append(RenderMediaContact(row))
             .Append("</td>");
         sb.Append("</tr>");
@@ -240,7 +242,7 @@ public static class LeaderboardHtmlRenderer
             ? row.MediaContact
             : $"https://{row.MediaContact}";
 
-        return $"<a href=\"{EncodeAttribute(href)}\" target=\"_blank\" rel=\"noopener\" class=\"media-contact\" aria-label=\"{label}\" title=\"{label}\"><i class=\"fa fa-link\" aria-hidden=\"true\"></i></a>";
+        return $"<a href=\"{EncodeAttribute(href)}\" target=\"_blank\" rel=\"noopener\" class=\"media-contact\" data-contact-glyph aria-label=\"{label}\" title=\"{label}\"><i class=\"fas fa-link\" aria-hidden=\"true\"></i></a>";
     }
 
     private static bool IsGeneratedAssetUrl(string? url)

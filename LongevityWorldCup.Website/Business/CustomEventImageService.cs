@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Tools;
 using SixLabors.Fonts;
@@ -80,13 +81,28 @@ public sealed class CustomEventImageService
             Directory.CreateDirectory(_outputDir);
             EnsureFontsLoaded();
 
-            var fileName = $"{SanitizeFileName(eventId)}.png";
-            var outputPath = IOPath.Combine(_outputDir, fileName);
+            // Different channels may resolve mentions differently for the same event.
+            // Publish the finished PNG atomically so a delayed fetch always gets its own rendition.
+            var pending = IOPath.Combine(_outputDir, $".{Guid.NewGuid():N}.tmp");
+            try
+            {
+                using (var image = await BuildImageAsync(rawText, mentionResolver, ct, useLinkedArtwork))
+                    await image.SaveAsPngAsync(pending, ct);
 
-            using (var image = await BuildImageAsync(rawText, mentionResolver, ct, useLinkedArtwork))
-                await image.SaveAsPngAsync(outputPath, ct);
+                string hash;
+                await using (var file = File.OpenRead(pending))
+                    hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct));
+                var fileName = $"{SanitizeFileName(eventId)}-{hash}.png";
+                var outputPath = IOPath.Combine(_outputDir, fileName);
+                if (!File.Exists(outputPath))
+                    File.Move(pending, outputPath);
 
-            return (outputPath, $"{SiteBaseUrl}/generated/custom-events/{Uri.EscapeDataString(fileName)}");
+                return (outputPath, $"{SiteBaseUrl}/generated/custom-events/{Uri.EscapeDataString(fileName)}");
+            }
+            finally
+            {
+                File.Delete(pending);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

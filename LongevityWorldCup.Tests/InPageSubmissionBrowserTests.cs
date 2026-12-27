@@ -322,6 +322,9 @@ public sealed class InPageSubmissionBrowserTests(
             });
             await page.WaitForFunctionAsync("() => !document.getElementById('proofPicInput').disabled");
             await page.EvaluateAsync("() => document.querySelectorAll('.biomarker-checkbox').forEach(box=>{box.checked=true;box.dispatchEvent(new Event('change',{bubbles:true}));})");
+            // On the phone, Submit can become clickable before it docks alongside Back.
+            if (width == 390)
+                await Assertions.Expect(page.Locator(".flow-action-stack--docked.flow-action-stack--back-primary-action #submitButton")).ToBeVisibleAsync();
         }
         await page.EvaluateAsync("""
             () => {

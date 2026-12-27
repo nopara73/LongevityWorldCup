@@ -1,6 +1,9 @@
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Business.IndexNow;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -9,6 +12,81 @@ public sealed class IndexNowContentTests : IDisposable
 {
     private static readonly DateTime Now = new(2026, 9, 16, 0, 0, 0, DateTimeKind.Utc);
     private readonly string _root = Path.Combine(Path.GetTempPath(), "IndexNowContentTests", Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public void ARescanSeesScheduledResultsAndFileCorrectionsWithoutChangingThePublishedRoster()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root, "athletes", "alpha")).FullName;
+        var proof = Path.Combine(folder, "proof_1.webp");
+        File.WriteAllText(proof, "proof");
+        var page = Path.Combine(_root, "index.html");
+        var clock = new SummaryClock();
+        using var factory = CreateCatalogFactory(clock);
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        events.CreateNewRankEvents([("alpha", clock.GetUtcNow().UtcDateTime.AddMinutes(1), 2, null)]);
+        var scan = factory.Services.GetRequiredService<IndexNowContentSnapshot>();
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var roster = athletes.GetPublicLeaderboard();
+        var profile = Url("/athlete/alpha");
+
+        var before = scan.Build(default);
+        Assert.Equal(before, scan.Build(default));
+        Assert.False(roster.Source[0]!.AsObject().ContainsKey("IndexNowProofHash"));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        var published = scan.Build(default);
+        Assert.NotEqual(before[profile], published[profile]);
+        Assert.NotEqual(before[Url("/")], published[Url("/")]);
+
+        var written = File.GetLastWriteTimeUtc(page);
+        File.WriteAllText(page, "<p>Later</p>");
+        File.SetLastWriteTimeUtc(page, written);
+        var edited = scan.Build(default);
+        Assert.NotEqual(published[profile], edited[profile]);
+        Assert.NotEqual(published[Url("/")], edited[Url("/")]);
+
+        File.WriteAllText(proof, "corrected proof");
+        var corrected = scan.Build(default);
+        Assert.NotEqual(edited[profile], corrected[profile]);
+        Assert.Equal(edited[Url("/")], corrected[Url("/")]);
+    }
+
+    [Fact]
+    public void FirstScanAfterAnExternalCorrectionUpdatesBothTheArticleAndTheHomepage()
+    {
+        var clock = new SummaryClock();
+        using var factory = CreateCatalogFactory(clock);
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        var id = events.CreateCustomEvent("Profile news", "First edition");
+        var article = Url(HighlightArticle.PathFor(events.PublicFeed.SlugsById[id]));
+        var scan = factory.Services.GetRequiredService<IndexNowContentSnapshot>();
+        var initial = scan.Build(default);
+
+        factory.Services.GetRequiredService<DatabaseManager>().Run(sqlite =>
+        {
+            using var command = sqlite.CreateCommand();
+            command.CommandText = "UPDATE Events SET Text = @text WHERE Id = @id;";
+            command.Parameters.AddWithValue("@text", "Profile news\n\nCorrected edition");
+            command.Parameters.AddWithValue("@id", id);
+            Assert.Equal(1, command.ExecuteNonQuery());
+        });
+        var corrected = scan.Build(default);
+
+        Assert.NotEqual(initial[Url("/")], corrected[Url("/")]);
+        Assert.NotEqual(initial[article], corrected[article]);
+        Assert.Equal(corrected, scan.Build(default));
+    }
+
+    private TestWebApplicationFactory CreateCatalogFactory(SummaryClock clock)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root, "athletes", "alpha")).FullName;
+        File.WriteAllText(Path.Combine(folder, "athlete.json"), Athletes()[0]!.ToJsonString());
+        File.WriteAllText(Path.Combine(_root, "index.html"), "<p>First</p>");
+        return new TestWebApplicationFactory(builder =>
+        {
+            builder.UseWebRoot(_root);
+            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock));
+        });
+    }
 
     [Fact]
     public void PublishedProfileOnlyEventsDoNotNotifySharedAnnouncements()

@@ -25,6 +25,8 @@ public sealed partial class LeaderboardFeelBrowserTests
         {
             ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true
         });
+        // A name tap should go straight to the profile for a player who chose Skip All.
+        await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true')");
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
@@ -33,6 +35,11 @@ public sealed partial class LeaderboardFeelBrowserTests
         var name = row.Locator(".athlete-name");
         var displayName = (await name.InnerTextAsync()).Trim();
         var preview = page.Locator("#leaderboard-peek");
+        // A mouse move on a hybrid device can land between finger release and click.
+        await page.EvaluateAsync("""
+            () => document.addEventListener('touchend', () =>
+                document.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse' })), { once: true })
+            """);
         foreach (var selector in new[] { ".rank-td", ".age-reduction-td" })
         {
             var cell = row.Locator(selector);
@@ -62,6 +69,19 @@ public sealed partial class LeaderboardFeelBrowserTests
                 await Assertions.Expect(preview).ToBeHiddenAsync();
             }
         }
+
+        // WebKit may follow a touch pointerup with a compatibility mouse click.
+        await row.Locator(".age-reduction").EvaluateAsync("""
+            score => {
+                for (const type of ['pointerdown', 'pointerup'])
+                    score.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', isPrimary: true }));
+                score.dispatchEvent(new PointerEvent('click', { bubbles: true, pointerType: 'mouse', detail: 1 }));
+            }
+            """);
+        await Assertions.Expect(preview).ToBeVisibleAsync();
+        await Assertions.Expect(preview).ToHaveAccessibleNameAsync($"{displayName} leaderboard preview");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(preview).ToBeHiddenAsync();
 
         var rank = await row.GetAttributeAsync("data-rank");
         var profileTitle = new Regex($@"^{Regex.Escape(displayName)}(?: \(#{rank}\))?$");

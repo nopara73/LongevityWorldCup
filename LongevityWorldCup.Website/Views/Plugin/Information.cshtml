@@ -1,4 +1,5 @@
 @model string
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
 @{
     Layout = null;
 }
@@ -12,11 +13,12 @@
     {
         <link rel="canonical" href="@(LongevityWorldCup.Website.ChatGpt.PluginHost.Site)/plugin/support">
         <link rel="mcp" href="@LongevityWorldCup.Website.ChatGpt.PluginHost.McpUrl" title="Longevity World Cup MCP server (Streamable HTTP)">
+        <script src="/js/disclosure.js" asp-append-version="true" defer></script>
     }
-    <link rel="stylesheet" href="/css/world-cup-card.css">
+    <link rel="stylesheet" href="/css/world-cup-card.css" asp-append-version="true">
 </head>
 <body class="plugin-info">
-<main>
+<main data-disclosure="off">
     <a href="/"><img class="main-logo-image" width="48" height="48" src="/assets/favicon-128x128.png" alt="Longevity World Cup home"></a>
     <div class="mark">Longevity World Cup for ChatGPT</div>
     <h1>@Model</h1>

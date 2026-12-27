@@ -328,14 +328,15 @@ public sealed class WorldCupPluginParityTests
         Assert.Equal(summary["total"]!.GetValue<int>(), summary["pro"]!.GetValue<int>() + summary["amateur"]!.GetValue<int>());
         var pros = await Read(client, "get_field_summary", new { filters = "Women's,Pro", region = "Europe" });
         Assert.Equal(summary["pro"]!.GetValue<int>(), pros["total"]!.GetValue<int>());
-        var badges = await Read(client, "list_badges", new { search = "Podcast" });
-        var badge = Rows(badges).Single(r => r["label"]!.ToString() == "Podcast");
-        var holders = await Read(client, "get_badge_holders", new { label = "podcast", league = "Global" });
-        var podcasts = active.Where(a => a!["Badges"]?.AsArray().Any(b => b!["Label"]?.ToString() == "Podcast") == true)
+        Assert.Empty(Rows(await Read(client, "list_badges", new { search = "Podcast" })));
+        var badges = await Read(client, "list_badges", new { search = "First applicants" });
+        var badge = Rows(badges).Single(r => r["label"]!.ToString() == "First applicants");
+        var holders = await Read(client, "get_badge_holders", new { label = "first applicants", league = "Global" });
+        var firstApplicants = active.Where(a => a!["Badges"]?.AsArray().Any(b => b!["Label"]?.ToString() == "First applicants") == true)
             .Select(a => a!["AthleteSlug"]!.ToString()).ToHashSet();
-        Assert.Equal(podcasts.Count, badge["holders"]!.GetValue<int>());
-        Assert.Equal(podcasts.Count, holders["total"]!.GetValue<int>());
-        Assert.All(Rows(holders), a => Assert.Contains(Slug(a), podcasts));
+        Assert.Equal(firstApplicants.Count, badge["holders"]!.GetValue<int>());
+        Assert.Equal(firstApplicants.Count, holders["total"]!.GetValue<int>());
+        Assert.All(Rows(holders), a => Assert.Contains(Slug(a), firstApplicants));
         foreach (var invalid in new object[] { new { sort = "albumin" }, new { status = "archived", sort = "pace" }, new { offset = -1 } })
             Assert.True((await Call(client, "list_athletes", invalid))["isError"]!.GetValue<bool>());
     }

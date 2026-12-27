@@ -216,7 +216,7 @@
 
 /* 8) Pull to refresh: the page gives under the finger and a ring fills with
  * the pull. Only pages with a pull surface opt out of the browser's own. */
-:root[data-lwc-touch]:has(main[data-lwc-pull]) {
+:root[data-lwc-touch]:has(> body > main[data-lwc-pull]) {
     overscroll-behavior-y: contain;
 }
 

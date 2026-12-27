@@ -50,13 +50,24 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
         Assert.Equal("320", await page.Locator("canvas").GetAttributeAsync("data-rendered-width"));
     }
 
+    private static async Task<IPage> NewSvgChartPageAsync(IBrowserContext context)
+    {
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        // Keep the real chart assets and fonts without binding dashboard listeners to DOM the fixture replaces.
+        await page.RouteAsync("**/js/site-statistics.js*", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/javascript", Body = "window.LwcInitialView.complete();"
+        }));
+        await page.GotoAsync("/internal/site-statistics.html");
+        return page;
+    }
+
     [Fact]
     public async Task FocusedSvgChart_PreservesNativeModifiedPageNavigation()
     {
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), ReducedMotion = ReducedMotion.Reduce });
-        await BrowserTestApp.RouteExternalResourcesAsync(context);
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/internal/site-statistics.html");
+        var page = await NewSvgChartPageAsync(context);
         await page.EvaluateAsync("""
             () => {
                 document.body.innerHTML = '<main><div style="height:1200px"></div><div><svg id="chart" viewBox="0 0 200 100" style="width:400px;height:200px"></svg></div><div style="height:1600px"></div></main>';
@@ -66,7 +77,12 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
             }
             """);
         var chart = page.Locator("#chart");
+        // Focusing an off-screen SVG starts its own scroll. Start native key
+        // navigation with the whole chart in view and no focus scroll in flight.
+        await chart.ScrollIntoViewIfNeededAsync();
+        await Expect(chart).ToBeInViewportAsync(new() { Ratio = 1 });
         await chart.FocusAsync();
+        await Expect(chart).ToBeFocusedAsync();
         // Rounded offsets can reach the bottom before Chromium finishes the native
         // scroll. Wait for that scrollend before sending the opposite navigation key.
         await page.EvaluateAsync("""
@@ -80,7 +96,7 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
                 document.addEventListener('scrollend', finished);
             }
             """);
-        await chart.PressAsync("Control+End");
+        await page.Keyboard.PressAsync("Control+End");
         await page.WaitForFunctionAsync("() => scrollY + innerHeight >= document.documentElement.scrollHeight - 2");
         await page.WaitForFunctionAsync("() => window.chartScrollEnded");
         await Expect(page.Locator(".lwc-chart-tip")).ToContainTextAsync("First");
@@ -158,15 +174,16 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
     public async Task SvgTooltip_ShortContentFits_LongContentIsReachable_AndCoordinatesFollowSvg(int width, int height, bool dark, int textPercent)
     {
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = width, Height = height }, ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light, ReducedMotion = ReducedMotion.Reduce });
-        await BrowserTestApp.RouteExternalResourcesAsync(context);
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/internal/site-statistics.html");
+        var page = await NewSvgChartPageAsync(context);
         await page.EvaluateAsync("""
             () => {
-                document.body.replaceChildren();
                 document.body.innerHTML = '<main style="padding:12px"><div id="host"><svg viewBox="20 10 200 200" style="width:100%;height:150px" role="img" aria-label="Daily sessions"><circle cx="30" cy="20" r="4"/><circle cx="210" cy="180" r="4"/></svg></div><button>After chart</button></main>';
                 window.testPoints = [{x:30,y:20,key:'first',title:'Oct 16',lines:['2 sessions','3 page views']},{x:210,y:180,key:'last',title:'Oct 17 · partial day',lines:['1,234 sessions','2,345 page views']}];
-                window.disposeTestChart = LwcCharts.crosshair(document.querySelector('svg'), {points:()=>window.testPoints,onPick:key=>window.picked=key});
+                window.pointReads = 0;
+                window.disposeTestChart = LwcCharts.crosshair(document.querySelector('svg'), {
+                    points: () => { window.pointReads++; return window.testPoints; },
+                    onPick: key => window.picked = key
+                });
             }
             """);
         await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textPercent}% !important; }} ::-webkit-scrollbar {{ width:16px; height:16px; }}" });
@@ -184,12 +201,32 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
         await page.EvaluateAsync("() => window.testPoints[1].lines = Array.from({length:40}, (_,i)=>'Reading '+i+' · 1,234 sessions · 2,345 page views')");
         await svg.PressAsync("End");
         await AssertTipFitsAsync(page, shortContent: false);
-        await page.Locator(".lwc-chart-tip").FocusAsync();
-        await page.Locator(".lwc-chart-tip").PressAsync("Control+End");
-        await page.WaitForFunctionAsync("() => { const e=document.querySelector('.lwc-chart-tip'); return e.scrollTop+e.clientHeight>=e.scrollHeight-2; }");
-        Assert.True(await page.Locator(".lwc-chart-tip").EvaluateAsync<bool>("e=>e.scrollTop+e.clientHeight>=e.scrollHeight-2"));
-        await page.Locator(".lwc-chart-tip").PressAsync("Escape");
-        await Expect(page.Locator(".lwc-chart-tip")).ToBeHiddenAsync();
+        var tip = page.Locator(".lwc-chart-tip");
+        await svg.PressAsync("Tab");
+        await Expect(tip).ToBeFocusedAsync();
+        Assert.True(await tip.EvaluateAsync<bool>("e => e.scrollHeight > e.clientHeight && e.scrollTop === 0"));
+        await page.Keyboard.PressAsync("Control+End");
+        if (width > height)
+        {
+            // A landscape viewport can shrink while the browser is still scrolling to the old bottom.
+            await page.SetViewportSizeAsync(width, height - 40);
+            await page.WaitForFunctionAsync("h => innerHeight === h && document.querySelector('.lwc-chart-tip').getBoundingClientRect().bottom <= h", height - 40);
+        }
+        await Expect(tip.Locator("span").Last).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.True(await tip.EvaluateAsync<bool>("e => e.scrollTop + e.clientHeight >= e.scrollHeight - 2"));
+        await Expect(tip).ToBeFocusedAsync();
+        Assert.True(await tip.EvaluateAsync<bool>("""
+            e => {
+                const before = window.pointReads;
+                e.dispatchEvent(new Event('scroll'));
+                return window.pointReads === before;
+            }
+            """), "Scrolling inside the reading must not recalculate the chart.");
+        await page.Keyboard.PressAsync("Control+Home");
+        await Expect(tip.Locator("strong")).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.Equal(0, await tip.EvaluateAsync<int>("e => e.scrollTop"));
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(tip).ToBeHiddenAsync();
         await page.EvaluateAsync("() => { window.disposeTestChart(); window.disposeTestChart(); }");
         await Expect(page.Locator(".lwc-chart-tip,.lwc-chart-guide,.lwc-chart-dot")).ToHaveCountAsync(0);
         Assert.Null(await svg.GetAttributeAsync("tabindex"));

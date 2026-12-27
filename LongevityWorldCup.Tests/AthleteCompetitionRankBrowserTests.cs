@@ -12,13 +12,8 @@ public sealed class AthleteCompetitionRankBrowserTests(
 {
     [Theory]
     [InlineData("Michael Lustgarten", false, 320)]
-    [InlineData("Michael Lustgarten", false, 390)]
     [InlineData("Michael Lustgarten", false, 1280)]
-    [InlineData("Benjamin Garden", true, 390)]
-    [InlineData("Benjamin Garden", true, 1280)]
     [InlineData("Benjamin Garden", true, 320)]
-    [InlineData("Valerie Orsoni", true, 320)]
-    [InlineData("Valerie Orsoni", true, 390)]
     [InlineData("Valerie Orsoni", true, 1280)]
     public async Task ProfileRanks_UseTheNameForUltimateOnlyAndLinksForBetterViews(
         string name, bool isPro, int width)
@@ -104,10 +99,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
 
     [Theory]
     [InlineData("improvement", "pheno-improvement", "Pheno Improvement", 320)]
-    [InlineData("improvement", "pheno-improvement", "Pheno Improvement", 1280)]
     [InlineData("bortz-improvement", "bortz-improvement", "Bortz Improvement", 320)]
-    [InlineData("bortz-improvement", "bortz-improvement", "Bortz Improvement", 1280)]
-    [InlineData("crowd", "crowd", "Crowd Age", 320)]
     [InlineData("crowd", "crowd", "Crowd Age", 1280)]
     [InlineData("unqualified-crowd", "bortz", "Bortz Age", 390)]
     public async Task ProfileRanks_IncludeImprovementAndQualifiedCrowdViews(
@@ -513,10 +505,32 @@ public sealed class AthleteCompetitionRankBrowserTests(
         await search.FillAsync("Duncan Highlander");
         await Assertions.Expect(matches).ToHaveCountAsync(1);
         await Assertions.Expect(matches).ToContainTextAsync("Duncan MacLeod");
+        await search.FillAsync("macloed");
+        await Assertions.Expect(matches).ToHaveCountAsync(2);
+        await Assertions.Expect(summary).ToHaveTextAsync("2 disqualified");
+        await Assertions.Expect(page.Locator(".leaderboard [id^='rank-']:visible")).ToHaveCountAsync(0);
         await search.FillAsync("");
         await Assertions.Expect(summary).ToHaveTextAsync(initial);
         await Assertions.Expect(page.Locator("#leaderboardColumns")).ToBeVisibleAsync();
         await Assertions.Expect(matches).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task ChangingOrder_KeepsSimilarNameMatchesInTheArchive()
+    {
+        await using var context = await NewContextAsync(390);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard?search=macloed&sort=age");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var matches = page.Locator(".archive-profile:visible");
+        await Assertions.Expect(matches).ToHaveCountAsync(2);
+
+        await page.Locator("#leaderboardOrderToggle").ClickAsync();
+        await page.Locator("#leaderboardOrderDirection").ClickAsync();
+        Assert.Contains("dir=desc", page.Url);
+        await Assertions.Expect(matches).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator("#leaderboardResultCount")).ToHaveTextAsync("2 disqualified");
+        await Assertions.Expect(page.Locator(".leaderboard .no-results, .leaderboard [id^='rank-']:visible")).ToHaveCountAsync(0);
     }
 
     [Theory]

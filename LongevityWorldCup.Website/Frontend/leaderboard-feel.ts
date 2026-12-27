@@ -15,6 +15,10 @@
 // the shared gate (first trusted press) and prefers-reduced-motion keeps all of
 // it off; the rail still works without motion.
 
+// The full leaderboard's head reserves space while the server rows are parsed.
+declare const rankRailViewport: MediaQueryList;
+declare function reserveRankRail(count: number, fontSize?: string): boolean;
+
 function initializeLeaderboardFeel(): void {
     const main = document.querySelector<HTMLElement>('main[data-leaderboard-page="full"]');
     const board = document.getElementById("athleteLeaderboard");
@@ -26,7 +30,7 @@ function initializeLeaderboardFeel(): void {
 
     const root = document.documentElement;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const phone = window.matchMedia("(max-width: 768px)");
+    const motionChanges = window.matchMedia(reduced.media);
     const rowSelector = "tr[data-athlete-name]";
 
     function moving(): boolean {
@@ -54,7 +58,7 @@ function initializeLeaderboardFeel(): void {
 
     function shownRows(): HTMLTableRowElement[] {
         return Array.from(body.querySelectorAll<HTMLTableRowElement>(rowSelector))
-            .filter(row => row.style.display !== "none" && row.getClientRects().length > 0);
+            .filter(row => !row.hidden && row.style.display !== "none" && row.getAttribute("aria-hidden") !== "true");
     }
 
     // 1) Column heads: condense once stuck, with a progress hairline under them.
@@ -71,10 +75,9 @@ function initializeLeaderboardFeel(): void {
         const headHeight = head.getBoundingClientRect().height;
         const stuck = box.top < top - 1 && box.bottom > top + headHeight * 2;
         if ((board!.dataset["headStuck"] === "true") !== stuck) {
-            // Folding the sponsor note must not move the rows beneath a pointer
-            // or keyboard focus. Keep the head's flow height while its contents
-            // condense; natural content growth can still enlarge the table row.
-            head.style.height = stuck ? `${headHeight}px` : "";
+            // Only the table layout folds a sponsor note. On phones the head
+            // is a block and must grow when the score wraps onto a second line.
+            head.style.height = stuck && getComputedStyle(head).display === "table-header-group" ? `${headHeight}px` : "";
             board!.dataset["headStuck"] = String(stuck);
         }
         if (!stuck) return;
@@ -193,13 +196,17 @@ function initializeLeaderboardFeel(): void {
     const thumb = document.createElement("span");
     thumb.className = "lb-rail-thumb";
     thumb.setAttribute("aria-hidden", "true");
-    // While scrubbing, a balloon beside the thumb shows who is under it.
+    // While scrubbing, a balloon beside the pointer shows the selected athlete.
     const balloon = document.createElement("div");
     balloon.className = "lb-rail-balloon";
     balloon.setAttribute("aria-hidden", "true");
     const balloonPicture = document.createElement("img");
     balloonPicture.alt = "";
     balloonPicture.decoding = "async";
+    balloonPicture.addEventListener("load", () => {
+        if (balloonPicture.currentSrc === balloonPicture.src) balloonPicture.style.visibility = "";
+    });
+    balloonPicture.addEventListener("error", () => { balloonPicture.hidden = true; });
     const balloonRank = document.createElement("strong");
     const balloonName = document.createElement("span");
     balloon.append(balloonPicture, balloonRank, balloonName);
@@ -212,6 +219,8 @@ function initializeLeaderboardFeel(): void {
     let scrubbing = false;
     let scrubIndex: number | null = null;
     let railDirty = true;
+    let railField = false;
+    let railFont = "";
     let tickKey = "";
     let placedTrackHeight = -1;
     let activePointer: number | null = null;
@@ -257,26 +266,23 @@ function initializeLeaderboardFeel(): void {
     function buildRail(): void {
         railDirty = false;
         balloonRow = null;
-        const fits = phone.matches && window.innerWidth >= 360 && window.innerHeight >= 500
-            && parseFloat(getComputedStyle(root).fontSize) <= 20 && !byFlag?.checked;
-        railRows = fits ? shownRows() : [];
+        railFont = getComputedStyle(root).fontSize;
+        railRows = rankRailViewport.matches && !byFlag?.checked ? shownRows() : [];
         const count = railRows.length;
-        if (count >= 30) {
-            // Place the fixed scrubber inside the board, including with classic scrollbars.
-            const inset = document.documentElement.clientWidth - board!.getBoundingClientRect().right;
-            rail.style.right = `${inset + 2}px`;
-        }
-        board!.classList.toggle("has-rank-rail", count >= 30);
-        if (count < 30) {
+        if (!reserveRankRail(count, railFont)) {
+            railRows = [];
             tickKey = "";
             if (track.childElementCount) track.replaceChildren();
             hideRail();
             return;
         }
+        // Place the fixed scrubber inside the board, including with classic scrollbars.
+        const inset = document.documentElement.clientWidth - board!.getBoundingClientRect().right;
+        rail.style.right = `${inset + 2}px`;
         const stops = [0, 0.25, 0.5, 0.75, 1].map(fraction => Math.min(count - 1, Math.round(fraction * (count - 1))));
         const marks = [...new Set(stops)].map(index => ({ index, section: false }));
         const separator = body.querySelector<HTMLTableRowElement>("tr.tier-separator");
-        if (separator && separator.style.display !== "none" && separator.getClientRects().length) {
+        if (separator && separator.getAttribute("aria-hidden") !== "true" && separator.style.display !== "none" && separator.getClientRects().length) {
             const after = railRows.findIndex(row => row.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_PRECEDING);
             if (after > 0) {
                 marks.push({ index: after, section: true });
@@ -317,8 +323,7 @@ function initializeLeaderboardFeel(): void {
     }
 
     function railActive(sticky: number, headHeight: number): boolean {
-        if (!board!.classList.contains("has-rank-rail") || byFlag?.checked
-            || document.querySelector("dialog[open], .modal[style*='display: block'], .sidebar-overlay.active")) return false;
+        if (!board!.classList.contains("has-rank-rail") || byFlag?.checked) return false;
         const box = table!.getBoundingClientRect();
         const headTop = head.getBoundingClientRect().top;
         // The last jump can reach the document's scroll limit before its row
@@ -328,47 +333,25 @@ function initializeLeaderboardFeel(): void {
         // Docking the tools raises the column-head inset. Keep the rank rail's
         // original entry point so it doesn't wake up while crossing the toolbar.
         const siteHeader = parseFloat(root.style.getPropertyValue("--site-sticky-height")) || 52;
-        return headTop <= sticky + 2 && box.top <= (engaged ? sticky : siteHeader) + 2 && box.bottom > bottomLimit;
+        return headTop <= sticky + 2 && box.top <= (engaged ? sticky : siteHeader) + 2 && box.bottom > bottomLimit
+            && !document.querySelector("dialog[open], .modal[style*='display: block'], .sidebar-overlay.active");
     }
 
-    function syncRail(): void {
-        railFrame = 0;
-        if (railDirty) buildRail();
-        if (railRows.length < 30) return;
-        const sticky = stickyTop();
-        const headHeight = head.getBoundingClientRect().height;
-        const line = sticky + headHeight + 8;
-        // Measure ticks, thumb and pointer positions against the same geometry.
-        rail.style.top = `${Math.round(line + 4)}px`;
-        if (!railActive(sticky, headHeight) || !placeTicks()) {
-            hideRail();
-            return;
-        }
-        let low = 0;
-        let high = railRows.length - 1;
-        while (low < high) {
-            const mid = (low + high) >> 1;
-            if ((railRows[mid]?.getBoundingClientRect().bottom ?? 0) < line) low = mid + 1;
-            else high = mid;
-        }
-        // At the document's end, the selected scrub row may not be able to
-        // scroll all the way to the header. Keep its label under the pointer.
-        const selected = scrubIndex === null ? low : Math.min(scrubIndex, railRows.length - 1);
-        const current = railRows[selected];
-        const rank = current ? rankOf(current) : "";
-        if (thumb.textContent !== rank) thumb.textContent = rank;
-        const thumbTop = 12 + (selected / (railRows.length - 1)) * track.clientHeight;
-        thumb.style.top = `${thumbTop}px`;
-        if (current && current !== balloonRow) {
+    function showBalloon(current: HTMLTableRowElement, rank: string, position: number): void {
+        if (current !== balloonRow) {
             balloonRow = current;
             const portrait = current.querySelector<HTMLImageElement>("img.portrait");
             const src = portrait?.currentSrc || portrait?.src || "";
             balloonPicture.hidden = !src;
-            if (src && balloonPicture.src !== src) balloonPicture.src = src;
+            if (src && balloonPicture.src !== src) {
+                // Never pair the previous portrait with the next name while it loads.
+                balloonPicture.style.visibility = "hidden";
+                balloonPicture.src = src;
+            }
             balloonRank.textContent = rank;
             balloonName.textContent = current.dataset["athleteName"] || "";
             finishBalloonMotion();
-            if (scrubbing && moving() && typeof balloonRank.animate === "function") {
+            if (moving() && typeof balloonRank.animate === "function") {
                 try {
                     balloonAnimation = balloonRank.animate([{ transform: "translateY(40%)", opacity: 0.2 }, { transform: "none", opacity: 1 }],
                         { duration: 140, easing: "cubic-bezier(0.2, 0, 0, 1)" });
@@ -376,7 +359,56 @@ function initializeLeaderboardFeel(): void {
             }
         }
         const halfBalloon = balloon.offsetHeight / 2;
+        const thumbTop = track.offsetTop + position * placedTrackHeight;
         balloon.style.top = `${Math.max(halfBalloon, Math.min(rail.clientHeight - halfBalloon, thumbTop))}px`;
+    }
+
+    function currentIndex(line: number): number {
+        // A scrub can select the last row even if it can't reach the header.
+        let low = 0;
+        let high = railRows.length - 1;
+        if (scrubIndex !== null) return Math.min(scrubIndex, high);
+        while (low < high) {
+            const mid = (low + high) >> 1;
+            // The rank sits in the middle of the row. Once it passes under
+            // the head, a sliver of the portrait shouldn't keep it selected.
+            const row = railRows[mid]!.getBoundingClientRect();
+            if (row.top + row.height / 2 < line) low = mid + 1;
+            else high = mid;
+        }
+        return low;
+    }
+
+    function syncRail(): void {
+        railFrame = 0;
+        // A short phone search temporarily uses a second body. Keep the
+        // original rail and column widths ready for the unchanged ranking.
+        if (body.hasAttribute("data-search-paused")) {
+            hideRail();
+            if (track.isConnected) track.remove();
+            return;
+        }
+        if (!track.isConnected) rail.prepend(track);
+        if (railDirty) buildRail();
+        if (!railRows.length) return;
+        const sticky = stickyTop();
+        const headHeight = head.getBoundingClientRect().height;
+        const line = sticky + headHeight + 8;
+        // Keep the rank in the reserved end of the column head. Only the
+        // marker travels along the track, leaving every jump label readable.
+        rail.style.top = `${Math.round(line + 4)}px`;
+        thumb.style.top = `${-12 - headHeight / 2}px`;
+        if (!railActive(sticky, headHeight) || !placeTicks()) {
+            hideRail();
+            return;
+        }
+        const selected = currentIndex(line);
+        const current = railRows[selected]!;
+        const rank = rankOf(current);
+        const position = selected / (railRows.length - 1);
+        if (thumb.textContent !== rank) thumb.textContent = rank;
+        track.style.setProperty("--rank-position", `${position * 100}%`);
+        if (scrubbing) showBalloon(current, rank, position);
         if (rail.inert) {
             rail.classList.add("is-visible");
             rail.inert = false;
@@ -401,6 +433,7 @@ function initializeLeaderboardFeel(): void {
     }
 
     function jumpTo(index: number, smooth: boolean): void {
+        if (body.hasAttribute("data-search-paused")) return;
         if (railDirty) buildRail();
         const row = railRows[Math.max(0, Math.min(railRows.length - 1, index))];
         if (!row || !row.getClientRects().length) return;
@@ -460,16 +493,27 @@ function initializeLeaderboardFeel(): void {
     // The controller signals in-place rank, filter and metric changes. Also
     // catch row replacements during loading or recovery, without remeasuring
     // the rail for portrait frames or badge updates inside individual rows.
-    document.addEventListener("lwc:standings-ready", invalidateRows);
+    document.addEventListener("lwc:standings-ready", event => {
+        if (body.hasAttribute("data-search-paused") || (railField && (event as CustomEvent).detail?.restoredField)) {
+            landing = null;
+            queueHead();
+            queueRail();
+        } else {
+            railField = Boolean((event as CustomEvent).detail?.fullField);
+            invalidateRows();
+        }
+    });
     new MutationObserver(invalidateRows).observe(body, { childList: true });
     window.addEventListener("resize", () => { endScrub(); invalidateRows(); }, { passive: true });
     window.visualViewport?.addEventListener("resize", () => { endScrub(); queueRail(); }, { passive: true });
-    reduced.addEventListener("change", finishBalloonMotion);
+    motionChanges.addEventListener("change", finishBalloonMotion);
     window.addEventListener("pagehide", hideRail);
     if (typeof ResizeObserver === "function") {
         new ResizeObserver(() => {
             if (landing && Math.abs(window.scrollY - landing.y) <= 1) alignLanding();
-            refreshRail();
+            if (rankRailViewport.matches && railFont !== getComputedStyle(root).fontSize) railDirty = true;
+            queueHead();
+            queueRail();
         }).observe(table);
         const geometry = new ResizeObserver(queueRail);
         geometry.observe(head);
@@ -481,7 +525,7 @@ function initializeLeaderboardFeel(): void {
     // resulting surface so a document snapshot cannot swallow the next click.
     let flagAnimation: Animation | null = null;
     const finishFlagMotion = () => { flagAnimation?.cancel(); flagAnimation = null; };
-    reduced.addEventListener("change", finishFlagMotion);
+    motionChanges.addEventListener("change", finishFlagMotion);
     window.addEventListener("pagehide", finishFlagMotion);
     byFlag?.addEventListener("change", () => {
         invalidateRows();

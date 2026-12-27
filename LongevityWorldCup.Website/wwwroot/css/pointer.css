@@ -96,14 +96,15 @@
         box-shadow: inset 0 3px 0 color-mix(in srgb, var(--lwc-ink, #17212b) 10%, transparent);
     }
 
-    /* Buttons and chips rise by one pixel; the press in motion.css takes it back. */
+    /* The full Play link positions itself with translate while the header
+       condenses. Only its fixed copy can use the shared hover lift. */
     :root:not([data-lwc-input="touch"]) :is(
         .option-button,
         .dialog-button,
         .rankings-btn,
         .enhanced-subscribe-btn,
         .bioage-calculate-button,
-        a.join-game,
+        a.scrolled-button,
         a.flow-action,
         .flow-action,
         .lmx-button,
@@ -310,10 +311,10 @@
 }
 
 /* Keyboard visitors see the row they are in even when the pointer is elsewhere. */
-:root[data-lwc-input="keyboard"] :is(.leaderboard, .events-board, .archive-table) tbody tr:focus-within > td {
+:root :is(.leaderboard, .events-board, .archive-table) tbody tr[data-lwc-keyboard-row]:focus-within > td {
     background-color: var(--lwc-hover-tint);
 }
 
-:root[data-lwc-input="keyboard"] [id="events-root-index"] .events-board table tbody tr.main-row:focus-within > td:first-child {
+:root [id="events-root-index"] .events-board table tbody tr.main-row[data-lwc-keyboard-row]:focus-within > td:first-child {
     box-shadow: inset 3px 0 0 var(--lwc-accent, #087685);
 }

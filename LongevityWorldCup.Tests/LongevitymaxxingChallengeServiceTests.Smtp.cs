@@ -25,14 +25,15 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         {
             var smtp = new EmailTestSmtpClient
             {
-                SendFailure = reject ? new IOException("No DATA acknowledgement") : null,
+                SendFailure = reject ? new IOException("No DATA acknowledgement for author@example.test") : null,
                 DisconnectFailure = new IOException("QUIT response lost")
             };
             attempts.Add(smtp);
             return smtp;
         });
         using var events = CreateEventDataService(fixture);
-        var job = new LongevitymaxxingReminderJob(fixture.Service, events, sender, NullLogger<LongevitymaxxingReminderJob>.Instance);
+        var logger = new EmailTestLogger<LongevitymaxxingReminderJob>();
+        var job = new LongevitymaxxingReminderJob(fixture.Service, events, sender, logger);
         var now = DateTimeOffset.Parse("2026-06-10T08:05:00Z");
         var expected = fixture.Service.GetChallengeStartCandidates(now).Count + fixture.Service.GetDailyReminderCandidates(now).Count;
         Assert.True(expected > 0);
@@ -41,6 +42,8 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         Assert.Equal(expected, attempts.Count);
         if (rejectFirstAttempt)
         {
+            Assert.Equal(expected, logger.Messages.Count);
+            Assert.DoesNotContain(logger.Messages, message => message.Contains("author@example.test", StringComparison.Ordinal));
             Assert.NotEmpty(fixture.Service.GetChallengeStartCandidates(now));
             Assert.Contains(fixture.Service.GetDailyReminderCandidates(now), reminder => reminder.DiscussionDigest.ReplyCount == 1);
             reject = false;

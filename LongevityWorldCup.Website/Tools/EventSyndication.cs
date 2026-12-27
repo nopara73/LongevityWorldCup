@@ -6,7 +6,7 @@ using LongevityWorldCup.Website.Business;
 
 namespace LongevityWorldCup.Website.Tools;
 
-internal static class EventSyndication
+internal sealed class EventSyndication(IReadOnlyList<EventItem> items)
 {
     internal const int ItemLimit = 100;
     internal const string RssPath = "/feeds/events.rss";
@@ -18,9 +18,51 @@ internal static class EventSyndication
     // An empty feed keeps the date its definition was introduced, never the request clock.
     private static readonly DateTime IntroducedAtUtc = new(2026, 10, 7, 0, 0, 0, DateTimeKind.Utc);
 
-    internal static byte[] Build(IEnumerable<EventItem> events, Func<string, string> athleteName, bool atom)
+    internal sealed record Document(byte[] Content, string ETag);
+
+    // One pair of documents per published Event list. An athlete's display
+    // name and a linked page's artwork can change without an Event write.
+    private readonly object _gate = new();
+    private readonly Dictionary<CustomEventArtwork, string> _images = [];
+    private Func<string, string>? _names;
+    private Document? _atom;
+    private Document? _rss;
+
+    internal Document Get(Func<string, string> athleteName, bool atom, AssetVersionProvider versions)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_names, athleteName) || ArtworkChanged(versions))
+            {
+                _names = athleteName;
+                _atom = _rss = null;
+                _images.Clear();
+            }
+            var current = atom ? _atom : _rss;
+            if (current is not null) return current;
+
+            string ImageUrl(CustomEventArtwork artwork) =>
+                _images.TryGetValue(artwork, out var url) ? url : _images[artwork] = artwork.PublicUrl(versions);
+
+            var xml = Build(items, athleteName, atom, ImageUrl);
+            var document = new Document(xml, PublicGetCacheHeaders.BuildWeakContentETag(xml));
+            if (atom) _atom = document;
+            else _rss = document;
+            return document;
+        }
+    }
+
+    private bool ArtworkChanged(AssetVersionProvider versions)
+    {
+        foreach (var (artwork, url) in _images)
+            if (artwork.PublicUrl(versions) != url) return true;
+        return false;
+    }
+
+    internal static byte[] Build(IEnumerable<EventItem> events, Func<string, string> athleteName, bool atom, Func<CustomEventArtwork, string>? artworkUrl = null)
     {
         var entries = events.Where(e => e.VisibleOnWebsite && !string.IsNullOrWhiteSpace(e.Id))
+            .Where(e => e.Type is not (EventType.TestResultAccepted or EventType.SeasonFinalResult))
             .OrderByDescending(e => e.OccurredAtUtc).ThenBy(e => e.Id, StringComparer.Ordinal)
             .Select(e => (Event: e, Text: EventFeedText.Describe(e, athleteName)))
             .Where(e => !string.IsNullOrWhiteSpace(e.Text)).DistinctBy(e => e.Event.Id)
@@ -73,7 +115,7 @@ internal static class EventSyndication
                 if (item.Type is EventType.CustomEvent or EventType.General)
                 {
                     if (item.Type == EventType.CustomEvent && CustomEventArtwork.ForLinkedPage(item.Text) is { } artwork)
-                        html += $"<p><img src=\"{WebUtility.HtmlEncode(artwork.PublicUrl)}\" alt=\"{WebUtility.HtmlEncode(artwork.AltText)}\" /></p>";
+                        html += $"<p><img src=\"{WebUtility.HtmlEncode(artworkUrl?.Invoke(artwork) ?? artwork.PublicUrl(null))}\" alt=\"{WebUtility.HtmlEncode(artwork.AltText)}\" /></p>";
                     foreach (var link in CustomEventMarkup.GetHyperlinks(item.Text).Distinct(StringComparer.Ordinal))
                     {
                         var encoded = WebUtility.HtmlEncode(XmlText(link));

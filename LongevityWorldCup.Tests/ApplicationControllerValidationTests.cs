@@ -26,21 +26,44 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         var logger = new RecordingLogger<ApplicationController>();
         var controller = CreateController(factory, logger: logger);
 
-        var result = controller.SubmissionReport(new SubmissionReportData
-        {
-            SubmissionId = "test-submission",
-            Phase = "failed",
-            PagePath = "/apply",
-            SubmissionKind = "full-application",
-            ErrorType = "Error",
-            ErrorMessage = "Request timed out"
-        });
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<SubmissionReportData>("""
+            {
+                "SubmissionId": "a0a2aabd-1cb2-4040-a6f2-01d75442c472",
+                "Phase": "failed", "PagePath": "/apply", "SubmissionKind": "full-application",
+                "ErrorType": "HTTP 413", "ErrorMessage": "private@example.test",
+                "ProofDataUrlLengths": [184, 503]
+            }
+            """);
+
+        var result = controller.SubmissionReport(legacy!);
 
         Assert.IsType<OkObjectResult>(result);
         var warning = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.Contains("Application submission client report failed.", warning.Message);
+        Assert.Contains("HTTP 413", warning.Message);
+        Assert.Contains("184,503", warning.Message);
+        Assert.Contains(legacy!.SubmissionId!, warning.Message);
+        Assert.DoesNotContain("private@example.test", warning.Message);
         Assert.DoesNotContain(logger.Entries, entry => entry.Level >= LogLevel.Error);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("private")]
+    public void SubmissionReport_DoesNotLogUnrecognizedClientLabels(string phase)
+    {
+        var logger = new RecordingLogger<ApplicationController>();
+        var controller = CreateController(sharedFactory, logger: logger);
+        const string text = "private@example.test";
+
+        controller.SubmissionReport(new SubmissionReportData
+        {
+            SubmissionId = text, Phase = phase, PagePath = "/apply/" + text,
+            SubmissionKind = text, ErrorType = "HTTP 413 " + text
+        });
+
+        Assert.DoesNotContain("private", Assert.Single(logger.Entries).Message);
     }
 
     [Fact]
@@ -410,7 +433,8 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
             [
                 new BiomarkerData
                 {
-                    Date = "2026-07-01",
+                    // The athlete has a complete draw on July 1. It must never fill this one.
+                    Date = "2026-07-02",
                     NeutrophilPc = 49,
                     MonocytePc = 8.7
                 }
@@ -747,6 +771,59 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         var resolved = (string?)method!.Invoke(null, [existingFields]);
 
         Assert.Equal(expected, resolved);
+    }
+
+    [Fact]
+    public async Task SameDraw_UsesOnlyTheSelectedAthletesApprovedReportForValidation()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var environment = new TestWebHostEnvironment { WebRootPath = root.FullName };
+            var folder = root.CreateSubdirectory(Path.Combine("athletes", "sample"));
+            var first = RedemptionArcTests.Panel("2026-03-01", 0);
+            first.Remove("LymPc");
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "athlete.json"),
+                RedemptionArcTests.Athlete("sample", first).ToJsonString());
+            var last = new BiomarkerData { Date = "2026-03-01", LymPc = 39.01 };
+            var request = new ApplicantData
+            {
+                Name = "sample", Biomarkers = [last], ProofPics = ["data:image/png;base64,AA=="]
+            };
+            async Task<object?> ErrorAsync()
+            {
+                var controller = CreateController(sharedFactory, environment: environment);
+                var result = await controller.Application(request, CancellationToken.None);
+                return Assert.IsType<BadRequestObjectResult>(result).Value;
+            }
+            Assert.Equal("Combined total exceeds 100% of WBC.", await ErrorAsync());
+            last.LymPc = 39;
+            Assert.Equal("A complete Bortz panel requires a Bortz age result.", await ErrorAsync());
+            Assert.Null(last.NeutrophilPc);
+            request.ChronoBortzDifference = "-2";
+            request.Name = "another";
+            Assert.Equal("Submitted bortz age results require all Bortz biomarkers.", await ErrorAsync());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SameDraw_RejectsExcessDifferentialsAcrossPartialRecordsBeforeProcessingProofs()
+    {
+        var result = await CreateController(sharedFactory).Application(new ApplicantData
+        {
+            Name = "Synthetic draw",
+            Biomarkers =
+            [
+                new BiomarkerData { Date = "2026-03-01", MonocytePc = 10, NeutrophilPc = 60 },
+                new BiomarkerData { Date = "2026-03-01", LymPc = 30.01 }
+            ],
+            ProofPics = ["data:image/png;base64,AA=="]
+        }, CancellationToken.None);
+        Assert.Equal("Combined total exceeds 100% of WBC.", Assert.IsType<BadRequestObjectResult>(result).Value);
     }
 
     [Theory]
@@ -1128,7 +1205,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Contains("return Ok(freeSubmissionResponse);", freeSubmissionBody);
         Assert.Contains("PaymentRequired: false", freeSubmissionBody);
         Assert.Contains("CompleteSubmission(freeSubmissionResponse);", freeSubmissionBody);
-        Assert.Contains("AuditEmailDelivered={AuditEmailDelivered} ArchivePath={ArchivePath}", freeSubmissionBody);
+        Assert.Contains("AuditEmailDelivered={AuditEmailDelivered} ArchiveSaved={ArchiveSaved}", freeSubmissionBody);
     }
 
     [Fact]
@@ -1258,7 +1335,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
 
         Assert.Contains("EnvironmentHelpers.GetDataDir()", methodBody);
         Assert.Contains("\"ApplicationSubmissions\"", methodBody);
-        Assert.Contains("FileMode.CreateNew", methodBody);
+        Assert.Contains("PrivateFiles.CopyNewAsync(source, archivePath, ct)", methodBody);
     }
 
     [Theory]
@@ -1359,10 +1436,11 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         TestWebApplicationFactory factory,
         SiteStatisticsService? statistics = null,
         IBtcpayInvoiceClient? btcpayInvoices = null,
-        ILogger<ApplicationController>? logger = null)
+        ILogger<ApplicationController>? logger = null,
+        IWebHostEnvironment? environment = null)
     {
         return new ApplicationController(
-            factory.Services.GetRequiredService<IWebHostEnvironment>(),
+            environment ?? factory.Services.GetRequiredService<IWebHostEnvironment>(),
             logger ?? NullLogger<ApplicationController>.Instance,
             factory.Services.GetRequiredService<ApplicationSubmissionRetryStore>(),
             factory.Services.GetRequiredService<ApplicationPaymentStore>(),

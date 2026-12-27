@@ -4,7 +4,7 @@ public sealed partial class LongevitymaxxingChallengeService
 {
     private LongevitymaxxingCharacterAllowance GetCharacterAllowance(ParticipantRecord participant, DateTimeOffset now)
     {
-        var checkIns = GetCheckInsFor(new HashSet<string>(StringComparer.Ordinal) { participant.Id });
+        var checkIns = GetCheckInsFor([participant.Id]);
         return GetCharacterAllowance(BuildSettings(), participant, checkIns.GetValueOrDefault(participant.Id) ?? [], now);
     }
 
@@ -15,9 +15,10 @@ public sealed partial class LongevitymaxxingChallengeService
         DateTimeOffset now)
     {
         var window = GetLeaderboardScoringWindow(settings, now);
-        var points = FilterLeaderboardPerformanceDays(byDay, window.StartDay, window.EndDay)
-            .Values.Sum(checkIn => GetScoredPoints(settings, participant, checkIn, byDay));
-        var athlete = GetAthleteTieBreak(BuildAthleteTieBreaks(), participant.AthleteSlug);
-        return new(points, athlete.AthletesBehind);
+        var score = new ParticipantScores(settings, participant, byDay, window.StartDay, window.EndDay);
+        var athlete = participant.AthleteSlug is null
+            ? AthleteTieBreak.None
+            : GetAthleteTieBreak(GetAthleteTieBreaks(), participant.AthleteSlug);
+        return new(score.TotalPoints, athlete.AthletesBehind);
     }
 }

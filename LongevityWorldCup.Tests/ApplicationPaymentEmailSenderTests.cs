@@ -41,9 +41,14 @@ public sealed class ApplicationPaymentEmailSenderTests
     [Fact]
     public async Task DisconnectFailureAfterAcknowledgement_DoesNotCauseRetry()
     {
-        var smtp = new FakeSmtpClient { DisconnectFailure = new IOException("QUIT response lost") };
+        var smtp = new FakeSmtpClient { DisconnectFailure = new IOException("QUIT response lost for private@example.test") };
+        var log = new EmailTestLogger<SmtpApplicationPaymentEmailSender>();
+        var sender = new SmtpApplicationPaymentEmailSender(log, () => smtp);
         var marked = false;
-        await Sender(smtp).SendAsync(Config(), Payment(), () => marked = true, CancellationToken.None);
+        await sender.SendAsync(Config(), Payment(), () => marked = true, CancellationToken.None);
+        var entry = Assert.Single(log.Messages);
+        Assert.Contains(nameof(IOException), entry);
+        Assert.DoesNotContain("private@example.test", entry);
         Assert.True(marked);
         Assert.Equal(1, smtp.SendCalls);
     }

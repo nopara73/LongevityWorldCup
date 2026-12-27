@@ -234,6 +234,35 @@ public sealed class HomepagePrizePoolBrowserTests(
     }
 
     [Fact]
+    public async Task PoolMeter_CountsWhenFortyPercentOfAShortScreenIsFilled()
+    {
+        await using var context = await NewContextAsync(Browser, App);
+        await context.RouteAsync("**/api/bitcoin/total-received", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = "{\"totalReceivedSatoshis\":831766}"
+        }));
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(390, 320);
+        await page.GotoAsync("/");
+        await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
+        await Assertions.Expect(page.Locator(".btc-status-track")).ToHaveAttributeAsync("aria-valuetext", "0.0075 of 0.0100 BTC");
+        await SettleLayoutAsync(page);
+        var meter = page.Locator("#contribute .btc-status");
+        // Both positions are between the old 25% and 50% element thresholds.
+        const string expose = """
+            (e, fraction) => scrollTo({ top: scrollY + e.getBoundingClientRect().top - innerHeight * (1 - fraction), behavior: 'instant' })
+            """;
+        await meter.EvaluateAsync(expose, 0.34);
+        await SettleLayoutAsync(page);
+        var figure = page.Locator("#current-btc");
+        await Assertions.Expect(figure).ToHaveAttributeAsync("data-pool-count", "0.0000");
+        await meter.EvaluateAsync(expose, 0.44);
+        await Assertions.Expect(figure).Not.ToHaveAttributeAsync("data-pool-count", new System.Text.RegularExpressions.Regex(".*"));
+        Assert.Equal("831766", await page.EvaluateAsync<string>("localStorage.getItem('lwc-prize-pool-seen')"));
+        await Assertions.Expect(figure).ToHaveTextAsync("0.0075");
+    }
+
+    [Fact]
     public async Task LowerBalance_IsRememberedOnlyWhenTheVisitorReachesTheMeter()
     {
         await using var context = await NewContextAsync(Browser, App);
@@ -350,6 +379,39 @@ public sealed class HomepagePrizePoolBrowserTests(
         await Assertions.Expect(link).ToHaveTextAsync("bc1qph...w7hxz7");
         Assert.True(await link.EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth + 1"),
             $"The donation address must fit its stub without clipping at {width}px.");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RepeatedCopy_OnlyTheLatestAttemptCanConfirmOrSelectTheAddress(bool latestSucceeds)
+    {
+        await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
+        await context.AddInitScriptAsync("""
+            window.copies = [];
+            Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+                writeText: () => new Promise((resolve, reject) => copies.push({ resolve, reject }))
+            }});
+            window.selectionCopies = 0;
+            document.execCommand = () => { selectionCopies++; return false; };
+            """);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync("/contribute", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var button = page.Locator("#bitcoinCopyButton");
+        await Assertions.Expect(button).ToBeEnabledAsync();
+        await GuessMyAgeBrowserTests.PauseClockAsync(page);
+        await button.ClickAsync();
+        await button.ClickAsync();
+        await page.EvaluateAsync("ok => ok ? copies[1].resolve() : copies[1].reject()", latestSucceeds);
+        await page.EvaluateAsync("ok => ok ? copies[0].reject() : copies[0].resolve()", latestSucceeds);
+
+        var fallback = page.Locator("#bitcoinAddressFallback");
+        Assert.Equal(latestSucceeds ? 0 : 1, await page.EvaluateAsync<int>("selectionCopies"));
+        Assert.Equal(latestSucceeds, await page.Locator("#copiedText").IsVisibleAsync());
+        Assert.Equal(!latestSucceeds, await page.Locator("#bitcoinCopyHelp").IsVisibleAsync());
+        Assert.Equal(!latestSucceeds, await fallback.IsVisibleAsync());
+        if (!latestSucceeds) await Assertions.Expect(fallback).ToBeFocusedAsync();
     }
 
     [Fact]

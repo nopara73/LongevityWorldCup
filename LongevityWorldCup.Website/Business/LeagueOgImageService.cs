@@ -2,7 +2,6 @@ using LongevityWorldCup.Website.Tools;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json.Nodes;
 using IOPath = System.IO.Path;
 using SixLabors.Fonts;
 using SixLabors.ImageSharp;
@@ -60,8 +59,7 @@ public sealed class LeagueOgImageService
     private readonly ILogger<LeagueOgImageService> _log;
     private readonly string _logoPath;
     private readonly ShareCardCanvas.Fonts _fonts;
-    private readonly string _outputDir;
-    private readonly SemaphoreSlim _renderLock = new(1, 1);
+    private readonly ShareCardCache _renders;
 
     public LeagueOgImageService(IWebHostEnvironment env, IAthleteSnapshotProvider athletes, ILogger<LeagueOgImageService> log)
     {
@@ -70,7 +68,7 @@ public sealed class LeagueOgImageService
         _log = log;
         _logoPath = IOPath.Combine(_env.WebRootPath, "assets", "HdLogo.png");
         _fonts = ShareCardCanvas.GetFonts(_env.WebRootPath);
-        _outputDir = IOPath.Combine(_env.WebRootPath, "generated", "og", "league");
+        _renders = new(IOPath.Combine(_env.WebRootPath, "generated", "og", "league"), log, boundedPrefix: "board-");
     }
 
     public sealed record LeagueOgPayload(
@@ -174,20 +172,29 @@ public sealed class LeagueOgImageService
             QueryCollection.Empty, out payload);
     }
 
+    private PublicLeaderboardSnapshot CurrentSnapshot() =>
+        _athletes.GetPublicLeaderboard();
+
     public bool TryGetLeaderboardPayload(string path, IQueryCollection query, out LeagueOgPayload payload)
-        => TryGetLeaderboardPayload(new PublicLeaderboardSnapshot(_athletes.GetAthletesSnapshot(), DateTime.UtcNow.Date, _athletes.GetArchivedProfiles()), path, query, out payload);
+        => TryGetLeaderboardPayload(CurrentSnapshot(), path, query, out payload);
+
+    // Multi-flag selections on a valid board use the site's default card. Unknown routes stay 404.
+    internal bool TryResolveLeaderboard(string path, IQueryCollection query, out LeagueOgPayload? payload)
+    {
+        var snapshot = CurrentSnapshot();
+        return TryGetLeaderboardPayload(snapshot, path, query, out payload) || LeaderboardShareView.IsKnownPath(snapshot, path);
+    }
 
     internal bool TryGetLeaderboardPayload(PublicLeaderboardSnapshot snapshot, string path, IQueryCollection query, out LeagueOgPayload payload)
     {
         payload = null!;
-        var source = snapshot.Source;
         if (!LeaderboardShareView.TryCreate(snapshot, path, query, out var share)) return false;
         var selection = share.Selection;
         var rows = share.Neutral ? [] : selection.Snapshot.Rows.Take(3).ToArray();
         var teams = share.Neutral ? [] : selection.FlagTeams.Take(3).ToArray();
         var slugs = selection.ByFlag ? teams.Select(team => team.Flag.Slug).ToArray() : rows.Select(row => row.Slug).ToArray();
         var names = selection.ByFlag ? teams.Select(team => team.Flag.Name).ToArray() : rows.Select(row => row.DisplayName).ToArray();
-        var profiles = selection.ByFlag ? [] : slugs.Select(slug => TryResolveProfilePath(slug, source, out var profile) ? profile : null).ToArray();
+        var profiles = selection.ByFlag ? [] : slugs.Select(slug => ProfilePath(slug, snapshot)).ToArray();
         var scores = selection.ByFlag
             ? teams.Select(team => team.Rank.HasValue ? PublicHtmlFormat.Signed(team.Score, 2) + " years" : team.Athletes.Count + "/3 to qualify").ToArray()
             : rows.Select(row => row.EffectiveAgeReductionYears.HasValue ? PublicHtmlFormat.Signed(row.EffectiveAgeReductionYears, row.MetricDecimals) + " years" : "—").ToArray();
@@ -198,7 +205,7 @@ public sealed class LeagueOgImageService
         var flagPath = selection.Flag is { } flag ? ResolveFlagPath(flag.Name) : null;
         var rowFlags = teams.Select(team => ResolveFlagPath(team.Flag.Name)).ToArray();
         var key = share.LegacySlug ?? "board-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(share.ImageQuery))).ToLowerInvariant()[..16];
-        var signature = ComputeSignature(key, share.Title, slugs, names, GetProfileImageIds(slugs, source), profiles);
+        var signature = ComputeSignature(key, share.Title, slugs, names, GetProfileImageIds(slugs, snapshot), profiles);
         var visualState = string.Join('|', signature, share.Subtitle, share.Neutral, selection.ByFlag,
             string.Join(',', scores), string.Join(',', scoreLabels), string.Join(',', ranks), ImageAssetRevision.ForFile(flagPath),
             string.Join(',', rowFlags.Select(ImageAssetRevision.ForFile)));
@@ -221,48 +228,10 @@ public sealed class LeagueOgImageService
             : $"{siteBaseUrl}/og/leaderboard.png?v={payload.Signature}{payload.ImageQuery.Replace('?', '&')}";
     }
 
-    public async Task<string?> EnsureRenderedImageAsync(LeagueOgPayload payload, CancellationToken ct = default)
-    {
-        if (!IsConfigured)
-            return null;
-
-        Directory.CreateDirectory(_outputDir);
-        var outputPath = IOPath.Combine(_outputDir, $"{payload.InternalSlug}-{payload.Signature}.png");
-        if (File.Exists(outputPath))
-        {
-            CleanupOldRenders(payload.InternalSlug, outputPath);
-            return outputPath;
-        }
-
-        await _renderLock.WaitAsync(ct);
-        try
-        {
-            if (File.Exists(outputPath))
-            {
-                CleanupOldRenders(payload.InternalSlug, outputPath);
-                return outputPath;
-            }
-
-            var tempPath = ImageRenderFiles.CreateTempPath(outputPath);
-            try
-            {
-                await RenderImageAsync(payload, tempPath, ct);
-                ImageRenderFiles.Publish(tempPath, outputPath);
-            }
-            finally
-            {
-                ImageRenderFiles.DeleteTemp(tempPath);
-            }
-
-            CleanupOldRenders(payload.InternalSlug, outputPath);
-            TrimBoardRenders(outputPath);
-            return outputPath;
-        }
-        finally
-        {
-            _renderLock.Release();
-        }
-    }
+    public Task<string?> EnsureRenderedImageAsync(LeagueOgPayload payload, CancellationToken ct = default) =>
+        IsConfigured
+            ? _renders.GetAsync(payload.InternalSlug, payload.Signature, payload, RenderImageAsync, ct)
+            : Task.FromResult<string?>(null);
 
     private async Task RenderImageAsync(LeagueOgPayload payload, string outputPath, CancellationToken ct)
     {
@@ -299,6 +268,7 @@ public sealed class LeagueOgImageService
             });
         }
         var rowCount = payload.Neutral ? LeaderboardRows.Length : Math.Min(LeaderboardRows.Length, payload.Top3Slugs.Count);
+        PublicLeaderboardSnapshot? fallback = null;
         for (var i = 0; i < rowCount; i++)
         {
             var row = LeaderboardRows[i];
@@ -317,7 +287,7 @@ public sealed class LeagueOgImageService
             var name = hasAthlete && i < payload.Top3Names.Count ? payload.Top3Names[i] : "OPEN";
             var profilePath = payload.ProfilePaths is { } captured
                 ? (i < captured.Count ? captured[i] : null)
-                : (TryResolveProfilePath(slug, _athletes.GetAthletesSnapshot(), out var currentPath) ? currentPath : null);
+                : ProfilePath(slug, fallback ??= _athletes.GetPublicLeaderboard());
             await DrawLeaderboardRowAsync(image, row, slug, name, profilePath,
                 i < payload.RowFlagPaths.Count ? payload.RowFlagPaths[i] : null, payload.ByFlag,
                 i < payload.Ranks.Count ? payload.Ranks[i] : "—",
@@ -403,17 +373,6 @@ public sealed class LeagueOgImageService
         ctx.Fill(ShareCardCanvas.MutedInk, new Polygon(new LinearLineSegment(new PointF(x + 4, y), new PointF(x + 52, y + 5),
             new PointF(x + 45, y + 34), new PointF(x + 4, y + 29))));
     });
-
-    private void TrimBoardRenders(string keepPath)
-    {
-        // Named routes are small; combinations must not grow disk use without a bound.
-        foreach (var file in new DirectoryInfo(_outputDir).EnumerateFiles("board-*.png")
-            .Where(file => file.FullName != keepPath).OrderByDescending(file => file.LastWriteTimeUtc).Skip(255))
-        {
-            try { file.Delete(); }
-            catch (IOException ex) { _log.LogDebug(ex, "Could not evict leaderboard preview {Path}", file.FullName); }
-        }
-    }
 
     private async Task DrawProfilePortraitAsync(Image<Rgba32> image, string profilePath, LeaderboardRow row, CancellationToken ct)
     {
@@ -505,109 +464,15 @@ public sealed class LeagueOgImageService
         return Convert.ToHexString(bytes).ToLowerInvariant()[..12];
     }
 
-    private static IReadOnlyList<string> GetProfileImageIds(IEnumerable<string> athleteSlugs, JsonArray snapshot)
-    {
-        var bySlug = snapshot
-            .OfType<JsonObject>()
-            .Select(o => new
-            {
-                Slug = AthleteSlug.Normalize(o["AthleteSlug"]?.GetValue<string>()),
-                ProfileImageId = o["ProfileImageId"]?.GetValue<string>()
-                    ?? o["ProfilePic"]?.GetValue<string>()
-                    ?? ""
-            })
-            .Where(x => !string.IsNullOrWhiteSpace(x.Slug))
-            .GroupBy(x => x.Slug, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First().ProfileImageId, StringComparer.Ordinal);
-
-        return athleteSlugs
-            .Select(AthleteSlug.Normalize)
-            .Select(s => bySlug.TryGetValue(s, out var profileImageId) ? profileImageId : "")
-            .ToArray();
-    }
-
-    private bool TryResolveProfilePath(string athleteSlug, JsonArray snapshot, out string fullPath)
-    {
-        fullPath = "";
-        if (string.IsNullOrWhiteSpace(athleteSlug))
-            return false;
-
-        var normalizedSlug = AthleteSlug.Normalize(athleteSlug);
-        var athlete = snapshot
-            .OfType<JsonObject>()
-            .FirstOrDefault(o =>
-                string.Equals(
-                    AthleteSlug.Normalize(o["AthleteSlug"]?.GetValue<string>()),
-                    normalizedSlug,
-                    StringComparison.Ordinal));
-        var profileUrl = athlete?["ProfilePic"]?.GetValue<string>();
-        if (!string.IsNullOrWhiteSpace(profileUrl))
+    private static IReadOnlyList<string> GetProfileImageIds(IEnumerable<string> athleteSlugs, PublicLeaderboardSnapshot snapshot) =>
+        athleteSlugs.Select(slug =>
         {
-            var relativeUrl = profileUrl.Trim();
-            var queryStart = relativeUrl.IndexOf('?');
-            if (queryStart >= 0)
-                relativeUrl = relativeUrl[..queryStart];
+            var profile = snapshot.FindProfile(slug);
+            return profile?["ProfileImageId"]?.GetValue<string>() ?? profile?["ProfilePic"]?.GetValue<string>() ?? "";
+        }).ToArray();
 
-            var rel = relativeUrl.TrimStart('/').Replace('/', IOPath.DirectorySeparatorChar);
-            var byUrlPath = IOPath.Combine(_env.WebRootPath, rel);
-            if (File.Exists(byUrlPath))
-            {
-                fullPath = byUrlPath;
-                return true;
-            }
-        }
-
-        var athleteDir = IOPath.Combine(_env.WebRootPath, "athletes", normalizedSlug);
-        if (!Directory.Exists(athleteDir))
-            return false;
-
-        var direct = IOPath.Combine(athleteDir, normalizedSlug + ".webp");
-        if (File.Exists(direct))
-        {
-            fullPath = direct;
-            return true;
-        }
-
-        var fallback = Directory.EnumerateFiles(athleteDir)
-            .FirstOrDefault(p =>
-                p.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ||
-                p.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
-                p.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
-                p.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase));
-        if (string.IsNullOrWhiteSpace(fallback))
-            return false;
-
-        fullPath = fallback;
-        return true;
-    }
-
-    private void CleanupOldRenders(string internalSlug, string keepFullPath)
-    {
-        try
-        {
-            var prefix = $"{internalSlug}-";
-            var keepName = IOPath.GetFileName(keepFullPath);
-            foreach (var file in Directory.EnumerateFiles(_outputDir, $"{prefix}*.png", SearchOption.TopDirectoryOnly))
-            {
-                var fileName = IOPath.GetFileName(file);
-                if (string.Equals(fileName, keepName, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                try
-                {
-                    File.Delete(file);
-                }
-                catch (Exception ex)
-                {
-                    _log.LogDebug(ex, "Failed to delete stale league OG render {File}", file);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _log.LogDebug(ex, "Failed to cleanup stale league OG renders for {LeagueSlug}", internalSlug);
-        }
-    }
+    private string? ProfilePath(string slug, PublicLeaderboardSnapshot snapshot) =>
+        GeneratedImage.PublishedPortrait(_env.WebRootPath, snapshot.FindProfile(slug)?["ProfilePic"]?.GetValue<string>());
 
     private static string NormalizeToken(string raw)
     {

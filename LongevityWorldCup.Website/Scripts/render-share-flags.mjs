@@ -1,4 +1,4 @@
-// Regenerate the small share-card copies of bundled SVG flags after artwork changes.
+// Regenerate the small share-card copies of SVG flags after artwork changes.
 // Run from any directory after building the .NET tests (which supplies Playwright):
 // node LongevityWorldCup.Website/Scripts/render-share-flags.mjs [playwright-package-directory]
 // No browser or SVG dependency is needed by the production server.

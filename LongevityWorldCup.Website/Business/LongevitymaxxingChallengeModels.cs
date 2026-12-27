@@ -112,6 +112,15 @@ public sealed record LongevitymaxxingDiscussionFeedRequest(
     string? AccessToken,
     LongevitymaxxingDiscussionFeedCursor? Before = null);
 
+public sealed record LongevitymaxxingDiscussionSearchRequest(
+    string? AccessToken, string? Query, string Filter = "all", int Offset = 0);
+public sealed record LongevitymaxxingDiscussionSearchHit(
+    LongevitymaxxingDiscussionThreadKey Thread, string DisplayName, string Excerpt,
+    string? ReplyId, string? ReplyAuthor, int ReplyCount, DateTimeOffset LastActivityAtUtc,
+    bool NeedsAdvice, bool IsUnread, bool InRemarks, bool IsAnnouncement);
+public sealed record LongevitymaxxingDiscussionSearchPage(
+    IReadOnlyList<LongevitymaxxingDiscussionSearchHit> Results, int Total);
+
 public sealed record LongevitymaxxingDiscussionFeedPage(
     IReadOnlyList<LongevitymaxxingDiscussionThread> Threads,
     LongevitymaxxingDiscussionFeedCursor? NextCursor)

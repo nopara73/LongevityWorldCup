@@ -68,6 +68,31 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     }
 
     [Fact]
+    public async Task AnnouncementPng_KeepsPreviousRenditionsAndReusesIdenticalBytes()
+    {
+        var images = sharedFactory.Services.GetRequiredService<CustomEventImageService>();
+        var id = Guid.NewGuid().ToString("N");
+        const string announcement = "Season update\n[mention](test_athlete) made the podium.";
+        var first = await images.RenderAsync(id, announcement, _ => "Sample Athlete");
+        Assert.NotNull(first);
+        var original = await File.ReadAllBytesAsync(first.Value.FullPath);
+        var next = await images.RenderAsync(id, announcement, _ => "@sample");
+        Assert.NotNull(next);
+        Assert.NotEqual(first.Value.PublicUrl, next.Value.PublicUrl);
+        Assert.Equal(original, await File.ReadAllBytesAsync(first.Value.FullPath));
+        Assert.Equal(first, await images.RenderAsync(id, announcement, _ => "Sample Athlete"));
+
+        using var client = sharedFactory.CreateClient();
+        foreach (var asset in new[] { first.Value, next.Value })
+        {
+            var bytes = await File.ReadAllBytesAsync(asset.FullPath);
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+            Assert.Equal($"https://longevityworldcup.com/generated/custom-events/{id}-{hash}.png", asset.PublicUrl);
+            Assert.Equal(bytes, await client.GetByteArrayAsync(new Uri(asset.PublicUrl).AbsolutePath));
+        }
+    }
+
+    [Fact]
     public async Task InstagramImages_AreImmutableJpegsWithinThePublishingLimits()
     {
         var images = sharedFactory.Services.GetRequiredService<InstagramImageService>();
@@ -157,15 +182,16 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     {
         var snapshot = sharedFactory.Services.GetRequiredService<AthleteDataService>().GetAthletesSnapshot();
         var now = DateTime.UtcNow;
-        var rows = new PublicLeaderboardSnapshot(snapshot, now.Date).Select("/leaderboard", Microsoft.AspNetCore.Http.QueryCollection.Empty)
+        var board = new PublicLeaderboardSnapshot(snapshot, now.Date);
+        var rows = board.Select("/leaderboard", Microsoft.AspNetCore.Http.QueryCollection.Empty)
             .Snapshot.Rows.Take(3).ToArray();
         var second = rows[1];
         var placement = new InstagramPlacement(2, InstagramPlacement.Overall);
-        var card = Assert.IsType<InstagramAthleteCard>(InstagramAthleteCard.Create(snapshot, now, second.RouteSlug, placement));
+        var card = Assert.IsType<InstagramAthleteCard>(InstagramAthleteCard.Create(board, second.RouteSlug, placement));
         Assert.Equal(rows.Select(r => r.DisplayName), card.Podium.Select(a => a.Name));
         Assert.Equal(card.Podium[1], card.Featured);
         Assert.Equal(rows.Select(r => r.MetricDecimals), card.Podium.Select(a => a.Decimals));
-        var stale = InstagramAthleteCard.Create(snapshot, now, second.Slug, placement with { Place = 1 })!;
+        var stale = InstagramAthleteCard.Create(board, second.Slug, placement with { Place = 1 })!;
         Assert.Empty(stale.Podium);
         Assert.Equal(1, stale.Featured.Rank);
 
@@ -185,8 +211,9 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     {
         var snapshot = sharedFactory.Services.GetRequiredService<AthleteDataService>().GetAthletesSnapshot();
         var now = DateTime.UtcNow;
-        var leader = new PublicLeaderboardSnapshot(snapshot, now.Date).Athletes.First();
-        var card = InstagramAthleteCard.Create(snapshot, now, leader.Row.Slug, null)!;
+        var board = new PublicLeaderboardSnapshot(snapshot, now.Date);
+        var leader = board.Athletes.First();
+        var card = InstagramAthleteCard.Create(board, leader.Row.Slug, null)!;
         Assert.Empty(card.Podium);
         Assert.Equal(leader.Stats.BortzRankResult ?? leader.Stats.PhenoRankResult, card.Featured.Result);
         Assert.Equal(leader.IsPro ? "Bortz" : "Pheno", card.Featured.Clock);

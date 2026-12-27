@@ -8,6 +8,66 @@ public sealed class BioageDateCardsBrowserTests(PlaywrightBrowserFixture browser
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData("/pheno-age", "scroll")]
+    [InlineData("/bortz-age", "scroll")]
+    [InlineData("/pheno-age", "validation")]
+    [InlineData("/bortz-age", "validation")]
+    public async Task Calculator_KeepsTheLatestInteractionBeforeTheNextFrame(string path, string action)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 390, Height = 844 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        await page.WaitForSelectorAsync(".bioage-biomarker-entry-ready");
+        await page.SelectOptionAsync("#dob-year", "2000");
+        await page.Locator("#blood-draw-date").FillAsync("2024-02-29");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        if (action == "scroll")
+        {
+            var chosen = await page.EvaluateAsync<int>("""
+                () => {
+                    document.getElementById('lwcToStep2Btn').click();
+                    scrollTo({ top: 580, behavior: 'instant' });
+                    return scrollY;
+                }
+                """);
+            Assert.True(chosen > 500);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            Assert.InRange(await page.EvaluateAsync<int>("scrollY"), chosen - 1, chosen + 1);
+            await page.EvaluateAsync("""
+                () => {
+                    document.getElementById('lwcDot1').click();
+                    document.getElementById('lwcDot2').click();
+                }
+                """);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(page.Locator("#lwc-step-1.lwc-step--visible")).ToHaveCountAsync(0);
+            await Assertions.Expect(page.Locator("#lwc-step-2.lwc-step--visible")).ToBeVisibleAsync();
+            return;
+        }
+
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        var fields = page.Locator("#lwc-step-2 .biomarker-card input[type=text]");
+        await fields.First.WaitForAsync();
+        await fields.First.EvaluateAsync("e => e.form.reportValidity()");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(fields.First).ToBeFocusedAsync();
+        Assert.True(await fields.Nth(1).EvaluateAsync<bool>("""
+            next => {
+                next.form.reportValidity();
+                next.focus();
+                return document.activeElement === next;
+            }
+            """));
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(fields.Nth(1)).ToBeFocusedAsync();
+    }
+
+    [Theory]
     [InlineData("/pheno-age", 1440, 900)]
     [InlineData("/bortz-age", 390, 844)]
     public async Task FreshDatesAndActions_KeepTheirFirstPaintPositions(string path, int width, int height)
@@ -120,6 +180,83 @@ public sealed class BioageDateCardsBrowserTests(PlaywrightBrowserFixture browser
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         await Assertions.Expect(page.Locator(".bioage-cal-day")).ToHaveTextAsync("29");
         Assert.Equal(0, await page.Locator(".bioage-cal").EvaluateAsync<int>("e => e.getAnimations().length"));
+    }
+
+    [Theory]
+    [InlineData("/pheno-age")]
+    [InlineData("/bortz-age")]
+    public async Task Continue_ShowsOneErrorBesideTheDateUntilEitherDateChanges(string path)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 320, Height = 568 }
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        await page.WaitForSelectorAsync(".bioage-biomarker-entry-ready");
+        var year = page.Locator("#dob-year");
+        var draw = page.Locator("#blood-draw-date");
+        var error = page.Locator(".bioage-date-error");
+        var invalid = page.Locator("#lwc-step-1 [aria-invalid=true]");
+
+        async Task CheckError(ILocator field, string message)
+        {
+            await page.Locator("#lwcToStep2Btn").PressAsync("Enter");
+            await Assertions.Expect(field).ToBeFocusedAsync();
+            await Assertions.Expect(invalid).ToHaveCountAsync(1);
+            await Assertions.Expect(field).ToHaveAttributeAsync("aria-invalid", "true");
+            await Assertions.Expect(error).ToHaveCountAsync(1);
+            await Assertions.Expect(error).ToHaveTextAsync(message);
+            await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
+            Assert.True(await field.EvaluateAsync<bool>("""
+                field => {
+                    const message = document.getElementById(field.getAttribute('aria-describedby'));
+                    const gap = message.getBoundingClientRect().top - field.getBoundingClientRect().bottom;
+                    return message.matches('.bioage-date-error') && gap >= -1 && gap <= 24
+                        && message.scrollWidth <= message.clientWidth + 1;
+                }
+                """), "The error should follow the field without a blank calendar row.");
+        }
+
+        async Task CheckCleared()
+        {
+            await Assertions.Expect(error).ToHaveCountAsync(0);
+            await Assertions.Expect(invalid).ToHaveCountAsync(0);
+            await Assertions.Expect(page.Locator("#lwc-step-1 [aria-describedby$='-error']")).ToHaveCountAsync(0);
+        }
+
+        await CheckError(year, "Please select your birth year.");
+        await CheckError(year, "Please select your birth year.");
+        await draw.FillAsync("");
+        await CheckCleared();
+        await year.SelectOptionAsync("1980");
+        await CheckError(draw, "Please enter the date when your blood was drawn.");
+        await draw.FillAsync("2999-01-01");
+        await CheckCleared();
+        await CheckError(draw, "Blood draw date cannot be in the future.");
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        Assert.True(await draw.EvaluateAsync<bool>("""
+            input => {
+                const style = getComputedStyle(input);
+                const room = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                const canvas = document.createElement('canvas').getContext('2d');
+                canvas.font = style.font;
+                return room >= canvas.measureText('2999. 01. 01.').width + parseFloat(style.fontSize) * 1.5;
+            }
+            """), "The native date segments and picker must fit at double text size.");
+        await page.EvaluateAsync("document.documentElement.style.removeProperty('font-size')");
+        await year.SelectOptionAsync("1981");
+        await CheckCleared();
+        await Assertions.Expect(draw).ToHaveValueAsync("2999-01-01");
+        await draw.FillAsync("1980-01-01");
+        await CheckError(year, "Your birth date must be on or before your blood draw date.");
+        await draw.FillAsync("2026-09-01");
+        await CheckCleared();
+        await Assertions.Expect(year).ToHaveValueAsync("1981");
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        await Assertions.Expect(page.Locator("#lwc-step-2")).ToBeVisibleAsync();
     }
 
     [Theory]

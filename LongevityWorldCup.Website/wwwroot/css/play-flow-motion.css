@@ -15,12 +15,10 @@
  */
 
 :root {
-    --play-motion-press: var(--lwc-motion-press, 90ms);
     --play-motion-fast: var(--lwc-motion-fast, 140ms);
     --play-motion-move: var(--lwc-motion-move, 260ms);
     --play-ease-standard: var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
     --play-ease-enter: var(--lwc-ease-enter, cubic-bezier(0, 0, 0, 1));
-    --play-ease-pop: var(--lwc-ease-pop, cubic-bezier(0.34, 1.4, 0.64, 1));
 }
 
 /* 1) Screen moves keep the arriving card inside the viewport. */
@@ -101,18 +99,12 @@ body.play-route-pending {
     white-space: nowrap;
 }
 
-/* 4) Press feedback: the flow's commands give way under the finger and spring
-   back on release; their arrows lean toward where they lead. */
+/* 4) Arrows lean toward their destination. Keep the button itself still. */
 @media (prefers-reduced-motion: no-preference) {
     body.play-flow-route .option-button.flow-action {
-        transition-property: background-color, border-color, color, box-shadow, opacity, scale, translate;
-        transition-duration: var(--play-motion-fast), var(--play-motion-fast), var(--play-motion-fast), var(--play-motion-fast), var(--play-motion-fast), 260ms, var(--play-motion-fast);
-        transition-timing-function: var(--play-ease-standard), var(--play-ease-standard), var(--play-ease-standard), var(--play-ease-standard), var(--play-ease-standard), var(--play-ease-pop), var(--play-ease-standard);
-    }
-
-    body.play-flow-route .option-button.flow-action:not(:disabled, [aria-disabled="true"]):active {
-        scale: 0.965;
-        transition-duration: var(--play-motion-press);
+        --lwc-hover-lift-control: 0px;
+        transition-property: background-color, border-color, color, box-shadow, opacity, filter;
+        transition-duration: var(--play-motion-fast);
         transition-timing-function: var(--play-ease-standard);
     }
 
@@ -133,26 +125,16 @@ body.play-route-pending {
     }
 }
 
-/* 5) The command bar settles inside the screen: its buttons stay visible and
-   clickable throughout. The start menu keeps its own intro (play-menu.css). */
+/* 5) The command bar is clickable from its first frame. Keep its buttons still. */
 @media (prefers-reduced-motion: no-preference) {
-    body.play-flow-route:not(.play-start-active) .flow-action-stack.flow-action-stack--docked {
+    body.play-flow-route:not(.play-start-active) .flow-action-stack.flow-action-stack--docked:not(.flow-action-stack--dock-entering) {
         transition:
             opacity var(--play-motion-fast) var(--play-ease-standard),
-            transform var(--play-motion-move) var(--play-ease-enter);
-    }
-
-    body.play-flow-route:not(.play-start-active) .flow-action-stack.flow-action-stack--docked.flow-action-stack--dock-entering {
-        opacity: 1;
-        transform: translateY(6px) !important;
-        /* Establish the first frame immediately; removing the entry class
-           then transitions toward the dock's resting position. */
-        transition: none;
+            box-shadow var(--play-motion-move) var(--play-ease-enter);
     }
 }
 
-/* 6) Search rows that stop matching fade out where they were, out of the flow,
-   while the remaining rows slide into place. */
+/* 6) Departing rows fade out without taking up space or accepting clicks. */
 .autocomplete-items > .autocomplete-item--leaving {
     position: absolute;
     margin-top: 0;

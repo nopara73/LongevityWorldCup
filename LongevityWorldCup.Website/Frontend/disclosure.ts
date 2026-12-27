@@ -1,7 +1,6 @@
 // Shared disclosure layer: how anything on the site opens and closes.
 //
-// - Every <details> grows and shrinks to its new height instead of snapping,
-//   and its content settles in a short stagger. The native open state changes
+// - Disclosure content settles in a short stagger. The native open state changes
 //   immediately, so `toggle` listeners and saved state follow the user's action.
 // - "Show all" toggles that reveal hidden siblings (profile proofs) grow their
 //   region the same way and deal the new items in.
@@ -70,8 +69,28 @@ interface Window {
     function stopAll(): void {
         for (const el of new Set([...running.keys(), ...pendingReveals.keys()])) stop(el);
     }
-    reduced.addEventListener('change', () => { if (reduced.matches) stopAll(); });
-    window.addEventListener('resize', stopAll);
+    window.matchMedia(reduced.media).addEventListener('change', event => { if (event.matches) stopAll(); });
+    let viewportWidth = window.innerWidth;
+    window.addEventListener("resize", () => {
+        stopAll();
+        const reflow = window.innerWidth !== viewportWidth;
+        viewportWidth = window.innerWidth;
+        const target = document.activeElement;
+        if (!target?.matches(
+            "details > summary, details[open] a, details[open] [tabindex], .play-join-biomarkers-share, .age-clock-switch [role=tab]"
+        )) return;
+        // At a breakpoint, rows above the target can wrap or unwrap. On a
+        // height-only change leave a reader who scrolled past the heading alone.
+        const reveal = () => {
+            if (!target.matches(":focus-visible")) return;
+            if (!reflow && target.getBoundingClientRect().bottom <= 0) return;
+            target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+        };
+        // The rankings toolbar writes the new scroll margins in its own
+        // layout frame. Scroll once, after those margins have landed.
+        if (target.closest(".flag-team")) requestAnimationFrame(() => requestAnimationFrame(reveal));
+        else requestAnimationFrame(reveal);
+    });
     window.addEventListener('pagehide', stopAll);
     // Fixed copies cannot follow document or nested scroll containers.
     document.addEventListener('scroll', () => {
@@ -248,9 +267,8 @@ interface Window {
     }
 
     // ------------------------------------------------------------ <details>
-    // motion.css already grows and folds the panel itself (::details-content
-    // block-size), so this only adds what rides on top: the face hand-off, the
-    // dealt-in rows and a state attribute that keeps seats empty while closing.
+    // CSS owns panel size. The face hand-off and row entrances are independent
+    // of the layout so the next team's heading is immediately usable.
     function toggle(details: HTMLDetailsElement, open = !(running.get(details)?.opening ?? details.open)): void {
         stop(details);
         if (!canAnimate()) {

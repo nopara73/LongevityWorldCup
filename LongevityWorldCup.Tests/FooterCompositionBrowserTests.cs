@@ -11,13 +11,13 @@ public sealed class FooterCompositionBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     private static readonly string[] Labels =
-        ["Merch", "GitHub", "History", "Ruleset", "Contact", "Podcast", "Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram", "RSS", "Browser notifications", "MCP", "API docs"];
+        ["Merch", "GitHub", "History", "Ruleset", "Contact", "Media", "Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram", "RSS", "Browser notifications", "MCP", "API docs"];
 
     private static readonly string[] Destinations =
     [
         "https://merch.longevityworldcup.com/", "https://github.com/nopara73/LongevityWorldCup/",
         "/history", "/ruleset", "mailto:hi@longevityworldcup.com",
-        "https://www.youtube.com/playlist?list=PL4nqc85w185sO4i7eR3oUO_lMmlJ2K1cL",
+        "/stories",
         "https://www.instagram.com/LongevityWorldCup/", "https://www.youtube.com/@longevityworldcup",
         "https://x.com/LongevityWorldC", "https://primal.net/p/npub1dgxhzvhhca4hrpzmakc2n8hpvmawtvlacdy80r4wsaghf4h5486sg8tqtl",
         "https://www.reddit.com/r/LongevityWorldCup/", "https://www.threads.com/@longevityworldcup",
@@ -94,6 +94,8 @@ public sealed class FooterCompositionBrowserTests(
                 });
                 const pages = links.slice(0, 6), platforms = links.slice(6);
                 if (Math.min(...platforms.map(l => l.getBoundingClientRect().top)) < Math.max(...pages.map(l => l.getBoundingClientRect().bottom))) problems.push('groups overlap');
+                const rows = Object.groupBy(platforms, link => Math.round(link.getBoundingClientRect().top));
+                if (Object.values(rows).some(row => row.length === 1)) problems.push('orphaned platform');
                 const featured = links.slice(6, 9).map(l => l.getBoundingClientRect());
                 const remaining = links.slice(9).map(l => l.getBoundingClientRect());
                 if (featured.some(b => Math.abs(b.top - featured[0].top) > 1)) problems.push('featured platforms split across rows');
@@ -365,20 +367,6 @@ public sealed class FooterCompositionBrowserTests(
         Assert.Equal(0, await page.Locator(".lwc-tip.is-open").CountAsync());
         await page.Keyboard.PressAsync("Tab");
         await Assertions.Expect(page.Locator(".lwc-tip.is-open")).ToHaveTextAsync("RSS");
-    }
-
-    [Theory]
-    [InlineData(376)]
-    [InlineData(377)]
-    [InlineData(378)]
-    public async Task Footer_IntermediatePhoneWidthsDoNotOrphanAPlatform(int width)
-    {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 844 } });
-        var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, "/ruleset");
-        var rowSizes = await page.Locator(".footer-follow-links .footer-link").EvaluateAllAsync<int[]>(
-            "links => Object.values(Object.groupBy(links, l => Math.round(l.getBoundingClientRect().top))).map(row => row.length)");
-        Assert.DoesNotContain(1, rowSizes);
     }
 
     [Theory]

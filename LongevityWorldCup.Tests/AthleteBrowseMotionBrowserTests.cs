@@ -133,6 +133,23 @@ public sealed class AthleteBrowseMotionBrowserTests(
     }
 
     [Fact]
+    public async Task History_BackFromFirstAthleteKeepsTheVisibleLinkInPlace()
+    {
+        await using var context = await NewContextAsync(390, 844, dark: false, reducedMotion: true);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/history");
+        var link = page.Locator(".documentation-timeline table tbody a[href*='/athlete/']").First;
+        await link.EvaluateAsync("async e => { await document.fonts.ready; e.scrollIntoView({ block: 'center', behavior: 'instant' }); }");
+        var top = await link.EvaluateAsync<double>("e => e.getBoundingClientRect().top");
+        await link.TapAsync();
+        await WaitForProfileAsync(page);
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+        await Assertions.Expect(link).ToBeFocusedAsync();
+        Assert.Equal(top, await link.EvaluateAsync<double>("e => e.getBoundingClientRect().top"), 1.0);
+    }
+
+    [Fact]
     public async Task ClosingAfterRotation_KeepsTheOriginalNameInView()
     {
         await using var context = await NewContextAsync(390, 844, dark: false, reducedMotion: false);

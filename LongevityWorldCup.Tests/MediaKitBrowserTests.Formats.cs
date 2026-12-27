@@ -28,6 +28,7 @@ public sealed partial class MediaKitBrowserTests
                 return [
                     ...(!pending.length || pending.some(t => t.dataset.lwcEnterState !== 'wait') ? ['unrelated entrances changed'] : []),
                     ...(image !== tile.querySelector('img') || originalText.some(node => node.parentNode !== name) ? ['preview or caption rebuilt'] : []),
+                    ...(name.title !== name.textContent ? ['preview title shows the previous format'] : []),
                     ...(name.textContent !== 'Hero.jpg' || radio !== document.activeElement ? ['selection or focus lost'] : [])
                 ];
             }
@@ -72,7 +73,7 @@ public sealed partial class MediaKitBrowserTests
             """);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media");
-        var root = page.Locator(".media-kit-root .media-file-tile");
+        var root = page.Locator("#kitFiles .media-file-tile");
         var team = page.Locator(".media-kit-group:not(.media-kit-root)");
         await Assertions.Expect(root).ToHaveCountAsync(1);
         await Assertions.Expect(team.Locator(".media-file-tile")).ToHaveCountAsync(1);
@@ -87,6 +88,7 @@ public sealed partial class MediaKitBrowserTests
         await page.Keyboard.PressAsync("ArrowRight");
         await Assertions.Expect(txt).ToBeCheckedAsync();
         await Assertions.Expect(txt).ToBeFocusedAsync();
+        await Assertions.Expect(root.Locator(".media-file-name")).ToHaveAttributeAsync("title", "FactSheet.txt");
         await Assertions.Expect(take).Not.ToHaveAttributeAsync("aria-busy", "true");
         await Assertions.Expect(team.GetByRole(AriaRole.Radio).First).ToBeCheckedAsync();
         var download = await page.RunAndWaitForDownloadAsync(() => page.EvaluateAsync("window.finishPdf()"));

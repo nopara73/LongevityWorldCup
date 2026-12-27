@@ -175,7 +175,7 @@ public sealed class BlueskyIntegrationTests
         var path = Path.Combine(directory, "test.db");
         using (var db = new DatabaseManager(dbPath: path))
         {
-            CreateEvents(db);
+            db.Run(EventDataService.InitializeEventSchema);
             InsertEvent(db, "historical");
             SocialDeliveryStore.InitializeChannel(db, SocialDeliveryStore.Bluesky);
             var store = new SocialDeliveryStore(db);
@@ -211,7 +211,7 @@ public sealed class BlueskyIntegrationTests
         var path = Path.Combine(Path.GetTempPath(), "lwc-bluesky-" + Guid.NewGuid().ToString("N") + ".db");
         using (var db = new DatabaseManager(dbPath: path))
         {
-            CreateEvents(db);
+            db.Run(EventDataService.InitializeEventSchema);
             SocialDeliveryStore.InitializeChannel(db, SocialDeliveryStore.Bluesky);
             InsertEvent(db, "selected", EventType.CustomEvent);
             InsertEvent(db, "not-selected", EventType.CustomEvent);
@@ -226,13 +226,6 @@ public sealed class BlueskyIntegrationTests
         }
         File.Delete(path);
     }
-
-    private static void CreateEvents(DatabaseManager db) => db.Run(sqlite =>
-    {
-        using var cmd = sqlite.CreateCommand();
-        cmd.CommandText = "CREATE TABLE Events (Id TEXT PRIMARY KEY, Type INTEGER, Text TEXT, OccurredAt TEXT, Relevance REAL, VisibleOnWebsite INTEGER, XSkipReason TEXT, ThreadsSkipReason TEXT, FacebookSkipReason TEXT);";
-        cmd.ExecuteNonQuery();
-    });
 
     private static void InsertEvent(DatabaseManager db, string id, EventType type = EventType.DonationReceived) => db.Run(sqlite =>
     {

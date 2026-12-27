@@ -633,36 +633,6 @@
             outline-offset: 2px;
         }
 
-        /* About opens on the champion's silhouette, edge to edge under the cover. */
-        .documentation-page-about .documentation-document p:has(> img) {
-            display: block;
-            margin: 0 calc(-1 * var(--doc-pad));
-            padding: 0;
-            border: 0;
-            border-bottom: 1px solid var(--lwc-border, rgba(15, 23, 42, 0.12));
-            border-radius: 0;
-            background: none;
-        }
-
-        .documentation-page-about .documentation-document p > img {
-            width: 100%;
-            max-width: none;
-            max-height: none;
-            aspect-ratio: 16 / 9;
-            border-radius: 0;
-            object-fit: cover;
-            object-position: 50% 8%;
-        }
-
-        .documentation-page-about .documentation-document p:has(> img) + p {
-            margin: 0.85rem 0 0;
-            padding-left: 0.85rem;
-            border-left: 3px solid var(--lwc-accent, var(--primary-color));
-            color: var(--lwc-muted, #506176);
-            font-size: var(--lwc-type-sm, 0.875rem);
-            line-height: 1.5;
-        }
-
         /* History: dated entries on a rail, one marker per entry, the date in a
            pill above a short title. Announced entries are hollow. */
         .documentation-timeline {
@@ -872,7 +842,7 @@
             .documentation-nav-current {
                 display: flex;
                 align-items: center;
-                gap: 0.65rem;
+                gap: min(0.65rem, 10px);
                 min-width: 0;
             }
 
@@ -882,9 +852,9 @@
                 display: inline-grid;
                 flex: 0 0 auto;
                 place-items: center;
-                min-width: 1.85rem;
-                height: 1.85rem;
-                padding: 0 0.3rem;
+                min-width: min(1.85rem, 36px);
+                min-height: min(1.85rem, 36px);
+                padding: 0 min(0.3rem, 5px);
                 border-radius: var(--lwc-radius-sm, 4px);
                 background: var(--lwc-accent, var(--primary-color));
                 color: var(--lwc-on-accent, #ffffff);
@@ -906,10 +876,10 @@
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
-                gap: 0.75rem;
+                gap: min(0.75rem, 12px);
                 width: 100%;
                 min-height: 52px;
-                padding: 0.65rem 0.75rem 0.65rem 1rem;
+                padding: min(0.65rem, 8px) min(0.75rem, 12px) min(0.65rem, 8px) min(1rem, 16px);
                 border: 0;
                 border-radius: 0;
                 background: transparent;
@@ -934,13 +904,13 @@
                 box-sizing: border-box;
                 display: inline-grid;
                 place-items: center;
-                flex: 0 0 2rem;
-                width: 2rem;
-                height: 2rem;
+                flex: none;
+                width: min(2rem, 36px);
+                height: min(2rem, 36px);
                 border: 1px solid var(--lwc-accent, var(--primary-color));
                 border-radius: var(--lwc-radius-pill, 999px);
                 color: var(--lwc-accent, var(--primary-color));
-                font-size: 1.15rem;
+                font-size: min(1.15rem, 22px);
                 line-height: 1;
             }
 
@@ -1012,7 +982,7 @@
         /* Reserve the bar for fragments and focused document controls, while
            the sticky toggle can use the space immediately below the header. */
         :root:has(.documentation-nav:is(.is-enhanced, .documentation-js *)) .documentation-document :is([id], a, button, input, select, textarea, summary, li) {
-            scroll-margin-top: max(0px, calc(var(--documentation-anchor-offset, 0px) - max(3.25rem, var(--site-sticky-height, 0px))));
+            scroll-margin-top: max(0px, calc(var(--documentation-anchor-offset, 0px) - var(--site-sticky-height, 3.25rem)));
         }
 
         @media (max-width: 600px) {
@@ -1053,10 +1023,6 @@
             .documentation-document p:has(> img) {
                 margin: 1.35rem 0 1.6rem;
                 padding: 0.4rem;
-            }
-
-            .documentation-page-about .documentation-document p > img {
-                aspect-ratio: 4 / 3;
             }
 
             .documentation-document .documentation-next {

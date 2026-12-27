@@ -137,6 +137,17 @@
                 requestAnimationFrame(() => glide.classList.remove('is-instant'));
             }
         }
+        // The rail can return to its original size before ResizeObserver runs.
+        // Measure only the last link reached in this frame.
+        let glideFrame = 0;
+        function follow(link) {
+            target = link;
+            if (glideFrame) return;
+            glideFrame = requestAnimationFrame(() => {
+                glideFrame = 0;
+                place(target);
+            });
+        }
         const current = () => rail.querySelector('.footer-link[aria-current="page"]');
         const rest = () => {
             const focused = rail.querySelector('.footer-link:focus-visible');
@@ -146,14 +157,14 @@
         // moving pointer should take the indicator away from keyboard focus.
         rail.addEventListener('pointermove', event => {
             const link = event.target instanceof Element && event.target.closest('.footer-link');
-            if (event.pointerType !== 'touch' && link && link !== target) place(link);
+            if (event.pointerType !== 'touch' && link && link !== target) follow(link);
         });
         rail.addEventListener('pointerleave', () => rest());
         // Only keyboard focus moves the indicator; a link focused by script
         // (such as an opening menu) leaves it resting on the current page.
         rail.addEventListener('focusin', event => {
             const link = event.target instanceof Element && event.target.closest('.footer-link');
-            if (link && link.matches(':focus-visible')) place(link);
+            if (link && link.matches(':focus-visible')) follow(link);
         });
         rail.addEventListener('focusout', () => requestAnimationFrame(rest));
         new ResizeObserver(() => { if (target) place(target, true); }).observe(rail);

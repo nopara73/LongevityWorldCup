@@ -9,6 +9,34 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
+    [Fact]
+    public async Task PendingCheckIn_KeepsItsProgressWhenReturningToTheTab()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await OpenDiscussionFeedAsync(context, LargeDiscussionFeedState(9));
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/longevitymaxxing/check-in", async route =>
+        {
+            await release.Task;
+            await route.FulfillAsync(new() { Status = 503, ContentType = "application/json", Body = "{}" });
+        });
+        var form = page.Locator("#lmxCheckinList .lmx-checkin-card").First;
+        var submit = form.Locator("button[type=submit]");
+        await form.Locator("textarea").First.FillAsync("An edited note.");
+        try
+        {
+            await submit.ClickAsync();
+            await submit.Locator(".lwc-wait-fill").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+            await submit.EvaluateAsync("e => window.checkInIndicator = e.querySelector('.lwc-wait-fill')");
+            await page.Locator("#lmxProfileTab").ClickAsync();
+            await page.Locator("#lmxCheckinTab").ClickAsync();
+            await Assertions.Expect(submit).ToHaveAttributeAsync("aria-busy", "true");
+            Assert.True(await submit.EvaluateAsync<bool>("e => e.querySelector('.lwc-wait-fill') === window.checkInIndicator"));
+        }
+        finally { release.TrySetResult(); }
+        await Assertions.Expect(submit.Locator(".lwc-wait-fill")).ToHaveCountAsync(0);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -101,6 +129,91 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.Locator(".lmx-checkin-switcher button[data-day='21']").ClickAsync();
         Assert.Equal("Another day's note.", await form.Locator("textarea").First.InputValueAsync());
         Assert.Equal(0, await form.Locator("[data-photo-previews] img").CountAsync());
+    }
+
+    [Theory]
+    [InlineData("Morning walk.", false)]
+    [InlineData("", false)]
+    [InlineData("Morning walk.", true)]
+    public async Task UndoCheckInReset_KeepsDiscussionCorrectionsUnlessTheDraftEditedTheRemarks(string corrected, bool editedRemarks)
+    {
+        const string original = "Evening walk.";
+        const string draft = "My unpublished edit.";
+        await using var context = await NewContextAsync(Browser, App, new());
+        var state = CheckInWorkspaceState();
+        foreach (var day in state["eligibleDays"]!.AsArray()) day!["existing"] = SavedCheckIn(original);
+        void SetRemarks(string text)
+        {
+            var posts = new JsonArray();
+            if (text.Length > 0) posts.Add(JsonSerializer.SerializeToNode(Note("p1", "Browser Tester", 21, "2026-06-28", text)));
+            state["notes"] = posts;
+            state["public"]!["notes"] = posts.DeepClone();
+            state["eligibleDays"]![1]!["existing"]!["note"] = text.Length > 0 ? text : null;
+            state["updatedDiscussionThread"] = posts.FirstOrDefault()?.DeepClone();
+        }
+        SetRemarks(original);
+        await context.RouteAsync("**/api/longevitymaxxing/discussion/post/edit", route =>
+        {
+            SetRemarks(JsonNode.Parse(route.Request.PostData!)!["note"]!.GetValue<string>());
+            return FulfillJsonAsync(route, state.ToJsonString());
+        });
+        var page = await OpenCheckInWorkspaceAsync(context, state);
+        await page.Locator("#lmxCheckinTab").ClickAsync();
+        var day21 = page.Locator(".lmx-checkin-switcher button[data-day='21']");
+        await day21.ClickAsync();
+        var form = page.Locator(".lmx-checkin-card");
+        var remarks = form.Locator("textarea");
+        await AnswerHabitAsync(form, "exercise", "yes");
+        if (editedRemarks) await remarks.FillAsync(draft);
+        await form.GetByRole(AriaRole.Button, new() { Name = "Reset this check-in" }).ClickAsync();
+
+        await page.Locator(".lmx-checkin-switcher button[data-day='22']").ClickAsync();
+        await page.Locator("#lmxNotes [data-edit-post]").ClickAsync();
+        var editor = page.Locator(".lmx-post-editor");
+        await editor.Locator("textarea").FillAsync(corrected);
+        await editor.Locator("button[type=submit]").ClickAsync();
+        await Assertions.Expect(editor).ToHaveCountAsync(0);
+        await day21.ClickAsync();
+        await Assertions.Expect(remarks).ToHaveValueAsync(corrected);
+        await form.GetByRole(AriaRole.Button, new() { Name = "Undo reset" }).ClickAsync();
+        await Assertions.Expect(form.Locator("[data-key=exercise] input[value='2']")).ToBeCheckedAsync();
+        Assert.Equal(editedRemarks ? draft : corrected, await remarks.InputValueAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CheckInDraft_RestoresOnlyEditedFieldsAfterARefresh(bool undoReset)
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var state = CheckInWorkspaceState();
+        foreach (var day in state["eligibleDays"]!.AsArray()) day!["existing"] = SavedCheckIn("Original.");
+        await context.RouteAsync("**/api/longevitymaxxing/check-in", route =>
+        {
+            // Saving day 22 returns a new snapshot, including day 21 edits from another tab.
+            state["eligibleDays"]![2]!["existing"] = SavedCheckIn("Day 22.");
+            var refreshed = SavedCheckIn("Corrected in another tab.");
+            refreshed["sleep"] = 0;
+            state["eligibleDays"]![1]!["existing"] = refreshed;
+            return FulfillJsonAsync(route, state.ToJsonString());
+        });
+        var page = await OpenCheckInWorkspaceAsync(context, state);
+        await page.Locator("#lmxCheckinTab").ClickAsync();
+        var day21 = page.Locator(".lmx-checkin-switcher button[data-day='21']");
+        var form = page.Locator(".lmx-checkin-card");
+        await day21.ClickAsync();
+        await AnswerHabitAsync(form, "exercise", "yes");
+        if (undoReset) await form.Locator("[data-checkin-reset]").ClickAsync();
+
+        await page.Locator(".lmx-checkin-switcher button[data-day='22']").ClickAsync();
+        await form.Locator("textarea").FillAsync("Day 22.");
+        await form.Locator("button[type=submit]").ClickAsync();
+        await Assertions.Expect(form).ToHaveAttributeAsync("data-original-note", "Day 22.");
+        await day21.ClickAsync();
+        if (undoReset) await form.GetByRole(AriaRole.Button, new() { Name = "Undo reset" }).ClickAsync();
+        await Assertions.Expect(form.Locator("[data-key=exercise] input[value='2']")).ToBeCheckedAsync();
+        Assert.True(await form.Locator("[data-key=sleep] input[value='0']").IsCheckedAsync());
+        Assert.Equal("Corrected in another tab.", await form.Locator("textarea").InputValueAsync());
     }
 
     [Fact]
@@ -428,15 +541,183 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.Equal("Changed before retry.", requests[1]["note"]!.GetValue<string>());
     }
 
+    [Fact]
+    public async Task CheckInMentions_ResizeFollowsOnlyTheKeyboardSelection()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var state = JsonSerializer.SerializeToNode(BuildParticipantState(
+            includeMentionParticipants: true, includeDiscussionIdentityParticipants: true))!.AsObject();
+        var page = await OpenCheckInWorkspaceAsync(context, state, direct: true);
+        var panel = page.Locator(".lmx-checkin-dialog-panel");
+        var note = panel.Locator("textarea:visible");
+        await note.FillAsync("Draft @");
+        await note.PressAsync("ArrowUp");
+        await PhoneKeyboardTapBrowserTests.AssertSuggestionSurvivesResizeAsync(note, panel.Locator(".lmx-mention-options"));
+        await page.SetViewportSizeAsync(844, 358);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await note.PressAsync("ArrowUp");
+        await Assertions.Expect(panel.Locator(".lmx-mention-options [aria-selected=true]")).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        Assert.True(await note.EvaluateAsync<bool>("""
+            el => el.scrollHeight <= el.clientHeight
+                && el.getBoundingClientRect().top >= el.closest('.lmx-checkin-fields').getBoundingClientRect().top + 2
+            """), "The one-line note and its focus ring must fit above the selected mention.");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(note).ToBeFocusedAsync();
+        await Assertions.Expect(note).ToHaveValueAsync("Draft @");
+        Assert.Equal(7, await note.EvaluateAsync<int>("e => e.selectionStart"));
+        await Assertions.Expect(panel.Locator("button[type='submit']:visible")).ToBeInViewportAsync(new() { Ratio = 1 });
+    }
+
     private static JsonObject CheckInWorkspaceState() => JsonSerializer.SerializeToNode(BuildParticipantState(includeMissedCatchUpDay: true))!.AsObject();
     private static JsonNode SavedCheckIn(string note, int value = 1) => JsonSerializer.SerializeToNode(new { sleep = value, exercise = value, nutrition = value, vices = value, note, images = Array.Empty<object>() })!;
+
+    [Theory]
+    [InlineData(390, 445, 100)]
+    [InlineData(768, 500, 100)]
+    [InlineData(1060, 445, 100)]
+    [InlineData(844, 390, 200)]
+    [InlineData(320, 390, 200)]
+    public async Task CheckIn_ReverseTabRevealsTheNoteAndResizeKeepsItsSelection(int width, int height, int textPercent)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height + 115 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var state = JsonSerializer.SerializeToNode(BuildParticipantState())!.AsObject();
+        var page = await OpenCheckInWorkspaceAsync(context, state, direct: true);
+        await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", textPercent);
+        var note = page.Locator(".lmx-checkin-dialog-panel textarea:visible");
+        await page.Locator("#lmxCheckinDialogClose").PressAsync("Shift+Tab");
+        await Assertions.Expect(note).ToBeFocusedAsync();
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await note.FillAsync("Unsent draft");
+        await note.EvaluateAsync("field => field.setSelectionRange(2, 6)");
+        await page.SetViewportSizeAsync(width, height);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await Assertions.Expect(note).ToBeFocusedAsync();
+        await Assertions.Expect(note).ToHaveValueAsync("Unsent draft");
+        Assert.Equal(new[] { 2, 6 }, await note.EvaluateAsync<int[]>("e => [e.selectionStart, e.selectionEnd]"));
+        Assert.True(await note.EvaluateAsync<bool>("""
+            e => {
+                const fields = e.closest('.lmx-checkin-fields');
+                const counter = fields.querySelector('[data-note-character-count]');
+                const edge = fields.getBoundingClientRect().left + fields.clientLeft + fields.clientWidth;
+                return counter.getBoundingClientRect().right <= edge - 4;
+            }
+            """), "Leave the last digit clear of the touch scrollbar.");
+        await Assertions.Expect(page.Locator(".lmx-checkin-dialog-panel button[type=submit]:visible")).ToBeInViewportAsync(new() { Ratio = 1 });
+        await note.FillAsync(string.Concat(Enumerable.Repeat("A note I have not sent. ", 9)));
+        await note.PressAsync("Control+Home");
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        Assert.Equal(0, await note.EvaluateAsync<int>("e => e.selectionStart"));
+        await note.PressAsync("Control+End");
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        Assert.True(await note.EvaluateAsync<bool>("e => e.selectionStart === e.value.length"));
+    }
+
+    [Fact]
+    public async Task CheckInDialog_ClosingRespectsTheNextFocusAfterASlowLoad()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var state = JsonSerializer.SerializeToNode(BuildParticipantState())!.AsObject();
+        await RouteCheckInWorkspaceAsync(context, state);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/longevitymaxxing/participant", async route =>
+        {
+            await release.Task;
+            await route.FallbackAsync();
+        });
+        var page = await context.NewPageAsync();
+        try
+        {
+            await page.GotoAsync("/longevitymaxxing?token=browser-token&checkin=1", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.Locator("header[role=banner] .header-link").First.FocusAsync();
+        }
+        finally { release.TrySetResult(); }
+        var close = page.Locator("#lmxCheckinDialogClose");
+        await Assertions.Expect(close).ToBeFocusedAsync();
+        await close.EvaluateAsync("""
+            button => {
+                button.click();
+                document.querySelector('header .join-game').focus();
+            }
+            """);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(page.Locator("header .join-game").First).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task ResizeDuringFocus_KeepsTheCheckInNoteAboveSave()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        await RouteCheckInWorkspaceAsync(context, JsonSerializer.SerializeToNode(BuildParticipantState())!.AsObject());
+        var frame = await SameFrameResizeBrowserTests.OpenFrameAsync(context, "/longevitymaxxing?token=browser-token&checkin=1", 390, 445);
+        var note = frame.Locator(".lmx-checkin-dialog-panel textarea:visible");
+        await frame.Locator("#lmxCheckinDialogClose").FocusAsync();
+        await SameFrameResizeBrowserTests.ResizeDuringFocusAsync(note);
+        await Assertions.Expect(note).ToBeFocusedAsync();
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+    }
+
+    [Theory]
+    [InlineData(350, ".lmx-dashboard-scroll")]
+    [InlineData(820, "#lmxBoardSection .lmx-board-scroll")]
+    public async Task SameFrameResize_KeepsTheLatestDayWithoutUndoingManualScroll(int width, string selector)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        await RouteCheckInWorkspaceAsync(context, JsonSerializer.SerializeToNode(BuildParticipantState(noEligibleDays: true))!.AsObject());
+        var frame = await SameFrameResizeBrowserTests.OpenFrameAsync(context, "/longevitymaxxing?token=browser-token", width, 720);
+        if (selector == ".lmx-dashboard-scroll")
+            await frame.Locator(".lmx-habit-history summary").ClickAsync();
+        var scroller = frame.Locator(selector);
+        await frame.WaitForFunctionAsync("""
+            selector => {
+                const e = document.querySelector(selector);
+                return e?.scrollLeft > 1 && e.scrollWidth - e.clientWidth - e.scrollLeft <= 1;
+            }
+            """, selector);
+        const string bounce = """
+            async e => {
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const width = frameElement.width;
+                const start = e.scrollLeft;
+                frameElement.width = 1380;
+                const expanded = e.scrollLeft;
+                frameElement.width = width;
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                return [start, expanded, e.scrollLeft];
+            }
+            """;
+        var positions = await scroller.EvaluateAsync<double[]>(bounce);
+        Assert.True(positions[1] < positions[0]);
+        Assert.InRange(positions[2], positions[0] - 1, positions[0] + 1);
+        await scroller.EvaluateAsync("e => e.scrollLeft = 0");
+        var manual = await scroller.EvaluateAsync<double[]>(bounce);
+        Assert.InRange(manual[2], 0, 1);
+
+        // Returning to the automatic position resumes following the latest day.
+        await scroller.EvaluateAsync("(e, left) => e.scrollLeft = left", positions[0]);
+        var resumed = await scroller.EvaluateAsync<double[]>(bounce);
+        Assert.InRange(resumed[2], positions[0] - 1, positions[0] + 1);
+    }
+
+    private static async Task RouteCheckInWorkspaceAsync(IBrowserContext context, JsonObject state)
+    {
+        await context.AddInitScriptAsync("localStorage.setItem('lmxAccessToken','browser-token')");
+        await context.RouteAsync("**/api/longevitymaxxing/state", r => FulfillJsonAsync(r, JsonSerializer.Serialize(BuildPublicState())));
+        await context.RouteAsync("**/api/longevitymaxxing/participant", r => FulfillJsonAsync(r, state.ToJsonString()));
+    }
 
     private static async Task<IPage> OpenCheckInWorkspaceAsync(IBrowserContext context, JsonObject? state = null, bool direct = false)
     {
         state ??= CheckInWorkspaceState();
-        await context.AddInitScriptAsync("localStorage.setItem('lmxAccessToken','browser-token')");
-        await context.RouteAsync("**/api/longevitymaxxing/state", r => FulfillJsonAsync(r, JsonSerializer.Serialize(BuildPublicState())));
-        await context.RouteAsync("**/api/longevitymaxxing/participant", r => FulfillJsonAsync(r, state.ToJsonString()));
+        await RouteCheckInWorkspaceAsync(context, state);
         var page = await context.NewPageAsync();
         await page.GotoAsync(direct ? "/longevitymaxxing?token=browser-token&checkin=1" : "/longevitymaxxing");
         await page.Locator(".lmx-checkin-card").WaitForAsync(new() { State = WaitForSelectorState.Attached });

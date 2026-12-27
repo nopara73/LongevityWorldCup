@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using LongevityWorldCup.Website.Business;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -36,6 +37,28 @@ public sealed class BrowserTestAppTests
         await factory.DisposeAsync();
 
         Assert.False(Directory.Exists(workingDirectory));
+    }
+
+    [Fact]
+    public async Task FailedRosterStartupDisposesTheHostAndPreservesTheFailure()
+    {
+        // The test server starts on another thread and can itself encounter
+        // a disposed provider. Exercise the application's own startup task directly.
+        var builder = WebApplication.CreateSlimBuilder();
+        var failure = new InvalidOperationException("Failed to load roster.");
+        IServiceProvider? provider = null;
+        builder.Services.AddSingleton<AthleteDataService>(services =>
+        {
+            provider = services;
+            throw failure;
+        });
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Website.Program.RunWebsiteAsync(builder, enableStartupBadgeRefresh: false));
+
+        Assert.Same(failure, error);
+        Assert.NotNull(provider);
+        Assert.Throws<ObjectDisposedException>(() => provider.GetService<AthleteDataService>());
     }
 
     [Theory]

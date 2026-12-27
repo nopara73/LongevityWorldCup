@@ -15,9 +15,9 @@ internal static partial class HomepagePodiumAssets
     // The podium, header, typography and layout keep their normal blocking styles.
     private static readonly HashSet<string> EnhancementStyles = new(StringComparer.Ordinal)
     {
-        "/vendor/font-awesome/6.7.2/css/all.min.css", "/css/icons.css", "/css/portrait-system.css",
+        "/vendor/font-awesome/6.7.2/css/all.min.css", "/versioned/css/icons.css", "/css/portrait-system.css",
         "/css/badges.css", "/css/mobile-roughness.css", "/css/flow-controls.css",
-        "/vendor/flag-icons/css/flag-icons.min.css", "/css/entry-journey.css",
+        "/versioned/vendor/flag-icons/css/flag-icons.min.css", "/css/entry-journey.css",
         "/css/prize-pool.css", "/css/merch-shelf.css", "/css/touch.css", "/css/pointer.css",
         "/css/motion.css", "/css/empty-state.css", "/css/form-controls.css", "/css/share-sheet.css",
         "/css/charts.css", "/css/scroll-choreography.css", "/css/image-viewer.css",
@@ -25,7 +25,7 @@ internal static partial class HomepagePodiumAssets
         "/css/leaderboard-filters.css", "/css/dark-system.css"
     };
 
-    public static string PrepareHead(string head, string? portrait, string preview)
+    public static string PrepareHead(string head, string? portrait, string preview, HtmlAssetPlaceholders assets)
     {
         // The populated homepage can paint its title with the metric-adjusted fallback
         // while Roboto loads on demand. Prioritize the full styles while the inline layout paints.
@@ -63,7 +63,7 @@ internal static partial class HomepagePodiumAssets
               })();
               </script>
               """;
-        return head.Replace("<!--FIRST-SCREEN-PRELOADS-->", preloads, StringComparison.Ordinal)
+        return head.Replace("<!--FIRST-SCREEN-PRELOADS-->", assets.Replace(preloads), StringComparison.Ordinal)
             .Replace("{{ICON_SCRIPT_LOADING}}", portrait is null ? "" : " defer", StringComparison.Ordinal);
     }
 

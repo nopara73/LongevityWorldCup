@@ -13,6 +13,7 @@ namespace LongevityWorldCup.Website.Controllers;
 public sealed class ProofPreviewController(ProofPreviewService previews) : ControllerBase
 {
     [HttpGet("{athlete}/{filename}")]
+    [HttpHead("{athlete}/{filename}")]
     public async Task<IActionResult> Get(string athlete, string filename, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";

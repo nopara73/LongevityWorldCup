@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Xml;
 using LongevityWorldCup.Website.ChatGpt;
+using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
@@ -17,6 +18,7 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
         new("/leaderboard", "leaderboard/leaderboard.html", "daily", 0.9m),
         new("/longevitymaxxing", "longevitymaxxing/longevitymaxxing.html", "daily", 0.7m),
         new("/events", "event-board/event-board.html", "daily", 0.8m),
+        new("/stories", "misc-pages/stories.html", "weekly", 0.7m),
         new("/media", "misc-pages/media.html", "monthly", 0.6m),
         new("/about", "misc-pages/about.html", "monthly", 0.6m),
         new("/history", "misc-pages/history.html", "monthly", 0.6m),
@@ -32,7 +34,6 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
         new(McpDiscovery.CardPath, null, "weekly", 0.2m),
         new(McpDiscovery.ManifestPath, null, "weekly", 0.2m),
         new("/plugin/support", null, "monthly", 0.3m),
-        new("/ai/index.md", null, "weekly", 0.2m),
         new("/ai/leaderboard.md", null, "daily", 0.5m),
         new("/ai/athlete-names.md", null, "daily", 0.4m),
         new("/swagger/index.html", null, "weekly", 0.3m),
@@ -61,30 +62,51 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
         "/league/crowd"
     ];
 
-    public string BuildXml()
+    internal sealed record Document(string Xml, ReadOnlyMemory<byte> Content, string ETag);
+    private sealed record PublishedSitemap(LeaderboardFactsService.FactsSnapshot Facts,
+        IReadOnlyDictionary<string, DateTimeOffset?> Dates, EventDataService.PublicFeedSnapshot? Feed, Document Document);
+    private PublishedSitemap? _published;
+
+    public string BuildXml() => GetDocument().Xml;
+
+    internal Document GetDocument()
     {
         var (facts, documents) = leaderboardFacts.CaptureCatalog();
+        var dates = freshness.RequestPageDates();
+        var feed = events?.PublicFeed;
+        var current = Volatile.Read(ref _published);
+        if (current is not null && ReferenceEquals(current.Facts, facts) &&
+            ReferenceEquals(current.Dates, dates) && ReferenceEquals(current.Feed, feed))
+            return current.Document;
+
+        DateTime? Modified(string path) => dates.GetValueOrDefault(
+            "page:" + SiteBaseUrl + new PathString(NormalizePath(path)).ToUriComponent())?.UtcDateTime;
+
         var entries = StaticRoutes.Select(route => new SitemapUrlEntry(route.Path,
-            documents.TryGetValue(route.Path, out var document) ? document.LastModifiedUtc?.UtcDateTime : GetLastModifiedUtcForPath(route.Path),
+            documents.TryGetValue(route.Path, out var document) ? document.LastModifiedUtc?.UtcDateTime : Modified(route.Path),
             route.ChangeFrequency, route.Priority)).ToList();
         var snapshot = facts.Leaderboard;
         foreach (var path in PublicLeaguePaths)
-            entries.Add(new SitemapUrlEntry(path, GetLastModifiedUtcForPath(path), "daily", 0.8m));
-        var archives = leaderboardFacts.GetArchivedProfilesByPath();
+            entries.Add(new SitemapUrlEntry(path, Modified(path), "daily", 0.8m));
+        var archives = facts.ArchivesByPath;
         var flags = snapshot.Rows.Select(row => row.Flag).Concat(archives.Values.Select(profile => profile["Flag"]?.GetValue<string>()));
         foreach (var flag in FlagRouteCatalog.BuildRoutes(flags))
-            entries.Add(new SitemapUrlEntry(flag.Path, GetLastModifiedUtcForPath(flag.Path), "daily", 0.7m));
+            entries.Add(new SitemapUrlEntry(flag.Path, Modified(flag.Path), "daily", 0.7m));
         foreach (var row in snapshot.Rows)
-            entries.Add(new SitemapUrlEntry(row.AthletePath, GetLastModifiedUtcForPath(row.AthletePath), "weekly", 0.6m));
+            entries.Add(new SitemapUrlEntry(row.AthletePath, Modified(row.AthletePath), "weekly", 0.6m));
         foreach (var path in archives.Keys)
-            entries.Add(new SitemapUrlEntry(path, GetLastModifiedUtcForPath(path), "yearly", 0.4m));
-        if (events is not null)
-            foreach (var slug in events.PublicFeed.Highlights.Keys)
+            entries.Add(new SitemapUrlEntry(path, Modified(path), "yearly", 0.4m));
+        if (feed is not null)
+            foreach (var slug in feed.Highlights.Keys)
             {
                 var path = HighlightArticle.PathFor(slug);
-                entries.Add(new SitemapUrlEntry(path, GetLastModifiedUtcForPath(path), "monthly", 0.6m));
+                entries.Add(new SitemapUrlEntry(path, Modified(path), "monthly", 0.6m));
             }
-        return BuildXml(entries);
+        var xml = BuildXml(entries);
+        var bytes = Encoding.UTF8.GetBytes(xml);
+        var publication = new Document(xml, bytes, PublicGetCacheHeaders.BuildWeakContentETag(bytes));
+        Volatile.Write(ref _published, new PublishedSitemap(facts, dates, feed, publication));
+        return publication;
     }
 
     public DateTime? GetLastModifiedUtcForPath(string path) => freshness.GetLastModifiedUtc(NormalizePath(path));

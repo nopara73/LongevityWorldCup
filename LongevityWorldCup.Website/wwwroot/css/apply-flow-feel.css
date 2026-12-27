@@ -24,8 +24,9 @@
     body[data-convergence-stage] #mainProgressBar .stage-label { overflow-wrap: normal; white-space: nowrap; }
 }
 
+/* Room for the camera and lab stops, which stand taller than the meter. */
 .convergence-stage-layout .sub-progress-container .stages {
-    padding-block: 4px;
+    padding-block: 12px;
 }
 
 .convergence-stage-layout .sub-progress-container .stage.active {
@@ -44,6 +45,11 @@
     background: var(--lwc-accent);
     box-shadow: 0 0 0 3px var(--lwc-surface), 0 0 0 7px var(--lwc-accent-soft);
     box-sizing: border-box;
+}
+
+/* At the camera and lab stops the stop itself is the marker. */
+.convergence-stage-layout .sub-progress-container .stage[data-kit].active::after {
+    content: none;
 }
 
 /* The last stage is the finish: its marker turns into a hollow finish ring. */
@@ -78,6 +84,45 @@ body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-contain
         transition-duration: 420ms;
         transition-timing-function: var(--lwc-ease-standard);
     }
+
+    /* A stop lights as the fill reaches it and swells once when it is the step. */
+    .convergence-stage-layout .sub-progress-kit {
+        transition: background-color var(--lwc-motion-base) var(--lwc-ease-standard) 300ms,
+            border-color var(--lwc-motion-base) var(--lwc-ease-standard) 300ms,
+            color var(--lwc-motion-base) var(--lwc-ease-standard) 300ms,
+            box-shadow var(--lwc-motion-base) var(--lwc-ease-standard) 300ms;
+    }
+
+    .convergence-stage-layout .sub-progress-container .stage[data-kit].active .sub-progress-kit {
+        animation: apply-kit-reach 420ms 300ms var(--lwc-ease-pop) both;
+    }
+
+    /* Once per visit, the stops still ahead ring out so the athlete sees what to have ready. */
+    .sub-progress-container.is-kit-call .stage[data-kit="photo"]:not([data-kit-ready], .active, .completed) .sub-progress-kit,
+    body:not(.proof-upload-has-proofs) .sub-progress-container.is-kit-call .stage[data-kit="proof"]:not(.active, .completed) .sub-progress-kit {
+        animation: apply-kit-call 760ms var(--kit-delay, 900ms) var(--lwc-ease-standard) both;
+    }
+
+    .sub-progress-container .stage[data-kit="proof"] {
+        --kit-delay: 1080ms;
+    }
+
+    /* A stop's check arrives like a finished field's. */
+    .convergence-stage-layout .sub-progress-kit::after {
+        animation: apply-check-in var(--lwc-motion-move) var(--lwc-ease-pop) backwards;
+    }
+}
+
+@keyframes apply-kit-reach {
+    0% { scale: 1; }
+    45% { scale: 1.16; }
+    100% { scale: 1; }
+}
+
+@keyframes apply-kit-call {
+    0% { scale: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--lwc-accent) 50%, transparent); }
+    30% { scale: 1.14; }
+    100% { scale: 1; box-shadow: 0 0 0 14px transparent; }
 }
 
 @keyframes apply-segment-glint {
@@ -288,6 +333,22 @@ body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-contain
 
 /* ---------- Proof stage: pages and tracker as one sheet ---------- */
 
+/* Keep the two-page preview and its zoom controls together at phone zoom. */
+@media (max-width: 195px) {
+    body[data-convergence-stage] .proof-review-dialog {
+        .proof-review-toolbar { gap: 3px; padding: 4px; }
+        .proof-review-close { padding-inline: 6px; }
+        .proof-review-position { padding-inline: 5px; }
+        .proof-review-filmstrip { padding: 4px; }
+        .proof-review-thumb { height: 44px; }
+        .proof-edit-controls { padding: 4px 4px max(4px, env(safe-area-inset-bottom)); }
+        .proof-edit-actions { gap: 3px; }
+        .proof-edit-zoom { flex: 1 1 100%; flex-wrap: wrap; }
+        .proof-edit-fit { white-space: normal; padding: 1px; }
+        .proof-edit-status { margin-top: 2px; }
+    }
+}
+
 /* Once pages arrive, the tracker continues the pages panel: one border, one
    radius, its band as the seam, instead of a second box stacked below. */
 body[data-convergence-stage] #proofImageContainer:has(.proof-page-grid > *):has(+ #biomarker-checklist:not(:empty)) {
@@ -446,3 +507,129 @@ body[data-convergence-stage] #biomarker-checklist .biomarker-item > span {
     35% { transform: scale(1.22) rotate(-8deg); }
     100% { transform: none; }
 }
+
+/* ---------- A proof file that cannot be used ---------- */
+
+/* One line for each reason, under the buttons that picked the files. */
+#proofUploadSection > .upload-problem:not(:empty) {
+    margin-top: var(--lwc-space-3);
+    white-space: pre-line;
+}
+
+/* ---------- The problem field keeps its mark while it has focus ---------- */
+
+/* The last step opens the first field that needs a fix and focuses it. */
+#inputForm label:has(+ :is(input, select, textarea)[aria-invalid="true"]:focus),
+#inputForm label:has(+ .autocomplete-container input[aria-invalid="true"]:focus) {
+    color: var(--lwc-danger);
+}
+
+#inputForm :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), select, textarea)[aria-invalid="true"]:focus {
+    border-color: var(--lwc-danger);
+    outline-color: var(--lwc-danger);
+    box-shadow: 0 0 0 3px var(--lwc-danger-soft);
+}
+
+/* Leave room between the sticky progress bar and actions for a control
+   and two lines of feedback, including at enlarged text sizes. */
+@media (max-height: 360px) and (orientation: landscape) {
+    body[data-convergence-stage] > .convergence-actions.flow-action-stack--docked {
+        padding-block: 6px calc(6px + env(safe-area-inset-bottom));
+    }
+
+    body[data-convergence-stage] > .convergence-actions.flow-action-stack--docked > .flow-action,
+    #profileUploadSection .flow-action {
+        min-height: 44px;
+        padding-block: 6px;
+    }
+}
+
+/* Someone already on the board meets their own row under the name, as the
+   athlete picker draws it: portrait, name, flag and division. It leads to
+   their update, which opens with the sheet they just typed. */
+.application-athlete-match[hidden] { display: none; }
+.application-athlete-match {
+    grid-column: 1 / -1;
+    margin: 0.35rem 0 0.9rem;
+}
+.application-athlete-match-row {
+    display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.7rem;
+    min-height: 52px;
+    padding: 0.4rem 0.75rem 0.4rem 0.45rem;
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-md, 8px);
+    background: var(--lwc-surface);
+    box-shadow: var(--lwc-shadow-sm);
+    color: var(--lwc-ink);
+    text-decoration: none;
+    transition: background-color 160ms var(--lwc-ease-standard, ease), box-shadow 160ms var(--lwc-ease-standard, ease);
+}
+.application-athlete-match-row:hover,
+.application-athlete-match-row:focus-visible {
+    background: var(--lwc-accent-soft);
+    box-shadow: inset 3px 0 var(--lwc-accent), var(--lwc-shadow-sm);
+}
+.application-athlete-match-thumb {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-pill, 999px);
+    background: var(--lwc-surface-muted);
+    object-fit: cover;
+    object-position: center 20%;
+    transition: box-shadow 160ms var(--lwc-ease-standard, ease);
+}
+.application-athlete-match-row:hover .application-athlete-match-thumb,
+.application-athlete-match-row:focus-visible .application-athlete-match-thumb {
+    box-shadow: 0 0 0 2px var(--lwc-surface), 0 0 0 4px var(--lwc-accent);
+}
+.application-athlete-match-details {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    min-width: 0;
+    gap: 0.2rem 0.7rem;
+}
+.application-athlete-match-name {
+    flex: 1 1 7rem;
+    min-width: 0;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+.application-athlete-match-meta {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--lwc-muted);
+}
+.application-athlete-match-meta .fas { font-size: 0.85rem; }
+.application-athlete-match-go {
+    flex: none;
+    color: var(--lwc-accent);
+    transition: transform 180ms var(--lwc-ease-standard, ease);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .application-athlete-match:not([hidden]) {
+        animation: application-athlete-match-in 220ms var(--lwc-ease-standard, ease-out) both;
+    }
+    .application-athlete-match-row:hover .application-athlete-match-go { transform: translateX(3px); }
+}
+@keyframes application-athlete-match-in {
+    from { opacity: 0; transform: translateY(-4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .application-athlete-match-row,
+    .application-athlete-match-thumb,
+    .application-athlete-match-go { transition: none; }
+}
+:root[data-lwc-motion="off"] .application-athlete-match:not([hidden]) { animation: none; }

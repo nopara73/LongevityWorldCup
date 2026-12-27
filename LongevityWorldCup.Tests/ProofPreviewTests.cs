@@ -92,6 +92,22 @@ public sealed class ProofPreviewTests : IDisposable
     }
 
     [Fact]
+    public async Task TruncatedCacheEntryIsRebuiltFromTheUnchangedOriginal()
+    {
+        WriteImage(Color.White, 120, 160);
+        using var service = CreateService();
+        var preview = Assert.IsType<ProofPreview>(await service.GetAsync("preview_test", "proof_1.png", default));
+        var complete = File.ReadAllBytes(preview.Path);
+        File.WriteAllBytes(preview.Path, complete[..24]);
+
+        var repaired = await service.GetAsync("preview_test", "proof_1.png", default);
+
+        Assert.Equal(preview, repaired);
+        Assert.Equal(complete, File.ReadAllBytes(preview.Path));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(preview.Path)!, "*.tmp"));
+    }
+
+    [Fact]
     public async Task ConcurrentRequestsPublishOneCompletePreviewWithoutUpscalingSmallImages()
     {
         WriteImage(Color.White, 120, 160);
@@ -180,13 +196,18 @@ public sealed class ProofPreviewTests : IDisposable
         File.WriteAllText(Source + ".gz", "not an image");
         using var factory = new TestWebApplicationFactory(builder => builder.UseWebRoot(_root));
         using var client = factory.CreateClient();
-        var response = await client.GetAsync("/api/proof-previews/preview_test/proof_1.png?v=original");
+        const string path = "/api/proof-previews/preview_test/proof_1.png?v=original";
+        using var response = await client.GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("image/webp", response.Content.Headers.ContentType?.MediaType);
         Assert.True(response.Headers.CacheControl?.Public);
         using var image = Image.Load(await response.Content.ReadAsByteArrayAsync());
         Assert.InRange(image.Width, 1, 640);
-        using var conditional = new HttpRequestMessage(HttpMethod.Get, "/api/proof-previews/preview_test/proof_1.png?v=original");
+        using var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, path));
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+        Assert.Equal(response.Headers.ETag, head.Headers.ETag);
+        Assert.Empty(await head.Content.ReadAsByteArrayAsync());
+        using var conditional = new HttpRequestMessage(HttpMethod.Get, path);
         conditional.Headers.IfNoneMatch.Add(response.Headers.ETag!);
         Assert.Equal(HttpStatusCode.NotModified, (await client.SendAsync(conditional)).StatusCode);
         var athletes = JsonNode.Parse(await client.GetStringAsync("/api/data/athletes"))!.AsArray();

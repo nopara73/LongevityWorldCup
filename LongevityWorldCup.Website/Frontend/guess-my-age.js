@@ -27,6 +27,7 @@ function setGmaChronoHeadingVisible(visible) {
 const gmaStatus = document.getElementById('gmaStatus');
 
 const modalContent = document.querySelector('#detailsModal .modal-content');
+const gmaProfileLabel = modalContent.closest('#detailsModal').getAttribute('aria-labelledby');
 const gmaActions = gmaCard.querySelector('.gma-actions');
 const gmaSubmitBtn = gmaActions.querySelector('.gma-btn--primary');
 const gmaPayoffRegion = document.getElementById('gmaPayoffRegion');
@@ -59,6 +60,7 @@ let gmaPortraitGlide = null;
 const gmaMotionEphemera = new Map();
 let gmaSparkController = null;
 let gmaBannerController = null;
+let gmaMiss = null;
 
 function cancelGmaPortraitGlide() {
     gmaPortraitGlide?.cancel();
@@ -67,6 +69,8 @@ function cancelGmaPortraitGlide() {
 
 function cancelGmaPresentation() {
     gmaPresentationGeneration += 1;
+    gmaMiss?.cancel();
+    gmaMiss = null;
     cancelGmaExactJackpot();
     cancelGmaTrollTakeover();
 
@@ -142,7 +146,20 @@ const resetObserver = new MutationObserver(mutations => {
             || profileImageId !== gmaObservedProfileImageId
             || guessModeWasAbsentDuringBatch);
 
+    if (gmaWasGuessMode && (openedOrChangedAthlete || !isGuessMode || isUnavailable)) {
+        // Reattach the editor to release its native undo history. Clearing the
+        // value alone lets Redo bring a previous round's guess back.
+        gmaComposition = null;
+        resetGmaEntryHistory();
+        document.removeEventListener('beforeinput', keepGmaHistoryInGame);
+        window.visualViewport?.removeEventListener('resize', fitGmaStatus);
+    }
+
     if (openedOrChangedAthlete) {
+        document.addEventListener('beforeinput', keepGmaHistoryInGame);
+        window.visualViewport?.addEventListener('resize', fitGmaStatus);
+        // A hidden heading still names a dialog when referenced by aria-labelledby.
+        modal.setAttribute('aria-labelledby', heading.id);
         cancelGmaPresentation();
         setGuessMyAgeParam(true);
         // hide the chrono prompt again
@@ -160,7 +177,9 @@ const resetObserver = new MutationObserver(mutations => {
         modalContent.classList.remove('gma-motion-stopped');
         gmaCard.classList.remove('gma-done');
         gmaCard.style.removeProperty('--gma-exit-height');
-        gmaCard.classList.remove('is-submitting', 'is-revealing');
+        gmaCard.classList.remove('is-submitting', 'is-revealing', 'gma-controls-ready');
+        gmaCard.addEventListener('keydown', showGmaControls, { once: true });
+        gmaCard.addEventListener('pointerdown', showGmaControls, { once: true });
 
         const oldRealBubble = document.getElementById('gmaRealBubble');
         if (oldRealBubble) oldRealBubble.remove();
@@ -168,16 +187,18 @@ const resetObserver = new MutationObserver(mutations => {
         delete gmaCard.dataset.gmaReaction;
         modalContent.classList.remove('gma-handoff');
 
+        gmaThumbTap = null;
         gmaRange.value = gmaRange.defaultValue;
         gmaRange.disabled = false;
         gmaRange.style.pointerEvents = '';
         setGmaRangeResultState(false);
         syncRange();
-        gmaRange.focus({ preventScroll: true });
+        focusGmaControl(gmaRange);
 
         gmaCard.classList.remove('celebrate-exact', 'celebrate-better');
         clearGmaEphemera();
     } else if (!isGuessMode && gmaWasGuessMode) {
+        modal.setAttribute('aria-labelledby', gmaProfileLabel);
         cancelGmaPresentation();
         clearGmaEphemera();
         modalContent.classList.remove('gma-motion-stopped');
@@ -224,20 +245,40 @@ function mountGmaDial() {
     document.getElementById('modalProfilePic').after(gmaDial);
 }
 
+function gmaEntryAge() {
+    return /^\d{0,3}$/.test(gmaEntry.value) ? Number(gmaEntry.value) : NaN;
+}
+
+let gmaEntryHasHistory = false;
+let gmaCorrection = null;
+function resetGmaEntryHistory() {
+    gmaEntryHasHistory = false;
+    gmaCorrection = null;
+    gmaBubble.append(gmaEntry);
+}
+
 function syncRange(source) {
     if (!source) mountGmaDial();
     // Zero parks the thumb before the first year. Never let a range input
     // silently clamp a typed, out-of-range number to a submittable age.
     const typing = source === gmaEntry;
     if (typing) {
-        const age = Number(gmaEntry.value);
+        gmaEntryHasHistory = true;
+        const age = gmaEntryAge();
         gmaRange.value = age >= 1 && age <= +gmaRange.max ? String(age) : '0';
     }
     const value = gmaRange.valueAsNumber;
     const previous = Number(gmaBubble.dataset.age);
-    if (!typing) gmaEntry.value = value ? String(value) : '';
+    if (!typing) {
+        const text = value ? String(value) : '';
+        // A slider change supersedes the editor's Undo steps. Otherwise Redo
+        // can append stale digits to the new age. Reset only once per drag.
+        if (gmaEntryHasHistory && text !== gmaEntry.value) resetGmaEntryHistory();
+        gmaEntry.value = text;
+    }
     const invalid = !value && !!gmaEntry.value;
     gmaEntryError.hidden = !invalid;
+    if (invalid) fitGmaStatus();
     gmaEntry.setAttribute('aria-invalid', String(invalid));
     gmaRange.setAttribute('aria-valuetext', value ? value + (value === 1 ? ' year' : ' years') : 'No age selected');
     gmaSubmitBtn.disabled = !value;
@@ -247,7 +288,7 @@ function syncRange(source) {
     if (gmaDialHand) gmaDialHand.hidden = !value;
     gmaRange.dataset.visualAge = String(value);
     gmaBubble.dataset.age = String(value);
-    gmaNumber.value = gmaEntry.value || '?';
+    gmaNumber.value = /^\d{1,3}$/.test(gmaEntry.value) ? gmaEntry.value : '?';
 
     if (!source || !value) {
         // The reveal can leave explicit positions behind. A fresh round follows the native thumb again.
@@ -257,7 +298,11 @@ function syncRange(source) {
         gmaDialHand?.classList.remove('is-clicking');
         return;
     }
-    if (typing || value === previous || prefersReducedGmaMotion()) return;
+    if (!typing) rollGmaBubble(previous, value);
+}
+
+function rollGmaBubble(previous, value) {
+    if (value === previous || prefersReducedGmaMotion()) return;
     gmaBubble.classList.toggle('gma-roll-up', value > previous);
     gmaBubble.classList.toggle('gma-roll-down', value < previous);
     if (Math.floor(value / 10) !== Math.floor(previous / 10)) gmaDialHand?.classList.add('is-clicking');
@@ -269,6 +314,7 @@ gmaBubble.addEventListener('animationend', event => {
 });
 
 function setGmaRangeResultState(isResult) {
+    gmaTouchEdit = null;
     gmaEntry.disabled = isResult;
     if (isResult) {
         gmaRange.setAttribute('aria-hidden', 'true');
@@ -280,64 +326,383 @@ function setGmaRangeResultState(isResult) {
     gmaRange.inert = false;
 }
 
+// Keep the normal entrance until the player starts using the controls.
+function showGmaControls() {
+    gmaCard.classList.add('gma-controls-ready');
+}
+
+function isGmaMagnified() {
+    return window.visualViewport?.scale > 1;
+}
+
+// A pinch changes the visible width without changing the card's layout viewport.
+function fitGmaStatus(event) {
+    const invalid = !gmaEntryError.hidden;
+    if (!invalid && (gmaStatus.hidden || gmaStatus.classList.contains('gma-status--semantic'))) return;
+    const magnified = isGmaMagnified();
+    gmaCard.classList.toggle('gma-magnified', magnified);
+    if (magnified) gmaCard.style.setProperty('--gma-view-width', `${Math.floor(window.visualViewport.width)}px`);
+    else gmaCard.style.removeProperty('--gma-view-width');
+    // The message can move without resizing the card. Leave ordinary panning alone.
+    const focused = document.activeElement;
+    if (event && (focused === gmaStatus || focused === gmaSubmitBtn || (invalid && focused === gmaEntry)))
+        requestAnimationFrame(keepGmaFocusInView);
+}
+
+function revealGmaControl(control) {
+    // Normally only the dialog scrolls. With pinch zoom the browser must also
+    // pan its visual viewport, and the slider may be much wider than that view.
+    const magnified = isGmaMagnified();
+    const options = {
+        block: 'nearest',
+        inline: 'nearest',
+        behavior: 'instant',
+        container: magnified ? 'all' : 'nearest'
+    };
+    if (magnified && control === gmaSubmitBtn && !gmaStatus.hidden) gmaStatus.scrollIntoView(options);
+    if (magnified && control === gmaEntry && !gmaEntryError.hidden) gmaEntryError.scrollIntoView(options);
+    // A button can span a whole row. Show its label when its edges cannot both fit.
+    if (magnified && (control === gmaEntry || gmaActions.contains(control))
+        && control.offsetWidth > window.visualViewport.width) options.inline = 'center';
+    if (magnified && control === gmaRange) {
+        const view = window.visualViewport;
+        if (control.offsetTop + control.offsetHeight > view.height) {
+            // The whole bubble and thumb won't fit. Anchor the digits to the
+            // stationary track so the bubble's roll cannot move them off screen.
+            gmaNumber.scrollIntoView({ ...options, inline: 'center' });
+            control.style.scrollMargin = `${control.offsetTop - gmaNumber.offsetTop}px ${gmaNumber.offsetWidth / 2}px 0`;
+            control.scrollIntoView({ ...options, block: 'start' });
+            control.style.removeProperty('scroll-margin');
+        } else {
+            control.scrollIntoView({ ...options, block: 'center' });
+            if (gmaBubble.offsetWidth > view.width) gmaNumber.scrollIntoView({ ...options, inline: 'center' });
+            else gmaBubble.scrollIntoView(options);
+        }
+    } else control.scrollIntoView(options);
+}
+
+function focusGmaControl(control) {
+    if (control === gmaStatus || control === gmaSubmitBtn) fitGmaStatus();
+    control.focus({ preventScroll: true });
+    revealGmaControl(control);
+}
+
+// A shorter viewport can shrink the dialog and text zoom can grow the card.
+// Keep the current control in reach without refocusing or selecting its text.
+function keepGmaFocusInView() {
+    const control = document.activeElement;
+    if (gmaCard.classList.contains('gma-done') || !modalContent.classList.contains('guess-mode')) return;
+    if (!modalContent.classList.contains('gma-result-ready')) {
+        if (gmaCard.contains(control)) revealGmaControl(control);
+        return;
+    }
+
+    // Scrolling to Close alone can hide both ages on short or zoomed screens.
+    // The guess hangs lowest, under the ruler. Measure where the ruler comes to rest.
+    const answer = gmaSliderWrap.querySelector('#gmaRealBubble.is-settled');
+    if (!answer || control?.id !== 'closeAthleteDetailsModal') return;
+    const slide = Number.parseFloat(getComputedStyle(gmaSliderWrap).translate.split(' ')[1]) || 0;
+    const bottom = gmaBubble.getBoundingClientRect().bottom - slide + 4;
+    const overflow = bottom + modalContent.scrollTop - modalContent.getBoundingClientRect().bottom;
+    answer.classList.toggle('gma-needs-scroll', overflow > 0);
+    modalContent.scrollTo({ top: Math.max(0, Math.ceil(overflow)), behavior: 'instant' });
+}
+
 // Keep native range dragging and keyboard navigation. A stationary thumb
 // tap opens the same numeric editor as tapping the bubble.
+const GMA_TAP_SLOP_PX = 10;
 let gmaThumbTap = null;
+let gmaTouchEdit = null;
+
+// Follow keyboard focus and the moving number after native editing, never a drag.
+let gmaFocusFrame = 0;
+function followGmaZoomedFocus(event) {
+    const control = event.target;
+    if (gmaTouchEdit || event.isComposing || !isGmaMagnified() || !control.matches(':focus-visible')) return;
+    // A key and the resulting input can arrive in the same frame.
+    if (gmaFocusFrame) cancelAnimationFrame(gmaFocusFrame);
+    gmaFocusFrame = requestAnimationFrame(() => {
+        gmaFocusFrame = 0;
+        if (!gmaTouchEdit && document.activeElement === control) keepGmaFocusInView();
+    });
+}
+gmaCard.addEventListener('focusin', followGmaZoomedFocus);
+gmaCard.addEventListener('input', followGmaZoomedFocus);
+// Some keyboards send their last input while composition is still active.
+gmaCard.addEventListener('compositionend', followGmaZoomedFocus);
+
+// A quick key press can reveal the number while the dialog is still moving.
+// Its entrance transform changes the visible bounds without firing a resize.
+modalContent.addEventListener('animationend', event => {
+    if (event.animationName !== 'athlete-frame-in' && event.animationName !== 'gma-game-enter') return;
+    if (!gmaTouchEdit && isGmaMagnified() && gmaCard.querySelector(':focus-visible')) keepGmaFocusInView();
+});
+
+// Native sliders can change on first contact, before the browser recognizes
+// a scroll or a second finger. Keep the original entry, even if invalid.
+function cancelGmaTouchEdit() {
+    gmaThumbTap = null;
+    if (!gmaTouchEdit || gmaTouchEdit.cancelled) return;
+    gmaTouchEdit.cancelled = true;
+    gmaEntry.value = gmaTouchEdit.entry;
+    syncRange(gmaEntry);
+}
+
+// On wide screens a second contact can land on the dialog backdrop.
+modalContent.closest('#detailsModal').addEventListener('touchstart', event => {
+    if (event.target === gmaRange && (!gmaTouchEdit || event.touches.length === 1)) {
+        gmaTouchEdit = { entry: gmaEntry.value, age: gmaRange.value };
+    }
+    if (gmaTouchEdit && event.touches.length > 1) cancelGmaTouchEdit();
+}, { passive: true });
+
+function endGmaTouchEdit(event) {
+    if (event.type === 'touchcancel') cancelGmaTouchEdit();
+    if (Array.from(event.touches).some(touch => touch.target === gmaRange)) return;
+    const edit = gmaTouchEdit;
+    gmaTouchEdit = null;
+    // A thumb can fit at the screen edge while a digit falls outside it.
+    // Reveal the number only after the player finishes a real change.
+    if (edit && !edit.cancelled && edit.age !== gmaRange.value && isGmaMagnified()
+        && document.activeElement === gmaRange) {
+        const label = gmaBubble.offsetWidth > window.visualViewport.width ? gmaNumber : gmaBubble;
+        label.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    }
+}
+gmaRange.addEventListener('touchend', endGmaTouchEdit);
+gmaRange.addEventListener('touchcancel', endGmaTouchEdit);
+
 gmaRange.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0) return;
-    gmaThumbTap = event.pointerId;
+    gmaThumbTap = { id: event.pointerId, x: event.clientX, y: event.clientY };
     gmaRange.focus({ preventScroll: true });
 });
 gmaRange.addEventListener('input', () => {
     gmaThumbTap = null;
+    // The remaining finger can still generate native input after cancellation.
+    if (gmaTouchEdit?.cancelled) {
+        gmaRange.value = gmaTouchEdit.age;
+        return;
+    }
     syncRange(gmaRange);
 });
-gmaRange.addEventListener('pointercancel', () => { gmaThumbTap = null; });
+// Dragging against an endpoint can leave the value unchanged and fire no input.
+gmaRange.addEventListener('pointermove', event => {
+    const tap = gmaThumbTap;
+    if (tap && event.pointerId === tap.id && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > GMA_TAP_SLOP_PX)
+        gmaThumbTap = null;
+});
+gmaRange.addEventListener('pointercancel', cancelGmaTouchEdit);
 gmaRange.addEventListener('pointerup', event => {
-    if (event.pointerId === gmaThumbTap) gmaEntry.focus({ preventScroll: true });
+    if (event.pointerId === gmaThumbTap?.id) focusGmaControl(gmaEntry);
     gmaThumbTap = null;
 });
+
+function normalizeGmaDigits(text) {
+    // Accept spacing and direction marks around an age, never between digits.
+    const digits = text.match(/^[\s\p{Bidi_Control}]*(\p{Decimal_Number}{1,3})[\s\p{Bidi_Control}]*$/u)?.[1];
+    // Decimal digits are encoded in ordered sets of ten. Adjacent sets (such
+    // as mathematical digits) share a run. Don't convert other numbers like ½.
+    return digits?.replace(/\p{Decimal_Number}/gu, digit => {
+        if (/\d/.test(digit)) return digit;
+        const code = digit.codePointAt(0);
+        let first = code;
+        while (/\p{Decimal_Number}/u.test(String.fromCodePoint(first - 1))) first--;
+        return String((code - first) % 10);
+    });
+}
+
+function insertGmaDigits(digits, replace) {
+    if (replace) gmaEntry.select();
+    // A native text insertion preserves undo and advances the caret even
+    // when the first digit matches the selected guess.
+    try {
+        if (document.activeElement === gmaEntry && document.execCommand('insertText', false, digits)) return;
+    } catch { /* Use the input's editing API when the command isn't supported. */ }
+    gmaEntry.setRangeText(digits, gmaEntry.selectionStart, gmaEntry.selectionEnd, 'end');
+    syncRange(gmaEntry);
+}
+
+// Undo can target a field behind the dialog or a disabled entry mid-reveal.
+// Listen during the round because beforeinput fires on the history target.
+function keepGmaHistoryInGame(event) {
+    if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
+    if (event.target === gmaEntry && !gmaEntry.disabled) return;
+    const focus = document.activeElement;
+    // Tab can move to the dialog itself while the controls are disabled.
+    if (focus === document.body || modalContent.closest('#detailsModal').contains(focus)) event.preventDefault();
+}
+
+// The first or last key of a composition may report only keyCode 229.
+// Leave candidate selection and confirmation to the input method.
+function isGmaCompositionKey(event) {
+    return event.isComposing || event.keyCode === 229;
+}
+
+function normalizeGmaCorrection(event) {
+    const { value, selectionStart, selectionEnd } = gmaEntry;
+    const back = event.inputType === 'deleteContentBackward';
+    const forward = event.inputType === 'deleteContentForward';
+    if ((!back && !forward && !event.data) || !/\P{ASCII}/u.test(value)) return false;
+    // A deletion or replacement can turn an invalid entry into localized
+    // digits. Convert them as part of this edit so Undo restores the original.
+    let left = value.slice(0, selectionStart);
+    let right = value.slice(selectionEnd);
+    if (selectionStart === selectionEnd) {
+        if (back) left = left.replace(/.$/u, '');
+        if (forward) right = right.replace(/^./u, '');
+    }
+    left += event.data || '';
+    const raw = left + right;
+    if (raw === value || !/^\p{Decimal_Number}{1,3}$/u.test(raw)) return false;
+    const digits = normalizeGmaDigits(raw);
+    if (digits === raw) return false;
+    event.preventDefault();
+    insertGmaCorrection(digits, Array.from(left).length);
+    return true;
+}
+
+function insertGmaCorrection(digits, caret) {
+    insertGmaDigits(digits, true);
+    // A whole-field replacement leaves Redo's caret at the end.
+    gmaEntry.setSelectionRange(caret, caret);
+    gmaCorrection = caret < digits.length ? { digits, caret } : null;
+}
 
 // Mobile WebKit may collapse the selection after a tap. The first digit
 // replaces the old guess unless the player explicitly moved the caret.
 let gmaReplaceEntry = false;
 gmaEntry.addEventListener('pointerdown', () => { gmaReplaceEntry = false; });
+gmaSliderWrap.addEventListener('keydown', event => {
+    if (isGmaCompositionKey(event)) return;
+    const move = event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End';
+    // Word and line navigation also moves the caret with Ctrl, Option or Command.
+    if (move && event.target === gmaEntry) gmaReplaceEntry = false;
+    // Moving the caret or pressing against a slider limit fires no input.
+    if (move || (event.target === gmaRange && (event.key === 'PageUp' || event.key === 'PageDown')))
+        followGmaZoomedFocus(event);
+});
 gmaEntry.addEventListener('focus', () => {
     gmaReplaceEntry = !!gmaEntry.value;
     gmaEntry.select();
 });
 gmaEntry.addEventListener('beforeinput', event => {
-    if (gmaReplaceEntry && event.cancelable && /^\d{1,3}$/.test(event.data)) {
+    const replace = gmaReplaceEntry;
+    gmaReplaceEntry = false;
+    if (!event.cancelable || event.isComposing) return;
+    if (!replace && normalizeGmaCorrection(event)) return;
+    if (!event.data) return;
+    const digits = normalizeGmaDigits(event.data);
+    if (digits && (replace || digits !== event.data)) {
+        // Trimming a fragment can join separate numbers. Leave an invalid
+        // edit intact so the player can see and correct the separator.
+        const { value, selectionStart, selectionEnd } = gmaEntry;
+        if (!replace && !normalizeGmaDigits(value.slice(0, selectionStart) + event.data + value.slice(selectionEnd))) return;
         event.preventDefault();
-        gmaEntry.value = event.data;
-        gmaEntry.setSelectionRange(event.data.length, event.data.length);
-        syncRange(gmaEntry);
+        insertGmaDigits(digits, replace);
     }
-    gmaReplaceEntry = false;
 });
-gmaEntry.addEventListener('input', () => {
+let gmaComposition = null;
+gmaEntry.addEventListener('compositionstart', () => {
+    const { value, selectionStart, selectionEnd } = gmaEntry;
+    gmaComposition = { value, start: selectionStart, end: selectionEnd };
+});
+
+function replayGmaComposition(prior, text, raw, digits, caret) {
+    if (!prior || !text || document.activeElement !== gmaEntry) return;
+    const { value, start, end } = prior;
+    const left = value.slice(0, start);
+    const right = value.slice(end);
+    if (left + text + right !== raw) return;
+
+    // Undo only the native IME edit observed in this focused entry. Assigning
+    // .value alone leaves stale digits that Redo can append to a later guess.
+    if (prior.edited === raw && raw !== value) {
+        try { document.execCommand('undo'); } catch { /* Restore the entry below. */ }
+    }
+    if (gmaEntry.value !== value) gmaEntry.value = value;
+    const committed = normalizeGmaDigits(text);
+    if (committed && left + committed + right === digits) {
+        gmaEntry.setSelectionRange(start, end);
+        insertGmaDigits(committed, false);
+    } else {
+        // Correcting an invalid guess may also normalize the other digits.
+        insertGmaCorrection(digits, caret);
+    }
+}
+
+function readGmaEntry(event) {
     gmaReplaceEntry = false;
-    gmaEntry.value = gmaEntry.value.replace(/\D/g, '').slice(0, 3);
+    // Editing the value during composition cancels some phone keyboards' input.
+    if (event.isComposing) {
+        if (gmaComposition && event.isTrusted && event.inputType === 'insertCompositionText' && document.activeElement === gmaEntry)
+            gmaComposition.edited = gmaEntry.value;
+        gmaSubmitBtn.disabled = true;
+        return;
+    }
+    // Validate the entire edit, including completed IME input. Native maxlength
+    // can truncate a pasted age or split a digit before this point.
+    const prior = gmaComposition;
+    gmaComposition = null;
+    const raw = gmaEntry.value;
+    if (event.inputType === 'historyRedo' && gmaCorrection?.digits === raw)
+        gmaEntry.setSelectionRange(gmaCorrection.caret, gmaCorrection.caret);
+    if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') gmaCorrection = null;
+    const digits = normalizeGmaDigits(raw);
+    // Deleting a digit beside a separator, or replaying that deletion, must
+    // leave the separator in place. Backspace in "3 5" should leave "3 ".
+    const separator = /^[\s\p{Bidi_Control}]+$/u.test(event.data || '')
+        || (/^(delete|history)/.test(event.inputType) && /[\s\p{Bidi_Control}]/u.test(raw));
+    if (digits && digits !== raw && !separator) {
+        // Replacing the value sends the caret to the end. Restore its place
+        // by counting digits, since a single digit can occupy two code units.
+        const offset = index => raw.slice(0, index).match(/\p{Decimal_Number}/gu)?.length || 0;
+        const { selectionStart, selectionEnd, selectionDirection } = gmaEntry;
+        replayGmaComposition(prior, event.data, raw, digits, offset(selectionStart));
+        if (gmaEntry.value !== digits) gmaEntry.value = digits;
+        gmaEntry.setSelectionRange(offset(selectionStart), offset(selectionEnd), selectionDirection);
+    }
     syncRange(gmaEntry);
+}
+gmaEntry.addEventListener('input', readGmaEntry);
+gmaEntry.addEventListener('compositionend', readGmaEntry);
+let gmaEnterHeld = false;
+modalContent.addEventListener('keyup', event => {
+    if (event.key === 'Enter') gmaEnterHeld = false;
 });
-gmaSliderWrap.addEventListener('keydown', event => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
-    if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') gmaReplaceEntry = false;
+modalContent.addEventListener('keydown', event => {
+    if (isGmaCompositionKey(event)) return;
+    const playing = modalContent.classList.contains('guess-mode');
+    if (event.key === 'Enter' && !event.repeat) gmaEnterHeld = playing;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    // Focus can move to Submit or Close before release. Skip also leaves guess mode.
+    if (event.key === 'Enter' && event.repeat && (playing || (gmaEnterHeld && event.target.id === 'closeAthleteDetailsModal'))) {
+        event.preventDefault();
+        return;
+    }
+    if (!playing || !gmaSliderWrap.contains(event.target)) return;
     if (event.key === 'Enter') {
         event.preventDefault();
         gmaSubmitBtn.click();
-    } else if (event.target === gmaRange && /^\d$/.test(event.key)) {
+    } else if (event.target === gmaRange && /^\p{Decimal_Number}$/u.test(event.key)) {
         event.preventDefault();
-        gmaEntry.focus({ preventScroll: true });
+        focusGmaControl(gmaEntry);
         gmaReplaceEntry = false;
-        gmaEntry.value = event.key;
-        syncRange(gmaEntry);
-    } else if (event.target === gmaEntry && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        insertGmaDigits(normalizeGmaDigits(event.key), true);
+    } else if (event.target === gmaEntry && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
         event.preventDefault();
-        const age = gmaRange.valueAsNumber + (event.key === 'ArrowUp' ? 1 : -1);
-        gmaRange.value = String(Math.max(1, age));
-        syncRange(gmaRange);
+        // Invalid input parks the slider at zero. Step from the typed number
+        // and only correct an out-of-range guess in the requested direction.
+        const age = gmaEntryAge();
+        if (!Number.isFinite(age)) return;
+        const up = event.key === 'ArrowUp';
+        if (gmaEntry.value && (up ? age > +gmaRange.max : age < 1)) return;
+        // Keep the step in the same native Undo history as typed digits.
+        const previous = gmaRange.valueAsNumber;
+        gmaRange.value = String(Math.max(1, age + (up ? 1 : -1)));
+        if (gmaEntry.value !== gmaRange.value) insertGmaDigits(gmaRange.value, true);
         gmaEntry.select();
+        rollGmaBubble(previous, gmaRange.valueAsNumber);
     }
 });
 syncRange();   // initialise bubble
@@ -353,6 +718,7 @@ function prefersReducedGmaMotion() {
 window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener('change', event => {
     if (!event.matches) return;
     if (modalContent.classList.contains('guess-mode')) modalContent.classList.add('gma-motion-stopped');
+    gmaMiss?.finish();
     cancelGmaMotionEphemera();
     cancelGmaExactJackpot();
     cancelGmaProfileHandoff();
@@ -413,6 +779,25 @@ function showGmaGap(guess, actual, tone) {
     gmaSliderWrap.insertBefore(gap, gmaBubble);
     gmaBubble.dataset.tone = tone;
 }
+
+// Text zoom and container changes can move the ages without resizing the window.
+if (typeof ResizeObserver === 'function') {
+    const focusObserver = new ResizeObserver(keepGmaFocusInView);
+    focusObserver.observe(modalContent);
+    focusObserver.observe(gmaCard);
+
+    // A magnified limit can wrap as the text size changes. Reserve its
+    // rendered height without measuring the ruler during input.
+    const limitObserver = new ResizeObserver(([hint]) => {
+        const height = hint.contentRect.height;
+        if (height) requestAnimationFrame(() => gmaSliderWrap.style.setProperty('--gma-limit-height', `${height}px`));
+    });
+    limitObserver.observe(gmaEntryError);
+}
+
+// If Tab moves focus while the dialog expands and shrinks in one frame,
+// ResizeObserver sees its original size and skips the focus check.
+window.addEventListener('resize', keepGmaFocusInView);
 
 function startGmaResultPrelude(presentation) {
     heading.style.display = 'none';
@@ -476,6 +861,186 @@ function startGmaResultPrelude(presentation) {
     });
 }
 
+// A miss uses the space vacated by the buttons. Draw in one fixed coordinate
+// system so resizing, text zoom and a hundred flying pills cost no layout reads.
+function makeGmaMiss(guess, actual) {
+    const older = guess > actual;
+    const years = Math.min(130, Math.abs(guess - actual));
+    const wild = years >= 10;
+    const face = older ? (wild ? '😱' : '😳') : (wild ? '😂' : '👀');
+    const icon = document.createElement('span');
+    icon.className = 'gma-miss-icon';
+    icon.setAttribute('aria-hidden', 'true');
+
+    const scene = document.createElement('canvas');
+    scene.className = 'gma-miss-scene';
+    scene.setAttribute('aria-hidden', 'true');
+    scene.width = 1080;
+    scene.height = 300;
+    const image = new Image();
+    const sheet = document.createElement('canvas');
+    const context = scene.getContext('2d');
+    let frame = 0;
+    let started = 0;
+    let stopped = prefersReducedGmaMotion();
+
+    function draw(now) {
+        if (!started) started = now;
+        const t = stopped ? 2 : Math.min(2, (now - started) / 1000);
+        context.setTransform(3, 0, 0, 3, 0, 0);
+        context.clearRect(0, 0, 360, 100);
+        drawGmaMiss(context, sheet, older, wild, years, t);
+        if (t < 2) frame = requestAnimationFrame(draw);
+        else gmaCard.removeEventListener('pointerdown', finish);
+    }
+
+    function finish(event) {
+        event?.preventDefault();
+        stopped = true;
+        cancelAnimationFrame(frame);
+        if (scene.isConnected) draw(0);
+    }
+
+    function play() {
+        if (!context) return;
+        function start() {
+            // Rasterize the vector sheet once, not once per pill on every frame.
+            sheet.width = image.naturalWidth;
+            sheet.height = image.naturalHeight;
+            const tiles = sheet.getContext('2d');
+            if (!tiles) return;
+            tiles.drawImage(image, 0, 0);
+            gmaCard.appendChild(scene);
+            if (!stopped) gmaCard.addEventListener('pointerdown', finish);
+            draw(performance.now());
+        }
+        if (image.complete && image.naturalWidth) start();
+        else image.onload = start;
+    }
+
+    function clearScene() {
+        image.onload = null;
+        cancelAnimationFrame(frame);
+        gmaCard.removeEventListener('pointerdown', finish);
+        scene.remove();
+    }
+
+    image.src = guessMyAgeAssets.reactions;
+    // Load the sheet during the count, but leave the thumb alone until it stops.
+    return {
+        land() {
+            icon.style.setProperty('--gma-frac', gmaRangeFraction(clampGmaAge(actual)));
+            icon.textContent = face;
+            gmaSliderWrap.appendChild(icon);
+        },
+        play,
+        finish,
+        cancel() {
+            clearScene();
+            icon.remove();
+        }
+    };
+}
+
+function drawGmaMiss(ctx, sheet, older, wild, years, time) {
+    // Tiles in gma-reactions.svg are 200px square. Motion ends at two seconds.
+    const progress = (start, duration) => Math.min(1, Math.max(0, (time - start) / duration));
+    const ease = p => 1 - (1 - p) ** 3;
+    const arc = p => Math.sin(Math.PI * p);
+    function stamp(tile, x, y, size, angle = 0) {
+        if (size <= 0) return;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle * Math.PI / 180);
+        ctx.drawImage(sheet, tile * 200, 0, 200, 200, -size / 2, -size / 2, size, size);
+        ctx.restore();
+    }
+
+    if (older) {
+        const tip = ease(progress(0, .4));
+        const fall = ease(progress(.88, .56));
+        const x = wild ? 100 - 61 * fall : 143 - 10 * fall;
+        stamp(0, x, 45 + 15 * fall, 72 - (wild ? 11 : 2) * fall, -88 + 123 * tip + (wild ? 121 : -49) * fall);
+        const cap = progress(0, .5);
+        stamp(1, x + 63 * cap, 21 + 42 * cap - 30 * arc(cap), 23 * (1 - cap), 812 * cap);
+        if (wild) {
+            const brake = arc(progress(1.1, .34));
+            const van = -60 + 170 * ease(progress(.64, .65));
+            stamp(2, van, 55 - brake * 6, 94, brake * 9);
+            stamp(3, van + 4, 23 - brake * 6, 38 + 4 * Math.sin(time * 16));
+        }
+    } else {
+        const hit = progress(.47, .58);
+        const reach = progress(.26, .21) ** 3;
+        const retract = ease(progress(.51, .43));
+        const target = wild ? 100 : 116;
+        const glove = 301 - (270 - target) * reach * (1 - retract) - (wild ? 28 : 49) * retract;
+        ctx.beginPath();
+        ctx.moveTo(352, 53);
+        for (let i = 1; i <= 12; i++) {
+            ctx.lineTo(352 - (330 - glove) * i / 12, i % 2 ? 44 : 62);
+        }
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#8199a6';
+        ctx.stroke();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#d4e8ee';
+        ctx.stroke();
+        ctx.fillStyle = '#8199a6';
+        ctx.fillRect(348, 36, 10, 34);
+        ctx.save();
+        ctx.translate(glove, 53);
+        ctx.scale(-1, 1);
+        stamp(7, 0, 0, (wild ? 84 : 65) + 12 * arc(progress(.28, .33)), wild ? -10 : 0);
+        ctx.restore();
+        const knockedOut = wild && hit > 0;
+        const x = target - (wild ? 39 * ease(hit) : 25 * arc(hit));
+        const y = 57 - (wild ? 20 : 9) * arc(hit) + (wild ? 5 : 0) * ease(hit);
+        stamp(knockedOut ? 9 : 8, x, y, knockedOut ? 68 : 77, wild ? -446 * ease(hit) : -25 * arc(hit));
+        const flash = progress(.44, .25);
+        if (flash < 1) stamp(10, target, 45, (wild ? 94 : 55) * arc(flash));
+        if (knockedOut) {
+            const orbit = progress(.68, .33);
+            ctx.beginPath();
+            ctx.ellipse(x, 20, 27 * orbit, 6 * orbit, -.13, 0, Math.PI * 2);
+            ctx.strokeStyle = '#ffde6f';
+            ctx.stroke();
+            for (let i = 0; i < 3; i++) {
+                const angle = time * 7 + i * 2 * Math.PI / 3;
+                stamp(11, x + Math.cos(angle) * 27, 20 + Math.sin(angle) * 6, 17 * orbit, time * 200);
+            }
+        }
+    }
+
+    // One pill or star per year. The three orbiting stars count toward a KO.
+    // A row two pieces shorter than the last needs r * (columns - r + 1) slots.
+    const count = years - (!older && wild ? 3 : 0);
+    const rows = Math.ceil(Math.sqrt(count / 2.5));
+    const columns = Math.ceil(count / rows) + rows - 1;
+    const step = Math.min(older ? 36 : 25, (older ? (wild ? 196 : 142) : 115) / Math.max(1, columns - 1));
+    const size = Math.min(older ? 35 : 24, step * (older ? 1.34 : 1.1));
+    const bottom = 96 - size * .45;
+    const lift = Math.min(size * .82, (bottom - 16) / Math.max(1, rows - 1));
+    const center = older ? (wild ? 243 : 219) : (wild ? 171 : 181);
+    for (let i = 0, row = 0; row < rows && i < count; row++) {
+        const length = Math.min(columns - 2 * row, count - i);
+        for (let column = 0; column < length; column++, i++) {
+            const delay = (older ? .26 : .47) + Math.min(.18, .68 / count) * i;
+            const p = progress(delay, .6 + .14 * gmaJackpotUnit(i, 3));
+            if (!p) continue;
+            const from = older ? (wild ? 125 : 168) : 112;
+            const x = center + (column - (length - 1) / 2) * step + (wild ? 4 * gmaJackpotUnit(i, 5) - 2 : 0);
+            const z = Math.min(1, p / .75);
+            const y = 49 + (bottom - lift * row - 49 - (wild ? 3 * gmaJackpotUnit(i, 4) : 0)) * z
+                - (12 + 20 * gmaJackpotUnit(i, 2)) * arc(z) - 6 * arc(Math.max(0, p * 4 - 3));
+            const tile = older ? 4 + i % 3 : (i % 7 === 2 ? 12 : 11);
+            stamp(tile, from + (x - from) * p, y, size * Math.min(1, p * 6),
+                (older ? (i % 2 ? 27 : -34) : i * 11) - 240 * (1 - p));
+        }
+    }
+}
+
 function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
     if (!isCurrentGmaPresentation(presentation)) return Promise.resolve(false);
 
@@ -498,39 +1063,22 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
     }
 
     const roundedActual = Math.round(clampGmaAge(actualAge));
-    const distance = Math.abs(roundedActual - roundedStart);
-    const isExact = distance === 0;
-    let detourAge = roundedActual;
-    if (isExact) {
-        const roomBelow = roundedActual - +gmaRange.min;
-        const roomAbove = +gmaRange.max - roundedActual;
-        detourAge = clampGmaAge(roundedActual + (roomAbove >= roomBelow ? 50 : -50));
-    } else if (distance < 50) {
-        const detourDistance = 50 - distance;
-        detourAge = clampGmaAge(
-            roundedStart + (Math.sign(roundedActual - roundedStart) * detourDistance));
-    }
-
-    const targets = detourAge !== roundedActual
-        ? [Math.round(detourAge), roundedActual]
-        : [roundedActual];
-    const segments = targets.map((target, index) => ({
-        start: index === 0 ? roundedStart : targets[index - 1],
-        end: target,
-        phase: index === 0 && targets.length > 1 ? 'detour' : targets.length > 1 ? 'return' : 'direct'
-    }));
-    const totalSteps = segments.reduce(
-        (total, segment) => total + Math.abs(segment.end - segment.start),
-        0);
-    const travelBudget = Math.min(
-        GMA_MAX_TRAVEL_MS,
-        Math.max(3200, 1900 + (totalSteps * 55)));
-    const delayWeights = Array.from(
-        { length: Math.max(totalSteps, 1) },
-        (_, index) => 0.3 + (0.7 * Math.pow((index + 1) / Math.max(totalSteps, 1), 2)));
-    const weightTotal = delayWeights.reduce((total, weight) => total + weight, 0);
-
-    realBubble.dataset.travelSteps = String(totalSteps);
+    // Neither the first direction nor its pace should give away the answer.
+    // Sweep toward the nearer end, turning inward when there isn't room there.
+    const below = roundedStart - Number(gmaRange.min);
+    const above = Number(gmaRange.max) - roundedStart;
+    const left = below >= 30 && (below <= above || above < 30);
+    const sweep = Math.min(50, Math.round((left ? below : above) * 2 / 3));
+    const turn = roundedStart + (left ? -sweep : sweep);
+    const remaining = Math.abs(roundedActual - turn);
+    const openingMs = 3200;
+    const finishMs = Math.min(GMA_MAX_TRAVEL_MS - openingMs, remaining * 75);
+    const travelBudget = openingMs + finishMs;
+    const segments = [
+        { start: roundedStart, end: turn, phase: 'detour', duration: openingMs },
+        { start: turn, end: roundedActual, phase: 'return', duration: finishMs }
+    ];
+    realBubble.dataset.travelSteps = String(sweep + remaining);
     realBubble.dataset.travelBudget = String(travelBudget);
 
     return new Promise(resolve => {
@@ -539,7 +1087,6 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
         let isFinished = false;
         let segmentIndex = 0;
         let currentAge = roundedStart;
-        let completedSteps = 0;
         const motionQuery = typeof window.matchMedia === 'function'
             ? window.matchMedia('(prefers-reduced-motion: reduce)')
             : null;
@@ -556,6 +1103,8 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
         function finishReveal(shouldSettle) {
             if (isFinished) return;
             isFinished = true;
+            gmaCard.removeEventListener('pointerdown', skipRun);
+            gmaCard.removeEventListener('keydown', skipRun);
             if (revealTimer) window.clearTimeout(revealTimer);
             if (revealFallbackTimer) window.clearTimeout(revealFallbackTimer);
             clearMotionListener();
@@ -568,6 +1117,15 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
 
         function cancelReveal() {
             finishReveal(false);
+        }
+
+        function skipRun(event) {
+            if (event.type === 'keydown' && (event.repeat || event.altKey || event.ctrlKey || event.metaKey
+                || (event.key !== 'Enter' && event.key !== ' '))) return;
+            if (performance.now() - runStartedAt < 400) return;
+            event.preventDefault();
+            gmaMiss?.finish();
+            finishReveal(true);
         }
 
         function handleMotionChange(event) {
@@ -596,11 +1154,13 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
             }
 
             const step = Math.sign(segment.end - currentAge);
-            const delay = travelBudget * (delayWeights[completedSteps] / weightTotal);
+            // Spend each leg's budget independently and slow down toward its end.
+            const steps = Math.abs(segment.end - segment.start);
+            const index = Math.abs(currentAge - segment.start);
+            const delay = segment.duration / steps * (0.5 + (index + 0.5) / steps);
             revealTimer = window.setTimeout(() => {
                 revealTimer = 0;
                 currentAge += step;
-                completedSteps += 1;
                 realBubble.dataset.revealPhase = segment.phase;
                 realBubble.classList.toggle('is-returning', segment.phase === 'return');
                 positionGmaRevealBubble(realBubble, currentAge);
@@ -616,6 +1176,9 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
                 motionQuery.addListener(handleMotionChange);
             }
         }
+        const runStartedAt = performance.now();
+        gmaCard.addEventListener('pointerdown', skipRun);
+        gmaCard.addEventListener('keydown', skipRun);
         realBubble.classList.add('is-travelling');
         realBubble.dataset.revealPhase = segments[0]?.phase || 'direct';
         revealFallbackTimer = window.setTimeout(
@@ -744,7 +1307,7 @@ function gmaTriggerTrollAnimation() {
             }
 
             cancel();
-            gmaRange.focus({ preventScroll: true });
+            focusGmaControl(gmaRange);
         }, GMA_TROLL_RECOVERY_MS);
     }, GMA_TROLL_REDIRECT_MS);
 }
@@ -1421,6 +1984,8 @@ function focusGmaCloseControl() {
         && rect.right <= Math.min(window.innerWidth, viewport.right);
     if (!isVisible) modalContent.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     close.focus({ preventScroll: true });
+    // Native focus can leave Close partly clipped after a pinch and pan. Keep room for its focus outline.
+    if (isGmaMagnified()) close.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
 }
 
 function scheduleGmaExit(athleteSlug, profileImageId, presentationGeneration, dwell) {
@@ -1591,7 +2156,7 @@ function restoreGuessControls(message, focusTarget) {
     delete gmaCard.dataset.gmaReaction;
     clearGmaEphemera();
     syncRange();
-    (focusTarget || gmaRange).focus();
+    focusGmaControl(focusTarget || gmaRange);
 }
 
 function leaveCompletedGmaRound(athleteSlug, profileImageId) {
@@ -1644,7 +2209,7 @@ gmaSubmitBtn.addEventListener('click', async function () {
     gmaStatus.classList.remove('gma-status--semantic');
     gmaStatus.hidden = false;
     gmaStatus.textContent = 'Submitting your guess…';
-    gmaStatus.focus({ preventScroll: true });
+    focusGmaControl(gmaStatus);
     gmaActions.classList.add('gma-actions-hide');
     gmaActions.inert = true;
     gmaRange.disabled = true;
@@ -1755,11 +2320,9 @@ gmaSubmitBtn.addEventListener('click', async function () {
                     ? ' You beat the crowd!'
                     : '';
         gmaStatus.classList.add('gma-status--semantic');
-        gmaStatus.textContent = `Actual age: ${realAge}. Your guess: ${userGuess}. ${reactionCopy}${outcomeCopy}`;
+        gmaStatus.textContent = `Your guess: ${userGuess}.`;
         gmaCard.removeAttribute('aria-busy');
-        gmaCard.dataset.gmaReaction = reactionKind;
         modalContent.classList.add('gma-result-ready');
-        showGmaReaction(reactionKind);
 
         const preludeCompleted = await preludePromise;
         if (!preludeCompleted || !isCurrentGmaPresentation(presentation)) return;
@@ -1770,6 +2333,14 @@ gmaSubmitBtn.addEventListener('click', async function () {
         realBubble.setAttribute('aria-hidden', 'true');
         gmaSliderWrap.appendChild(realBubble);
 
+        if (userError) {
+            try {
+                gmaMiss = makeGmaMiss(userGuess, realAge);
+            } catch (error) {
+                // Optional art cannot turn a completed guess into a retry.
+                console.warn('Could not prepare the Guess My Age reaction.', error);
+            }
+        }
         const revealCompleted = await animateActualAgeReveal(
             realBubble,
             userGuess,
@@ -1778,24 +2349,30 @@ gmaSubmitBtn.addEventListener('click', async function () {
         if (!revealCompleted || !isCurrentGmaPresentation(presentation)) return;
 
         cancelGmaMotionEphemera();
+        // All players get the answer and its reactions on the same beat.
+        gmaCard.dataset.gmaReaction = reactionKind;
+        gmaStatus.textContent = `Actual age: ${realAge}. Your guess: ${userGuess}. ${reactionCopy}${outcomeCopy}`;
         focusGmaCloseControl();
         showGmaGap(userGuess, realAge, isFirstGuess ? 'first' : beatCrowd ? 'crowd' : 'plain');
+        keepGmaFocusInView();
 
         const outcomeDwell = userError === 0 && !prefersReducedGmaMotion()
             ? 16000
             : 5000;
         try {
+            showGmaReaction(reactionKind);
+            gmaMiss?.land();
             if (userError === 0) {
                 gmaCard.classList.add('celebrate-exact');
                 popBanner(true, false, outcomeDwell);
                 spawnGmaCelebration('exact', presentation);
-            } else if (isFirstGuess) {
-                popBanner(false, true, outcomeDwell);
-                spawnGmaCelebration('first');
-            } else if (beatCrowd) {
-                gmaCard.classList.add('celebrate-better');
-                popBanner(false, false, outcomeDwell);
-                spawnGmaCelebration('crowd');
+            } else if (isFirstGuess || beatCrowd) {
+                // The stamp and the scene share the button row. Give each a turn.
+                if (beatCrowd) gmaCard.classList.add('celebrate-better');
+                popBanner(false, isFirstGuess, outcomeDwell, gmaMiss?.play);
+                spawnGmaCelebration(isFirstGuess ? 'first' : 'crowd');
+            } else {
+                gmaMiss?.play();
             }
         } catch (presentationError) {
             // The server result and local completion are already durable. A decorative
@@ -1838,7 +2415,7 @@ function hideCard(e) {
     leaveCompletedGmaRound(athleteSlug, profileImageId);
 }
 
-function popBanner(isExact, isFirst, outcomeDwell) {
+function popBanner(isExact, isFirst, outcomeDwell, onHidden) {
     gmaBannerController?.cancel();
     const b = document.createElement('div');
     b.setAttribute('aria-hidden', 'true');
@@ -1874,25 +2451,29 @@ function popBanner(isExact, isFirst, outcomeDwell) {
     });
     let hideTimer = 0;
     let removeTimer = 0;
-    const cancel = event => {
-        if (event && event.target !== b) return;
+    const cancel = () => {
         window.cancelAnimationFrame(frame);
         window.clearTimeout(hideTimer);
         window.clearTimeout(removeTimer);
-        b.removeEventListener('animationend', cancel);
+        b.removeEventListener('animationend', dismiss);
         b.remove();
         if (gmaBannerController?.cancel === cancel) gmaBannerController = null;
+    };
+    const dismiss = event => {
+        if (event && event.target !== b) return;
+        cancel();
+        onHidden?.();
     };
     gmaBannerController = { cancel };
 
     const bannerDwell = prefersReducedGmaMotion()
         ? 1200
-        : Math.max(2000, outcomeDwell - 600);
+        : onHidden ? 2000 : Math.max(2000, outcomeDwell - 600);
     hideTimer = window.setTimeout(() => {
         hideTimer = 0;
         b.classList.add('hide');
-        b.addEventListener('animationend', cancel);
-        removeTimer = window.setTimeout(cancel, 600);
+        b.addEventListener('animationend', dismiss);
+        removeTimer = window.setTimeout(dismiss, 600);
     }, bannerDwell);
 
 }

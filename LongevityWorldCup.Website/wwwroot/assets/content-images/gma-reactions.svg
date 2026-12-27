@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2600" height="200" viewBox="0 0 1300 100">
+  <defs>
+    <radialGradient id="pearl" cx="32%" cy="20%" r="86%"><stop offset="0" stop-color="#ffffff"/><stop offset="0.333" stop-color="#f9ffff"/><stop offset="0.667" stop-color="#b6d4e3"/><stop offset="1" stop-color="#7090ad"/></radialGradient>
+    <radialGradient id="red" cx="32%" cy="20%" r="86%"><stop offset="0" stop-color="#fff293"/><stop offset="0.333" stop-color="#ff7154"/><stop offset="0.667" stop-color="#ed3520"/><stop offset="1" stop-color="#a30a35"/></radialGradient>
+    <radialGradient id="sugar" cx="32%" cy="20%" r="86%"><stop offset="0" stop-color="#fffde1"/><stop offset="0.333" stop-color="#ffef8e"/><stop offset="0.667" stop-color="#f9a244"/><stop offset="1" stop-color="#d75743"/></radialGradient>
+    <radialGradient id="glass" cx="32%" cy="20%" r="86%"><stop offset="0" stop-color="#eaffff"/><stop offset="0.333" stop-color="#9ffbff"/><stop offset="0.667" stop-color="#279bca"/><stop offset="1" stop-color="#193f87"/></radialGradient>
+    <linearGradient id="steel" x2="0" y2="1"><stop offset="0" stop-color="#edf9ff"/><stop offset="0.333" stop-color="#90bed0"/><stop offset="0.667" stop-color="#5e7d91"/><stop offset="1" stop-color="#2e4057"/></linearGradient>
+    <radialGradient id="aqua" cx="32%" cy="20%" r="86%"><stop offset="0" stop-color="#ecffff"/><stop offset="0.333" stop-color="#78f9ee"/><stop offset="0.667" stop-color="#00b7b7"/><stop offset="1" stop-color="#15577a"/></radialGradient>
+    <radialGradient id="gold" cx="32%" cy="20%" r="86%"><stop offset="0" stop-color="#ffffdf"/><stop offset="0.333" stop-color="#fff07d"/><stop offset="0.667" stop-color="#ffac15"/><stop offset="1" stop-color="#be530b"/></radialGradient>
+    <radialGradient id="cloak" cx="32%" cy="20%" r="86%"><stop offset="0" stop-color="#805ab6"/><stop offset="0.333" stop-color="#53278b"/><stop offset="0.667" stop-color="#2b1e54"/><stop offset="1" stop-color="#101728"/></radialGradient>
+    <radialGradient id="coal" cx="32%" cy="20%" r="86%"><stop offset="0" stop-color="#344156"/><stop offset="0.5" stop-color="#181831"/><stop offset="1" stop-color="#130e23"/></radialGradient>
+    <radialGradient id="blood" cx="32%" cy="20%" r="86%"><stop offset="0" stop-color="#ff9a87"/><stop offset="0.333" stop-color="#f83d43"/><stop offset="0.667" stop-color="#d51e45"/><stop offset="1" stop-color="#8e133d"/></radialGradient>
+    <linearGradient id="metal" x2="0" y2="1"><stop offset="0" stop-color="#c4e2ee"/><stop offset="0.5" stop-color="#90afc0"/><stop offset="1" stop-color="#4b6778"/></linearGradient>
+    <radialGradient id="punch" cx="32%" cy="20%" r="86%"><stop offset="0" stop-color="#ffcf99"/><stop offset="0.25" stop-color="#ff6950"/><stop offset="0.5" stop-color="#ff2f25"/><stop offset="0.75" stop-color="#be0b21"/><stop offset="1" stop-color="#8b0635"/></radialGradient>
+    <radialGradient id="realRed" cx="32%" cy="20%" r="86%"><stop offset="0" stop-color="#ffe0b5"/><stop offset="0.333" stop-color="#ff5531"/><stop offset="0.667" stop-color="#f82624"/><stop offset="1" stop-color="#bd0825"/></radialGradient>
+  </defs>
+  <svg id="bottleTile" x="0" width="100" height="100">
+    <g transform="translate(50 50) rotate(0) scale(1.28)">
+    <rect x="-38" y="-24" width="59" height="48" rx="10" fill="url(#pearl)" />
+    <rect x="-30" y="-24" width="40" height="48" rx="3" fill="url(#aqua)" />
+    <path d="M-10 -10V10M-19 0H-1" fill="none" stroke="#fffdf2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="17" y="-15" width="14" height="30" rx="3" fill="url(#pearl)" />
+    <path d="M24 -14V14M28 -15V15" fill="none" stroke="#82a8ba" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="32" cy="0" rx="4" ry="14" fill="url(#steel)" />
+    <ellipse cx="32" cy="0" rx="2.2" ry="12" fill="#101c30" />
+    </g>
+  </svg>
+  <svg id="capTile" x="100" width="100" height="100">
+    <rect x="8" y="24" width="84" height="52" rx="10" fill="url(#aqua)" />
+    <path d="M17 32v35" fill="none" stroke="#055566" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M28 32v35" fill="none" stroke="#055566" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M39 32v35" fill="none" stroke="#055566" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M50 32v35" fill="none" stroke="#055566" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M61 32v35" fill="none" stroke="#055566" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M72 32v35" fill="none" stroke="#055566" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M83 32v35" fill="none" stroke="#055566" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+  <svg id="vanTile" x="200" width="100" height="100">
+    <path d="M4 73V35Q4 26 12 26H60Q65 26 66 33H75L88 53Q97 56 97 65V79H4Z" fill="url(#pearl)" stroke="#344966" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M68 39H74L84 54H68Z" fill="url(#aqua)" stroke="#101c30" stroke-width="1.6" stroke-linejoin="round"/>
+    <rect x="4" y="61" width="92" height="8" rx="0" fill="#f33337" />
+    <rect x="9" y="32" width="27" height="24" rx="3" fill="#ffffff" />
+    <path d="M23 35V53M14 44H32" fill="none" stroke="#ee2038" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="43" y="34" width="17" height="20" rx="2" fill="url(#glass)" />
+    <path d="M64 34V74" fill="none" stroke="#4d778b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="46" y="17" width="15" height="10" rx="3" fill="url(#punch)" />
+    <rect x="41" y="25" width="25" height="4" rx="2" fill="#101c30" />
+    <rect x="89" y="58" width="8" height="5" rx="2" fill="#ffcb42" />
+    <rect x="1" y="73" width="98" height="7" rx="3" fill="url(#steel)" />
+    <circle cx="23" cy="78" r="11.5" fill="#101c30" />
+    <circle cx="23" cy="78" r="6" fill="url(#pearl)" />
+    <circle cx="23" cy="78" r="2.5" fill="#415375" />
+    <circle cx="76" cy="78" r="11.5" fill="#101c30" />
+    <circle cx="76" cy="78" r="6" fill="url(#pearl)" />
+    <circle cx="76" cy="78" r="2.5" fill="#415375" />
+  </svg>
+  <svg id="lightTile" x="300" width="100" height="100">
+    <rect x="33" y="20" width="34" height="29" rx="14" fill="url(#realRed)" />
+    <g transform="translate(44 29) rotate(-60) scale(1)">
+    <ellipse cx="0" cy="0" rx="8" ry="3" fill="white" opacity=".65"/>
+    </g>
+    <rect x="27" y="45" width="46" height="8" rx="3" fill="url(#metal)" />
+    <g transform="translate(50 35) rotate(-86) scale(1)">
+    <path d="M0 -22V-32" fill="none" stroke="#ff5555" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g transform="translate(50 35) rotate(-43) scale(1)">
+    <path d="M0 -22V-32" fill="none" stroke="#ff5555" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g transform="translate(50 35) rotate(0) scale(1)">
+    <path d="M0 -22V-32" fill="none" stroke="#ff5555" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g transform="translate(50 35) rotate(43) scale(1)">
+    <path d="M0 -22V-32" fill="none" stroke="#ff5555" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g transform="translate(50 35) rotate(86) scale(1)">
+    <path d="M0 -22V-32" fill="none" stroke="#ff5555" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </svg>
+  <svg id="pill0Tile" x="400" width="100" height="100">
+    <g transform="translate(50 50) rotate(0) scale(4.8)">
+    <rect x="-10" y="-4.6" width="20" height="9.2" rx="4.6" fill="url(#pearl)" />
+    <path d="M0 -4.6H-5.4A4.6 4.6 0 0 0 -5.4 4.6H0Z" fill="url(#blood)" />
+    <path d="M-6.5 -2.4H-2.5" fill="none" stroke="#fffb" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </svg>
+  <svg id="pill1Tile" x="500" width="100" height="100">
+    <g transform="translate(50 50) rotate(0) scale(4.8)">
+    <rect x="-10" y="-4.6" width="20" height="9.2" rx="4.6" fill="url(#sugar)" />
+    <path d="M0 -4.6H-5.4A4.6 4.6 0 0 0 -5.4 4.6H0Z" fill="url(#red)" />
+    <path d="M-6.5 -2.4H-2.5" fill="none" stroke="#fffb" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </svg>
+  <svg id="pill2Tile" x="600" width="100" height="100">
+    <g transform="translate(50 50) rotate(0) scale(4.8)">
+    <rect x="-10" y="-4.6" width="20" height="9.2" rx="4.6" fill="url(#pearl)" />
+    <path d="M0 -4.6H-5.4A4.6 4.6 0 0 0 -5.4 4.6H0Z" fill="url(#aqua)" />
+    <path d="M-6.5 -2.4H-2.5" fill="none" stroke="#fffb" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </svg>
+  <svg id="gloveTile" x="700" width="100" height="100">
+    <rect x="5" y="32" width="31" height="45" rx="5" fill="url(#punch)" stroke="#991122" stroke-width="2.8" stroke-linejoin="round"/>
+    <rect x="5" y="42" width="28" height="21" rx="3" fill="url(#pearl)" />
+    <path d="M10 46l13 12M23 46L10 58" fill="none" stroke="#647590" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M25 35Q28 13 64 12Q97 8 97 43Q97 75 71 77L32 70Q20 68 25 35Z" fill="url(#punch)" stroke="#91091c" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M26 61Q49 43 71 64Q83 82 65 86Q37 91 26 69Z" fill="url(#punch)" stroke="#a40623" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M39 28Q55 17 71 21" fill="none" stroke="#ffcbac" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="80" cy="24" r="2.8" fill="#ffe4c9" />
+    <path d="M30 29Q20 51 29 70" fill="none" stroke="#820823" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+  <svg id="deathTile" x="800" width="100" height="100">
+    <path d="M84 14L74 95" fill="none" stroke="#cf925b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M90 10Q55 -4 35 21Q61 9 89 24Z" fill="url(#steel)" stroke="#7e9cbd" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M17 54Q10 86 1 93L18 91L14 97L47 94L68 96L65 86L84 90Q67 69 69 55Z" fill="url(#cloak)" stroke="#9664bd" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M9 57Q5 30 44 9Q82 32 76 61L59 73H24Z" fill="url(#cloak)" stroke="#a285d7" stroke-width="1.6" stroke-linejoin="round"/>
+    <ellipse cx="42" cy="50" rx="30" ry="24" fill="url(#coal)" />
+    <path d="M22 49C19 23 66 24 63 49Q62 58 55 59L53 67L32 67L31 59Q22 58 22 49Z" fill="url(#pearl)" />
+    <circle cx="33" cy="46" r="6.6" fill="#101c30" />
+    <circle cx="52" cy="46" r="6.6" fill="#101c30" />
+    <circle cx="31" cy="44" r="2.4" fill="#93ffff" />
+    <circle cx="50" cy="44" r="2.4" fill="#93ffff" />
+    <path d="M42 55l-1 1M36 64V68M43 64V68M49 64V68" fill="none" stroke="#101c30" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="78" cy="65" r="7" fill="url(#pearl)" />
+    <path d="M30 73L42 81L53 73" fill="none" stroke="#a480e9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="42" cy="79" r="4" fill="url(#gold)" />
+  </svg>
+  <svg id="deadTile" x="900" width="100" height="100">
+    <path d="M84 14L74 95" fill="none" stroke="#cf925b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M90 10Q55 -4 35 21Q61 9 89 24Z" fill="url(#steel)" stroke="#7e9cbd" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M17 54Q10 86 1 93L18 91L14 97L47 94L68 96L65 86L84 90Q67 69 69 55Z" fill="url(#cloak)" stroke="#9664bd" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M9 57Q5 30 44 9Q82 32 76 61L59 73H24Z" fill="url(#cloak)" stroke="#a285d7" stroke-width="1.6" stroke-linejoin="round"/>
+    <ellipse cx="42" cy="50" rx="30" ry="24" fill="url(#coal)" />
+    <path d="M22 49C19 23 66 24 63 49Q62 58 55 59L53 67L32 67L31 59Q22 58 22 49Z" fill="url(#pearl)" />
+    <path d="M29 42l8 8m0 -8l-8 8" fill="none" stroke="#101c30" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M48 42l8 8m0 -8l-8 8" fill="none" stroke="#101c30" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M42 55l-1 1M36 64V68M43 64V68M49 64V68" fill="none" stroke="#101c30" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="78" cy="65" r="7" fill="url(#pearl)" />
+    <path d="M30 73L42 81L53 73" fill="none" stroke="#a480e9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="42" cy="79" r="4" fill="url(#gold)" />
+    <g transform="translate(11 20) rotate(0) scale(0.85)">
+    <path d="M0 -11 L2.6 -3.5 L10 -3 L4 1.6 L6.4 9 L0 4.6 L-6.4 9 L-4 1.6 L-10 -3 L-2.6 -3.5Z" fill="#ffcb42" />
+    </g>
+    <g transform="translate(27 9) rotate(0) scale(0.52)">
+    <path d="M0 -11 L2.6 -3.5 L10 -3 L4 1.6 L6.4 9 L0 4.6 L-6.4 9 L-4 1.6 L-10 -3 L-2.6 -3.5Z" fill="#fffdf2" />
+    </g>
+  </svg>
+  <svg id="powTile" x="1000" width="100" height="100">
+    <path d="M21.35 82.065 32.718 60.066 9.34 58.806 30.102 47.986 13.106 33.743 35.086 36.674 30.247 16.088 45.767 30.453 53.875 11.724 58.065 31.698 75.358 21.619 67.282 39.934 87.179 41.948 69.898 52.014 85.156 65.491 64.914 63.326 69.709 83.837 54.233 69.547 45.951 90.002 41.935 68.302 Z" fill="#f74114" />
+    <g transform="translate(7 7) rotate(0) scale(0.86)">
+    <path d="M21.35 82.065 33.012 60.556 9.909 61.113 30.002 49.696 11.493 38.054 33.341 38.933 24.754 19.953 41.969 31.683 45.104 11.841 53.147 30.249 66.335 15.624 63.326 35.086 82.311 29.922 69.273 44.658 88.413 50.584 69.102 55.926 82.617 71.669 62.866 65.312 66.144 86.822 52.545 69.837 43.474 90.959 41.416 68.064 Z" fill="#ffd039" />
+    </g>
+    <g transform="translate(23 23) rotate(0) scale(0.54)">
+    <path d="M21.35 82.065 31.981 58.679 8.463 52.337 31.122 43.396 19.935 23.138 41.321 31.981 47.796 10.817 56.604 31.122 75.633 21.311 68.019 41.321 88 47.862 68.878 56.604 78.367 75.346 58.679 68.019 52.158 88.357 43.396 68.878 Z" fill="#fffdec" />
+    </g>
+  </svg>
+  <svg id="starTile" x="1100" width="100" height="100">
+    <g transform="translate(50 52) rotate(0) scale(4.7)">
+    <path d="M0 -11 L2.6 -3.5 L10 -3 L4 1.6 L6.4 9 L0 4.6 L-6.4 9 L-4 1.6 L-10 -3 L-2.6 -3.5Z" fill="url(#gold)" />
+    </g>
+    <g transform="translate(37 40) rotate(-15) scale(1)">
+    <ellipse cx="0" cy="0" rx="8" ry="3" fill="white" opacity=".65"/>
+    </g>
+  </svg>
+  <svg id="whiteStarTile" x="1200" width="100" height="100">
+    <g transform="translate(50 52) rotate(0) scale(4.7)">
+    <path d="M0 -11 L2.6 -3.5 L10 -3 L4 1.6 L6.4 9 L0 4.6 L-6.4 9 L-4 1.6 L-10 -3 L-2.6 -3.5Z" fill="#fffce0" />
+    </g>
+  </svg>
+</svg>

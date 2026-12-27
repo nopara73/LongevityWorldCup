@@ -38,6 +38,13 @@ jobs:
       - name: Install browser
         run: pwsh LongevityWorldCup.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
       - name: Check preview sizes and image requests
-        run: >
-          dotnet test LongevityWorldCup.Tests --no-build --verbosity normal
-          --filter "FullyQualifiedName~ProofPreviewTests|FullyQualifiedName~ProofPreviewBrowserTests|FullyQualifiedName~LeaderboardHtmlRendererTests.RenderRows_OnlyRendersGeneratedThumbnails"
+        run: |
+          # A combined filter still passes if an entire group stops matching.
+          for filter in \
+            'FullyQualifiedName~LongevityWorldCup.Tests.ProofPreviewTests.' \
+            'FullyQualifiedName~LongevityWorldCup.Tests.ProofPreviewBrowserTests.' \
+            'FullyQualifiedName=LongevityWorldCup.Tests.LeaderboardHtmlRendererTests.RenderRows_OnlyRendersGeneratedThumbnails'
+          do
+            dotnet test LongevityWorldCup.Tests --no-build --verbosity normal \
+              --filter "$filter" -- RunConfiguration.TreatNoTestsAsError=true
+          done

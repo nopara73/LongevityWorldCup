@@ -32,7 +32,7 @@ public sealed class ApplyCardBrowserTests(
             await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
             foreach (var condition in conditions)
             {
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                foreach (var delta in condition.BoundaryOffsets)
                 {
                     var width = condition.Value * fontSize + delta;
                     var layout = await header.EvaluateAsync<double[]>("""

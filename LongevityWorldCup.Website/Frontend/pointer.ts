@@ -23,6 +23,7 @@ interface LwcPointerApi {
     readonly refreshRing: () => void;
     readonly hideTip: () => void;
     readonly hasTextSelection: (scope: Node) => boolean;
+    readonly followEnd: (panel: HTMLElement, deferredContent?: Element | null) => void;
 }
 
 interface Window {
@@ -43,10 +44,17 @@ interface Window {
     let hoverNeedsMovement = false;
     let mouseX = 0;
     let mouseY = 0;
+    // Switching from typing to touch should not invalidate every table cell.
+    // Keep the keyboard tint local to the row that actually owns focus.
+    function markKeyboardRow(target: EventTarget | null, active: boolean): void {
+        if (target instanceof Element) target.closest("tbody tr")?.toggleAttribute("data-lwc-keyboard-row", active);
+    }
+
     function setModality(next: Modality): void {
         if (modality === next) return;
         modality = next;
         root.dataset.lwcInput = next;
+        markKeyboardRow(document.activeElement, next === "keyboard");
         if (next !== "keyboard") hideRing();
     }
     root.dataset.lwcInput = modality;
@@ -407,7 +415,9 @@ interface Window {
     ring.className = "lwc-focus-ring";
     ring.setAttribute("aria-hidden", "true");
     ring.hidden = true;
-    const ringExcludedHosts = "dialog:modal, [role='dialog'], [popover]:popover-open, .lwc-tip";
+    // Scrolling previews clip the link's own outline. A separate page-level
+    // halo would keep following that link over unrelated rows and headers.
+    const ringExcludedHosts = "dialog:modal, [role='dialog'], [popover]:popover-open, .lwc-tip, .lb-peek, .event-athlete-preview";
     let ringTarget: HTMLElement | null = null;
     let ringFrame = 0;
     let ringIdleFrames = 0;
@@ -502,17 +512,21 @@ interface Window {
 
     document.addEventListener("focusin", event => {
         const target = event.target;
+        markKeyboardRow(target, modality === "keyboard");
         if (!(target instanceof HTMLElement) || tip.contains(target)) return;
         if (modality !== "keyboard") { hideRing(); return; }
+        // Escape returns focus from a scrollable tip without reopening it.
+        const returningFromTip = event.relatedTarget === tip && target === tipOwner;
         // :focus-visible is resolved after focusin in some engines; check next frame.
         requestAnimationFrame(() => {
             if (document.activeElement !== target || modality !== "keyboard") return;
             if (ringAllowed(target)) moveRing(target);
             else hideRing();
-            if (target.matches(":focus-visible") && !target.closest(tipExcluded)) scheduleTip(target, 650, "keyboard");
+            if (!returningFromTip && target.matches(":focus-visible") && !target.closest(tipExcluded)) scheduleTip(target, 650, "keyboard");
         });
     });
     document.addEventListener("focusout", event => {
+        markKeyboardRow(event.target, false);
         const next = event.relatedTarget;
         if (tipOwner && (event.target === tipOwner || event.target === tip) && !(next instanceof Node && (tip.contains(next) || tipOwner.contains(next)))) hideTip(true);
         if (!(next instanceof HTMLElement)) requestAnimationFrame(() => {
@@ -609,7 +623,9 @@ interface Window {
         if (document.activeElement !== next) return;
         const rect = next.getBoundingClientRect();
         const header = parseFloat(getComputedStyle(root).scrollPaddingTop) || 64;
-        const outOfView = rect.top < header + 4 || rect.bottom > window.innerHeight - 12;
+        // Result links reserve extra space for the pinned tools and table headings.
+        const margin = parseFloat(getComputedStyle(next).scrollMarginTop) || 0;
+        const outOfView = rect.top < header + Math.max(4, margin) || rect.bottom > window.innerHeight - 12;
         if (outOfView) next.scrollIntoView({ block: direction < 0 ? "start" : "nearest", inline: "nearest", behavior: reduced.matches ? "auto" : "smooth" });
         else {
             const scroller = next.closest<HTMLElement>("[data-lwc-scroller], .view-switcher-chips, .leaderboard-selection-chips, .table-wrapper, .archive-table-wrapper");
@@ -627,25 +643,26 @@ interface Window {
     }
 
     function moveInRows(body: Element, current: HTMLElement, key: string): boolean {
-        const rows = Array.from(body.children).filter(row => row instanceof HTMLTableRowElement && visible(row) && focusablesIn(row).length > 0);
+        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return false;
         const row = current.closest("tr");
-        if (!row) return false;
-        const index = rows.indexOf(row);
-        if (index < 0) return false;
-        const column = Math.max(0, focusablesIn(row).indexOf(current));
-        let target = index;
-        if (key === "ArrowDown") target = index + 1;
-        else if (key === "ArrowUp") target = index - 1;
-        else if (key === "Home") target = 0;
-        else if (key === "End") target = rows.length - 1;
-        else return false;
-        if (target < 0 || target >= rows.length) { pulseRing("bump", key === "ArrowUp" ? -1 : 1); return true; }
-        const nextRow = rows[target];
-        if (!nextRow) return false;
-        const candidates = focusablesIn(nextRow);
-        const next = candidates[Math.min(column, candidates.length - 1)];
-        if (!next) return false;
-        settleFocus(next, target < index ? -1 : 1);
+        if (!row || row.parentElement !== body || !visible(row)) return false;
+        const actions = focusablesIn(row);
+        if (!actions.length) return false;
+        const column = Math.max(0, actions.indexOf(current));
+
+        // Walk only as far as the next usable row. Checking every control
+        // on the full leaderboard would force layout on each keystroke.
+        const step = key === "ArrowUp" || key === "End" ? "previousElementSibling" : "nextElementSibling";
+        const start = key === "Home" ? body.firstElementChild : key === "End" ? body.lastElementChild : row[step];
+        for (let target = start; target; target = target[step]) {
+            if (!(target instanceof HTMLTableRowElement) || !visible(target)) continue;
+            const candidates = focusablesIn(target);
+            const next = candidates[Math.min(column, candidates.length - 1)];
+            if (!next) continue;
+            settleFocus(next, key === "ArrowUp" || key === "Home" ? -1 : 1);
+            return true;
+        }
+        pulseRing("bump", key === "ArrowUp" ? -1 : 1);
         return true;
     }
 
@@ -671,13 +688,83 @@ interface Window {
         return true;
     }
 
+    // Native End can finish animating to the old limit after the keyboard,
+    // dock or sticky header has shortened the popup. Follow just this reading
+    // until the user moves on, including refits driven entirely by CSS.
+    function followEnd(panel: HTMLElement, deferredContent?: Element | null): void {
+        let limit = panel.scrollHeight - panel.clientHeight;
+        const listeners = new AbortController();
+        const stop = () => { observer.disconnect(); listeners.abort(); };
+        const follow = (viewportResized: boolean) => {
+            if (!panel.contains(document.activeElement)) { stop(); return; }
+            // Leave the initial smooth scroll alone until the range changes.
+            const next = panel.scrollHeight - panel.clientHeight;
+            if (next !== limit || (viewportResized && panel.scrollTop < next - 1)) {
+                limit = next;
+                panel.scrollTop = next;
+            }
+        };
+        const observer = new ResizeObserver(() => follow(false));
+        // A brief expansion can clamp scrollTop without changing the final box.
+        window.addEventListener("resize", () => follow(true), { signal: listeners.signal });
+        observer.observe(panel);
+        if (deferredContent) observer.observe(deferredContent);
+        // A profile can hand focus from Close to its pinned counterpart mid-scroll.
+        panel.addEventListener("focusout", event => {
+            if (!(event.relatedTarget instanceof Node && panel.contains(event.relatedTarget))) stop();
+        }, { capture: true, signal: listeners.signal });
+        for (const type of ["keydown", "wheel", "pointerdown", "touchstart"]) {
+            panel.addEventListener(type, stop, { capture: true, passive: true, signal: listeners.signal });
+        }
+    }
+
+    const actionLists = ".am-items, .sidebar-panel[aria-modal=true] .sidebar-filter-list";
+    const actionMenus = ".lwc-share, .site-menu-body";
+
+    // Focus can move while the viewport is briefly taller. Only the active
+    // list needs a correction if it returns to its old size before paint.
+    window.addEventListener("resize", () => {
+        // The leaderboard fits its own filter tiles in both drawer and desktop layouts.
+        const panel = document.activeElement?.closest<HTMLElement>(`.am-items, ${actionMenus}`);
+        if (panel) window.lwcKeepPanelFocusVisible?.(panel);
+    });
+
+    function jumpInPopup(current: HTMLElement, end: boolean, ctrl: boolean): boolean {
+        const actions = current.closest<HTMLElement>(actionLists)
+            || (ctrl && current.closest<HTMLElement>(`${actionMenus}, .athlete-share-menu`));
+        const panel = actions || current.closest<HTMLElement>(".lwc-tip, .badge-tip-content, .search-reason-popover, .event-athlete-preview, .lb-peek, #custom-alert-message, #lmxQuoteDialogMain");
+        // Tapping a badge can leave a collapsed caret in its title. Keep
+        // unmodified caret navigation, but allow Ctrl+End in the reading.
+        if (!panel || (!ctrl && hasTextSelection(panel)) || panel.scrollHeight <= panel.clientHeight) return false;
+        if (actions) {
+            // Stop at the first usable action from this end. The filter drawer
+            // may have hundreds of checkboxes, including hidden leagues.
+            const choices = Array.from(actions.querySelectorAll<HTMLElement>(focusable));
+            if (end) choices.reverse();
+            choices.find(item => !item.matches(":disabled") && !item.closest("[aria-disabled=true]") && visible(item))
+                ?.focus({ preventScroll: true });
+        }
+        panel.scrollTop = end ? panel.scrollHeight : 0;
+        if (end) followEnd(panel);
+        return true;
+    }
+
     // Bubble phase on window: page handlers that already own these keys run
     // first and mark the event, and this layer then stays out of the way.
     window.addEventListener("keydown", event => {
-        if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        if (event.defaultPrevented || event.isComposing || event.metaKey || event.altKey || event.shiftKey) return;
+        const edge = event.key === "Home" || event.key === "End";
+        if (event.ctrlKey && !edge) return;
         const current = event.target;
-        if (!(current instanceof HTMLElement) || current.closest(editable)) return;
+        if (!(current instanceof HTMLElement)) return;
+        const filterJump = edge && current.matches(".sidebar-panel[aria-modal=true] input[type=checkbox]");
+        if (!filterJump && current.closest(editable)) return;
         if (!window.getSelection()?.isCollapsed) return;
+        if (edge && jumpInPopup(current, event.key === "End", event.ctrlKey)) {
+            event.preventDefault();
+            return;
+        }
+        if (event.ctrlKey) return;
 
         if (event.key === "Escape") {
             hideTip(true);
@@ -712,8 +799,8 @@ interface Window {
         if (event.key !== "Escape" || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
         const owner = tipOwner;
         const tipFocused = tip.contains(document.activeElement);
-        hideTip(true);
         if (tipFocused && owner?.isConnected) { owner.focus({ preventScroll: true }); event.preventDefault(); }
+        hideTip(true);
         const before = document.activeElement;
         requestAnimationFrame(() => requestAnimationFrame(() => {
             if (event.defaultPrevented && document.activeElement !== before) { refreshRing(); pulseRing("return"); }
@@ -751,7 +838,7 @@ interface Window {
     window.addEventListener("pagehide", clearTransientState);
     document.addEventListener("visibilitychange", () => { if (document.hidden) clearTransientState(); });
     window.addEventListener("blur", hideRing);
-    reduced.addEventListener?.("change", () => {
+    window.matchMedia(reduced.media).addEventListener?.("change", () => {
         ring.classList.remove("is-gliding");
         tip.classList.remove("is-gliding");
         for (const animation of [...(ring.getAnimations?.() ?? []), ...(tip.getAnimations?.() ?? [])]) animation.cancel();
@@ -765,5 +852,6 @@ interface Window {
         refreshRing,
         hideTip: () => hideTip(true),
         hasTextSelection,
+        followEnd,
     };
 })();
