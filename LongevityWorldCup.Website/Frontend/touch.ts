@@ -229,36 +229,52 @@ interface Window {
     // -------------------------------------------------------- sticky hover
     // :hover on a touch-only screen latches after a tap. Rewriting it to
     // :not(*) keeps every rule's other branches (focus, active) intact.
-    const originalSelectors = new Map<CSSStyleRule, string>();
+    // A style block can be replaced while a page is open. Keep the originals
+    // with that sheet so a detached set of rules can be collected.
+    const originals = new WeakMap<CSSStyleSheet, Map<CSSStyleRule, string>>();
 
-    function stripRules(rules: CSSRuleList): void {
-        for (const rule of Array.from(rules)) {
-            if (rule instanceof CSSStyleRule && rule.selectorText.includes(":hover")) {
-                if (!originalSelectors.has(rule)) originalSelectors.set(rule, rule.selectorText);
-                rule.selectorText = rule.selectorText.replace(/:hover\b/g, ":not(*)");
+    function stripRules(rules: CSSRuleList, saved: Map<CSSStyleRule, string>): void {
+        for (const rule of rules) {
+            if (rule instanceof CSSStyleRule) {
+                const selector = rule.selectorText;
+                if (selector.includes(":hover")) {
+                    if (!saved.has(rule)) saved.set(rule, selector);
+                    rule.selectorText = selector.replace(/:hover\b/g, ":not(*)");
+                }
             }
             if ("cssRules" in rule && (rule as CSSGroupingRule).cssRules) {
-                stripRules((rule as CSSGroupingRule).cssRules);
+                stripRules((rule as CSSGroupingRule).cssRules, saved);
             }
         }
     }
 
-    function stripHover(): void {
+    function updateSheet(sheet: CSSStyleSheet | null): void {
+        if (!sheet) return;
+        const saved = originals.get(sheet);
         if (!touchOnly.matches) {
-            originalSelectors.forEach((selector, rule) => { rule.selectorText = selector; });
-            originalSelectors.clear();
+            saved?.forEach((selector, rule) => { rule.selectorText = selector; });
+            originals.delete(sheet);
             return;
         }
-        for (const sheet of Array.from(document.styleSheets)) {
-            let rules: CSSRuleList;
-            try {
-                rules = sheet.cssRules;
-            } catch {
-                continue; // Cross-origin sheets (icon fonts) carry no hover states we own.
-            }
-            stripRules(rules);
+        let rules: CSSRuleList;
+        try {
+            rules = sheet.cssRules;
+        } catch {
+            return; // Cross-origin sheets (icon fonts) carry no hover states we own.
         }
+        const selectors = saved ?? new Map<CSSStyleRule, string>();
+        if (!saved) originals.set(sheet, selectors);
+        stripRules(rules, selectors);
     }
+
+    function refreshHover(): void {
+        for (const sheet of document.styleSheets) updateSheet(sheet);
+    }
+
+    // A stylesheet can finish loading after insertion or change its href.
+    document.addEventListener("load", event => {
+        if (event.target instanceof HTMLLinkElement) updateSheet(event.target.sheet);
+    }, true);
 
     // --------------------------------------------------------------- press
     interface Press {
@@ -1040,7 +1056,7 @@ interface Window {
             pending = false;
             if (checkStyles) {
                 checkStyles = false;
-                stripHover();
+                refreshHover();
             }
             if (!supportsTouch()) return;
             growTargets();
@@ -1058,6 +1074,8 @@ interface Window {
         if (!supportsTouch()) return;
         let returnedCells: Set<Node> | undefined;
         for (const record of records) for (const node of record.addedNodes) {
+            // Updating style.textContent adds a text node to an existing sheet.
+            if (record.target instanceof HTMLStyleElement) updateSheet(record.target.sheet);
             // Swagger sizes its own controls. A filter or schema update
             // shouldn't schedule a new pass over every button on the page.
             if (!(node instanceof Element) || apiDocs?.contains(node)) continue;
@@ -1070,11 +1088,11 @@ interface Window {
                     target instanceof HTMLTableRowElement && target.hasAttribute("data-ranked-stripe") ? [...removedNodes] : []));
                 if (returnedCells.has(node)) continue;
             }
-            if (node.matches("link[rel=stylesheet], style") || node.querySelector("link[rel=stylesheet], style")) {
-                stripHover();
-                for (const link of [node, ...node.querySelectorAll("link[rel=stylesheet]")]) {
-                    if (link instanceof HTMLLinkElement) link.addEventListener("load", stripHover, { once: true });
-                }
+            if (node instanceof HTMLStyleElement || node instanceof HTMLLinkElement) {
+                updateSheet(node.sheet);
+            } else if (touchOnly.matches && node.childElementCount) {
+                for (const style of node.querySelectorAll<HTMLLinkElement | HTMLStyleElement>("link[rel=stylesheet], style"))
+                    updateSheet(style.sheet);
             }
             additions.add(node);
         }

@@ -470,7 +470,7 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
     {
         await using var context = await ContextAsync();
         var page = await FixtureAsync(context);
-        var scans = await page.EvaluateAsync<int>("""
+        var checks = await page.EvaluateAsync<bool[]>("""
             async () => {
                 const frame = () => new Promise(requestAnimationFrame);
                 await frame();
@@ -479,6 +479,15 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
                 Object.defineProperty(sheet, 'cssRules', { configurable: true, get() { scans++; return rules; } });
                 window.dispatchEvent(new Event('resize'));
                 await frame();
+
+                // Adding or replacing one style should only visit its own rules.
+                const late = document.createElement('style');
+                late.textContent = '#hover:hover { color: lime }';
+                document.head.append(late);
+                await frame();
+                late.textContent = '#hover:hover { color: orange }';
+                await frame();
+                const muted = !late.sheet.cssRules[0].selectorText.includes(':hover');
                 delete sheet.cssRules;
 
                 // A resize queued first must still allow an explicit refresh to see new rules.
@@ -486,10 +495,10 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
                 window.dispatchEvent(new Event('resize'));
                 LwcTouch.refresh();
                 await frame();
-                return scans;
+                return [scans === 0, muted];
             }
             """);
-        Assert.Equal(0, scans);
+        Assert.All(checks, Assert.True);
         await page.Locator("#hover").TapAsync();
         await Expect(page.Locator("html")).ToHaveAttributeAsync("data-lwc-touch", "touch");
         await Expect(page.Locator("#hover")).Not.ToHaveCSSAsync("background-color", "rgb(255, 0, 0)");
