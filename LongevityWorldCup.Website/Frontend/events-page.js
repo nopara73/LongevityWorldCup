@@ -1346,14 +1346,56 @@ const eventsPageAssets = document.currentScript.dataset;
     let monthHandoffWatching = false;
     let queueMonthHandoff = () => {};
     // The end of each chapter (and each story inside it) increases down the page.
-    function firstEndingAfter(items, line, endOf) {
-        let low = 0, high = items.length;
+    function firstEndingAfter(items, line) {
+        let low = 0, high = items.length, match;
         while (low < high) {
             const mid = Math.floor((low + high) / 2);
-            if (endOf(items[mid]) > line) high = mid;
-            else low = mid + 1;
+            const item = items[mid];
+            const part = item._feedDetails && item.classList.contains('is-open') ? item._feedDetails : item;
+            const box = part.getBoundingClientRect();
+            if (box.bottom > line) {
+                match = { item, part, box };
+                high = mid;
+            } else low = mid + 1;
         }
-        return items[low];
+        return match;
+    }
+
+    function readingPlace(story, heading, bandBottom, lineHeight) {
+        if (!story) return null;
+        // Reuse the measured end unless the reader is still on the title.
+        // The title and the text below it wrap by different amounts.
+        let { part, box } = story;
+        if (part !== story.item && box.top > bandBottom + lineHeight) {
+            part = story.item;
+            box = part.getBoundingClientRect();
+        }
+        if (!box.height) return null;
+        return { part, heading, scrollY, innerWidth, active: document.activeElement, fraction: (bandBottom - box.top) / box.height };
+    }
+
+    function restoreReadingPlace(place, stickyTop, lineHeight) {
+        const { part, heading, fraction } = place;
+        if (!scrollY || !part.isConnected || part.parentElement !== heading.parentElement) return false;
+        const active = document.activeElement;
+        if (active !== place.active || active?.closest('dialog, [role=dialog]') ||
+            (active?.matches(':focus-visible') && !part.contains(active))) return false;
+
+        // A deliberate scroll takes precedence. The browser can also
+        // clamp a shorter page or keep a focused link in view.
+        if (place.scrollY !== scrollY && place.innerWidth === innerWidth) {
+            const clamped = scrollY < place.scrollY && scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+            if (!clamped && !part.contains(active)) return false;
+        }
+        const box = part.getBoundingClientRect();
+        if (!box.height) return false;
+        // Keep the reading line inside the same story even if it got shorter.
+        const offset = Math.max(1 - lineHeight, Math.min(box.height * fraction, box.height - lineHeight - 1));
+        const delta = box.top + offset - stickyTop - heading.getBoundingClientRect().height;
+        if (Math.abs(delta) <= 1) return false;
+        const before = scrollY;
+        window.scrollBy({ top: delta, behavior: 'instant' });
+        return scrollY !== before;
     }
 
     function watchMonthHandoff(table){
@@ -1363,24 +1405,34 @@ const eventsPageAssets = document.currentScript.dataset;
         let lastRow = null;
         let lastHeading = null;
         let readingLink = false;
+        let place = null;
+        let resized = false;
         const update = () => {
             frame = 0;
             const first = table.tBodies[0]?.firstElementChild;
             const monthStyle = first?.classList.contains('events-month-row') ? getComputedStyle(first) : null;
             const stickyTop = parseFloat(monthStyle?.top) || 0;
-            const group = firstEndingAfter(table.tBodies, stickyTop, body => body.getBoundingClientRect().bottom);
-            const bounds = group?.getBoundingClientRect();
+            const lineHeight = parseFloat(monthStyle?.lineHeight) || 1;
+            // A scroll can arrive before the resize event. Offscreen months
+            // can also finish wrapping after the first adjustment.
+            if (place && !readingLink && (resized || place.innerWidth !== innerWidth) &&
+                restoreReadingPlace(place, stickyTop, lineHeight)) {
+                place.scrollY = scrollY;
+                queue();
+                return;
+            }
+            resized = false;
+            const month = firstEndingAfter(table.tBodies, stickyTop);
+            const group = month?.item;
+            const bounds = month?.box;
             const heading = bounds?.top <= stickyTop && group.firstElementChild?.classList.contains('events-month-row')
                 ? group.firstElementChild : null;
             const band = heading?.getBoundingClientRect();
             // Once less than a line remains below the band, follow the next
             // readable story. An open story includes its expanded details.
-            const lineHeight = parseFloat(monthStyle?.lineHeight) || 1;
-            const current = band ? firstEndingAfter(group._readingRows, band.bottom + lineHeight, row => {
-                const end = row.classList.contains('is-open') && row.nextElementSibling?.classList.contains('details-row')
-                    ? row.nextElementSibling : row;
-                return end.getBoundingClientRect().bottom;
-            }) ?? group._readingRows.at(-1) : null;
+            const story = band && firstEndingAfter(group._readingRows, band.bottom + lineHeight);
+            const current = band ? story?.item ?? group._readingRows.at(-1) : null;
+            place = readingPlace(story, heading, band?.bottom, lineHeight);
             // The card and its focused target can be months away from the first
             // readable row, especially when the jump leaves neighbours in view.
             const atTop = !heading && group === table.tBodies[0];
@@ -1437,16 +1489,29 @@ const eventsPageAssets = document.currentScript.dataset;
         const stop = () => {
             cancelAnimationFrame(frame);
             frame = 0;
+            place = null;
             document.querySelectorAll('.events-day-chip').forEach(chip => chip.getAnimations({ subtree: true }).forEach(animation => animation.cancel()));
         };
         queueMonthHandoff = queue;
         window.addEventListener('scroll', queue, { passive: true });
-        window.addEventListener('resize', queue, { passive: true });
+        window.addEventListener('resize', () => {
+            // The browser may adjust scrollY when the viewport narrows.
+            // Use that position as the baseline for any later navigation.
+            if (place && place.innerWidth !== innerWidth) {
+                place.innerWidth = innerWidth;
+                place.scrollY = scrollY;
+                resized = true;
+            }
+            queue();
+        }, { passive: true });
         window.addEventListener('pagehide', stop);
         window.addEventListener('pageshow', queue);
         document.addEventListener('visibilitychange', () => document.hidden ? stop() : queue());
         if (typeof ResizeObserver === 'function') {
-            const observer = new ResizeObserver(queue);
+            const observer = new ResizeObserver(() => {
+                resized = true;
+                queue();
+            });
             document.querySelectorAll('.event-board-page .events-board').forEach(board => observer.observe(board));
         }
         queue();

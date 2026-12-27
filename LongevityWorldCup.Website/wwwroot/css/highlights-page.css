@@ -2,6 +2,12 @@
     display: none !important;
 }
 
+/* The timeline keeps the story under the pinned date in view. Letting the
+   browser anchor a different row or the footer can undo a calendar jump. */
+html {
+    overflow-anchor: none;
+}
+
 /* The Highlights page is one card: the title band and the feed share
    a column, an edge and the board's pale head strip, and the feed below
    reads as a timeline whose events are grouped by day. */
