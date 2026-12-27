@@ -531,13 +531,14 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 if (media.Upgrade is not null) athlete["ProUpgradeStoryId"] = media.Upgrade;
             }
 
+            var (portrait, proofUrls) = AthleteFiles.ReadMedia(folder);
             portraitTime.Start();
-            var profileImageId = await LoadPortraitAsync(athlete, folder, portraitBuffer, activeGeneratedProfileAssets,
-                failedThumbnails, cancellationToken).ConfigureAwait(false);
+            var profileImageId = await LoadPortraitAsync(athlete, folderName, portrait, portraitBuffer,
+                activeGeneratedProfileAssets, failedThumbnails, cancellationToken).ConfigureAwait(false);
             portraitTime.Stop();
 
             var proofs = new JsonArray();
-            foreach (var url in AthleteFiles.ProofUrls(folder)) proofs.Add(url);
+            foreach (var url in proofUrls) proofs.Add(url);
             athlete["Proofs"] = proofs;
 
             CanonicalizeIsoDatesInPlace(athlete);
@@ -550,7 +551,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 // Use the bytes represented in this scan. The files may already
                 // have changed again by the time the reviewer polls the website.
                 if (previewRevisions is not null)
-                    previewRevisions[slug] = AthleteFiles.PreviewRevision(text, profileImageId, proofs.GetValues<string>());
+                    previewRevisions[slug] = AthleteFiles.PreviewRevision(text, profileImageId, proofUrls);
             }
         }
 

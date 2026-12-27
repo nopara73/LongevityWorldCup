@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Enumeration;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -7,18 +8,42 @@ namespace LongevityWorldCup.Website.Business;
 // Linked into ApplicationReviewer so a preview checks the same files the website publishes.
 internal static class AthleteFiles
 {
-    internal static bool IsProfileImage(string path, string folderName) =>
-        string.Equals(Path.GetFileNameWithoutExtension(path), folderName, StringComparison.OrdinalIgnoreCase) &&
+    internal static bool IsProfileImage(string path, string folderName, StringComparison comparison = StringComparison.OrdinalIgnoreCase) =>
+        Path.GetFileNameWithoutExtension(path.AsSpan()).Equals(folderName, comparison) &&
         GetProfileImageExtensionPriority(Path.GetExtension(path)) != int.MaxValue;
 
-    internal static string? ProfileImage(string folder)
+    // The preview and website must agree on both the selected portrait
+    // and ordered proof URLs, including versions from this directory scan.
+    internal static (string? Portrait, string[] Proofs) ReadMedia(string folder)
     {
         var name = Path.GetFileName(folder);
-        return Directory.EnumerateFiles(folder, $"{name}.*", SearchOption.TopDirectoryOnly)
-            .Where(path => IsProfileImage(path, name))
-            .OrderByDescending(File.GetLastWriteTimeUtc)
-            .ThenBy(path => GetProfileImageExtensionPriority(Path.GetExtension(path)))
-            .FirstOrDefault();
+        // Publish the same filenames that the platform matches for proof_* and the athlete slug.
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var files = new FileSystemEnumerable<(string Name, long Ticks)>(folder,
+            static (ref FileSystemEntry entry) => (entry.FileName.ToString(), entry.LastWriteTimeUtc.UtcTicks))
+        {
+            ShouldIncludePredicate = static (ref FileSystemEntry entry) => !entry.IsDirectory
+        };
+
+        var proofs = new List<(string Name, long Ticks)>();
+        string? portrait = null;
+        long newest = 0;
+        foreach (var file in files)
+        {
+            if (IsProofFile(file.Name, comparison)) proofs.Add(file);
+            if (!IsProfileImage(file.Name, name, comparison)) continue;
+            if (portrait is null || file.Ticks > newest || (file.Ticks == newest &&
+                GetProfileImageExtensionPriority(Path.GetExtension(file.Name)) <
+                GetProfileImageExtensionPriority(Path.GetExtension(portrait))))
+            {
+                newest = file.Ticks;
+                portrait = Path.Combine(folder, file.Name);
+            }
+        }
+
+        var urls = proofs.OrderBy(file => ProofNumber(file.Name)).Select(file =>
+            string.Create(CultureInfo.InvariantCulture, $"/athletes/{name}/{file.Name}?v={file.Ticks}")).ToArray();
+        return (portrait, urls);
     }
 
     private static int GetProfileImageExtensionPriority(string extension)
@@ -31,31 +56,16 @@ internal static class AthleteFiles
             _ => int.MaxValue
         };
 
-    internal static bool IsProofFile(string filename) =>
-        filename.StartsWith("proof_", StringComparison.OrdinalIgnoreCase)
+    internal static bool IsProofFile(string filename, StringComparison comparison = StringComparison.OrdinalIgnoreCase) =>
+        filename.StartsWith("proof_", comparison)
         && filename.Length <= 100
         && filename.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.')
         && Path.GetExtension(filename).ToLowerInvariant() is ".webp" or ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif";
 
-    internal static IEnumerable<string> ProofUrls(string folder)
+    private static int ProofNumber(string filename)
     {
-        var name = Path.GetFileName(folder);
-        var files = Directory.EnumerateFiles(folder, "proof_*.*", SearchOption.TopDirectoryOnly)
-            .Where(path => IsProofFile(Path.GetFileName(path)))
-            .OrderBy(path => ExtractNumber(Path.GetFileNameWithoutExtension(path)));
-        foreach (var path in files)
-        {
-            var version = File.GetLastWriteTimeUtc(path).Ticks.ToString(CultureInfo.InvariantCulture);
-            yield return $"/athletes/{name}/{Path.GetFileName(path)}?v={version}";
-        }
-    }
-
-    private static int ExtractNumber(string fileNameWithoutExtension)
-    {
-        var parts = fileNameWithoutExtension.Split('_');
-        if (int.TryParse(parts.Last(), out var number))
-            return number;
-        return int.MaxValue;
+        var stem = Path.GetFileNameWithoutExtension(filename.AsSpan());
+        return int.TryParse(stem[(stem.LastIndexOf('_') + 1)..], out var number) ? number : int.MaxValue;
     }
 
     internal static string PreviewRevision(string json, string? profileImageId, IEnumerable<string> proofUrls) =>
