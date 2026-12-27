@@ -1087,57 +1087,11 @@ public sealed partial class LongevitymaxxingChallengeService
 
             var totalCount = GetDiscussionReplyCount(sqlite, postParticipantId, request.ChallengeDay, systemPostId);
             var latestReplyIds = GetLatestDiscussionReplyIds(sqlite, postParticipantId, request.ChallengeDay, systemPostId);
-            var replyTable = systemPostId is null
-                ? "LongevitymaxxingDiscussionReplies"
-                : "LongevitymaxxingDiscussionSystemPostReplies";
-            var targetPredicate = systemPostId is null
-                ? "r.PostParticipantId = @postParticipantId AND r.PostChallengeDay = @day"
-                : "r.PostId = @systemPostId";
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                $"""
-                SELECT r.Id, r.AuthorParticipantId, author.DisplayName, r.Body, r.CreatedAtUtc, r.EditedAtUtc, r.ReplyToId
-                FROM {replyTable} r
-                JOIN LongevitymaxxingParticipants author ON author.Id = r.AuthorParticipantId
-                WHERE {targetPredicate}
-                  AND author.ConfirmedAtUtc IS NOT NULL
-                  {(beforeCreatedAtUtc is null ? "" : "AND (r.CreatedAtUtc < @beforeCreated OR (r.CreatedAtUtc = @beforeCreated AND r.Id < @beforeReplyId))")}
-                ORDER BY r.CreatedAtUtc DESC, r.Id DESC
-                LIMIT @limit;
-                """;
-            if (systemPostId is null)
-            {
-                Add(cmd, "@postParticipantId", postParticipantId);
-                Add(cmd, "@day", request.ChallengeDay);
-            }
-            else
-            {
-                Add(cmd, "@systemPostId", systemPostId);
-            }
-            Add(cmd, "@limit", DiscussionReplyPageSize);
-            if (beforeCreatedAtUtc is not null)
-            {
-                Add(cmd, "@beforeCreated", beforeCreatedAtUtc);
-                Add(cmd, "@beforeReplyId", beforeReplyId);
-            }
-
+            using var cmd = CreateDiscussionReplyQuery(sqlite, systemPostId is not null, DiscussionReplyPageSize,
+                beforeCreatedAtUtc, beforeReplyId);
             var replies = new List<LongevitymaxxingDiscussionReply>();
-            using (var reader = cmd.ExecuteReader())
-            {
-                while (reader.Read())
-                {
-                    replies.Add(new LongevitymaxxingDiscussionReply(
-                        reader.GetString(0),
-                        reader.GetString(1),
-                        reader.GetString(2),
-                        reader.GetString(3),
-                        reader.GetString(4),
-                        reader.IsDBNull(5) ? null : reader.GetString(5),
-                        reader.IsDBNull(6) ? null : reader.GetString(6)));
-                }
-            }
+            ReadDiscussionReplies(cmd, new(postParticipantId, request.ChallengeDay, systemPostId), replies);
             PopulateDiscussionReplyContexts(sqlite, replies);
-            replies.Reverse();
 
             var earliest = replies.FirstOrDefault();
             var remainingEarlier = earliest is null
@@ -3152,14 +3106,13 @@ public sealed partial class LongevitymaxxingChallengeService
 
             var imagesByCheckIn = GetCheckInImages(sqlite,
                 selectedRows.Select(row => (row.ParticipantId, row.ChallengeDay)).ToArray());
-            var repliesByPost = GetInitialDiscussionReplies(sqlite, selectedRows);
+            var repliesByPost = GetInitialDiscussionReplies(sqlite,
+                selectedRows.Where(row => row.ReplyCount > 0).Select(row => new LongevitymaxxingDiscussionThreadKey(row.ParticipantId, row.ChallengeDay)));
             return selectedRows
                 .Select(row =>
                 {
                     var key = (row.ParticipantId, row.ChallengeDay);
-                    var replies = repliesByPost.TryGetValue(key, out var foundReplies)
-                        ? (IReadOnlyList<LongevitymaxxingDiscussionReply>)foundReplies
-                        : [];
+                    var replies = repliesByPost.GetValueOrDefault(new(row.ParticipantId, row.ChallengeDay)) ?? [];
                     return new LongevitymaxxingParticipantNote(
                         row.ParticipantId,
                         PublicDisplayName(row.DisplayName),
@@ -3236,7 +3189,8 @@ public sealed partial class LongevitymaxxingChallengeService
                 .Take(limit)
                 .Select(item => item.Row)
                 .ToList();
-            var repliesByPost = GetInitialSystemDiscussionPostReplies(sqlite, selectedRows);
+            var repliesByPost = GetInitialDiscussionReplies(sqlite,
+                selectedRows.Where(row => row.ReplyCount > 0).Select(row => new LongevitymaxxingDiscussionThreadKey(row.ParticipantId, 0, row.Id)));
             return selectedRows
                 .Select(row => new LongevitymaxxingDiscussionSystemPost(
                     row.Id,
@@ -3247,103 +3201,85 @@ public sealed partial class LongevitymaxxingChallengeService
                     row.OccurredAtUtc,
                     row.LastActivityAtUtc.ToString("o"),
                     row.ReplyCount,
-                    repliesByPost.TryGetValue(row.Id, out var replies)
-                        ? replies
-                        : []) { Announcement = row.Announcement })
+                    repliesByPost.GetValueOrDefault(new(row.ParticipantId, 0, row.Id)) ?? []) { Announcement = row.Announcement })
                 .ToList();
         });
     }
 
-    private Dictionary<string, IReadOnlyList<LongevitymaxxingDiscussionReply>> GetInitialSystemDiscussionPostReplies(
-        SqliteConnection sqlite,
-        IReadOnlyList<SystemDiscussionPostRow> selectedRows)
+    private static SqliteCommand CreateDiscussionReplyQuery(
+        SqliteConnection sqlite, bool systemPost, int limit,
+        string? beforeCreatedAtUtc = null, string? beforeReplyId = null)
     {
-        var result = new Dictionary<string, IReadOnlyList<LongevitymaxxingDiscussionReply>>(StringComparer.Ordinal);
-        foreach (var row in selectedRows.Where(row => row.ReplyCount > 0))
+        var table = systemPost ? "LongevitymaxxingDiscussionSystemPostReplies" : "LongevitymaxxingDiscussionReplies";
+        var target = systemPost
+            ? "r.PostId = @post"
+            : "r.PostParticipantId = @post AND r.PostChallengeDay = @day";
+        var cmd = sqlite.CreateCommand();
+        cmd.CommandText = $"""
+            SELECT r.Id, r.AuthorParticipantId, author.DisplayName, r.Body, r.CreatedAtUtc, r.EditedAtUtc, r.ReplyToId
+            FROM {table} r
+            JOIN LongevitymaxxingParticipants author ON author.Id = r.AuthorParticipantId
+            WHERE {target}
+              AND author.ConfirmedAtUtc IS NOT NULL
+              {(beforeCreatedAtUtc is null ? "" : "AND (r.CreatedAtUtc < @beforeCreated OR (r.CreatedAtUtc = @beforeCreated AND r.Id < @beforeReplyId))")}
+            ORDER BY r.CreatedAtUtc DESC, r.Id DESC
+            LIMIT @limit;
+            """;
+        cmd.Parameters.Add("@post", SqliteType.Text);
+        if (!systemPost)
+            cmd.Parameters.Add("@day", SqliteType.Integer);
+        Add(cmd, "@limit", limit);
+        if (beforeCreatedAtUtc is not null)
         {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                """
-                SELECT recent.Id, recent.AuthorParticipantId, recent.DisplayName, recent.Body,
-                       recent.CreatedAtUtc, recent.EditedAtUtc, recent.ReplyToId
-                FROM (
-                    SELECT reply.Id, reply.AuthorParticipantId, author.DisplayName, reply.Body,
-                           reply.CreatedAtUtc, reply.EditedAtUtc, reply.ReplyToId
-                    FROM LongevitymaxxingDiscussionSystemPostReplies reply
-                    JOIN LongevitymaxxingParticipants author ON author.Id = reply.AuthorParticipantId
-                    WHERE reply.PostId = @postId
-                      AND author.ConfirmedAtUtc IS NOT NULL
-                    ORDER BY reply.CreatedAtUtc DESC, reply.Id DESC
-                    LIMIT @limit
-                ) recent
-                ORDER BY recent.CreatedAtUtc, recent.Id;
-                """;
-            Add(cmd, "@postId", row.Id);
-            Add(cmd, "@limit", InitialDiscussionReplyCount);
-            var replies = new List<LongevitymaxxingDiscussionReply>();
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
-            {
-                replies.Add(new LongevitymaxxingDiscussionReply(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.GetString(2),
-                    reader.GetString(3),
-                    reader.GetString(4),
-                    reader.IsDBNull(5) ? null : reader.GetString(5),
-                    reader.IsDBNull(6) ? null : reader.GetString(6)));
-            }
-            reader.Close();
-            result[row.Id] = PopulateDiscussionReplyContexts(sqlite, replies);
+            Add(cmd, "@beforeCreated", beforeCreatedAtUtc);
+            Add(cmd, "@beforeReplyId", beforeReplyId);
         }
-
-        return result;
+        return cmd;
     }
 
-    private Dictionary<(string ParticipantId, int ChallengeDay), List<LongevitymaxxingDiscussionReply>> GetInitialDiscussionReplies(
-        SqliteConnection sqlite,
-        IReadOnlyList<DiscussionThreadRow> selectedRows)
+    private static void ReadDiscussionReplies(
+        SqliteCommand cmd, LongevitymaxxingDiscussionThreadKey thread, List<LongevitymaxxingDiscussionReply> replies)
     {
-        var result = new Dictionary<(string ParticipantId, int ChallengeDay), List<LongevitymaxxingDiscussionReply>>();
-        foreach (var row in selectedRows.Where(row => row.ReplyCount > 0))
+        cmd.Parameters["@post"].Value = thread.SystemPostId ?? thread.ParticipantId;
+        if (thread.SystemPostId is null)
+            cmd.Parameters["@day"].Value = thread.ChallengeDay;
+
+        var first = replies.Count;
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
         {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                """
-                SELECT recent.Id, recent.AuthorParticipantId, recent.DisplayName, recent.Body, recent.CreatedAtUtc, recent.EditedAtUtc, recent.ReplyToId
-                FROM (
-                    SELECT r.Id, r.AuthorParticipantId, author.DisplayName, r.Body, r.CreatedAtUtc, r.EditedAtUtc, r.ReplyToId
-                    FROM LongevitymaxxingDiscussionReplies r
-                    JOIN LongevitymaxxingParticipants author ON author.Id = r.AuthorParticipantId
-                    WHERE r.PostParticipantId = @postParticipantId
-                      AND r.PostChallengeDay = @day
-                      AND author.ConfirmedAtUtc IS NOT NULL
-                    ORDER BY r.CreatedAtUtc DESC, r.Id DESC
-                    LIMIT @limit
-                ) recent
-                ORDER BY recent.CreatedAtUtc, recent.Id;
-                """;
-            Add(cmd, "@postParticipantId", row.ParticipantId);
-            Add(cmd, "@day", row.ChallengeDay);
-            Add(cmd, "@limit", InitialDiscussionReplyCount);
-            var replies = new List<LongevitymaxxingDiscussionReply>();
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
+            replies.Add(new LongevitymaxxingDiscussionReply(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6)));
+        }
+        // Read the newest replies via the thread index but present them chronologically.
+        replies.Reverse(first, replies.Count - first);
+    }
+
+    private Dictionary<LongevitymaxxingDiscussionThreadKey, List<LongevitymaxxingDiscussionReply>> GetInitialDiscussionReplies(
+        SqliteConnection sqlite, IEnumerable<LongevitymaxxingDiscussionThreadKey> threads)
+    {
+        var replies = new List<LongevitymaxxingDiscussionReply>();
+        var ranges = new List<(LongevitymaxxingDiscussionThreadKey Thread, int Start, int Count)>();
+        foreach (var source in threads.GroupBy(thread => thread.SystemPostId is not null))
+        {
+            using var cmd = CreateDiscussionReplyQuery(sqlite, systemPost: source.Key, InitialDiscussionReplyCount);
+            foreach (var thread in source)
             {
-                replies.Add(new LongevitymaxxingDiscussionReply(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.GetString(2),
-                    reader.GetString(3),
-                    reader.GetString(4),
-                    reader.IsDBNull(5) ? null : reader.GetString(5),
-                    reader.IsDBNull(6) ? null : reader.GetString(6)));
+                var start = replies.Count;
+                ReadDiscussionReplies(cmd, thread, replies);
+                ranges.Add((thread, start, replies.Count - start));
             }
-            reader.Close();
-            result[(row.ParticipantId, row.ChallengeDay)] = PopulateDiscussionReplyContexts(sqlite, replies);
         }
 
-        return result;
+        // Resolve photos, advice and quoted replies together across the visible threads.
+        PopulateDiscussionReplyContexts(sqlite, replies);
+        return ranges.ToDictionary(range => range.Thread, range => replies.GetRange(range.Start, range.Count));
     }
 
     private Dictionary<(string ParticipantId, int ChallengeDay), List<LongevitymaxxingCheckInImage>> GetCheckInImages(
