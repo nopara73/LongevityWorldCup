@@ -2583,33 +2583,19 @@ window.setupProofUploadHTML = function (
     };
 
     const handleProofFiles = async function (
-        files: FileList | readonly File[] | null | undefined,
-        input: HTMLInputElement | null,
+        selectedFiles: File[],
         retryButton: HTMLButtonElement | null | undefined
     ): Promise<void> {
-        const selectedFiles = Array.from(files || []);
-        if (selectedFiles.length === 0) {
-            if (input) input.value = "";
-            return;
-        }
         review.announce('');
 
         const unsupportedFiles = selectedFiles.filter(file => !isSupportedProofFile(file));
         const supportedFiles = selectedFiles.filter(file => isSupportedProofFile(file));
         if (supportedFiles.length === 0) {
-            if (input) input.value = "";
             trackProofFileRejected('unsupported_file_type', unsupportedFiles);
             reportFileProblem('Proof files must be images or PDFs.', retryButton);
             return;
         }
 
-        isProofUploadProcessing = true;
-        proofProcessingButtons.add(nextButton);
-        uploadProofButton.disabled = true;
-        proofPicInput.disabled = true;
-        if (cameraButton) cameraButton.disabled = true;
-        if (cameraInput) cameraInput.disabled = true;
-        checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer);
         review.setProgress({ label: 'Preparing proof files…', completed: 0, total: supportedFiles.length });
         try {
             await maskDraft.ready;
@@ -2659,8 +2645,7 @@ window.setupProofUploadHTML = function (
                 return true;
             };
             // process one by one to preserve order
-            for (const file of supportedFiles) {
-                const fileIndex = supportedFiles.indexOf(file);
+            for (const [fileIndex, file] of supportedFiles.entries()) {
                 review.setProgress({ label: `Preparing ${file.name}`, completed: fileIndex, total: supportedFiles.length });
                 const proofCountBeforeFile = proofPics.length;
                 try {
@@ -2813,9 +2798,6 @@ window.setupProofUploadHTML = function (
         } catch (error) {
             trackProofFileRejected('proof_upload_failed', selectedFiles);
             reportFileProblem('Proof upload failed. Please try again with an image or PDF file.', retryButton);
-        } finally {
-            // Reset the file input's value to allow re-uploading the same file if needed.
-            if (input) input.value = "";
         }
     };
 
@@ -2831,15 +2813,19 @@ window.setupProofUploadHTML = function (
         queuedProofSelections.push({ files: selected, retryButton });
         if (isProofUploadProcessing) return;
         isProofUploadProcessing = true;
+        updateProcessing();
         fileProblems = null;
         if (fileProblem) window.clearUploadProblem(fileProblem);
         try {
-            while (queuedProofSelections.length) {
-                const selection = queuedProofSelections.shift()!;
-                await handleProofFiles(selection.files, null, selection.retryButton);
-            }
+            do {
+                while (queuedProofSelections.length) {
+                    const selection = queuedProofSelections.shift()!;
+                    await handleProofFiles(selection.files, selection.retryButton);
+                }
+                // A second picker can return while the first batch is being saved.
+                await options?.resultReturn?.changed(review.labels);
+            } while (queuedProofSelections.length);
         } finally {
-            await options?.resultReturn?.changed(review.labels);
             isProofUploadProcessing = false;
             review.setProgress(null);
             updateProcessing();
