@@ -237,9 +237,13 @@ public sealed class InstagramAnnouncementImageService(
 
     private RichTextOptions Options(Font font, float y) => new(font)
     {
-        Origin = new PointF(80, y), WrappingLength = 920, LineSpacing = 1.15f,
-        FallbackFontFamilies = _fonts.Fallbacks, WordBreaking = WordBreaking.BreakWord,
-        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
+        Origin = new PointF(80, y),
+        WrappingLength = 920,
+        LineSpacing = 1.15f,
+        FallbackFontFamilies = _fonts.Fallbacks,
+        WordBreaking = WordBreaking.BreakWord,
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Top
     };
 
     private bool DrawPlatform(Image<Rgba32> image, string platform)
