@@ -161,6 +161,9 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(manual).ToBeFocusedAsync();
         Assert.True(await manual.EvaluateAsync<bool>("e => e.selectionStart === 0 && e.selectionEnd === e.value.length"));
         Assert.EndsWith("/stories#story/inside-maxs-protocol", await manual.InputValueAsync());
+        await manual.PressAsync("ArrowRight");
+        await Assertions.Expect(manual).ToBeFocusedAsync();
+        Assert.True(await manual.EvaluateAsync<bool>("e => e.selectionStart === e.value.length"));
     }
 
     [Fact]

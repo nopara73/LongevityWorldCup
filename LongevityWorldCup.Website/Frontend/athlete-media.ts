@@ -550,7 +550,8 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         if (e.key === 'Home' || e.key === 'End') return;
         e.stopPropagation();
         if (e.key === 'Tab') return api.trapFocusWithin(dialog, e);
-        if (e.altKey || e.ctrlKey || e.metaKey || index < 0) return;
+        // Keep the cursor in the manual copy field when clipboard access is unavailable.
+        if (e.target instanceof HTMLInputElement || e.altKey || e.ctrlKey || e.metaKey || index < 0) return;
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             e.preventDefault();
             move(e.key === 'ArrowLeft' ? -1 : 1);
