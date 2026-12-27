@@ -971,9 +971,9 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
 
     public LongevitymaxxingDiscussionThread GetDiscussionThread(LongevitymaxxingDiscussionThreadRequest request)
         => _db.Run(sqlite => {
-            var viewer = RequireParticipantByAccessToken(request.AccessToken);
+            var viewer = RequireParticipantId(sqlite, request.AccessToken);
             var thread = GetDiscussionThreadCore(request.PostParticipantId, request.ChallengeDay, request.SystemPostId, false);
-            return thread with { ReadContext = BuildDiscussionReadContext(sqlite, viewer.Id, [thread]) };
+            return thread with { ReadContext = BuildDiscussionReadContext(sqlite, viewer, [thread]) };
         });
 
     private LongevitymaxxingDiscussionThread GetDiscussionThreadCore(string? postParticipantId, int challengeDay, string? systemPostId, bool publicOnly)
@@ -1002,39 +1002,36 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         if (systemPostId is null && (string.IsNullOrWhiteSpace(postParticipantId) || request.ChallengeDay < 1))
             throw new InvalidOperationException("That discussion post is no longer available.");
 
-        var hasAccessToken = !string.IsNullOrWhiteSpace(request.AccessToken);
-        if (hasAccessToken)
-            _ = RequireParticipantByAccessToken(request.AccessToken!);
-
-        var hasBeforeCreated = !string.IsNullOrWhiteSpace(request.BeforeCreatedAtUtc);
-        var hasBeforeReply = !string.IsNullOrWhiteSpace(request.BeforeReplyId);
-        if (hasBeforeCreated != hasBeforeReply)
-            throw new InvalidOperationException("That reply page cursor is invalid.");
-
-        string? beforeCreatedAtUtc = null;
-        string? beforeReplyId = null;
-        if (hasBeforeCreated)
-        {
-            if (!DateTimeOffset.TryParse(
-                    request.BeforeCreatedAtUtc,
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.RoundtripKind,
-                    out var parsedBefore) ||
-                !Guid.TryParse(request.BeforeReplyId, out var parsedBeforeReplyId))
-                throw new InvalidOperationException("That reply page cursor is invalid.");
-            beforeCreatedAtUtc = EnsureUtc(parsedBefore).ToString("o");
-            beforeReplyId = parsedBeforeReplyId.ToString("N");
-        }
-
         return _db.Run(sqlite =>
         {
+            var viewer = string.IsNullOrWhiteSpace(request.AccessToken) ? null : RequireParticipantId(sqlite, request.AccessToken);
+            var hasBeforeCreated = !string.IsNullOrWhiteSpace(request.BeforeCreatedAtUtc);
+            var hasBeforeReply = !string.IsNullOrWhiteSpace(request.BeforeReplyId);
+            if (hasBeforeCreated != hasBeforeReply)
+                throw new InvalidOperationException("That reply page cursor is invalid.");
+
+            string? beforeCreatedAtUtc = null;
+            string? beforeReplyId = null;
+            if (hasBeforeCreated)
+            {
+                if (!DateTimeOffset.TryParse(
+                        request.BeforeCreatedAtUtc,
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.RoundtripKind,
+                        out var parsedBefore) ||
+                    !Guid.TryParse(request.BeforeReplyId, out var parsedBeforeReplyId))
+                    throw new InvalidOperationException("That reply page cursor is invalid.");
+                beforeCreatedAtUtc = EnsureUtc(parsedBefore).ToString("o");
+                beforeReplyId = parsedBeforeReplyId.ToString("N");
+            }
+
             if (systemPostId is null)
             {
                 EnsureDiscussionPostCanBeRead(
                     sqlite,
                     postParticipantId,
                     request.ChallengeDay,
-                    publicOnly: !hasAccessToken);
+                    publicOnly: viewer is null);
             }
             else
             {
@@ -1068,9 +1065,8 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                 remainingEarlier > 0 ? earliest!.CreatedAtUtc : null,
                 remainingEarlier > 0 ? earliest!.Id : null)
             {
-                ReadContext = hasAccessToken ? BuildDiscussionReadContext(sqlite,
-                    RequireParticipantByAccessToken(request.AccessToken!).Id,
-                    [GetDiscussionThreadCore(postParticipantId, request.ChallengeDay, systemPostId, false)], revealedReplies: replies) : null
+                ReadContext = viewer is null ? null : BuildDiscussionReadContext(sqlite, viewer,
+                    [GetDiscussionThreadCore(postParticipantId, request.ChallengeDay, systemPostId, false)], revealedReplies: replies)
             };
         });
     }
@@ -2953,6 +2949,17 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         if (participant is null || participant.ConfirmedAtUtc is null)
             throw new UnauthorizedAccessException("Invalid participant link.");
         return participant;
+    }
+
+    private static string RequireParticipantId(SqliteConnection sqlite, string accessToken)
+    {
+        using var cmd = sqlite.CreateCommand();
+        cmd.CommandText = "SELECT Id, ConfirmedAtUtc FROM LongevitymaxxingParticipants WHERE AccessToken = @token LIMIT 1;";
+        Add(cmd, "@token", NormalizeToken(accessToken));
+        using var reader = cmd.ExecuteReader();
+        if (!reader.Read() || reader.IsDBNull(1) || ParseNullableDateTimeOffset(reader.GetString(1)) is null)
+            throw new UnauthorizedAccessException("Invalid participant link.");
+        return reader.GetString(0);
     }
 
     private const string ParticipantSelect = """

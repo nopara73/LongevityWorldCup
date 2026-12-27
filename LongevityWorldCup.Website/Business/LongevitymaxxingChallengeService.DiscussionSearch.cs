@@ -14,7 +14,7 @@ public sealed partial class LongevitymaxxingChallengeService
         var terms = (request.Query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         return _db.Run(sqlite =>
         {
-            var viewer = string.IsNullOrWhiteSpace(request.AccessToken) ? null : RequireParticipantByAccessToken(request.AccessToken).Id;
+            var viewer = string.IsNullOrWhiteSpace(request.AccessToken) ? null : RequireParticipantId(sqlite, request.AccessToken);
             if (viewer is null && request.Filter is "mine" or "unread") throw new UnauthorizedAccessException("Sign in to view your discussions.");
             var unread = viewer is null ? [] : ReadDiscussionNotifications(sqlite, viewer)
                 .GroupBy(ThreadKey).ToDictionary(group => group.Key, group => group.First().ReplyId);
