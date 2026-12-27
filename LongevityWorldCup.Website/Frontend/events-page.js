@@ -1698,17 +1698,43 @@ const eventsPageAssets = document.currentScript.dataset;
         else { startFeedClocks(); refreshLiveFeeds(); }
     });
     window.addEventListener('pagehide', stopFeedClocks);
-    // Store presentation in this history entry, leaving native scroll restoration
-    // in charge. A cold Back needs the same open stories and mounted extent as
-    // the page it left; otherwise the browser can only restore into a short feed.
+
+    // A delayed return or a long reveal must yield to a new choice.
+    function watchFeedJump() {
+        const jump = new AbortController();
+        for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate', 'pagehide'])
+            window.addEventListener(type, () => jump.abort(), { passive: true, capture: true, signal: jump.signal });
+        return jump;
+    }
+
+    // A cold Back needs the same open stories and mounted extent as the
+    // page it left so native scroll restoration has room to work.
     const historyFeedKey = table => table.closest('#events-root-index') ? 'home'
         : table.closest('.event-board-page') ? 'events' : null;
-    // Chromium blurs the link between pageswap and pagehide. Remember it
-    // while it still has focus, then save the feed with the history entry.
+
+    // The pinned month and the site header take part of the viewport.
+    function storyPosition(link) {
+        const band = link?.closest('.event-board-page tbody')?.firstElementChild;
+        if (!band?.classList.contains('events-month-row')) return;
+        const top = parseFloat(getComputedStyle(band).top) + band.getBoundingClientRect().height;
+        const box = link.getBoundingClientRect();
+        const room = innerHeight - top - box.height;
+        if (room > 0 && box.height) return { offset: box.top - top, room };
+    }
+
+    // Chromium can blur the link and change the layout between pageswap
+    // and pagehide. Capture its position while the page is still visible.
+    function captureFeedFocus() {
+        const active = document.activeElement;
+        const box = storyPosition(active);
+        const position = box && box.offset >= 0 && box.offset <= box.room
+            ? { width: innerWidth, fraction: box.offset / box.room } : null;
+        return { active, position };
+    }
     let departingFocus;
-    window.addEventListener('pageswap', () => { departingFocus = document.activeElement; });
+    window.addEventListener('pageswap', () => { departingFocus = captureFeedFocus(); });
     window.addEventListener('pagehide', () => {
-        const active = departingFocus || document.activeElement;
+        const { active, position } = departingFocus || captureFeedFocus();
         departingFocus = null;
         const feeds = {};
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
@@ -1722,6 +1748,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 focus: rows.includes(mainRow) ? {
                     eventId: mainRow.dataset.eventId, details: focusedRow !== mainRow,
                     href: active.getAttribute('href'), label: active.getAttribute('aria-label') || active.textContent,
+                    position,
                     index: [...focusedRow.querySelectorAll('a, button')].indexOf(active)
                 } : null
             };
@@ -1730,10 +1757,11 @@ const eventsPageAssets = document.currentScript.dataset;
     });
     if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward') {
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
-            const height = history.state?.lwcEventFeeds?.[historyFeedKey(table)]?.height;
-            if (height > 0) {
+            const saved = history.state?.lwcEventFeeds?.[historyFeedKey(table)];
+            if (saved?.height > 0) {
+                if (saved.focus) table._returnJump = watchFeedJump();
                 const board = table.closest('.events-board');
-                board.style.minHeight = `${height}px`;
+                board.style.minHeight = `${saved.height}px`;
                 board.setAttribute('data-history-loading', '');
             }
         });
@@ -2172,10 +2200,8 @@ const eventsPageAssets = document.currentScript.dataset;
             event.preventDefault();
             if (!row.isConnected) {
                 // Stop a long reveal if the reader scrolls, chooses another destination or leaves.
-                const jump = new AbortController();
+                const jump = watchFeedJump();
                 const current = () => !jump.signal.aborted && date.onclick === navigate;
-                for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate', 'pagehide'])
-                    window.addEventListener(type, () => jump.abort(), { passive: true, capture: true, signal: jump.signal });
                 try {
                     await reveal(row, current);
                     if (!current() || !row.isConnected) return;
@@ -2245,7 +2271,8 @@ const eventsPageAssets = document.currentScript.dataset;
             href: active.getAttribute('href'),
             label: active.getAttribute('aria-label') || active.textContent,
             index: [...focusedRow.querySelectorAll('a, button')].indexOf(active)
-        } : (!active || active === document.body) ? restoredFeed?.focus : null;
+        } : (!active || active === document.body) && !table._returnJump?.signal.aborted ? restoredFeed?.focus : null;
+        if (restoredFeed) table._returnJump?.abort();
         const nextIds = new Set((Array.isArray(rows) ? rows : []).map(r => r && r.id ? String(r.id) : '').filter(Boolean));
         const previousFeed = captureFeedRows(table, nextIds, !options?.layoutOnly);
         if (chapters) {
@@ -3118,6 +3145,13 @@ const eventsPageAssets = document.currentScript.dataset;
                 ? (sameLink(controls[timelineFocus.index]) ? controls[timelineFocus.index]
                     : controls.find(sameLink) || controls.find(element => element.getAttribute('href') === timelineFocus.href))
                 : controls[timelineFocus.index];
+            // If the reader turned the screen, the old scroll offset may
+            // miss by several stories. Restore the link's relative height.
+            const position = timelineFocus.position;
+            if (control && position && position.width !== innerWidth) {
+                const box = storyPosition(control);
+                if (box) window.scrollBy({ top: box.offset - position.fraction * box.room, behavior: 'instant' });
+            }
             (timelineRows.includes(focusedMainRow) && active?.isConnected ? active : control)?.focus({ preventScroll: true });
         }
 
