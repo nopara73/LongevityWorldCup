@@ -1660,7 +1660,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         });
     }
 
-    private static string? BestDomainBadgeLabelForDomainKey(string? domainKey)
+    internal static string? BestDomainBadgeLabelForDomainKey(string? domainKey)
     {
         var normalizedDomain = (domainKey ?? string.Empty)
             .Trim()
