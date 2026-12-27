@@ -351,6 +351,18 @@ public sealed partial class HighlightsTimelineBrowserTests
         var pendingDate = start.AddDays(-3 * 145).AddHours(-8);
         await calendar.GetByRole(AriaRole.Button, new() { Name = pendingDate.Year.ToString(), Exact = true }).ClickAsync();
         var pendingDay = calendar.Locator($"button[data-day='{pendingDate.Year}-{pendingDate.Month}-{pendingDate.Day}']");
+        // Choose the oldest day first, then scroll before the next batch.
+        // The reader can still choose a different day immediately afterwards.
+        Assert.True(await pendingDay.EvaluateAsync<bool>("""
+            async button => {
+                const count = () => document.querySelectorAll('#eventsTable tr.main-row').length;
+                button.closest('.event-pulse-year').querySelector('button').click();
+                const firstBatch = count();
+                window.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
+                await scheduler.yield();
+                return firstBatch < 200 && count() === firstBatch;
+            }
+            """));
         await pendingDay.EvaluateAsync("""
             button => {
                 const count = () => document.querySelectorAll('#eventsTable tr.main-row').length;

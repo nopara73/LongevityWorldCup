@@ -495,8 +495,8 @@
         const fromBand = !!dropBand;
         closeDrop();
         const request = ++jump;
-        await revealRow(entry.row, () => request === jump);
-        if (request !== jump || !entry.row.isConnected) return;
+        const ready = await revealRow(entry.row, () => request === jump);
+        if (!ready || request !== jump || !entry.row.isConnected) return;
         if (fromBand) {
             const target = entry.row.querySelector('a[href], button:not([disabled])') || entry.row;
             if (target === entry.row) target.tabIndex = -1;
