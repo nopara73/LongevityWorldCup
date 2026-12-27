@@ -192,6 +192,20 @@ function assignRankedBestCandidates(athletes, league) {
     });
 }
 
+function assignCrowdRanks(rows) {
+    assignRankedBestCandidates(
+        rows.filter(athlete => athlete.crowdCount >= CROWD_AGE_LEADERBOARD_MINIMUM_GUESS_COUNT
+            && Number.isFinite(athlete.crowdAgeReduction)).sort(window.compareAthleteRankCrowdAge),
+        {
+            leagueName: 'Crowd Age',
+            leagueLabel: 'Crowd Age leaderboard',
+            leagueType: 'crowd',
+            href: buildViewHref('crowd'),
+            tiePriority: 13
+        }
+    );
+}
+
 function assignBestRankCandidates(athletes) {
     const rows = Array.isArray(athletes) ? athletes : [];
     const flagNames = new Map();
@@ -273,17 +287,7 @@ function assignBestRankCandidates(athletes) {
         }
     );
 
-    assignRankedBestCandidates(
-        rows.filter(athlete => athlete.crowdCount >= CROWD_AGE_LEADERBOARD_MINIMUM_GUESS_COUNT
-            && Number.isFinite(athlete.crowdAgeReduction)).sort(window.compareAthleteRankCrowdAge),
-        {
-            leagueName: 'Crowd Age',
-            leagueLabel: 'Crowd Age leaderboard',
-            leagueType: 'crowd',
-            href: buildViewHref('crowd'),
-            tiePriority: 13
-        }
-    );
+    assignCrowdRanks(rows);
 
     assignRankedBestCandidates(
         rows.filter(athlete => Number.isFinite(athlete.phenoPaceOfAging))
@@ -9871,7 +9875,14 @@ function updateAthleteCrowdAge(athleteSlug, crowdAge, crowdCount) {
             values.crowdCount = athleteData.crowdCount;
             values.crowdReduction = hasCrowd && Number.isFinite(values.age) ? age - values.age : null;
         }
-        assignBestRankCandidates(athleteResults);
+        // A guess can move other athletes in or out of first place, but
+        // does not change their blood tests, teams or pace of aging.
+        for (const athlete of athleteResults) {
+            const candidates = athlete.bestRankCandidates;
+            const index = candidates.findIndex(candidate => candidate.leagueType === 'crowd');
+            if (index >= 0) candidates.splice(index, 1);
+        }
+        assignCrowdRanks(athleteResults);
     }
 
     const modalContent = runtimeRoot.querySelector('#detailsModal .modal-content');
