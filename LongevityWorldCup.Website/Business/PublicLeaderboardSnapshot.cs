@@ -149,7 +149,7 @@ public sealed class PublicLeaderboardSnapshot
             ? filtersParam.Split(',').Select(DecodeFilter).ToArray()
             : LeagueFilters.TryGetValue(slug, out var label) ? [label] : Array.Empty<string>();
         if (string.IsNullOrEmpty(filtersParam) && path.StartsWith("/flag/", StringComparison.OrdinalIgnoreCase)
-            && FlagRoutes.TryGetValue(FlagKey(Uri.UnescapeDataString(path[6..].Trim('/'))), out var flag))
+            && TryResolveFlag(path[6..].Trim('/'), out var flag))
             filters = [flag.Name];
 
         var choices = filters.Length > 0 ? _choices.Value : null;
@@ -292,6 +292,7 @@ public sealed class PublicLeaderboardSnapshot
         public string[] Exclusive { get; }
         public IReadOnlyDictionary<string, FlagRouteInfo> FlagRoutes { get; }
         public ILookup<string, string> FlagNames { get; }
+        public HashSet<string> Categories { get; } = new(LeagueFilters.Values, StringComparer.OrdinalIgnoreCase);
 
         public FilterChoices(PublicLeaderboardSnapshot snapshot)
         {
@@ -302,6 +303,13 @@ public sealed class PublicLeaderboardSnapshot
             Divisions = Choices(a => a.Row.Division, ["Women's", "Men's", "Open"]);
             Generations = Choices(a => a.Row.Generation, ["16th Century", "Silent Generation", "Baby Boomers", "Gen X", "Millennials", "Gen Z", "Gen Alpha"]);
             Exclusive = Choices(a => a.Row.ExclusiveLeague, ["Prosperan"]);
+            foreach (var athlete in snapshot.Athletes)
+            {
+                Categories.Add(athlete.Row.Division);
+                Categories.Add(athlete.Row.Generation);
+                Categories.Add(athlete.Row.ExclusiveLeague);
+            }
+
             var flags = snapshot.DistinctFlagNames().ToArray();
             FlagRoutes = FlagRouteCatalog.BuildRoutes(flags).ToDictionary(flag => flag.Slug);
             FlagNames = flags.ToLookup(FlagKey, StringComparer.Ordinal);
@@ -311,6 +319,12 @@ public sealed class PublicLeaderboardSnapshot
     private static HashSet<string> MatchValues(string[] filters, string[]? values) =>
         values is null ? new(StringComparer.OrdinalIgnoreCase)
             : values.Where(value => filters.Contains(value, StringComparer.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    internal bool TryResolveFlag(string value, out FlagRouteInfo flag) =>
+        FlagRoutes.TryGetValue(FlagKey(Uri.UnescapeDataString(value.Trim())), out flag!);
+
+    internal bool IsKnownFilter(string value) =>
+        _choices.Value.Categories.Contains(value) || TryResolveFlag(value, out _);
 
     internal IEnumerable<string> DistinctFlagNames() =>
         Athletes.Select(a => a.Row.Flag).Concat(Archives.Select(a => a.Flag)).Distinct(StringComparer.Ordinal);

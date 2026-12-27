@@ -11,7 +11,7 @@ internal sealed record LeaderboardShareView(PublicLeaderboardSelection Selection
         || (path.StartsWith("/league/", StringComparison.Ordinal) &&
             (PublicLeaderboardSnapshot.Views.Contains(path[8..]) || PublicLeaderboardSnapshot.LeagueFilters.ContainsKey(path[8..])))
         || (path.StartsWith("/flag/", StringComparison.Ordinal) &&
-            FlagRouteCatalog.TryResolve(path[6..], snapshot.DistinctFlagNames(), out _));
+            snapshot.TryResolveFlag(path[6..], out _));
 
     // Keep the same selection parameters as the leaderboard share sheet, including on generic cards.
     internal static string SharePathWithBoardParameters(string path, IQueryCollection query) =>
@@ -31,12 +31,9 @@ internal sealed record LeaderboardShareView(PublicLeaderboardSelection Selection
 
         var selection = snapshot.Select(path, query);
         var filters = selection.Filters;
-        var knownFilters = PublicLeaderboardSnapshot.LeagueFilters.Values.Concat(snapshot.Athletes.SelectMany(a =>
-            new[] { a.Row.Division, a.Row.Generation, a.Row.ExclusiveLeague })).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var rawFilters = (query["filters"].FirstOrDefault() ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(PublicLeaderboardSnapshot.DecodeFilter).ToArray();
-        var unknownFilter = rawFilters.Any(filter => !knownFilters.Contains(filter)
-            && !FlagRouteCatalog.TryResolve(filter, snapshot.DistinctFlagNames(), out _));
+        var unknownFilter = rawFilters.Any(filter => !snapshot.IsKnownFilter(filter));
         // Search uses the browser's badge index; custom sorts aren't an official podium.
         // Never put arbitrary search text, unknown filters, or redacted identities in a card.
         var neutral = unknownFilter || !string.IsNullOrWhiteSpace(query["search"])
@@ -47,7 +44,7 @@ internal sealed record LeaderboardShareView(PublicLeaderboardSelection Selection
 
         // All combinations of the small named division/generation/track sets are finite.
         // Multi-flag searches can be arbitrarily large: keep their image generic.
-        var flagCount = filters.Count(filter => FlagRouteCatalog.TryResolve(filter, snapshot.DistinctFlagNames(), out _));
+        var flagCount = filters.Count(filter => snapshot.TryResolveFlag(filter, out _));
         if (flagCount > 1) return false;
 
         var parameters = new Dictionary<string, string?>();
