@@ -271,7 +271,7 @@ public sealed partial class HighlightsTimelineBrowserTests
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 844 }, TimezoneId = "UTC",
+            ViewportSize = new() { Width = width, Height = 844 }, TimezoneId = "UTC", Locale = "en-US",
             ReducedMotion = ReducedMotion.Reduce
         });
         await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
@@ -306,6 +306,13 @@ public sealed partial class HighlightsTimelineBrowserTests
         await page.Keyboard.PressAsync(nextDay);
         var friday = calendar.Locator("[data-day='2027-1-1']");
         await Assertions.Expect(friday).ToBeFocusedAsync();
+        var label = await friday.EvaluateAsync<string>("""
+            day => innerWidth >= 1280
+                ? getComputedStyle(day.parentElement, '::before').content
+                : getComputedStyle(day, '::after').content
+            """);
+        Assert.Contains(width >= 1280 ? "January" : "Fri, Jan 1", label);
+        await Assertions.Expect(friday).ToHaveAccessibleNameAsync("Friday, January 1, 2027 · 1 highlight");
         await Assertions.Expect(calendar.GetByRole(AriaRole.Button, new() { Name = "2027", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
         await friday.PressAsync(previousWeek);
         await Assertions.Expect(thursday).ToBeFocusedAsync();
