@@ -193,6 +193,17 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     // fully hydrated replacement, including its placements and competition Events.
     private void PublishRoster((JsonArray Active, JsonArray Archived) roster, DateTime publishedAtUtc, bool migrateLegacyGuesses)
     {
+        if (roster.Active.Count == 0 && roster.Archived.Count == 0)
+        {
+            // Reflect the missing files in public profiles and /health. An empty
+            // source is not a new set of standings to compare against on recovery.
+            lock (_athletesJsonLock)
+                (_athletes, _archivedProfiles) = roster;
+            PushAthleteDirectoryToEvents(new ScoredRoster([], publishedAtUtc));
+            _logger?.LogError("No athlete files found. Preserving saved competition results until the next reload.");
+            return;
+        }
+
         ScoredRoster standings;
         lock (_athletesJsonLock)
         {
@@ -298,11 +309,11 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         _reloadLock.Wait();
         try
         {
-            if (Volatile.Read(ref _disposed) != 0)
+            if (Volatile.Read(ref _disposed) != 0 || AthleteCount == 0)
                 return;
 
             // A database refresh must not publish result Events or replace the rank baseline.
-            var standings = RefreshStandings(ReadAthleteJoins().Dates, DateTime.UtcNow);
+            var standings = RefreshStandings(ReadAthleteJoins().Dates, _clock.GetUtcNow().UtcDateTime);
             PushAthleteDirectoryToEvents(standings);
         }
         finally

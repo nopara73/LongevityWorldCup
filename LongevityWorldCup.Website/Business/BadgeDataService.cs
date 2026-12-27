@@ -76,8 +76,10 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
     {
         var now = _clock.GetUtcNow().UtcDateTime;
         var snapshot = _athletes.GetAthletesSnapshot();
-        var silentCorrections = AthleteDataCorrections.PendingForSnapshot(_db, snapshot);
         var stats = BuildAthleteStats(now.Date, snapshot);
+        if (stats.Count == 0) return;
+
+        var silentCorrections = AthleteDataCorrections.PendingForSnapshot(_db, snapshot);
         HydrateComputedStatsIntoAthletes(stats);
         var awards = BuildAwards(stats);
 

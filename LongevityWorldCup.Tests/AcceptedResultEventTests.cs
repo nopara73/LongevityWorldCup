@@ -300,6 +300,40 @@ public sealed class AcceptedResultEventTests
     }
 
     [Fact]
+    public async Task EmptyAthleteDirectoryKeepsStandingsForRecoveryWithoutRepeatingEvents()
+    {
+        using var workspace = new TestWorkspace();
+        var panel = RedemptionArcTests.Panel("2026-08-31", 0);
+        workspace.WriteAthlete(panel);
+        string[] original;
+        using (var factory = workspace.CreateFactory())
+        {
+            var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+            factory.Services.GetRequiredService<BadgeDataService>();
+            original = factory.Services.GetRequiredService<EventDataService>().GetEvents().Select(item => item.Id).Order().ToArray();
+            workspace.WithdrawAthlete();
+            await Reload(athletes);
+            Assert.Empty(athletes.GetAthletesSnapshot());
+            Assert.Equal(1L, workspace.Execute("SELECT CurrentPlacement FROM Athletes;"));
+        }
+
+        using var restarted = workspace.CreateFactory();
+        restarted.Services.GetRequiredService<BadgeDataService>();
+        using var client = restarted.CreateClient();
+        using var missing = await client.GetAsync("/health");
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, missing.StatusCode);
+        Assert.Equal(1L, workspace.Execute("SELECT HadBortz FROM Athletes;"));
+
+        workspace.WriteAthlete(panel);
+        var recovered = restarted.Services.GetRequiredService<AthleteDataService>();
+        await Reload(recovered);
+        using var healthy = await client.GetAsync("/health");
+        Assert.Equal(System.Net.HttpStatusCode.OK, healthy.StatusCode);
+        Assert.Equal(1, recovered.GetAthleteSnapshot(Slug)!["CurrentPlacement"]!.GetValue<int>());
+        Assert.Equal(original, restarted.Services.GetRequiredService<EventDataService>().GetEvents().Select(item => item.Id).Order());
+    }
+
+    [Fact]
     public async Task FailedRegistrationKeepsPublishedRosterAndRetriesBothJoins()
     {
         using var workspace = new TestWorkspace();
@@ -398,6 +432,9 @@ public sealed class AcceptedResultEventTests
 
         public void WithdrawFromBatch(string slug) =>
             Directory.Move(Path.Combine(WebRoot, "athletes", "incoming", slug), Path.Combine(_root, slug));
+
+        public void WithdrawAthlete() =>
+            Directory.Move(Path.Combine(WebRoot, "athletes", Slug), Path.Combine(_root, Slug));
 
         private static void WriteAthleteFile(string parent, string slug, JsonObject[] results)
         {
