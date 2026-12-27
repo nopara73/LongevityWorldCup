@@ -73,11 +73,13 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
                     ? BuildPayload(announcement, assets, mentionResolver: athletes.GetEventFeedAthleteNames())
                     : BuildPayload(announcement, assets, BuildMessage(
                         announcement.Type, announcement.Text, announcement.Id, announcement.VisibleOnWebsite)), now);
+                if (payload is null) continue; // Withdrawn after selection.
                 var topic = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(announcement.Id)))[..32];
-                foreach (var recipient in store.Recipients(announcement.Id, now))
+                for (var count = 0; count < 200; count++)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (!store.TryClaim(announcement.Id, recipient, time.GetUtcNow())) continue;
+                    var recipient = store.TryClaim(announcement.Id, time.GetUtcNow(), dueBy: now);
+                    if (recipient is null) break;
                     await DeliverAsync(announcement.Id, recipient, payload, topic, ct);
                 }
                 var progress = store.Progress(announcement.Id);
@@ -113,7 +115,10 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
         if ((int)result.Status is >= 200 and < 300)
             store.Record(id, recipient, "sent", null, null, receivedAt);
         else if (result.Status is HttpStatusCode.NotFound or HttpStatusCode.Gone)
-            store.Unsubscribe(recipient.Subscription);
+        {
+            if (store.Record(id, recipient, "failed", "HTTP" + (int)result.Status, null, receivedAt))
+                store.Unsubscribe(recipient.Subscription);
+        }
         else if (result.Status == HttpStatusCode.TooManyRequests || (int)result.Status >= 500)
         {
             var delay = result.RetryAfter?.Delta ?? (result.RetryAfter?.Date - receivedAt);

@@ -257,7 +257,7 @@ public sealed class WebPushTests
         WebPushAnnouncementService Worker(DatabaseManager db) => new(fixture.Events, new(db), transport, new(db),
             new(fixture.Env), NullLogger<WebPushAnnouncementService>.Instance, clock, fixture.Athletes, fixture.ThreadsEvents);
 
-        // The first worker has read both recipients. Let another poll finish while its first request is in flight.
+        // Let another poll finish while the first request is in flight.
         var first = Worker(fixture.Database).DispatchAsync();
         try
         {
@@ -274,6 +274,81 @@ public sealed class WebPushTests
         Assert.Equal(["/send/one", "/send/two"], requests.Order());
         Assert.Equal((0, 2, 2), store.Progress(id));
         Assert.Empty(store.Pending());
+    }
+
+    [Theory]
+    [InlineData("unsubscribe")]
+    [InlineData("renew")]
+    [InlineData("suppress")]
+    [InlineData("merge-away")]
+    [InlineData("merge-here")]
+    [InlineData("suppress-last")]
+    public async Task Dispatch_RespectsChangesWhileWaitingForTheFirstProviderResponse(string change)
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var store = new WebPushStore(fixture.Database);
+        var deliveries = new SocialDeliveryStore(fixture.Database);
+        var one = Subscription("https://fcm.googleapis.com/send/one");
+        var two = Subscription("https://fcm.googleapis.com/send/two");
+        var renewed = Subscription("https://fcm.googleapis.com/send/renewed");
+        store.Subscribe(one, clock.GetUtcNow().AddMinutes(-1));
+        if (change != "suppress-last") store.Subscribe(two, clock.GetUtcNow().AddMinutes(-1));
+        var id = fixture.Events.CreateCustomEvent("Changing subscribers", "Example",
+            deliveryTargets: new(false, false, false, false, false, SendToWebPush: true));
+        var requests = new List<string>();
+        var transport = Transport(Configured(), request =>
+        {
+            var endpoint = request.RequestUri!.AbsoluteUri;
+            requests.Add(endpoint);
+            if (requests.Count == 1)
+            {
+                var other = endpoint == one.Endpoint ? two : one;
+                var current = endpoint == one.Endpoint ? one : two;
+                if (change == "merge-away") store.Subscribe(other, clock.GetUtcNow(), [current]);
+                else if (change == "merge-here") store.Subscribe(current, clock.GetUtcNow(), [other]);
+                else if (change == "unsubscribe") store.Unsubscribe(other);
+                else if (change == "renew") store.Subscribe(renewed, clock.GetUtcNow(), [other]);
+                else deliveries.Skip(SocialDeliveryStore.WebPush, id, "Corrected", clock.GetUtcNow());
+            }
+            return new(HttpStatusCode.Created);
+        });
+        var service = new WebPushAnnouncementService(fixture.Events, store, transport, deliveries, new(fixture.Env),
+            NullLogger<WebPushAnnouncementService>.Instance, clock, fixture.Athletes, fixture.ThreadsEvents);
+
+        await service.DispatchAsync();
+        await service.DispatchAsync();
+
+        if (change == "renew") Assert.Equal(renewed.Endpoint, Assert.Single(requests.Skip(1)));
+        else Assert.Single(requests);
+        Assert.Empty(store.Pending());
+        if (change.StartsWith("merge", StringComparison.Ordinal)) Assert.Equal((0, 1, 1), store.Progress(id));
+        if (change.StartsWith("suppress", StringComparison.Ordinal))
+        {
+            fixture.Database.Run(db =>
+            {
+                using var command = db.CreateCommand();
+                command.CommandText = "SELECT LastErrorCode FROM SocialDeliveries WHERE EventId = @id AND Platform = 'webpush'";
+                command.Parameters.AddWithValue("@id", id);
+                Assert.Equal("Corrected", command.ExecuteScalar());
+            });
+        }
+    }
+
+    [Fact]
+    public void WithdrawalBetweenSelectionAndPreparationSkipsThatAnnouncement()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var store = new WebPushStore(fixture.Database);
+        var now = DateTimeOffset.UtcNow;
+        store.Subscribe(Subscription(), now.AddMinutes(-1));
+        var id = fixture.Events.CreateCustomEvent("Withdrawn", "Example",
+            deliveryTargets: new(false, false, false, false, false, SendToWebPush: true));
+        var selected = Assert.Single(store.Pending());
+        new SocialDeliveryStore(fixture.Database).Skip(SocialDeliveryStore.WebPush, id, "Corrected", now);
+
+        Assert.Null(store.Prepare(selected, "{}", now));
+        Assert.Equal((0, 0, 0), store.Progress(id));
     }
 
     [Fact]
@@ -364,15 +439,16 @@ public sealed class WebPushTests
         var id = fixture.Events.CreateCustomEvent("Mixed recipients", "",
             deliveryTargets: new(false, false, false, false, false, SendToWebPush: true));
         store.Prepare(Assert.Single(store.Pending(now)), "{}", now);
-        var recipients = store.Recipients(id, now);
+        var first = Assert.IsType<PushRecipient>(store.TryClaim(id, now));
 
-        store.Record(id, recipients[0], "pending", "HTTP503", now.AddHours(1), now);
+        store.Record(id, first, "pending", "HTTP503", now.AddHours(1), now);
         Assert.Equal(id, Assert.Single(store.Pending(now)).Id);
-        Assert.Equal(recipients[1], Assert.Single(store.Recipients(id, now)));
-        store.Record(id, recipients[1], "sent", null, null, now);
+        var other = Assert.IsType<PushRecipient>(store.TryClaim(id, now));
+        Assert.NotEqual(first.Id, other.Id);
+        store.Record(id, other, "sent", null, null, now);
         Assert.Empty(store.Pending(now));
 
-        store.Unsubscribe(recipients[0].Subscription);
+        store.Unsubscribe(first.Subscription);
         Assert.Equal(id, Assert.Single(store.Pending(now)).Id);
         Assert.Equal((0, 1, 1), store.Progress(id));
     }
@@ -404,8 +480,8 @@ public sealed class WebPushTests
         await service.DispatchAsync();
 
         var due = clock.GetUtcNow() + delay;
-        Assert.Empty(store.Recipients(id, due.AddTicks(-1)));
-        Assert.Equal(1, Assert.Single(store.Recipients(id, due)).Attempts);
+        Assert.Null(store.TryClaim(id, due.AddTicks(-1)));
+        Assert.Equal(1, Assert.IsType<PushRecipient>(store.TryClaim(id, due)).Attempts);
     }
 
     [Fact]
