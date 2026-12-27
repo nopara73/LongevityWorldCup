@@ -2417,7 +2417,7 @@ body.lmx-checkin-dialog-open{
 
 .lmx-quote-link i {
     font-size: 0.8em;
-    flex: 0 0 1.3em;
+    flex: 0 0 1.5em;
 }
 
 .lmx-quote-dialog-card .lmx-button {
@@ -2488,7 +2488,7 @@ body.lmx-checkin-dialog-open{
     }
 
     .lmx-quote-dialog-card .lmx-button {
-        min-width: 0;
+        min-width: 44px;
         padding: 0.4rem 0.65rem;
     }
 
