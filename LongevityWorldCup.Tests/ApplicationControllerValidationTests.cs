@@ -1205,7 +1205,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Contains("return Ok(freeSubmissionResponse);", freeSubmissionBody);
         Assert.Contains("PaymentRequired: false", freeSubmissionBody);
         Assert.Contains("CompleteSubmission(freeSubmissionResponse);", freeSubmissionBody);
-        Assert.Contains("AuditEmailDelivered={AuditEmailDelivered} ArchivePath={ArchivePath}", freeSubmissionBody);
+        Assert.Contains("AuditEmailDelivered={AuditEmailDelivered} ArchiveSaved={ArchiveSaved}", freeSubmissionBody);
     }
 
     [Fact]

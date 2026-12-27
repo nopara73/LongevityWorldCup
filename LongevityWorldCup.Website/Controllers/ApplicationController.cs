@@ -178,6 +178,7 @@ namespace LongevityWorldCup.Website.Controllers
 
             var submissionId = NormalizeSubmissionId(applicantData.SubmissionId);
             applicantData.SubmissionId = submissionId;
+            var diagnosticId = DiagnosticSubmissionId(submissionId);
 
             if (string.IsNullOrWhiteSpace(applicantData.Name))
             {
@@ -194,7 +195,7 @@ namespace LongevityWorldCup.Website.Controllers
             {
                 _logger.LogInformation(
                     "Duplicate or blank application proofs were removed before processing. SubmissionId={SubmissionId} RemovedProofCount={RemovedProofCount}",
-                    submissionId,
+                    diagnosticId,
                     duplicateProofCount);
             }
 
@@ -342,7 +343,7 @@ namespace LongevityWorldCup.Website.Controllers
             {
                 _logger.LogWarning(
                     "Application submission ID was reused with a different payload. SubmissionId={SubmissionId}",
-                    submissionId);
+                    diagnosticId);
                 return Conflict("This application submission ID was already used for different data. Please reload and try again.");
             }
 
@@ -350,7 +351,7 @@ namespace LongevityWorldCup.Website.Controllers
             {
                 _logger.LogInformation(
                     "Application submission retry returned the cached successful response. SubmissionId={SubmissionId}",
-                    submissionId);
+                    diagnosticId);
                 return Ok(submissionLease.CachedResponse);
             }
 
@@ -418,7 +419,7 @@ namespace LongevityWorldCup.Website.Controllers
                 }
 
                 LogAuthoritativePaymentDecision(
-                    submissionId,
+                    diagnosticId,
                     paymentDecision,
                     submittedPaymentOffer);
                 applicantData.PaymentOffer = paymentDecision.PaymentOffer;
@@ -433,8 +434,8 @@ namespace LongevityWorldCup.Website.Controllers
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Application submission failed before processing because configuration could not be loaded.");
-                    return await StatusCodeWithStatsAsync(500, "config_load_failed", $"Failed to load configuration: {ex.Message}").ConfigureAwait(false);
+                    _logger.LogError("Application submission failed before processing because configuration could not be loaded. ExceptionType={ExceptionType}", ex.GetType().Name);
+                    return await StatusCodeWithStatsAsync(500, "config_load_failed", "Failed to load configuration.").ConfigureAwait(false);
                 }
 
                 var proofLengths = GetDataUrlLengths(applicantData.ProofPics);
@@ -442,7 +443,7 @@ namespace LongevityWorldCup.Website.Controllers
 
                 _logger.LogInformation(
                     "Application submission started. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProofCount={ProofCount} ProofDataUrlLengths={ProofDataUrlLengths} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
-                    submissionId,
+                    diagnosticId,
                     submissionKind,
                     applicantData.ProofPics?.Count ?? 0,
                     string.Join(",", proofLengths),
@@ -489,9 +490,8 @@ namespace LongevityWorldCup.Website.Controllers
                 else if (includePhenoDifference)
                 {
                     _logger.LogWarning(
-                        "Could not recompute submitted pheno age difference. SubmissionId={SubmissionId} Athlete={Athlete}",
-                        submissionId,
-                        applicantData.Name);
+                        "Could not recompute submitted pheno age difference. SubmissionId={SubmissionId}",
+                        diagnosticId);
                 }
 
                 if (includeBortzDifference && canonicalDifferences.BortzDifference is double bortzDifference)
@@ -501,9 +501,8 @@ namespace LongevityWorldCup.Website.Controllers
                 else if (includeBortzDifference)
                 {
                     _logger.LogWarning(
-                        "Could not recompute submitted bortz age difference. SubmissionId={SubmissionId} Athlete={Athlete}",
-                        submissionId,
-                        applicantData.Name);
+                        "Could not recompute submitted bortz age difference. SubmissionId={SubmissionId}",
+                        diagnosticId);
                 }
                 AddReplyToIfValid(message, accountEmail, displayNameOrName);
 
@@ -559,7 +558,7 @@ namespace LongevityWorldCup.Website.Controllers
                     {
                         _logger.LogError(
                             "Application submission rejected because profile image was present but was not image data. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
-                            submissionId,
+                            diagnosticId,
                             submissionKind,
                             profilePicLength);
                         return await ProfileBadRequestWithStatsAsync("invalid_profile_image", "Please choose your profile picture again.").ConfigureAwait(false);
@@ -572,12 +571,12 @@ namespace LongevityWorldCup.Website.Controllers
                         {
                             _logger.LogError(
                                 "Application submission rejected because profile image could not be parsed. SubmissionId={SubmissionId} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
-                                submissionId,
+                                diagnosticId,
                                 profilePicLength);
                             return await ProfileBadRequestWithStatsAsync("profile_image_parse_failed", "Please choose your profile picture again.").ConfigureAwait(false);
                         }
 
-                        var profileImage = _images.OptimizeProfile(parsedProfile, submissionId);
+                        var profileImage = _images.OptimizeProfile(parsedProfile, diagnosticId);
                         if (profileImage is null)
                             return await ProfileBadRequestWithStatsAsync("profile_image_processing_failed", "The profile image could not be processed. Please upload a smaller image and try again.").ConfigureAwait(false);
 
@@ -597,13 +596,13 @@ namespace LongevityWorldCup.Website.Controllers
                             {
                                 _logger.LogError(
                                     "Application submission rejected because proof image could not be parsed. SubmissionId={SubmissionId} ProofIndex={ProofIndex} ProofDataUrlLength={ProofDataUrlLength}",
-                                    submissionId,
+                                    diagnosticId,
                                     idx,
                                     b64?.Length ?? 0);
                                 return await ProofBadRequestWithStatsAsync("proof_parse_failed", $"Proof image {idx} could not be read. Please upload a smaller image or PDF page and try again.", idx).ConfigureAwait(false);
                             }
 
-                            var proofImage = _images.OptimizeProof(parsedProof, submissionId, idx);
+                            var proofImage = _images.OptimizeProof(parsedProof, diagnosticId, idx);
                             if (proofImage is null)
                                 return await ProofBadRequestWithStatsAsync("proof_processing_failed", $"Proof image {idx} could not be processed. Please upload a smaller image or PDF page and try again.", idx).ConfigureAwait(false);
 
@@ -685,7 +684,7 @@ namespace LongevityWorldCup.Website.Controllers
                             else
                             {
                                 // Log and ignore any other errors silently
-                                _logger.LogWarning("Failed to subscribe applicant email to the newsletter. Error: {Error}", error);
+                                _logger.LogWarning("Failed to subscribe applicant email to the newsletter.");
                             }
                         }
                         else
@@ -698,7 +697,7 @@ namespace LongevityWorldCup.Website.Controllers
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     // Log and ignore any other errors silently
-                    _logger.LogWarning(ex, "Failed to subscribe applicant email to the newsletter.");
+                    _logger.LogWarning("Failed to subscribe applicant email to the newsletter. ExceptionType={ExceptionType}", ex.GetType().Name);
                 }
 
                 var requestedAmountUsd = paymentDecision.PaymentOffer?.AmountUsd ?? 0m;
@@ -723,19 +722,18 @@ namespace LongevityWorldCup.Website.Controllers
                     catch (Exception archiveEx) when (archiveEx is not OperationCanceledException)
                     {
                         _logger.LogError(
-                            archiveEx,
-                            "Application submission email failed and archive could not be saved. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind}",
-                            submissionId,
-                            submissionKind);
+                            "Application submission email failed and archive could not be saved. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ExceptionType={ExceptionType}",
+                            diagnosticId,
+                            submissionKind,
+                            archiveEx.GetType().Name);
                         return await StatusCodeWithStatsAsync(500, "application_archive_failed", "Internal server error: application could not be saved.").ConfigureAwait(false);
                     }
 
                     _logger.LogError(
-                        ex,
-                        "Application submission email failed after archive was saved. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ArchivePath={ArchivePath}",
-                        submissionId,
+                        "Application submission email failed after archive was saved. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ExceptionType={ExceptionType}",
+                        diagnosticId,
                         submissionKind,
-                        archivedSubmissionPath);
+                        ex.GetType().Name);
                 }
 
                 try
@@ -764,14 +762,14 @@ namespace LongevityWorldCup.Website.Controllers
                             ct);
 
                         _logger.LogInformation(
-                            "Application submission succeeded. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProofCount={ProofCount} ZipSizeBytes={ZipSizeBytes} PaymentRequired={PaymentRequired} AuditEmailDelivered={AuditEmailDelivered} ArchivePath={ArchivePath}",
-                            submissionId,
+                            "Application submission succeeded. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProofCount={ProofCount} ZipSizeBytes={ZipSizeBytes} PaymentRequired={PaymentRequired} AuditEmailDelivered={AuditEmailDelivered} ArchiveSaved={ArchiveSaved}",
+                            diagnosticId,
                             submissionKind,
                             applicantData.ProofPics?.Count ?? 0,
                             zipSizeBytes,
                             false,
                             auditEmailDelivered,
-                            archivedSubmissionPath);
+                            archivedSubmissionPath is not null);
 
                         await TrackApplicationSubmitEventAsync(
                             outcome: "succeeded",
@@ -802,13 +800,12 @@ namespace LongevityWorldCup.Website.Controllers
                     if (!invoiceResult.Success)
                     {
                         _logger.LogError(
-                            "Application submission was saved but BTCPay invoice creation failed. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ZipSizeBytes={ZipSizeBytes} AuditEmailDelivered={AuditEmailDelivered} ArchivePath={ArchivePath} Error={Error}",
-                            submissionId,
+                            "Application submission was saved but BTCPay invoice creation failed. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ZipSizeBytes={ZipSizeBytes} AuditEmailDelivered={AuditEmailDelivered} ArchiveSaved={ArchiveSaved}",
+                            diagnosticId,
                             submissionKind,
                             zipSizeBytes,
                             auditEmailDelivered,
-                            archivedSubmissionPath,
-                            invoiceResult.Error);
+                            archivedSubmissionPath is not null);
                         var paymentUnavailableResponse = new ApplicationSubmissionResponse(
                             Success: true,
                             PaymentRequired: true,
@@ -880,14 +877,14 @@ namespace LongevityWorldCup.Website.Controllers
                         ct);
 
                     _logger.LogInformation(
-                        "Application submission succeeded. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProofCount={ProofCount} ZipSizeBytes={ZipSizeBytes} PaymentRequired={PaymentRequired} AuditEmailDelivered={AuditEmailDelivered} ArchivePath={ArchivePath}",
-                        submissionId,
+                        "Application submission succeeded. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProofCount={ProofCount} ZipSizeBytes={ZipSizeBytes} PaymentRequired={PaymentRequired} AuditEmailDelivered={AuditEmailDelivered} ArchiveSaved={ArchiveSaved}",
+                        diagnosticId,
                         submissionKind,
                         applicantData.ProofPics?.Count ?? 0,
                         zipSizeBytes,
                         true,
                         auditEmailDelivered,
-                        archivedSubmissionPath);
+                        archivedSubmissionPath is not null);
 
                     await TrackApplicationPaymentEventAsync(
                         eventName: "checkout_redirect_started",
@@ -920,15 +917,15 @@ namespace LongevityWorldCup.Website.Controllers
                     if (acceptedResponse is not null)
                         return Ok(acceptedResponse);
                     _logger.LogError(
-                        ex,
-                        "Application submission failed. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProofCount={ProofCount} ProofDataUrlLengths={ProofDataUrlLengths} ProfilePicDataUrlLength={ProfilePicDataUrlLength} ZipSizeBytes={ZipSizeBytes}",
-                        submissionId,
+                        "Application submission failed. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProofCount={ProofCount} ProofDataUrlLengths={ProofDataUrlLengths} ProfilePicDataUrlLength={ProfilePicDataUrlLength} ZipSizeBytes={ZipSizeBytes} ExceptionType={ExceptionType}",
+                        diagnosticId,
                         submissionKind,
                         applicantData.ProofPics?.Count ?? 0,
                         string.Join(",", proofLengths),
                         profilePicLength,
-                        zipSizeBytes);
-                    return await StatusCodeWithStatsAsync(500, "application_processing_failed", $"Internal server error: {ex.Message}").ConfigureAwait(false);
+                        zipSizeBytes,
+                        ex.GetType().Name);
+                    return await StatusCodeWithStatsAsync(500, "application_processing_failed", "Internal server error.").ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (acceptedResponse is not null)
@@ -954,20 +951,20 @@ namespace LongevityWorldCup.Website.Controllers
                     catch (Exception archiveEx)
                     {
                         _logger.LogError(
-                            archiveEx,
-                            "Timed-out application package could not be preserved. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind}",
-                            submissionId,
-                            submissionKind);
+                            "Timed-out application package could not be preserved. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ExceptionType={ExceptionType}",
+                            diagnosticId,
+                            submissionKind,
+                            archiveEx.GetType().Name);
                     }
                 }
 
                 _logger.LogError(
-                    ex,
-                    "Application submission exceeded its processing budget. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProofCount={ProofCount} ArchivePath={ArchivePath}",
-                    submissionId,
+                    "Application submission exceeded its processing budget. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProofCount={ProofCount} ArchiveSaved={ArchiveSaved} ExceptionType={ExceptionType}",
+                    diagnosticId,
                     submissionKind,
                     applicantData.ProofPics?.Count ?? 0,
-                    recoveredArchivePath);
+                    recoveredArchivePath is not null,
+                    ex.GetType().Name);
 
                 try
                 {
@@ -988,9 +985,9 @@ namespace LongevityWorldCup.Website.Controllers
                 catch (Exception statsEx)
                 {
                     _logger.LogWarning(
-                        statsEx,
-                        "Failed to record timed-out application submission statistics. SubmissionId={SubmissionId}",
-                        submissionId);
+                        "Failed to record timed-out application submission statistics. SubmissionId={SubmissionId} ExceptionType={ExceptionType}",
+                        diagnosticId,
+                        statsEx.GetType().Name);
                 }
 
                 return StatusCode(
@@ -1232,7 +1229,8 @@ namespace LongevityWorldCup.Website.Controllers
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogWarning(ex, "Failed to record discount signup attribution. SubmissionId={SubmissionId} DiscountCode={DiscountCode}", submissionId, applicantData.Discount);
+                _logger.LogWarning("Failed to record discount signup attribution. SubmissionId={SubmissionId} ExceptionType={ExceptionType}",
+                    DiagnosticSubmissionId(submissionId), ex.GetType().Name);
             }
         }
 
@@ -1517,8 +1515,8 @@ namespace LongevityWorldCup.Website.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Interview request failed because configuration could not be loaded.");
-                return StatusCode(500, $"Failed to load configuration: {ex.Message}");
+                _logger.LogError("Interview request failed because configuration could not be loaded. ExceptionType={ExceptionType}", ex.GetType().Name);
+                return StatusCode(500, "Failed to load configuration.");
             }
 
             using var message = BuildInterviewRequestEmail(config, email);
@@ -1530,7 +1528,7 @@ namespace LongevityWorldCup.Website.Controllers
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                _logger.LogError(ex, "Failed to send interview request email.");
+                _logger.LogError("Failed to send interview request email. ExceptionType={ExceptionType}", ex.GetType().Name);
                 return StatusCode(500, "Failed to send interview request.");
             }
         }
@@ -1567,8 +1565,8 @@ namespace LongevityWorldCup.Website.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Payment status check failed because configuration could not be loaded. InvoiceId={InvoiceId}", request.InvoiceId);
-                return StatusCode(500, $"Failed to load configuration: {ex.Message}");
+                _logger.LogError("Payment status check failed because configuration could not be loaded. ExceptionType={ExceptionType}", ex.GetType().Name);
+                return StatusCode(500, "Failed to load configuration.");
             }
 
             using var dependencyTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -1620,7 +1618,7 @@ namespace LongevityWorldCup.Website.Controllers
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogWarning(ex, "Failed to update discount signup payment attribution for invoice {InvoiceId}", invoiceId);
+                _logger.LogWarning("Failed to update discount signup payment attribution. ExceptionType={ExceptionType}", ex.GetType().Name);
             }
         }
 
@@ -2317,7 +2315,7 @@ namespace LongevityWorldCup.Website.Controllers
         }
 
         private void LogAuthoritativePaymentDecision(
-            string submissionId,
+            string? submissionId,
             ApplicationPaymentDecision paymentDecision,
             PaymentOfferData? submittedPaymentOffer)
         {
@@ -2327,10 +2325,9 @@ namespace LongevityWorldCup.Website.Controllers
                 if (submittedPaymentOffer is not null)
                 {
                     _logger.LogInformation(
-                        "Ignored a client payment offer for a free application flow. SubmissionId={SubmissionId} PricingKind={PricingKind} SubmittedSource={SubmittedSource} SubmittedAmountUsd={SubmittedAmountUsd}",
+                        "Ignored a client payment offer for a free application flow. SubmissionId={SubmissionId} PricingKind={PricingKind} SubmittedAmountUsd={SubmittedAmountUsd}",
                         submissionId,
                         paymentDecision.PricingKind,
-                        submittedPaymentOffer.Source,
                         submittedPaymentOffer.AmountUsd);
                 }
 
@@ -2346,10 +2343,9 @@ namespace LongevityWorldCup.Website.Controllers
                 return;
 
             _logger.LogWarning(
-                "Replaced a missing or mismatched client payment offer with authoritative pricing. SubmissionId={SubmissionId} PricingKind={PricingKind} SubmittedSource={SubmittedSource} SubmittedAmountUsd={SubmittedAmountUsd} AuthoritativeSource={AuthoritativeSource} AuthoritativeAmountUsd={AuthoritativeAmountUsd}",
+                "Replaced a missing or mismatched client payment offer with authoritative pricing. SubmissionId={SubmissionId} PricingKind={PricingKind} SubmittedAmountUsd={SubmittedAmountUsd} AuthoritativeSource={AuthoritativeSource} AuthoritativeAmountUsd={AuthoritativeAmountUsd}",
                 submissionId,
                 paymentDecision.PricingKind,
-                submittedPaymentOffer?.Source,
                 submittedPaymentOffer?.AmountUsd,
                 authoritativeOffer.Source,
                 authoritativeOffer.AmountUsd);

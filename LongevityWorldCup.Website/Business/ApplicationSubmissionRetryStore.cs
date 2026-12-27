@@ -273,9 +273,8 @@ public sealed class ApplicationSubmissionRetryStore
             // Persistence must not turn an already accepted application and invoice
             // into a client-visible submission failure. Memory recovery still works.
             _logger.LogWarning(
-                ex,
-                "Failed to persist an application submission response. SubmissionId={SubmissionId}",
-                submissionId);
+                "Failed to persist an application submission response. ExceptionType={ExceptionType}",
+                ex.GetType().Name);
         }
     }
 
@@ -322,7 +321,7 @@ public sealed class ApplicationSubmissionRetryStore
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Failed to delete an expired application submission response at {Path}", path);
+            _logger.LogDebug("Failed to delete an expired application submission response. ExceptionType={ExceptionType}", ex.GetType().Name);
         }
     }
 

@@ -46,13 +46,13 @@ internal sealed class ApplicationImages(ILogger logger)
         return Convert.TryFromBase64Chars(encoded, bytes, out var written) && written == length ? bytes : null;
     }
 
-    internal ApplicationImage? OptimizeProfile(byte[] bytes, string submissionId)
+    internal ApplicationImage? OptimizeProfile(byte[] bytes, string? submissionId)
         => Optimize(bytes, submissionId, proofIndex: null, MaxProfileDimension);
 
-    internal ApplicationImage? OptimizeProof(byte[] bytes, string submissionId, int proofIndex)
+    internal ApplicationImage? OptimizeProof(byte[] bytes, string? submissionId, int proofIndex)
         => Optimize(bytes, submissionId, proofIndex, MaxProofDimension);
 
-    private ApplicationImage? Optimize(byte[] bytes, string submissionId, int? proofIndex, int maxDimension)
+    private ApplicationImage? Optimize(byte[] bytes, string? submissionId, int? proofIndex, int maxDimension)
     {
         try
         {

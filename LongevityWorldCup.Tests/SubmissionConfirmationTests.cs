@@ -16,7 +16,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using MimeKit;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -497,6 +496,28 @@ public sealed class SubmissionConfirmationTests
         Assert.Equal(applicant.Why, data.RootElement.GetProperty("Why").GetString());
     }
 
+    [Fact]
+    public async Task SubmissionFailureDiagnosticsKeepTheCauseWithoutConfigurationMailOrArchiveDetails()
+    {
+        using var fixture = new Fixture();
+        var controller = fixture.Controller(archive: true);
+        controller.ConfigFailure = new InvalidOperationException("private@example.test configuration");
+        var request = Applicant("application", "free");
+        request.SubmissionId = "private@example.test";
+
+        var failure = Assert.IsType<ObjectResult>(await controller.Application(request, default));
+        Assert.Equal(500, failure.StatusCode);
+        Assert.DoesNotContain("private", Assert.IsType<string>(failure.Value));
+        Assert.Contains(fixture.Log.Messages, line => line.Contains(nameof(InvalidOperationException)));
+
+        controller.ConfigFailure = null;
+        Assert.IsType<OkObjectResult>(await controller.Application(request, default));
+        Assert.Contains(fixture.Log.Messages, line => line.Contains(nameof(IOException)));
+        Assert.Contains(fixture.Log.Messages, line => line.Contains("ArchiveSaved=True"));
+        Assert.DoesNotContain(fixture.Log.Messages, line => line.Contains("@example.test")
+            || line.Contains(fixture.Environment.ContentRootPath));
+    }
+
     private static ApplicantData Applicant(string kind, string payment)
     {
         using var image = new Image<Rgb24>(2, 2);
@@ -576,7 +597,7 @@ public sealed class SubmissionConfirmationTests
     }
 
     private sealed class FixtureController(Fixture f, bool archive) : ApplicationController(f.Environment,
-        NullLogger<ApplicationController>.Instance, f.Retries, new ApplicationPaymentStore(f.Database), f.Provider)
+        f.Log, f.Retries, new ApplicationPaymentStore(f.Database), f.Provider)
     {
         public string? AuditBody;
         public string? AttachmentName;
@@ -588,7 +609,9 @@ public sealed class SubmissionConfirmationTests
             string outcome, string? errorCode, long? durationMs, IReadOnlyDictionary<string, object?>? metadata, CancellationToken ct)
             => CancelSuccessReport && eventName == "application_submit_succeeded"
                 ? Task.FromException(new OperationCanceledException("optional reporting canceled")) : Task.CompletedTask;
-        internal override Task<Config> LoadSubmissionConfigAsync() => Task.FromResult(f.Config);
+        public Exception? ConfigFailure;
+        internal override Task<Config> LoadSubmissionConfigAsync()
+            => ConfigFailure is null ? Task.FromResult(f.Config) : Task.FromException<Config>(ConfigFailure);
         internal override Task SendEmailThroughSmtpAsync(Config config, MimeMessage message, CancellationToken ct = default)
         {
             AuditAttempts++;
@@ -602,7 +625,7 @@ public sealed class SubmissionConfirmationTests
                 AttachmentBytes = bytes.ToArray();
             }
             Assert.Equal("reviewer@example.test", Assert.Single(message.To.Mailboxes).Address);
-            return archive ? Task.FromException(new IOException("audit unavailable")) : Task.CompletedTask;
+            return archive ? Task.FromException(new IOException("audit unavailable for private@example.test")) : Task.CompletedTask;
         }
         internal override async Task<string> PersistApplicationSubmissionArchiveAsync(string zipPath, string folderKey, string submissionId, CancellationToken ct)
         {
@@ -663,7 +686,7 @@ public sealed class SubmissionConfirmationTests
         public override DateTimeOffset GetUtcNow() => _now;
         public void Advance(TimeSpan amount) => _now += amount;
     }
-    private sealed class RecordingLog : ILogger<SubmissionConfirmationDispatcher>, ILogger<SmtpSubmissionConfirmationSender>
+    private sealed class RecordingLog : ILogger<SubmissionConfirmationDispatcher>, ILogger<SmtpSubmissionConfirmationSender>, ILogger<ApplicationController>
     {
         public List<string> Messages { get; } = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
