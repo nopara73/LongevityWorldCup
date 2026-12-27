@@ -1346,44 +1346,14 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     public bool TryGetCrowdAgeLeaderboardEntry(string athleteSlug, out CrowdAgeLeaderboardEntry entry)
     {
-        entry = null!;
-        var normalized = NormalizeAthleteSlug(athleteSlug);
-        if (string.IsNullOrWhiteSpace(normalized))
-            return false;
-
-        var sorted = CompetitionRanking.SortByCrowdAgeRules(GetCrowdAgeRankCandidates()).ToList();
-        var index = sorted.FindIndex(t => string.Equals(NormalizeAthleteSlug(t.Slug), normalized, StringComparison.Ordinal));
-        if (index < 0)
-            return false;
-
-        var candidate = sorted[index];
-        entry = new CrowdAgeLeaderboardEntry(
-            NormalizeAthleteSlug(candidate.Slug),
-            candidate.DisplayName ?? candidate.Name,
-            index + 1,
-            candidate.CrowdAge,
-            candidate.CrowdAgeReduction,
-            candidate.CrowdCount);
-        return true;
+        entry = GetPublicLeaderboard(DateTime.UtcNow).CrowdEntry(athleteSlug)!;
+        return entry is not null;
     }
 
     public bool TryGetAgeImprovementLeaderboardEntry(string athleteSlug, string clock, out AgeImprovementLeaderboardEntry entry)
     {
-        entry = null!;
-        var normalized = NormalizeAthleteSlug(athleteSlug);
-        if (string.IsNullOrWhiteSpace(normalized) ||
-            (!string.Equals(clock, "pheno", StringComparison.OrdinalIgnoreCase) &&
-             !string.Equals(clock, "bortz", StringComparison.OrdinalIgnoreCase)))
-            return false;
-
-        var ranked = GetAgeImprovementStandings(clock);
-        var candidate = ranked.FirstOrDefault(row =>
-            string.Equals(NormalizeAthleteSlug(row.Slug), normalized, StringComparison.Ordinal));
-        if (candidate is null)
-            return false;
-
-        entry = candidate with { Slug = normalized };
-        return true;
+        entry = GetPublicLeaderboard(DateTime.UtcNow).ImprovementEntry(athleteSlug, clock)!;
+        return entry is not null;
     }
 
     public bool TryGetRedemptionArcEntry(string athleteSlug, string clock, out AgeImprovementLeaderboardEntry entry)
@@ -1397,19 +1367,18 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     public bool TryGetBiologicalAgeLeaderboardEntry(string athleteSlug, string clock, out BiologicalAgeLeaderboardEntry entry)
     {
-        var normalized = NormalizeAthleteSlug(athleteSlug);
-        entry = GetBiologicalAgeLeaderboard(clock).FirstOrDefault(row => row.Slug == normalized)!;
+        entry = GetPublicLeaderboard(DateTime.UtcNow).BiologicalAgeEntry(athleteSlug, clock)!;
         return entry is not null;
     }
 
     internal IReadOnlyList<BiologicalAgeLeaderboardEntry> GetBiologicalAgeLeaderboard(string clock) =>
-        BuildBiologicalAgeLeaderboard(clock, GetAthletesSnapshot(), DateTime.UtcNow.Date);
+        GetPublicLeaderboard(DateTime.UtcNow).BiologicalAges(clock);
 
     internal static IReadOnlyList<BiologicalAgeLeaderboardEntry> BuildBiologicalAgeLeaderboard(
         string clock, JsonArray athletes, DateTime asOf) =>
         BuildBiologicalAgeLeaderboard(clock, PhenoStatsCalculator.BuildAll(athletes, asOf).Values);
 
-    private static IReadOnlyList<BiologicalAgeLeaderboardEntry> BuildBiologicalAgeLeaderboard(
+    internal static IReadOnlyList<BiologicalAgeLeaderboardEntry> BuildBiologicalAgeLeaderboard(
         string clock, IEnumerable<PhenoStatsCalculator.Result> scores)
     {
         if (!string.Equals(clock, "pheno", StringComparison.OrdinalIgnoreCase) &&
@@ -1539,9 +1508,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return EventDataService.QueueCrowdAgeTop10Changes(sqlite, transaction,
             [(votedSlug, now, subject.Place, from, displaced, subject.Candidate.CrowdAge, subject.Candidate.CrowdCount)], now);
     }
-
-    private IReadOnlyList<AgeImprovementLeaderboardEntry> GetAgeImprovementStandings(string clock) =>
-        AgeImprovementRanking.Rank(PhenoStatsCalculator.BuildAll(GetAthletesSnapshot(), DateTime.UtcNow.Date).Values, clock);
 
     private static void SyncAgeImprovementTop10Placements(
         SqliteConnection sqlite, SqliteTransaction tx, string clock, string placementColumn,

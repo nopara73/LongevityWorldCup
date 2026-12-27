@@ -673,7 +673,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         html = context.Request.Query["guessmyage"].FirstOrDefault() == "1"
                             ? PublicProfileHtmlRenderer.RenderLoading(html, athlete.Row.RouteSlug)
                             : PublicProfileHtmlRenderer.Render(html, snapshot, athlete, asOf);
-                    else if (athleteSnapshots.GetArchivedProfile(AthleteSlug.Normalize(slug)) is { } profile)
+                    else if (snapshot.GetArchivedProfile(AthleteSlug.Normalize(slug)) is { } profile)
                         html = PublicProfileHtmlRenderer.RenderArchive(html, snapshot, profile, asOf);
                 }
                 return html;
@@ -1426,8 +1426,9 @@ $@"<div id=""{AthleteDialogRuntimeId}""
 
             // An athlete can lose eligibility for a shared ranking while the profile stays public.
             // Use the current profile card without changing the fallback page's indexing policy.
-            var hasRequestedCard = _athleteOgImages.TryGetCurrentPayload(rawSlug, rawContext, out var payload);
-            if (!hasRequestedCard && (string.IsNullOrWhiteSpace(rawContext) || !_athleteOgImages.TryGetCurrentPayload(rawSlug, out payload)))
+            var field = GetPublicLeaderboardSnapshot(context);
+            var hasRequestedCard = _athleteOgImages.TryGetCurrentPayload(field, rawSlug, rawContext, out var payload);
+            if (!hasRequestedCard && (string.IsNullOrWhiteSpace(rawContext) || !_athleteOgImages.TryGetCurrentPayload(field, rawSlug, null, out payload)))
                 return false;
 
             var canonicalPath = $"/athlete/{payload.RouteSlug}";

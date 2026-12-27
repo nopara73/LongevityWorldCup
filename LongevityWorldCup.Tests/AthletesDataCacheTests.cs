@@ -60,6 +60,8 @@ public sealed class AthletePublicationTests
         var tomorrow = source.GetPublicLeaderboard(day.AddDays(1));
         var next = tomorrow.Athletes.Single(a => a.Row.Slug == first.Row.Slug);
         Assert.True(next.Stats.ChronoAge > first.Stats.ChronoAge);
+        var images = factory.Services.GetRequiredService<AthleteOgImageService>();
+        Assert.True(images.TryGetCurrentPayload(tomorrow, next.Row.Slug, null, out var originalCard));
 
         var athletes = factory.Services.GetRequiredService<AthleteDataService>();
         athletes.UpdateAthletesJsonInPlace(row =>
@@ -69,6 +71,11 @@ public sealed class AthletePublicationTests
         var revised = source.GetPublicLeaderboard(day.AddDays(1));
         Assert.Equal("Updated name", revised.Athletes.Single(a => a.Row.Slug == first.Row.Slug).Row.DisplayName);
         Assert.NotEqual("Updated name", next.Source["DisplayName"]?.GetValue<string>());
+        Assert.True(images.TryGetCurrentPayload(revised, next.Row.Slug, null, out var updatedCard));
+        Assert.Equal("Updated name", updatedCard.Name);
+        Assert.NotEqual(originalCard.Signature, updatedCard.Signature);
+        Assert.True(images.TryGetCurrentPayload(tomorrow, next.Row.Slug, null, out var earlierCard));
+        Assert.Equal(originalCard, earlierCard);
     }
 
     [Fact]
