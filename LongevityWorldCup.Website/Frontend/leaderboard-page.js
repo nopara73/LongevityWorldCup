@@ -1124,13 +1124,29 @@ function normalizeLeaderboardUrl() {
 
 
 let currentRankRow = null;
+// A rank names a row of the board as shown. A record badge names its holder
+// instead (#athlete-slug): the order or view it opens numbers rows its own way.
+// Undefined means the fragment names no row at all.
+function findRankTargetRow(hash) {
+    const root = searchBoard?.results ?? runtimeRoot;
+    if (/^#rank-[1-9]\d*$/.test(hash)) return root.querySelector(hash + ':not([aria-hidden="true"])');
+    const named = /^#athlete-([^#]+)$/.exec(hash)?.[1];
+    if (!named) return undefined;
+    const decode = value => { try { return decodeURIComponent(value).toLowerCase(); } catch { return ''; } };
+    const wanted = decode(named);
+    return Array.from(root.querySelectorAll('tr[id^="rank-"]:not([aria-hidden="true"])')).find(row => {
+        const href = row.querySelector('a.athlete-name')?.getAttribute('href') || '';
+        return href.startsWith('/athlete/') && decode(href.slice('/athlete/'.length)) === wanted;
+    }) ?? null;
+}
+
 function syncLeaderboardRankTarget({ scroll = false } = {}) {
     const hash = window.location.hash;
-    const fragment = /^#rank-[1-9]\d*$/.test(hash);
+    const named = findRankTargetRow(hash);
+    const fragment = named !== undefined;
     // A late pageshow can reconcile the controls just after a quick close.
     // Keep the shared landing until a real selection replaces it.
-    const row = fragment ? (searchBoard?.results ?? runtimeRoot).querySelector(hash + ':not([aria-hidden="true"])')
-        : boardArrival?.landed ?? null;
+    const row = fragment ? named : boardArrival?.landed ?? null;
     // Native :target can stay on the old element when hydration or filtering
     // assigns its rank to a different athlete without navigating.
     if (row !== currentRankRow) {
@@ -1139,6 +1155,12 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
         currentRankRow = row;
     }
     if (!scroll || !fragment || !row?.getClientRects().length) return;
+    // A record holder near the top lands on the page's own start, where the
+    // heading, the order's controls and its whole podium are in view with it.
+    if (hash.startsWith('#athlete-') && row.getBoundingClientRect().bottom + window.scrollY <= document.documentElement.clientHeight) {
+        if (window.scrollY) window.scrollTo({ top: 0, behavior: 'instant' });
+        return;
+    }
 
     // The fragment identifies the athlete. Leave the preceding visible athlete
     // in view too, including any intervening track separator or wrapped names.
@@ -5102,7 +5124,8 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     athleteDialogBoardSequence = matchingEntries.map(entry => entry.athlete);
     const hidePodiumRowsInTable = includePodiumGlobal && selectedState.ordering.sort === 'rank' && selectedDivisions.length === 0 && selectedFlags.length === 0 && selectedGenerations.length === 0 && selectedExclusiveLeagues.length === 0 &&
         !leagueTrackFilterActive && currentLeaderboardView === 'ultimate' && uniqueSearchTerms.length === 0;
-    const board = { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly };
+    // A name search lists a few matches; their first three are no podium.
+    const board = { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly, ranked: showAll };
     if (boardArrival) boardArrival.board = board;
     const { filteredAthletes, podiumItems, tableVisibleAthletes } = renderLeaderboardRows(board, preview, rowMotion);
 
@@ -5152,7 +5175,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
 }
 
 function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMotion) {
-    const { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly } = board;
+    const { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly, ranked } = board;
     const currentLeaderboardView = selectedState.view;
     const filteredAthletes = visibleEntries.map(entry => entry.athlete);
 
@@ -5162,7 +5185,7 @@ function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMo
         rowsByName.set(athlete.name, row);
         if (row.classList.contains('podium-athlete')) tableBody.appendChild(row);
     }
-    window.LwcLeaderboardOrder.renderValues(matchingEntries, selectedState.ordering, rowsByName);
+    window.LwcLeaderboardOrder.renderValues(matchingEntries, selectedState.ordering, rowsByName, ranked);
     let tierSeparatorRow = tableBody.querySelector('.tier-separator');
 
     // Remove 'blurred' class from all podium items

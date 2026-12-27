@@ -76,13 +76,17 @@ public static class LeaderboardOrderingHtmlRenderer
         return $"<th scope=\"col\" data-order-key=\"{key}\"{extra}{attributes}>" + button + "</th>";
     }
 
-    public static string Cell(LeaderboardSnapshotRow row, LeaderboardOrderField field)
+    // leadPlace is set on the figure the board is ordered by: its place in that
+    // order, or 0 where the athlete has no value. The first three wear medals.
+    public static string Cell(LeaderboardSnapshotRow row, LeaderboardOrderField field, int? leadPlace = null)
     {
         var value = LeaderboardOrdering.Value(row, field.Key);
         var description = $"{field.Label}: {LeaderboardOrdering.Format(value, field)} {field.Unit}. Tested {value.TestDate}";
         var title = value.TestDate is null ? "" : $" title=\"{E(description)}\" aria-label=\"{E(description)}\"";
-        var content = value.IsMissing ? "<span class=\"order-missing\" role=\"img\" aria-label=\"Not available\">—</span>" : E(LeaderboardOrdering.Format(value, field));
-        return $"<td class=\"leaderboard-order-value\" data-order-key=\"{field.Key}\" data-label=\"{E(field.Label + (field.Unit.Length > 0 ? " (" + field.Unit + ")" : ""))}\"{title}>{content}</td>";
+        var content = value.IsMissing ? "<span class=\"order-missing\" role=\"img\" aria-label=\"Not available\">—</span>"
+            : $"<span class=\"order-value\">{E(LeaderboardOrdering.Format(value, field))}</span>";
+        var lead = leadPlace is null ? "" : leadPlace is >= 1 and <= 3 ? $" data-order-lead data-order-place=\"{leadPlace}\"" : " data-order-lead";
+        return $"<td class=\"leaderboard-order-value\" data-order-key=\"{field.Key}\"{lead} data-label=\"{E(field.Label + (field.Unit.Length > 0 ? " (" + field.Unit + ")" : ""))}\"{title}>{content}</td>";
     }
 
     // Controls stay disabled until hydration; the first paint only needs the selected label.

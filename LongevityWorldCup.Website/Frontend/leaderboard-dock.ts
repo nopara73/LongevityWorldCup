@@ -309,7 +309,7 @@
         const detail = (event as CustomEvent<{ selection: string; selectionChanged: boolean; fromControls: boolean; fromDockedFilters: boolean }>).detail;
         // The initial rank link lands immediately after hydration. A cached
         // response can finish before the browser runs our first layout frame.
-        if (!detail?.fromControls && location.hash.startsWith("#rank-")) {
+        if (!detail?.fromControls && /^#(?:rank|athlete)-/.test(location.hash)) {
             if (layoutFrame) cancelAnimationFrame(layoutFrame);
             measure();
         } else {

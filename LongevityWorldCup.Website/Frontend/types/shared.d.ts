@@ -665,4 +665,5 @@ interface Window {
         profile(): void;
         row(row: HTMLElement): void;
     };
+    __lwcRecordReturnBound?: boolean;
 }

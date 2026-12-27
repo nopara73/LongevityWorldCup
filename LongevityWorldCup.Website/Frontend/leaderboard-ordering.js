@@ -247,17 +247,35 @@
         const metricLevel = metricHeader?.dataset.orderLevel || '0';
         if (leaderboard && leaderboard.dataset.orderMetric !== metricLevel) leaderboard.dataset.orderMetric = metricLevel;
     }
-    function renderValues(entries, state = current, rowsByName) {
+    function renderValues(entries, state = current, rowsByName, podium = true) {
         const selected = columns(state);
         if (!selected.length) return;
         rowsByName ||= new Map(Array.from(document.querySelectorAll('.leaderboard tbody tr[data-athlete-name]'), row => [row.dataset.athleteName, row]));
+        // An order has its own podium: the first three values of the figure it
+        // is ordered by, with equal values sharing a place. As on the server.
+        const lead = selected.find(field => field.key === state.sort);
+        let position = 0, place = 0, previousValue = null;
         for (const entry of entries) {
+            let leadPlace = 0;
+            if (lead) {
+                const value = unwrap(rawValue(entry, lead.key));
+                if (!missing(value)) {
+                    const text = typeof value === 'number' ? value.toFixed(lead.decimals) : String(value);
+                    position++;
+                    if (text !== previousValue) [place, previousValue] = [position, text];
+                    leadPlace = place;
+                }
+            }
             const row = rowsByName.get(entry.athlete.name);
             if (!row) continue;
             let previous = row.querySelector('.age-reduction-td');
             for (const field of selected) {
                 let cell = row.querySelector(`td[data-order-key="${field.key}"]`);
                 if (!cell) { cell = document.createElement('td'); cell.className = 'leaderboard-order-value'; cell.dataset.orderKey = field.key; }
+                const isLead = field === lead;
+                if (cell.hasAttribute('data-order-lead') !== isLead) cell.toggleAttribute('data-order-lead', isLead);
+                const medal = podium && isLead && leadPlace >= 1 && leadPlace <= 3 ? String(leadPlace) : '';
+                if ((cell.dataset.orderPlace || '') !== medal) { if (medal) cell.dataset.orderPlace = medal; else delete cell.dataset.orderPlace; }
                 const label = field.label + (field.unit ? ` (${field.unit})` : '');
                 if (cell.dataset.label !== label) cell.dataset.label = label;
                 const item = rawValue(entry, field.key);
@@ -266,7 +284,7 @@
                 if (cell.textContent !== text || !cell.childNodes.length) {
                     cell.replaceChildren();
                     if (missing(value)) { const dash = document.createElement('span'); dash.className = 'order-missing'; dash.setAttribute('role', 'img'); dash.setAttribute('aria-label', 'Not available'); dash.textContent = '—'; cell.append(dash); }
-                    else cell.textContent = text;
+                    else { const number = document.createElement('span'); number.className = 'order-value'; number.textContent = text; cell.append(number); }
                 }
                 if (item?.date) {
                     const title = `${field.label}: ${text} ${field.unit}. Tested ${item.date}`;
