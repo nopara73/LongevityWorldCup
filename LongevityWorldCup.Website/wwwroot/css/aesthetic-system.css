@@ -1122,6 +1122,42 @@ html body #biomarker-checklist .proof-tracker-head h4 {
 .proof-page-remove:hover { background: transparent; color: var(--lwc-on-accent, #ffffff); }
 .proof-page-remove:hover::before { border-color: var(--lwc-danger); background: var(--lwc-danger); }
 
+/* A page is picked up by the grip at the end of its caption (or, with a mouse,
+   by the whole caption) and dropped into another page's place. */
+.proof-page-grid { position: relative; }
+.proof-page-caption { position: relative; }
+.proof-page-caption:has(> .proof-page-move:not([hidden])) { padding-right: 46px; }
+.proof-page-move {
+    /* Centred under the remove mark and the pencil, 24px in from the card's edge. */
+    position: absolute; top: 50%; right: 2px; display: grid; place-items: center;
+    width: 44px; height: 44px; margin: 0; padding: 0; translate: 0 -50%;
+    border: 0; border-radius: var(--lwc-radius-md); background: transparent;
+    color: var(--lwc-subtle); cursor: grab; touch-action: none;
+    transition: color var(--lwc-duration-fast) var(--lwc-ease);
+}
+/* Outranks the touch layer's tap rule: on the grip a finger moves the page, not the window. */
+:root[data-lwc-touch] .proof-page-card .proof-page-move { touch-action: none; }
+.proof-page-move[hidden] { display: none; }
+.proof-page-move svg { display: block; width: 20px; height: 20px; fill: currentColor; }
+.proof-page-move:hover,
+.proof-page-card.is-dragging .proof-page-move { color: var(--lwc-accent); }
+.proof-page-move:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: -3px; }
+.proof-page-move:disabled { visibility: hidden; }
+@media (hover: hover) and (pointer: fine) {
+    .proof-page-caption:has(> .proof-page-move:not([hidden], :disabled)) { cursor: grab; }
+}
+.proof-page-grid.is-sorting,
+.proof-page-grid.is-sorting * { cursor: grabbing; -webkit-user-select: none; user-select: none; }
+/* The pages it passes over make way without answering the pointer. */
+.proof-page-grid.is-sorting .proof-page-card:not(.is-dragging) { pointer-events: none; }
+.proof-page-card.is-dragging {
+    z-index: 2;
+    scale: 1.04;
+    border-color: var(--lwc-accent);
+    box-shadow: var(--lwc-hover-shadow, var(--lwc-shadow-md)), 0 0 0 3px var(--lwc-accent-soft);
+    transition: none;
+}
+
 /* Files still being prepared hold their place as blank sheets. */
 .proof-page-pending { border-style: dashed; background: transparent; }
 .proof-page-pending-sheet {
