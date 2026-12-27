@@ -40,7 +40,7 @@ public sealed class SubmissionConfirmationStore
         MimeMessage? message, DateTimeOffset now)
     {
         var key = Key(submissionId);
-        if (message is not null) message.MessageId = $"lwc-submission-{key}@longevityworldcup.com";
+        if (message is not null) message.MessageId = MessageId(key);
         var receipt = new SubmissionConfirmation(key, fingerprint, response,
             now.Add(ApplicationSubmissionRetryStore.CompletedSubmissionLifetime), message?.ToString(),
             message is null ? "Skipped" : "Pending", now);
@@ -130,7 +130,9 @@ public sealed class SubmissionConfirmationStore
         command.Parameters.AddWithValue("$data", JsonSerializer.Serialize(receipt));
     }
 
-    private static string Key(string id) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id))).ToLowerInvariant();
+    internal static string Key(string id) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
+
+    internal static string MessageId(string key) => $"lwc-submission-{key}@longevityworldcup.com";
 
     private static SubmissionConfirmation? ReadReceipt(SqliteCommand command, string key)
     {

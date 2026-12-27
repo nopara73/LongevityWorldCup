@@ -2103,28 +2103,31 @@ namespace LongevityWorldCup.Website.Controllers
 
             foreach (var path in candidatePaths.Distinct(StringComparer.OrdinalIgnoreCase))
             {
+                if (!System.IO.File.Exists(path)) continue;
+                // A damaged direct match cannot authorize using somebody else's
+                // contact, proof history or Pro benefits under the same name.
                 var fields = TryReadAthleteJsonFields(path);
-                if (fields.Count > 0)
-                    return FromFile(path, fields);
+                return fields.Count == 0 ? null : FromFile(path, fields);
             }
 
             if (string.IsNullOrWhiteSpace(athleteName))
                 return null;
 
+            var name = athleteName.Trim();
+            ExistingApplicationAthlete? match = null;
             foreach (var path in Directory.EnumerateFiles(athletesRoot, "athlete.json", SearchOption.AllDirectories))
             {
                 var fields = TryReadAthleteJsonFields(path);
-                if (fields.Count == 0)
+                if (!string.Equals(fields.GetValueOrDefault("Name"), name, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(fields.GetValueOrDefault("DisplayName"), name, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                if (string.Equals(fields.GetValueOrDefault("Name"), athleteName.Trim(), StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(fields.GetValueOrDefault("DisplayName"), athleteName.Trim(), StringComparison.OrdinalIgnoreCase))
-                {
-                    return FromFile(path, fields);
-                }
+                // The filesystem's enumeration order must never select a recipient.
+                if (match is not null) return null;
+                match = FromFile(path, fields);
             }
 
-            return null;
+            return match;
 
             ExistingApplicationAthlete FromFile(string path, Dictionary<string, string?> fields)
             {
@@ -2137,9 +2140,6 @@ namespace LongevityWorldCup.Website.Controllers
         private static Dictionary<string, string?> TryReadAthleteJsonFields(string path)
         {
             var fields = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-            if (!System.IO.File.Exists(path))
-                return fields;
-
             try
             {
                 using var document = JsonDocument.Parse(System.IO.File.ReadAllText(path));
@@ -2157,9 +2157,9 @@ namespace LongevityWorldCup.Website.Controllers
                     };
                 }
             }
-            catch
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
-                return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+                fields.Clear();
             }
 
             return fields;

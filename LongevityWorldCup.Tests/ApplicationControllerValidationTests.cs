@@ -827,6 +827,31 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProfileChangesDoNotBorrowAnotherAthletesContactOrPaymentHistory(bool damagedDirectMatch)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            void Save(string key, string json)
+            {
+                var folder = Directory.CreateDirectory(Path.Combine(root.FullName, "athletes", key));
+                File.WriteAllText(Path.Combine(folder.FullName, "athlete.json"), json);
+            }
+
+            Save("stage_name", """{"Name":"Other","DisplayName":"Shared Name","MediaContact":"other@example.test"}""");
+            if (damagedDirectMatch) Save("shared_name", "{");
+            else Save("another", """{"Name":"Shared Name","MediaContact":"another@example.test"}""");
+
+            var env = new TestWebHostEnvironment { WebRootPath = root.FullName };
+            var match = ApplicationController.ReadExistingAthlete(env, "shared_name", "Shared Name", snapshots: null);
+            Assert.Null(match);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Theory]
     [InlineData("anna-maria", "Submitted Athlete")]
     [InlineData("stage_name", "Stored Athlete")]
     public void ExistingAthleteEditsUseTheProfileFromTheMatchedFolder(string folderKey, string submittedName)

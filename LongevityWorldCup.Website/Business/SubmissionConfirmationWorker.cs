@@ -88,15 +88,23 @@ public sealed class SubmissionConfirmationDispatcher(SubmissionConfirmationStore
 
             receipt = receipt with { Attempts = receipt.Attempts + 1 };
             store.Save(lease, receipt, clock.GetUtcNow(), release: false);
-            using var data = new MemoryStream(Encoding.UTF8.GetBytes(receipt.Message!));
+            using var data = new MemoryStream(Encoding.UTF8.GetBytes(receipt.Message ?? ""));
             using var message = MimeMessage.Load(data);
+            if (message.MessageId != SubmissionConfirmationStore.MessageId(receipt.SubmissionKey))
+            {
+                SaveTerminal("Exhausted", "MismatchedMessage");
+                return;
+            }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(PublicRequestTimeoutPolicies.ApplicationExternalDependencyTimeout);
             await sender.SendAsync(config, message, () =>
             {
-                // An expired/reassigned lease must fail before SMTP can transmit anything.
+                // Authentication can outlast the receipt or our lease. Check both
+                // at the last boundary before SMTP can transmit the message.
+                var now = clock.GetUtcNow();
+                if (receipt.ExpiresAtUtc <= now) throw new InvalidOperationException("Submission confirmation expired.");
                 receipt = receipt with { State = "Sending" };
-                store.Save(lease, receipt, clock.GetUtcNow(), release: false);
+                store.Save(lease, receipt, now, release: false);
                 dispatchStarted = true;
             }, timeout.Token);
             store.Save(lease, receipt with { State = "Sent", SentAtUtc = clock.GetUtcNow(), LastError = null }, clock.GetUtcNow());
@@ -108,6 +116,11 @@ public sealed class SubmissionConfirmationDispatcher(SubmissionConfirmationStore
             if (dispatchStarted && ex is not SubmissionConfirmationRejectedException)
             {
                 SaveTerminal("Uncertain", ex.GetType().Name);
+                return;
+            }
+            if (receipt.ExpiresAtUtc <= clock.GetUtcNow())
+            {
+                SaveTerminal("Exhausted", "Expired");
                 return;
             }
             var state = receipt.Attempts >= SubmissionConfirmationStore.MaximumAttempts ? "Exhausted" : "Pending";
