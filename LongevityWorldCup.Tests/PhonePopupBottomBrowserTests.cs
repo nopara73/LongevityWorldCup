@@ -92,10 +92,15 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         Assert.True(await panel.EvaluateAsync<bool>("e => e.contains(document.activeElement)"));
         var previous = await panel.EvaluateAsync<int>("e => e.scrollHeight - e.clientHeight");
         Assert.True(previous > 0);
+        var element = await panel.ElementHandleAsync();
+        Task WaitForEndAsync() => page.WaitForFunctionAsync("e => e.scrollTop + e.clientHeight >= e.scrollHeight - 1", element);
+
         await page.Keyboard.PressAsync("Control+End");
-        await page.WaitForFunctionAsync("e => e.scrollTop + e.clientHeight >= e.scrollHeight - 1", await panel.ElementHandleAsync());
+        await WaitForEndAsync();
         await refit();
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        // The test clock can advance animation frames before the browser delivers ResizeObserver.
+        await WaitForEndAsync();
         var edges = await panel.EvaluateAsync<double[]>("e => [e.scrollTop, e.scrollHeight - e.clientHeight]");
         Assert.True(edges[1] > previous, $"The scroll range should grow beyond {previous}px, got {edges[1]}px.");
         Assert.InRange(edges[0], edges[1] - 1, edges[1] + 1);
