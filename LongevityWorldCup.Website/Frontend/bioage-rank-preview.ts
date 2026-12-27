@@ -152,7 +152,6 @@ declare global {
 
     var athletePlaceholderImage = document.querySelector<HTMLMetaElement>('meta[name="lwc-athlete-placeholder"]')?.content
         || '/assets/content-images/play-athlete-placeholder.webp';
-    var sharedAthletesPromise: Promise<unknown[]> | null = null;
     var targetRenderTokens = new Map<string, number>();
 
     function advanceTargetRenderToken(targetId: string): number {
@@ -165,33 +164,18 @@ declare global {
         return targetRenderTokens.get(targetId) === token;
     }
 
-    function getSharedAthletes(): Promise<unknown[]> {
-        var sharedLoader = Reflect.get(window, 'getSharedAthletes');
-        if (typeof sharedLoader === 'function') {
-            const loaded: unknown = Reflect.apply(sharedLoader, window, []);
-            return Promise.resolve(loaded).then(function (payload: unknown) {
-                if (!Array.isArray(payload)) throw new TypeError('Athlete response was not an array.');
-                return payload;
-            });
-        }
-        if (!sharedAthletesPromise) {
-            sharedAthletesPromise = fetch('/api/data/athletes', {
-                cache: 'no-store',
-                headers: { accept: 'application/json' }
-            })
-                .then(function (response) {
-                    return response.ok ? response.json() : Promise.reject(response.status);
-                })
-                .then(function (payload: unknown) {
-                    if (!Array.isArray(payload)) throw new TypeError('Athlete response was not an array.');
-                    return payload;
-                })
-                .catch(function (error) {
-                    sharedAthletesPromise = null;
-                    throw error;
-                });
-        }
-        return sharedAthletesPromise;
+    async function getSharedAthletes(refresh = false): Promise<unknown[]> {
+        // The calculator does not prefetch the directory. Keep its first read
+        // fresh, then let later renders share the same request and its retries.
+        const directory: Window & {
+            initializeSharedPageData?(): void;
+            getSharedAthletes?(refresh?: boolean): Promise<unknown>;
+        } = window;
+        const firstRead = !directory.getSharedAthletes;
+        if (firstRead) directory.initializeSharedPageData?.();
+        const payload = await directory.getSharedAthletes?.(firstRead || refresh);
+        if (!Array.isArray(payload)) throw new TypeError('Athlete response was not an array.');
+        return payload;
     }
 
     function isCompletePhenoBiomarkerSet(set: unknown): set is PhenoBiomarkerSet {
@@ -783,7 +767,7 @@ declare global {
         retryButton.className = 'bioage-rank-retry';
         retryButton.textContent = 'Retry';
         retryButton.addEventListener('click', function () {
-            void render(targetId, options);
+            void render(targetId, options, true);
         });
 
         recovery.append(message, retryButton);
@@ -799,7 +783,8 @@ declare global {
 
     function render(
         targetId: string,
-        options: BioageRankPreviewOptions | null | undefined
+        options: BioageRankPreviewOptions | null | undefined,
+        refresh = false
     ): Promise<void> {
         const target = document.getElementById(targetId);
         if (!(target instanceof HTMLElement) || !options) return Promise.resolve();
@@ -826,7 +811,7 @@ declare global {
         target.replaceChildren(loading);
         trackRankPreview('rank_preview_requested', clock, 'requested');
 
-        return getSharedAthletes()
+        return getSharedAthletes(refresh)
             .then(function (athletes: unknown[]) {
                 if (!isCurrentTargetRenderToken(targetId, renderToken)) return;
 
