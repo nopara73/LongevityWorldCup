@@ -397,10 +397,13 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
             replierAccess,
             post.Participant.Id,
             1,
-            "One durable reply for @Mention Mia.",
+            "Hi @Mention Mia @Late 1 @Late 2 @Late 3 @Late 4 @Late 5",
             replyId);
 
         fixture.Service.SubmitDiscussionReply(request, postedAt.AddMinutes(1));
+        // Names that became mentions later must not invalidate the accepted reply or notify new people.
+        for (var i = 1; i <= 5; i++)
+            fixture.InsertConfirmedParticipant($"late-{i}@example.com", $"Late {i}");
         var replay = fixture.Service.SubmitDiscussionReply(request, postedAt.AddHours(1));
         var thread = Assert.Single(replay.Notes);
         Assert.Equal(1, thread.ReplyCount);

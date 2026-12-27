@@ -671,9 +671,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
 
         var body = NormalizeDiscussionReply(request.Body, int.MaxValue, photos.Count > 0);
         var characterLimit = GetCharacterAllowance(author, now).Limit;
-        var mentionedParticipants = ResolveMentionedParticipants(body, author.Id, GetConfirmedParticipants());
-        if (mentionedParticipants.Count > MaxMentionsPerCheckIn)
-            throw new InvalidOperationException($"Each reply can mention up to {MaxMentionsPerCheckIn} participants.");
         var replyId = NormalizeDiscussionReplyId(request.ReplyId);
         var replyToId = string.IsNullOrWhiteSpace(request.ReplyToId) ? null : NormalizeDiscussionReplyId(request.ReplyToId);
         var adviceRootId = string.IsNullOrWhiteSpace(request.AdviceRootId) ? null : NormalizeDiscussionReplyId(request.AdviceRootId);
@@ -707,8 +704,11 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                 return;
             }
 
-            // An already accepted reply remains replayable after its author's allowance falls.
+            // An accepted reply stays replayable if the allowance falls or new names now match its text.
             NormalizeDiscussionReply(body, characterLimit, photos.Count > 0);
+            var mentionedParticipants = ResolveMentionedParticipants(body, author.Id, GetConfirmedParticipants(sqlite, transaction));
+            if (mentionedParticipants.Count > MaxMentionsPerCheckIn)
+                throw new InvalidOperationException($"Each reply can mention up to {MaxMentionsPerCheckIn} participants.");
 
             if (replyToId is not null)
                 RequireDiscussionReplyContext(sqlite, transaction, replyToId, postParticipantId, request.ChallengeDay, systemPostId);
