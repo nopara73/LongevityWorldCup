@@ -1361,7 +1361,7 @@ const eventsPageAssets = document.currentScript.dataset;
         return match;
     }
 
-    function readingPlace(story, heading, bandBottom, lineHeight) {
+    function readingPlace(story, heading, bandBottom, lineHeight, stickyTop) {
         if (!story) return null;
         // Reuse the measured end unless the reader is still on the title.
         // The title and the text below it wrap by different amounts.
@@ -1371,7 +1371,10 @@ const eventsPageAssets = document.currentScript.dataset;
             box = part.getBoundingClientRect();
         }
         if (!box.height) return null;
-        return { part, heading, scrollY, innerWidth, active: document.activeElement, fraction: (bandBottom - box.top) / box.height };
+        return {
+            part, heading, scrollY, innerWidth, lineHeight, stickyTop,
+            active: document.activeElement, fraction: (bandBottom - box.top) / box.height
+        };
     }
 
     function restoreReadingPlace(place, stickyTop, lineHeight) {
@@ -1413,9 +1416,10 @@ const eventsPageAssets = document.currentScript.dataset;
             const monthStyle = first?.classList.contains('events-month-row') ? getComputedStyle(first) : null;
             const stickyTop = parseFloat(monthStyle?.top) || 0;
             const lineHeight = parseFloat(monthStyle?.lineHeight) || 1;
-            // A scroll can arrive before the resize event. Offscreen months
-            // can also finish wrapping after the first adjustment.
-            if (place && !readingLink && (resized || place.innerWidth !== innerWidth) &&
+            // A queued update can see the new text size before the resize
+            // observer runs. The site header can finish fitting a frame later.
+            if (place && !readingLink && (resized || place.innerWidth !== innerWidth ||
+                place.lineHeight !== lineHeight || place.stickyTop !== stickyTop) &&
                 restoreReadingPlace(place, stickyTop, lineHeight)) {
                 place.scrollY = scrollY;
                 queue();
@@ -1432,7 +1436,7 @@ const eventsPageAssets = document.currentScript.dataset;
             // readable story. An open story includes its expanded details.
             const story = band && firstEndingAfter(group._readingRows, band.bottom + lineHeight);
             const current = band ? story?.item ?? group._readingRows.at(-1) : null;
-            place = readingPlace(story, heading, band?.bottom, lineHeight);
+            place = readingPlace(story, heading, band?.bottom, lineHeight, stickyTop);
             // The card and its focused target can be months away from the first
             // readable row, especially when the jump leaves neighbours in view.
             const atTop = !heading && group === table.tBodies[0];
