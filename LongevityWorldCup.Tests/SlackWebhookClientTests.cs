@@ -78,7 +78,47 @@ public sealed class SlackWebhookClientTests
         Assert.Single(handler.Requests);
     }
 
-    private sealed class RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory) : HttpMessageHandler
+    [Fact]
+    public async Task ShutdownWaitsForInFlightDeliveryAndFlushesTheLastGroupOnlyOnce()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new RecordingHandler(
+            _ => new HttpResponseMessage(HttpStatusCode.OK),
+            async ct =>
+            {
+                started.TrySetResult();
+                await release.Task.WaitAsync(ct);
+            });
+        using var http = new HttpClient(handler);
+        var client = new SlackWebhookClient(http, new Config { SlackWebhookUrl = "https://hooks.slack.example.test/events" },
+            NullLogger<SlackWebhookClient>.Instance);
+        await using var events = new SlackEventService(client, NullLogger<SlackEventService>.Instance);
+        events.SetAthleteDirectory([("alice", "Alice", 1), ("bob", "Bob", 2)]);
+
+        var immediate = events.SendImmediateAsync(EventType.CustomEvent, "Announcement\n\nResults");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await events.BufferAsync(EventType.NewRank, "slug[alice] rank[1] prev[bob]");
+        var first = events.DisposeAsync().AsTask();
+        var second = events.DisposeAsync().AsTask();
+        try
+        {
+            Assert.False(first.IsCompleted);
+            Assert.False(second.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await Task.WhenAll(immediate, first, second).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Collection(handler.Requests,
+            sent => Assert.Contains("Announcement", sent.Body),
+            sent => Assert.Contains("Alice", sent.Body));
+    }
+
+    private sealed class RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory,
+        Func<CancellationToken, Task>? waitForResponse = null) : HttpMessageHandler
     {
         public List<RecordedRequest> Requests { get; } = [];
 
@@ -92,6 +132,7 @@ public sealed class SlackWebhookClientTests
                 request.RequestUri,
                 request.Content?.Headers.ContentType?.MediaType,
                 body));
+            if (waitForResponse is not null) await waitForResponse(cancellationToken);
             return responseFactory(request);
         }
     }
