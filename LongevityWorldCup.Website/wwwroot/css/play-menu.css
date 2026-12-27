@@ -2276,13 +2276,6 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     }
 }
 
-/* Keep the portrait and caption above a second row of docked commands. */
-@media (max-height: 480px) and (orientation: landscape) {
-    .flow-action-dock-active .play-dashboard-card .athlete-picture-frame {
-        max-height: max(120px, 100dvh - var(--flow-action-dock-height) - 86px);
-    }
-}
-
 @media (max-width: 760px), (max-height: 599px) {
     .play-dashboard-card {
         container: play-portrait / inline-size;
@@ -4214,6 +4207,13 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
    ========================================================================== */
 .play-dashboard-panel:not([hidden]) .athlete-picture-frame {
     max-height: var(--stage-fit, none);
+}
+
+/* Reserve the header and gaps above the dock, even when commands wrap. */
+@media (max-height: 480px) and (orientation: landscape) {
+    .flow-action-dock-active .play-dashboard-panel {
+        --stage-fit: max(120px, 100dvh - var(--flow-action-dock-height) - 86px);
+    }
 }
 
 .play-dashboard-panel.is-stage-fitted:not([hidden]) .athlete-picture-frame img.illustration[data-stage-square] {

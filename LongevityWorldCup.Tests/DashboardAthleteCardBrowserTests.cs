@@ -40,6 +40,8 @@ public sealed class DashboardAthleteCardBrowserTests(
         Assert.Equal(1, await page.EvaluateAsync<int>("""
             () => performance.getEntriesByType('resource').filter(r => new URL(r.name).pathname === '/api/data/athletes').length
             """));
+        // A second row of commands changes the dock height once the fonts settle.
+        await page.EvaluateAsync("async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }");
         Assert.True(await rank.EvaluateAsync<bool>("""
             link => {
                 const b = link.getBoundingClientRect();
@@ -99,6 +101,7 @@ public sealed class DashboardAthleteCardBrowserTests(
     [InlineData(390, 844, true, 1)]
     [InlineData(320, 640, false, 1)]
     [InlineData(844, 390, false, 1)]
+    [InlineData(844, 390, true, 1)]
     [InlineData(1280, 600, true, 1)]
     [InlineData(1280, 720, true, 1)]
     [InlineData(1366, 768, true, 1)]
