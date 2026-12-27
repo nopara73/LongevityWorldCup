@@ -721,7 +721,7 @@
  #athlete-profile .athlete-portrait-motion{ width:calc(100% - 6px); height:calc(100% - 6px); }
 
  /* Rings (green = rank-up only in table, blue = new athlete) */
- .rank-change.rank-up img.portrait{ border-color:#2ecc71; }
+ .rank-change.rank-up img.portrait{ border-color:var(--lwc-success); }
  @media (prefers-reduced-motion: no-preference) {
      .rank-change .new-bubble.is-revealed i,
      .rank-change .rank-arrow.is-revealed i {
@@ -740,15 +740,26 @@
  .rank-change .new-bubble{
      position:absolute; z-index:-1; left:var(--arrow-left); top:50%; transform:translateY(-50%);
      width:20px; height:20px; border-radius:50% 0 0 50%;
-     color: rgb(255 255 255 / 80%); display:flex; align-items:center; justify-content:center;
-     font-size:12px; cursor:default; transition:left var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+     color:var(--lwc-surface); display:flex; align-items:center; justify-content:center;
+     font-size:12px; transition:left var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
  }
- .rank-change .rank-arrow{ background:#2ecc71; }  /* green up arrow */
+ .rank-change .rank-arrow{ background:var(--lwc-success); }
  .rank-change .new-bubble{ background:#3B82F6; }  /* blue new-athlete arrow */
  .rank-change img:hover + .rank-arrow,
  .rank-change img:hover + .new-bubble{
      left: calc(var(--arrow-left) + var(--arrow-cover-extra) + var(--arrow-hover-shift));
  }
+
+@media (max-width:768px){
+    /* Give all three rank digits room. Use the portrait's lower edge
+       for the change mark, as on a custom-ordered board. */
+    .leaderboard:not(.leaderboard--ordered) .athlete-td .rank-change :is(.new-bubble, .rank-arrow){
+        z-index:2; left:auto; right:-3px; top:auto; bottom:-3px; transform:none;
+        width:clamp(16px, 1rem, 18px); height:clamp(16px, 1rem, 18px);
+        border:2px solid var(--lwc-surface); border-radius:50%; box-sizing:border-box;
+        font-size:clamp(9px, .58rem, 11px);
+    }
+}
 
  /* PRO badge overlay – table only (not on podium); white text, black frame */
  .portrait-wrapper{ position:relative; display:inline-block; }
@@ -2565,10 +2576,10 @@
 
          .leaderboard table tbody tr:not(.no-results):not(.tier-separator) {
              display: grid;
-             grid-template-columns: 2.6rem minmax(0, 1fr) auto;
+             grid-template-columns: 2rem minmax(0, 1fr) auto;
              grid-template-areas: "rank athlete score";
              align-items: center;
-             column-gap: 0.55rem;
+             column-gap: 0.35rem;
              min-height: 3.6rem;
              padding: 0.45rem 0.6rem 0.45rem 0.4rem;
              border-bottom: 1px solid var(--lwc-border, #d7e0e6);
@@ -2601,8 +2612,6 @@
 
          .leaderboard table td.rank-td {
              grid-area: rank;
-             /* Extra room so the rank-change arrow left of the portrait clears a three-digit rank. */
-             margin-right: 0.5rem;
              display: flex;
              align-items: center;
              justify-content: center;
@@ -2707,11 +2716,36 @@
 
              .leaderboard table td.age-reduction-td .age-reduction {
                  white-space: normal;
+                 line-height: 1.2;
              }
 
              /* Stacked under the name, the score is no longer beneath its column head. */
              .leaderboard table td.age-reduction-td::before {
                  content: attr(data-label);
+             }
+         }
+
+         /* When the rank rail would squeeze names under their portraits, put
+            the result on its own line. Both targets keep their full height. */
+         @container leaderboard (min-width:16em) and (max-width:20em) {
+             #athleteLeaderboard.has-rank-rail:where(:not(.leaderboard--ordered)) > table > tbody:where(:not(.leaderboard-search-results)) > tr[data-athlete-name] {
+                 grid-template-columns: 2rem var(--portrait-size) minmax(0, 1fr);
+                 grid-template-areas: "rank portrait name" "rank portrait score";
+                 gap: 0 .5rem;
+                 padding-right: calc(var(--rail-clearance) + .6rem);
+                 padding-block: .125rem;
+                 & > .athlete-td { display:contents; }
+                 & .portrait-wrapper { grid-area:portrait; }
+                 & .athlete-identity { grid-area:name; }
+                 & .athlete-name { align-items:flex-end; padding-bottom:.2rem; }
+                 & > .age-reduction-td {
+                     min-height:44px;
+                     align-items:flex-start;
+                     justify-content:flex-end;
+                     padding-right:0;
+                     padding-top:.125rem;
+                     &::before { content:none; }
+                 }
              }
          }
      }
@@ -3985,7 +4019,7 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
         display:flex; flex:1 1 auto; flex-wrap:wrap; width:100%; gap:0; margin:0; padding:0; border:0;
     }
     html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-view-switcher .view-badge{ flex:1 1 0; min-height:52px; padding:0 var(--lwc-space-1); }
-    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge{ width:var(--bar-height); justify-content:center; padding:0; font-size:0; }
+    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge{ width:var(--bar-height); justify-content:center; gap:0; padding:0; font-size:0; }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge i{ font-size:1.05rem; }
 }
 /* A wide, short screen can fit both order fields on one line, leaving room for the results. */
@@ -3997,8 +4031,8 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-row + .leaderboard-order-row{ grid-row:2; grid-column:2; }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls-status{ padding-inline:var(--bar-pad); }
 }
-/* Enlarged text on a phone: the query gets the whole row and the tools close
-   ranks under it, wrapping rather than pushing the page sideways. */
+/* At large text sizes, share the full width under Search between the visible
+   tools. Keep each one tappable as By Flag and Clear ordering change the set. */
 @container lwc-bar (max-width: 17.5rem){
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-toolbar{ display:flex; flex-direction:row; flex-wrap:wrap; justify-content:flex-start; align-items:center; row-gap:var(--lwc-space-2); }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-view-switcher{ order:0; flex:1 0 100%; box-sizing:border-box; margin-bottom:var(--lwc-space-1); }
@@ -4009,9 +4043,10 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-reset{ order:4; }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .sidebar-toggle{ order:5; }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-panel{ order:6; flex:1 0 calc(100% + 2 * var(--bar-pad)); margin-bottom:calc(-1 * var(--lwc-space-3)); }
-    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls :is(.leaderboard-order-toggle, .leaderboard-order-reset, .sidebar-toggle),
-    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge{ width:max(44px, 2.5rem); }
-    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge{ margin-inline-start:0; border-radius:var(--lwc-radius-md) 0 0 var(--lwc-radius-md); }
+    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls :is(.leaderboard-group-switcher, .leaderboard-order-toggle, .leaderboard-order-reset, .sidebar-toggle){
+        flex:1 1 0; min-inline-size:44px;
+    }
+    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge{ width:100%; margin-inline-start:0; border-radius:var(--lwc-radius-md) 0 0 var(--lwc-radius-md); }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-panel{ grid-template-columns:minmax(0, 1fr); }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-row{ grid-column:1; grid-row:1; }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-row + .leaderboard-order-row{ grid-column:1; grid-row:2; }

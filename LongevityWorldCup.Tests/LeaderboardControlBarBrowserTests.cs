@@ -19,7 +19,7 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
         """
         () => {
             const pick = s => document.querySelector(s);
-            const segments = ['#athleteSearch', 'label[for="group-flags"]', '#leaderboardOrderToggle', '.leaderboard-controls .sidebar-toggle']
+            const segments = ['#athleteSearch', 'label[for="group-flags"]', '#leaderboardOrderToggle', '#leaderboardOrderReset', '.leaderboard-controls .sidebar-toggle']
                 .map(pick).filter(e => e && e.getClientRects().length);
             return segments.map(e => {
                 const r = e.getBoundingClientRect(), s = getComputedStyle(e);
@@ -194,9 +194,18 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
         await Assertions.Expect(primary).ToHaveAccessibleNameAsync("Order by");
         var values = await primary.Locator("option").EvaluateAllAsync<string[]>("options => options.map(option => option.value)");
         Assert.Equal(LeaderboardOrdering.Fields.Select(field => field.Key).Order(), values.Order());
+        var firstCustomOrder = values.First(key => key != "rank");
         foreach (var value in values)
         {
             await primary.SelectOptionAsync(value);
+            // All four tools, including Clear ordering, still fit under Search.
+            if (width <= 390 && textPercent == 200 && value == firstCustomOrder)
+            {
+                var bar = await page.EvaluateAsync<double[][]>(ReadBar);
+                AssertJoinedBar(bar[1..], 4, "enlarged text with custom order");
+                Assert.InRange(Math.Abs(bar[0][0] - bar[1][0]), 0, 1);
+                Assert.InRange(Math.Abs(bar[0][1] - bar[^1][1]), 0, 1);
+            }
             var diagnostics = await primary.EvaluateAsync<string[]>("""
                 select => {
                     const label = select.parentElement.querySelector('.order-selected-value');

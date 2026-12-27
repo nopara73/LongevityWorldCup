@@ -37,6 +37,8 @@ public sealed class LeaderboardNameWrapBrowserTests(
     [InlineData(390, 844, 200)]
     [InlineData(320, 640, 200)]
     [InlineData(390, 844, 100)]
+    [InlineData(390, 844, 125)]
+    [InlineData(768, 1024, 100)]
     [InlineData(1440, 900, 100)]
     public async Task PhoneRows_KeepEveryNameWordWhole(int width, int height, int textPercent)
     {
@@ -56,6 +58,8 @@ public sealed class LeaderboardNameWrapBrowserTests(
             textPercent);
         await page.EvaluateAsync("() => document.fonts.ready");
 
+        // Three-digit ranks must also clear the change mark on tablets.
+        if (width <= 768) await AssertNameGeometryAsync(page);
         var broken = await page.EvaluateAsync<string[]>(
             """
             () => {

@@ -2389,7 +2389,9 @@ public sealed class AestheticSystemBrowserTests(
             else Assert.Equal("em", condition.Unit);
             Assert.Contains(condition.Name, new[] { "league-filters", "league-status", "podium", "athlete-stats", "athlete-proofs", "athlete-results", "athlete-header", "finder", "leaderboard" });
             var desktop = condition.Name == "league-filters" || condition.Name == "podium" && condition.Value == 32;
+            var railLayout = condition.Name == "leaderboard" && condition.Value is 16 or 20;
             var route = condition.Name == "podium" ? "/"
+                : railLayout ? "/leaderboard"
                 : standingLayout ? "/flag/hungary"
                 : condition.Name == "athlete-header" ? "/athlete/benjamin-garden"
                 : condition.Name is "athlete-stats" or "athlete-proofs" or "athlete-results" or "finder" ? "/athlete/michael-lustgarten"
@@ -2404,6 +2406,7 @@ public sealed class AestheticSystemBrowserTests(
             }
             if (condition.Name is "league-filters" or "league-status" or "leaderboard")
                 await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+            if (railLayout) await page.Locator("#athleteLeaderboard.has-rank-rail").WaitForAsync();
             if (condition.Name == "podium") await page.Locator(".podium-item.first").WaitForAsync();
             if (condition.Name == "athlete-results") await page.Locator(".biomarker-overview-table .result-summary").First.WaitForAsync();
             if (historyLayout)
@@ -2430,10 +2433,12 @@ public sealed class AestheticSystemBrowserTests(
             // scrolling keep ownership of the original while this probe resizes.
             var precisionLayout = condition.Name == "athlete-results" && !historyLayout && (condition.Value == 38 || condition.Bound == "min");
             var fontSize = await page.EvaluateAsync<double>("""
-                ({ name, precisionLayout }) => {
+                ({ name, precisionLayout, railLayout }) => {
                     const source = [...document.querySelectorAll('body *')].find(e => getComputedStyle(e).containerName.split(' ').includes(name));
                     if (!source) throw new Error('Missing query container: ' + name);
-                    const probe = source.cloneNode(true);
+                    // The rail needs a full field, but only one row needs to cross the breakpoint.
+                    const probe = source.cloneNode(!railLayout);
+                    if (railLayout) probe.append(source.querySelector('tr[data-athlete-name]').cloneNode(true));
                     if (name === 'athlete-proofs') probe.querySelector('.proofs-gallery').dataset.proofCount = '2';
                     if (name === 'athlete-results') {
                         // Cross the ordinary zoom boundary and the two full-precision boundaries independently.
@@ -2450,7 +2455,7 @@ public sealed class AestheticSystemBrowserTests(
                     }
                     return parseFloat(getComputedStyle(probe).fontSize);
                 }
-                """, new { name = condition.Name, precisionLayout });
+                """, new { name = condition.Name, precisionLayout, railLayout });
             var threshold = condition.Value * (condition.Unit == "rem"
                 ? await page.EvaluateAsync<double>("() => parseFloat(getComputedStyle(document.documentElement).fontSize)")
                 : fontSize);
@@ -2509,7 +2514,12 @@ public sealed class AestheticSystemBrowserTests(
                         }
                         else if (arg.Name === 'leaderboard') {
                             const row = probe.querySelector('tbody tr:not(.no-results):not(.tier-separator)');
-                            applied = row.querySelector('.athlete-identity').getBoundingClientRect().top >= row.querySelector('.portrait-wrapper').getBoundingClientRect().bottom - 1;
+                            const identity = row.querySelector('.athlete-identity').getBoundingClientRect();
+                            const portrait = row.querySelector('.portrait-wrapper').getBoundingClientRect();
+                            const score = row.querySelector('.age-reduction-td').getBoundingClientRect();
+                            applied = arg.Value === 17 ? identity.top >= portrait.bottom - 1
+                                : identity.left >= portrait.right && score.top >= identity.bottom - 1
+                                    && Math.abs(score.left - identity.left) < 1 && score.height >= 44;
                         } else if (arg.Value === 32) applied = Math.abs(probe.querySelector('.podium-item.first').getBoundingClientRect().width - probe.getBoundingClientRect().width) <= 2;
                         else {
                             const card = probe.querySelector('.podium-item.first');
