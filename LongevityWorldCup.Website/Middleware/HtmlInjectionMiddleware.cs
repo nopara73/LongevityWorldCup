@@ -27,6 +27,7 @@ namespace LongevityWorldCup.Website.Middleware
             """ : string.Empty);
         private const string SiteBaseUrl = "https://longevityworldcup.com";
         private const string DefaultOgImagePath = "/assets/og-image.png";
+        private const string RenderedRowsSlot = "<!--RENDERED-ROWS-->";
         private const string LeaderboardRowsStartMarker = "<!--LEADERBOARD-TBODY-ROWS-START-->";
         private const string LeaderboardRowsEndMarker = "<!--LEADERBOARD-TBODY-ROWS-END-->";
         private const string LeaderboardSkeletonTbodyOpenTag = "<tbody class=\"loading-skeleton\" aria-busy=\"true\">";
@@ -264,14 +265,18 @@ namespace LongevityWorldCup.Website.Middleware
                     leaderboardContent = leaderboardContent.Replace("<!--AGE-VISUALIZATION-->", ageVisualization);
                     leaderboardContent = leaderboardContent.Replace("<!--GUESS-MY-AGE-->", guessMyAge);
                     string? championPortrait = null;
+                    string? rows = null;
                     if (containsLeaderboardContent)
                     {
-                        leaderboardContent = ApplyPublicContent(leaderboardContent, context, pageSelection, out championPortrait, out var leagueTitle, out var homeCount);
+                        var board = ApplyPublicContent(leaderboardContent, context, pageSelection);
+                        leaderboardContent = board.Html;
+                        championPortrait = board.ChampionPortrait;
+                        rows = board.Rows;
                         if (!isFullBoard)
-                            bodyContent = ApplyHomeStandingsLinks(bodyContent, context.Request.Query, homeCount);
+                            bodyContent = ApplyHomeStandingsLinks(bodyContent, context.Request.Query, board.HomeCount);
                         // The full board owns the heading. Only the preview needs it inside the shared controls.
                         const string titleSlot = "<!--LEADERBOARD-LEAGUE-TITLE-->";
-                        var heading = LeaderboardHtmlRenderer.RenderLeagueTitle(leagueTitle);
+                        var heading = LeaderboardHtmlRenderer.RenderLeagueTitle(board.LeagueTitle);
                         if (isFullBoard) bodyContent = bodyContent.Replace(titleSlot, heading, StringComparison.Ordinal);
                         leaderboardContent = leaderboardContent.Replace(titleSlot, isFullBoard ? "" : heading, StringComparison.Ordinal);
                         leaderboardContent = ApplyLongevitymaxxingPromo(leaderboardContent);
@@ -362,6 +367,11 @@ namespace LongevityWorldCup.Website.Middleware
 
                     if (nearMisses is not null)
                         bodyContent = bodyContent.Replace("<!--NEAR-MISSES-->", nearMisses, StringComparison.Ordinal);
+
+                    // Rows are complete, encoded HTML. Insert them after template processing
+                    // so names stay literal and every replacement avoids copying the full field.
+                    if (rows is not null)
+                        bodyContent = bodyContent.Replace(RenderedRowsSlot, rows, StringComparison.Ordinal);
 
                     // Write the modified content to the response
                     context.Response.ContentType = "text/html";
@@ -596,12 +606,15 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             return html;
         }
 
-        private string ApplyPublicContent(string html, HttpContext context, PublicLeaderboardSelection? pageSelection,
-            out string? championPortrait, out string leagueTitle, out string? homeCount)
+        private readonly record struct RenderedLeaderboard(
+            string Html, string? Rows, string? ChampionPortrait, string LeagueTitle, string? HomeCount);
+
+        private RenderedLeaderboard ApplyPublicContent(string html, HttpContext context, PublicLeaderboardSelection? pageSelection)
         {
-            championPortrait = null;
-            leagueTitle = pageSelection?.LeagueTitle ?? "";
-            homeCount = null;
+            string? championPortrait = null;
+            var leagueTitle = pageSelection?.LeagueTitle ?? "";
+            string? homeCount = null;
+            string? rows = null;
             try
             {
                 var path = GetRequestCanonicalPath(context);
@@ -681,8 +694,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     var archivesOnly = table.Rows.Count == 0 && selection.Archives.Count > 0;
                     if (archivesOnly)
                         html = html.Replace("id=\"leaderboardColumns\"", "id=\"leaderboardColumns\" hidden", StringComparison.Ordinal);
-                    html = ReplaceLeaderboardRows(html, archivesOnly ? "" : LeaderboardHtmlRenderer.RenderRows(
-                        table, selection.MetricLabel, selection.View == "ultimate", selection.DisplayOrdering, includeLane: !isPreview && !selection.ByFlag));
+                    rows = archivesOnly ? "" : RenderLeaderboardRows(table, selection, isPreview);
+                    html = PrepareLeaderboardRows(html);
                     // Keep the existing "loaded" signal reserved for the fully
                     // initialized controls, even though the rows are readable now.
                     html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardStatus", "Leaderboard available.");
@@ -698,14 +711,13 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     else if (snapshot.GetArchivedProfile(AthleteSlug.Normalize(slug)) is { } profile)
                         html = PublicProfileHtmlRenderer.RenderArchive(html, snapshot, profile, asOf);
                 }
-                return html;
             }
             catch (Exception ex)
             {
                 championPortrait = null;
                 _logger.LogWarning(ex, "Falling back to client rendering after public page rendering failed.");
-                return html;
             }
+            return new(html, rows, championPortrait, leagueTitle, homeCount);
         }
 
         private PublicLeaderboardSnapshot GetPublicLeaderboardSnapshot(HttpContext context)
@@ -734,7 +746,25 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             }
         }
 
-        private static string ReplaceLeaderboardRows(string html, string rowsHtml)
+        private sealed record DefaultRows(IReadOnlyList<LeaderboardSnapshotRow> Field, string Html);
+        private DefaultRows? _defaultRows;
+
+        private string RenderLeaderboardRows(LeaderboardSnapshot table, PublicLeaderboardSelection selection, bool isPreview)
+        {
+            if (isPreview || !selection.IsDefault)
+                return LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, selection.View == "ultimate",
+                    selection.DisplayOrdering, includeLane: !isPreview && !selection.ByFlag);
+
+            // Only the complete Ultimate field shares a row list across requests.
+            // Its identity changes on every publication and at the UTC day boundary.
+            var current = Volatile.Read(ref _defaultRows);
+            if (ReferenceEquals(current?.Field, table.Rows)) return current.Html;
+            var html = LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, includeLane: true);
+            Volatile.Write(ref _defaultRows, new DefaultRows(table.Rows, html));
+            return html;
+        }
+
+        private static string PrepareLeaderboardRows(string html)
         {
             var start = html.IndexOf(LeaderboardRowsStartMarker, StringComparison.Ordinal);
             var end = html.IndexOf(LeaderboardRowsEndMarker, StringComparison.Ordinal);
@@ -744,11 +774,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             }
 
             var rowsStart = start + LeaderboardRowsStartMarker.Length;
-            var replacedRows = html
-                .Remove(rowsStart, end - rowsStart)
-                .Insert(rowsStart, rowsHtml);
-
-            return replacedRows.Replace(
+            var shell = string.Concat(html.AsSpan(0, rowsStart), RenderedRowsSlot, html.AsSpan(end));
+            return shell.Replace(
                 LeaderboardSkeletonTbodyOpenTag,
                 $"<tbody {LeaderboardHtmlRenderer.ServerRenderedTbodyAttributes}>",
                 StringComparison.Ordinal);

@@ -49,6 +49,35 @@ public sealed class AthletesDataCacheTests(TestWebApplicationFactory sharedFacto
 public sealed class AthletePublicationTests
 {
     [Fact]
+    public async Task RenderedRowsTrackTheRosterAndKeepNamesLiteralAcrossRequests()
+    {
+        using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var slug = athletes.GetPublicLeaderboard().Athletes.Last().Row.Slug;
+        const string route = "/leaderboard";
+        const string name = "Alex {{REQUEST_COUNTRY_CODE}} & Co";
+        const string rendered = ">Alex {{REQUEST_COUNTRY_CODE}} &amp; Co</a>";
+        Assert.DoesNotContain(rendered, await client.GetStringAsync(route));
+
+        void Rename(string value) => athletes.UpdateAthletesJsonInPlace(row =>
+        {
+            if (row["AthleteSlug"]?.GetValue<string>() == slug) row["DisplayName"] = value;
+        });
+
+        Rename(name);
+        client.DefaultRequestHeaders.Add("CF-IPCountry", "HU");
+        Assert.Contains(rendered, await client.GetStringAsync(route));
+        Assert.DoesNotContain(rendered, await client.GetStringAsync(route + "?search=Alex"));
+        Assert.Contains(rendered, await client.GetStringAsync(route));
+
+        Rename("Alex after review");
+        var refreshed = await client.GetStringAsync(route);
+        Assert.DoesNotContain(rendered, refreshed);
+        Assert.Contains(">Alex after review</a>", refreshed);
+    }
+
+    [Fact]
     public void UnrelatedAndRolledBackWritesLeaveThePublishedLeaderboardIntact()
     {
         using var factory = new TestWebApplicationFactory();
