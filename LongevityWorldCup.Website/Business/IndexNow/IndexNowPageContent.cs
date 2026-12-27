@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Middleware;
@@ -38,7 +41,7 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
         var backend = File.ReadAllLines(_manifestPath).Order(StringComparer.Ordinal)
             .Select(line => (Group: line.Split('|', 2)[0], Line: line)).ToArray();
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        var templates = new Dictionary<string, (string HashEntry, string[] Partials)?>(StringComparer.Ordinal);
+        var templates = new Dictionary<string, Template?>(StringComparer.Ordinal);
         var pageHashes = new Dictionary<(string? Template, PageDependencies Dependencies), string?>();
         foreach (var path in paths.Distinct(StringComparer.Ordinal))
         {
@@ -97,14 +100,43 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
         }
     }
 
-    private (string HashEntry, string[] Partials)? ReadTemplate(string relativePath)
+    private sealed record Template(byte[] Digest, string HashEntry, string[] Partials);
+    private readonly ConcurrentDictionary<string, Template> _templates = new(StringComparer.Ordinal);
+
+    private Template? ReadTemplate(string relativePath)
     {
         var path = Path.Combine(_webRoot, relativePath);
-        if (!File.Exists(path)) return null;
-        var content = File.ReadAllText(path);
-        var partials = Partial.Matches(content)
-            .Select(match => "partials/" + match.Groups[1].Value.ToLowerInvariant() + ".html").ToArray();
-        return (relativePath + ":" + Hash(content.Replace("\r\n", "\n", StringComparison.Ordinal)), partials);
+        if (!File.Exists(path))
+        {
+            _templates.TryRemove(relativePath, out _);
+            return null;
+        }
+
+        // The manifest and templates can be replaced without a new timestamp.
+        // Hash bytes on every scan but parse partials and normalize newlines
+        // only when this exact file changed.
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 1);
+        var length = checked((int)stream.Length);
+        var bytes = ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            stream.ReadExactly(bytes.AsSpan(0, length));
+            var digest = SHA256.HashData(bytes.AsSpan(0, length));
+            if (_templates.TryGetValue(relativePath, out var existing) && digest.AsSpan().SequenceEqual(existing.Digest))
+                return existing;
+
+            // Parse exactly the bytes we hashed, with the same BOM detection as ReadAllText.
+            using var reader = new StreamReader(new MemoryStream(bytes, 0, length, writable: false));
+            var content = reader.ReadToEnd();
+            var partials = Partial.Matches(content)
+                .Select(match => "partials/" + match.Groups[1].Value.ToLowerInvariant() + ".html").ToArray();
+            var entry = relativePath + ":" + Hash(content.Replace("\r\n", "\n", StringComparison.Ordinal));
+            return _templates[relativePath] = new Template(digest, entry, partials);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(bytes);
+        }
     }
 
     private readonly record struct PageDependencies(bool Html, bool Ranking, bool Events, bool Challenge, bool Pheno, bool Bortz, bool Api, bool Article)
