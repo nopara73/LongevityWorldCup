@@ -2031,7 +2031,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     internal Func<string, string> GetEventFeedAthleteNames()
     {
         lock (_athletesJsonLock)
-            return EventFeedText.AthleteNames(_athletes.Concat(_archivedProfiles));
+            return _eventFeedNames ??= EventFeedText.AthleteNames(_athletes.Concat(_archivedProfiles));
     }
 
     // The caller holds _athletesJsonLock while reading the returned object.

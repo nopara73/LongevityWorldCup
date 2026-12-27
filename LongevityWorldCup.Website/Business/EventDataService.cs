@@ -156,11 +156,13 @@ public sealed partial class EventDataService : IDisposable
     private readonly Dictionary<string, int> _customEventRetryCount = new();
     private readonly object _retryCountLock = new();
 
-    internal sealed class PublicFeedSnapshot(JsonArray events, Dictionary<string, EventItem> highlights, DateTime? nextPublicationUtc = null)
+    internal sealed class PublicFeedSnapshot(JsonArray events, IReadOnlyList<EventItem> items,
+        Dictionary<string, EventItem> highlights, DateTime? nextPublicationUtc = null)
     {
         public JsonArray Events { get; } = events;
         // Preserve the typed view of the same public snapshot for in-process readers.
-        public IReadOnlyList<EventItem> Items { get; init; } = [];
+        public IReadOnlyList<EventItem> Items { get; } = items;
+        internal EventSyndication Syndication { get; } = new(items);
         public DateTime? NextPublicationUtc { get; } = nextPublicationUtc;
         public IReadOnlyDictionary<string, EventItem> Highlights { get; } = highlights;
         public IReadOnlyDictionary<string, string> SlugsById { get; } = highlights.ToDictionary(pair => pair.Value.Id, pair => pair.Key, StringComparer.Ordinal);
@@ -169,7 +171,7 @@ public sealed partial class EventDataService : IDisposable
         public string ETag => Json.ETag;
     }
 
-    private PublicFeedSnapshot _publicFeed = new([], []);
+    private PublicFeedSnapshot _publicFeed = new([], [], []);
     internal PublicFeedSnapshot PublicFeed
     {
         get
@@ -1520,16 +1522,12 @@ public sealed partial class EventDataService : IDisposable
     private const string SelectEventRows =
         "SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, Restorations FROM Events";
 
-    internal IReadOnlyList<EventItem> GetFeedCandidates() => _db.Run(sqlite =>
+    internal EventSyndication GetSyndication()
     {
-        using var command = sqlite.CreateCommand();
-        // The feed orders parsed timestamps and ordinal IDs, then takes the
-        // first readable entries. Profile-only Events never enter that selection.
-        command.CommandText = SelectEventRows + " WHERE VisibleOnWebsite = 1 AND Type NOT IN (@accepted, @seasonResult);";
-        command.Parameters.AddWithValue("@accepted", (int)EventType.TestResultAccepted);
-        command.Parameters.AddWithValue("@seasonResult", (int)EventType.SeasonFinalResult);
-        return ReadEventRows(command);
-    });
+        // A poll can arrive before the file watcher notices an external correction.
+        RefreshPublicEvents();
+        return PublicFeed.Syndication;
+    }
 
     public IReadOnlyList<EventItem> GetEvents(
         EventType? type = null,
@@ -1875,7 +1873,7 @@ public sealed partial class EventDataService : IDisposable
                 }
                 arr.Add(json);
             }
-            Volatile.Write(ref _publicFeed, new PublicFeedSnapshot(arr, highlights, nextPublication) { Items = items });
+            Volatile.Write(ref _publicFeed, new PublicFeedSnapshot(arr, items, highlights, nextPublication));
             _cachedPublicRevision = revision;
         });
     }

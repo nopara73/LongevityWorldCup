@@ -20,8 +20,7 @@ public sealed class EventFeedsController(EventDataService events, AthleteDataSer
 
     private IActionResult Render(bool atom)
     {
-        var xml = EventSyndication.Build(events.GetFeedCandidates(), athletes.GetEventFeedAthleteNames(), atom, versions);
-        var eTag = PublicGetCacheHeaders.BuildWeakContentETag(xml);
+        var (xml, eTag) = events.GetSyndication().Get(athletes.GetEventFeedAthleteNames(), atom, versions);
         PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.AthleteSnapshotCacheControl,
             PublicGetCacheHeaders.AthleteSnapshotMaxAgeSeconds, eTag);
         if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, eTag))
