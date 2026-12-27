@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Enumeration;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace LongevityWorldCup.Website.Business;
@@ -9,6 +10,15 @@ namespace LongevityWorldCup.Website.Business;
 internal static class AthleteFiles
 {
     internal static string Slug(string folderName) => folderName.Trim().Replace('-', '_');
+
+    internal static byte[] JsonUtf8(byte[] bytes)
+    {
+        // Ordinary JSON starts with ASCII. Keep the file reader's BOM
+        // detection for UTF-8, UTF-16 and UTF-32 profiles.
+        if (bytes is not [0 or >= 0x80, ..]) return bytes;
+        using var reader = new StreamReader(new MemoryStream(bytes));
+        return Encoding.UTF8.GetBytes(reader.ReadToEnd());
+    }
 
     // A slug may mix both separators in the original folder. Never guess
     // the on-disk spelling from an application or its public URL.

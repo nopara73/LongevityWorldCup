@@ -2102,7 +2102,7 @@ namespace LongevityWorldCup.Website.Controllers
                 // contact, proof history or Pro benefits under the same name.
                 var path = Path.Combine(athletesRoot, folders[0], "athlete.json");
                 var fields = TryReadAthleteJsonFields(path);
-                return fields.Count == 0 ? null : FromFile(path, fields);
+                return fields is null ? null : FromFile(path, fields);
             }
 
             if (string.IsNullOrWhiteSpace(athleteName))
@@ -2112,9 +2112,8 @@ namespace LongevityWorldCup.Website.Controllers
             ExistingApplicationAthlete? match = null;
             foreach (var path in Directory.EnumerateFiles(athletesRoot, "athlete.json", SearchOption.AllDirectories))
             {
-                var fields = TryReadAthleteJsonFields(path);
-                if (!string.Equals(fields.GetValueOrDefault("Name"), name, StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(fields.GetValueOrDefault("DisplayName"), name, StringComparison.OrdinalIgnoreCase))
+                var fields = TryReadAthleteJsonFields(path, name);
+                if (fields is null)
                     continue;
 
                 // A batch may contain nested profiles. The reviewer applies the
@@ -2137,15 +2136,27 @@ namespace LongevityWorldCup.Website.Controllers
             }
         }
 
-        private static Dictionary<string, string?> TryReadAthleteJsonFields(string path)
+        private sealed record ProfileName(string? Name, string? DisplayName);
+
+        private static Dictionary<string, string?>? TryReadAthleteJsonFields(string path, string? name = null)
         {
-            var fields = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                using var document = JsonDocument.Parse(System.IO.File.ReadAllText(path));
-                if (document.RootElement.ValueKind != JsonValueKind.Object)
-                    return fields;
+                var bytes = AthleteFiles.JsonUtf8(System.IO.File.ReadAllBytes(path));
+                if (name is not null)
+                {
+                    // Only materialize contact, reports and payment details for a
+                    // matching profile, from the same bytes that matched the name.
+                    var identity = JsonSerializer.Deserialize<ProfileName>(bytes, JsonSerializerOptions.Web);
+                    if (!string.Equals(identity?.Name, name, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(identity?.DisplayName, name, StringComparison.OrdinalIgnoreCase))
+                        return null;
+                }
 
+                using var document = JsonDocument.Parse(bytes);
+                if (document.RootElement.ValueKind != JsonValueKind.Object) return null;
+
+                var fields = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
                 foreach (var property in document.RootElement.EnumerateObject())
                 {
                     fields[property.Name] = property.Value.ValueKind switch
@@ -2156,13 +2167,12 @@ namespace LongevityWorldCup.Website.Controllers
                         _ => property.Value.ToString()
                     };
                 }
+                return fields.Count == 0 ? null : fields;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
-                fields.Clear();
+                return null;
             }
-
-            return fields;
         }
 
         private static void AddChangedField(List<string> fields, string label, string? previousValue, string? submittedValue)

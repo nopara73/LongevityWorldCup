@@ -475,23 +475,9 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
             try
             {
-                var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
-                JsonNode? root;
-                string? source;
-                if (bytes is [0 or >= 0x80, ..])
-                {
-                    // Ordinary JSON starts with ASCII. Preserve the older reader's
-                    // BOM detection for UTF-8, UTF-16 and UTF-32 files.
-                    using var reader = new StreamReader(new MemoryStream(bytes));
-                    source = reader.ReadToEnd();
-                    root = JsonNode.Parse(source);
-                }
-                else
-                {
-                    root = JsonNode.Parse(bytes);
-                    source = keepSource ? Encoding.UTF8.GetString(bytes) : null;
-                }
-
+                var bytes = AthleteFiles.JsonUtf8(await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false));
+                var root = JsonNode.Parse(bytes);
+                var source = keepSource ? Encoding.UTF8.GetString(bytes) : null;
                 if (root is not JsonObject profile) throw new JsonException("Expected a profile object.");
                 return (profile, source);
             }
