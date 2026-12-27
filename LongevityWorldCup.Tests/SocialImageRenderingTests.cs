@@ -156,16 +156,17 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     [Fact]
     public async Task AnnouncementImages_ChangeWhenOnlyTheHeadlineChanges()
     {
-        const string body = "\n\nThe same supporting detail.";
+        const string trophy = "The season begins 🏆\n\nThe same supporting detail.";
+        const string medal = "The season begins 🥇\n\nThe same supporting detail.";
         var instagram = sharedFactory.Services.GetRequiredService<InstagramImageService>();
-        var first = await instagram.RenderAsync("The season begins" + body, null, null);
-        var second = await instagram.RenderAsync("The season ends" + body, null, null);
+        var first = await instagram.RenderAsync(trophy, null, null);
+        var second = await instagram.RenderAsync(medal, null, null);
         Assert.NotEqual(first, second);
         CaptureInstagram(InstagramImagePath(first), "season");
 
         var cards = sharedFactory.Services.GetRequiredService<CustomEventImageService>();
-        using var cardA = await cards.RenderToStreamAsync("The season begins" + body);
-        using var cardB = await cards.RenderToStreamAsync("The season ends" + body);
+        using var cardA = await cards.RenderToStreamAsync(trophy);
+        using var cardB = await cards.RenderToStreamAsync(medal);
         Assert.NotEqual(cardA!.ToArray(), cardB!.ToArray());
     }
 
