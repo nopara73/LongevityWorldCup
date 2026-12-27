@@ -118,12 +118,16 @@ namespace LongevityWorldCup.Website
 
         internal Task SaveThreadsTokensAsync() => SaveAsync(new
         {
-            ThreadsAccessToken, ThreadsAccessTokenExpiresAtUtc, ThreadsAccessTokenLastRefreshAttemptAtUtc
+            ThreadsAccessToken,
+            ThreadsAccessTokenExpiresAtUtc,
+            ThreadsAccessTokenLastRefreshAttemptAtUtc
         });
 
         internal Task SaveInstagramTokensAsync() => SaveAsync(new
         {
-            InstagramAccessToken, InstagramAccessTokenExpiresAtUtc, InstagramAccessTokenLastRefreshAttemptAtUtc
+            InstagramAccessToken,
+            InstagramAccessTokenExpiresAtUtc,
+            InstagramAccessTokenLastRefreshAttemptAtUtc
         });
 
         private async Task SaveAsync(object? updates)

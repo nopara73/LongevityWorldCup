@@ -42,8 +42,11 @@ public sealed class OutboundClientPrivacyTests
         var log = new EmailTestLogger<FacebookApiClient>();
         var client = new FacebookApiClient(http, new Config
         {
-            FacebookPageId = "page", FacebookPageAccessToken = "page-token", FacebookUserAccessToken = "user-token",
-            FacebookAppId = "test", FacebookAppSecret = "app-secret"
+            FacebookPageId = "page",
+            FacebookPageAccessToken = "page-token",
+            FacebookUserAccessToken = "user-token",
+            FacebookAppId = "test",
+            FacebookAppSecret = "app-secret"
         }, log);
 
         Assert.Null(await client.SendPostAsync("Test announcement"));

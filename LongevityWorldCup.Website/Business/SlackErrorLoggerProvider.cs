@@ -22,7 +22,8 @@ public sealed class SlackErrorLoggerProvider : ILoggerProvider, IAsyncDisposable
     private int _disposed;
 
     public SlackErrorLoggerProvider(string? webhookUrl) : this(webhookUrl, TimeProvider.System,
-        new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { }
+        new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    { }
 
     internal SlackErrorLoggerProvider(string? webhookUrl, TimeProvider time, HttpMessageHandler handler)
     {
