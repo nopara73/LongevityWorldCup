@@ -231,7 +231,9 @@ public abstract class BrowserIntegrationTest(
     // A profile tells its story once the reader nears the end of its biomarkers.
     protected static async Task RevealAthleteStoryAsync(IPage page)
     {
-        await page.Locator("#detailsModal #athlete-proofs").EvaluateAsync(
+        // The compact loading card already contains the proofs element, but
+        // cannot scroll far enough to trigger the story's observer.
+        await page.Locator("#detailsModal .modal-content[data-athlete-slug]:not(.is-loading) #athlete-proofs").EvaluateAsync(
             "proofs => proofs.scrollIntoView({ block: 'end', behavior: 'instant' })");
         await WaitForAthleteStoryAsync(page);
     }
