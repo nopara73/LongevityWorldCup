@@ -355,6 +355,34 @@ public sealed class CrowdAgeProfileImageTests
         Assert.True(GuessBelongsTo(Assert.Single(ReadStoredGuesses(factory)), Hash(original)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RestartRepairsDamagedPortraitAndTruncatedThumbnailWithoutChangingVotes(bool sameLength)
+    {
+        using var workspace = new TestWorkspace();
+        var original = CreateProfileImage(new Rgba32(35, 120, 210));
+        workspace.WriteProfileImage(original);
+        workspace.SeedLegacyGuesses(42);
+        var id = Hash(original);
+        using (var seed = CreateFactory(workspace))
+            _ = seed.Services.GetRequiredService<AthleteDataService>();
+
+        var generated = Path.Combine(workspace.WebRoot, "generated");
+        var published = Path.Combine(generated, "profiles", "athletes", $"{AthleteSlug}_{id}.png");
+        var thumb = Path.Combine(generated, "thumbs", "athletes", $"{AthleteSlug}_thumb_md_{id}.webp");
+        File.WriteAllBytes(published, new byte[sameLength ? original.Length : 1]);
+        File.WriteAllBytes(thumb, File.ReadAllBytes(thumb)[..24]);
+
+        using var restarted = CreateFactory(workspace);
+        var athletes = restarted.Services.GetRequiredService<AthleteDataService>();
+        Assert.Equal((42d, 1), athletes.GetCrowdStats(AthleteSlug));
+        Assert.Equal(original, File.ReadAllBytes(published));
+        using var image = Image.Load(thumb);
+        Assert.Equal(new Size(320, 320), image.Size);
+        Assert.Empty(Directory.EnumerateFiles(generated, "*.tmp", SearchOption.AllDirectories));
+    }
+
     [Fact]
     public void EachPortraitIsPublishedWithItsExactLengthAndHash()
     {

@@ -33,6 +33,57 @@ public sealed class ApplicationReviewerFreshnessTests
         }
     }
 
+    [Fact]
+    public async Task PreviewWaitsForReviewedDataAndProofsEvenWhenThePortraitIsUnchanged()
+    {
+        var root = Directory.CreateTempSubdirectory("lwc-review-preview-");
+        try
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root.FullName, "athletes", "review-case")).FullName;
+            var record = Path.Combine(folder, "athlete.json");
+            await File.WriteAllTextAsync(record, """
+                {"Name":"Review","DateOfBirth":{"Year":1980,"Month":1,"Day":2},"Division":"Open","Flag":"Earth","Biomarkers":[]}
+                """);
+            var original = await LoadPreviewAsync();
+            await File.WriteAllTextAsync(record, (await File.ReadAllTextAsync(record)).Replace("Review", "Reviewed"));
+            var updated = await LoadPreviewAsync();
+            Assert.NotEqual(original.AthleteRevision, updated.AthleteRevision);
+            await File.WriteAllBytesAsync(Path.Combine(folder, "proof_1.png"), [1, 2, 3]);
+            var complete = await LoadPreviewAsync();
+
+            var revisions = new Queue<WebsitePreview.PreviewIdentity>([original, updated, complete]);
+            using var client = new HttpClient(new PreviewSequence(revisions)) { BaseAddress = new Uri("https://localhost") };
+            await WebsitePreview.WaitForAthleteAsync(client, folder, TimeSpan.FromSeconds(5));
+            Assert.Empty(revisions);
+
+            async Task<WebsitePreview.PreviewIdentity> LoadPreviewAsync()
+            {
+                await using var factory = new TestWebApplicationFactory(builder =>
+                {
+                    builder.UseWebRoot(root.FullName);
+                    builder.ConfigureServices(services => services.AddSingleton<IStartupFilter>(new RemoteAddress("127.0.0.1")));
+                });
+                using var server = factory.CreateClient();
+                var preview = await server.GetFromJsonAsync<WebsitePreview.PreviewIdentity>("/api/local-preview?athlete=review_case");
+                Assert.NotNull(preview?.AthleteRevision);
+                return preview;
+            }
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private sealed class PreviewSequence(Queue<WebsitePreview.PreviewIdentity> revisions) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("/api/local-preview?athlete=review_case", request.RequestUri!.PathAndQuery);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(revisions.Dequeue()) });
+        }
+    }
+
     private sealed class RemoteAddress(string address) : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>

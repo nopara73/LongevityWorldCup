@@ -219,6 +219,8 @@ public sealed class AcceptedResultEventTests
             var athletes = factory.Services.GetRequiredService<AthleteDataService>();
             var events = factory.Services.GetRequiredService<EventDataService>();
             Assert.Equal(2, athletes.GetAthleteSnapshot(Slug)!["CurrentPlacement"]!.GetValue<int>());
+            var preview = athletes.GetPreviewRevision(Slug);
+            Assert.NotNull(preview);
             existing = events.GetEvents().Select(item => item.Id).ToHashSet();
             var failure = failOn.HasValue
                 ? $"INSERT ON Events WHEN NEW.Type = {(int)failOn.Value}"
@@ -229,6 +231,8 @@ public sealed class AcceptedResultEventTests
                 """);
             workspace.WriteAthlete(first, RedemptionArcTests.Panel("2026-08-31", 0));
             await Assert.ThrowsAsync<SqliteException>(() => Reload(athletes));
+            // A reviewer can open this edit only after the entire roster is published.
+            Assert.Equal(preview, athletes.GetPreviewRevision(Slug));
             // Acceptance has its own durable timestamp. No partial standings should escape the failed reload.
             accepted = Assert.Single(events.GetEvents(), item => !existing.Contains(item.Id));
             Assert.Equal(EventType.TestResultAccepted, accepted.Type);

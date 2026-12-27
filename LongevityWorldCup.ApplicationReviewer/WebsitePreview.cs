@@ -1,3 +1,4 @@
+using LongevityWorldCup.Website.Business;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
@@ -98,7 +99,54 @@ internal static class WebsitePreview
         }
     }
 
-    internal sealed record PreviewIdentity(Guid ModuleVersionId, string ContentRoot);
+    internal sealed record PreviewIdentity(Guid ModuleVersionId, string ContentRoot, string? AthleteRevision = null);
+
+    internal static async Task WaitForAthleteAsync(HttpClient client, string athleteFolder, TimeSpan timeout)
+    {
+        var slug = Path.GetFileName(athleteFolder).Replace('-', '_');
+        var url = $"/api/local-preview?athlete={Uri.EscapeDataString(slug)}";
+        var json = await File.ReadAllTextAsync(Path.Combine(athleteFolder, "athlete.json"));
+        var expected = AthleteFiles.PreviewRevision(json, GetActiveProfileImageId(athleteFolder), AthleteFiles.ProofUrls(athleteFolder));
+        using var deadline = new CancellationTokenSource(timeout);
+        Exception? lastError = null;
+        try
+        {
+            while (true)
+            {
+                try
+                {
+                    var preview = await client.GetFromJsonAsync<PreviewIdentity>(url, deadline.Token);
+                    if (preview?.AthleteRevision == expected) return;
+                    lastError = null;
+                }
+                catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException)
+                {
+                    lastError = error;
+                }
+
+                await Task.Delay(250, deadline.Token);
+            }
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"The preview did not publish the reviewed files for {slug} within {timeout.TotalSeconds:0} seconds.", lastError);
+        }
+    }
+
+    private static string? GetActiveProfileImageId(string athleteFolder)
+    {
+        var profilePath = AthleteFiles.ProfileImage(athleteFolder);
+        if (profilePath is null)
+            return null;
+
+        using var stream = new FileStream(
+            profilePath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read | FileShare.Delete);
+        return Convert.ToHexStringLower(SHA256.HashData(stream));
+    }
 
     internal static async Task ValidateIdentityAsync(HttpClient client, Uri serverUrl, string solutionRoot, Guid moduleId)
     {
