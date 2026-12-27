@@ -16,9 +16,8 @@ public sealed partial class LongevitymaxxingChallengeService
     private const string GravatarUserAgent = "LongevityWorldCup/1.0 (+https://longevityworldcup.com)";
     private static readonly TimeSpan GravatarMissingCacheDuration = TimeSpan.FromDays(1);
 
-    private readonly record struct PictureLookup(string Id, string Email, string DisplayName);
-    private readonly Channel<PictureLookup[]> _pictureRosters =
-        Channel.CreateBounded<PictureLookup[]>(new BoundedChannelOptions(1)
+    private readonly Channel<IReadOnlyList<ParticipantProfile>> _pictureRosters =
+        Channel.CreateBounded<IReadOnlyList<ParticipantProfile>>(new BoundedChannelOptions(1)
         {
             SingleReader = true,
             FullMode = BoundedChannelFullMode.DropOldest
@@ -27,19 +26,11 @@ public sealed partial class LongevitymaxxingChallengeService
     private readonly Task _pictureWorker;
     private readonly Lazy<Task> _pictureShutdown;
 
-    private void QueueProfilePictureWarmups(IReadOnlyList<ParticipantRecord> participants)
+    private void QueueProfilePictureWarmups(IReadOnlyList<ParticipantProfile> pictures)
     {
         // Each public response has the full roster. Keep only the newest waiting
         // roster while two downloads at a time finish the current pass.
-        if (participants.Count == 0) return;
-        // Login and confirmation tokens must not follow an image request.
-        var pictures = new PictureLookup[participants.Count];
-        for (var i = 0; i < pictures.Length; i++)
-        {
-            var participant = participants[i];
-            pictures[i] = new(participant.Id, participant.Email, participant.DisplayName);
-        }
-        _pictureRosters.Writer.TryWrite(pictures);
+        if (pictures.Count > 0) _pictureRosters.Writer.TryWrite(pictures);
     }
 
     private async Task WarmProfilePicturesAsync()
@@ -88,11 +79,11 @@ public sealed partial class LongevitymaxxingChallengeService
         }
     }
 
-    private bool HasCachedProfilePicture(PictureLookup participant)
+    private bool HasCachedProfilePicture(ParticipantProfile participant)
         => File.Exists(GetProfilePicturePath(participant.Id)) ||
            File.Exists(GetGravatarProfilePicturePath(participant.Id));
 
-    private bool HasFreshGravatarMissingMarker(PictureLookup participant)
+    private bool HasFreshGravatarMissingMarker(ParticipantProfile participant)
     {
         var missingPath = GetGravatarMissingMarkerPath(participant.Id);
         return File.Exists(missingPath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(missingPath) < GravatarMissingCacheDuration;
@@ -104,17 +95,20 @@ public sealed partial class LongevitymaxxingChallengeService
     private string GetGravatarMissingMarkerPath(string participantId)
         => Path.Combine(_environment.WebRootPath, "generated", "longevitymaxxing", "profile-pictures", $"{participantId}.gravatar.{GravatarMissingCacheVersion}.missing");
 
-    private async Task WarmGravatarAsync(PictureLookup participant, CancellationToken ct)
+    private async Task WarmGravatarAsync(ParticipantProfile participant, CancellationToken ct)
     {
         // An upload may have arrived while this participant waited for a download slot.
         if (HasCachedProfilePicture(participant) || HasFreshGravatarMissingMarker(participant)) return;
+
+        var hash = GetGravatarHash(participant.Id);
+        if (hash is null) return;
 
         var missingPath = GetGravatarMissingMarkerPath(participant.Id);
         Image? avatar;
         try
         {
             using var client = _httpClientFactory.CreateClient(nameof(LongevitymaxxingChallengeService));
-            avatar = await FetchGravatarAsync(client, participant, ct);
+            avatar = await FetchGravatarAsync(client, hash, participant.DisplayName, ct);
             if (avatar is null)
             {
                 WriteGravatarMissingMarker(missingPath);
@@ -151,14 +145,24 @@ public sealed partial class LongevitymaxxingChallengeService
         }
     }
 
-    private static async Task<Image?> FetchGravatarAsync(HttpClient client, PictureLookup participant, CancellationToken ct)
+    // Resolve the hash only for a confirmed participant without a cached picture.
+    // No email address leaves this lookup or sits in the worker queue.
+    private string? GetGravatarHash(string participantId)
+        => _db.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "SELECT Email FROM LongevitymaxxingParticipants WHERE Id = @id AND ConfirmedAtUtc IS NOT NULL;";
+            cmd.Parameters.AddWithValue("@id", participantId);
+            return cmd.ExecuteScalar() is string email ? HashGravatarEmail(email) : null;
+        });
+
+    private static async Task<Image?> FetchGravatarAsync(HttpClient client, string hash, string displayName, CancellationToken ct)
     {
-        var hash = HashGravatarEmail(participant.Email);
         var byEmail = await FetchGravatarImageAsync(client,
             $"https://www.gravatar.com/avatar/{hash}?s={ProfilePictureSize}&r=pg&d=404", ct);
         if (byEmail is not null) return byEmail;
 
-        var slug = NormalizeGravatarProfileSlug(participant.DisplayName);
+        var slug = NormalizeGravatarProfileSlug(displayName);
         if (slug is null) return null;
 
         var profileUrl = $"https://gravatar.com/{Uri.EscapeDataString(slug)}.json";

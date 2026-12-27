@@ -12,6 +12,27 @@ public sealed partial class LongevitymaxxingChallengeService
     private const int LeaderboardScoringWindowDays = 14;
     private const double FinalDayScoreMultiplier = 1.4d;
 
+    // Standings and the public board do not need account tokens or email addresses.
+    private IReadOnlyList<ParticipantProfile> GetLeaderboardProfiles()
+        => _db.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = """
+                SELECT Id, DisplayName, TimeZoneId, AthleteSlug, StoppedEmailsAtUtc, CreatedAtUtc
+                FROM LongevitymaxxingParticipants WHERE ConfirmedAtUtc IS NOT NULL;
+                """;
+            using var reader = cmd.ExecuteReader();
+            var rows = new List<ParticipantProfile>();
+            while (reader.Read())
+            {
+                rows.Add(new ParticipantProfile(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                    reader.IsDBNull(3) ? null : reader.GetString(3),
+                    reader.IsDBNull(4) ? null : ParseNullableDateTimeOffset(reader.GetString(4)),
+                    ParseNullableDateTimeOffset(reader.GetString(5))!.Value));
+            }
+            return rows;
+        });
+
     // The plugin and published advice need the same ranks without loading
     // discussions, warming pictures or constructing the lifetime grid.
     internal (string ChallengeName, LongevitymaxxingScoringWindow ScoringWindow,
@@ -19,7 +40,7 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         var settings = BuildSettings();
         var window = GetLeaderboardScoringWindow(settings, EnsureUtc(now));
-        var participants = GetConfirmedParticipants();
+        var participants = GetLeaderboardProfiles();
         var checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToArray(), window.EndDay, standingsOnly: true);
         return (ChallengeName, window, BuildLeaderboard(settings, participants, checkIns, window.EndDay));
     }
@@ -32,7 +53,7 @@ public sealed partial class LongevitymaxxingChallengeService
         if (now < finalResultsAvailableAtUtc)
             return [];
 
-        var participants = GetConfirmedParticipants()
+        var participants = GetLeaderboardProfiles()
             .Where(participant => GetJoinedLocalDate(participant) <= settings.EndDate)
             .ToList();
         if (participants.Count == 0)
@@ -66,7 +87,7 @@ public sealed partial class LongevitymaxxingChallengeService
 
     private IReadOnlyList<LongevitymaxxingLeaderboardRow> BuildLeaderboard(
         ChallengeSettings settings,
-        IReadOnlyList<ParticipantRecord> participants,
+        IReadOnlyList<ParticipantProfile> participants,
         IReadOnlyDictionary<string, Dictionary<int, CheckInRecord>> checkIns,
         int endDay,
         int visibleDayCount = 0)
@@ -171,7 +192,7 @@ public sealed partial class LongevitymaxxingChallengeService
         private bool HasComeback { get; }
         public DateTimeOffset? LatestCheckIn { get; }
 
-        public ParticipantScores(ChallengeSettings settings, ParticipantRecord participant,
+        public ParticipantScores(ChallengeSettings settings, ParticipantProfile participant,
             IReadOnlyDictionary<int, CheckInRecord> history, int startDay, int endDay)
         {
             _durationDays = settings.DurationDays;
@@ -328,20 +349,20 @@ public sealed partial class LongevitymaxxingChallengeService
 
     private static bool CountsForScore(
         ChallengeSettings settings,
-        ParticipantRecord participant,
+        ParticipantProfile participant,
         IReadOnlyDictionary<int, CheckInRecord> byDay,
         int challengeDay)
         => challengeDay != GetParticipantPracticeDay(settings, participant, byDay);
 
     private static int GetParticipantPracticeDay(
         ChallengeSettings settings,
-        ParticipantRecord participant,
+        ParticipantProfile participant,
         IReadOnlyDictionary<int, CheckInRecord> byDay)
         => GetParticipationStart(settings, participant, byDay).PracticeDay;
 
     private static (int PracticeDay, int? FirstCheckInDay, int FirstScoredDay) GetParticipationStart(
         ChallengeSettings settings,
-        ParticipantRecord participant,
+        ParticipantProfile participant,
         IReadOnlyDictionary<int, CheckInRecord> byDay)
     {
         var signupDay = DayFromDate(settings, GetJoinedLocalDate(participant)) ?? PracticeCheckInDay;
@@ -357,7 +378,7 @@ public sealed partial class LongevitymaxxingChallengeService
         return (practiceDay, firstCheckIn, Math.Max(signupDay, practiceDay + 1));
     }
 
-    private static DateOnly GetJoinedLocalDate(ParticipantRecord participant)
+    private static DateOnly GetJoinedLocalDate(ParticipantProfile participant)
     {
         var tz = ResolveTimeZone(participant.TimeZoneId);
         return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(participant.CreatedAtUtc, tz).DateTime);

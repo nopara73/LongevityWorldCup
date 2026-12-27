@@ -76,7 +76,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private LongevitymaxxingPublicState BuildPublicState(ChallengeSettings settings, DateTimeOffset now,
         out IReadOnlyDictionary<string, Dictionary<int, CheckInRecord>> checkIns, DiscussionFeedRows? sharedRows = null)
     {
-        var participants = GetConfirmedParticipants();
+        var participants = GetLeaderboardProfiles();
         QueueProfilePictureWarmups(participants);
         var window = GetLeaderboardScoringWindow(settings, now);
         checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToArray(), window.EndDay);
@@ -3443,7 +3443,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private static string? BuildAthleteUrl(string? athleteSlug)
         => string.IsNullOrWhiteSpace(athleteSlug) ? null : $"/athlete/{Uri.EscapeDataString(athleteSlug)}";
 
-    private string? BuildCachedProfilePictureUrl(ParticipantRecord participant)
+    private string? BuildCachedProfilePictureUrl(ParticipantProfile participant)
     {
         var path = GetProfilePicturePath(participant.Id);
         if (File.Exists(path))
@@ -3597,6 +3597,9 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         string SlackInviteUrl,
         string? SlackRoomUrl);
 
+    private record ParticipantProfile(string Id, string DisplayName, string TimeZoneId, string? AthleteSlug,
+        DateTimeOffset? StoppedEmailsAtUtc, DateTimeOffset CreatedAtUtc);
+
     private sealed record ParticipantRecord(
         string Id,
         string Email,
@@ -3611,7 +3614,8 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         DateTimeOffset? ChallengeInactiveAtUtc,
         string? ChallengeInactiveReason,
         DateTimeOffset CreatedAtUtc,
-        DateTimeOffset UpdatedAtUtc);
+        DateTimeOffset UpdatedAtUtc)
+        : ParticipantProfile(Id, DisplayName, TimeZoneId, AthleteSlug, StoppedEmailsAtUtc, CreatedAtUtc);
 
     private sealed record DiscussionReplyRecord(
         string Id,
