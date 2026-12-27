@@ -9,6 +9,35 @@ namespace LongevityWorldCup.Tests;
 public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Fact]
+    public async Task PhoneBack_ClosesTheSheetAndKeepsTheFilteredBoard()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/about");
+        await page.GotoAsync("/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.Locator(".sidebar-toggle").TapAsync();
+        await Assertions.Expect(page.Locator(".sidebar-close")).ToBeFocusedAsync();
+        var amateur = page.Locator("input[name=leagueTrack][value=Amateur i]");
+        await amateur.CheckAsync();
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("amateur", RegexOptions.IgnoreCase));
+        var filtered = page.Url;
+
+        // Back closes the sheet; the board stays, with the filter chosen in it.
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("body")).Not.ToHaveClassAsync(new Regex(@"\bsidebar-drawer-open\b"));
+        await Assertions.Expect(page).ToHaveURLAsync(filtered);
+        await Assertions.Expect(amateur).ToBeCheckedAsync();
+
+        // The next Back leaves, as it did before the sheet opened.
+        await page.GoBackAsync();
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/about$"));
+    }
+
     [Theory]
     [InlineData("open")]
     [InlineData("clear")]

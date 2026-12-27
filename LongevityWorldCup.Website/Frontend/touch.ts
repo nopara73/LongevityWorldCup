@@ -10,6 +10,7 @@
 // - Scrollers: horizontal strips report which edges hide more content.
 // - Gestures: sibling views swipe, flows swipe back, sheets drag down to
 //   dismiss, and the board and feed pull to refresh.
+// - Back: a panel that covers the page closes on Back, as the athlete dialog does.
 //
 // Every gesture only drives an existing control (a radio, a Back button, a
 // close button), so keyboard, mouse and assistive paths stay the source of
@@ -45,6 +46,7 @@ interface LwcTouchApi {
     readonly pull: (surface: HTMLElement) => void;
     readonly scroller: (element: HTMLElement) => void;
     readonly refresh: () => void;
+    readonly holdBack: (close: () => void) => () => void;
 }
 
 interface Window {
@@ -1093,5 +1095,113 @@ interface Window {
     else refresh();
     window.addEventListener("load", refresh, { once: true });
 
-    window.LwcTouch = { claim, release, isTouch, isKeyboardTapActive: () => !!viewportTap?.editing, waitForPress, views, sheet, pull, scroller, refresh };
+    // An open panel holds one history step at the same address. Back spends
+    // it on closing the panel, and any other close gives it back, so Back
+    // never leaves the page from under a panel, nor needs a second press later.
+    // The page keeps its address and its scroll position across the step.
+    interface HeldStep {
+        token: number;
+        close: () => void;
+        open: boolean;
+        returning: boolean;
+        carried: boolean;
+        href: string;
+        key: string | null;
+        readonly restoration: ScrollRestoration;
+    }
+    interface NavigationEntry { readonly key: string; readonly index: number; readonly url: string | null }
+    interface NavigationApi extends EventTarget { readonly currentEntry: NavigationEntry | null; entries(): NavigationEntry[] }
+    const navigationApi = (window as unknown as { navigation?: NavigationApi }).navigation;
+    let held: HeldStep | null = null;
+    let heldTokens = 0;
+    let bouncing = false;
+    let leaving = false;
+    function pushHeldStep(token: number, restoration: ScrollRestoration): string | null {
+        // The entry underneath must not scroll back to where the panel opened.
+        history.scrollRestoration = "manual";
+        history.pushState({ ...history.state, lwcBackHold: token }, "");
+        history.scrollRestoration = restoration;
+        return navigationApi?.currentEntry?.key ?? null;
+    }
+    // Leaving the step, keep what changed inside the panel: a filter writes
+    // the address. With the Navigation API this runs before any page's
+    // popstate listener, so none of them reads the address the panel opened on.
+    function carryAddress(step: HeldStep): void {
+        if (step.carried) return;
+        step.carried = true;
+        const entry = step.key ? navigationApi?.entries().find(e => e.key === step.key) : undefined;
+        const below = entry && entry.index === (navigationApi?.currentEntry?.index ?? -1) + 1;
+        const href = entry ? (below ? entry.url : null) : step.href;
+        if (href && href !== location.href) history.replaceState(history.state, "", href);
+    }
+    function holdBack(close: () => void): () => void {
+        if (held?.returning) {
+            // Reopened while its step is on the way back: take it again on arrival.
+            Object.assign(held, { close, open: true });
+            return releaseBack(held.token);
+        }
+        const token = ++heldTokens;
+        if (held?.open && history.state?.lwcBackHold === held.token) {
+            // A panel opened over another takes over its step.
+            history.replaceState({ ...history.state, lwcBackHold: token }, "");
+            Object.assign(held, { token, close });
+        } else {
+            const restoration = history.scrollRestoration;
+            const key = pushHeldStep(token, restoration);
+            held = { token, close, open: true, returning: false, carried: false, href: location.href, key, restoration };
+        }
+        return releaseBack(token);
+    }
+    function releaseBack(token: number): () => void {
+        return () => {
+            const step = held;
+            if (step?.token !== token || !step.open) return;
+            step.open = false;
+            if (step.returning) return;
+            if (leaving || history.state?.lwcBackHold !== token) {
+                held = null;
+                return;
+            }
+            step.returning = true;
+            step.href = location.href;
+            history.back();
+        };
+    }
+    // Before any page's own unload handlers close their panels.
+    window.addEventListener("pagehide", () => { leaving = true; }, true);
+    window.addEventListener("pageshow", () => { leaving = false; });
+    navigationApi?.addEventListener("currententrychange", event => {
+        const step = held;
+        if ((event as Event & { navigationType?: string }).navigationType !== "traverse" || !step) return;
+        if (history.state?.lwcBackHold !== step.token) carryAddress(step);
+    });
+    window.addEventListener("popstate", event => {
+        const step = held;
+        if (!step) {
+            // Forward onto a step whose panel has closed: step past it, so the
+            // next Back is not spent on nothing.
+            if (bouncing || event.state?.lwcBackHold) event.stopImmediatePropagation();
+            if (bouncing) bouncing = false;
+            else if (event.state?.lwcBackHold) {
+                bouncing = true;
+                history.back();
+            }
+            return;
+        }
+        if (event.state?.lwcBackHold === step.token) return;
+        event.stopImmediatePropagation();
+        carryAddress(step);
+        history.scrollRestoration = step.restoration;
+        const returned = step.returning;
+        step.returning = false;
+        step.carried = false;
+        if (returned && step.open) {
+            step.key = pushHeldStep(step.token, step.restoration);
+            return;
+        }
+        held = null;
+        if (!returned && step.open) step.close();
+    }, true);
+
+    window.LwcTouch = { claim, release, isTouch, isKeyboardTapActive: () => !!viewportTap?.editing, waitForPress, views, sheet, pull, scroller, refresh, holdBack };
 })();

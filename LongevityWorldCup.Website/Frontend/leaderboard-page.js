@@ -9096,6 +9096,7 @@ const mobileDrawerMediaQuery = window.matchMedia('(max-width: 768px), (max-width
 let leaderboardTableHeightFrame = 0;
 let leaderboardTableResizeObserver = null;
 let sidebarDrawerCloseTimer = 0;
+let releaseSidebarBack = null;
 let sidebarDeckCloseAnimation = null;
 let sidebarDealTimer = 0;
 let stopResultsGlide = () => {};
@@ -9259,6 +9260,14 @@ function syncSidebarDrawerBackdrop() {
     clearTimeout(sidebarDrawerCloseTimer);
     sidebarDrawerCloseTimer = 0;
     sidebar.inert = isMobileDrawer && !isOpenMobileDrawer;
+    // Back closes the phone's filter sheet instead of leaving the board.
+    if (isOpenMobileDrawer && !releaseSidebarBack) {
+        releaseSidebarBack = window.LwcTouch?.holdBack(() => closeSidebar({ restoreFocus: true })) || null;
+    } else if (!isOpenMobileDrawer && releaseSidebarBack) {
+        const release = releaseSidebarBack;
+        releaseSidebarBack = null;
+        release();
+    }
     if (isOpenMobileDrawer) {
         window.lwcFitSheetViewport?.(sidebar);
         const wasOpen = document.body.classList.contains('sidebar-drawer-open');

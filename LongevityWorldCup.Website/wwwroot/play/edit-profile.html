@@ -2141,7 +2141,10 @@
                 && (element.offsetWidth > 0 || element.offsetHeight > 0 || element.getClientRects().length > 0));
         }
 
+        // Back cancels the crop instead of leaving the page.
+        let releaseCropperBack = null;
         function openChangeProfileCropperDialog() {
+            if (!releaseCropperBack) releaseCropperBack = window.LwcTouch?.holdBack(() => cancelBtn.click()) || null;
             cropperModal.hidden = false;
             modalOverlay.hidden = false;
             modalOverlay.style.display = 'block';
@@ -2164,6 +2167,9 @@
             }
             window.changeProfileCropper = null;
             LwcUploadPhoto.setCropImage(cropperImage, null);
+            const release = releaseCropperBack;
+            releaseCropperBack = null;
+            release?.();
             cropperModal.hidden = true;
             cropperModal.removeAttribute('aria-busy');
             cropperStage.removeAttribute('aria-busy');

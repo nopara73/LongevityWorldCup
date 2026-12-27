@@ -133,8 +133,10 @@ public sealed class HighlightArticleBrowserTests(
         await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))");
         await Assertions.Expect(page.Locator("#eventPulseDrop [aria-current=date]")).ToHaveAttributeAsync("data-day", "2024-12-31");
         await Assertions.Expect(selected).ToBeInViewportAsync();
+        // Back closes the calendar first; the next Back returns to the date.
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator("#eventPulseDrop")).ToBeHiddenAsync();
+        await page.GoBackAsync();
         await Assertions.Expect(date).ToBeFocusedAsync();
     }
 
