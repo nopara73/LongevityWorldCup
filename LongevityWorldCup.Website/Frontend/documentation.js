@@ -3,6 +3,7 @@ if (documentationCanonicalPath) {
     history.replaceState(history.state, "", documentationCanonicalPath + window.location.search + window.location.hash);
 }
 const documentationReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const documentationMotionChanges = window.matchMedia(documentationReducedMotion.media);
 const documentationMotionAllowed = () => !documentationReducedMotion.matches;
 const documentationFolds = new Map();
 
@@ -63,7 +64,7 @@ const finishDocumentationFolds = () => {
     }
     documentationFolds.clear();
 };
-documentationReducedMotion.addEventListener("change", event => {
+documentationMotionChanges.addEventListener("change", event => {
     if (event.matches) finishDocumentationFolds();
 });
 window.addEventListener("beforeprint", finishDocumentationFolds);
@@ -533,7 +534,7 @@ function setDocumentationNavOpen(documentationNav, open) {
             if (block.getBoundingClientRect().top < window.innerHeight * 1.1) revealBlock(block, 0, true);
         }
     };
-    documentationReducedMotion.addEventListener("change", event => {
+    documentationMotionChanges.addEventListener("change", event => {
         if (!event.matches) return;
         Array.from(pendingBlocks).forEach(block => revealBlock(block, 0, true));
         revealObserver?.disconnect();

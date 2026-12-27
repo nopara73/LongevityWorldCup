@@ -42,6 +42,37 @@ public sealed class InteractionMotionLifecycleBrowserTests(
         Assert.True(await page.EvaluateAsync<bool>("() => LwcMotion.enabled()"));
     }
 
+    [Fact]
+    public async Task ReadingMotionDuringAFrame_DoesNotSwallowReducedMotionCleanup()
+    {
+        await using var context = await NewMotionContextAsync();
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard");
+        await page.Keyboard.PressAsync("Shift");
+        await page.EvaluateAsync("""
+            () => {
+                const panel = document.querySelector("main");
+                LwcMotion.settle(panel);
+                const slide = panel.getAnimations().find(a => !a.animationName && !a.transitionProperty);
+                slide.pause(); // Only cancellation can settle the slide.
+                matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => {
+                    requestAnimationFrame(() => {
+                        window.motionResult = [slide.playState, document.documentElement.dataset.lwcMotion ?? "off"];
+                    });
+                }, { once: true });
+
+                // A live frame can see the preference before Chromium dispatches change.
+                function frame() {
+                    if (LwcMotion.enabled()) requestAnimationFrame(frame);
+                }
+                frame();
+            }
+            """);
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await page.WaitForFunctionAsync("() => window.motionResult");
+        Assert.Equal(new[] { "idle", "off" }, await page.EvaluateAsync<string[]>("() => window.motionResult"));
+    }
+
     [Theory]
     [InlineData("animate")]
     [InlineData("getAnimations")]

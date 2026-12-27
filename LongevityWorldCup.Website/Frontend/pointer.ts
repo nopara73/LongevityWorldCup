@@ -760,7 +760,7 @@ interface Window {
     window.addEventListener("pagehide", clearTransientState);
     document.addEventListener("visibilitychange", () => { if (document.hidden) clearTransientState(); });
     window.addEventListener("blur", hideRing);
-    reduced.addEventListener?.("change", () => {
+    window.matchMedia(reduced.media).addEventListener?.("change", () => {
         ring.classList.remove("is-gliding");
         tip.classList.remove("is-gliding");
         for (const animation of [...(ring.getAnimations?.() ?? []), ...(tip.getAnimations?.() ?? [])]) animation.cancel();

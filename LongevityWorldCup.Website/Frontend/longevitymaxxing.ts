@@ -2588,6 +2588,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     const LMX_EASE_ENTER = "cubic-bezier(0, 0, 0, 1)";
     const CHECK_IN_MOMENT_MS: Record<CheckInMoment, number> = { complete: 760, saved: 900, rollback: 420 };
     const reducedMotionQuery = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const motionChanges = reducedMotionQuery && window.matchMedia(reducedMotionQuery.media);
 
     function lmxMotionAllowed(): boolean {
         return !reducedMotionQuery?.matches && typeof Element.prototype.animate === "function";
@@ -2600,9 +2601,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 : options.easing === LMX_EASE_ENTER ? "--lwc-ease-enter" : "";
             const easing = token ? getComputedStyle(document.documentElement).getPropertyValue(token).trim() : "";
             const animation = element.animate(keyframes, { ...options, ...(easing ? { easing } : {}) });
-            const stop = () => { if (reducedMotionQuery?.matches) animation.cancel(); };
-            reducedMotionQuery?.addEventListener("change", stop);
-            void animation.finished.catch(() => {}).finally(() => reducedMotionQuery?.removeEventListener("change", stop));
+            const stop = (event: MediaQueryListEvent) => { if (event.matches) animation.cancel(); };
+            motionChanges?.addEventListener("change", stop);
+            void animation.finished.catch(() => {}).finally(() => motionChanges?.removeEventListener("change", stop));
             return true;
         } catch { return false; /* Motion is decoration; the state is already in place. */ }
     }

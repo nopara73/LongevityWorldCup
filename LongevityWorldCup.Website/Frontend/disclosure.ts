@@ -69,7 +69,7 @@ interface Window {
     function stopAll(): void {
         for (const el of new Set([...running.keys(), ...pendingReveals.keys()])) stop(el);
     }
-    reduced.addEventListener('change', () => { if (reduced.matches) stopAll(); });
+    window.matchMedia(reduced.media).addEventListener('change', event => { if (event.matches) stopAll(); });
     window.addEventListener('resize', stopAll);
     window.addEventListener('pagehide', stopAll);
     // Fixed copies cannot follow document or nested scroll containers.

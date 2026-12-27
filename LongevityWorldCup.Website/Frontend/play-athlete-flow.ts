@@ -1551,8 +1551,8 @@ function cancelStageAnimations(): void {
     stageAnimations.clear();
 }
 
-reducedStageMotion.addEventListener("change", () => {
-    if (reducedStageMotion.matches) cancelStageAnimations();
+window.matchMedia(reducedStageMotion.media).addEventListener("change", event => {
+    if (event.matches) cancelStageAnimations();
 });
 window.addEventListener("pagehide", cancelStageAnimations);
 

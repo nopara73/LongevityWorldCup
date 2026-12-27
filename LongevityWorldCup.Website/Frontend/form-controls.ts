@@ -61,8 +61,8 @@ interface Window {
         catch { /* Decorative feedback never interrupts the interaction. */ }
     }
 
-    reduced.addEventListener("change", () => {
-        if (reduced.matches) for (const animation of animations.values()) animation.cancel();
+    window.matchMedia(reduced.media).addEventListener("change", event => {
+        if (event.matches) for (const animation of animations.values()) animation.cancel();
     });
 
     // ---------------------------------------------------------------- labels

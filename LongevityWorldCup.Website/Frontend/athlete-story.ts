@@ -474,8 +474,8 @@
 
     dialog.addEventListener("athlete-dialog-loading", () => { openedAt = performance.now(); forget(); schedule(); });
     dialog.addEventListener("athlete-dialog-closed", forget);
-    reduced.addEventListener("change", () => {
-        if (!reduced.matches) return;
+    window.matchMedia(reduced.media).addEventListener("change", event => {
+        if (!event.matches) return;
         gateOpen = false;
         clearAll();
         gapFor(document.getElementById("ageVisualization"), false);

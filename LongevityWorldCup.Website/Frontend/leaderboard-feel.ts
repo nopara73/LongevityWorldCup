@@ -26,6 +26,7 @@ function initializeLeaderboardFeel(): void {
 
     const root = document.documentElement;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const motionChanges = window.matchMedia(reduced.media);
     const phone = window.matchMedia("(max-width: 768px)");
     const rowSelector = "tr[data-athlete-name]";
 
@@ -485,7 +486,7 @@ function initializeLeaderboardFeel(): void {
     new MutationObserver(invalidateRows).observe(body, { childList: true });
     window.addEventListener("resize", () => { endScrub(); invalidateRows(); }, { passive: true });
     window.visualViewport?.addEventListener("resize", () => { endScrub(); queueRail(); }, { passive: true });
-    reduced.addEventListener("change", finishBalloonMotion);
+    motionChanges.addEventListener("change", finishBalloonMotion);
     window.addEventListener("pagehide", hideRail);
     if (typeof ResizeObserver === "function") {
         new ResizeObserver(() => {
@@ -504,7 +505,7 @@ function initializeLeaderboardFeel(): void {
     // resulting surface so a document snapshot cannot swallow the next click.
     let flagAnimation: Animation | null = null;
     const finishFlagMotion = () => { flagAnimation?.cancel(); flagAnimation = null; };
-    reduced.addEventListener("change", finishFlagMotion);
+    motionChanges.addEventListener("change", finishFlagMotion);
     window.addEventListener("pagehide", finishFlagMotion);
     byFlag?.addEventListener("change", () => {
         invalidateRows();

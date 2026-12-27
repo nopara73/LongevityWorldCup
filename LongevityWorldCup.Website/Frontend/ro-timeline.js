@@ -9,6 +9,7 @@
     if (standings) standings.hidden = false;
     const defaultPortrait = script.dataset.defaultPortrait || '';
     const motionQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    const motionChanges = motionQuery && window.matchMedia(motionQuery.media);
     const moving = () => !motionQuery?.matches;
 
     // ---- Closing timeline: live states, meter progress and the ticking clock ----
@@ -409,8 +410,8 @@
             label.scrollIntoView({ block: 'end', inline, behavior: 'instant' });
         }
     });
-    motionQuery?.addEventListener('change', () => {
-        if (!moving()) { bands.forEach(reveal); settleEntrance(); }
+    motionChanges?.addEventListener('change', event => {
+        if (event.matches) { bands.forEach(reveal); settleEntrance(); }
     });
     document.addEventListener('visibilitychange', () => { if (document.hidden) settleEntrance(); });
     window.addEventListener('pagehide', () => {

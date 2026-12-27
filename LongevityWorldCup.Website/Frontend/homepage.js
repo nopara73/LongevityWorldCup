@@ -968,6 +968,7 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
     if (!main) return;
     const root = document.documentElement;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    const motionChanges = window.matchMedia(reduce.media);
     const navigation = performance.getEntriesByType('navigation')[0];
     const query = new URLSearchParams(location.search);
     let cancelled = reduce.matches
@@ -1142,8 +1143,8 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
             window.addEventListener(name, finishAll, { capture: true, passive: true });
             cleanup.push(() => window.removeEventListener(name, finishAll, true));
         });
-        reduce.addEventListener('change', finishAll);
-        cleanup.push(() => reduce.removeEventListener('change', finishAll));
+        motionChanges.addEventListener('change', finishAll);
+        cleanup.push(() => motionChanges.removeEventListener('change', finishAll));
     }
 
     // The board carries over to the full leaderboard: it stays on screen and

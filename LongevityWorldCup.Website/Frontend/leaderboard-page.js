@@ -916,8 +916,8 @@ function initializeAthletePortraitMotion() {
         profile.addEventListener('load', updateProfile);
         updateProfile();
     }
-    reducedMotion.addEventListener('change', () => {
-        if (reducedMotion.matches) for (const playback of active.values()) playback.stop();
+    window.matchMedia(reducedMotion.media).addEventListener('change', event => {
+        if (event.matches) for (const playback of active.values()) playback.stop();
         for (const portrait of surfaces.values()) portrait.follow();
         updatePodium();
         updateProfile();
@@ -4438,7 +4438,7 @@ function finishLeaderboardRowMotion() {
     leaderboardRowAnimations.forEach(animation => animation.cancel());
     leaderboardRowAnimations.clear();
 }
-leaderboardReducedMotion.addEventListener('change', finishLeaderboardRowMotion);
+window.matchMedia(leaderboardReducedMotion.media).addEventListener('change', finishLeaderboardRowMotion);
 window.addEventListener('pagehide', finishLeaderboardRowMotion);
 
 function captureLeaderboardRowMotion() {

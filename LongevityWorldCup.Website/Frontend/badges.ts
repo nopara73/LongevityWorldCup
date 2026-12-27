@@ -1663,7 +1663,7 @@ if (!window.LwcBadges) {
             })));
         }
     };
-    badgeReducedMotion.addEventListener('change', () => { if (badgeReducedMotion.matches) clearBadgeMotion(); });
+    window.matchMedia(badgeReducedMotion.media).addEventListener('change', event => { if (event.matches) clearBadgeMotion(); });
     window.addEventListener('pagehide', clearBadgeMotion);
 }
 
