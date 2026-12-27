@@ -163,7 +163,7 @@ public sealed class CustomEventImageService
             segments.Add(new CustomEventSegment("\n\n", CustomEventTextStyle.Regular));
             segments.AddRange(CustomEventMarkup.ParseSegments(contentRaw, keepHyperlinkLabels: true, mentionResolver));
         }
-        var layout = FindBestLayout(segments);
+        var layout = FindBestLayout(segments, ct);
 
         var image = await ImageInput.LoadAsync<Rgba32>(_templatePath, ct);
         if (image.Width != CanvasWidth || image.Height != CanvasHeight)
@@ -194,12 +194,12 @@ public sealed class CustomEventImageService
         return result;
     }
 
-    private LayoutResult FindBestLayout(IReadOnlyList<CustomEventSegment> segments)
+    private LayoutResult FindBestLayout(IReadOnlyList<CustomEventSegment> segments, CancellationToken ct)
     {
         LayoutResult? fallback = null;
         for (var fontSize = FontMax; fontSize >= FontMin; fontSize -= 1f)
         {
-            var layouts = BuildLayouts(segments, fontSize);
+            var layouts = BuildLayouts(segments, fontSize, ct);
             fallback ??= layouts.OrderByDescending(ScoreLayout).FirstOrDefault();
 
             var bestFit = layouts
@@ -210,21 +210,24 @@ public sealed class CustomEventImageService
                 return bestFit;
         }
 
-        return fallback ?? BuildLayouts(segments, FontMin).OrderByDescending(ScoreLayout).First();
+        return fallback ?? BuildLayouts(segments, FontMin, ct).OrderByDescending(ScoreLayout).First();
     }
 
-    private IReadOnlyList<LayoutResult> BuildLayouts(IReadOnlyList<CustomEventSegment> segments, float fontSize)
+    private IReadOnlyList<LayoutResult> BuildLayouts(IReadOnlyList<CustomEventSegment> segments, float fontSize, CancellationToken ct)
     {
         var regularFamily = _regularFamily ?? throw new InvalidOperationException("Regular font was not loaded.");
         var boldFamily = _boldFamily ?? throw new InvalidOperationException("Bold font was not loaded.");
         var regularFont = regularFamily.CreateFont(fontSize, FontStyle.Regular);
         var boldFont = boldFamily.CreateFont(fontSize, FontStyle.Bold);
+        var measurements = new RunMeasurements(regularFont, boldFont, ct);
+        var tokens = measurements.MeasureRuns(segments);
         var layouts = new List<LayoutResult>();
 
         for (var cardWidth = CardMinWidth; cardWidth <= CardMaxWidth; cardWidth += CardWidthStep)
         {
+            ct.ThrowIfCancellationRequested();
             var availableTextWidth = cardWidth - ((HorizontalPadding + HorizontalTextSafetyInset) * 2);
-            var wrapped = WrapSegments(segments, regularFont, boldFont, availableTextWidth);
+            var wrapped = WrapSegments(tokens, measurements, availableTextWidth);
             var targetCardHeight = Math.Clamp((int)Math.Ceiling(wrapped.TotalHeight) + (VerticalPadding * 2), CardMinHeight, CardMaxHeight);
             var availableTextHeight = targetCardHeight - (VerticalPadding * 2);
             var fits = wrapped.TotalHeight <= availableTextHeight + 0.5f;
@@ -266,47 +269,94 @@ public sealed class CustomEventImageService
         return score;
     }
 
-    private static float fontSizeToLineHeight(float fontSize)
+    private static float LineHeightFor(float fontSize)
     {
         return fontSize * LineHeightMultiplier;
     }
 
     private static void TrimTrailingWhitespace(List<WrappedRun> runs)
     {
-        while (runs.Count > 0 && string.IsNullOrWhiteSpace(runs[^1].Text))
+        while (runs.Count > 0 && runs[^1].IsWhitespace)
             runs.RemoveAt(runs.Count - 1);
     }
 
-    private IReadOnlyList<MeasuredToken> Tokenize(IReadOnlyList<CustomEventSegment> segments, Font regularFont, Font boldFont)
+    // Measurements and word breaks are valid for every candidate width at
+    // this font size. Discard them when the layout moves to a smaller font.
+    private sealed class RunMeasurements(Font regular, Font bold, CancellationToken ct)
     {
-        var tokens = new List<MeasuredToken>();
-        foreach (var segment in segments)
+        private readonly Dictionary<(string, CustomEventTextStyle), WrappedRun> _runs = new();
+        private readonly Dictionary<string, int[]> _breaks = new(StringComparer.Ordinal);
+        public float LineHeight { get; } = LineHeightFor(regular.Size);
+
+        public List<WrappedRun> MeasureRuns(IReadOnlyList<CustomEventSegment> segments)
         {
-            var parts = Regex.Split(segment.Text, "(\n|\\s+)");
-            foreach (var part in parts)
+            var runs = new List<WrappedRun>();
+            foreach (var segment in segments)
             {
-                if (string.IsNullOrEmpty(part))
-                    continue;
-
-                if (part == "\n")
+                foreach (var text in Regex.Split(segment.Text, "(\n|\\s+)"))
                 {
-                    tokens.Add(new MeasuredToken(TokenKind.NewLine, part, segment.Style, 0f));
-                    continue;
+                    if (text.Length != 0)
+                        runs.Add(Measure(text, segment.Style));
                 }
-
-                var font = segment.Style == CustomEventTextStyle.Regular ? regularFont : boldFont;
-                var size = MeasureText(part, font);
-                var kind = string.IsNullOrWhiteSpace(part) ? TokenKind.Whitespace : TokenKind.Word;
-                tokens.Add(new MeasuredToken(kind, part, segment.Style, size.Width));
             }
+
+            return runs;
         }
 
-        return tokens;
+        private WrappedRun Measure(string text, CustomEventTextStyle style)
+        {
+            if (_runs.TryGetValue((text, style), out var run)) return run;
+
+            ct.ThrowIfCancellationRequested();
+            var font = style == CustomEventTextStyle.Regular ? regular : bold;
+            var width = text == "\n" ? 0f : TextMeasurer.MeasureSize(text, new RichTextOptions(font)).Width;
+            run = new WrappedRun(text, style, width);
+            _runs.Add((text, style), run);
+            return run;
+        }
+
+        public IEnumerable<WrappedRun> SplitLongWord(WrappedRun word, int maxWidth)
+        {
+            if (!_breaks.TryGetValue(word.Text, out var starts))
+            {
+                starts = StringInfo.ParseCombiningCharacters(word.Text);
+                _breaks.Add(word.Text, starts);
+            }
+
+            for (var start = 0; start < starts.Length;)
+            {
+                ct.ThrowIfCancellationRequested();
+                WrappedRun Fragment(int end)
+                {
+                    var limit = end == starts.Length ? word.Text.Length : starts[end];
+                    return Measure(word.Text[starts[start]..limit], word.Style);
+                }
+
+                // Find a line-sized upper bound before the binary search. Never
+                // split a grapheme and always make progress by one text element.
+                var low = start + 1;
+                var high = Math.Min(starts.Length, start + 32);
+                while (high < starts.Length && Fragment(high).Width <= maxWidth)
+                {
+                    low = high;
+                    high = Math.Min(starts.Length, high + (high - start));
+                }
+
+                while (low < high)
+                {
+                    var mid = low + (high - low + 1) / 2;
+                    if (Fragment(mid).Width <= maxWidth) low = mid;
+                    else high = mid - 1;
+                }
+
+                yield return Fragment(low);
+                start = low;
+            }
+        }
     }
 
-    private WrappedLayout WrapSegments(IReadOnlyList<CustomEventSegment> segments, Font regularFont, Font boldFont, int maxWidth)
+    private static WrappedLayout WrapSegments(List<WrappedRun> tokens, RunMeasurements measurements, int maxWidth)
     {
-        var tokens = Tokenize(segments, regularFont, boldFont);
         var lines = new List<WrappedLine>();
         var currentSegments = new List<WrappedRun>();
         var currentWidth = 0f;
@@ -327,18 +377,18 @@ public sealed class CustomEventImageService
 
         foreach (var token in tokens)
         {
-            if (token.Kind == TokenKind.NewLine)
+            if (token.Text == "\n")
             {
                 FlushLine(true);
                 continue;
             }
 
-            if (token.Kind == TokenKind.Whitespace)
+            if (token.IsWhitespace)
             {
                 if (currentSegments.Count == 0)
                     continue;
 
-                currentSegments.Add(new WrappedRun(token.Text, token.Style, token.Width));
+                currentSegments.Add(token);
                 currentWidth += token.Width;
                 continue;
             }
@@ -348,12 +398,12 @@ public sealed class CustomEventImageService
 
             if (token.Width <= maxWidth)
             {
-                currentSegments.Add(new WrappedRun(token.Text, token.Style, token.Width));
+                currentSegments.Add(token);
                 currentWidth += token.Width;
                 continue;
             }
 
-            foreach (var fragment in SplitLongWord(token, regularFont, boldFont, maxWidth))
+            foreach (var fragment in measurements.SplitLongWord(token, maxWidth))
             {
                 if (currentWidth > 0f && currentWidth + fragment.Width > maxWidth)
                     FlushLine(false);
@@ -367,43 +417,8 @@ public sealed class CustomEventImageService
         if (lines.Count == 0)
             lines.Add(new WrappedLine(Array.Empty<WrappedRun>(), 0f));
 
-        var lineHeight = fontSizeToLineHeight(regularFont.Size);
+        var lineHeight = measurements.LineHeight;
         return new WrappedLayout(lines.ToArray(), maxLineWidth, lines.Count * lineHeight, lineHeight);
-    }
-
-    private IReadOnlyList<WrappedRun> SplitLongWord(MeasuredToken token, Font regularFont, Font boldFont, int maxWidth)
-    {
-        var pieces = new List<WrappedRun>();
-        var font = token.Style == CustomEventTextStyle.Regular ? regularFont : boldFont;
-        var remaining = token.Text;
-        while (remaining.Length > 0)
-        {
-            var low = 1;
-            var high = remaining.Length;
-            var best = 1;
-            while (low <= high)
-            {
-                var mid = (low + high) / 2;
-                var candidate = remaining[..mid];
-                var candidateWidth = MeasureText(candidate, font).Width;
-                if (candidateWidth <= maxWidth)
-                {
-                    best = mid;
-                    low = mid + 1;
-                }
-                else
-                {
-                    high = mid - 1;
-                }
-            }
-
-            var text = remaining[..best];
-            var width = MeasureText(text, font).Width;
-            pieces.Add(new WrappedRun(text, token.Style, width));
-            remaining = remaining[best..];
-        }
-
-        return pieces;
     }
 
     private void DrawCard(Image<Rgba32> image, LayoutResult layout)
@@ -446,7 +461,7 @@ public sealed class CustomEventImageService
             ctx.DrawImage(strokeMask, new Point(0, 0), 1f);
         });
 
-        var lineHeight = fontSizeToLineHeight(layout.FontSize);
+        var lineHeight = LineHeightFor(layout.FontSize);
         var textY = cardY + ((layout.CardHeight - layout.TextBlockHeight) / 2f);
 
         foreach (var line in layout.Lines)
@@ -457,7 +472,7 @@ public sealed class CustomEventImageService
                 if (string.IsNullOrEmpty(run.Text))
                     continue;
 
-                if (string.IsNullOrWhiteSpace(run.Text))
+                if (run.IsWhitespace)
                 {
                     cursorX += run.Width;
                     continue;
@@ -577,15 +592,6 @@ public sealed class CustomEventImageService
         });
     }
 
-    private static SizeF MeasureText(string text, Font font)
-    {
-        if (string.IsNullOrEmpty(text))
-            return SizeF.Empty;
-
-        var rect = TextMeasurer.MeasureSize(text, new RichTextOptions(font));
-        return new SizeF(rect.Width, rect.Height);
-    }
-
     private static void FillRoundedRectMask(Image<Rgba32> mask, float x, float y, float width, float height, float radius, byte alpha)
     {
         mask.ProcessPixelRows(accessor =>
@@ -677,15 +683,11 @@ public sealed class CustomEventImageService
         return value;
     }
 
-    private enum TokenKind
+    private sealed record WrappedRun(string Text, CustomEventTextStyle Style, float Width)
     {
-        Word,
-        Whitespace,
-        NewLine
+        internal bool IsWhitespace { get; } = string.IsNullOrWhiteSpace(Text);
     }
 
-    private sealed record MeasuredToken(TokenKind Kind, string Text, CustomEventTextStyle Style, float Width);
-    private sealed record WrappedRun(string Text, CustomEventTextStyle Style, float Width);
     private sealed record WrappedLine(IReadOnlyList<WrappedRun> Runs, float Width);
     private sealed record WrappedLayout(IReadOnlyList<WrappedLine> Lines, float MaxLineWidth, float TotalHeight, float LineHeight);
     private sealed record LayoutResult(
