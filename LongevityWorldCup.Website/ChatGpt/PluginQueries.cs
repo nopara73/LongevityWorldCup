@@ -79,51 +79,69 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
         return reader.ReadToEnd();
     }
 
+    private static readonly Lazy<Finish[]> InauguralPlacements = new(() =>
+        Regex.Matches(Read("LongevitySportHistory.md"),
+            @"\| (\d+) \| \[([^\]]+)\]\(https://(?:www\.)?longevityworldcup\.com/athlete/([^)]+)\) \| ([-.\d]+) years \|")
+            .Select(match => new Finish(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture),
+                PluginPrivacy.ForDisplay(match.Groups[2].Value), match.Groups[3].Value,
+                double.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture), "PhenoAge")).ToArray());
+
+    private (int Total, IEnumerable<Finish> Rows) Placements(int year)
+    {
+        if (year == 2025) return (InauguralPlacements.Value.Length, InauguralPlacements.Value);
+        if (year < 2025 || !events.HasAnySeasonFinalResults(year)) return (0, []);
+
+        // One roster for the whole response, with name lookup and redaction only for the requested page.
+        var field = Snapshot();
+        var results = seasons.ReadFinalResults(year);
+        return (results.Count, results.Select(result =>
+        {
+            var slug = result.AthleteSlug;
+            var profile = field.FindProfile(slug) ?? field.GetArchivedProfile(slug);
+            var display = (profile?["DisplayName"] ?? profile?["Name"])?.ToString() ?? slug;
+            return new Finish(result.Place, PluginPrivacy.ForDisplay(display), slug.Replace('_', '-'), result.AgeDiff, result.ClockId);
+        }));
+    }
+
     private SeasonResult Season(int year, string? athlete, int offset)
     {
-        var rows = new List<Finish>();
-        if (year == 2025)
-        {
-            foreach (Match match in Regex.Matches(Read("LongevitySportHistory.md"),
-                @"\| (\d+) \| \[([^\]]+)\]\(https://(?:www\.)?longevityworldcup\.com/athlete/([^)]+)\) \| ([-.\d]+) years \|"))
-                rows.Add(new(int.Parse(match.Groups[1].Value), PluginPrivacy.ForDisplay(match.Groups[2].Value),
-                    match.Groups[3].Value, double.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture), "PhenoAge"));
-        }
-        else if (year > 2025 && events.HasAnySeasonFinalResults(year))
-        {
-            foreach (var result in seasons.ReadFinalResults(year))
-            {
-                var slug = result.AthleteSlug;
-                var profile = athletes.GetAthleteSnapshot(slug) ?? athletes.GetArchivedProfile(slug);
-                var display = (profile?["DisplayName"] ?? profile?["Name"])?.ToString() ?? slug;
-                rows.Add(new(result.Place, PluginPrivacy.ForDisplay(display), slug.Replace('_','-'), result.AgeDiff, result.ClockId));
-            }
-        }
-        var published = rows.Count > 0;
+        var (total, rows) = Placements(year);
+        var published = total > 0;
         if (athlete != null)
         {
-            var slug = new PluginAthleteQuery(athlete).Resolve(rows.Select(row =>
+            var all = rows.ToArray();
+            var slug = new PluginAthleteQuery(athlete).Resolve(all.Select(row =>
                 new PluginAthleteQuery.Identity(AthleteSlug.Normalize(row.Slug), row.Name)));
-            rows.RemoveAll(row => AthleteSlug.Normalize(row.Slug) != slug);
+            var matches = all.Where(row => AthleteSlug.Normalize(row.Slug) == slug).ToArray();
+            (total, rows) = (matches.Length, matches);
         }
         return new("season", !published ? "No published final results" : $"{year} final placements",
-            Site + "/history", year, published, offset, rows.Count, rows.Skip(offset).Take(Size));
+            Site + "/history", year, published, offset, total, rows.Skip(offset).Take(Size).ToArray());
     }
+
+    // Only embedded, fixed guides are shared. A request selects a page after redaction.
+    private static readonly Dictionary<string, Lazy<GuideResult>> Guides = new()
+    {
+        ["markers"] = MakeGuide("/ruleset", PluginEntry.MarkerGuide),
+        ["rules"] = MakeGuide("/ruleset", () => Read("Ruleset.md")),
+        ["history"] = MakeGuide("/history", () => Read("LongevitySportHistory.md")),
+        ["rejuvenation-olympics"] = MakeGuide("/rejuvenation-olympics", () => string.Join("\n\n",
+            Regex.Matches(Read("rejuvenation-olympics.html"), @"<(?:h[123]|p)\b[^>]*>(.*?)</(?:h[123]|p)>", RegexOptions.Singleline)
+                .Select(m => GuideText(m.Groups[1].Value)))),
+        ["challenge"] = MakeGuide("/longevitymaxxing", () => "The first check-in is practice. Sleep, exercise, nutrition and vices each earn 0, 1 or 2 points. The latest 14 closed days count. Days close at noon UTC two calendar dates later. Equal scores share a rank. Participation continues after day 14.")
+    };
+
+    private static Lazy<GuideResult> MakeGuide(string path, Func<string> read) => new(() =>
+    {
+        var sections = Regex.Split(read(), @"\r?\n\s*\r?\n").Where(s => !s.StartsWith("!["))
+            .Select(PluginPrivacy.ForDisplay).ToArray();
+        return new(Site + path, sections.Length, sections);
+    });
 
     private static GuideResult Guide(string topic, int offset)
     {
-        var (url, text) = topic switch
-        {
-            "markers" => ("/ruleset", PluginEntry.MarkerGuide()),
-            "rules" => ("/ruleset", Read("Ruleset.md")),
-            "history" => ("/history", Read("LongevitySportHistory.md")),
-            "rejuvenation-olympics" => ("/rejuvenation-olympics", string.Join("\n\n",
-                Regex.Matches(Read("rejuvenation-olympics.html"), @"<(?:h[123]|p)\b[^>]*>(.*?)</(?:h[123]|p)>", RegexOptions.Singleline)
-                    .Select(m => GuideText(m.Groups[1].Value)))),
-            _ => ("/longevitymaxxing", "The first check-in is practice. Sleep, exercise, nutrition and vices each earn 0, 1 or 2 points. The latest 14 closed days count. Days close at noon UTC two calendar dates later. Equal scores share a rank. Participation continues after day 14.")
-        };
-        var sections = Regex.Split(text, @"\r?\n\s*\r?\n").Where(s => !s.StartsWith("![")).ToArray();
-        return new(Site + url, sections.Length, sections.Skip(offset).Take(Size).Select(PluginPrivacy.ForDisplay));
+        var guide = Guides.GetValueOrDefault(topic, Guides["challenge"]).Value;
+        return guide with { Sections = guide.Sections.Skip(offset).Take(Size) };
     }
 
     private static string GuideText(string html)
