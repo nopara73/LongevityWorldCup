@@ -38,7 +38,8 @@ public sealed class DatabaseManager : IDisposable
         int maxBackoffMs = 500,
         int watchPollIntervalMs = 1000,
         string? dbPath = null,
-        ILogger<DatabaseManager>? logger = null)
+        ILogger<DatabaseManager>? logger = null,
+        bool createIfMissing = true)
     {
         DbPath = string.IsNullOrWhiteSpace(dbPath)
             ? Path.Combine(EnvironmentHelpers.GetDataDir(), "LongevityWorldCup.db")
@@ -49,7 +50,7 @@ public sealed class DatabaseManager : IDisposable
         _maxBackoffMs = maxBackoffMs;
 
         var dbDirectory = Path.GetDirectoryName(DbPath);
-        if (!string.IsNullOrWhiteSpace(dbDirectory))
+        if (createIfMissing && !string.IsNullOrWhiteSpace(dbDirectory))
         {
             Directory.CreateDirectory(dbDirectory);
         }
@@ -57,7 +58,7 @@ public sealed class DatabaseManager : IDisposable
         var csb = new SqliteConnectionStringBuilder
         {
             DataSource = DbPath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
+            Mode = createIfMissing ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWrite,
             Cache = SqliteCacheMode.Shared,
             DefaultTimeout = defaultTimeoutSeconds,
             Pooling = false
