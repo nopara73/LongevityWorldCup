@@ -67,8 +67,8 @@ public sealed partial class LongevitymaxxingChallengeService
             while (reader.Read())
             {
                 var day = reader.GetInt32(0);
-                history[day] = new(checkIn.Participant.Id, day, "", reader.GetInt32(1), reader.GetInt32(2),
-                    reader.GetInt32(3), reader.GetInt32(4), null, null, null, []);
+                history[day] = new(day, reader.GetInt32(1), reader.GetInt32(2),
+                    reader.GetInt32(3), reader.GetInt32(4), null);
             }
         }
         var current = history[checkIn.Request.ChallengeDay];
@@ -224,7 +224,7 @@ public sealed partial class LongevitymaxxingChallengeService
         var state = GetParticipantState(token, now);
         var advice = _db.Run(sqlite => ReadAdviceRequest(sqlite, participantId: participantId, day: day));
         return advice?.Status is "published" or "withdrawn"
-            ? state with { UpdatedDiscussionThread = GetParticipantNotes(publicOnly: false, now, participantId, day).SingleOrDefault() }
+            ? state with { UpdatedDiscussionThread = GetParticipantNote(publicOnly: false, participantId, day) }
             : state;
     }
 
