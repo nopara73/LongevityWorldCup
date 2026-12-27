@@ -54,7 +54,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         5000, 5555, 6969, 7500, 8008, 8888, 9001, 9999, 10000,
         11111, 12345, 22222, 54321
     ];
-    private readonly DateTime _serviceStartUtc = DateTime.UtcNow;
+    private readonly TimeProvider _clock;
     private static readonly TimeSpan NewAthleteWindow = TimeSpan.FromDays(30);
     private static readonly ProfileThumbnail[] ProfileThumbnails =
     [
@@ -128,8 +128,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         DatabaseManager db,
         ILogger<AthleteDataService>? logger = null,
         AthleteDataCorrections? corrections = null,
-        IEnumerable<CompetitionRuling>? rulings = null)
+        IEnumerable<CompetitionRuling>? rulings = null,
+        TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _env = env;
         _eventDataService = eventDataService;
         _db = db ?? throw new ArgumentNullException(nameof(db));
@@ -170,7 +172,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             StartAthleteWatcher();
             var roster = LoadInitialAthletesAsync(failedThumbnails).GetAwaiter().GetResult();
             _db.DatabaseChanged += OnDatabaseChanged;
-            PublishRoster(roster, _serviceStartUtc, migrateLegacyGuesses: true);
+            PublishRoster(roster, _clock.GetUtcNow().UtcDateTime, migrateLegacyGuesses: true);
         }
         catch
         {
@@ -207,7 +209,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 standings = RefreshStandings(joinDates, publishedAtUtc);
                 // A file may have been removed or archived between attempts.
                 pendingJoins.IntersectWith(standings.Scores.Keys);
-                SyncCompetitionEvents(standings, pendingJoins, joinDates);
+                SyncCompetitionEvents(standings, pendingJoins, joinDates, publishedAtUtc);
                 DetectAndEmitAthleteCountMilestones(joinDates);
             }
             catch
@@ -235,7 +237,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     }
 
     private void SyncCompetitionEvents(ScoredRoster standings, IReadOnlySet<string> newcomers,
-        IReadOnlyDictionary<string, DateTime> joinDates)
+        IReadOnlyDictionary<string, DateTime> joinDates, DateTime nowUtc)
     {
         // Score and sort before reserving the database for this roster.
         var signatures = standings.Athletes.OfType<JsonObject>().ToDictionary(
@@ -246,7 +248,9 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         var bortzImprovement = TopImprovements("bortz");
         var pros = standings.Order.Where(row => row.HasBortz).Select(row => row.Slug).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var ageDifferences = standings.AgeDifferences();
-        var nowUtc = DateTime.UtcNow;
+        var seasonRows = nowUtc < SeasonFinalizerService.ClosesAtUtc
+            ? SeasonFinalizerService.BuildRows(MatchJoinDates(standings.Athletes, joinDates), [], standings.Scores)
+            : null;
         var correctedDates = 0;
 
         // A failed publication must leave the old signatures and placements available
@@ -275,6 +279,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
             // Even passive shifts replace the baseline, after all changes have been compared.
             SaveCurrentPlacements(sqlite, tx, standings.Ranks, ageDifferences);
+            if (seasonRows is not null)
+                SeasonFinalizerService.SaveProvisionalStandings(sqlite, tx, seasonRows);
         });
         _eventDataService.LogBiologicalAgeDateCorrections(correctedDates);
 
@@ -307,16 +313,19 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         AthletesChanged?.Invoke();
     }
 
-    public IEnumerable<(JsonObject Athlete, DateTime JoinedAt)> GetAthletesJoinedData()
+    public IEnumerable<(JsonObject Athlete, DateTime JoinedAt)> GetAthletesJoinedData() =>
+        MatchJoinDates(GetAthletesSnapshot(), ReadAthleteJoins().Dates);
+
+    private static IEnumerable<(JsonObject Athlete, DateTime JoinedAt)> MatchJoinDates(
+        JsonArray athletesSnapshot, IReadOnlyDictionary<string, DateTime> joinDates)
     {
-        var athletesSnapshot = GetAthletesSnapshot();
         var bySlug = athletesSnapshot
             .OfType<JsonObject>()
             .Select(a => (Slug: a["AthleteSlug"]?.GetValue<string>() ?? "", Obj: a))
             .Where(t => !string.IsNullOrWhiteSpace(t.Slug))
             .ToDictionary(t => t.Slug, t => t.Obj, StringComparer.OrdinalIgnoreCase);
 
-        return ReadAthleteJoins().Dates
+        return joinDates
             .Where(joined => bySlug.ContainsKey(joined.Key))
             .Select(joined => (bySlug[joined.Key], joined.Value))
             .ToList();
@@ -954,7 +963,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             var reloadedAthletes = await LoadAthletesAsync(failedThumbnails, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
-            PublishRoster(reloadedAthletes, DateTime.UtcNow, migrateLegacyGuesses: false);
+            PublishRoster(reloadedAthletes, _clock.GetUtcNow().UtcDateTime, migrateLegacyGuesses: false);
         }
         finally
         {

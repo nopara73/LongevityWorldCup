@@ -15,6 +15,11 @@ public partial class AthleteDataService
                 Key TEXT PRIMARY KEY,
                 AgeGuesses TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS ProvisionalSeasonStandings (
+                SeasonId INTEGER PRIMARY KEY,
+                ClosesAtUtc TEXT NOT NULL,
+                Standings TEXT NOT NULL
+            );
             """;
         command.ExecuteNonQuery();
 

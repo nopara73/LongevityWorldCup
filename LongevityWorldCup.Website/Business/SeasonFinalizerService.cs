@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
+using Microsoft.Data.Sqlite;
 
 namespace LongevityWorldCup.Website.Business;
 
@@ -62,8 +64,7 @@ public sealed class SeasonFinalizerService
             if (hasResults || hasConclusion)
                 throw new InvalidOperationException("Published season results are missing their saved standings.");
 
-            var lateResults = _events.GetEvents(EventType.TestResultAccepted, fromUtc: SeasonClosesAtUtcConst);
-            rows = BuildRows(_athletes.GetAthletesJoinedData(), lateResults);
+            rows = ReadProvisionalStandings() ?? ReconstructStandings();
             if (rows.Count == 0)
                 return new(true, false, SeasonIdConst, SeasonClosesAtUtcConst, ClockIdConst, 0);
 
@@ -77,6 +78,48 @@ public sealed class SeasonFinalizerService
             CreateSeasonConcludedCustomEvent(nowUtc, rows);
 
         return new(true, false, SeasonIdConst, SeasonClosesAtUtcConst, ClockIdConst, computed);
+    }
+
+    // A result Event records the first acceptance of a test date. A later
+    // same-date update can change its score without producing another Event.
+    // Keep only the last published standings before close, never raw panels.
+    internal static void SaveProvisionalStandings(SqliteConnection sqlite, SqliteTransaction tx,
+        List<SeasonFinalResultRow> rows)
+    {
+        using var cmd = sqlite.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            INSERT INTO ProvisionalSeasonStandings (SeasonId, ClosesAtUtc, Standings)
+            VALUES ($season, $close, $rows)
+            ON CONFLICT (SeasonId) DO UPDATE SET ClosesAtUtc = excluded.ClosesAtUtc, Standings = excluded.Standings
+            WHERE ClosesAtUtc <> excluded.ClosesAtUtc OR Standings <> excluded.Standings;
+            """;
+        cmd.Parameters.AddWithValue("$season", SeasonIdConst);
+        cmd.Parameters.AddWithValue("$close", SeasonClosesAtUtcConst.ToString("O", CultureInfo.InvariantCulture));
+        cmd.Parameters.AddWithValue("$rows", JsonSerializer.Serialize(rows));
+        cmd.ExecuteNonQuery();
+    }
+
+    private List<SeasonFinalResultRow>? ReadProvisionalStandings() =>
+        _db.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "SELECT Standings FROM ProvisionalSeasonStandings WHERE SeasonId=$season AND ClosesAtUtc=$close;";
+            cmd.Parameters.AddWithValue("$season", SeasonIdConst);
+            cmd.Parameters.AddWithValue("$close", SeasonClosesAtUtcConst.ToString("O", CultureInfo.InvariantCulture));
+            if (cmd.ExecuteScalar() is not string json) return null;
+            return JsonSerializer.Deserialize<List<SeasonFinalResultRow>>(json)
+                ?? throw new InvalidDataException("Invalid provisional season standings.");
+        });
+
+    private List<SeasonFinalResultRow> ReconstructStandings()
+    {
+        // A database first upgraded after close may have no pre-close snapshot.
+        // Read acceptance Events after the roster so a concurrent reload cannot
+        // introduce results newer than the list of excluded dates.
+        var roster = _athletes.GetAthletesJoinedData();
+        var lateResults = _events.GetEvents(EventType.TestResultAccepted, fromUtc: SeasonClosesAtUtcConst);
+        return BuildRows(roster, lateResults);
     }
 
     private void EnsureSeasonFinalResultsTable()
@@ -157,6 +200,10 @@ CREATE TABLE IF NOT EXISTS SeasonFinalResults(
                 cmd.ExecuteNonQuery();
             }
 
+            cmd.Parameters.Clear();
+            cmd.CommandText = "DELETE FROM ProvisionalSeasonStandings WHERE SeasonId=$season;";
+            cmd.Parameters.AddWithValue("$season", SeasonIdConst);
+            cmd.ExecuteNonQuery();
             tx.Commit();
         });
     }
@@ -204,7 +251,8 @@ CREATE TABLE IF NOT EXISTS SeasonFinalResults(
     private static string BuildSeasonConcludedTitle() => $"{SeasonIdConst} Season Concluded";
 
     internal static List<SeasonFinalResultRow> BuildRows(
-        IEnumerable<(JsonObject Athlete, DateTime JoinedAt)> roster, IReadOnlyList<EventItem> lateResults)
+        IEnumerable<(JsonObject Athlete, DateTime JoinedAt)> roster, IReadOnlyList<EventItem> lateResults,
+        IReadOnlyDictionary<string, PhenoStatsCalculator.Result>? liveScores = null)
     {
         var late = new HashSet<(string Slug, DateTime Date)>();
         foreach (var item in lateResults)
@@ -218,14 +266,22 @@ CREATE TABLE IF NOT EXISTS SeasonFinalResults(
             var slug = athlete["AthleteSlug"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(slug)) continue;
 
-            // GetAthletesJoinedData supplies a private snapshot. December draws
-            // accepted in January count, but results added after close do not.
+            // December draws accepted in January count. Leave the live roster
+            // untouched when a panel has to be excluded from the season.
+            JsonObject? filtered = null;
             for (var i = panels.Count - 1; i >= 0; i--)
                 if (panels[i] is not JsonObject panel || PhenoStatsCalculator.ReadTestDateUtc(panel) is not { } date ||
                     date >= SeasonClosesAtUtcConst || late.Contains((slug, date)))
-                    panels.RemoveAt(i);
+                {
+                    filtered ??= (JsonObject)athlete.DeepClone();
+                    filtered["Biomarkers"]!.AsArray().RemoveAt(i);
+                }
 
-            var stats = PhenoStatsCalculator.Compute(athlete, SeasonClosesAtUtcConst, bortzSeasonYear: SeasonIdConst);
+            // If the best live bortz draw is eligible, it is also the best
+            // seasonal draw. Only rescore when the eligible set can differ.
+            var stats = liveScores?.GetValueOrDefault(slug);
+            if (filtered is not null || stats is null || stats.BortzRankResult is { DateUtc.Year: not SeasonIdConst })
+                stats = PhenoStatsCalculator.Compute(filtered ?? athlete, SeasonClosesAtUtcConst, bortzSeasonYear: SeasonIdConst);
             var ranked = stats.BortzRankResult ?? stats.PhenoRankResult;
             if (stats.DobUtc is not { } dob || ranked is null || !double.IsFinite(ranked.AgeReduction)) continue;
             candidates.Add(new(slug, stats.Name, stats.BortzRankResult is not null, ranked.AgeReduction, dob));
