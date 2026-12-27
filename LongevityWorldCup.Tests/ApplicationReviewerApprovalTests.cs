@@ -245,6 +245,21 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
         Assert.Equal("next", File.ReadAllText(Path.Combine(Folder, "proof_2.png")));
     }
 
+    [Fact]
+    public void AnOpenReaderKeepsTheCompletePreviousAthleteDuringApproval()
+    {
+        Seed();
+        var initial = File.ReadAllBytes(AthleteFile);
+        using var reader = File.Open(AthleteFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+        Assert.True(Apply(Package("next"), out var reason), reason);
+
+        using var previous = new MemoryStream();
+        reader.CopyTo(previous);
+        Assert.Equal(initial, previous.ToArray());
+        Assert.Equal("next", JsonNode.Parse(File.ReadAllText(AthleteFile))!["Why"]!.GetValue<string>());
+    }
+
     private void AssertPending(string zip)
     {
         var pending = File.ReadAllBytes(zip);

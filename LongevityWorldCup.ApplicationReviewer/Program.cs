@@ -107,7 +107,7 @@ internal class Program
         out string? reason, TextWriter? notices = null)
     {
         // Validate in staging before publishing any file, even if proofs come first in the ZIP.
-        var tempDir = CreateTempDirectory();
+        var tempDir = CreateTempDirectory(solutionRoot);
         try
         {
             var incomingPath = Path.Combine(tempDir, "athlete.json");
@@ -240,43 +240,35 @@ internal class Program
         var currentMaxProof = Directory.EnumerateFiles(athleteFolder).Select(ProofNumber).Max() ?? 0;
         // The archive and the file system can enumerate pages in different orders.
         // Preserve the submitted sequence when appending to existing evidence.
+        var athleteJson = Path.Combine(tempDir, "athlete.json");
+        var athleteFolderName = Path.GetFileName(athleteFolder);
         var files = Directory.EnumerateFiles(tempDir, "*", SearchOption.AllDirectories)
             .Select(path => (Path: path, Page: ProofNumber(path)))
-            .OrderBy(item => item.Page ?? int.MaxValue)
+            .OrderBy(item => item.Path == athleteJson) // Publish the new measurements after their proofs.
+            .ThenBy(item => item.Page ?? int.MaxValue)
             .ThenBy(item => item.Path, StringComparer.Ordinal);
 
         foreach (var (file, page) in files)
         {
-            var relative = Path.GetRelativePath(tempDir, file);
-            var destPath = Path.Combine(athleteFolder, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-            var fileName = Path.GetFileName(file);
-
             if (page.HasValue)
             {
-                var ext = Path.GetExtension(fileName);
                 currentMaxProof = checked(currentMaxProof + 1);
-                var newProofName = $"proof_{currentMaxProof}{ext}";
-                File.Copy(file, Path.Combine(athleteFolder, newProofName));
+                var proof = $"proof_{currentMaxProof}{Path.GetExtension(file)}";
+                PublishFileAtomically(file, Path.Combine(athleteFolder, proof), overwrite: false);
+                continue;
             }
-            else
-            {
-                var athleteFolderName = Path.GetFileName(athleteFolder);
-                if (string.Equals(Path.GetFileNameWithoutExtension(fileName), athleteFolderName, StringComparison.OrdinalIgnoreCase) &&
-                    ProfileImageExtensions.Contains(Path.GetExtension(fileName)))
-                {
-                    PublishProfileImageAtomically(file, destPath);
-                    DeleteObsoleteProfileImages(athleteFolder, athleteFolderName, destPath);
-                }
-                else
-                {
-                    File.Copy(file, destPath, overwrite: true);
-                }
-            }
+
+            var destination = Path.Combine(athleteFolder, Path.GetRelativePath(tempDir, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            PublishFileAtomically(file, destination, overwrite: true);
+
+            if (string.Equals(Path.GetFileNameWithoutExtension(file), athleteFolderName, StringComparison.OrdinalIgnoreCase)
+                && ProfileImageExtensions.Contains(Path.GetExtension(file)))
+                DeleteObsoleteProfileImages(athleteFolder, athleteFolderName, destination);
         }
     }
 
-    private static void PublishProfileImageAtomically(string sourcePath, string destinationPath)
+    private static void PublishFileAtomically(string sourcePath, string destinationPath, bool overwrite)
     {
         var destinationDirectory = Path.GetDirectoryName(destinationPath)!;
         var pendingPath = Path.Combine(
@@ -286,7 +278,7 @@ internal class Program
         {
             File.Copy(sourcePath, pendingPath, overwrite: false);
             File.SetLastWriteTimeUtc(pendingPath, DateTime.UtcNow);
-            RetryFileMutation(() => File.Move(pendingPath, destinationPath, overwrite: true));
+            RetryFileMutation(() => File.Move(pendingPath, destinationPath, overwrite));
         }
         finally
         {
@@ -365,13 +357,14 @@ internal class Program
             _ => int.MaxValue
         };
 
-    private static string CreateTempDirectory()
+    private static string CreateTempDirectory(string solutionRoot)
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), "LWC.ApplicationReviewer");
-        Directory.CreateDirectory(tempRoot);
-        var tempDir = Path.Combine(tempRoot, Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDir);
-        return tempDir;
+        // Stage outside wwwroot on the checkout volume so new athlete directories
+        // can be renamed into place even when the system temp folder is on another drive.
+        var path = Path.Combine(solutionRoot, ".artifacts", "athlete-review", Guid.NewGuid().ToString("N"));
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(path);
+        else Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return path;
     }
 
     private static void WaitForAthleteVisible(
