@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
+using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
 using LongevityWorldCup.Website.Tools;
 
@@ -119,7 +120,7 @@ public sealed class NonRetryableCustomEventDispatchException : Exception
     }
 }
 
-public sealed partial class EventDataService : IDisposable
+public sealed partial class EventDataService : BackgroundService
 {
     private const double DefaultRelevanceJoined = 5d;
     private const double DefaultRelevanceNewRank = 10d;
@@ -146,15 +147,17 @@ public sealed partial class EventDataService : IDisposable
     private readonly ILogger<EventDataService> _log;
     private readonly bool _dispatchConfigured;
     private volatile bool _enableEventDispatch;
+    // SQLite holds the work. A single wakeup covers all changes since the
+    // last scan, including changes made while a provider was responding.
+    private readonly Channel<bool> _dispatchRequests = Channel.CreateBounded<bool>(
+        new BoundedChannelOptions(1) { SingleReader = true });
     private readonly AthleteDataCorrections _corrections;
     private readonly AssetVersionProvider? _assetVersions;
     private readonly TimeProvider _clock;
-    private int _processingImmediateCustomEvents;
     private long? _cachedPublicRevision;
 
     // Track failed attempts for custom events per platform: "eventId:platform" -> attempt count
     private readonly Dictionary<string, int> _customEventRetryCount = new();
-    private readonly object _retryCountLock = new();
 
     internal sealed class PublicFeedSnapshot(JsonArray events, IReadOnlyList<EventItem> items,
         Dictionary<string, EventItem> highlights, DateTime? nextPublicationUtc = null)
@@ -224,22 +227,54 @@ public sealed partial class EventDataService : IDisposable
     {
         if (!_dispatchConfigured) return;
         _enableEventDispatch = true;
-        DispatchPendingEvents();
+        RequestDispatch();
     }
 
-    internal void DispatchPendingEvents()
+    private void RequestDispatch()
+    {
+        if (_enableEventDispatch)
+            _dispatchRequests.Writer.TryWrite(true);
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!_dispatchConfigured) return;
+
+        try
+        {
+            await foreach (var _ in _dispatchRequests.Reader.ReadAllAsync(stoppingToken))
+            {
+                if (stoppingToken.IsCancellationRequested) return;
+                try
+                {
+                    await DispatchPendingEventsAsync(stoppingToken);
+                }
+                catch (Exception ex)
+                {
+                    _log.LogError(ex, "Pending Event dispatch failed.");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+    }
+
+    internal async Task DispatchPendingEventsAsync(CancellationToken stoppingToken = default)
     {
         ProcessPendingSlackEvents();
-        ProcessPendingImmediateCustomEvents();
+        await DispatchCustomEventsAsync("XProcessed", _xEvents.IsConfigured,
+            (id, text, visible) => _xEvents.TrySendEventAsync(EventType.CustomEvent, text, id, visible), stoppingToken);
+        await DispatchCustomEventsAsync("ThreadsProcessed", _threadsEvents.IsConfigured,
+            (id, text, visible) => _threadsEvents.TrySendEventAsync(EventType.CustomEvent, text, id, visible), stoppingToken);
+        await DispatchCustomEventsAsync("FacebookProcessed", _facebookEvents.IsConfigured,
+            (id, text, visible) => _facebookEvents.TrySendEventAsync(EventType.CustomEvent, text, id, visible), stoppingToken);
     }
 
     private void OnDatabaseChanged()
     {
         try
         {
-            if (_enableEventDispatch)
-                DispatchPendingEvents();
             RefreshPublicEvents();
+            RequestDispatch();
         }
         catch (Exception ex)
         {
@@ -261,11 +296,11 @@ public sealed partial class EventDataService : IDisposable
 
     private void ProcessPendingSlackEvents()
     {
-        var notify = new List<(EventType Type, string RawText)>();
         var freshCutoffUtc = _clock.GetUtcNow().UtcDateTime.AddDays(-7);
 
-        _db.Run(sqlite =>
+        var notify = _db.Run(sqlite =>
         {
+            var claimed = new List<(EventType Type, string RawText)>();
             using var tx = sqlite.BeginTransaction();
 
             using var selectCmd = sqlite.CreateCommand();
@@ -301,11 +336,12 @@ public sealed partial class EventDataService : IDisposable
                     if (ShouldSkipSlackNotification(type, occurredAtUtc, freshCutoffUtc, text))
                         continue;
 
-                    notify.Add((type, text));
+                    claimed.Add((type, text));
                 }
             }
 
             tx.Commit();
+            return claimed;
         });
 
         foreach (var n in notify) FireAndForgetSlack(n.Type, n.RawText);
@@ -314,36 +350,10 @@ public sealed partial class EventDataService : IDisposable
     internal static bool ShouldSkipSlackNotification(EventType type, DateTime occurredAtUtc, DateTime freshCutoffUtc, string text = "") =>
         SocialEventSkipPolicy.ConversationSkipReason(type, text, EnsureUtc(occurredAtUtc), freshCutoffUtc) is not null;
 
-    private void ProcessPendingImmediateCustomEvents()
+    private async Task DispatchCustomEventsAsync(string processedColumn, bool isConfigured,
+        Func<string, string, bool, Task<bool>> trySend, CancellationToken stoppingToken)
     {
-        if (Interlocked.Exchange(ref _processingImmediateCustomEvents, 1) == 1)
-            return;
-
-        try
-        {
-            ProcessPendingImmediateCustomEventsForPlatform(
-                processedColumn: "XProcessed",
-                isConfigured: _xEvents.IsConfigured,
-                trySend: (id, rawText, visibleOnWebsite) => _xEvents.TrySendEventAsync(EventType.CustomEvent, rawText, id, visibleOnWebsite).GetAwaiter().GetResult());
-
-            ProcessPendingImmediateCustomEventsForPlatform(
-                processedColumn: "ThreadsProcessed",
-                isConfigured: _threadsEvents.IsConfigured,
-                trySend: (id, rawText, visibleOnWebsite) => _threadsEvents.TrySendEventAsync(EventType.CustomEvent, rawText, id, visibleOnWebsite).GetAwaiter().GetResult());
-
-            ProcessPendingImmediateCustomEventsForPlatform(
-                processedColumn: "FacebookProcessed",
-                isConfigured: _facebookEvents.IsConfigured,
-                trySend: (id, rawText, visibleOnWebsite) => _facebookEvents.TrySendEventAsync(EventType.CustomEvent, rawText, id, visibleOnWebsite).GetAwaiter().GetResult());
-        }
-        finally
-        {
-            Volatile.Write(ref _processingImmediateCustomEvents, 0);
-        }
-    }
-
-    private void ProcessPendingImmediateCustomEventsForPlatform(string processedColumn, bool isConfigured, Func<string, string, bool, bool> trySend)
-    {
+        if (stoppingToken.IsCancellationRequested) return;
         if (!isConfigured)
         {
             MarkPendingCustomEventsProcessedWithoutSend(processedColumn);
@@ -352,6 +362,8 @@ public sealed partial class EventDataService : IDisposable
 
         foreach (var id in GetPendingCustomEventIds(processedColumn))
         {
+            // Settle the in-flight claim on shutdown, but leave later posts pending.
+            if (stoppingToken.IsCancellationRequested) return;
             if (ClaimCustomEvent(id, processedColumn) is not { } post) continue;
             var (rawText, visibleOnWebsite) = post;
             var retryKey = $"{id}:{processedColumn}";
@@ -367,7 +379,7 @@ public sealed partial class EventDataService : IDisposable
             var terminalFailure = false;
             try
             {
-                sent = trySend(id, rawText ?? "", visibleOnWebsite);
+                sent = await trySend(id, rawText ?? "", visibleOnWebsite);
             }
             catch (NonRetryableCustomEventDispatchException ex)
             {
@@ -394,34 +406,26 @@ public sealed partial class EventDataService : IDisposable
             if (sent)
             {
                 FinalizeClaimedCustomEvent(processedColumn, id, succeeded: true);
-                lock (_retryCountLock)
-                {
-                    _customEventRetryCount.Remove(retryKey);
-                }
+                _customEventRetryCount.Remove(retryKey);
             }
             else if (terminalFailure)
             {
                 MarkClaimedCustomEventFailed(processedColumn, id, SocialEventSkipReason.PermanentDeliveryFailure);
-                lock (_retryCountLock)
-                {
-                    _customEventRetryCount.Remove(retryKey);
-                }
+                _customEventRetryCount.Remove(retryKey);
             }
             else
             {
-                int attemptCount;
-                lock (_retryCountLock)
-                {
-                    _customEventRetryCount.TryGetValue(retryKey, out var count);
-                    attemptCount = count + 1;
-                    _customEventRetryCount[retryKey] = attemptCount;
-                    if (attemptCount >= MaxCustomEventRetries)
-                        _customEventRetryCount.Remove(retryKey);
-                }
+                var attemptCount = _customEventRetryCount.GetValueOrDefault(retryKey) + 1;
                 if (attemptCount >= MaxCustomEventRetries)
+                {
+                    _customEventRetryCount.Remove(retryKey);
                     MarkClaimedCustomEventFailed(processedColumn, id, SocialEventSkipReason.DeliveryRetriesExhausted);
+                }
                 else
+                {
+                    _customEventRetryCount[retryKey] = attemptCount;
                     FinalizeClaimedCustomEvent(processedColumn, id, succeeded: false);
+                }
             }
         }
     }
@@ -1422,8 +1426,7 @@ public sealed partial class EventDataService : IDisposable
         if (created)
         {
             ReloadIntoCache();
-            if (_enableEventDispatch)
-                DispatchPendingEvents();
+            RequestDispatch();
         }
 
         return eventId;
@@ -2093,9 +2096,9 @@ public sealed partial class EventDataService : IDisposable
         }
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         _db.DatabaseChanged -= OnDatabaseChanged;
-        GC.SuppressFinalize(this);
+        base.Dispose();
     }
 }

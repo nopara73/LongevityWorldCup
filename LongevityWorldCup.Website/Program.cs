@@ -236,6 +236,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<ProofPreviewService>();
             builder.Services.AddSingleton<IAthleteSnapshotProvider>(sp => sp.GetRequiredService<AthleteDataService>());
             builder.Services.AddSingleton<EventDataService>();
+            builder.Services.AddHostedService(sp => sp.GetRequiredService<EventDataService>());
             builder.Services.AddSingleton<SeasonFinalizerService>();
             builder.Services.AddSingleton<BitcoinDataService>();
             builder.Services.AddSingleton<BadgeDataService>();
@@ -417,8 +418,6 @@ namespace LongevityWorldCup.Website
                 app.Services.GetRequiredService<BadgeDataService>();
             }
 
-            events.StartEventDispatch();
-
             var lf = app.Services.GetRequiredService<ILoggerFactory>();
             EnvironmentHelpers.Log = lf.CreateLogger(nameof(EnvironmentHelpers));
 
@@ -592,6 +591,8 @@ namespace LongevityWorldCup.Website
             }
 
             await app.StartAsync();
+            // Linked articles and artwork must be available when a platform fetches them.
+            events.StartEventDispatch();
             await app.WaitForShutdownAsync();
         }
 
