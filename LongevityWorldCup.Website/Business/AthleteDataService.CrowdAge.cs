@@ -107,29 +107,30 @@ public partial class AthleteDataService
     private static (double? PreviousMedian, double Median, int Count)? AppendAgeGuess(
         SqliteConnection sqlite, SqliteTransaction transaction, string slug, string imageId, int guess, DateTime now)
     {
+        // Append on the reserved connection. The marker predicate rejects a
+        // portrait that another process replaced before our file watcher ran.
         using var command = sqlite.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT AgeGuesses FROM Athletes WHERE Key=@slug";
+        command.CommandText = $"""
+            UPDATE Athletes
+            SET AgeGuesses = json_insert(
+                CASE WHEN json_type(AgeGuesses) = 'null' THEN '[]' ELSE AgeGuesses END,
+                '$[#]', json_object('TimestampUtc', @now, 'AgeGuess', @guess, '{ProfileImageIdProperty}', @imageId))
+            WHERE Key=@slug AND {CrowdAgeProfileImageIdColumn}=@imageId
+            RETURNING AgeGuesses;
+            """;
         command.Parameters.AddWithValue("@slug", slug);
+        command.Parameters.AddWithValue("@imageId", imageId);
+        command.Parameters.AddWithValue("@now", now.ToString("o"));
+        command.Parameters.AddWithValue("@guess", guess);
         if (command.ExecuteScalar() is not string history) return null;
 
-        var guesses = JsonSerializer.Deserialize<List<JsonObject>>(history) ?? [];
-        var ages = GetSortedGuesses(guesses, imageId);
-        double? previous = ages.Count > 0 ? GetMedian(ages) : null;
-        guesses.Add(new JsonObject
-        {
-            ["TimestampUtc"] = now.ToString("o"),
-            ["AgeGuess"] = guess,
-            [ProfileImageIdProperty] = imageId
-        });
-
-        command.CommandText = "UPDATE Athletes SET AgeGuesses=@ages WHERE Key=@slug";
-        command.Parameters.AddWithValue("@ages", JsonSerializer.Serialize(guesses));
-        if (command.ExecuteNonQuery() != 1) return null;
-
-        var index = ages.BinarySearch(guess);
-        ages.Insert(index < 0 ? ~index : index, guess);
-        return (previous, GetMedian(ages), ages.Count);
+        var ages = GetSortedGuesses(history, imageId);
+        var median = GetMedian(ages);
+        // Removing any one copy of this vote restores the exact previous
+        // distribution, including duplicate guesses and even-sized samples.
+        ages.RemoveAt(ages.BinarySearch(guess));
+        return (ages.Count == 0 ? null : GetMedian(ages), median, ages.Count + 1);
     }
 
     /// <summary>
@@ -193,7 +194,7 @@ public partial class AthleteDataService
                 out var currentProfileImageId))
             return (0, 0);
 
-        return ReadCrowdStats(canonicalAthleteSlug, currentProfileImageId);
+        return ReadCrowdStats(canonicalAthleteSlug, currentProfileImageId) ?? default;
     }
 
     public bool TryGetCrowdStatsForProfileImage(
@@ -215,7 +216,8 @@ public partial class AthleteDataService
                 return false;
             }
 
-            stats = ReadCrowdStats(canonicalAthleteSlug, currentProfileImageId);
+            if (ReadCrowdStats(canonicalAthleteSlug, currentProfileImageId) is not { } current) return false;
+            stats = current;
             return true;
         }
         finally
@@ -224,19 +226,18 @@ public partial class AthleteDataService
         }
     }
 
-    private (double Median, int Count) ReadCrowdStats(
-        string canonicalAthleteSlug,
-        string profileImageId)
+    private (double Median, int Count)? ReadCrowdStats(string slug, string imageId)
     {
-        var agesJson = _db.Run(sqlite =>
+        // Recheck the same marker on every response, including replays.
+        var history = _db.Run(sqlite =>
         {
-            using var selectAgesJson = sqlite.CreateCommand();
-            selectAgesJson.CommandText =
-                "SELECT AgeGuesses FROM Athletes WHERE Key = @key";
-            selectAgesJson.Parameters.AddWithValue("@key", canonicalAthleteSlug);
-            return selectAgesJson.ExecuteScalar() as string;
+            using var command = sqlite.CreateCommand();
+            command.CommandText = $"SELECT AgeGuesses FROM Athletes WHERE Key=@slug AND {CrowdAgeProfileImageIdColumn}=@imageId";
+            command.Parameters.AddWithValue("@slug", slug);
+            command.Parameters.AddWithValue("@imageId", imageId);
+            return command.ExecuteScalar() as string;
         });
-        return agesJson is null ? default : CalculateCrowdStats(agesJson, profileImageId);
+        return history is null ? null : CalculateCrowdStats(history, imageId);
     }
 
     public bool TryGetProfileImageId(string athleteSlug, out string profileImageId)
@@ -270,22 +271,21 @@ public partial class AthleteDataService
 
     private static (double Median, int Count) CalculateCrowdStats(string agesJson, string profileImageId)
     {
-        var guesses = JsonSerializer.Deserialize<List<JsonObject>>(agesJson) ?? [];
-        var ages = GetSortedGuesses(guesses, profileImageId);
+        var ages = GetSortedGuesses(agesJson, profileImageId);
         return (GetMedian(ages), ages.Count);
     }
 
-    private static List<int> GetSortedGuesses(
-        IEnumerable<JsonObject> guesses,
-        string profileImageId)
+    private static List<int> GetSortedGuesses(string history, string imageId)
     {
-        var ages = guesses
-            .Where(node =>
-                node[ProfileImageIdProperty] is JsonValue imageIdValue &&
-                imageIdValue.TryGetValue<string>(out var guessProfileImageId) &&
-                string.Equals(guessProfileImageId, profileImageId, StringComparison.Ordinal))
-            .Select(node => node["AgeGuess"]!.GetValue<int>())
-            .ToList();
+        using var document = JsonDocument.Parse(history);
+        if (document.RootElement.ValueKind == JsonValueKind.Null) return [];
+        var ages = new List<int>(document.RootElement.GetArrayLength());
+        foreach (var entry in document.RootElement.EnumerateArray())
+        {
+            if (entry.TryGetProperty(ProfileImageIdProperty, out var id) &&
+                id.ValueKind == JsonValueKind.String && id.ValueEquals(imageId))
+                ages.Add(entry.GetProperty("AgeGuess"u8).GetInt32());
+        }
         ages.Sort();
         return ages;
     }
