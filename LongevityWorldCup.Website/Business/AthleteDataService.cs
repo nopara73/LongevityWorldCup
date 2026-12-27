@@ -16,6 +16,20 @@ public interface IAthleteSnapshotProvider
 {
     JsonArray GetAthletesSnapshot();
 
+    // Read-only views may share the scored field. Callers that change a result
+    // panel or any other source data must use a detached roster instead.
+    internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime day) =>
+        new(GetAthletesSnapshot(), day.Date, GetArchivedProfiles());
+
+    // Null rows mean the caller still has this exact roster. Providers without
+    // a publication cache can derive the validator from their detached copy.
+    internal (string ETag, JsonArray? Rows) GetAthletesIfChanged(string? knownETag)
+    {
+        var rows = GetAthletesSnapshot();
+        var tag = PublicGetCacheHeaders.BuildWeakJsonETag(rows);
+        return (tag, tag == knownETag ? null : rows);
+    }
+
     JsonObject? GetAthleteSnapshot(string slug) => AthleteDataService.FindAthleteBySlug(GetAthletesSnapshot(), slug);
 
     JsonArray GetArchivedProfiles() => [];
@@ -61,7 +75,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         new("ProfilePicThumb", "_thumb_sm", Size: 96, Quality: 70),
         new("ProfilePicLeaderboardThumb", "_thumb_md", Size: 320, Quality: 84)
     ];
-    private const int CrowdAgeLeaderboardMinimumGuessCount = 100;
     private static readonly TimeSpan GeneratedProfileAssetRetention = TimeSpan.FromDays(7);
     private const string ProfileImageIdProperty = "ProfileImageId";
     private const string LegacyWithoutProfileImageId = "legacy-without-profile-image";
@@ -197,8 +210,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
             // Reflect the missing files in public profiles and /health. An empty
             // source is not a new set of standings to compare against on recovery.
-            lock (_athletesJsonLock)
-                (_athletes, _archivedProfiles) = roster;
+            ReplaceRoster(roster);
             PushAthleteDirectoryToEvents(new ScoredRoster([], publishedAtUtc));
             _logger?.LogError("No athlete files found. Preserving saved competition results until the next reload.");
             return;
@@ -211,7 +223,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             _eventDataService.SyncAcceptedResultEvents(roster.Active, publishedAtUtc);
 
             var previous = (_athletes, _archivedProfiles);
-            (_athletes, _archivedProfiles) = roster;
+            ReplaceRoster(roster);
             try
             {
                 // Only startup can assign legacy guesses to a matching portrait.
@@ -227,7 +239,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             {
                 // SQLite operations have their own transactions. Never serve a
                 // partially hydrated in-memory roster when any of them fails.
-                (_athletes, _archivedProfiles) = previous;
+                ReplaceRoster(previous);
                 throw;
             }
         }
@@ -887,14 +899,14 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             if (url is null)
                 continue;
 
-            lock (_athletesJsonLock)
+            ChangeRoster(() =>
             {
                 if (ReferenceEquals(failure.Athlete.Parent, _athletes))
                 {
                     failure.Athlete[failure.Thumbnail.Property] = url;
                     recovered++;
                 }
-            }
+            });
         }
         _logger?.LogInformation("Recovered {RecoveredCount} of {FailedCount} portrait thumbnails in {ElapsedMs} ms.",
             recovered, failures.Count, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
@@ -1098,12 +1110,12 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             previousCrowdAge = result.PreviousMedian;
             if (result.Outcome != GuessOutcome.Recorded) return result.Outcome;
 
-            lock (_athletesJsonLock)
+            ChangeRoster(() =>
             {
                 var athlete = FindAthleteBySlugLocked(canonicalAthleteSlug)!;
                 athlete["CrowdCount"] = result.Count;
                 athlete["CrowdAge"] = result.Median;
-            }
+            });
 
             if (result.Queued)
             {
@@ -1193,7 +1205,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         });
         var stats = histories.ToDictionary(row => row.Slug, row => CalculateCrowdStats(row.Guesses, row.ImageId));
 
-        lock (_athletesJsonLock)
+        ChangeRoster(() =>
         {
             foreach (var athleteJson in _athletes.Concat(_archivedProfiles).OfType<JsonObject>())
             {
@@ -1202,7 +1214,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 athleteJson["CrowdAge"] = median;
                 athleteJson["CrowdCount"] = count;
             }
-        }
+        });
     }
 
     /// <summary>
@@ -1334,44 +1346,14 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     public bool TryGetCrowdAgeLeaderboardEntry(string athleteSlug, out CrowdAgeLeaderboardEntry entry)
     {
-        entry = null!;
-        var normalized = NormalizeAthleteSlug(athleteSlug);
-        if (string.IsNullOrWhiteSpace(normalized))
-            return false;
-
-        var sorted = CompetitionRanking.SortByCrowdAgeRules(GetCrowdAgeRankCandidates()).ToList();
-        var index = sorted.FindIndex(t => string.Equals(NormalizeAthleteSlug(t.Slug), normalized, StringComparison.Ordinal));
-        if (index < 0)
-            return false;
-
-        var candidate = sorted[index];
-        entry = new CrowdAgeLeaderboardEntry(
-            NormalizeAthleteSlug(candidate.Slug),
-            candidate.DisplayName ?? candidate.Name,
-            index + 1,
-            candidate.CrowdAge,
-            candidate.CrowdAgeReduction,
-            candidate.CrowdCount);
-        return true;
+        entry = GetPublicLeaderboard(DateTime.UtcNow).CrowdEntry(athleteSlug)!;
+        return entry is not null;
     }
 
     public bool TryGetAgeImprovementLeaderboardEntry(string athleteSlug, string clock, out AgeImprovementLeaderboardEntry entry)
     {
-        entry = null!;
-        var normalized = NormalizeAthleteSlug(athleteSlug);
-        if (string.IsNullOrWhiteSpace(normalized) ||
-            (!string.Equals(clock, "pheno", StringComparison.OrdinalIgnoreCase) &&
-             !string.Equals(clock, "bortz", StringComparison.OrdinalIgnoreCase)))
-            return false;
-
-        var ranked = GetAgeImprovementStandings(clock);
-        var candidate = ranked.FirstOrDefault(row =>
-            string.Equals(NormalizeAthleteSlug(row.Slug), normalized, StringComparison.Ordinal));
-        if (candidate is null)
-            return false;
-
-        entry = candidate with { Slug = normalized };
-        return true;
+        entry = GetPublicLeaderboard(DateTime.UtcNow).ImprovementEntry(athleteSlug, clock)!;
+        return entry is not null;
     }
 
     public bool TryGetRedemptionArcEntry(string athleteSlug, string clock, out AgeImprovementLeaderboardEntry entry)
@@ -1385,19 +1367,18 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     public bool TryGetBiologicalAgeLeaderboardEntry(string athleteSlug, string clock, out BiologicalAgeLeaderboardEntry entry)
     {
-        var normalized = NormalizeAthleteSlug(athleteSlug);
-        entry = GetBiologicalAgeLeaderboard(clock).FirstOrDefault(row => row.Slug == normalized)!;
+        entry = GetPublicLeaderboard(DateTime.UtcNow).BiologicalAgeEntry(athleteSlug, clock)!;
         return entry is not null;
     }
 
     internal IReadOnlyList<BiologicalAgeLeaderboardEntry> GetBiologicalAgeLeaderboard(string clock) =>
-        BuildBiologicalAgeLeaderboard(clock, GetAthletesSnapshot(), DateTime.UtcNow.Date);
+        GetPublicLeaderboard(DateTime.UtcNow).BiologicalAges(clock);
 
     internal static IReadOnlyList<BiologicalAgeLeaderboardEntry> BuildBiologicalAgeLeaderboard(
         string clock, JsonArray athletes, DateTime asOf) =>
         BuildBiologicalAgeLeaderboard(clock, PhenoStatsCalculator.BuildAll(athletes, asOf).Values);
 
-    private static IReadOnlyList<BiologicalAgeLeaderboardEntry> BuildBiologicalAgeLeaderboard(
+    internal static IReadOnlyList<BiologicalAgeLeaderboardEntry> BuildBiologicalAgeLeaderboard(
         string clock, IEnumerable<PhenoStatsCalculator.Result> scores)
     {
         if (!string.Equals(clock, "pheno", StringComparison.OrdinalIgnoreCase) &&
@@ -1450,7 +1431,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             int crowdCount = 0;
             if (o["CrowdCount"] is JsonValue cc && cc.TryGetValue<int>(out var cnt))
                 crowdCount = cnt;
-            if (crowdCount < CrowdAgeLeaderboardMinimumGuessCount && slug != includeSlug) continue;
+            if (crowdCount < CompetitionRanking.CrowdMinimumGuesses && slug != includeSlug) continue;
 
             if (AthleteBirthDate.ReadUtc(o) is not { } dobUtc)
                 continue;
@@ -1481,7 +1462,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         IEnumerable<CrowdAgeRankCandidate> field, DateTime now, string? votedSlug)
     {
         var current = CompetitionRanking.SortByCrowdAgeRules(
-                field.Where(candidate => candidate.CrowdCount >= CrowdAgeLeaderboardMinimumGuessCount))
+                field.Where(candidate => candidate.CrowdCount >= CompetitionRanking.CrowdMinimumGuesses))
             .Take(10)
             .Select((candidate, index) => (Candidate: candidate, Place: index + 1))
             .ToDictionary(row => row.Candidate.Slug, StringComparer.Ordinal);
@@ -1527,9 +1508,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return EventDataService.QueueCrowdAgeTop10Changes(sqlite, transaction,
             [(votedSlug, now, subject.Place, from, displaced, subject.Candidate.CrowdAge, subject.Candidate.CrowdCount)], now);
     }
-
-    private IReadOnlyList<AgeImprovementLeaderboardEntry> GetAgeImprovementStandings(string clock) =>
-        AgeImprovementRanking.Rank(PhenoStatsCalculator.BuildAll(GetAthletesSnapshot(), DateTime.UtcNow.Date).Values, clock);
 
     private static void SyncAgeImprovementTop10Placements(
         SqliteConnection sqlite, SqliteTransaction tx, string clock, string placementColumn,
@@ -1843,140 +1821,42 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return variants.Where(v => !string.IsNullOrWhiteSpace(v)).ToArray();
     }
 
-    public IReadOnlyList<string> GetTop3SlugsForLeague(string leagueSlug)
+    public IReadOnlyList<string> GetTop3SlugsForLeague(string leagueSlug) =>
+        LeagueField(leagueSlug).Take(3).Select(a => a.Row.Slug).ToArray();
+
+    public int GetLeagueFieldSize(string leagueSlug) => LeagueField(leagueSlug).Count();
+
+    public int GetLeagueBortzFieldSize(string leagueSlug) => LeagueField(leagueSlug, requireBortz: true).Count();
+
+    public IReadOnlyList<string> GetLeagueSlugsInRankOrder(string leagueSlug, bool requireBortz = false) =>
+        LeagueField(leagueSlug, requireBortz).Select(a => a.Row.Slug).ToArray();
+
+    private IEnumerable<PublicAthlete> LeagueField(string leagueSlug, bool requireBortz = false)
     {
-        return GetLeagueSlugsInRankOrder(leagueSlug)
-            .Take(3)
-            .ToList();
-    }
+        if (string.Equals(leagueSlug, "pheno-improvement", StringComparison.OrdinalIgnoreCase))
+            leagueSlug = "improvement";
+        var view = LeaderboardViewCatalog.Find(leagueSlug);
+        if (view is null) return [];
 
-    public int GetLeagueFieldSize(string leagueSlug)
-    {
-        return GetLeagueSlugsInRankOrder(leagueSlug).Count;
-    }
-
-    public int GetLeagueBortzFieldSize(string leagueSlug)
-    {
-        return GetLeagueSlugsInRankOrder(leagueSlug, requireBortz: true).Count;
-    }
-
-    public IReadOnlyList<string> GetLeagueSlugsInRankOrder(string leagueSlug, bool requireBortz = false)
-    {
-        if (string.Equals(leagueSlug, "bortz", StringComparison.OrdinalIgnoreCase))
-            return GetLeagueSlugsInRankOrder("ultimate", requireBortz: true);
-
-        if (string.Equals(leagueSlug, "pheno", StringComparison.OrdinalIgnoreCase))
-        {
-            // The Pheno view includes the same field as Ultimate, without the Pro-first rule.
-            var stats = PhenoStatsCalculator.BuildAll(GetAthletesSnapshot(), DateTime.UtcNow.Date);
-            return CompetitionRanking.SortByCompetitionRules(stats.Values
-                    .Where(result => result.DobUtc.HasValue)
-                    .Select(result => new CompetitionRankCandidate(
-                        result.Slug, result.Name, false, result.AgeReduction ?? 0, result.DobUtc!.Value)))
-                .Select(candidate => candidate.Slug)
-                .ToList();
-        }
-
-        if (!requireBortz && string.Equals(leagueSlug, "crowd", StringComparison.OrdinalIgnoreCase))
-        {
-            return CompetitionRanking.SortByCrowdAgeRules(GetCrowdAgeRankCandidates())
-                .Select(t => t.Slug)
-                .ToList();
-        }
-
-        if (!requireBortz &&
-            (string.Equals(leagueSlug, "improvement", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(leagueSlug, "pheno-improvement", StringComparison.OrdinalIgnoreCase)))
-        {
-            return GetAgeImprovementStandings("pheno")
-                .Select(t => t.Slug)
-                .ToList();
-        }
-
-        if (!requireBortz && string.Equals(leagueSlug, "bortz-improvement", StringComparison.OrdinalIgnoreCase))
-        {
-            return GetAgeImprovementStandings("bortz")
-                .Select(t => t.Slug)
-                .ToList();
-        }
-
-        var snapshot = GetAthletesSnapshot();
-        var order = BuildRankingsOrder(snapshot, DateTime.UtcNow);
-        if (order.Count == 0) return Array.Empty<string>();
-        if (string.Equals(leagueSlug, "ultimate", StringComparison.OrdinalIgnoreCase))
-        {
-            return order.OfType<JsonObject>()
-                .Where(o => !requireBortz || o["LowestBortzAge"] is JsonValue)
-                .Select(o => o["AthleteSlug"]?.GetValue<string>())
-                .Where(s => !string.IsNullOrWhiteSpace(s))
-                .Cast<string>()
-                .ToList();
-        }
-
-        var divisionBySlug = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var generationBySlug = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var exclusiveBySlug = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var o in snapshot.OfType<JsonObject>())
-        {
-            var slug = o["AthleteSlug"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(slug)) continue;
-            var div = o["Division"]?.GetValue<string>();
-            if (!string.IsNullOrWhiteSpace(div)) divisionBySlug[slug] = div;
-            var gen = GenerationResolver.ResolveFromAthleteJson(o);
-            if (!string.IsNullOrWhiteSpace(gen)) generationBySlug[slug] = gen;
-            var ex = o["ExclusiveLeague"]?.GetValue<string>();
-            if (!string.IsNullOrWhiteSpace(ex)) exclusiveBySlug[slug] = ex;
-        }
-
-        string? targetDivision = leagueSlug?.ToLowerInvariant() switch { "mens" => "Men's", "womens" => "Women's", "open" => "Open", _ => null };
-        string? targetGeneration = leagueSlug?.ToLowerInvariant() switch
-        {
-            "16th-century" => "16th Century",
-            "silent-generation" => "Silent Generation",
-            "baby-boomers" => "Baby Boomers",
-            "gen-x" => "Gen X",
-            "millennials" => "Millennials",
-            "gen-z" => "Gen Z",
-            "gen-alpha" => "Gen Alpha",
-            _ => null
-        };
-        string? targetExclusive = string.Equals(leagueSlug, "prosperan", StringComparison.OrdinalIgnoreCase) ? "Prosperan" : null;
-        var isAmateur = string.Equals(leagueSlug, "amateur", StringComparison.OrdinalIgnoreCase);
-        if (targetDivision == null && targetGeneration == null && targetExclusive == null && !isAmateur)
-            return Array.Empty<string>();
-
-        var list = new List<string>();
-        foreach (var o in order.OfType<JsonObject>())
-        {
-            var slug = o["AthleteSlug"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(slug)) continue;
-            if (requireBortz && o["LowestBortzAge"] is not JsonValue) continue;
-            var match = targetDivision != null && divisionBySlug.TryGetValue(slug, out var d) && string.Equals(d, targetDivision, StringComparison.OrdinalIgnoreCase)
-                || targetGeneration != null && generationBySlug.TryGetValue(slug, out var g) && string.Equals(g, targetGeneration, StringComparison.OrdinalIgnoreCase)
-                || targetExclusive != null && exclusiveBySlug.TryGetValue(slug, out var e) && string.Equals(e, targetExclusive, StringComparison.OrdinalIgnoreCase)
-                || isAmateur && o["LowestBortzAge"] is not JsonValue;
-            if (match)
-                list.Add(slug);
-        }
-
-        return list;
+        // Preserve the sample used for social posts. Pheno uses the full
+        // field. Crowd and improvement have no separate Bortz sample.
+        if (requireBortz && view.Slug is "crowd" or "improvement" or "bortz-improvement") return [];
+        var field = GetPublicLeaderboard(DateTime.UtcNow).Order(view.Slug);
+        return requireBortz && view.Slug != "pheno" ? field.Where(a => a.IsPro) : field;
     }
 
     private void HydrateStandingsIntoAthletesJson(ScoredRoster standings, IReadOnlyDictionary<string, DateTime> joinDates)
     {
         var cutoffUtc = DateTime.UtcNow - NewAthleteWindow;
-        lock (_athletesJsonLock)
+        UpdateAthletesJsonInPlace(athlete =>
         {
-            foreach (var athlete in _athletes.OfType<JsonObject>())
-            {
-                var slug = athlete["AthleteSlug"]!.GetValue<string>();
-                standings.Scores.TryGetValue(slug, out var stats);
-                SetImprovement(athlete, "PhenoAgeImprovementFromWorst", stats?.PhenoAgeImprovementFromWorst);
-                SetImprovement(athlete, "BortzAgeImprovementFromWorst", stats?.BortzAgeImprovementFromWorst);
-                athlete["IsNew"] = joinDates.TryGetValue(slug, out var joinedAt) && joinedAt >= cutoffUtc;
-                athlete["CurrentPlacement"] = standings.Ranks.TryGetValue(slug, out var rank) ? rank : null;
-            }
-        }
+            var slug = athlete["AthleteSlug"]!.GetValue<string>();
+            standings.Scores.TryGetValue(slug, out var stats);
+            SetImprovement(athlete, "PhenoAgeImprovementFromWorst", stats?.PhenoAgeImprovementFromWorst);
+            SetImprovement(athlete, "BortzAgeImprovementFromWorst", stats?.BortzAgeImprovementFromWorst);
+            athlete["IsNew"] = joinDates.TryGetValue(slug, out var joinedAt) && joinedAt >= cutoffUtc;
+            athlete["CurrentPlacement"] = standings.Ranks.TryGetValue(slug, out var rank) ? rank : null;
+        });
 
         static void SetImprovement(JsonObject athlete, string key, double? improvement)
         {
@@ -2000,78 +1880,50 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
     }
 
-    // badges from BadgeAwards -> injected into athlete JSON objects
     private void HydrateBadgesIntoAthletesJson()
     {
-        // Schema (BadgeAwards): BadgeLabel, LeagueCategory, LeagueValue, Place, AthleteSlug, DefinitionHash, UpdatedAt
-        var byAthlete = new Dictionary<string, JsonArray>(StringComparer.OrdinalIgnoreCase);
-
-        try
+        // Finish the read before changing any profile. DatabaseManager can
+        // retry the entire callback, so each attempt owns its result.
+        var byAthlete = _db.Run(sqlite =>
         {
-            _db.Run(sqlite =>
+            var awards = new Dictionary<string, JsonArray>(StringComparer.OrdinalIgnoreCase);
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "SELECT BadgeLabel, LeagueCategory, LeagueValue, Place, AthleteSlug FROM BadgeAwards";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
             {
-                using var cmd = sqlite.CreateCommand();
-                cmd.CommandText = "SELECT BadgeLabel, LeagueCategory, LeagueValue, Place, AthleteSlug FROM BadgeAwards";
-                using var r = cmd.ExecuteReader();
+                var slug = reader.GetString(4);
+                if (!awards.TryGetValue(slug, out var list))
+                    awards[slug] = list = [];
 
-                while (r.Read())
+                list.Add(new JsonObject
                 {
-                    var label = r.GetString(0);
-                    var cat = r.GetString(1);
-                    var val = r.IsDBNull(2) ? null : r.GetString(2);
-                    int? place = r.IsDBNull(3) ? (int?)null : r.GetInt32(3);
-                    var slug = r.GetString(4);
-
-                    if (!byAthlete.TryGetValue(slug, out var list))
-                    {
-                        list = new JsonArray();
-                        byAthlete[slug] = list;
-                    }
-
-                    var badge = new JsonObject
-                    {
-                        ["Label"] = label,
-                        ["LeagueCategory"] = cat,
-                        ["LeagueValue"] = val is null ? null : JsonValue.Create(val),
-                        ["Place"] = place is int p ? JsonValue.Create(p) : null
-                    };
-                    list.Add(badge);
-                }
-            });
-        }
-        catch (SqliteException ex) when (ex.SqliteErrorCode == 1 /* no such table: BadgeAwards */)
-        {
-            // If BadgeAwards doesn't exist yet, we leave badges empty.
-        }
-
-        lock (_athletesJsonLock)
-        {
-            foreach (var athleteJson in _athletes.OfType<JsonObject>())
-            {
-                var slug = athleteJson["AthleteSlug"]?.GetValue<string>();
-                if (string.IsNullOrWhiteSpace(slug))
-                {
-                    athleteJson["Badges"] = new JsonArray();
-                    continue;
-                }
-
-                if (byAthlete.TryGetValue(slug, out var arr))
-                    athleteJson["Badges"] = arr;
-                else
-                    athleteJson["Badges"] = new JsonArray();
+                    ["Label"] = reader.GetString(0),
+                    ["LeagueCategory"] = reader.GetString(1),
+                    ["LeagueValue"] = reader.IsDBNull(2) ? null : reader.GetString(2),
+                    ["Place"] = reader.IsDBNull(3) ? null : reader.GetInt32(3)
+                });
             }
-        }
+            return awards;
+        });
+
+        UpdateAthletesJsonInPlace(athlete =>
+        {
+            var slug = athlete["AthleteSlug"]?.GetValue<string>();
+            athlete["Badges"] = !string.IsNullOrWhiteSpace(slug) && byAthlete.TryGetValue(slug, out var badges)
+                ? badges : new JsonArray();
+        });
     }
 
     public void UpdateAthletesJsonInPlace(Action<JsonObject> mutator)
     {
         if (mutator is null) throw new ArgumentNullException(nameof(mutator));
 
-        lock (_athletesJsonLock)
+        ChangeRoster(() =>
         {
             foreach (var o in _athletes.OfType<JsonObject>())
                 mutator(o);
-        }
+        });
     }
 
     // Rank and badge events are written in separate transactions during reload.
@@ -2578,7 +2430,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         SqliteConnection sqlite, SqliteTransaction tx, IReadOnlyDictionary<string, string> signatures)
     {
         var signatureJson = JsonSerializer.Serialize(signatures);
-        AthleteDataCorrections.EnsureTrackingTable(sqlite, tx);
 
         using var select = sqlite.CreateCommand();
         select.Transaction = tx;

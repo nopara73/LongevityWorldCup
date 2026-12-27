@@ -221,6 +221,8 @@ public sealed class CrowdAgeProfileImageTests
         using var factory = CreateFactory(workspace);
         var athletes = factory.Services.GetRequiredService<AthleteDataService>();
         Assert.True(athletes.TryGetProfileImageId(AthleteSlug, out var imageId));
+        using var client = factory.CreateClient();
+        using var before = await client.GetAsync("/api/data/athletes");
 
         (int Guess, double? Previous) Record(int guess)
         {
@@ -233,6 +235,15 @@ public sealed class CrowdAgeProfileImageTests
         var second = Assert.Single(rounds, round => round.Previous.HasValue);
         Assert.Equal((double)first.Guess, second.Previous);
         Assert.Equal((48d, 2), athletes.GetCrowdStats(AthleteSlug));
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/data/athletes");
+        request.Headers.IfNoneMatch.Add(before.Headers.ETag!);
+        using var after = await client.SendAsync(request);
+        Assert.Equal(System.Net.HttpStatusCode.OK, after.StatusCode);
+        Assert.NotEqual(before.Headers.ETag, after.Headers.ETag);
+        var profile = Assert.Single(JsonNode.Parse(await after.Content.ReadAsByteArrayAsync())!.AsArray());
+        Assert.Equal(2, profile!["CrowdCount"]!.GetValue<int>());
+        Assert.Equal(48, profile["CrowdAge"]!.GetValue<double>());
     }
 
     [Theory]

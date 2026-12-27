@@ -586,8 +586,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             try
             {
                 var path = GetRequestCanonicalPath(context);
-                var asOf = DateTime.UtcNow.Date;
                 var snapshot = GetPublicLeaderboardSnapshot(context);
+                var asOf = snapshot.AsOf;
                 var selection = pageSelection ?? (IsLeaderboardDocument(path)
                     ? snapshot.Select(IsAthleteRoute(path) ? "/" : path, context.Request.Query)
                     : null);
@@ -646,7 +646,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     if (isPreview)
                     {
                         var visible = table.Rows.Take(10).ToList();
-                        var podium = snapshot.Select("/", QueryCollection.Empty).Snapshot;
+                        var podium = selection.IsDefault ? table : snapshot.Select("/", QueryCollection.Empty).Snapshot;
                         if (path == "/" && IsHomepageRequest(context) && selection.IsDefault &&
                             podium.Rows.FirstOrDefault()?.LeaderboardThumbnailUrl is { Length: > 0 } portrait)
                             championPortrait = portrait;
@@ -673,7 +673,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         html = context.Request.Query["guessmyage"].FirstOrDefault() == "1"
                             ? PublicProfileHtmlRenderer.RenderLoading(html, athlete.Row.RouteSlug)
                             : PublicProfileHtmlRenderer.Render(html, snapshot, athlete, asOf);
-                    else if (athleteSnapshots.GetArchivedProfile(AthleteSlug.Normalize(slug)) is { } profile)
+                    else if (snapshot.GetArchivedProfile(AthleteSlug.Normalize(slug)) is { } profile)
                         html = PublicProfileHtmlRenderer.RenderArchive(html, snapshot, profile, asOf);
                 }
                 return html;
@@ -690,7 +690,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         {
             const string key = "Lwc.PublicLeaderboardSnapshot";
             if (context.Items[key] is PublicLeaderboardSnapshot snapshot) return snapshot;
-            snapshot = new PublicLeaderboardSnapshot(athleteSnapshots.GetAthletesSnapshot(), DateTime.UtcNow.Date, athleteSnapshots.GetArchivedProfiles());
+            snapshot = athleteSnapshots.GetPublicLeaderboard(DateTime.UtcNow);
             context.Items[key] = snapshot;
             return snapshot;
         }
@@ -1426,8 +1426,9 @@ $@"<div id=""{AthleteDialogRuntimeId}""
 
             // An athlete can lose eligibility for a shared ranking while the profile stays public.
             // Use the current profile card without changing the fallback page's indexing policy.
-            var hasRequestedCard = _athleteOgImages.TryGetCurrentPayload(rawSlug, rawContext, out var payload);
-            if (!hasRequestedCard && (string.IsNullOrWhiteSpace(rawContext) || !_athleteOgImages.TryGetCurrentPayload(rawSlug, out payload)))
+            var field = GetPublicLeaderboardSnapshot(context);
+            var hasRequestedCard = _athleteOgImages.TryGetCurrentPayload(field, rawSlug, rawContext, out var payload);
+            if (!hasRequestedCard && (string.IsNullOrWhiteSpace(rawContext) || !_athleteOgImages.TryGetCurrentPayload(field, rawSlug, null, out payload)))
                 return false;
 
             var canonicalPath = $"/athlete/{payload.RouteSlug}";

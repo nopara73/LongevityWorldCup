@@ -74,14 +74,17 @@ public sealed class AthleteOgImageService
     public bool TryGetCurrentPayload(string rawSlug, string? rawLeagueContext, out AthleteOgPayload payload)
     {
         payload = null!;
-        if (string.IsNullOrWhiteSpace(rawSlug))
-            return false;
+        return !string.IsNullOrWhiteSpace(rawSlug) &&
+            TryGetCurrentPayload(_athletes.GetPublicLeaderboard(DateTime.UtcNow), rawSlug, rawLeagueContext, out payload);
+    }
 
+    internal bool TryGetCurrentPayload(PublicLeaderboardSnapshot field, string rawSlug, string? rawLeagueContext, out AthleteOgPayload payload)
+    {
+        payload = null!;
         var normalized = AthleteSlug.Normalize(rawSlug);
-        var today = DateTime.UtcNow.Date;
         var leagueSlug = ResolveLeagueSlugOrDefault(rawLeagueContext);
 
-        var snapshot = _athletes.GetAthletesSnapshot();
+        var snapshot = field.Source;
         var athleteJson = snapshot
             .OfType<JsonObject>()
             .FirstOrDefault(o => string.Equals(
@@ -90,7 +93,7 @@ public sealed class AthleteOgImageService
                 StringComparison.Ordinal));
         if (athleteJson is null)
         {
-            if (_athletes.GetArchivedProfile(normalized) is not { } profile) return false;
+            if (field.GetArchivedProfile(normalized) is not { } profile) return false;
             var archivedName = profile["DisplayName"]?.GetValue<string>() ?? profile["Name"]!.GetValue<string>();
             if (profile["Disqualification"]?["Deceased"]?.GetValue<bool>() == true) archivedName += " †";
             const string heading = "Official ruling";
@@ -109,30 +112,27 @@ public sealed class AthleteOgImageService
             ? athleteName!.Trim()
             : AthleteSlug.ToDisplayName(rawSlug);
 
-        if (TryBuildSpecialLeaderboardPayload(normalized, rawLeagueContext, athlete, name, snapshot, today, out payload))
+        if (TryBuildSpecialLeaderboardPayload(normalized, rawLeagueContext, athlete, name, field, out payload))
             return true;
         if (IsSpecialLeaderboardContext(rawLeagueContext))
             return false;
 
-        var rankings = AthleteDataService.BuildRankingsOrder(snapshot, today);
-        if (!TryGetRankRowForLeague(normalized, leagueSlug, rankings, snapshot, out var rankingRow, out var rank))
+        // A shared cohort can stop matching after an athlete changes tracks.
+        // Keep the official Ultimate position as the fallback.
+        var standing = PublicLeaderboardSnapshot.LeagueFilters.ContainsKey(leagueSlug)
+            ? field.Standing(normalized, leagueSlug) : null;
+        if (standing is null)
         {
-            // Robust fallback for invalid/mismatched context links.
             leagueSlug = "ultimate";
-            if (!TryGetRankRowForLeague(normalized, leagueSlug, rankings, snapshot, out rankingRow, out rank))
-                return false;
+            standing = field.Standing(normalized, leagueSlug);
         }
+        if (standing is not { } current) return false;
 
-        var nameFromRanking = rankingRow["Name"]?.GetValue<string>();
-        if (string.IsNullOrWhiteSpace(athleteName) && !string.IsNullOrWhiteSpace(nameFromRanking))
-            name = nameFromRanking!.Trim();
+        var (competitor, rank) = current;
+        if (string.IsNullOrWhiteSpace(athleteName) && !string.IsNullOrWhiteSpace(competitor.Stats.Name))
+            name = competitor.Stats.Name.Trim();
 
-        var ageReductionFromRanking = GetDouble(rankingRow, "AgeDifference") ?? 0d;
-        var stats = PhenoStatsCalculator.Compute(athlete, today);
-        var hasBortzRaw = stats.BortzAgeReduction.HasValue && double.IsFinite(stats.BortzAgeReduction.Value);
-        var ageReduction = hasBortzRaw
-            ? stats.BortzAgeReduction!.Value
-            : stats.AgeReduction ?? ageReductionFromRanking;
+        var ageReduction = competitor.Row.EffectiveAgeReductionYears ?? 0d;
         var leagueName = ResolveLeagueDisplayName(leagueSlug);
         var profilePicUrl = athlete["ProfilePic"]?.GetValue<string>();
         var profileImageId = athlete["ProfileImageId"]?.GetValue<string>();
@@ -349,8 +349,7 @@ public sealed class AthleteOgImageService
         string? rawLeagueContext,
         JsonObject athlete,
         string name,
-        JsonArray snapshot,
-        DateTime today,
+        PublicLeaderboardSnapshot field,
         out AthleteOgPayload payload)
     {
         payload = null!;
@@ -365,8 +364,7 @@ public sealed class AthleteOgImageService
             string.Equals(context, "chronological-youngest", StringComparison.OrdinalIgnoreCase))
         {
             var oldestFirst = string.Equals(context, "chronological-oldest", StringComparison.OrdinalIgnoreCase);
-            var ranked = PhenoStatsCalculator.BuildAll(snapshot, today)
-                .Values
+            var ranked = field.Scores
                 .Where(result =>
                     result.DobUtc.HasValue &&
                     result.ChronoAge.HasValue &&
@@ -463,7 +461,7 @@ public sealed class AthleteOgImageService
             string.Equals(context, "bortz", StringComparison.OrdinalIgnoreCase))
         {
             var clock = string.Equals(context, "bortz", StringComparison.OrdinalIgnoreCase) ? "bortz" : "pheno";
-            if (!_athletes.TryGetBiologicalAgeLeaderboardEntry(normalizedSlug, clock, out var entry))
+            if (field.BiologicalAgeEntry(normalizedSlug, clock) is not { } entry)
                 return false;
 
             var biologicalAgeLeagueSlug = entry.Clock;
@@ -507,7 +505,7 @@ public sealed class AthleteOgImageService
 
         if (string.Equals(context, "crowd", StringComparison.OrdinalIgnoreCase))
         {
-            if (!_athletes.TryGetCrowdAgeLeaderboardEntry(normalizedSlug, out var entry))
+            if (field.CrowdEntry(normalizedSlug) is not { } entry)
                 return false;
 
             var metricValue = entry.CrowdAge.ToString("0.#", CultureInfo.InvariantCulture);
@@ -553,7 +551,7 @@ public sealed class AthleteOgImageService
         };
         if (baselineImprovementClock is not null)
         {
-            if (!_athletes.TryGetRedemptionArcEntry(normalizedSlug, baselineImprovementClock, out var entry))
+            if (field.ImprovementEntry(normalizedSlug, baselineImprovementClock) is not { Improvement: < 0 } entry)
                 return false;
 
             var isBortz = string.Equals(baselineImprovementClock, "bortz", StringComparison.OrdinalIgnoreCase);
@@ -602,7 +600,7 @@ public sealed class AthleteOgImageService
         if (improvementClock is null)
             return false;
 
-        if (!_athletes.TryGetAgeImprovementLeaderboardEntry(normalizedSlug, improvementClock, out var improvementEntry))
+        if (field.ImprovementEntry(normalizedSlug, improvementClock) is not { } improvementEntry)
             return false;
 
         var leagueSlug = string.Equals(improvementClock, "bortz", StringComparison.OrdinalIgnoreCase)
@@ -721,110 +719,6 @@ public sealed class AthleteOgImageService
             : "Ultimate League";
     }
 
-    private static bool TryGetRankRowForLeague(
-        string normalizedAthleteSlug,
-        string leagueSlug,
-        JsonArray rankings,
-        JsonArray snapshot,
-        out JsonObject rankingRow,
-        out int rank)
-    {
-        rankingRow = null!;
-        rank = 0;
-
-        var divisionBySlug = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var generationBySlug = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var exclusiveBySlug = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var o in snapshot.OfType<JsonObject>())
-        {
-            var slug = AthleteSlug.Normalize(o["AthleteSlug"]?.GetValue<string>());
-            if (string.IsNullOrWhiteSpace(slug))
-                continue;
-
-            var div = o["Division"]?.GetValue<string>();
-            if (!string.IsNullOrWhiteSpace(div))
-                divisionBySlug[slug] = div;
-
-            var gen = GenerationResolver.ResolveFromAthleteJson(o);
-            if (!string.IsNullOrWhiteSpace(gen))
-                generationBySlug[slug] = gen;
-
-            var ex = o["ExclusiveLeague"]?.GetValue<string>();
-            if (!string.IsNullOrWhiteSpace(ex))
-                exclusiveBySlug[slug] = ex;
-        }
-
-        foreach (var row in rankings.OfType<JsonObject>())
-        {
-            var rowSlug = AthleteSlug.Normalize(row["AthleteSlug"]?.GetValue<string>());
-            if (string.IsNullOrWhiteSpace(rowSlug))
-                continue;
-
-            if (!IsAthleteInLeague(row, rowSlug, leagueSlug, divisionBySlug, generationBySlug, exclusiveBySlug))
-                continue;
-
-            rank++;
-            if (!string.Equals(rowSlug, normalizedAthleteSlug, StringComparison.Ordinal))
-                continue;
-
-            rankingRow = row;
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool IsAthleteInLeague(
-        JsonObject rankingRow,
-        string normalizedSlug,
-        string leagueSlug,
-        IReadOnlyDictionary<string, string> divisionBySlug,
-        IReadOnlyDictionary<string, string> generationBySlug,
-        IReadOnlyDictionary<string, string> exclusiveBySlug)
-    {
-        if (string.Equals(leagueSlug, "ultimate", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        string? targetDivision = leagueSlug switch
-        {
-            "mens" => "Men's",
-            "womens" => "Women's",
-            "open" => "Open",
-            _ => null
-        };
-
-        string? targetGeneration = leagueSlug switch
-        {
-            "16th-century" => "16th Century",
-            "silent-generation" => "Silent Generation",
-            "baby-boomers" => "Baby Boomers",
-            "gen-x" => "Gen X",
-            "millennials" => "Millennials",
-            "gen-z" => "Gen Z",
-            "gen-alpha" => "Gen Alpha",
-            _ => null
-        };
-
-        string? targetExclusive = string.Equals(leagueSlug, "prosperan", StringComparison.OrdinalIgnoreCase)
-            ? "Prosperan"
-            : null;
-
-        var isAmateur = string.Equals(leagueSlug, "amateur", StringComparison.OrdinalIgnoreCase);
-
-        var divisionMatch = targetDivision is not null
-                            && divisionBySlug.TryGetValue(normalizedSlug, out var division)
-                            && string.Equals(division, targetDivision, StringComparison.OrdinalIgnoreCase);
-        var generationMatch = targetGeneration is not null
-                              && generationBySlug.TryGetValue(normalizedSlug, out var generation)
-                              && string.Equals(generation, targetGeneration, StringComparison.OrdinalIgnoreCase);
-        var exclusiveMatch = targetExclusive is not null
-                             && exclusiveBySlug.TryGetValue(normalizedSlug, out var exclusive)
-                             && string.Equals(exclusive, targetExclusive, StringComparison.OrdinalIgnoreCase);
-        var amateurMatch = isAmateur && rankingRow["LowestBortzAge"] is not JsonValue;
-
-        return divisionMatch || generationMatch || exclusiveMatch || amateurMatch;
-    }
-
     private static string BuildRenderPrefix(string internalSlug, string leagueSlug)
     {
         return $"{internalSlug}-{leagueSlug}";
@@ -856,13 +750,6 @@ public sealed class AthleteOgImageService
         {
             _log.LogDebug(ex, "Failed to cleanup stale OG renders for {RenderPrefix}", renderPrefix);
         }
-    }
-
-    private static double? GetDouble(JsonObject obj, string key)
-    {
-        if (obj[key] is JsonValue jv && jv.TryGetValue<double>(out var v))
-            return v;
-        return null;
     }
 
     private static string NormalizeContextSlug(string? context)
