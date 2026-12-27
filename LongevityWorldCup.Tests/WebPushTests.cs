@@ -502,6 +502,109 @@ public sealed class WebPushTests
     }
 
     [Fact]
+    public void FlagAnnouncementsFitAfterJsonEscapingWithoutSplittingAFlag()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        const string flag = "🇭🇺";
+        var flags = string.Concat(Enumerable.Repeat(flag, 240));
+        var payload = WebPushAnnouncementService.BuildPayload(new("flag", flags + "\n\n" + flags, true, "", null), new(fixture.Env));
+        var bytes = Encoding.UTF8.GetByteCount(payload);
+        Assert.True(bytes <= WebPushTransport.MaxPayloadBytes, $"Serialized payload was {bytes} bytes.");
+        using var document = JsonDocument.Parse(payload);
+        foreach (var field in new[] { "title", "body" })
+        {
+            var text = document.RootElement.GetProperty(field).GetString()!;
+            Assert.StartsWith(flag, text);
+            Assert.EndsWith("…", text);
+            Assert.Equal(string.Concat(Enumerable.Repeat(flag, (text.Length - 1) / flag.Length)), text[..^1]);
+        }
+        Assert.Equal("/events?event=flag", document.RootElement.GetProperty("url").GetString());
+    }
+
+    [Theory]
+    [InlineData(12)]
+    [InlineData(5000)]
+    public void LandingPageQueryKeepsThePageAndMessage(int length)
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var message = "[Meet the team](https://longevityworldcup.com/rejuvenation-olympics?via="
+            + new string('a', length) + ")\n\nThe announcement";
+        var payload = WebPushAnnouncementService.BuildPayload(new("jump", message, true, "", null), new(fixture.Env));
+        Assert.True(Encoding.UTF8.GetByteCount(payload) <= WebPushTransport.MaxPayloadBytes);
+        using var document = JsonDocument.Parse(payload);
+        Assert.Equal("/rejuvenation-olympics", document.RootElement.GetProperty("url").GetString());
+        Assert.Equal("The announcement", document.RootElement.GetProperty("body").GetString());
+    }
+
+    [Theory]
+    [InlineData("truncated")]
+    [InlineData("wrong event")]
+    [InlineData("oversized")]
+    public async Task DamagedPayloadDoesNotBlockTheNextAnnouncement(string problem)
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var store = new WebPushStore(fixture.Database);
+        store.Subscribe(Subscription(), clock.GetUtcNow().AddMinutes(-1));
+        var targets = new CustomEventDeliveryTargets(false, false, false, false, false, SendToWebPush: true);
+        var damaged = fixture.Events.CreateCustomEvent("Broken", "", clock.GetUtcNow().UtcDateTime.AddMinutes(-1), deliveryTargets: targets);
+        var invalid = problem switch
+        {
+            "truncated" => "{",
+            "wrong event" => """{"id":"another","title":"Other event","body":"Not for this audience","url":"/events"}""",
+            _ => new string('{', 4500)
+        };
+        store.Prepare(Assert.Single(store.Pending()), invalid, clock.GetUtcNow());
+        var valid = fixture.Events.CreateCustomEvent("Other", "Another update", deliveryTargets: targets);
+        var sent = 0;
+        var service = new WebPushAnnouncementService(fixture.Events, store,
+            Transport(Configured(), _ => { sent++; return new(HttpStatusCode.Created); }),
+            new(fixture.Database), new(fixture.Env), NullLogger<WebPushAnnouncementService>.Instance,
+            clock, fixture.Athletes, fixture.ThreadsEvents);
+
+        await service.DispatchAsync();
+
+        Assert.Empty(store.Pending());
+        Assert.Equal(1, sent);
+        Assert.Equal(0, store.Progress(damaged).Accepted);
+        Assert.Equal((0, 1, 1), store.Progress(valid));
+    }
+
+    [Fact]
+    public async Task OversizedFrozenNotificationCanBeDeliveredWithoutChangingItsAudienceOrTextSource()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var store = new WebPushStore(fixture.Database);
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        store.Subscribe(Subscription(), clock.GetUtcNow().AddMinutes(-1));
+        var id = fixture.Events.CreateCustomEvent("Example", "Earlier release",
+            deliveryTargets: new(false, false, false, false, false, SendToWebPush: true));
+        var saved = JsonSerializer.Serialize(new
+        {
+            id, title = "Standings", body = string.Concat(Enumerable.Repeat("🇭🇺", 170)),
+            url = "/events?event=" + id, image = (string?)null, icon = "/assets/favicon-192x192.png"
+        });
+        Assert.True(Encoding.UTF8.GetByteCount(saved) > WebPushTransport.MaxPayloadBytes);
+        using var fitted = JsonDocument.Parse(WebPushAnnouncementService.FitPayload(saved));
+        Assert.Equal("Standings", fitted.RootElement.GetProperty("title").GetString());
+        Assert.StartsWith("🇭🇺", fitted.RootElement.GetProperty("body").GetString());
+        Assert.Equal("/events?event=" + id, fitted.RootElement.GetProperty("url").GetString());
+        store.Prepare(Assert.Single(store.Pending()), saved, clock.GetUtcNow());
+        store.Subscribe(Subscription("https://fcm.googleapis.com/send/late"), clock.GetUtcNow().AddMinutes(1));
+        var sent = 0;
+        var service = new WebPushAnnouncementService(fixture.Events, store,
+            Transport(Configured(), _ => { sent++; return new(HttpStatusCode.Created); }),
+            new(fixture.Database), new(fixture.Env), NullLogger<WebPushAnnouncementService>.Instance,
+            clock, fixture.Athletes, fixture.ThreadsEvents);
+
+        await service.DispatchAsync();
+
+        Assert.Equal(1, sent);
+        Assert.Equal((0, 1, 1), store.Progress(id));
+        Assert.Empty(store.Pending());
+    }
+
+    [Fact]
     public void Payload_RespectsGraphemesUtf8BudgetAndUsesVersionedIcon()
     {
         using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
