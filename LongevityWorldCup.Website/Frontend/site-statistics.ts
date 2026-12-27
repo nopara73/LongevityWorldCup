@@ -790,6 +790,16 @@
         renderTabs();
         renderPageMode();
         renderTrafficOverview();
+        decisionEvidence.clear();
+        if (state.tab === trafficOverviewTab) {
+            // Drop the previous drilldown and its event handlers. Rebuild the
+            // diagnostic panels only when the reader opens them again.
+            updateContent(el("eventSamples"), "");
+            updateContent(el("sessionTimeline"), "");
+            if (state.selectedSession) releaseMissingSession(selectedEvents());
+            updateUrl();
+            return;
+        }
         renderDataQuality();
         renderDecisionLayer();
         renderOutcomeStrip();
@@ -1243,7 +1253,6 @@
     }
 
     function renderDecisionLayer(): void {
-        decisionEvidence.clear();
         const active = decisionScopeEvents(defaultEvents());
         const previous = decisionScopeEvents(defaultPreviousEvents());
         const segments = buildSegmentRows(active, previous);
@@ -2358,6 +2367,12 @@
         ].join(""));
     }
 
+    function releaseMissingSession(selected: DashboardEvent[]): void {
+        if (dashboardLoadState === "ready" && state.currentWindowComplete && state.selectedSession &&
+            !selected.some(event => event.sessionHash === state.selectedSession))
+            state.selectedSession = null;
+    }
+
     function renderDrilldown(explicitEvents?: DashboardEvent[]): void {
         const action = selectedDecision ? decisionEvidence.get(selectedDecision) : undefined;
         if (action) state.selectedLabel = action.label;
@@ -2368,30 +2383,28 @@
         }
         // A sample focuses the timeline and export, but the other samples stay selectable.
         const selected = explicitEvents || action?.events || selectedEvents();
-        if (dashboardLoadState === "ready" && state.currentWindowComplete && state.selectedSession &&
-            !selected.some(event => event.sessionHash === state.selectedSession))
-            state.selectedSession = null;
+        releaseMissingSession(selected);
         const session = state.selectedSession || selected[0]?.sessionHash;
         el("drilldownTitle").textContent = state.selectedLabel || "Drilldown";
         const flow = state.tab === onboardingDiagnosticsTab && !action ? state.selectedFlow : state.flow;
         el("drilldownBreadcrumb").textContent = [state.tab, flow === "all" ? "" : flowLabel(flow), state.selectedLabel || "all events"]
             .filter(Boolean).join(" / ");
-        renderSummary(selected);
-        renderSamples(selected);
+        const bursts = collapseEventBursts(selected);
+        renderSummary(selected, bursts);
+        renderSamples(selected, bursts);
         renderTimeline(session, action?.events ?? state.events);
         updateUrl();
     }
 
-    function renderSummary(events: DashboardEvent[]): void {
-        const sessions = new Set(events.map(e => e.sessionHash)).size;
+    function renderSummary(events: DashboardEvent[], bursts: BurstGroup[]): void {
         const failures = frictionEvents(events).length;
         const median = medianDuration(events);
         const quality = dataQualityStats(events, []);
-        const burstCount = collapseEventBursts(events).filter(group => group.count > 1).length;
+        const burstCount = bursts.filter(group => group.count > 1).length;
         updateContent(el("drilldownSummary"), `
             <div class="summary-grid">
                 ${summaryItem("Events", events.length)}
-                ${summaryItem("Sessions", sessions)}
+                ${summaryItem("Sessions", quality.sessions)}
                 ${summaryItem("Friction", failures)}
                 ${summaryItem("Median duration", median)}
                 ${summaryItem("Top source", mostCommon(events.map(acquisitionSource)))}
@@ -2405,9 +2418,9 @@
         `);
     }
 
-    function renderSamples(events: DashboardEvent[]): void {
+    function renderSamples(events: DashboardEvent[], bursts: BurstGroup[]): void {
         const host = el("eventSamples");
-        const rows = collapseEventBursts(events).sort((a, b) => b.lastTime - a.lastTime).slice(0, 50);
+        const rows = bursts.sort((a, b) => b.lastTime - a.lastTime).slice(0, 50);
         renderDiagnosticButtons(host, rows.map(group => ({
             key: group.key, session: group.sessionHash, className: `sample-row${state.selectedSession === group.sessionHash ? " active" : ""}`,
             html: `
