@@ -227,13 +227,13 @@ declare global {
             : athlete && typeof athlete.Name === 'string' ? athlete.Name : '';
     }
 
-    function mapAthlete(value: unknown): RankRow | null {
+    function mapAthlete(value: unknown, clock: BioageRankClock | 'both'): RankRow | null {
         var athlete = toAthleteSource(value);
         if (!athlete) return null;
         var dob = new Date(athlete.DateOfBirth.Year, athlete.DateOfBirth.Month - 1, athlete.DateOfBirth.Day);
         var displayName = getDisplayName(athlete);
-        var phenoSummary = getPhenoSummary(athlete, dob);
-        var bortzSummary = getBortzSummary(athlete, dob);
+        const phenoSummary = clock === 'bortz' ? null : getPhenoSummary(athlete, dob);
+        const bortzSummary = clock === 'pheno' ? null : getBortzSummary(athlete, dob);
 
         if (!phenoSummary && !bortzSummary) return null;
 
@@ -658,11 +658,12 @@ declare global {
         if (!flags || !handoff || (clock !== 'pheno' && clock !== 'bortz')) return;
         // Rebuild from the exact lab panel being submitted. The stored differences
         // are rounded for display and can reverse two closely spaced teams.
+        const clocks = clock === 'bortz' ? 'both' : 'pheno';
         let entrant: RankRow | null;
-        try { entrant = mapAthlete(JSON.parse(handoff)); }
+        try { entrant = mapAthlete(JSON.parse(handoff), clocks); }
         catch { return; }
         if (!entrant || !Number.isFinite(getReduction(entrant, clock))) return;
-        const rows = athletes.map(mapAthlete).filter((row): row is RankRow => row !== null);
+        const rows = athletes.map(value => mapAthlete(value, clocks)).filter((row): row is RankRow => row !== null);
         if (!rows.length) return;
         const names = new Map(options.map(option => [option.key, option.name]));
         let lastFlag: string | undefined;
@@ -827,14 +828,10 @@ declare global {
             .then(function (athletes: unknown[]) {
                 if (!isCurrentTargetRenderToken(targetId, renderToken)) return;
 
-                var summaries = athletes.map(mapAthlete).filter(function (athlete): athlete is RankRow {
-                    return athlete !== null;
-                });
                 const compare = compareByClock(clock);
-                const published = summaries.filter(function (athlete: RankRow) {
-                    var value = clock === 'bortz' ? athlete.bortzAgeReduction : athlete.ageReduction;
-                    return Number.isFinite(value);
-                }).sort(compare);
+                const published = athletes.map(value => mapAthlete(value, clock))
+                    .filter((row): row is RankRow => row !== null)
+                    .sort(compare);
 
                 // A new result replaces the entrant's own place in the preview.
                 // Keep the published order intact for the bloodwork comparison.
@@ -857,7 +854,7 @@ declare global {
                 var rank = youIndex + 1;
                 var rankedFieldSize = rows.length;
                 var topPercent = Math.max(1, Math.ceil(rank / rankedFieldSize * 100));
-                const team = flagImpact(projectFlag(summaries, you, clock, invitedFlag()));
+                const team = flagImpact(projectFlag(published, you, clock, invitedFlag()));
                 target.innerHTML = (team ? '<div class="flag-impact">' + team + '</div>' : '')
                     + buildHtml(clock, rank, rankedFieldSize, topPercent, rows, youIndex)
                     + bloodworkHtml(published, clock, options);
