@@ -5712,8 +5712,8 @@ searchInput?.addEventListener('click', (event) => {
 });
 
 document.addEventListener('keydown', function (event) {
-    const searchInput = getRuntimeElementById('athleteSearch');
-    if (document.activeElement === searchInput && event.key === 'Escape' && searchInput.value.trim().length > 0) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (document.activeElement === searchInput && searchInput?.value.trim()) {
         event.preventDefault();
         event.stopImmediatePropagation();
         clearSearch();

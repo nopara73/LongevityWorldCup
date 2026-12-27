@@ -232,9 +232,17 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         {
             ["text"] = "東京", ["selectionStart"] = 2, ["selectionEnd"] = 2
         });
+        // Some keyboards report 229 without setting isComposing.
+        await search.EvaluateAsync("""
+            input => {
+                for (const key of ['ArrowDown', 'Escape'])
+                    input.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode: 229, bubbles: true, cancelable: true }));
+            }
+            """);
         // Filtering runs in the next animation frame. An unfinished character
         // must not replace the results or the address on that frame.
         await page.EvaluateAsync("() => new Promise(requestAnimationFrame)");
+        await Assertions.Expect(search).ToBeFocusedAsync();
         await Assertions.Expect(search).ToHaveValueAsync("mi東京");
         Assert.Equal(url, page.Url);
         Assert.Equal(rows, await board.Locator("tbody tr").CountAsync());
@@ -242,6 +250,20 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         await cdp.SendAsync("Input.insertText", new() { ["text"] = "ch" });
         await Assertions.Expect(search).ToHaveValueAsync("mich");
         await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex(@"[?&]search=mich(&|$)"));
+
+        // Follow matching names across the track divider and return to edit.
+        var names = board.Locator("tbody tr[data-athlete-name]:visible a.athlete-name");
+        await search.PressAsync("ArrowDown");
+        await Assertions.Expect(names.First).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("ArrowDown");
+        await Assertions.Expect(names.Nth(1)).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("ArrowUp");
+        await Assertions.Expect(names.First).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("ArrowUp");
+        await Assertions.Expect(search).ToBeFocusedAsync();
+        await Assertions.Expect(search).ToHaveCSSAsync("outline-style", "solid");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(search).ToHaveValueAsync("");
     }
 
     [Theory]

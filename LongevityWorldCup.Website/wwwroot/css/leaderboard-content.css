@@ -331,7 +331,7 @@
  .leaderboard table tbody tr.tier-separator:hover{ transform: none; box-shadow: none; }
  .leaderboard table tbody tr.tier-separator .tier-separator-cell,
  .flag-section-heading.tier-separator-cell{
-     padding: 0.5rem 1rem;
+     padding: 0.5rem min(1rem, 16px);
      text-align: left;
      font-size: 0.8rem;
      font-weight: 600;
@@ -341,7 +341,7 @@
      border-top: 1px solid rgba(0, 0, 0, 0.06);
      border-bottom: 1px solid rgba(0, 0, 0, 0.06);
  }
- .tier-separator-label{ display: inline-flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+ .tier-separator-label{ display: inline-flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; text-wrap: balance; }
  .tier-separator-cell .tier-separator-link{
      display: inline-flex;
      align-items: center;
@@ -3941,6 +3941,7 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .s
 }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher input:checked + label i{ color:var(--lwc-accent-hover); }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-toggle:is(.is-active, [aria-expanded="true"]){ border-radius:0; }
+main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls #athleteSearch:focus-visible,
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls :is(.leaderboard-order-toggle, .leaderboard-order-reset, .sidebar-toggle):focus-visible,
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher input:focus-visible + label{ z-index:2; outline:3px solid var(--lwc-accent); outline-offset:-3px; }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-toggle:disabled{ opacity:1; color:var(--lwc-muted); }
