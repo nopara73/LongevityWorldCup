@@ -19,6 +19,7 @@ public sealed class PublicLeaderboardSnapshot
     };
 
     public IReadOnlyList<PublicAthlete> Athletes { get; }
+    private readonly Dictionary<string, Lazy<IReadOnlyList<PublicAthlete>>> _leagueOrders;
     internal IReadOnlyList<ArchivedProfile> Archives { get; }
     internal JsonArray Source { get; }
     internal DateTime AsOf { get; }
@@ -50,6 +51,16 @@ public sealed class PublicLeaderboardSnapshot
             var athlete = new PublicAthlete(row, stats[row.Slug], source[row.Slug]);
             return athlete with { Row = row with { OrderValues = LeaderboardOrdering.Values(athlete) } };
         }).ToList().AsReadOnly();
+
+        // Keep just the catalog's fixed fields. User filters, search and column
+        // sorting belong to each selection and never become cache keys.
+        var bySlug = Athletes.ToDictionary(a => a.Row.Slug, StringComparer.OrdinalIgnoreCase);
+        _leagueOrders = LeaderboardViewCatalog.Views.Where(view => view.Slug != "ultimate").ToDictionary(
+            view => view.Slug,
+            view => new Lazy<IReadOnlyList<PublicAthlete>>(() =>
+                LeaderboardViewCatalog.SelectRows(view.HtmlPath, rows, stats)
+                    .Select(row => bySlug[row.Slug]).ToList().AsReadOnly()),
+            StringComparer.OrdinalIgnoreCase);
     }
 
     public PublicLeaderboardSelection Select(string path, IQueryCollection query)
@@ -153,34 +164,8 @@ public sealed class PublicLeaderboardSnapshot
         };
     }
 
-    public IReadOnlyList<PublicAthlete> Order(string view)
-    {
-        // The snapshot already holds the full-precision Ultimate standings.
-        if (view == "ultimate") return Athletes;
-
-        if (view is "improvement" or "bortz-improvement")
-        {
-            var improvementAthletes = Athletes.ToDictionary(a => a.Row.Slug, StringComparer.OrdinalIgnoreCase);
-            return AgeImprovementRanking.Rank(Athletes.Select(a => a.Stats), view == "improvement" ? "pheno" : "bortz")
-                .Select(row => improvementAthletes[row.Slug]).ToList();
-        }
-
-        var candidates = Athletes.Where(a => view switch
-        {
-            "bortz" => a.IsPro,
-            "crowd" => a.Stats.CrowdCount >= 100 && IsFinite(a.Metric("crowd")),
-            _ => true
-        }).ToList();
-        IEnumerable<string> order = view switch
-        {
-            "crowd" => CompetitionRanking.SortByCrowdAgeRules(candidates.Select(a => new CrowdAgeRankCandidate(
-                a.Row.Slug, a.Stats.Name, a.Stats.CrowdAge!.Value, a.Metric(view)!.Value, a.Stats.CrowdCount, a.Stats.DobUtc!.Value))).Select(a => a.Slug),
-            _ => CompetitionRanking.SortByCompetitionRules(candidates.Select(a => new CompetitionRankCandidate(
-                a.Row.Slug, a.Stats.Name, view != "pheno" && a.IsPro, a.Metric(view) ?? 0, a.Stats.DobUtc!.Value))).Select(a => a.Slug)
-        };
-        var bySlug = candidates.ToDictionary(a => a.Row.Slug, StringComparer.OrdinalIgnoreCase);
-        return order.Select(slug => bySlug[slug]).ToList();
-    }
+    public IReadOnlyList<PublicAthlete> Order(string view) =>
+        _leagueOrders.TryGetValue(view, out var order) ? order.Value : Athletes;
 
     private HashSet<string> MatchValues(string[] filters, Func<PublicAthlete, string> getValue, string[] namedValues)
     {
@@ -221,7 +206,6 @@ public sealed class PublicLeaderboardSnapshot
             "men's|women's" => "Mixed", "men's|open" => "Inclusive Men's", "open|women's" => "Inclusive Women's", _ => "Multi-division"
         }
     };
-    private static bool IsFinite(double? value) => value.HasValue && double.IsFinite(value.Value);
     internal static string DecodeFilter(string value)
     {
         for (var i = 0; i < 2; i++) value = Uri.UnescapeDataString(value);

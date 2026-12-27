@@ -154,7 +154,7 @@ public sealed class LeaderboardFactsService(
         sb.AppendLine($"Track: {row.Track}. Division: {Value(row.Division)}. Generation: {Value(row.Generation)}. Flag: {Value(row.Flag)}. Exclusive league: {Value(row.ExclusiveLeague)}.");
         sb.AppendLine();
         sb.AppendLine($"Current chronological age: {Number(stats.ChronoAge)} years, as of {Date(snapshot.AsOf)} UTC.");
-        sb.AppendLine($"Crowd age: {(stats.CrowdCount > 0 ? Number(stats.CrowdAge) : "Not available")} years; accepted guesses for the current image: {stats.CrowdCount.ToString(CultureInfo.InvariantCulture)}; Crowd Age League qualification: {(stats.CrowdCount >= 100 && stats.CrowdAge is { } crowdAge && double.IsFinite(crowdAge) ? "qualified" : "not qualified (100 guesses required)")}.");
+        sb.AppendLine($"Crowd age: {(stats.CrowdCount > 0 ? Number(stats.CrowdAge) : "Not available")} years; accepted guesses for the current image: {stats.CrowdCount.ToString(CultureInfo.InvariantCulture)}; Crowd Age League qualification: {(CompetitionRanking.QualifiesForCrowdAge(stats) ? "qualified" : "not qualified (100 guesses required)")}.");
         sb.AppendLine();
         if (athlete["Why"]?.GetValue<string>() is { Length: > 0 } why)
         {
