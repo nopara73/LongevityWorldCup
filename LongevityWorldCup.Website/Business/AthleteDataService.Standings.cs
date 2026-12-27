@@ -20,11 +20,5 @@ public partial class AthleteDataService
         GetPublicLeaderboard().Standings.SocialDirectory;
 
     private void PushAthleteDirectoryToEvents(ScoredRoster standings)
-    {
-        _eventDataService.SetSocialDirectory(standings.SocialDirectory);
-        // At startup and on file reload the public JSON has not yet been
-        // enriched by the Badge service. The standings already have the ages.
-        _eventDataService.SetAthleteBio(standings.Scores.Values.Select(score =>
-            (score.Slug, score.ChronoAge, score.LowestPhenoAge, score.LowestBortzAge)).ToArray());
-    }
+        => _eventDataService.SetSocialDirectory(standings.SocialDirectory, standings.Scores);
 }
