@@ -3,6 +3,7 @@ using LongevityWorldCup.Website.Tools;
 using static LongevityWorldCup.Tests.RedemptionArcTests;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
@@ -177,14 +178,30 @@ public sealed class SeasonFinalizerTests
         Run("""
             DELETE FROM Events WHERE Type=7 OR Text LIKE '2026 Season Concluded%';
             UPDATE Athletes SET JoinedAt='2027-01-17T00:00:00Z';
+            CREATE TRIGGER FailSeasonAnnouncement BEFORE INSERT ON Events
+                WHEN NEW.Text LIKE '2026 Season Concluded%'
+                BEGIN SELECT RAISE(ABORT, 'Interrupted season announcement'); END;
             """);
-        var resumed = service.TryFinalizeActiveSeason(Close.AddHours(1));
+        events.ReloadIntoCache();
+        Assert.Throws<SqliteException>(() => service.TryFinalizeActiveSeason(Close.AddMinutes(1)));
+        Assert.Empty(events.GetEvents(EventType.SeasonFinalResult));
+        Assert.DoesNotContain(events.PublicFeed.Items, e => e.Type == EventType.SeasonFinalResult);
+        Assert.False(events.HasCustomEventWithTitle("2026 Season Concluded"));
+        Run("DROP TRIGGER FailSeasonAnnouncement;");
+
+        var resumed = service.TryFinalizeActiveSeason(Close.AddMinutes(1));
         Assert.Equal(0, resumed.ComputedResultsCount);
         Assert.Equal(messages, events.GetEvents(EventType.SeasonFinalResult).Select(e => e.Text).Order());
+        Assert.Equal(messages, events.PublicFeed.Items.Where(e => e.Type == EventType.SeasonFinalResult).Select(e => e.Text).Order());
         var repeat = service.TryFinalizeActiveSeason(Close.AddDays(1));
         Assert.True(repeat.AlreadyFinalized);
         Assert.Equal(0, repeat.ComputedResultsCount);
         var announcement = Assert.Single(events.GetEvents(EventType.CustomEvent), e => e.Text.StartsWith("2026 Season Concluded"));
+        Assert.Contains(announcement, events.PublicFeed.Items);
+        Assert.Equal(0, Count("""
+            SELECT COUNT(*) FROM SocialDeliveries d JOIN Events e ON d.EventId=e.Id
+            WHERE e.Text LIKE '2026 Season Concluded%' AND d.Status <> 'skipped'
+            """));
         Assert.Contains("1. [bold](finisher_00)", announcement.Text);
         Assert.Contains("3. [bold](finisher_02)", announcement.Text);
         Assert.DoesNotContain("finisher_03", announcement.Text);

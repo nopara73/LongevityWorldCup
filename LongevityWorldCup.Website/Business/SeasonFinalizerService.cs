@@ -72,10 +72,11 @@ public sealed class SeasonFinalizerService
             computed = rows.Count;
         }
 
-        if (!hasResults)
-            _events.UpsertSeasonFinalResults(SeasonIdConst, SeasonClosesAtUtcConst, rows);
-        if (!hasConclusion)
-            CreateSeasonConcludedCustomEvent(nowUtc, rows);
+        // Resolve names before opening the write transaction. Roster publication
+        // takes the athlete lock before the database lock.
+        var content = BuildSeasonConcludedContent(rows);
+        _events.PublishSeasonFinalResults(SeasonIdConst, SeasonClosesAtUtcConst, rows,
+            BuildSeasonConcludedTitle(), content, nowUtc);
 
         return new(true, false, SeasonIdConst, SeasonClosesAtUtcConst, ClockIdConst, computed);
     }
@@ -208,11 +209,9 @@ CREATE TABLE IF NOT EXISTS SeasonFinalResults(
         });
     }
 
-    private void CreateSeasonConcludedCustomEvent(DateTime nowUtc, List<SeasonFinalResultRow> rows)
+    private string BuildSeasonConcludedContent(List<SeasonFinalResultRow> rows)
     {
         var seasonTwoDigits = (SeasonIdConst % 100).ToString("00", CultureInfo.InvariantCulture);
-
-        var titleRaw = BuildSeasonConcludedTitle();
 
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"LWC{seasonTwoDigits} has officially concluded. Thank you to all participants and contributors who engaged with the competition throughout the year.");
@@ -241,11 +240,7 @@ CREATE TABLE IF NOT EXISTS SeasonFinalResults(
         sb.AppendLine();
         sb.AppendLine($"We're now also preparing for the {SeasonIdConst + 1} season. Details about registration and any rule updates will be announced when ready.");
 
-        var contentRaw = sb.ToString().TrimEnd();
-
-        _events.CreateCustomEvent(titleRaw: titleRaw, contentRaw: contentRaw, occurredAtUtc: nowUtc, relevance: 15d,
-            deliveryTargets: new CustomEventDeliveryTargets(SendToWebpage: true, SendToSlack: false,
-                SendToX: false, SendToThreads: false, SendToFacebook: false));
+        return sb.ToString().TrimEnd();
     }
 
     private static string BuildSeasonConcludedTitle() => $"{SeasonIdConst} Season Concluded";
