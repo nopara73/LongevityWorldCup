@@ -306,12 +306,7 @@ public sealed class IndexNowContentSnapshot(
         {
             case JsonValueKind.Object:
                 writer.WriteStartObject();
-                foreach (var property in node.EnumerateObject().Select(property => (property.Name, property.Value))
-                    .OrderBy(property => property.Name, StringComparer.Ordinal))
-                {
-                    writer.WritePropertyName(property.Name);
-                    WriteCanonical(writer, property.Value);
-                }
+                WriteMembers(writer, node);
                 writer.WriteEndObject();
                 break;
             case JsonValueKind.Array:
@@ -322,6 +317,40 @@ public sealed class IndexNowContentSnapshot(
             default:
                 node.WriteTo(writer);
                 break;
+        }
+    }
+
+    private readonly record struct Member(string Name, JsonElement Value, int Index);
+
+    // A changed leaderboard includes thousands of small JSON objects. Reuse a
+    // sort buffer for each recursion level, without retaining any JSON documents.
+    private static void WriteMembers(Utf8JsonWriter writer, JsonElement node)
+    {
+        var count = node.GetPropertyCount();
+        var members = ArrayPool<Member>.Shared.Rent(count);
+        try
+        {
+            var i = 0;
+            foreach (var property in node.EnumerateObject())
+            {
+                members[i] = new(property.Name, property.Value, i);
+                i++;
+            }
+            members.AsSpan(0, count).Sort(static (left, right) =>
+            {
+                var order = string.CompareOrdinal(left.Name, right.Name);
+                // Duplicate names keep input order, as in a stable sort.
+                return order != 0 ? order : left.Index.CompareTo(right.Index);
+            });
+            foreach (var member in members.AsSpan(0, count))
+            {
+                writer.WritePropertyName(member.Name);
+                WriteCanonical(writer, member.Value);
+            }
+        }
+        finally
+        {
+            ArrayPool<Member>.Shared.Return(members, clearArray: true);
         }
     }
 }
