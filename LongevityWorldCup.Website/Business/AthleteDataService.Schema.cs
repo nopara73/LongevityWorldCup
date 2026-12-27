@@ -74,6 +74,34 @@ public partial class AthleteDataService
 
         // Historical athletes may have no surviving join Event. Only new registrations opt in.
         AddColumn("JoinEventPending", "INTEGER NOT NULL DEFAULT 0");
+
+        // A statistics write shares the same WAL as a competition update.
+        // Advance the counter in the writer's transaction, on any connection.
+        command.CommandText = """
+            CREATE TABLE IF NOT EXISTS RosterRevision (
+                Id INTEGER PRIMARY KEY CHECK (Id = 1), Revision INTEGER NOT NULL
+            );
+            INSERT OR IGNORE INTO RosterRevision VALUES (1, 0);
+            """;
+        command.ExecuteNonQuery();
+
+        // Changes to the rank comparison baselines alone need no public refresh.
+        foreach (var table in new[] { "Athletes", "BadgeAwards", "AthleteCorrectionBaselines", "SeasonFinalResults" })
+        {
+            var update = table == "Athletes" ? "UPDATE OF Key, JoinedAt, AgeGuesses, Placements" : "UPDATE";
+            command.CommandText = $"""
+                CREATE TRIGGER IF NOT EXISTS TR_Roster_{table}_Insert AFTER INSERT ON {table} BEGIN
+                    UPDATE RosterRevision SET Revision = Revision + 1 WHERE Id = 1;
+                END;
+                CREATE TRIGGER IF NOT EXISTS TR_Roster_{table}_Delete AFTER DELETE ON {table} BEGIN
+                    UPDATE RosterRevision SET Revision = Revision + 1 WHERE Id = 1;
+                END;
+                CREATE TRIGGER IF NOT EXISTS TR_Roster_{table}_Update AFTER {update} ON {table} BEGIN
+                    UPDATE RosterRevision SET Revision = Revision + 1 WHERE Id = 1;
+                END;
+                """;
+            command.ExecuteNonQuery();
+        }
         transaction.Commit();
 
         void AddColumn(string name, string definition)

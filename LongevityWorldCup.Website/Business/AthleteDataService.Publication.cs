@@ -7,6 +7,38 @@ namespace LongevityWorldCup.Website.Business;
 
 public partial class AthleteDataService
 {
+    // A date boundary changes ages. A newcomer can also leave the 30-day
+    // window during the day, even when the database revision stays the same.
+    private sealed record RosterRead(long Revision, DateTime AsOfUtc, DateTime OldestNewcomerUtc)
+    {
+        internal bool IsCurrent(long revision, DateTime nowUtc) =>
+            revision == Revision && nowUtc >= AsOfUtc && nowUtc.Date == AsOfUtc.Date &&
+            nowUtc - NewAthleteWindow <= OldestNewcomerUtc;
+    }
+
+    private volatile RosterRead? _lastRosterRead;
+
+    private long ReadRosterRevision() => _db.Run(sqlite =>
+    {
+        using var command = sqlite.CreateCommand();
+        command.CommandText = "SELECT Revision FROM RosterRevision WHERE Id = 1";
+        return (long)command.ExecuteScalar()!;
+    });
+
+    private void NotifyAthletesChanged()
+    {
+        try
+        {
+            AthletesChanged?.Invoke();
+        }
+        catch
+        {
+            // A failed Badge recalculation must be retried on the next notification.
+            _lastRosterRead = null;
+            throw;
+        }
+    }
+
     // The API body and its validator always come from the same publication.
     // Keep this encoding confined to application/json, matching the MVC formatter.
     internal sealed class AthleteJson
@@ -56,9 +88,14 @@ public partial class AthleteDataService
 
     private Lazy<PublicLeaderboardSnapshot> CaptureLeaderboard(DateTime day)
     {
-        var active = GetAthletesSnapshot();
-        var archived = GetArchivedProfiles();
+        var (active, archived) = GetRosterSnapshot();
         return new(() => new PublicLeaderboardSnapshot(active, day, archived));
+    }
+
+    internal (JsonArray Active, JsonArray Archived) GetRosterSnapshot()
+    {
+        lock (_athletesJsonLock)
+            return (GetAthletesSnapshot(), GetArchivedProfiles());
     }
 
     (string ETag, JsonArray? Rows) IAthleteSnapshotProvider.GetAthletesIfChanged(string? knownETag)
@@ -100,6 +137,9 @@ public partial class AthleteDataService
         }
     }
 
-    private void ReplaceRoster((JsonArray Active, JsonArray Archived) roster) =>
+    private void ReplaceRoster((JsonArray Active, JsonArray Archived) roster)
+    {
+        _lastRosterRead = null;
         ChangeRoster(() => (_athletes, _archivedProfiles) = roster);
+    }
 }

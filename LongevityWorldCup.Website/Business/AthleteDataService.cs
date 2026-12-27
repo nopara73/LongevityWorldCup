@@ -228,8 +228,9 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             {
                 // Only startup can assign legacy guesses to a matching portrait.
                 SyncAgeGuessProfileImageIds(migrateLegacyGuesses);
+                var revision = ReadRosterRevision();
                 var (joinDates, pendingJoins) = ReadAthleteJoins();
-                standings = RefreshStandings(joinDates, publishedAtUtc);
+                standings = RefreshStandings(joinDates, publishedAtUtc, revision);
                 // A file may have been removed or archived between attempts.
                 pendingJoins.IntersectWith(standings.Scores.Keys);
                 SyncCompetitionEvents(standings, pendingJoins, joinDates, publishedAtUtc);
@@ -247,15 +248,16 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         PushAthleteDirectoryToEvents(standings);
     }
 
-    private ScoredRoster RefreshStandings(IReadOnlyDictionary<string, DateTime> joinDates, DateTime asOfUtc)
+    private ScoredRoster RefreshStandings(IReadOnlyDictionary<string, DateTime> joinDates, DateTime asOfUtc, long revision)
     {
         ReloadCrowdStatsCore();
         // A portrait change can remove a competitor without creating a Crowd Age Event.
         RefreshCrowdAgeTop10Placements(asOfUtc);
         var standings = new ScoredRoster(GetAthletesSnapshot(), asOfUtc);
-        HydrateStandingsIntoAthletesJson(standings, joinDates);
+        var oldestNewcomer = HydrateStandingsIntoAthletesJson(standings, joinDates, asOfUtc - NewAthleteWindow);
         HydratePlacementsIntoAthletesJson();
         HydrateBadgesIntoAthletesJson();
+        _lastRosterRead = new RosterRead(revision, asOfUtc, oldestNewcomer);
         return standings;
     }
 
@@ -312,7 +314,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 .ToDictionary(row => row.Slug, StringComparer.OrdinalIgnoreCase);
     }
 
-    private void OnDatabaseChanged()
+    internal void OnDatabaseChanged()
     {
         using var operation = _reloadOperations.TryEnter();
         if (operation is null)
@@ -324,8 +326,30 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             if (Volatile.Read(ref _disposed) != 0 || AthleteCount == 0)
                 return;
 
-            // A database refresh must not publish result Events or replace the rank baseline.
-            var standings = RefreshStandings(ReadAthleteJoins().Dates, _clock.GetUtcNow().UtcDateTime);
+            // Capture the revision before reading the inputs. A concurrent write
+            // must still invalidate this result on the next notification.
+            var asOfUtc = _clock.GetUtcNow().UtcDateTime;
+            var revision = ReadRosterRevision();
+            if (_lastRosterRead?.IsCurrent(revision, asOfUtc) == true)
+                return;
+
+            var joins = ReadAthleteJoins().Dates;
+            ScoredRoster standings;
+            lock (_athletesJsonLock)
+            {
+                var previous = GetRosterSnapshot();
+                try
+                {
+                    // No result Events or rank baseline changes on a database refresh.
+                    standings = RefreshStandings(joins, asOfUtc, revision);
+                }
+                catch
+                {
+                    // A later query can fail after placements were hydrated.
+                    ReplaceRoster(previous);
+                    throw;
+                }
+            }
             PushAthleteDirectoryToEvents(standings);
         }
         finally
@@ -333,7 +357,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             _reloadLock.Release();
         }
 
-        AthletesChanged?.Invoke();
+        NotifyAthletesChanged();
     }
 
     public IEnumerable<(JsonObject Athlete, DateTime JoinedAt)> GetAthletesJoinedData() =>
@@ -993,7 +1017,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             _reloadLock.Release();
         }
 
-        AthletesChanged?.Invoke();
+        NotifyAthletesChanged();
         return failedThumbnails;
     }
 
@@ -1135,7 +1159,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             _reloadLock.Release();
         }
 
-        AthletesChanged?.Invoke();
+        NotifyAthletesChanged();
         return GuessOutcome.Recorded;
     }
 
@@ -1845,18 +1869,22 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return requireBortz && view.Slug != "pheno" ? field.Where(a => a.IsPro) : field;
     }
 
-    private void HydrateStandingsIntoAthletesJson(ScoredRoster standings, IReadOnlyDictionary<string, DateTime> joinDates)
+    private DateTime HydrateStandingsIntoAthletesJson(ScoredRoster standings,
+        IReadOnlyDictionary<string, DateTime> joinDates, DateTime cutoffUtc)
     {
-        var cutoffUtc = DateTime.UtcNow - NewAthleteWindow;
+        var oldestNewcomer = DateTime.MaxValue;
         UpdateAthletesJsonInPlace(athlete =>
         {
             var slug = athlete["AthleteSlug"]!.GetValue<string>();
             standings.Scores.TryGetValue(slug, out var stats);
             SetImprovement(athlete, "PhenoAgeImprovementFromWorst", stats?.PhenoAgeImprovementFromWorst);
             SetImprovement(athlete, "BortzAgeImprovementFromWorst", stats?.BortzAgeImprovementFromWorst);
-            athlete["IsNew"] = joinDates.TryGetValue(slug, out var joinedAt) && joinedAt >= cutoffUtc;
+            var isNew = joinDates.TryGetValue(slug, out var joinedAt) && joinedAt >= cutoffUtc;
+            athlete["IsNew"] = isNew;
+            if (isNew && joinedAt < oldestNewcomer) oldestNewcomer = joinedAt;
             athlete["CurrentPlacement"] = standings.Ranks.TryGetValue(slug, out var rank) ? rank : null;
         });
+        return oldestNewcomer;
 
         static void SetImprovement(JsonObject athlete, string key, double? improvement)
         {

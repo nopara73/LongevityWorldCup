@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -46,6 +48,91 @@ public sealed class AthletesDataCacheTests(TestWebApplicationFactory sharedFacto
 
 public sealed class AthletePublicationTests
 {
+    [Fact]
+    public void UnrelatedAndRolledBackWritesLeaveThePublishedLeaderboardIntact()
+    {
+        using var factory = new TestWebApplicationFactory();
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var database = factory.Services.GetRequiredService<DatabaseManager>();
+        var today = DateTime.UtcNow.Date;
+        athletes.OnDatabaseChanged();
+        var field = athletes.GetPublicLeaderboard(today);
+        var body = athletes.GetAthletesJson();
+
+        database.Run(connection =>
+        {
+            using var write = connection.CreateCommand();
+            write.CommandText = """
+                CREATE TABLE Visits AS SELECT 1 AS Count;
+                BEGIN;
+                UPDATE Athletes SET Placements='[7]';
+                ROLLBACK;
+                """;
+            write.ExecuteNonQuery();
+        });
+
+        athletes.OnDatabaseChanged();
+        Assert.Same(field, athletes.GetPublicLeaderboard(today));
+        Assert.Same(body, athletes.GetAthletesJson());
+
+        // A second connection must be able to change the field, including by
+        // deleting the last row of a table without a WHERE clause.
+        var slug = field.Athletes[0].Row.Slug;
+        using var writer = new SqliteConnection($"Data Source={database.DbPath};Pooling=False");
+        writer.Open();
+        using var command = writer.CreateCommand();
+        command.Parameters.AddWithValue("@slug", slug);
+        command.CommandText = """
+            INSERT INTO BadgeAwards(BadgeLabel, LeagueCategory, AthleteSlug, UpdatedAt)
+            VALUES ('Age reduction', 'Global', @slug, datetime('now'));
+            """;
+        command.ExecuteNonQuery();
+        athletes.OnDatabaseChanged();
+        Assert.Single(athletes.GetAthleteSnapshot(slug)!["Badges"]!.AsArray());
+
+        command.CommandText = "DELETE FROM BadgeAwards;";
+        command.ExecuteNonQuery();
+        athletes.OnDatabaseChanged();
+        Assert.Empty(athletes.GetAthleteSnapshot(slug)!["Badges"]!.AsArray());
+        Assert.Equal(body.ETag, athletes.GetAthletesJson().ETag);
+    }
+
+    [Fact]
+    public void NewcomersExpireWithinTheDayEvenWithoutAnotherCompetitionWrite()
+    {
+        var clock = new RosterClock();
+        using var factory = new TestWebApplicationFactory(builder => builder.ConfigureTestServices(
+            services => services.AddSingleton<TimeProvider>(clock)));
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var database = factory.Services.GetRequiredService<DatabaseManager>();
+        var slug = athletes.GetActiveAthleteSlugs().First();
+        database.Run(connection =>
+        {
+            using var update = connection.CreateCommand();
+            update.CommandText = "UPDATE Athletes SET JoinedAt=@joined WHERE Key=@slug;";
+            update.Parameters.AddWithValue("@joined", clock.Now.AddDays(-30).UtcDateTime.ToString("O"));
+            update.Parameters.AddWithValue("@slug", slug);
+            update.ExecuteNonQuery();
+        });
+
+        athletes.OnDatabaseChanged();
+        Assert.True(athletes.GetAthleteSnapshot(slug)!["IsNew"]!.GetValue<bool>());
+        clock.Now = clock.Now.AddSeconds(1);
+        athletes.OnDatabaseChanged();
+        Assert.False(athletes.GetAthleteSnapshot(slug)!["IsNew"]!.GetValue<bool>());
+        var field = athletes.GetPublicLeaderboard(clock.Now.UtcDateTime);
+
+        clock.Now = clock.Now.AddDays(1);
+        athletes.OnDatabaseChanged();
+        Assert.NotSame(field, athletes.GetPublicLeaderboard(field.AsOf));
+    }
+
+    private sealed class RosterClock : TimeProvider
+    {
+        internal DateTimeOffset Now { get; set; } = new(2026, 8, 1, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     [Fact]
     public async Task ConcurrentReadersShareTheFieldUntilTheUtcDateOrRosterChanges()
     {

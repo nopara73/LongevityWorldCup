@@ -163,13 +163,20 @@ public sealed class SilentAthleteCorrectionTests
         var expected = PublishedCount();
         Assert.True(expected > 0);
 
-        Execute(factory, "CREATE TEMP TABLE BadgeAwards AS SELECT AthleteSlug FROM main.BadgeAwards;");
+        var original = athletes.GetAthletesJson();
+        Execute(factory, """
+            CREATE TEMP TABLE BadgeAwards AS SELECT AthleteSlug FROM main.BadgeAwards;
+            UPDATE Athletes SET Placements='[7]' WHERE Key='peer';
+            """);
         Assert.Throws<SqliteException>(athletes.RefreshBadgesFromDatabase);
+        Assert.Throws<SqliteException>(athletes.OnDatabaseChanged);
         Assert.Equal(expected, PublishedCount());
+        Assert.Equal(original.ETag, athletes.GetAthletesJson().ETag);
 
         Execute(factory, "DROP TABLE temp.BadgeAwards;");
-        athletes.RefreshBadgesFromDatabase();
+        athletes.OnDatabaseChanged();
         Assert.Equal(expected, PublishedCount());
+        Assert.Equal(7, athletes.GetAthleteSnapshot("peer")!["Placements"]![0]!.GetValue<int>());
     }
 
     [Fact]
