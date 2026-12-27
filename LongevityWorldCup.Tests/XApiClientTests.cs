@@ -62,6 +62,35 @@ public sealed class XApiClientTests
     }
 
     [Fact]
+    public async Task MediaUploadRetainsTheErrorCodeWithoutForwardingTheProviderResponse()
+    {
+        var handler = new StubHandler(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Forbidden)
+            {
+                Content = new StringContent("""{"errors":[{"code":220,"message":"private-provider-data"}]}""")
+            };
+            response.Headers.Add("x-rate-limit-remaining", "12");
+            response.Headers.Add("x-rate-limit-reset", "private-header");
+            return Task.FromResult(response);
+        });
+        var log = new EmailTestLogger<XApiClient>();
+        using var http = new HttpClient(handler);
+        var client = new XApiClient(http, OAuth1Config(), new ProductionEnvironment(Path.GetTempPath()), log, CreatePreviewService());
+        using var content = new MemoryStream([1, 2, 3]);
+
+        var upload = await client.UploadMediaDetailedAsync(content, "image/png");
+
+        var failure = Assert.IsType<XApiClient.XApiFailure>(upload.Failure);
+        Assert.False(failure.Retryable);
+        Assert.Equal(HttpStatusCode.Forbidden, failure.StatusCode);
+        Assert.Equal("12", failure.RateLimitRemaining);
+        Assert.Contains("220", failure.Summary);
+        Assert.DoesNotContain("private-", failure.ToString());
+        Assert.DoesNotContain(log.Messages, message => message.Contains("private-", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task RejectedOAuth1PostDoesNotRefreshTheSeparateOAuth2Account()
     {
         var config = OAuth1Config();
