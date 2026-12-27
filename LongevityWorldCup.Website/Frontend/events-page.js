@@ -399,7 +399,7 @@ const eventsPageAssets = document.currentScript.dataset;
         if(!a) return "";
         const map=lowerKeyMap(a);
         const keys=["profilepicthumb","profilepicturethumb","thumbnail","thumb","profilepic","profilepicture","profilepictureurl","image","avatar","photo","picture","profileimage","img","imageurl","pictureurl","avatarurl","imgurl","profile_img","profile_pic_url"];
-        for(const k of keys){ if(map[k]){ const v=String(a[map[k]]).trim(); if(v) return v; } }
+        for(const k of keys){ if(map[k]){ const v=String(a[map[k]] ?? "").trim(); if(v) return v; } }
         return "";
     }
     function getCurrentPlacement(a){
