@@ -47,29 +47,36 @@ public partial class AthleteDataService
 
     internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime day)
     {
-        day = day.Date;
         Lazy<PublicLeaderboardSnapshot> board;
         lock (_athletesJsonLock)
-        {
-            if (_leaderboard is { } current && current.Day == day)
-            {
-                board = current.Board;
-            }
-            else
-            {
-                // Capture both lists together. Score once outside the lock, even
-                // when several requests arrive just after a reload or midnight.
-                board = CaptureLeaderboard(day);
-                _leaderboard = (day, board);
-            }
-        }
+            board = PublishedLeaderboardLocked(day.Date);
         return board.Value;
     }
 
-    private Lazy<PublicLeaderboardSnapshot> CaptureLeaderboard(DateTime day)
+    (string ETag, PublicLeaderboardSnapshot? Board) IAthleteSnapshotProvider.GetLeaderboardIfChanged(
+        DateTime day, string? knownETag)
     {
+        string tag;
+        Lazy<PublicLeaderboardSnapshot> board;
+        lock (_athletesJsonLock)
+        {
+            tag = GetAthletesJson().ETag;
+            if (tag == knownETag) return (tag, null);
+            board = PublishedLeaderboardLocked(day.Date);
+        }
+        return (tag, board.Value);
+    }
+
+    private Lazy<PublicLeaderboardSnapshot> PublishedLeaderboardLocked(DateTime day)
+    {
+        if (_leaderboard is { } current && current.Day == day) return current.Board;
+
+        // Capture both lists together. Score once outside the lock, even
+        // when several requests arrive just after a reload or midnight.
         var (active, archived) = GetRosterSnapshot();
-        return new(() => new PublicLeaderboardSnapshot(active, day, archived));
+        var board = new Lazy<PublicLeaderboardSnapshot>(() => new(active, day, archived));
+        _leaderboard = (day, board);
+        return board;
     }
 
     internal (JsonArray Active, JsonArray Archived) GetRosterSnapshot()

@@ -30,6 +30,14 @@ public interface IAthleteSnapshotProvider
         return (tag, tag == knownETag ? null : rows);
     }
 
+    // Standings and machine documents only depend on active athletes. The
+    // consumer supplies its validator for the same scoring day, if it has one.
+    internal (string ETag, PublicLeaderboardSnapshot? Board) GetLeaderboardIfChanged(DateTime day, string? knownETag)
+    {
+        var (tag, rows) = GetAthletesIfChanged(knownETag);
+        return (tag, rows is null ? null : new PublicLeaderboardSnapshot(rows, day.Date));
+    }
+
     JsonObject? GetAthleteSnapshot(string slug) => AthleteDataService.FindAthleteBySlug(GetAthletesSnapshot(), slug);
 
     JsonArray GetArchivedProfiles() => [];

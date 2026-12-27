@@ -1,21 +1,11 @@
 using System.Text.Json.Nodes;
-using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
 public partial class AthleteDataService
 {
-    public JsonArray GetRankingsOrder(DateTime? asOfUtc = null)
-    {
-        var standings = GetPublicLeaderboard(asOfUtc ?? _clock.GetUtcNow().UtcDateTime).Standings;
-        return ScoredRoster.BuildRankingsOrder(standings.Scores, standings.Order);
-    }
-
-    internal static JsonArray BuildRankingsOrder(JsonArray athletesSnapshot, DateTime asOfUtc)
-        => BuildRankingsOrder(PhenoStatsCalculator.BuildAll(athletesSnapshot, asOfUtc.Date));
-
-    internal static JsonArray BuildRankingsOrder(IReadOnlyDictionary<string, PhenoStatsCalculator.Result> scores)
-        => ScoredRoster.BuildRankingsOrder(scores, CompetitionRanking.RankUltimate(scores.Values));
+    public JsonArray GetRankingsOrder(DateTime? asOfUtc = null) =>
+        GetPublicLeaderboard(asOfUtc ?? _clock.GetUtcNow().UtcDateTime).Standings.BuildRankingsOrder();
 
     public HypotheticalRankResult CalculateHypotheticalRank(double chronologicalAge, double biologicalAge, DateTime dobUtc, bool hasBortz)
     {

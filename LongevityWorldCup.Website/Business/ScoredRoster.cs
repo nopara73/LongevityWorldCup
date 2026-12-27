@@ -63,23 +63,28 @@ internal sealed class ScoredRoster
 
     private static double? Rounded(double? value) => value.HasValue ? Math.Round(value.Value, 2) : null;
 
-    internal static JsonArray BuildRankingsOrder(IReadOnlyDictionary<string, PhenoStatsCalculator.Result> scores,
-        IReadOnlyList<CompetitionRankCandidate> order)
+    internal static (double ChronologicalAge, double LowestPhenoAge, double? LowestBortzAge, double AgeDifference)
+        RoundedScores(PhenoStatsCalculator.Result stats, double reduction) =>
+        (Rounded(stats.ChronoAge) ?? 0, Rounded(stats.LowestPhenoAge ?? stats.ChronoAge) ?? 0,
+            Rounded(stats.LowestBortzAge), Math.Round(reduction, 2));
+
+    public JsonArray BuildRankingsOrder()
     {
         var rows = new JsonArray();
-        foreach (var candidate in order)
+        foreach (var candidate in Order)
         {
-            var stats = scores[candidate.Slug];
+            var stats = Scores[candidate.Slug];
+            var scores = RoundedScores(stats, candidate.EffectiveReduction);
             var row = new JsonObject
             {
                 ["AthleteSlug"] = candidate.Slug,
                 ["Name"] = candidate.Name,
-                ["ChronologicalAge"] = Rounded(stats.ChronoAge) ?? 0,
-                ["LowestPhenoAge"] = Rounded(stats.LowestPhenoAge ?? stats.ChronoAge) ?? 0,
-                ["AgeDifference"] = Math.Round(candidate.EffectiveReduction, 2)
+                ["ChronologicalAge"] = scores.ChronologicalAge,
+                ["LowestPhenoAge"] = scores.LowestPhenoAge,
+                ["AgeDifference"] = scores.AgeDifference
             };
-            if (stats.LowestBortzAge.HasValue)
-                row["LowestBortzAge"] = Rounded(stats.LowestBortzAge);
+            if (scores.LowestBortzAge.HasValue)
+                row["LowestBortzAge"] = scores.LowestBortzAge;
             if (stats.PhenoAgeDiffFromBaseline.HasValue)
                 row["PhenoAgeDiffFromBaseline"] = Rounded(stats.PhenoAgeDiffFromBaseline);
             if (stats.PhenoAgeImprovementFromWorst.HasValue)
