@@ -190,9 +190,7 @@ public sealed partial class LongevitymaxxingChallengeService
         if (response.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
             return null;
 
-        await response.Content.LoadIntoBufferAsync(MaxProfilePictureUploadBytes, deadline.Token);
-        await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
-        return await ImageInput.LoadAsync(stream, deadline.Token);
+        return await ImageInput.LoadRemoteThumbnailAsync(response.Content, deadline.Token);
     }
 
     private static async Task<HttpResponseMessage> GetGravatarAsync(HttpClient client, string url, string accept,
