@@ -2954,6 +2954,8 @@ function setupModalKeyboardNavigation() {
 
         if ((event.key === 'Home' || event.key === 'End') && !event.metaKey && !event.altKey && !event.shiftKey
             && !event.isComposing && modalContent.contains(event.target)) {
+            // Clock tabs leave modified navigation to the browser.
+            if (event.ctrlKey && event.target.closest('[role="tablist"]')) return;
             const end = event.key === 'End';
             event.preventDefault();
             const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
