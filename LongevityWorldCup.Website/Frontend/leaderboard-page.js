@@ -916,8 +916,8 @@ function initializeAthletePortraitMotion() {
         profile.addEventListener('load', updateProfile);
         updateProfile();
     }
-    reducedMotion.addEventListener('change', () => {
-        if (reducedMotion.matches) for (const playback of active.values()) playback.stop();
+    window.matchMedia(reducedMotion.media).addEventListener('change', event => {
+        if (event.matches) for (const playback of active.values()) playback.stop();
         for (const portrait of surfaces.values()) portrait.follow();
         updatePodium();
         updateProfile();
@@ -4438,7 +4438,7 @@ function finishLeaderboardRowMotion() {
     leaderboardRowAnimations.forEach(animation => animation.cancel());
     leaderboardRowAnimations.clear();
 }
-leaderboardReducedMotion.addEventListener('change', finishLeaderboardRowMotion);
+window.matchMedia(leaderboardReducedMotion.media).addEventListener('change', finishLeaderboardRowMotion);
 window.addEventListener('pagehide', finishLeaderboardRowMotion);
 
 function captureLeaderboardRowMotion() {
@@ -6674,7 +6674,7 @@ function positionAthleteShareMenu(menu) {
     const scrollTop = menu.scrollTop;
     menu.style.removeProperty('--athlete-share-available-height');
     menu.style.removeProperty('--athlete-share-offset');
-    menu.classList.remove('is-above');
+    menu.classList.remove('is-above', 'is-compact');
     const modalContent = runtimeRoot.querySelector('#detailsModal .modal-content');
     const modalRect = modalContent ? modalContent.getBoundingClientRect() : null;
     const view = window.visualViewport;
@@ -6696,6 +6696,13 @@ function positionAthleteShareMenu(menu) {
         return { top, bottom: top + height, height, scale };
     };
     const belowRect = measure();
+    const top = viewportTop + padding;
+    const bottom = viewportBottom - padding;
+    const available = Math.max(0, Math.floor((bottom - top) / belowRect.scale));
+    // A single destination needs to fit in the scroller, including the
+    // bottom inset when End brings the last row into view.
+    const tile = menu.querySelector('.athlete-share-destinations a');
+    if (tile && tile.offsetHeight + padding + 2 > available) menu.classList.add('is-compact');
     const below = Math.max(0, viewportBottom - Math.max(viewportTop, belowRect.top) - padding);
     menu.classList.add('is-above');
     const aboveRect = measure();
@@ -6705,9 +6712,7 @@ function positionAthleteShareMenu(menu) {
     // A short menu can fit the viewport even when neither side of its trigger
     // has enough room. Shift it within the usable viewport before introducing
     // a native scroller for genuinely taller content.
-    const top = viewportTop + padding;
-    const bottom = viewportBottom - padding;
-    menu.style.setProperty('--athlete-share-available-height', `${Math.max(0, Math.floor((bottom - top) / belowRect.scale))}px`);
+    menu.style.setProperty('--athlete-share-available-height', `${available}px`);
     const placed = measure();
     const offset = placed.top < top ? top - placed.top : Math.min(0, bottom - placed.bottom);
     menu.style.setProperty('--athlete-share-offset', `${offset / placed.scale}px`);

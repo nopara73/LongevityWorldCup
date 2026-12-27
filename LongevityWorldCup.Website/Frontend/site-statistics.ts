@@ -1839,7 +1839,7 @@
     const feelAnimations = new Set<Animation>();
     let viewTravel: ViewTransition | null = null;
 
-    reducedFeel.addEventListener("change", event => {
+    window.matchMedia(reducedFeel.media).addEventListener("change", event => {
         if (!event.matches) return;
         feelAnimations.forEach(animation => animation.cancel());
         feelAnimations.clear();

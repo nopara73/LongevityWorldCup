@@ -833,3 +833,13 @@ body:not(.bioage-result-ready) .bioageform > .bioage-result-share,
 :root #detailsModal .athlete-share-menu .athlete-share-destinations a:active > i {
     transform: scale(0.92);
 }
+
+/* In a shallow viewport the destination names take priority over the discs. */
+:root #detailsModal .athlete-share-menu.is-compact .athlete-share-destinations a > i {
+    display: none;
+}
+
+:root #detailsModal .athlete-share-menu.is-compact .athlete-share-destinations a,
+:root #detailsModal .athlete-share-menu.is-compact #copyAthleteProfileLink {
+    padding-block: 6px;
+}

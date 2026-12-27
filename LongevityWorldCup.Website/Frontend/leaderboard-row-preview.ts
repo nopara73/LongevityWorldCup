@@ -223,6 +223,9 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         const topEdge = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(row) ?? 0) + 8;
         const bottomEdge = (window.lwcPopupBottom?.(row) ?? window.innerHeight) - 8;
         if (rowBox.bottom <= topEdge || rowBox.top >= bottomEdge) { hidePeek(); return; }
+        // The full-height measurement can clamp the reader's position before
+        // we know how much room remains on the chosen side of the row.
+        const scrollTop = peek.scrollTop;
         peek.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
         peek.style.maxWidth = "";
         const preferred = peek.offsetWidth;
@@ -250,6 +253,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             }
         }
         const top = placeBelow ? rowBox.bottom + 8 : rowBox.top - height - 8;
+        if (scrollTop) peek.scrollTop = scrollTop;
         peekRegion.classList.toggle("to-right", right);
         peekRegion.classList.toggle("below", placeBelow);
         peekRegion.style.left = left + "px";
