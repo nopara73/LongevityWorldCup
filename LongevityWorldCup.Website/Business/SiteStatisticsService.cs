@@ -69,6 +69,7 @@ public sealed partial class SiteStatisticsService : IHostedService
     private readonly DatabaseManager _database;
     private readonly ILogger<SiteStatisticsService> _logger;
     private readonly ConcurrentQueue<QueuedSiteStatisticEvent> _queuedEvents = new();
+    private readonly SemaphoreSlim _dashboardGate = new(1, 1);
     private readonly SemaphoreSlim _flushGate = new(1, 1);
     // Only the flush gate's owner accesses this batch. Keep it until SQLite commits.
     private readonly List<QueuedSiteStatisticEvent> _pendingWrite = new();
@@ -178,18 +179,14 @@ public sealed partial class SiteStatisticsService : IHostedService
         return RecordEventAsync(request, context, actorId, ct);
     }
 
-    public async Task<SiteStatisticsDashboardResponse> GetDashboardAsync(SiteStatisticsDashboardQuery query, CancellationToken ct = default)
-    {
-        await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        await FlushQueuedEventsAsync(ct).ConfigureAwait(false);
-
-        var now = DateTimeOffset.UtcNow;
-        var from = ResolveFrom(query.Range, now);
-        var previousFrom = IsAllTimeRange(query.Range) ? from : from - (now - from);
-        var limit = Math.Clamp(query.Limit ?? DefaultDashboardLimit, 1, MaxDashboardLimit);
-
-        return await _database.RunAsync(sqlite =>
+    public Task<SiteStatisticsDashboardResponse> GetDashboardAsync(SiteStatisticsDashboardQuery query, CancellationToken ct = default)
+        => ReadDashboardAsync(sqlite =>
         {
+            var now = DateTimeOffset.UtcNow;
+            var from = ResolveFrom(query.Range, now);
+            var previousFrom = IsAllTimeRange(query.Range) ? from : from - (now - from);
+            var limit = Math.Clamp(query.Limit ?? DefaultDashboardLimit, 1, MaxDashboardLimit);
+
             var events = ReadDashboardEvents(sqlite, from, now, query, limit);
             var previousEvents = ReadDashboardEvents(sqlite, previousFrom, from, query, limit);
             var trafficSummary = ReadTrafficSummary(sqlite, from, now, previousFrom, from, query);
@@ -206,7 +203,7 @@ public sealed partial class SiteStatisticsService : IHostedService
                 PreviousToUtc: from.ToString("O", CultureInfo.InvariantCulture),
                 Limit: limit);
 
-            return Task.FromResult(new SiteStatisticsDashboardResponse(
+            return new SiteStatisticsDashboardResponse(
                 GeneratedAtUtc: now.ToString("O", CultureInfo.InvariantCulture),
                 Filters: filters,
                 TrafficSummary: trafficSummary,
@@ -214,38 +211,74 @@ public sealed partial class SiteStatisticsService : IHostedService
                 PreviousEvents: previousEvents.Events,
                 EventsPage: events.Page,
                 PreviousEventsPage: previousEvents.Page,
-                AiReferrals: aiReferrals));
-        }, ct).ConfigureAwait(false);
-    }
+                AiReferrals: aiReferrals);
+        }, ct);
 
-    public async Task<SiteStatisticsDashboardEventsPageResponse> GetDashboardEventsPageAsync(
+    public Task<SiteStatisticsDashboardEventsPageResponse> GetDashboardEventsPageAsync(
         SiteStatisticsDashboardEventsPageQuery query,
         CancellationToken ct = default)
-    {
-        await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        await FlushQueuedEventsAsync(ct).ConfigureAwait(false);
-
-        if (query.FromUtc is null || query.ToUtc is null)
-            throw new ArgumentException("Both fromUtc and toUtc are required.", nameof(query));
-
-        var from = query.FromUtc.Value.ToUniversalTime();
-        var to = query.ToUtc.Value.ToUniversalTime();
-        if (from < AllTimeDashboardStartUtc || from >= to)
-            throw new ArgumentException("The dashboard event window is invalid.", nameof(query));
-
-        var limit = Math.Clamp(query.Limit ?? DefaultDashboardLimit, 1, MaxDashboardLimit);
-        var filters = new SiteStatisticsDashboardQuery
+        => ReadDashboardAsync(sqlite =>
         {
-            Flow = query.Flow,
-            Device = query.Device,
-            Source = query.Source
-        };
+            if (query.FromUtc is null || query.ToUtc is null)
+                throw new ArgumentException("Both fromUtc and toUtc are required.", nameof(query));
 
-        return await _database.RunAsync(sqlite =>
-        {
+            var from = query.FromUtc.Value.ToUniversalTime();
+            var to = query.ToUtc.Value.ToUniversalTime();
+            if (from < AllTimeDashboardStartUtc || from >= to)
+                throw new ArgumentException("The dashboard event window is invalid.", nameof(query));
+
+            var limit = Math.Clamp(query.Limit ?? DefaultDashboardLimit, 1, MaxDashboardLimit);
+            var filters = new SiteStatisticsDashboardQuery
+            {
+                Flow = query.Flow,
+                Device = query.Device,
+                Source = query.Source
+            };
+
             var page = ReadDashboardEvents(sqlite, from, to, filters, limit, query.Cursor);
-            return Task.FromResult(new SiteStatisticsDashboardEventsPageResponse(page.Events, page.Page));
-        }, ct).ConfigureAwait(false);
+            return new SiteStatisticsDashboardEventsPageResponse(page.Events, page.Page);
+        }, ct);
+
+    private async Task<T> ReadDashboardAsync<T>(Func<SqliteConnection, T> read, CancellationToken ct)
+    {
+        await _dashboardGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await EnsureInitializedAsync(ct).ConfigureAwait(false);
+            await FlushQueuedEventsAsync(ct).ConfigureAwait(false);
+
+            // A private WAL reader keeps every panel on the same committed snapshot
+            // without holding the connection used for check-ins and submissions.
+            var options = new SqliteConnectionStringBuilder
+            {
+                DataSource = _database.DbPath,
+                Mode = SqliteOpenMode.ReadOnly,
+                Cache = SqliteCacheMode.Private,
+                Pooling = false
+            };
+            using var sqlite = new SqliteConnection(options.ToString());
+            sqlite.Open();
+            sqlite.CreateFunction<string?, string?, string?, string>("stats_source", NormalizeSource, isDeterministic: true);
+            sqlite.CreateFunction<string?, string?, string?>("stats_ai_provider", (host, tag) => AiReferralPolicy.Classify(host, tag)?.Provider, isDeterministic: true);
+
+            // Microsoft.Data.Sqlite executes queries synchronously. Stop even a long
+            // aggregation when its requester disconnects, leaving other connections alone.
+            if (ct.CanBeCanceled)
+                SQLitePCL.raw.sqlite3_progress_handler(sqlite.Handle!, 10_000, _ => ct.IsCancellationRequested ? 1 : 0, null);
+
+            using var snapshot = sqlite.BeginTransaction(deferred: true);
+            var result = read(sqlite);
+            snapshot.Commit();
+            return result;
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == SQLitePCL.raw.SQLITE_INTERRUPT && ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("Dashboard read cancelled.", ex, ct);
+        }
+        finally
+        {
+            _dashboardGate.Release();
+        }
     }
 
     private static DashboardEventPageResult ReadDashboardEvents(
@@ -978,7 +1011,6 @@ public sealed partial class SiteStatisticsService : IHostedService
             if (!_initialized)
             {
                 sqlite.CreateFunction<string?, string?, string?, string>("stats_source", NormalizeSource, isDeterministic: true);
-                sqlite.CreateFunction<string?, string?, string?>("stats_ai_provider", (host, tag) => AiReferralPolicy.Classify(host, tag)?.Provider, isDeterministic: true);
                 using var cmd = sqlite.CreateCommand();
                 cmd.CommandText =
                     """

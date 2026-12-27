@@ -92,6 +92,51 @@ public sealed class SiteStatisticsServiceTests
     }
 
     [Fact]
+    public async Task DashboardReadsCommittedEventsWhileAWriteIsInProgress()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
+        await using var cleanup = new TempDatabaseCleanup(dbPath);
+        using var database = new DatabaseManager(dbPath: dbPath);
+        var service = new SiteStatisticsService(database, NullLogger<SiteStatisticsService>.Instance);
+        var query = new SiteStatisticsDashboardQuery();
+        await service.GetDashboardAsync(query);
+
+        var now = DateTimeOffset.UtcNow.AddMinutes(-1);
+        InsertDashboardEvent(database, now, "first", "committed", "site");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writer = database.RunAsync(async sqlite =>
+        {
+            using var transaction = sqlite.BeginTransaction();
+            InsertDashboardEvent(database, now, "second", "pending", "site");
+            await release.Task;
+            transaction.Commit();
+        });
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var dashboard = await service.GetDashboardAsync(query, timeout.Token);
+            Assert.Equal("committed", Assert.Single(dashboard.Events).EventName);
+            Assert.Equal(1, dashboard.TrafficSummary.Totals.Events);
+            var page = await service.GetDashboardEventsPageAsync(new()
+            {
+                FromUtc = now.AddMinutes(-1),
+                ToUtc = now.AddMinutes(1)
+            }, timeout.Token);
+            Assert.Equal("committed", Assert.Single(page.Events).EventName);
+        }
+        finally
+        {
+            release.SetResult();
+            await writer;
+        }
+
+        var updated = await service.GetDashboardAsync(query);
+        Assert.Equal(2, updated.TrafficSummary.Totals.Events);
+        Assert.Contains(updated.Events, e => e.EventName == "pending");
+    }
+
+    [Fact]
     public async Task CancelledDashboardRead_PreservesUncommittedEventsForTheNextFlush()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
