@@ -636,8 +636,10 @@
 
     async function loadDashboard(): Promise<void> {
         const load = beginLoad();
-        const requestedTab = state.tab;
-        const loadCompleteDiagnostics = requestedTab !== trafficOverviewTab;
+        const loadCompleteDiagnostics = state.tab !== trafficOverviewTab;
+        // Switching back to diagnostics mid-refresh must not reuse the
+        // previous filters' complete windows for a sampled overview.
+        if (!loadCompleteDiagnostics) state.diagnosticWindowsLoaded = false;
         setDashboardLoadState("loading");
         setStatus("Loading redacted analytics...");
         const params = new URLSearchParams({
@@ -711,8 +713,6 @@
             setDashboardLoadState("unavailable");
             setStatus(`Dashboard data could not be loaded: ${errorMessage(error)}.`, true);
             renderAll();
-        } finally {
-            if (activeLoad === load) activeLoad = undefined;
         }
     }
 
@@ -773,6 +773,9 @@
     }
 
     function setDashboardLoadState(loadState: DashboardLoadState): void {
+        // A transition can defer its paint beyond the fetch. Keep it
+        // cancellable until that paint actually settles the dashboard.
+        if (loadState !== "loading") activeLoad = undefined;
         dashboardLoadState = loadState;
         (el("statsExport") as HTMLButtonElement).disabled = loadState !== "ready";
         document.querySelector(".stats-page")?.setAttribute("aria-busy", String(loadState === "loading"));
@@ -3500,8 +3503,6 @@
                 setDashboardLoadState("ready");
                 setStatus(`The complete event window could not be exported: ${errorMessage(error)}.`, true);
                 return;
-            } finally {
-                if (activeLoad === load) activeLoad = undefined;
             }
         }
 

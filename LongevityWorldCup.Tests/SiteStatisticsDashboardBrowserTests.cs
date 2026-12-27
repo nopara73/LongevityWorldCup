@@ -760,6 +760,16 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         Assert.Contains(paginationRequests, url => url.Contains("cursor=previous-cursor", StringComparison.Ordinal));
         Assert.Contains(paginationRequests, url => url.Contains("fromUtc=2026-08-08", StringComparison.Ordinal));
         Assert.Contains(paginationRequests, url => url.Contains("fromUtc=2026-08-01", StringComparison.Ordinal));
+
+        // Reopen diagnostics before the reset's overview request can return.
+        await page.EvaluateAsync("""
+            () => {
+                document.getElementById("statsReset").click();
+                document.querySelector('#statsTabs [data-tab="Onboarding Diagnostics"]').click();
+            }
+            """);
+        await Assertions.Expect(page.Locator("#statsStatus")).ToContainTextAsync("2 current and 2 previous redacted events");
+        Assert.Equal(4, paginationRequests.Count);
         Assert.Empty(errors);
     }
 
