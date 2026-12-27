@@ -85,7 +85,7 @@
         // results below it need extra clearance when brought into view.
         put(board, "--lb-result-clearance", !compact.matches && Number.isFinite(dockAt) ? dockHeight + "px" : "");
         syncFocusedResult();
-        put(root, "scroll-padding-top", compact.matches && held ? "calc(max(3.25rem, var(--site-sticky-height, 0px)) + " + dockHeight + "px)" : "");
+        put(root, "scroll-padding-top", compact.matches && held ? "calc(var(--site-sticky-height, 3.25rem) + " + dockHeight + "px)" : "");
     }
 
     function setState(next: State): void {

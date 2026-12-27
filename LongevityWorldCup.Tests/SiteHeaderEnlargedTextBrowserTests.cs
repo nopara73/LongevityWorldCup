@@ -248,6 +248,9 @@ public sealed class SiteHeaderEnlargedTextBrowserTests(
                 if (visible(action)) {
                     const a = action.getBoundingClientRect(), b = brand.getBoundingClientRect();
                     if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) issues.push('brand/Play overlap');
+                    // Keep reading space at double text size. Menu can wrap below
+                    // Play, but the title and Play still fit next to each other.
+                    if (sticky && (a.top >= b.bottom || a.bottom <= b.top)) issues.push('Play occupies a separate row');
                     if (a.width < 44 || a.height < 44) issues.push('Play target below 44px');
                     if (action.getAttribute('href') !== '/play') issues.push('Play destination changed');
                     const style = getComputedStyle(action), halo = getComputedStyle(action, '::before');

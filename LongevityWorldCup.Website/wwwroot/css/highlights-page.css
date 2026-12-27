@@ -397,7 +397,7 @@ main.event-board-page {
 .event-board-page .events-board {
     --event-date-column: 4.5rem;
     /* Month headings stop under the site's sticky bar. */
-    --event-month-top: max(3.25rem, var(--site-sticky-height, 0px));
+    --event-month-top: var(--site-sticky-height, 3.25rem);
     --event-avatar-target: 52px;
     --event-avatar-inset: 0px;
     --event-avatar-gap: var(--lwc-space-3, 12px);
@@ -1304,7 +1304,7 @@ main.event-board-page {
 /* The sheet is the band's own colour, hung from its lower edge. Bands still
    pass over it as the next month pins. */
 .event-pulse-drop {
-    --drop-top: calc(max(3.25rem, var(--site-sticky-height, 0px)) + var(--drop-band-height));
+    --drop-top: calc(var(--site-sticky-height, 3.25rem) + var(--drop-band-height));
     --pulse-width: calc(var(--drop-width) - 2 * var(--feed-pad-x) - 2px);
     position: fixed;
     z-index: 2;
@@ -1544,7 +1544,7 @@ main.event-board-page { position: relative; }
     main.event-board-page {
         --feed-calendar: 196px;
         --feed-width: calc(100% - var(--feed-calendar));
-        --calendar-top: calc(max(3.25rem, var(--site-sticky-height, 0px)) + .75rem);
+        --calendar-top: calc(var(--site-sticky-height, 3.25rem) + .75rem);
         --calendar-height: calc(100dvh - var(--calendar-top) - .75rem);
     }
     .event-board-heading,

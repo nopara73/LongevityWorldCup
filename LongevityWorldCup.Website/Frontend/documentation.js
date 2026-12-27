@@ -179,9 +179,11 @@ function setDocumentationNavOpen(documentationNav, open) {
         const stickyHeader = document.getElementById("site-sticky-header");
         const measuredHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--site-sticky-height"));
         const header = (stickyHeader && stickyHeader.offsetHeight) || measuredHeight || 52;
-        // On phones and tablets the folded contents bar also stays on screen.
-        const bar = documentationNav?.classList.contains("is-enhanced") && getComputedStyle(documentationNav).position === "sticky"
-            ? documentationNavToggle.offsetHeight + parseFloat(getComputedStyle(documentationNav).top) - (measuredHeight || header)
+        // Only the folded contents bar covers the document. The desktop
+        // contents sit beside it and have their own top margin.
+        const toggleHeight = documentationNavToggle?.offsetHeight;
+        const bar = toggleHeight && documentationNav.classList.contains("is-enhanced") && getComputedStyle(documentationNav).position === "sticky"
+            ? toggleHeight + parseFloat(getComputedStyle(documentationNav).top) - (measuredHeight || header)
             : 0;
         return header + bar + 18;
     };
@@ -697,11 +699,11 @@ function setDocumentationNavOpen(documentationNav, open) {
             const view = window.visualViewport;
             const bottom = view?.scale > 1 ? view.height + view.offsetTop : innerHeight;
             let available = bottom - documentationNavToggle.getBoundingClientRect().bottom - 8;
-            // The enlarged cover can leave less than one link below the
-            // toggle. Move it up only when opening or refitting this menu.
+            // A later title can wrap to more lines than the first link.
+            // Raise the bar to its sticky position only if one would be clipped.
             if (refit && linksContainer && compactContents.matches && documentationNav.classList.contains("is-open") && !(view?.scale > 1)) {
-                const row = linksContainer.querySelector("a:focus") || linksContainer.querySelector("a");
-                const needed = (row?.offsetHeight || 44) + 12;
+                const heights = Array.from(linksContainer.querySelectorAll("a[href]"), link => link.offsetHeight);
+                const needed = Math.max(44, ...heights) + 12;
                 if (available < needed) {
                     const top = parseFloat(getComputedStyle(documentationNav).top);
                     const shift = documentationNav.getBoundingClientRect().top - top;
