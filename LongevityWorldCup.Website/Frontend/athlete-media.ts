@@ -343,7 +343,7 @@ function collection(stories: Story[], person: Contributor, filter: Filter) {
     </section>`;
 }
 
-type View = { owner: string; filter: Filter; url?: string; scroll: number; featured?: boolean; direct?: boolean };
+type View = { owner: string; filter: Filter; storyId?: string; url?: string; scroll: number; featured?: boolean; direct?: boolean };
 
 // One history entry per layer. Moving between stories stays on that layer,
 // so a trip to a panel guest's profile and Back restores the very same story.
@@ -389,7 +389,11 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         }
         state = next;
         list = filterStories(pool, next.filter);
-        index = list.findIndex(s => s.url === next.url);
+        // Older history entries only have a URL. A stable ID survives link corrections.
+        const { storyId, url } = next;
+        index = list.findIndex(s => storyId
+            ? s.id === storyId || s.formerIds?.includes(storyId)
+            : s.url === url || (url && s.alternates?.includes(url)));
         const item = list[index];
         const wasOpen = dialog.open;
         if (item) {
@@ -472,9 +476,9 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         }
     }
     function navigate(view: View, replace = false) {
-        const snapshot = { ...history.state, mediaView: view };
-        const story = !person && view.url && pool.find(s => s.url === view.url);
-        const href = story && story.id ? link(story) : location.href;
+        const story = view.url && pool.find(s => s.url === view.url);
+        const snapshot = { ...history.state, mediaView: story ? { ...view, storyId: story.id } : view };
+        const href = !person && story && story.id ? link(story) : location.href;
         if (replace) history.replaceState(snapshot, '', href);
         else history.pushState(snapshot, '', href);
         render();
