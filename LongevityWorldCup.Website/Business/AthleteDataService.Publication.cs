@@ -29,6 +29,17 @@ public partial class AthleteDataService
     private AthleteJson? _activeJson;
     private AthleteJson? _archivedJson;
 
+    (string ETag, JsonArray? Rows) IAthleteSnapshotProvider.GetAthletesIfChanged(string? knownETag)
+    {
+        // Read the validator and its source together. A concurrent update must
+        // never publish fresh standings under the previous validator.
+        lock (_athletesJsonLock)
+        {
+            var tag = GetAthletesJson().ETag;
+            return (tag, tag == knownETag ? null : GetAthletesSnapshot());
+        }
+    }
+
     internal AthleteJson GetAthletesJson(bool archived = false)
     {
         lock (_athletesJsonLock)

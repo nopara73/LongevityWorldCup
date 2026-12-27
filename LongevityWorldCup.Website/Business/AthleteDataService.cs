@@ -16,6 +16,15 @@ public interface IAthleteSnapshotProvider
 {
     JsonArray GetAthletesSnapshot();
 
+    // Null rows mean the caller still has this exact roster. Providers without
+    // a publication cache can derive the validator from their detached copy.
+    internal (string ETag, JsonArray? Rows) GetAthletesIfChanged(string? knownETag)
+    {
+        var rows = GetAthletesSnapshot();
+        var tag = PublicGetCacheHeaders.BuildWeakJsonETag(rows);
+        return (tag, tag == knownETag ? null : rows);
+    }
+
     JsonObject? GetAthleteSnapshot(string slug) => AthleteDataService.FindAthleteBySlug(GetAthletesSnapshot(), slug);
 
     JsonArray GetArchivedProfiles() => [];
