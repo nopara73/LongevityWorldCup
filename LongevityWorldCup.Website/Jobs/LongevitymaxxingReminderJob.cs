@@ -22,10 +22,17 @@ public sealed class LongevitymaxxingReminderJob(
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        foreach (var start in _challenge.GetChallengeStartCandidates(now))
+        // Earlier SMTP requests can outlast a stop request or a check-in.
+        // Refresh eligibility and links without holding the database across a send.
+        foreach (var queued in _challenge.GetChallengeStartCandidates(now))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
+                var start = _challenge.GetChallengeStartCandidates(now, queued.ParticipantId).SingleOrDefault();
+                if (start is null)
+                    continue;
+
                 await _email.SendChallengeStartAsync(
                     start,
                     _challenge.BuildAccessUrl(start.AccessToken),
@@ -35,16 +42,22 @@ public sealed class LongevitymaxxingReminderJob(
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                _logger.LogWarning(ex, "Longevitymaxxing challenge start email failed for participant {ParticipantId}", start.ParticipantId);
+                _logger.LogWarning("Longevitymaxxing challenge start email failed for participant {ParticipantId}. ExceptionType={ExceptionType}",
+                    queued.ParticipantId, ex.GetType().Name);
             }
         }
 
         _challenge.ApplyDailyReminderStopRules(now);
 
-        foreach (var reminder in _challenge.GetDailyReminderCandidates(now))
+        foreach (var queued in _challenge.GetDailyReminderCandidates(now))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
+                var reminder = _challenge.GetDailyReminderCandidates(now, queued.ParticipantId).SingleOrDefault();
+                if (reminder is null)
+                    continue;
+
                 await _email.SendDailyReminderAsync(
                     reminder,
                     _challenge.BuildAccessUrl(reminder.AccessToken),
@@ -54,7 +67,8 @@ public sealed class LongevitymaxxingReminderJob(
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                _logger.LogWarning(ex, "Longevitymaxxing daily reminder failed for participant {ParticipantId} day {ChallengeDay}", reminder.ParticipantId, reminder.ChallengeDay);
+                _logger.LogWarning("Longevitymaxxing daily reminder failed for participant {ParticipantId} day {ChallengeDay}. ExceptionType={ExceptionType}",
+                    queued.ParticipantId, queued.ChallengeDay, ex.GetType().Name);
             }
         }
 

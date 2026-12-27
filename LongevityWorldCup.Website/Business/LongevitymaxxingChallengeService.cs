@@ -2382,6 +2382,9 @@ public sealed partial class LongevitymaxxingChallengeService
     }
 
     public IReadOnlyList<LongevitymaxxingReminderCandidate> GetDailyReminderCandidates(DateTimeOffset? nowUtc = null)
+        => GetDailyReminderCandidates(nowUtc, participantId: null);
+
+    internal IReadOnlyList<LongevitymaxxingReminderCandidate> GetDailyReminderCandidates(DateTimeOffset? nowUtc, string? participantId)
     {
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var settings = BuildSettings();
@@ -2389,7 +2392,7 @@ public sealed partial class LongevitymaxxingChallengeService
         {
             var candidates = new List<LongevitymaxxingReminderCandidate>();
             using var query = CreateDailyReminderQuery(sqlite);
-            foreach (var participant in GetConfirmedParticipants(sqlite, transaction: null))
+            foreach (var participant in GetConfirmedParticipants(sqlite, transaction: null, participantId))
             {
                 if (participant.StoppedEmailsAtUtc is not null || participant.ChallengeInactiveAtUtc is not null)
                     continue;
@@ -2643,6 +2646,9 @@ public sealed partial class LongevitymaxxingChallengeService
     }
 
     public IReadOnlyList<LongevitymaxxingChallengeStartCandidate> GetChallengeStartCandidates(DateTimeOffset? nowUtc = null)
+        => GetChallengeStartCandidates(nowUtc, participantId: null);
+
+    internal IReadOnlyList<LongevitymaxxingChallengeStartCandidate> GetChallengeStartCandidates(DateTimeOffset? nowUtc, string? participantId)
     {
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var settings = BuildSettings();
@@ -2653,16 +2659,19 @@ public sealed partial class LongevitymaxxingChallengeService
         return _db.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = """
+            cmd.CommandText = $"""
                 SELECT Id, Email, DisplayName, TimeZoneId, AccessToken, StopToken
                 FROM LongevitymaxxingParticipants p
                 WHERE ConfirmedAtUtc IS NOT NULL
+                  {(participantId is null ? "" : "AND p.Id = @id")}
                   AND StoppedEmailsAtUtc IS NULL
                   AND ChallengeInactiveAtUtc IS NULL
                   AND NOT EXISTS (
                       SELECT 1 FROM LongevitymaxxingChallengeStartEmailLog sent
                       WHERE sent.ParticipantId = p.Id);
                 """;
+            if (participantId is not null)
+                Add(cmd, "@id", participantId);
             var candidates = new List<LongevitymaxxingChallengeStartCandidate>();
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
@@ -3783,18 +3792,20 @@ public sealed partial class LongevitymaxxingChallengeService
 
     private static IReadOnlyList<ParticipantRecord> GetConfirmedParticipants(
         SqliteConnection sqlite,
-        SqliteTransaction? transaction)
+        SqliteTransaction? transaction, string? participantId = null)
     {
         using var cmd = sqlite.CreateCommand();
         cmd.Transaction = transaction;
         cmd.CommandText =
-            """
+            $"""
             SELECT Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken,
                    ConfirmedAtUtc, StoppedEmailsAtUtc,
                    ChallengeInactiveAtUtc, ChallengeInactiveReason, CreatedAtUtc, UpdatedAtUtc
             FROM LongevitymaxxingParticipants
-            WHERE ConfirmedAtUtc IS NOT NULL;
+            WHERE ConfirmedAtUtc IS NOT NULL {(participantId is null ? "" : "AND Id = @id")};
             """;
+        if (participantId is not null)
+            Add(cmd, "@id", participantId);
         return ReadParticipants(cmd);
     }
 

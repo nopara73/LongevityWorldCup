@@ -2545,6 +2545,38 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         });
     }
 
+    [Theory]
+    [InlineData("start")]
+    [InlineData("daily")]
+    [InlineData("checked-in")]
+    public async Task ReminderJobSkipsMailThatBecameObsoleteDuringAnEarlierDelivery(string change)
+    {
+        using var fixture = TestChallengeFixture.Create();
+        var now = DateTimeOffset.Parse("2026-06-09T11:05:00Z");
+        var first = await fixture.ConfirmParticipantAsync("first@example.com", "First Flo");
+        var second = await fixture.ConfirmParticipantAsync("second@example.com", "Second Sam");
+        var starts = change == "start";
+        fixture.Email.Delivered = (access, isStart) =>
+        {
+            if (isStart != starts)
+                return;
+
+            var waiting = access == first ? second : first;
+            if (change == "checked-in")
+                fixture.Service.SubmitCheckIn(new(waiting, 1, 2, 2, 2, 2, null), now);
+            else
+                fixture.Service.StopChallengeEmails(waiting, now);
+        };
+        using var events = CreateEventDataService(fixture);
+        var job = new LongevitymaxxingReminderJob(fixture.Service, events, fixture.Email, NullLogger<LongevitymaxxingReminderJob>.Instance);
+
+        await job.ExecuteAtAsync(now);
+        await job.ExecuteAtAsync(now.AddMinutes(1));
+
+        Assert.Equal(starts ? 1 : 2, fixture.Email.Starts.Count);
+        Assert.Single(fixture.Email.DailyReminders);
+    }
+
     [Fact]
     public async Task ChallengeStartCandidatesWaitUntilChallengeStartAndSendOnce()
     {
@@ -3188,6 +3220,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         public List<LongevitymaxxingReminderCandidate> DailyReminders { get; } = [];
         public List<LongevitymaxxingChallengeStartCandidate> Starts { get; } = [];
         public bool ThrowOnDailyReminder { get; set; }
+        public Action<string, bool>? Delivered { get; set; }
         public Task ConfirmationDelivery { get; set; } = Task.CompletedTask;
 
         public Task SendConfirmationAsync(string email, string displayName, string confirmationUrl, CancellationToken ct = default)
@@ -3207,12 +3240,14 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
             DailyReminders.Add(reminder);
             if (ThrowOnDailyReminder)
                 throw new InvalidOperationException("Daily reminder delivery failed.");
+            Delivered?.Invoke(reminder.AccessToken, false);
             return Task.CompletedTask;
         }
 
         public Task SendChallengeStartAsync(LongevitymaxxingChallengeStartCandidate start, string challengeUrl, string stopUrl, CancellationToken ct = default)
         {
             Starts.Add(start);
+            Delivered?.Invoke(start.AccessToken, true);
             return Task.CompletedTask;
         }
     }
