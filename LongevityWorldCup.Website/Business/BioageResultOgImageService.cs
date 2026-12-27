@@ -40,15 +40,15 @@ public sealed class BioageResultOgImageService
     private readonly ILogger<BioageResultOgImageService> _log;
     private readonly string _logoPath;
     private readonly ShareCardCanvas.Fonts _fonts;
-    private readonly string _outputDir;
-    private readonly SemaphoreSlim _renderLock = new(1, 1);
+    private readonly ShareCardCache _renders;
 
     public BioageResultOgImageService(IWebHostEnvironment env, ILogger<BioageResultOgImageService> log)
     {
         _log = log;
         _logoPath = IOPath.Combine(env.WebRootPath, "assets", "HdLogo.png");
         _fonts = ShareCardCanvas.GetFonts(env.WebRootPath);
-        _outputDir = IOPath.Combine(env.WebRootPath, "generated", "og", "result");
+        _renders = new(IOPath.Combine(env.WebRootPath, "generated", "og", "result"), log,
+            maxRenders: MaxRenders, isVersion: IsResultName);
     }
 
     public bool IsConfigured => File.Exists(_logoPath) && _fonts.Exist;
@@ -65,43 +65,24 @@ public sealed class BioageResultOgImageService
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant()[..12];
 
     public string ImageUrl(string siteBaseUrl, BioageResultCard card) =>
-        $"{siteBaseUrl}/og/result/{card.Slug}.png?{card.Query}&v={ArtworkVersion()}";
+        siteBaseUrl + ImagePath(card, ArtworkVersion());
 
-    public async Task<string?> EnsureRenderedImageAsync(BioageResultCard card, CancellationToken ct = default)
+    private static string ImagePath(BioageResultCard card, string version) =>
+        $"/og/result/{card.Slug}.png?{card.Query}&v={version}";
+
+    public Task<string?> EnsureRenderedImageAsync(BioageResultCard card, CancellationToken ct = default) =>
+        EnsureRenderedImageAsync(card, ArtworkVersion(), ct);
+
+    internal Task<string?> EnsureRenderedImageAsync(BioageResultCard card, string version, CancellationToken ct)
     {
-        if (!IsConfigured)
-            return null;
-
-        Directory.CreateDirectory(_outputDir);
-        var outputPath = IOPath.Combine(_outputDir, $"{card.Slug}-{Hash(ImageUrl("", card))}.png");
-        if (File.Exists(outputPath))
-            return outputPath;
-
-        await _renderLock.WaitAsync(ct);
-        try
-        {
-            if (File.Exists(outputPath))
-                return outputPath;
-
-            var tempPath = ImageRenderFiles.CreateTempPath(outputPath);
-            try
-            {
-                await RenderAsync(card, tempPath, ct);
-                ImageRenderFiles.Publish(tempPath, outputPath);
-            }
-            finally
-            {
-                ImageRenderFiles.DeleteTemp(tempPath);
-            }
-
-            Prune(outputPath);
-            return outputPath;
-        }
-        finally
-        {
-            _renderLock.Release();
-        }
+        if (!IsConfigured) return Task.FromResult<string?>(null);
+        var name = $"{card.Slug}-{Hash(ImagePath(card, version))}";
+        return _renders.GetAsync(key: null, name, card, RenderAsync, ct);
     }
+
+    private static bool IsResultName(ReadOnlySpan<char> name) =>
+        name.Length == 22 && name[..10] is "pheno-age-" or "bortz-age-"
+        && !name[10..].ContainsAnyExcept("0123456789abcdef");
 
     private async Task RenderAsync(BioageResultCard card, string outputPath, CancellationToken ct)
     {
@@ -238,26 +219,5 @@ public sealed class BioageResultOgImageService
             ctx.Fill(Ground, new EllipsePolygon(ageX, centerY, 19f));
             ctx.Fill(tone, new EllipsePolygon(ageX, centerY, 14f));
         });
-    }
-
-    private void Prune(string keepPath)
-    {
-        try
-        {
-            var files = new DirectoryInfo(_outputDir).GetFiles("*.png");
-            if (files.Length <= MaxRenders)
-                return;
-            foreach (var file in files.OrderBy(f => f.LastWriteTimeUtc).Take(files.Length - MaxRenders))
-            {
-                if (string.Equals(file.FullName, keepPath, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                try { file.Delete(); }
-                catch (Exception ex) { _log.LogDebug(ex, "Failed to delete stale result card {File}", file.FullName); }
-            }
-        }
-        catch (Exception ex)
-        {
-            _log.LogDebug(ex, "Failed to prune result cards");
-        }
     }
 }

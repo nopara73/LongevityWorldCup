@@ -2,13 +2,13 @@ namespace LongevityWorldCup.Website.Business;
 
 // Each family of cards has its own render gate. Cached requests need only
 // the file itself, even when the directory holds every athlete and league.
-internal sealed class ShareCardCache(string directory, ILogger log, string? boundedPrefix = null)
+internal sealed class ShareCardCache(string directory, ILogger log, string? boundedPrefix = null,
+    int maxRenders = 256, Func<ReadOnlySpan<char>, bool>? isVersion = null)
 {
-    private const int MaxRenders = 256;
     private readonly SemaphoreSlim _renderLock = new(1, 1);
 
-    // Named cards replace earlier versions of the same subject. Event and
-    // badge cards use just their content version, in separate private folders.
+    // Named cards replace earlier versions of the same subject. Results,
+    // events and badges keep a bounded set of independent content versions.
     public async Task<string?> GetAsync<T>(string? key, string signature, T payload,
         Func<T, string, CancellationToken, Task> render, CancellationToken ct)
     {
@@ -72,13 +72,13 @@ internal sealed class ShareCardCache(string directory, ILogger log, string? boun
         var files = new DirectoryInfo(directory).EnumerateFiles(prefix + "*.png")
             .Where(file => file.Name != keepName && IsRender(file.Name, prefix))
             .OrderByDescending(file => file.LastWriteTimeUtc);
-        foreach (var file in files.Skip(MaxRenders - 1)) Delete(file.FullName);
+        foreach (var file in files.Skip(maxRenders - 1)) Delete(file.FullName);
     }
 
-    private static bool IsRender(string name, string? prefix)
+    private bool IsRender(string name, string? prefix)
     {
         var stem = Path.GetFileNameWithoutExtension(name.AsSpan());
-        if (prefix is null) return IsHex(stem, 24);
+        if (prefix is null) return isVersion?.Invoke(stem) ?? IsHex(stem, 24);
 
         // A filtered board has a query hash and a separate content signature.
         if (!stem.StartsWith(prefix, StringComparison.Ordinal)) return false;

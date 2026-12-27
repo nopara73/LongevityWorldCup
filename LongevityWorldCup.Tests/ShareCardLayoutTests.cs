@@ -137,6 +137,37 @@ public sealed class ShareCardLayoutTests(TestWebApplicationFactory factory)
     }
 
     [Fact]
+    public async Task ResultCardsKeepDifferentScoresAndOnlyPruneCalculatorImages()
+    {
+        using var workspace = CreateLeagueWorkspace();
+        var images = new BioageResultOgImageService(new ImageEnvironment(workspace.Root), NullLogger<BioageResultOgImageService>.Instance);
+        var card = new BioageResultCard("pheno", 31.8m, -9.2m, null, null);
+        var first = (await images.EnsureRenderedImageAsync(card))!;
+        var original = await File.ReadAllBytesAsync(first);
+        var folder = Path.GetDirectoryName(first)!;
+        var unrelated = Path.Combine(folder, "example.png");
+        await File.WriteAllTextAsync(unrelated, "other image");
+        File.SetLastWriteTimeUtc(unrelated, DateTime.UnixEpoch);
+        for (var i = 0; i < 399; i++)
+        {
+            var prior = Path.Combine(folder, $"bortz-age-{i:x12}.png");
+            File.WriteAllText(prior, "old render");
+            File.SetLastWriteTimeUtc(prior, DateTime.UnixEpoch.AddDays(1));
+        }
+
+        var second = await images.EnsureRenderedImageAsync(card with { Age = 32.8m });
+        Assert.NotEqual(first, second);
+        Assert.True(File.Exists(second));
+        Assert.True(File.Exists(unrelated));
+        Assert.Equal(401, Directory.GetFiles(folder, "*.png").Length);
+        Assert.Equal(original, await File.ReadAllBytesAsync(first));
+
+        await File.WriteAllBytesAsync(first, original[..^1]);
+        Assert.Equal(first, await images.EnsureRenderedImageAsync(card));
+        Assert.Equal(original, await File.ReadAllBytesAsync(first));
+    }
+
+    [Fact]
     public async Task RefreshingBortzKeepsTheSeparateBortzImprovementCard()
     {
         using var workspace = CreateLeagueWorkspace();
