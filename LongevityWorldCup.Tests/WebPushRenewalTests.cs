@@ -15,6 +15,74 @@ public sealed class WebPushRenewalTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void AcceptanceForAnInFlightDeliveryFollowsAProvenRenewal(bool sameEndpoint)
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var store = new WebPushStore(fixture.Database);
+        var now = DateTimeOffset.UtcNow;
+        var old = WebPushTests.Subscription();
+        var replacement = WebPushTests.Subscription(sameEndpoint ? old.Endpoint : old.Endpoint + "-renewed");
+        store.Subscribe(old, now.AddMinutes(-1));
+        var id = fixture.Events.CreateCustomEvent("Renewal during delivery", "",
+            deliveryTargets: new(false, false, false, false, false, SendToWebPush: true));
+        store.Prepare(Assert.Single(store.Pending()), "{}", now);
+        var inFlight = Assert.IsType<PushRecipient>(store.TryClaim(id, now));
+
+        store.Subscribe(replacement, now, [old]);
+        store.Record(id, inFlight, "sent", null, null, now.AddSeconds(1));
+
+        Assert.Null(store.TryClaim(id, now.AddMinutes(3)));
+        Assert.Equal((0, 1, 1), store.Progress(id));
+    }
+
+    [Fact]
+    public void LateProviderReplyCannotReplaceANewerClaimAfterRestart()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var now = DateTimeOffset.UtcNow;
+        var store = new WebPushStore(fixture.Database);
+        store.Subscribe(WebPushTests.Subscription(), now.AddMinutes(-1));
+        var id = fixture.Events.CreateCustomEvent("Lost worker", "",
+            deliveryTargets: new(false, false, false, false, false, SendToWebPush: true));
+        store.Prepare(Assert.Single(store.Pending()), "{}", now);
+        var lost = Assert.IsType<PushRecipient>(store.TryClaim(id, now));
+
+        using var other = new DatabaseManager(dbPath: fixture.Database.DbPath);
+        var restarted = new WebPushStore(other);
+        Assert.Null(restarted.TryClaim(id, now.AddMinutes(2).AddTicks(-1)));
+        var current = Assert.IsType<PushRecipient>(restarted.TryClaim(id, now.AddMinutes(2)));
+        Assert.False(store.Record(id, lost, "failed", "HTTP410", null, now.AddMinutes(2)));
+        Assert.Equal((1, 0, 1), store.Progress(id));
+        Assert.True(restarted.Record(id, current, "sent", null, null, now.AddMinutes(2)));
+        Assert.Equal((0, 1, 1), store.Progress(id));
+    }
+
+    [Fact]
+    public void MergingRegistrationsPreservesAnExistingAcceptance()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var store = new WebPushStore(fixture.Database);
+        var now = DateTimeOffset.UtcNow;
+        var old = WebPushTests.Subscription();
+        var replacement = WebPushTests.Subscription(old.Endpoint + "-renewed");
+        store.Subscribe(old, now.AddMinutes(-2));
+        store.Subscribe(replacement, now.AddMinutes(-1));
+        var id = fixture.Events.CreateCustomEvent("Merge receipts", "",
+            deliveryTargets: new(false, false, false, false, false, SendToWebPush: true));
+        store.Prepare(Assert.Single(store.Pending()), "{}", now);
+        var original = Assert.IsType<PushRecipient>(store.TryClaim(id, now));
+        store.Record(id, original, "sent", null, null, now);
+
+        var destination = original.Subscription == old ? replacement : old;
+        store.Subscribe(destination, now, [original.Subscription]);
+
+        Assert.Equal((0, 1, 1), store.Progress(id));
+        Assert.Null(store.TryClaim(id, now));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void Replacement_IsAtomicIdempotentAndPreservesFrozenRecipients(bool sameEndpoint)
     {
         using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
@@ -25,14 +93,14 @@ public sealed class WebPushRenewalTests
         store.Subscribe(old, now.AddMinutes(-2));
         var id = fixture.Events.CreateCustomEvent("Fictional renewal", "No delivery", deliveryTargets: new(false, false, false, false, false, SendToWebPush: true));
         store.Prepare(Assert.Single(store.Pending()), "{}", now);
-        var original = Assert.Single(store.Recipients(id, now));
+        var original = Assert.IsType<PushRecipient>(store.TryClaim(id, now));
 
         store.Subscribe(replacement, now, [old]);
         store.Subscribe(replacement, now.AddMinutes(1), [old]); // Lost success response / restarted worker.
         store.Unsubscribe(old); // Delayed provider expiry or stale cleanup.
         store.Record(id, original, "failed", "410", null, now); // Old in-flight provider response.
 
-        var recipient = Assert.Single(store.Recipients(id, now));
+        var recipient = Assert.IsType<PushRecipient>(store.TryClaim(id, now));
         Assert.Equal(replacement, recipient.Subscription);
         Assert.Equal(0, recipient.Attempts);
         Assert.Equal(1L, Count(fixture.Database));
@@ -51,10 +119,10 @@ public sealed class WebPushRenewalTests
         var id = fixture.Events.CreateCustomEvent("Fictional renewal", "No delivery", deliveryTargets: new(false, false, false, false, false, SendToWebPush: true));
         store.Prepare(Assert.Single(store.Pending()), "{}", now);
         Assert.Throws<InvalidOperationException>(() => store.Subscribe(replacement, now, [WebPushTests.Subscription(old.Endpoint)]));
-        Assert.Equal(old, Assert.Single(store.Recipients(id, now)).Subscription);
+        Assert.Equal((1, 0, 1), store.Progress(id));
         store.Unsubscribe(replacement); // Opt-out arrived before its delayed save.
         Assert.Throws<InvalidOperationException>(() => store.Subscribe(replacement, now, [old]));
-        Assert.Equal(old, Assert.Single(store.Recipients(id, now)).Subscription);
+        Assert.Equal(old, Assert.IsType<PushRecipient>(store.TryClaim(id, now)).Subscription);
     }
 
     [Theory]
