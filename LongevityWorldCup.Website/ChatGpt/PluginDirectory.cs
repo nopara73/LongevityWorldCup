@@ -31,7 +31,8 @@ internal sealed partial class PluginDirectory(PublicLeaderboardSnapshot snapshot
     // known label before treating the remaining tokens as independent filters.
     private static List<string> ParseFilters(string? input, IEnumerable<string> flags)
     {
-        var tokens = (input ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (string.IsNullOrWhiteSpace(input)) return [];
+        var tokens = input.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var labels = flags.Where(f => f.Contains(','))
             .Select(f => new { Name = f, Parts = f.Split(',', StringSplitOptions.TrimEntries) })
             .OrderByDescending(f => f.Parts.Length).ToArray();
@@ -66,10 +67,10 @@ internal sealed partial class PluginDirectory(PublicLeaderboardSnapshot snapshot
 
     internal (PublicLeaderboardSelection Group, string Url) Select(JsonElement args, LeaderboardViewDefinition view, bool byFlag = false)
     {
-        var flags = FlagRouteCatalog.BuildRoutes(snapshot.DistinctFlagNames()).ToDictionary(f => f.Slug, f => f.Name);
+        var flags = snapshot.FlagRoutes;
         var filters = new List<string>();
         var europe = args.Optional("region") == "Europe";
-        foreach (var value in ParseFilters(args.Optional("filters"), flags.Values))
+        foreach (var value in ParseFilters(args.Optional("filters"), flags.Values.Select(flag => flag.Name)))
         {
             if (LeagueLabels.TryGetValue(FilterKey(value), out var label))
                 filters.Add(label);
@@ -77,7 +78,7 @@ internal sealed partial class PluginDirectory(PublicLeaderboardSnapshot snapshot
             {
                 if (europe) throw new PluginInputException("Choose Europe or individual flags.");
                 if (byFlag) throw new PluginInputException("Use get_flag_team or compare_flags for named teams. Omit individual flags from filters.");
-                filters.Add(flag);
+                filters.Add(flag.Name);
             }
             else throw new PluginInputException("Unknown filter. Use list_leagues for categories or list_flags with representedOnly for flag names.");
         }
@@ -85,7 +86,7 @@ internal sealed partial class PluginDirectory(PublicLeaderboardSnapshot snapshot
         if (europe)
         {
             if (byFlag) throw new PluginInputException("Omit region to compare flag teams, or omit byFlag for individual European standings.");
-            var included = flags.Values.Where(Europe.Contains).ToList();
+            var included = flags.Values.Select(flag => flag.Name).Where(Europe.Contains).ToList();
             if (included.Count == 0) throw new PluginInputException("No European flags in this field.");
             filters.AddRange(included);
         }
