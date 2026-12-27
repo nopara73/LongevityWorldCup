@@ -1514,6 +1514,50 @@ interface Window {
         }
     }
 
+    // A visitor can start on one clock and find their report suits the other.
+    // The other clock opens with the same birth date, draw and every shared
+    // marker, unless it already has a draft of its own.
+    function carriedBioageDraft(clock: BioageClock): BioageDraft | null {
+        if (isUpdateMode() || getSessionItem(getBioageDraftKey(clock)) !== null) return null;
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('fake') === '1' || hasPanelPrefill(clock, params) || getSessionItem('biomarkerData')) return null;
+        const from: BioageClock = clock === 'pheno' ? 'bortz' : 'pheno';
+        const draft = readBioageDraft(from, null, true);
+        if (!draft) return null;
+        const shared = Object.entries(panelFields(from)).filter(([key]) => key in panelFields(clock));
+        const carries = !!draft.fields['dob-year']?.value || shared.some(([, id]) => draft.fields[id]?.value?.trim());
+        return carries ? draft : null;
+    }
+
+    function takeCarriedDraft(controller: BioageBiomarkerEntryController): void {
+        const { clock, draftKey, form } = controller;
+        const draft = draftKey && carriedBioageDraft(clock);
+        if (!draft) return;
+        const from: BioageClock = clock === 'pheno' ? 'bortz' : 'pheno';
+        const fields: Record<string, BioageDraftField> = {};
+        for (const id of ['dob-year', 'dob-month', 'dob-day', 'blood-draw-date']) {
+            if (draft.fields[id]) fields[id] = { ...draft.fields[id] };
+        }
+        const target = panelFields(clock);
+        for (const [key, fromId] of Object.entries(panelFields(from))) {
+            const id = target[key];
+            const value = draft.fields[fromId]?.value;
+            if (!id || typeof value !== 'string' || !value.trim()) continue;
+            fields[id] = { value };
+            // Both clocks list a shared marker's units in the same order, but a
+            // unit's option value can differ. Carry the position, not the value.
+            const unit = draft.fields[fromId + 'Unit'];
+            const option = form.querySelector<HTMLSelectElement>('#' + id + 'Unit')?.options[Number(unit?.selectedIndex)];
+            if (unit && option) {
+                fields[id + 'Unit'] = { value: option.value, selectedIndex: option.index, ...(unit.manualUnit ? { manualUnit: true } : {}) };
+            }
+        }
+        // Open on the markers that came along, once the dates allow it.
+        const carriedMarker = Object.values(target).some(id => fields[id]);
+        const step = carriedMarker && fields['dob-year']?.value && fields['blood-draw-date']?.value ? 2 : 1;
+        setSessionItem(draftKey, JSON.stringify({ version: BIOAGE_DRAFT_VERSION, clock, step, fields }));
+    }
+
     function restoreBioageDraft(controller: BioageBiomarkerEntryController): boolean {
         if (!controller.draftKey) return false;
         const draft = readBioageDraft(controller.clock, controller.athleteName);
@@ -2452,6 +2496,7 @@ interface Window {
         watchSectionBandOffset();
 
         takePublicDraft(controller, options.restoreDraft !== false);
+        if (options.restoreDraft !== false && !controller.isUpdate) takeCarriedDraft(controller);
         const restoredDraft = options.restoreDraft !== false && restoreBioageDraft(controller);
         offerResultImport(controller);
         initializeBloodDrawDate(controller.form, !restoredDraft || controller.draftFields['blood-draw-date']?.customDate !== true);
@@ -2535,7 +2580,7 @@ interface Window {
 
     function prepareInitialView(clock: BioageClock): void {
         const params = new URLSearchParams(window.location.search);
-        if (isUpdateMode() || readBioageDraft(clock) || params.get('fake') === '1'
+        if (isUpdateMode() || readBioageDraft(clock) || carriedBioageDraft(clock) || params.get('fake') === '1'
             || hasPanelPrefill(clock, params) || getBrowserStorageItem('sessionStorage', 'biomarkerData')) {
             window.LwcInitialView.prepare();
         }
