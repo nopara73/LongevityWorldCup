@@ -544,10 +544,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             var folderName = Path.GetFileName(folder); // e.g. "michelle_franz-montan"
 
             // so we can look up this JsonObject later by slug
-            var slug = folderName.Replace('-', '_'); // e.g. "michelle_franz_montan"
+            var slug = AthleteFiles.Slug(folderName); // e.g. "michelle_franz_montan"
             // The directory, database and Events must agree on one identity
             // before registering anyone or binding votes to a portrait.
-            if (!slugs.Add(slug.Trim()))
+            if (!slugs.Add(slug))
                 throw new InvalidDataException($"More than one athlete folder maps to '{slug}'.");
             athlete["AthleteSlug"] = slug;
 

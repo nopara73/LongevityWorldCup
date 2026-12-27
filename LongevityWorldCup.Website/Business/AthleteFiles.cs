@@ -8,6 +8,29 @@ namespace LongevityWorldCup.Website.Business;
 // Linked into ApplicationReviewer so a preview checks the same files the website publishes.
 internal static class AthleteFiles
 {
+    internal static string Slug(string folderName) => folderName.Trim().Replace('-', '_');
+
+    // A slug may mix both separators in the original folder. Never guess
+    // the on-disk spelling from an application or its public URL.
+    internal static IEnumerable<string> MatchingFolders(string root, string folderName)
+    {
+        var slug = Slug(folderName);
+        // Filter the directory entries before allocating full paths for
+        // every athlete. Normalizing a separator never changes its length.
+        var names = new FileSystemEnumerable<string>(root,
+            static (ref FileSystemEntry entry) => entry.FileName.ToString())
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry entry) =>
+                entry.IsDirectory && entry.FileName.Trim().Length == slug.Length
+        };
+        foreach (var name in names)
+        {
+            if (string.Equals(Slug(name), slug, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(Path.Combine(root, name, "athlete.json")))
+                yield return name;
+        }
+    }
+
     internal static bool IsProfileImage(string path, string folderName, StringComparison comparison = StringComparison.OrdinalIgnoreCase) =>
         Path.GetFileNameWithoutExtension(path.AsSpan()).Equals(folderName, comparison) &&
         GetProfileImageExtensionPriority(Path.GetExtension(path)) != int.MaxValue;

@@ -2094,18 +2094,13 @@ namespace LongevityWorldCup.Website.Controllers
             if (!Directory.Exists(athletesRoot))
                 return null;
 
-            var candidatePaths = new List<string>
+            var folders = AthleteFiles.MatchingFolders(athletesRoot, folderKey).Take(2).ToArray();
+            if (folders.Length > 1) return null;
+            if (folders.Length == 1)
             {
-                Path.Combine(athletesRoot, folderKey, "athlete.json"),
-                Path.Combine(athletesRoot, folderKey.Replace('_', '-'), "athlete.json"),
-                Path.Combine(athletesRoot, folderKey.Replace('-', '_'), "athlete.json")
-            };
-
-            foreach (var path in candidatePaths.Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                if (!System.IO.File.Exists(path)) continue;
                 // A damaged direct match cannot authorize using somebody else's
                 // contact, proof history or Pro benefits under the same name.
+                var path = Path.Combine(athletesRoot, folders[0], "athlete.json");
                 var fields = TryReadAthleteJsonFields(path);
                 return fields.Count == 0 ? null : FromFile(path, fields);
             }
@@ -2122,11 +2117,16 @@ namespace LongevityWorldCup.Website.Controllers
                     && !string.Equals(fields.GetValueOrDefault("DisplayName"), name, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                // The filesystem's enumeration order must never select a recipient.
-                if (match is not null) return null;
+                // A batch may contain nested profiles. The reviewer applies the
+                // ZIP to a single folder under /athletes, so a nested match
+                // could give a different profile this athlete's contact details.
+                if (match is not null || Path.GetDirectoryName(Path.GetDirectoryName(path)) != athletesRoot)
+                    return null;
                 match = FromFile(path, fields);
             }
 
+            if (match is not null && AthleteFiles.MatchingFolders(athletesRoot, match.FolderKey).Skip(1).Any())
+                return null;
             return match;
 
             ExistingApplicationAthlete FromFile(string path, Dictionary<string, string?> fields)
@@ -2244,10 +2244,7 @@ namespace LongevityWorldCup.Website.Controllers
 
         private static string BuildExpectedAthleteSlug(string folderKey)
         {
-            var trimmed = folderKey.Trim();
-            return string.IsNullOrWhiteSpace(trimmed)
-                ? "unknown"
-                : trimmed.Replace('-', '_');
+            return string.IsNullOrWhiteSpace(folderKey) ? "unknown" : AthleteFiles.Slug(folderKey);
         }
 
         internal virtual Task<Config> LoadSubmissionConfigAsync() => Config.LoadAsync();

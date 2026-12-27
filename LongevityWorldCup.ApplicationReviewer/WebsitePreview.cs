@@ -103,7 +103,7 @@ internal static class WebsitePreview
 
     internal static async Task WaitForAthleteAsync(HttpClient client, string athleteFolder, TimeSpan timeout)
     {
-        var slug = Path.GetFileName(athleteFolder).Replace('-', '_');
+        var slug = AthleteFiles.Slug(Path.GetFileName(athleteFolder));
         var url = $"/api/local-preview?athlete={Uri.EscapeDataString(slug)}";
         var json = await File.ReadAllTextAsync(Path.Combine(athleteFolder, "athlete.json"));
         var (portrait, proofUrls) = AthleteFiles.ReadMedia(athleteFolder);

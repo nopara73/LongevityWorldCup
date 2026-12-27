@@ -123,6 +123,15 @@ internal class Program
                 return false;
             }
 
+            var destination = new DirectoryInfo(athleteFolder);
+            var conflict = AthleteFiles.MatchingFolders(destination.Parent!.FullName, destination.Name)
+                .FirstOrDefault(name => name != destination.Name);
+            if (conflict is not null)
+            {
+                reason = $"Another folder ({conflict}) already uses this athlete's public URL.";
+                return false;
+            }
+
             var approvedPath = Path.Combine(athleteFolder, "athlete.json");
             var existingFolder = Directory.Exists(athleteFolder);
             var approved = File.Exists(approvedPath) ? JObject.Parse(File.ReadAllText(approvedPath)) : null;
