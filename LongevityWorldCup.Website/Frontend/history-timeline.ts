@@ -255,7 +255,17 @@ interface Window {
         }
         const schedule = (): void => { if (!queued) { queued = true; requestAnimationFrame(measure); } };
         window.addEventListener("scroll", schedule, { passive: true });
-        window.addEventListener("resize", schedule, { passive: true });
+        window.addEventListener("resize", () => {
+            schedule();
+            // The same focused print can move into a snap strip without a focusin event.
+            const print = document.activeElement;
+            if (!print?.matches(".history-evidence-card > img:focus-visible")) return;
+            requestAnimationFrame(() => {
+                if (document.activeElement === print) {
+                    print.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+                }
+            });
+        });
         window.addEventListener("pageshow", schedule);
         window.addEventListener("pagehide", settleYear);
         reduced.addEventListener?.("change", () => { if (reduced.matches) settleYear(); });

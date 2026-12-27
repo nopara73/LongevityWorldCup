@@ -392,9 +392,10 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function scrollToSlide(index, behavior) {
+        const left = slideScrollLeft(index);
         pendingIndex = index;
-        track.scrollTo({ left: slideScrollLeft(index), behavior });
-        if (Math.abs(track.scrollLeft - slideScrollLeft(index)) <= 1) pendingIndex = null;
+        track.scrollTo({ left, behavior });
+        if (Math.abs(track.scrollLeft - left) <= 1) pendingIndex = null;
     }
 
     function slideNearestScroll() {
@@ -410,14 +411,29 @@ document.addEventListener('DOMContentLoaded', function () {
         return nearest;
     }
 
+    function revealProductFocus() {
+        const focused = document.activeElement;
+        if (!grid.contains(focused) && !merchCarousel.contains(focused)) return;
+        if (!focused.matches(':focus-visible')) return;
+        // Move the page without interrupting the strip's horizontal snap.
+        const target = track.contains(focused) ? track : focused;
+        // If the whole card can't fit below the header, keep its name and price visible.
+        const header = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+        const block = target.offsetHeight > window.innerHeight - header ? 'end' : 'nearest';
+        target.scrollIntoView({ block, inline: 'nearest', behavior: 'instant' });
+    }
+
+    function selectProduct(index, focusProduct) {
+        setActiveSlide(index);
+        scrollToSlide(index, reduceMotion.matches ? 'instant' : 'smooth');
+        if (focusProduct) {
+            slides[index].focus({ preventScroll: true });
+            revealProductFocus();
+        }
+    }
+
     dots.forEach((dot, dotIndex) => {
-        dot.addEventListener('click', function (event) {
-            setActiveSlide(dotIndex);
-            scrollToSlide(dotIndex, reduceMotion.matches ? 'instant' : 'smooth');
-            if (event.detail === 0) {
-                slides[activeIndex].focus({ preventScroll: true });
-            }
-        });
+        dot.addEventListener('click', event => selectProduct(dotIndex, event.detail === 0));
     });
 
     let touchScrolling = false;
@@ -479,7 +495,14 @@ document.addEventListener('DOMContentLoaded', function () {
     track.addEventListener('pointerdown', interruptScroll, { passive: true });
     track.addEventListener('wheel', interruptScroll, { passive: true });
     track.addEventListener('keydown', function (event) {
-        if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) interruptScroll();
+        if (!phone.matches || event.defaultPrevented || event.isComposing ||
+            event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.key === 'Home' || event.key === 'End') {
+            event.preventDefault();
+            selectProduct(event.key === 'Home' ? 0 : slides.length - 1, true);
+        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            interruptScroll();
+        }
     });
     slides.forEach((slide, index) => {
         // A visible peek remains a usable product link. Expose it before mouse
@@ -490,10 +513,7 @@ document.addEventListener('DOMContentLoaded', function () {
         slide.addEventListener('focus', function () {
             if (index !== activeIndex) setActiveSlide(index);
         });
-        slide.addEventListener('click', function () {
-            setActiveSlide(index);
-            scrollToSlide(index, reduceMotion.matches ? 'instant' : 'smooth');
-        });
+        slide.addEventListener('click', () => selectProduct(index, false));
     });
 
     function syncLayout() {
@@ -525,7 +545,7 @@ document.addEventListener('DOMContentLoaded', function () {
         } else {
             grid.inert = false;
             if (focusedSlideIndex >= 0 || focusedDotIndex >= 0) {
-                gridLinks[focusedSlideIndex >= 0 ? focusedSlideIndex : activeIndex].focus({ preventScroll: true });
+                gridLinks[focusedSlideIndex >= 0 ? focusedSlideIndex : focusedDotIndex].focus({ preventScroll: true });
             }
             merchCarousel.inert = true;
         }
@@ -537,6 +557,9 @@ document.addEventListener('DOMContentLoaded', function () {
     merchCarousel.querySelector('.lwc-merch-mobile-dots').inert = false;
     syncLayout();
     phone.addEventListener('change', syncLayout);
+    // Height-only resizes don't resize the strip. Wait for any grid/strip
+    // focus transfer before revealing the current keyboard target.
+    window.addEventListener('resize', () => requestAnimationFrame(revealProductFocus));
     let layoutFrame = 0;
     const layoutObserver = new ResizeObserver(function () {
         if (layoutFrame) return;

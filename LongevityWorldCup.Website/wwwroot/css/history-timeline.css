@@ -205,6 +205,8 @@
         width: auto;
         max-width: 100%;
         height: var(--evidence-height);
+        /* The focus ring surrounds the padded print, outside the image. */
+        scroll-margin-block: calc(0.45rem + 6px);
         margin: 0;
         border-radius: calc(var(--lwc-radius-md, 8px) - 3px);
         object-fit: contain;

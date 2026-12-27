@@ -440,6 +440,60 @@ public sealed class HomepageMerchBrowserTests(PlaywrightBrowserFixture browserFi
         await Assertions.Expect(page.Locator("#emailInput")).ToBeFocusedAsync();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Swag_FocusedProductOrSelectorStaysInViewWhenTheLayoutChanges(bool activate)
+    {
+        await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GotoAsync("/");
+        var dots = page.Locator(".lwc-merch-mobile-dot");
+        var slides = page.Locator(".lwc-merch-mobile-slide");
+        await dots.Nth(1).PressAsync("Tab");
+        await Assertions.Expect(dots.Nth(2)).ToBeFocusedAsync();
+        if (activate)
+        {
+            await page.Keyboard.PressAsync("Space");
+            await WaitForProductPositionAsync(page, 2);
+        }
+        var target = activate ? slides.Last : dots.Last;
+        await page.SetViewportSizeAsync(390, 370);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(target).ToBeFocusedAsync();
+        await Assertions.Expect(target).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        Assert.True(await target.EvaluateAsync<bool>("el => el.getBoundingClientRect().bottom <= innerHeight - 6"),
+            "The focus ring must clear the bottom of the short viewport.");
+
+        await page.SetViewportSizeAsync(1240, 515);
+        var product = page.Locator(".lwc-merch-grid .lwc-merch-item").Nth(2);
+        await Assertions.Expect(product).ToBeFocusedAsync();
+        await Assertions.Expect(product).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        Assert.True(await product.EvaluateAsync<bool>("""
+            el => el.getBoundingClientRect().top >= parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + 6
+            """), "The focus ring must clear the sticky header.");
+        await page.SetViewportSizeAsync(390, 530);
+        await WaitForProductPositionAsync(page, 2);
+        await Assertions.Expect(slides.Last).ToBeFocusedAsync();
+        await Assertions.Expect(slides.Last).ToBeInViewportAsync(new() { Ratio = 0.99f });
+
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(slides.First).ToBeFocusedAsync();
+        await Assertions.Expect(dots.First).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(slides.First).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await page.Keyboard.PressAsync("End");
+        await Assertions.Expect(slides.Last).ToBeFocusedAsync();
+        await Assertions.Expect(dots.Last).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(slides.Last).ToBeInViewportAsync(new() { Ratio = 0.99f });
+
+        // A very short screen can't fit both the photo and the caption.
+        await page.SetViewportSizeAsync(390, 235);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(slides.Last).ToBeFocusedAsync();
+        await Assertions.Expect(slides.Last.Locator(".lwc-merch-item-copy")).ToBeInViewportAsync(new() { Ratio = 0.99f });
+    }
+
     private sealed class MerchSelectionFrame
     {
         public bool ProductFocused { get; set; }

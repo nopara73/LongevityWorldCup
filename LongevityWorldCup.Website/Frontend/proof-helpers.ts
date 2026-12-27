@@ -2092,6 +2092,7 @@ class ProofReview {
             dialog.querySelector('.proof-review-close')!.addEventListener('click', () => dialog.close());
             dialog.addEventListener('keydown', wrapProofDialogTab);
             dialog.addEventListener('keydown', event => {
+                if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
                 const inFilmstrip = document.activeElement?.closest('.proof-review-filmstrip');
                 if (!inFilmstrip) return;
                 if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {

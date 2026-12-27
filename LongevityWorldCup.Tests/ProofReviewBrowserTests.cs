@@ -446,6 +446,14 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await thumbs.First.FocusAsync();
         await page.Keyboard.PressAsync("ArrowRight");
         await Assertions.Expect(dialog.Locator("img")).ToHaveAttributeAsync("src", sources[1]);
+        Assert.True(await thumbs.Nth(1).EvaluateAsync<bool>("""
+            thumb => [{key:'ArrowRight', altKey:true}, {key:'End', ctrlKey:true}, {key:'Home', metaKey:true}]
+                .every(keys => thumb.dispatchEvent(new KeyboardEvent('keydown', {
+                    ...keys, bubbles:true, cancelable:true
+                })))
+            """), "The thumbnail strip must leave browser navigation shortcuts available.");
+        await Assertions.Expect(thumbs.Nth(1)).ToBeFocusedAsync();
+        await Assertions.Expect(thumbs.Nth(1)).ToHaveAttributeAsync("aria-current", "true");
         await page.Keyboard.PressAsync("ArrowRight");
         await EditorReadyAsync(page);
         await Assertions.Expect(dialog.Locator("img")).ToHaveAttributeAsync("src", sources[2]);

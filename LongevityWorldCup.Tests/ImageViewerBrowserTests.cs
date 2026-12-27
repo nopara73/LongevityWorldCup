@@ -71,6 +71,17 @@ public sealed class ImageViewerBrowserTests(
         var reader = page.Locator("dialog.lwc-viewer");
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(reader).ToHaveAttributeAsync("data-state", "open");
+        // Browser shortcuts must leave the original print selected.
+        var consumed = await reader.EvaluateAsync<string[]>("""
+            dialog => [
+                {key: 'ArrowRight', altKey: true}, {key: 'End', ctrlKey: true},
+                {key: '=', ctrlKey: true}, {key: '0', metaKey: true}
+            ].filter(keys => !dialog.dispatchEvent(new KeyboardEvent('keydown', {
+                ...keys, bubbles: true, cancelable: true
+            }))).map(keys => keys.key)
+            """);
+        Assert.Empty(consumed);
+        await Assertions.Expect(reader.Locator(".lwc-viewer-picture")).ToHaveAttributeAsync("alt", (await opening.GetAttributeAsync("alt"))!);
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(reader).ToBeHiddenAsync();
         await Assertions.Expect(opening).ToBeFocusedAsync();
@@ -730,6 +741,33 @@ public sealed class ImageViewerBrowserTests(
             for (var edge = 0; edge < 4; edge++) Assert.InRange(shape[edge], frame[edge] - 1, frame[edge] + 1);
             Assert.True(shape[4] >= (frame[2] - frame[0]) / 2 - 1, $"The flight's corner is {shape[4]}px, not round.");
         }
+    }
+
+    [Fact]
+    public async Task HistoryEvidence_ResizeKeepsTheFocusedPrintInsideTheStripAndPage()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 1440, Height = 900 },
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await OpenDocumentAsync(context);
+        var prints = page.Locator(".history-evidence[data-count='2']").First.Locator("img");
+        await prints.First.PressAsync("Tab");
+        var second = prints.Nth(1);
+        await Assertions.Expect(second).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(1440, 390);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(second).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await page.SetViewportSizeAsync(390, 530);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(second).ToBeFocusedAsync();
+        await Assertions.Expect(second).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        Assert.True(await second.EvaluateAsync<bool>("el => el.parentElement.getBoundingClientRect().bottom <= innerHeight - 3"),
+            "The focus ring around the print must remain visible.");
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(prints.First).ToBeFocusedAsync();
+        await Assertions.Expect(prints.First).ToBeInViewportAsync(new() { Ratio = 0.99f });
     }
 
     private static Task DecodeViewerImageAsync(ILocator viewer) =>
