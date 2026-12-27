@@ -116,7 +116,7 @@ public partial class AthleteDataService
         await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var standings = new ScoredRoster(GetAthletesSnapshot(), DateTime.UtcNow);
+            var standings = new ScoredRoster(GetAthletesSnapshot(), _clock.GetUtcNow().UtcDateTime);
             var ranks = standings.Ranks;
             if (ranks.Count == 0) return 0;
 

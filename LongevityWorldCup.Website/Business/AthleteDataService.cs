@@ -18,8 +18,8 @@ public interface IAthleteSnapshotProvider
 
     // Read-only views may share the scored field. Callers that change a result
     // panel or any other source data must use a detached roster instead.
-    internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime day) =>
-        new(GetAthletesSnapshot(), day.Date, GetArchivedProfiles());
+    internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime? asOfUtc = null) =>
+        new(GetAthletesSnapshot(), (asOfUtc ?? DateTime.UtcNow).Date, GetArchivedProfiles());
 
     // Null rows mean the caller still has this exact roster. Providers without
     // a publication cache can derive the validator from their detached copy.
@@ -1105,7 +1105,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 return GuessOutcome.ProfileChanged;
             }
 
-            var now = DateTime.UtcNow;
+            var now = _clock.GetUtcNow().UtcDateTime;
             // Snapshot the field before entering SQLite. The 100th vote can qualify the subject.
             var field = GetCrowdAgeRankCandidates(now, includeSlug: canonicalAthleteSlug);
             var submission = FormSubmission.Create("age-guess", submissionId, new { canonicalAthleteSlug, profileImageId, ageGuess });
@@ -1370,7 +1370,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         if (birthDate is not { } dob)
             return 0;
-        var today = DateTime.UtcNow.Date;
+        var today = _clock.GetUtcNow().UtcDateTime.Date;
         int age = today.Year - dob.Year;
         if (today < dob.AddYears(age))
             age--;
@@ -1380,13 +1380,13 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     public bool TryGetCrowdAgeLeaderboardEntry(string athleteSlug, out CrowdAgeLeaderboardEntry entry)
     {
-        entry = GetPublicLeaderboard(DateTime.UtcNow).CrowdEntry(athleteSlug)!;
+        entry = GetPublicLeaderboard().CrowdEntry(athleteSlug)!;
         return entry is not null;
     }
 
     public bool TryGetAgeImprovementLeaderboardEntry(string athleteSlug, string clock, out AgeImprovementLeaderboardEntry entry)
     {
-        entry = GetPublicLeaderboard(DateTime.UtcNow).ImprovementEntry(athleteSlug, clock)!;
+        entry = GetPublicLeaderboard().ImprovementEntry(athleteSlug, clock)!;
         return entry is not null;
     }
 
@@ -1401,12 +1401,12 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     public bool TryGetBiologicalAgeLeaderboardEntry(string athleteSlug, string clock, out BiologicalAgeLeaderboardEntry entry)
     {
-        entry = GetPublicLeaderboard(DateTime.UtcNow).BiologicalAgeEntry(athleteSlug, clock)!;
+        entry = GetPublicLeaderboard().BiologicalAgeEntry(athleteSlug, clock)!;
         return entry is not null;
     }
 
     internal IReadOnlyList<BiologicalAgeLeaderboardEntry> GetBiologicalAgeLeaderboard(string clock) =>
-        GetPublicLeaderboard(DateTime.UtcNow).BiologicalAges(clock);
+        GetPublicLeaderboard().BiologicalAges(clock);
 
     internal static IReadOnlyList<BiologicalAgeLeaderboardEntry> BuildBiologicalAgeLeaderboard(
         string clock, JsonArray athletes, DateTime asOf) =>
@@ -1445,10 +1445,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             row.BiologicalAge!.Value, row.AgeReduction!.Value)).ToList();
     }
 
-    private List<CrowdAgeRankCandidate> GetCrowdAgeRankCandidates(DateTime? asOfUtc = null, string? includeSlug = null)
+    private List<CrowdAgeRankCandidate> GetCrowdAgeRankCandidates(DateTime asOfUtc, string? includeSlug = null)
     {
         lock (_athletesJsonLock)
-            return BuildCrowdAgeRankCandidates(_athletes, (asOfUtc ?? DateTime.UtcNow).Date, includeSlug);
+            return BuildCrowdAgeRankCandidates(_athletes, asOfUtc.Date, includeSlug);
     }
 
     private static List<CrowdAgeRankCandidate> BuildCrowdAgeRankCandidates(JsonArray athletes, DateTime asOf, string? includeSlug)
@@ -1630,7 +1630,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     public IReadOnlyList<string> GetRecentNewcomersForX()
     {
-        var cutoff = DateTime.UtcNow.AddDays(-7);
+        var cutoff = _clock.GetUtcNow().UtcDateTime.AddDays(-7);
         var active = GetActiveAthleteSlugs();
         return ReadAthleteJoins().Dates
             .Where(row => row.Value >= cutoff && active.Contains(row.Key))
@@ -1875,7 +1875,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         // Preserve the sample used for social posts. Pheno uses the full
         // field. Crowd and improvement have no separate Bortz sample.
         if (requireBortz && view.Slug is "crowd" or "improvement" or "bortz-improvement") return [];
-        var field = GetPublicLeaderboard(DateTime.UtcNow).Order(view.Slug);
+        var field = GetPublicLeaderboard().Order(view.Slug);
         return requireBortz && view.Slug != "pheno" ? field.Where(a => a.IsPro) : field;
     }
 

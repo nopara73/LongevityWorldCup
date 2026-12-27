@@ -154,15 +154,22 @@ public sealed class AthletePublicationTests
     [Fact]
     public async Task ConcurrentReadersShareTheFieldUntilTheUtcDateOrRosterChanges()
     {
-        using var factory = new TestWebApplicationFactory();
+        var clock = new RosterClock { Now = new(2026, 12, 31, 23, 59, 59, TimeSpan.Zero) };
+        using var factory = FactoryAt(clock);
         var source = factory.Services.GetRequiredService<IAthleteSnapshotProvider>();
-        var day = new DateTime(2026, 12, 31, 0, 0, 0, DateTimeKind.Utc);
+        var day = clock.Now.UtcDateTime.Date;
         var reads = await Task.WhenAll(Enumerable.Range(0, 8)
             .Select(hour => Task.Run(() => source.GetPublicLeaderboard(day.AddHours(hour)))));
         Assert.All(reads, field => Assert.Same(reads[0], field));
 
         var first = reads[0].Athletes.First(a => a.Stats.ChronoAge.HasValue);
-        var tomorrow = source.GetPublicLeaderboard(day.AddDays(1));
+        Assert.Same(reads[0], source.GetPublicLeaderboard());
+        clock.Now = clock.Now.AddSeconds(1);
+        var tomorrow = source.GetPublicLeaderboard();
+        Assert.Equal(day.AddDays(1), tomorrow.AsOf);
+        var (tag, published) = source.GetLeaderboardIfChanged(tomorrow.AsOf, null);
+        Assert.Same(tomorrow, published);
+        Assert.Null(source.GetLeaderboardIfChanged(tomorrow.AsOf, tag).Board);
         var next = tomorrow.Athletes.Single(a => a.Row.Slug == first.Row.Slug);
         Assert.True(next.Stats.ChronoAge > first.Stats.ChronoAge);
         var directory = tomorrow.Standings.SocialDirectory;
@@ -173,11 +180,13 @@ public sealed class AthletePublicationTests
         Assert.True(images.TryGetCurrentPayload(tomorrow, next.Row.Slug, null, out var originalCard));
 
         var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        Assert.Same(directory, athletes.GetAthletesForX());
         athletes.UpdateAthletesJsonInPlace(row =>
         {
             if (row["AthleteSlug"]?.GetValue<string>() == first.Row.Slug) row["DisplayName"] = "Updated name";
         });
-        var revised = source.GetPublicLeaderboard(day.AddDays(1));
+        var revised = source.GetPublicLeaderboard();
+        Assert.Same(revised, source.GetLeaderboardIfChanged(tomorrow.AsOf, tag).Board);
         Assert.Equal("Updated name", revised.Athletes.Single(a => a.Row.Slug == first.Row.Slug).Row.DisplayName);
         Assert.NotEqual("Updated name", next.Source["DisplayName"]?.GetValue<string>());
         Assert.Equal("Updated name", revised.Standings.SocialDirectory.Single(row => row.Slug == first.Row.Slug).Name);

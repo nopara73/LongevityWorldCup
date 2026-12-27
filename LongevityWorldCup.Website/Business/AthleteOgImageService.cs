@@ -75,7 +75,7 @@ public sealed class AthleteOgImageService
     {
         payload = null!;
         return !string.IsNullOrWhiteSpace(rawSlug) &&
-            TryGetCurrentPayload(_athletes.GetPublicLeaderboard(DateTime.UtcNow), rawSlug, rawLeagueContext, out payload);
+            TryGetCurrentPayload(_athletes.GetPublicLeaderboard(), rawSlug, rawLeagueContext, out payload);
     }
 
     internal bool TryGetCurrentPayload(PublicLeaderboardSnapshot field, string rawSlug, string? rawLeagueContext, out AthleteOgPayload payload)

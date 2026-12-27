@@ -131,7 +131,7 @@ public class XImageService
         if (string.IsNullOrWhiteSpace(winnerSlug) || string.IsNullOrWhiteSpace(prevSlug))
             return null;
 
-        var field = _athletes.GetPublicLeaderboard(DateTime.UtcNow);
+        var field = _athletes.GetPublicLeaderboard();
         var winner = FindPortrait(field, winnerSlug);
         var previous = FindPortrait(field, prevSlug);
         if (winner is null || previous is null)
@@ -171,7 +171,7 @@ public class XImageService
         if (string.IsNullOrWhiteSpace(slug))
             return null;
 
-        var field = _athletes.GetPublicLeaderboard(DateTime.UtcNow);
+        var field = _athletes.GetPublicLeaderboard();
         var athlete = FindPortrait(field, slug);
         if (athlete is null)
             return null;
@@ -770,7 +770,7 @@ public class XImageService
             if (string.IsNullOrWhiteSpace(slug))
                 continue;
 
-            field ??= _athletes.GetPublicLeaderboard(DateTime.UtcNow);
+            field ??= _athletes.GetPublicLeaderboard();
             if (FindPortrait(field, slug) is { } portrait)
             {
                 portraits.Add(portrait);

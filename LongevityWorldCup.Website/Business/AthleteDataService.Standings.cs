@@ -5,17 +5,17 @@ namespace LongevityWorldCup.Website.Business;
 public partial class AthleteDataService
 {
     public JsonArray GetRankingsOrder(DateTime? asOfUtc = null) =>
-        GetPublicLeaderboard(asOfUtc ?? _clock.GetUtcNow().UtcDateTime).Standings.BuildRankingsOrder();
+        GetPublicLeaderboard(asOfUtc).Standings.BuildRankingsOrder();
 
     public HypotheticalRankResult CalculateHypotheticalRank(double chronologicalAge, double biologicalAge, DateTime dobUtc, bool hasBortz)
     {
         var difference = CompetitionRanking.AgeDifference(chronologicalAge, biologicalAge);
-        var field = GetPublicLeaderboard(_clock.GetUtcNow().UtcDateTime);
+        var field = GetPublicLeaderboard();
         return CompetitionRanking.PreviewInOrder(field.Standings.Order, difference, dobUtc, hasBortz);
     }
 
     public IReadOnlyList<AthleteForX> GetAthletesForX() =>
-        GetPublicLeaderboard(_clock.GetUtcNow().UtcDateTime).Standings.SocialDirectory;
+        GetPublicLeaderboard().Standings.SocialDirectory;
 
     private void PushAthleteDirectoryToEvents(ScoredRoster standings)
     {

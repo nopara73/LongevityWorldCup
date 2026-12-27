@@ -42,14 +42,15 @@ public partial class AthleteDataService
     private Func<string, string>? _eventFeedNames;
     private (DateTime Day, Lazy<PublicLeaderboardSnapshot> Board)? _leaderboard;
 
-    PublicLeaderboardSnapshot IAthleteSnapshotProvider.GetPublicLeaderboard(DateTime day) =>
-        GetPublicLeaderboard(day);
+    PublicLeaderboardSnapshot IAthleteSnapshotProvider.GetPublicLeaderboard(DateTime? asOfUtc) =>
+        GetPublicLeaderboard(asOfUtc);
 
-    internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime day)
+    internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime? asOfUtc = null)
     {
+        var day = (asOfUtc ?? _clock.GetUtcNow().UtcDateTime).Date;
         Lazy<PublicLeaderboardSnapshot> board;
         lock (_athletesJsonLock)
-            board = PublishedLeaderboardLocked(day.Date);
+            board = PublishedLeaderboardLocked(day);
         return board.Value;
     }
 
