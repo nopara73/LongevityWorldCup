@@ -1502,12 +1502,6 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                         ? athlete.Placements[2]
                         : null;
 
-                // “Higher rank” = smaller number than last month
-                const rankImproved =
-                    Number.isFinite(lastMonthRank) && typeof lastMonthRank === 'number'
-                        ? (/* current rank is set a bit later */ true) // placeholder; we’ll re-evaluate after rank assignment
-                        : false;
-
                 const rawFlag = athlete.Flag || '';
                 const canonicalFlag = getCanonicalFlagName(rawFlag);
 
@@ -1555,7 +1549,6 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                         : null,
                     lastMonthRank: lastMonthRank,
                     placements: athlete.Placements || [],
-                    rankImproved: rankImproved,
                     isNew: !!athlete.IsNew,
                     Badges: athlete.Badges || [],
                 };
@@ -1566,24 +1559,6 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             athletesByName = new Map(athleteResults.map(athlete => [athlete.name, athlete]));
             toArchivedProfile = profile => ({ ...profileResult(profile), archivedProfile: profile });
             archivedProfiles = archive.map(toArchivedProfile);
-
-            const getDisplayAgeReductionRoundedToTenths = (athlete) => {
-                const displayAgeReduction = getDisplayAgeReductionValue(athlete);
-                return Number.isFinite(displayAgeReduction) ? displayAgeReduction.toFixed(1) : null;
-            };
-            const getDisplayAgeReductionDecimals = (athletes, index) => {
-                const currentRounded = getDisplayAgeReductionRoundedToTenths(athletes[index]);
-                if (currentRounded == null) return 1;
-
-                const previousRounded = index > 0
-                    ? getDisplayAgeReductionRoundedToTenths(athletes[index - 1])
-                    : null;
-                const nextRounded = index < athletes.length - 1
-                    ? getDisplayAgeReductionRoundedToTenths(athletes[index + 1])
-                    : null;
-
-                return currentRounded === previousRounded || currentRounded === nextRounded ? 2 : 1;
-            };
 
             if (!isAthleteDialogOnlyRuntime) {
                 archiveEntries = archiveRows.map(row => {
@@ -1608,20 +1583,10 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 }
             }
 
-            // Sort the athletes by age reduction in ascending order
             athleteResults.sort(window.compareAthleteRank);
-
-            // Assign ranks to each athlete based on the sorted order
             athleteResults.forEach((athlete, index) => {
                 athlete.rank = index + 1;
-                athlete.ageReductionDisplayDecimals = getDisplayAgeReductionDecimals(athleteResults, index);
             });
-
-            athleteResults.forEach(a => {
-                a.rankImproved =
-                    Number.isFinite(a.lastMonthRank) && a.rank < a.lastMonthRank;
-            });
-
             assignBestRankCandidates(athleteResults);
             athleteResultsReady = true;
 
@@ -1633,8 +1598,10 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
 
             if (includePodium) {
                 // Winners are available now; prize services must not delay their cards.
-                // Get the top three athletes from athleteResults
                 const topThree = athleteResults.slice(0, 3);
+                // Fourth place can require a second decimal on the bronze card.
+                const values = athleteResults.slice(0, 4).map(getDisplayAgeReductionValue);
+                const rounded = values.map(roundedMetric);
 
                 // Reconcile each placing independently, including on a pull refresh.
                 const podium = runtimeRoot.querySelector('.podium');
@@ -1643,13 +1610,12 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 podium.removeAttribute('data-server-rendered');
                 podium.setAttribute('aria-busy', 'false');
 
-                // Loop through the top three athletes and create podium items
-                topThree.forEach(athlete => {
+                topThree.forEach((athlete, index) => {
                     const rankClass = ['first', 'second', 'third'][athlete.rank - 1];
                     const previous = previousCards[athlete.rank - 1];
                     const profileHref = getAthleteProfileHref(athlete);
                     const podiumPortraitUrl = getAthletePortraitUrl(athlete);
-                    const score = podiumScore(athlete);
+                    const score = Math.abs(values[index]).toFixed(tiedMetric(rounded, index) ? 2 : 1) + ' years';
                     const keepPortrait = previous?.dataset.athleteName === athlete.name
                         && previous.querySelector('.athlete-profile-link')?.getAttribute('href') === profileHref
                         && previous.querySelector('.podium-portrait')?.getAttribute('src') === podiumPortraitUrl;
@@ -1848,7 +1814,7 @@ function createLeaderboardRow(athlete, serverRow) {
         portraitImg.classList.add('is-new');
         applyNewUI(portraitImg);
     }
-    if (athlete.rankImproved) {
+    if (Number.isFinite(athlete.lastMonthRank) && athlete.rank < athlete.lastMonthRank) {
         const placesUp = athlete.lastMonthRank - athlete.rank; // e.g. 12 → 7  => 5 places up
         applyRankUpUI(portraitImg, placesUp);
     }
@@ -2024,8 +1990,13 @@ function getDisplayAgeReductionValue(athlete) {
     return Number.isFinite(athlete.bortzAgeReduction) ? athlete.bortzAgeReduction : athlete.ageReduction;
 }
 
-function podiumScore(athlete) {
-    return Math.abs(getDisplayAgeReductionValue(athlete)).toFixed(athlete.ageReductionDisplayDecimals || 1) + ' years';
+function roundedMetric(value) {
+    return Number.isFinite(value) ? value.toFixed(1) : null;
+}
+
+function tiedMetric(rounded, index) {
+    const score = rounded[index];
+    return score != null && (score === rounded[index - 1] || score === rounded[index + 1]);
 }
 
 function updatePodiumPrizes(podium) {
@@ -4673,16 +4644,14 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
             return athlete.ageReduction;
         }
 
-        return (athlete.bortzAgeReduction != null && Number.isFinite(athlete.bortzAgeReduction))
-            ? athlete.bortzAgeReduction
-            : athlete.ageReduction;
+        return getDisplayAgeReductionValue(athlete);
     };
 
     const formatMetric = (value, rounded, index) => {
         const score = rounded[index];
         if (score == null) return '';
 
-        const tied = score === rounded[index - 1] || score === rounded[index + 1];
+        const tied = tiedMetric(rounded, index);
         const prefix = value > 0 ? '+' : '';
         return `${prefix}${tied ? value.toFixed(2) : score} years`;
     };
@@ -4779,7 +4748,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         // Fix rank and displayed precision before search or the display limit.
         // Keep these on entries so sidebar previews cannot mutate the table's athletes.
         const values = cohort.map(athlete => getMetricValueForView(athlete, state.view));
-        const rounded = values.map(value => Number.isFinite(value) ? value.toFixed(1) : null);
+        const rounded = values.map(roundedMetric);
         const entries = cohort.map((athlete, index) => ({
             athlete,
             rank: filtersUsed ? index + 1 : athlete.rank,
