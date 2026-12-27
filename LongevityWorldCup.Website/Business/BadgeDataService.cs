@@ -4,21 +4,20 @@ using System.Security.Cryptography;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using LongevityWorldCup.Website.Tools;
+using AthleteStats = LongevityWorldCup.Website.Tools.PhenoStatsCalculator.Result;
 
 namespace LongevityWorldCup.Website.Business;
 
 /// <summary>
-/// Computes current badge holders and persists a snapshot into SQLite.
-/// Human-friendly form: one row per athlete-badge in table BadgeAwards,
-/// with BadgeLabel + LeagueCategory/LeagueValue text fields.
-/// No event emission, no frontend changes. Run at service startup.
+/// Calculates Badge ownership and publishes the corresponding Events on
+/// startup, roster changes and season close.
 /// </summary>
 public sealed class BadgeDataService : IDisposable
 {
     private readonly AthleteDataService _athletes;
     private readonly DatabaseManager _db;
     private readonly TimeProvider _clock;
-    private readonly EventDataService _events; // NEW: event sink for BadgeAward events via DI
+    private readonly EventDataService _events;
     private readonly ILogger<BadgeDataService> _log;
     private readonly AthleteDataCorrections _corrections;
 
@@ -76,7 +75,7 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
     {
         var now = _clock.GetUtcNow().UtcDateTime;
         var snapshot = _athletes.GetAthletesSnapshot();
-        var stats = BuildAthleteStats(now.Date, snapshot);
+        var stats = PhenoStatsCalculator.BuildAll(snapshot, now.Date);
         if (stats.Count == 0) return;
 
         var silentCorrections = AthleteDataCorrections.PendingForSnapshot(_db, snapshot);
@@ -98,7 +97,7 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
             // fields identifies which award slots were affected by the correction,
             // including collateral changes to another athlete's placement or tie.
             var uncorrected = _corrections.RevertPendingCorrections(snapshot, silentCorrections);
-            var uncorrectedAwards = BuildAwards(BuildAthleteStats(now.Date, uncorrected));
+            var uncorrectedAwards = BuildAwards(PhenoStatsCalculator.BuildAll(uncorrected, now.Date));
             correctedSlots = ChangedAwardSlots(uncorrectedAwards, awards);
         }
         // Compare against the same field with the outgoing holders still present. This includes
@@ -115,7 +114,7 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
 
             var beforeRuling = (JsonArray)snapshot.DeepClone();
             foreach (var person in ruling.Disqualified) beforeRuling.Add(archived[person.Slug].DeepClone());
-            var priorAwards = BuildAwards(BuildAthleteStats(now.Date, beforeRuling));
+            var priorAwards = BuildAwards(PhenoStatsCalculator.BuildAll(beforeRuling, now.Date));
             var affected = ChangedAwardSlots(priorAwards, awards);
             quietSlots.UnionWith(affected);
             // Record only awards actually passed on. A fresh database has no earlier award
@@ -345,7 +344,7 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         AddLeagueRankingAwards(stats, awards);
         AddDomainAwards(stats, awards);
         AddSubmissionAwards(stats, awards);
-        AddImprovementAwards(stats, awards);
+        awards.AddRange(ImprovementAwards(stats.Values));
         AddCrowdAwards(stats, awards);
         AddEditorialAwards(stats, awards);
 
@@ -760,51 +759,21 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         return items;
     }
 
-    private static string? TryGetStringNode(JsonObject o, string key)
-    {
-        try
-        {
-            if (o.TryGetPropertyValue(key, out JsonNode? node) && node is not null)
-                return node.GetValue<string?>();
-        }
-        catch
-        {
-        }
-
-        return null;
-    }
-
     private static string BuildEditorialRuleHash(string label, string? note = null)
     {
         string sig = $"label={label}|category=Global|type=editorial|note={note ?? "n/a"}";
         return ComputeRuleHash(sig);
     }
 
-    private void AddEditorialAwards(
+    private static void AddEditorialAwards(
         Dictionary<string, AthleteStats> stats,
         List<AwardRow> awards)
     {
-        var nameToSlug = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var node in _athletes.Athletes)
-        {
-            if (node is not JsonObject o) continue;
-
-            var slug =
-                TryGetStringNode(o, "AthleteSlug") ??
-                TryGetStringNode(o, "athleteSlug") ??
-                TryGetStringNode(o, "Slug") ??
-                TryGetStringNode(o, "slug");
-
-            if (string.IsNullOrWhiteSpace(slug)) continue;
-
-            var name =
-                TryGetStringNode(o, "Name") ??
-                TryGetStringNode(o, "name") ??
-                slug;
-
-            nameToSlug[name] = slug;
-        }
+        // Use the field being scored, including when reconstructing the
+        // standings before an approved correction or ruling.
+        var nameToSlug = new Dictionary<string, string>(stats.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var athlete in stats.Values)
+            nameToSlug[athlete.Name] = athlete.Slug;
 
         var firstApplicants = new (string Name, int Place)[]
         {
@@ -930,7 +899,7 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         });
     }
 
-    private sealed class AwardRow
+    internal sealed class AwardRow
     {
         public required string BadgeLabel { get; init; }
         public required string LeagueCategory { get; init; }
@@ -952,36 +921,6 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         public bool BecameSoloOwner { get; init; }
         public string? ReplacedSlug { get; init; }
         public IReadOnlyList<string>? ReplacedSlugs { get; init; }
-    }
-
-    private static void AddRange(List<AwardRow> sink, IEnumerable<AwardRow> rows)
-    {
-        foreach (var r in rows) sink.Add(r);
-    }
-
-    private sealed class AthleteStats
-    {
-        public required PhenoStatsCalculator.Result Core { get; init; }
-        public required string Slug { get; init; }
-        public required string Name { get; init; }
-        public DateTime? DobUtc { get; init; }
-        public double? ChronoAge { get; init; }
-        public double? LowestPhenoAge { get; init; }
-        public double? LowestBortzAge { get; init; }
-        public double? AgeReduction { get; init; }
-        public double? BortzAgeReduction { get; init; }
-        public double? PhenoPaceOfAging { get; init; }
-        public double? BortzPaceOfAging { get; init; }
-        public int SubmissionCount { get; init; }
-        public string? Division { get; init; }
-        public string? Generation { get; init; }
-        public string? Exclusive { get; init; }
-        public double[]? BestMarkerValues { get; init; }
-        public double[]? BestBortzValues { get; init; }
-        public double? PhenoAgeDiffFromBaseline { get; init; }
-        public double? BortzAgeDiffFromBaseline { get; init; }
-        public double? CrowdAge { get; init; }
-        public int CrowdCount { get; init; }
     }
 
     private enum BadgeScope
@@ -1156,42 +1095,6 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
                 TieBreaker: compTie,
                 MetricKey: "BortzPaceOfAging"),
         };
-    }
-
-    private static Dictionary<string, AthleteStats> BuildAthleteStats(DateTime asOf, JsonArray snapshot)
-    {
-        var core = PhenoStatsCalculator.BuildAll(snapshot, asOf);
-        var result = new Dictionary<string, AthleteStats>(StringComparer.OrdinalIgnoreCase);
-        foreach (var kv in core)
-        {
-            var r = kv.Value;
-            result[kv.Key] = new AthleteStats
-            {
-                Core = r,
-                Slug = kv.Key,
-                Name = r.Name,
-                DobUtc = r.DobUtc,
-                ChronoAge = r.ChronoAge,
-                LowestPhenoAge = r.LowestPhenoAge,
-                LowestBortzAge = r.LowestBortzAge,
-                AgeReduction = r.AgeReduction,
-                BortzAgeReduction = r.BortzAgeReduction,
-                PhenoPaceOfAging = r.PhenoPaceOfAging,
-                BortzPaceOfAging = r.BortzPaceOfAging,
-                SubmissionCount = r.SubmissionCount,
-                Division = r.Division,
-                Generation = r.Generation,
-                Exclusive = r.Exclusive,
-                BestMarkerValues = r.BestMarkerValues,
-                BestBortzValues = r.BestBortzValues,
-                PhenoAgeDiffFromBaseline = r.PhenoAgeDiffFromBaseline,
-                BortzAgeDiffFromBaseline = r.BortzAgeDiffFromBaseline,
-                CrowdAge = r.CrowdAge,
-                CrowdCount = r.CrowdCount
-            };
-        }
-
-        return result;
     }
 
     private static IEnumerable<(string Category, string? Value, List<AthleteStats> Group)> GroupByLeague(
@@ -1466,9 +1369,7 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         }
     }
 
-    private static void AddImprovementAwards(
-        Dictionary<string, AthleteStats> stats,
-        List<AwardRow> awards)
+    internal static IEnumerable<AwardRow> ImprovementAwards(IEnumerable<AthleteStats> stats)
     {
         foreach (var (clock, label) in new[]
         {
@@ -1477,9 +1378,9 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         })
         {
             var ruleHash = BuildImprovementRuleHash(label, $"{clock}_latest_by_test_date_minus_worst");
-            foreach (var winner in AgeImprovementRanking.RedemptionArcHolders(stats.Values.Select(s => s.Core), clock))
+            foreach (var winner in AgeImprovementRanking.RedemptionArcHolders(stats, clock))
             {
-                awards.Add(new AwardRow
+                yield return new AwardRow
                 {
                     BadgeLabel = label,
                     LeagueCategory = "Global",
@@ -1487,7 +1388,7 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
                     Place = 1,
                     AthleteSlug = winner.Slug,
                     DefinitionHash = ruleHash
-                });
+                };
             }
         }
     }
