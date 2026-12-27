@@ -16,6 +16,7 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
     private readonly string _athletes = Path.Combine(environment.WebRootPath, "athletes");
     private readonly string _cache = Path.Combine(environment.WebRootPath, "generated", "thumbs", "proofs");
     private readonly Lock _cacheMaintenance = new();
+    private readonly Dictionary<string, TaskCompletionSource> _rendering = [];
     private DateTime _nextPruneUtc;
 
     public static bool IsProofFile(string filename) => AthleteFiles.IsProofFile(filename);
@@ -50,23 +51,7 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
             // Bump this recipe suffix when preview dimensions/encoding change.
             var path = Path.Combine(_cache, $"{revision}-640-v1.webp");
             Directory.CreateDirectory(_cache);
-            if (!TryUseCachedPreview(path))
-            {
-                using var input = new MemoryStream(bytes, 0, length, writable: false);
-                var info = ImageInput.Identify(input);
-                if ((long)info.Width * info.Height > 40_000_000) return null;
-                input.Position = 0;
-                using var image = ImageInput.Load(input);
-                image.Mutate(x => x.AutoOrient());
-                image.Mutate(x => x.Resize(new ResizeOptions
-                {
-                    Size = new Size(Math.Min(640, image.Width), Math.Min(640, image.Height)), Mode = ResizeMode.Max
-                }));
-                image.Metadata.ExifProfile = null;
-                image.Metadata.XmpProfile = null;
-                image.Metadata.IptcProfile = null;
-                await GeneratedImage.SaveWebpAsync(path, image, 82, ct).ConfigureAwait(false);
-            }
+            if (!await EnsurePreviewAsync(path, bytes, length, ct).ConfigureAwait(false)) return null;
             return new ProofPreview(path, revision + "-640-v1", lastModified);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -82,22 +67,69 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
         }
     }
 
+    private async Task<bool> EnsurePreviewAsync(string path, byte[] bytes, int length, CancellationToken ct)
+    {
+        // Concurrent readers can share an encode only after hashing their own
+        // snapshot. A filename and mtime alone do not identify a proof.
+        while (true)
+        {
+            Task pending;
+            lock (_cacheMaintenance)
+            {
+                if (TryUseCachedPreview(path)) return true;
+                if (!_rendering.TryGetValue(path, out var active))
+                {
+                    _rendering[path] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    break;
+                }
+                pending = active.Task;
+            }
+
+            // A cancelled renderer must not cancel a visitor still waiting for this proof.
+            await pending.WaitAsync(ct).ConfigureAwait(false);
+        }
+
+        try
+        {
+            using var input = new MemoryStream(bytes, 0, length, writable: false);
+            var info = ImageInput.Identify(input);
+            if ((long)info.Width * info.Height > 40_000_000) return false;
+            input.Position = 0;
+            using var image = ImageInput.Load(input);
+            image.Mutate(x => x.AutoOrient());
+            image.Mutate(x => x.Resize(new ResizeOptions
+            {
+                Size = new Size(Math.Min(640, image.Width), Math.Min(640, image.Height)), Mode = ResizeMode.Max
+            }));
+            image.Metadata.ExifProfile = null;
+            image.Metadata.XmpProfile = null;
+            image.Metadata.IptcProfile = null;
+            await GeneratedImage.SaveWebpAsync(path, image, 82, ct).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            lock (_cacheMaintenance)
+            {
+                _rendering.Remove(path, out var finished);
+                finished!.SetResult();
+            }
+        }
+    }
+
+    // The caller holds _cacheMaintenance while touching and pruning cache entries.
     private bool TryUseCachedPreview(string path)
     {
-        lock (_cacheMaintenance)
+        var now = DateTime.UtcNow;
+        var cached = GeneratedImage.HasCompleteWebp(path);
+        if (cached && File.GetLastWriteTimeUtc(path) < now.AddDays(-1))
+            File.SetLastWriteTimeUtc(path, now);
+        if (now >= _nextPruneUtc)
         {
-            var now = DateTime.UtcNow;
-            var preview = new FileInfo(path);
-            var cached = GeneratedImage.HasCompleteWebp(path);
-            if (cached && preview.LastWriteTimeUtc < now.AddDays(-1))
-                preview.LastWriteTimeUtc = now;
-            if (now >= _nextPruneUtc)
-            {
-                _nextPruneUtc = now.AddDays(1);
-                PruneUnusedPreviews(now.AddDays(-30));
-            }
-            return cached;
+            _nextPruneUtc = now.AddDays(1);
+            PruneUnusedPreviews(now.AddDays(-30));
         }
+        return cached;
     }
 
     private void PruneUnusedPreviews(DateTime cutoff)
