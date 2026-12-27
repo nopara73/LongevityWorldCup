@@ -1498,18 +1498,23 @@
     }
 
     function frictionInsights(active: DashboardEvent[], previous: DashboardEvent[]): DecisionInsight[] {
-        const grouped = groupBy(frictionEvents(active), e => JSON.stringify(["friction", e.flow || "site", e.eventName, frictionStep(e)]));
-        return Array.from(grouped.entries()).map(([key, items]) => {
+        const byFlow = (e: DashboardEvent) => e.flow || "site";
+        const byStep = (e: DashboardEvent) => JSON.stringify(["friction", byFlow(e), e.eventName, frictionStep(e)]);
+        const repeated = Array.from(groupBy(frictionEvents(active), byStep)).filter(([, events]) => events.length >= 2);
+        if (!repeated.length) return [];
+
+        const flowSessions = sessionCountsBy(active, byFlow);
+        const priorFlows = sessionCountsBy(previous, byFlow);
+        const priorSteps = sessionCountsBy(frictionEvents(previous), byStep);
+        return repeated.map(([key, items]) => {
             const first = items[0]!;
-            const flow = first.flow || "site";
+            const flow = byFlow(first);
             const eventName = first.eventName;
             const step = frictionStep(first);
             const affected = uniqueSessions(items);
-            const flowSessions = uniqueSessions(active.filter(e => (e.flow || "site") === flow)) || uniqueSessions(active);
-            const matchingPrevious = frictionEvents(previous).filter(e => (e.flow || "site") === flow && e.eventName === eventName && frictionStep(e) === step);
-            const previousAffected = uniqueSessions(matchingPrevious);
-            const previousFlowSessions = uniqueSessions(previous.filter(e => (e.flow || "site") === flow));
-            const activeRate = affected / Math.max(1, flowSessions);
+            const previousAffected = priorSteps.get(key) ?? 0;
+            const previousFlowSessions = priorFlows.get(flow) ?? 0;
+            const activeRate = affected / flowSessions.get(flow)!;
             const previousRate = previousFlowSessions ? previousAffected / previousFlowSessions : null;
             const trend = trendPhrase(activeRate, previousRate, true);
             return {
@@ -1526,7 +1531,7 @@
                 score: 32 + affected * 14 + Math.min(items.length, affected * 4) * 2 + flowPriority(flow) + trendScore(trend),
                 events: items
             };
-        }).filter(item => item.events.length >= 2 || uniqueSessions(item.events) >= 2);
+        });
     }
 
     function continuationInsights(active: DashboardEvent[], previous: DashboardEvent[]): DecisionInsight[] {
@@ -1674,13 +1679,14 @@
         const rows: SegmentRow[] = [];
         dimensions.forEach(([dimension, picker]) => {
             const grouped = groupBy(active, picker);
+            // Classifying the prior window as new/returning would require a third window.
+            const priorGroups = dimension === "session" ? null : groupBy(previous, picker);
             grouped.forEach((events, segment) => {
                 const sessions = uniqueSessions(events);
                 if (sessions < 2) return;
                 const affected = uniqueSessions(frictionEvents(events));
                 const rate = affected / sessions;
-                // Classifying the prior window as new/returning would require a third window.
-                const previousMatching = dimension === "session" ? [] : previous.filter(e => picker(e) === segment);
+                const previousMatching = priorGroups?.get(segment) ?? [];
                 const previousSessionCount = uniqueSessions(previousMatching);
                 const previousRate = previousSessionCount ? frictionSessionRate(previousMatching) : null;
                 const delta = rate - overallRate;
@@ -3434,6 +3440,10 @@
         const date = new Date(`${value}T00:00:00Z`);
         if (Number.isNaN(date.getTime())) return value || "-";
         return date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+    }
+
+    function sessionCountsBy(events: DashboardEvent[], key: (event: DashboardEvent) => string): Map<string, number> {
+        return new Map(Array.from(groupBy(events, key), ([label, items]) => [label, uniqueSessions(items)]));
     }
 
     function uniqueSessions(items: DashboardEvent[]): number {
