@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
+using Microsoft.Data.Sqlite;
 
 namespace LongevityWorldCup.Website.Business;
 
@@ -16,12 +17,15 @@ public partial class AthleteDataService
 
     private volatile RosterRead? _lastRosterRead;
 
-    private long ReadRosterRevision() => _db.Run(sqlite =>
+    private long ReadRosterRevision() => _db.Run(sqlite => ReadRosterRevision(sqlite, null));
+
+    private static long ReadRosterRevision(SqliteConnection sqlite, SqliteTransaction? transaction)
     {
         using var command = sqlite.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT Revision FROM RosterRevision WHERE Id = 1";
         return (long)command.ExecuteScalar()!;
-    });
+    }
 
     private void NotifyAthletesChanged()
     {
@@ -32,7 +36,8 @@ public partial class AthleteDataService
         catch
         {
             // A failed Badge recalculation must be retried on the next notification.
-            _lastRosterRead = null;
+            lock (_athletesJsonLock)
+                _lastRosterRead = null;
             throw;
         }
     }

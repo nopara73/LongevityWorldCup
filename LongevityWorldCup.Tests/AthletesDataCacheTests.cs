@@ -98,6 +98,39 @@ public sealed class AthletePublicationTests
     }
 
     [Fact]
+    public void PublishedVoteDoesNotHideAnInterveningRosterWrite()
+    {
+        using var factory = new TestWebApplicationFactory();
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var database = factory.Services.GetRequiredService<DatabaseManager>();
+        // Deliver notifications explicitly so both writes precede the second refresh.
+        database.DatabaseChanged -= athletes.OnDatabaseChanged;
+        athletes.OnDatabaseChanged();
+        var subject = athletes.GetPublicLeaderboard().Athletes.First(a => a.Source["ProfileImageId"] is not null);
+        var slug = subject.Row.Slug;
+        var imageId = subject.Source["ProfileImageId"]!.GetValue<string>();
+
+        Assert.True(athletes.TryAddAgeGuess(slug, imageId, 40));
+        var afterVote = athletes.GetPublicLeaderboard();
+        athletes.OnDatabaseChanged();
+        Assert.Same(afterVote, athletes.GetPublicLeaderboard());
+
+        database.Run(connection =>
+        {
+            using var write = connection.CreateCommand();
+            write.CommandText = "UPDATE Athletes SET Placements='[7]' WHERE Key=@slug";
+            write.Parameters.AddWithValue("@slug", slug);
+            write.ExecuteNonQuery();
+        });
+        Assert.True(athletes.TryAddAgeGuess(slug, imageId, 56));
+        athletes.OnDatabaseChanged();
+        var updated = athletes.GetAthleteSnapshot(slug)!;
+        Assert.Equal(7, updated["Placements"]![0]!.GetValue<int>());
+        Assert.Equal(48d, updated["CrowdAge"]!.GetValue<double>());
+        Assert.Equal(2, updated["CrowdCount"]!.GetValue<int>());
+    }
+
+    [Fact]
     public void CrowdAgeAnnouncementsHaveTheCurrentAgeBeforeTheFirstBadgeRefresh()
     {
         var clock = new RosterClock();

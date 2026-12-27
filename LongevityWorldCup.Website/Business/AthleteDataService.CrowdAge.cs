@@ -20,7 +20,7 @@ public partial class AthleteDataService
     internal enum GuessOutcome { ProfileChanged, RateLimited, Recorded, Replayed }
 
     private readonly record struct GuessResult(GuessOutcome Outcome, double? PreviousMedian = null,
-        double Median = 0, int Count = 0, bool Queued = false);
+        double Median = 0, int Count = 0, bool Queued = false, long Revision = 0);
 
     internal GuessOutcome SubmitAgeGuess(string athleteSlug, string profileImageId, int ageGuess,
         Guid? submissionId, Func<CrowdAgeGuessRateLimiter.Reservation?>? reserve, out double? previousCrowdAge)
@@ -67,9 +67,10 @@ public partial class AthleteDataService
 
                 var queued = SaveCrowdAgeTop10Placements(sqlite, transaction, field, now, canonicalAthleteSlug);
                 submission?.Complete(sqlite, transaction, JsonSerializer.Serialize(priorMedian));
+                var revision = ReadRosterRevision(sqlite, transaction);
                 transaction.Commit();
                 reservation?.Commit();
-                return new GuessResult(GuessOutcome.Recorded, priorMedian, median, count, queued);
+                return new GuessResult(GuessOutcome.Recorded, priorMedian, median, count, queued, revision);
             });
 
             previousCrowdAge = result.PreviousMedian;
@@ -80,13 +81,18 @@ public partial class AthleteDataService
                 var athlete = FindAthleteBySlugLocked(canonicalAthleteSlug)!;
                 athlete["CrowdCount"] = result.Count;
                 athlete["CrowdAge"] = result.Median;
+
+                // The vote changed one row and we just applied it. Any gap means
+                // another write still needs the watcher's full roster refresh.
+                if (_lastRosterRead is { } prior && result.Revision == prior.Revision + 1)
+                    _lastRosterRead = prior with { Revision = result.Revision };
             });
 
             if (result.Queued)
             {
                 try
                 {
-                    _eventDataService.PublishPendingCrowdAgeAnnouncements();
+                    _eventDataService.PublishPendingCrowdAgeAnnouncements(now);
                 }
                 catch (SqliteException ex)
                 {
