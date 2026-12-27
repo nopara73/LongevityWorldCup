@@ -35,7 +35,6 @@ public sealed partial class BadgeDataService : IDisposable
         _corrections = corrections ?? new AthleteDataCorrections();
         _clock = timeProvider ?? TimeProvider.System;
 
-        EnsureTables();
         _refreshAwards = new CoalescingAction(() =>
         {
             ComputeAndPersistAwards();
@@ -43,29 +42,6 @@ public sealed partial class BadgeDataService : IDisposable
         });
         _refreshAwards.Invoke();
         _athletes.AthletesChanged += _refreshAwards.Invoke;
-    }
-
-    /// <summary>
-    /// Ensure human-friendly awards table exists.
-    /// </summary>
-    private void EnsureTables()
-    {
-        _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = $@"
-CREATE TABLE IF NOT EXISTS {AwardsTable} (
-    BadgeLabel     TEXT NOT NULL,
-    LeagueCategory TEXT NOT NULL,
-    LeagueValue    TEXT NULL,
-    Place          INTEGER NULL,
-    AthleteSlug    TEXT NOT NULL,
-    DefinitionHash TEXT NULL,
-    UpdatedAt      TEXT NOT NULL,
-    PRIMARY KEY (BadgeLabel, LeagueCategory, LeagueValue, Place, AthleteSlug)
-);";
-            cmd.ExecuteNonQuery();
-        });
     }
 
     /// <summary>
@@ -533,10 +509,6 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
     {
         var medals = new List<AwardRow>();
         using var cmd = sqlite.CreateCommand();
-        // Startup can refresh badges before the finalizer first creates its table.
-        cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='SeasonFinalResults';";
-        if (cmd.ExecuteScalar() is null) return medals;
-
         cmd.CommandText = SeasonMedals + " ORDER BY SeasonId, Place;";
         using var reader = cmd.ExecuteReader();
         var ruleHashes = new Dictionary<int, string>();

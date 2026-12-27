@@ -153,6 +153,26 @@ public sealed class SilentAthleteCorrectionTests
     }
 
     [Fact]
+    public void UnreadableAwardsCannotClearPublishedBadges()
+    {
+        using var workspace = new Workspace();
+        using var factory = workspace.Factory();
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        int PublishedCount() => athletes.GetAthletesSnapshot().OfType<JsonObject>()
+            .Sum(athlete => athlete["Badges"]!.AsArray().Count);
+        var expected = PublishedCount();
+        Assert.True(expected > 0);
+
+        Execute(factory, "CREATE TEMP TABLE BadgeAwards AS SELECT AthleteSlug FROM main.BadgeAwards;");
+        Assert.Throws<SqliteException>(athletes.RefreshBadgesFromDatabase);
+        Assert.Equal(expected, PublishedCount());
+
+        Execute(factory, "DROP TABLE temp.BadgeAwards;");
+        athletes.RefreshBadgesFromDatabase();
+        Assert.Equal(expected, PublishedCount());
+    }
+
+    [Fact]
     public void UnreadableAwardHistoryCannotConsumeACorrectionOrARealBadgeChange()
     {
         using var workspace = new Workspace();

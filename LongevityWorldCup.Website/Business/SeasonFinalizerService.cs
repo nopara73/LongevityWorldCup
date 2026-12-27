@@ -39,8 +39,6 @@ public sealed class SeasonFinalizerService
         _athletes = athletes ?? throw new ArgumentNullException(nameof(athletes));
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _db = db ?? throw new ArgumentNullException(nameof(db));
-
-        EnsureSeasonFinalResultsTable();
     }
 
     public SeasonFinalizationResult TryFinalizeActiveSeason(DateTime nowUtc)
@@ -121,34 +119,6 @@ public sealed class SeasonFinalizerService
         var roster = _athletes.GetAthletesJoinedData();
         var lateResults = _events.GetEvents(EventType.TestResultAccepted, fromUtc: SeasonClosesAtUtcConst);
         return BuildRows(roster, lateResults);
-    }
-
-    private void EnsureSeasonFinalResultsTable()
-    {
-        _db.Run(sqlite =>
-        {
-            using (var cmd = sqlite.CreateCommand())
-            {
-                cmd.CommandText = @"
-CREATE TABLE IF NOT EXISTS SeasonFinalResults(
-    SeasonId INTEGER NOT NULL,
-    ClockId TEXT NOT NULL,
-    AthleteSlug TEXT NOT NULL,
-    Place INTEGER NOT NULL,
-    AgeDiff REAL NOT NULL,
-    SeasonClosesAtUtc TEXT NOT NULL,
-    FinalizedAtUtc TEXT NOT NULL,
-    PRIMARY KEY (SeasonId, ClockId, AthleteSlug)
-);";
-                cmd.ExecuteNonQuery();
-            }
-
-            using (var cmd = sqlite.CreateCommand())
-            {
-                cmd.CommandText = "CREATE INDEX IF NOT EXISTS IX_SeasonFinalResults_Season_Clock_Place ON SeasonFinalResults(SeasonId, ClockId, Place);";
-                cmd.ExecuteNonQuery();
-            }
-        });
     }
 
     internal List<SeasonFinalResultRow> ReadFinalResults(int seasonId) =>

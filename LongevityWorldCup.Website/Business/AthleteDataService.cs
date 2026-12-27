@@ -1880,49 +1880,32 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
     }
 
-    // badges from BadgeAwards -> injected into athlete JSON objects
     private void HydrateBadgesIntoAthletesJson()
     {
-        // Schema (BadgeAwards): BadgeLabel, LeagueCategory, LeagueValue, Place, AthleteSlug, DefinitionHash, UpdatedAt
-        var byAthlete = new Dictionary<string, JsonArray>(StringComparer.OrdinalIgnoreCase);
-
-        try
+        // Finish the read before changing any profile. DatabaseManager can
+        // retry the entire callback, so each attempt owns its result.
+        var byAthlete = _db.Run(sqlite =>
         {
-            _db.Run(sqlite =>
+            var awards = new Dictionary<string, JsonArray>(StringComparer.OrdinalIgnoreCase);
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "SELECT BadgeLabel, LeagueCategory, LeagueValue, Place, AthleteSlug FROM BadgeAwards";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
             {
-                using var cmd = sqlite.CreateCommand();
-                cmd.CommandText = "SELECT BadgeLabel, LeagueCategory, LeagueValue, Place, AthleteSlug FROM BadgeAwards";
-                using var r = cmd.ExecuteReader();
+                var slug = reader.GetString(4);
+                if (!awards.TryGetValue(slug, out var list))
+                    awards[slug] = list = [];
 
-                while (r.Read())
+                list.Add(new JsonObject
                 {
-                    var label = r.GetString(0);
-                    var cat = r.GetString(1);
-                    var val = r.IsDBNull(2) ? null : r.GetString(2);
-                    int? place = r.IsDBNull(3) ? (int?)null : r.GetInt32(3);
-                    var slug = r.GetString(4);
-
-                    if (!byAthlete.TryGetValue(slug, out var list))
-                    {
-                        list = new JsonArray();
-                        byAthlete[slug] = list;
-                    }
-
-                    var badge = new JsonObject
-                    {
-                        ["Label"] = label,
-                        ["LeagueCategory"] = cat,
-                        ["LeagueValue"] = val is null ? null : JsonValue.Create(val),
-                        ["Place"] = place is int p ? JsonValue.Create(p) : null
-                    };
-                    list.Add(badge);
-                }
-            });
-        }
-        catch (SqliteException ex) when (ex.SqliteErrorCode == 1 /* no such table: BadgeAwards */)
-        {
-            // If BadgeAwards doesn't exist yet, we leave badges empty.
-        }
+                    ["Label"] = reader.GetString(0),
+                    ["LeagueCategory"] = reader.GetString(1),
+                    ["LeagueValue"] = reader.IsDBNull(2) ? null : reader.GetString(2),
+                    ["Place"] = reader.IsDBNull(3) ? null : reader.GetInt32(3)
+                });
+            }
+            return awards;
+        });
 
         UpdateAthletesJsonInPlace(athlete =>
         {
@@ -2447,7 +2430,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         SqliteConnection sqlite, SqliteTransaction tx, IReadOnlyDictionary<string, string> signatures)
     {
         var signatureJson = JsonSerializer.Serialize(signatures);
-        AthleteDataCorrections.EnsureTrackingTable(sqlite, tx);
 
         using var select = sqlite.CreateCommand();
         select.Transaction = tx;
