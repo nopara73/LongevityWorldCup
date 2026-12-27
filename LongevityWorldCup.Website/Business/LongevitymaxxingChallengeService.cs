@@ -706,7 +706,8 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
 
             // An accepted reply stays replayable if the allowance falls or new names now match its text.
             NormalizeDiscussionReply(body, characterLimit, photos.Count > 0);
-            var mentionedParticipants = ResolveMentionedParticipants(body, author.Id, GetConfirmedParticipants(sqlite, transaction));
+            var mentionedParticipants = ResolveMentionedParticipants(body, author.Id,
+                GetMentionCandidates(sqlite, transaction, body));
             if (mentionedParticipants.Count > MaxMentionsPerCheckIn)
                 throw new InvalidOperationException($"Each reply can mention up to {MaxMentionsPerCheckIn} participants.");
 
@@ -863,10 +864,10 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                 return PopulateDiscussionReplyContexts(sqlite, [ToDiscussionReply(reply)])[0];
             }
 
-            var confirmedParticipants = GetConfirmedParticipants(sqlite, transaction);
-            var mentionedParticipants = ResolveMentionedParticipants(body, author.Id, confirmedParticipants);
+            var candidates = GetMentionCandidates(sqlite, transaction, body, reply.Body);
+            var mentionedParticipants = ResolveMentionedParticipants(body, author.Id, candidates);
             var newOwnerMention = mentionedParticipants.Any(recipient => recipient.Id == reply.PostParticipantId) &&
-                !ResolveMentionedParticipants(reply.Body, author.Id, confirmedParticipants).Any(recipient => recipient.Id == reply.PostParticipantId);
+                !ResolveMentionedParticipants(reply.Body, author.Id, candidates).Any(recipient => recipient.Id == reply.PostParticipantId);
             if (mentionedParticipants.Count > MaxMentionsPerCheckIn)
                 throw new InvalidOperationException($"Each reply can mention up to {MaxMentionsPerCheckIn} participants.");
 
@@ -1319,7 +1320,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         int challengeDay,
         string? systemPostId,
         string authorParticipantId,
-        IReadOnlyList<ParticipantRecord> mentionedParticipants,
+        IReadOnlyList<MentionCandidate> mentionedParticipants,
         DateTimeOffset createdAtUtc,
         bool newOwnerMention = false)
     {
@@ -1586,10 +1587,12 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         var characterLimit = GetCharacterAllowance(settings, participant, byDay, now).Limit;
         var existingLength = DiscussionText(eligible.Existing?.Note).Length;
         var note = NormalizeNote(request.Note, Math.Max(characterLimit, existingLength));
-        var confirmedParticipants = GetConfirmedParticipants();
-        var mentionedParticipants = ResolveMentionedParticipants(note, participant.Id, confirmedParticipants);
-        if (mentionedParticipants.Count > MaxMentionsPerCheckIn)
-            throw new InvalidOperationException($"Each discussion post can mention up to {MaxMentionsPerCheckIn} participants.");
+        if (note?.Contains('@') == true)
+        {
+            var candidates = _db.Run(sqlite => GetMentionCandidates(sqlite, null, note));
+            if (ResolveMentionedParticipants(note, participant.Id, candidates).Count > MaxMentionsPerCheckIn)
+                throw new InvalidOperationException($"Each discussion post can mention up to {MaxMentionsPerCheckIn} participants.");
+        }
 
         var challengeDate = settings.StartDate.AddDays(request.ChallengeDay - 1);
 
@@ -1606,16 +1609,36 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             eligible.CountsForScore);
     }
 
-    private static IReadOnlyList<ParticipantRecord> ResolveMentionedParticipants(
+    private readonly record struct MentionCandidate(string Id, string DisplayName);
+
+    // An edit also needs the old recipients to clear removed mentions. Ordinary
+    // check-ins and replies without an @ do not need a roster lookup.
+    private static IReadOnlyList<MentionCandidate> GetMentionCandidates(
+        SqliteConnection sqlite, SqliteTransaction? transaction, string? text, string? previous = null)
+    {
+        if (text?.Contains('@') != true && previous?.Contains('@') != true)
+            return [];
+
+        using var cmd = sqlite.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = "SELECT Id, DisplayName FROM LongevitymaxxingParticipants WHERE ConfirmedAtUtc IS NOT NULL;";
+        using var reader = cmd.ExecuteReader();
+        var candidates = new List<MentionCandidate>();
+        while (reader.Read())
+            candidates.Add(new(reader.GetString(0), reader.GetString(1)));
+        return candidates;
+    }
+
+    private static IReadOnlyList<MentionCandidate> ResolveMentionedParticipants(
         string? note,
         string senderParticipantId,
-        IReadOnlyList<ParticipantRecord> confirmedParticipants)
+        IReadOnlyList<MentionCandidate> candidates)
     {
         if (string.IsNullOrWhiteSpace(note))
             return [];
 
-        var matches = new List<(int Start, int Length, ParticipantRecord Participant)>();
-        foreach (var participant in confirmedParticipants
+        var matches = new List<(int Start, int Length, MentionCandidate Participant)>();
+        foreach (var participant in candidates
                      .Where(candidate => !string.Equals(candidate.Id, senderParticipantId, StringComparison.Ordinal))
                      .OrderByDescending(candidate => candidate.DisplayName.Length))
         {
@@ -1637,7 +1660,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             }
         }
 
-        var selected = new List<(int Start, int Length, ParticipantRecord Participant)>();
+        var selected = new List<(int Start, int Length, MentionCandidate Participant)>();
         foreach (var match in matches.OrderBy(candidate => candidate.Start).ThenByDescending(candidate => candidate.Length))
         {
             if (selected.Any(existing => RangesOverlap(existing.Start, existing.Length, match.Start, match.Length)))
@@ -1827,23 +1850,20 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         var imageCount = existingDiscussion.ImageCount - removedFiles.Count + newImages.Count;
         if (imageCount > MaxCheckInPhotoCount)
             throw new InvalidOperationException($"Each check-in can have up to {MaxCheckInPhotoCount} photos.");
-        var confirmedParticipants = GetConfirmedParticipants(sqlite, transaction);
         var publishedAdvice = ReadAdviceRequest(sqlite, transaction, participantId: participantId, day: day);
         var hasAdvice = publishedAdvice?.Status is "published" or "withdrawn";
         var hasDiscussionContent = hasAdvice || note is not null || imageCount > 0;
         var discussionChanged = !string.Equals(note, existingDiscussion.Note, StringComparison.Ordinal) || newImages.Count > 0 || removedFiles.Count > 0;
         var discussionUpdatedAt = hasDiscussionContent ? now.ToString("o") : null;
 
-        var previousMentionIds = ResolveMentionedParticipants(
-                $"{existingDiscussion.Note}\n{(publishedAdvice?.Status == "published" ? publishedAdvice.Story : "")}",
-                participantId,
-                confirmedParticipants)
+        var story = publishedAdvice?.Status == "published" ? publishedAdvice.Story : "";
+        var previousText = $"{existingDiscussion.Note}\n{story}";
+        var currentText = $"{note}\n{story}";
+        var candidates = GetMentionCandidates(sqlite, transaction, currentText, previousText);
+        var previousMentionIds = ResolveMentionedParticipants(previousText, participantId, candidates)
             .Select(mentioned => mentioned.Id)
             .ToHashSet(StringComparer.Ordinal);
-        var currentMentionRecipients = ResolveMentionedParticipants(
-            $"{note}\n{(publishedAdvice?.Status == "published" ? publishedAdvice.Story : "")}",
-            participantId,
-            confirmedParticipants);
+        var currentMentionRecipients = ResolveMentionedParticipants(currentText, participantId, candidates);
         if (currentMentionRecipients.Count > MaxMentionsPerCheckIn)
             throw new InvalidOperationException($"Each discussion post can mention up to {MaxMentionsPerCheckIn} participants.");
         var currentMentionIds = currentMentionRecipients
@@ -2918,9 +2938,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         var ageInDays = Math.Max(0d, (EnsureUtc(nowUtc) - EnsureUtc(lastActivityAtUtc)).TotalDays);
         return Math.Log2(Math.Max(0, replyCount) + 1d) - (4d * ageInDays);
     }
-
-    private IReadOnlyList<ParticipantRecord> GetConfirmedParticipants()
-        => _db.Run(sqlite => GetConfirmedParticipants(sqlite, transaction: null));
 
     private static IReadOnlyList<ParticipantRecord> GetConfirmedParticipants(
         SqliteConnection sqlite,

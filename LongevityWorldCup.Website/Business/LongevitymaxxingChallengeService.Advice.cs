@@ -237,8 +237,9 @@ public sealed partial class LongevitymaxxingChallengeService
         Add(read, "@participant", advice.ParticipantId);
         Add(read, "@day", advice.Day);
         var note = read.ExecuteScalar() as string;
-        var participants = GetConfirmedParticipants(sqlite, transaction);
-        var mentioned = ResolveMentionedParticipants($"{note}\n{story}", advice.ParticipantId, participants);
+        var text = $"{note}\n{story}";
+        var candidates = GetMentionCandidates(sqlite, transaction, text);
+        var mentioned = ResolveMentionedParticipants(text, advice.ParticipantId, candidates);
         if (mentioned.Count > MaxMentionsPerCheckIn)
             throw new InvalidOperationException($"A story and its remarks can mention up to {MaxMentionsPerCheckIn} participants.");
         RemovePendingOpeningPostMentionsExcept(sqlite, transaction, advice.ParticipantId, advice.Day,
