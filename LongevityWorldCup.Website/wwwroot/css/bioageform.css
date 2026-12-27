@@ -636,6 +636,9 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 }
 
 .bioageform.bioage-biomarker-entry-ready #lwc-step-2 > fieldset > legend {
+    /* Clearing a floating sticky legend in Firefox adds its scroll offset
+       to the space above the first row on each edit. */
+    float: none;
     margin-bottom: var(--lwc-space-2, 0.5rem);
 }
 
@@ -729,6 +732,8 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
 .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content .input-group input,
 .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content .input-group select {
+    /* Leave room for the pinned section and the name on native focus. */
+    scroll-margin-block-start: calc(44px + 2.5rem);
     min-width: 0 !important;
     width: 100% !important;
     min-height: 46px;
