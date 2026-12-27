@@ -3074,7 +3074,8 @@ public sealed partial class LongevitymaxxingChallengeService
                        COUNT(r.Id),
                        MAX(r.CreatedAtUtc),
                        a.Status IS 'published' AND a.ActiveAdviceReplyId IS NULL,
-                       CASE a.Status WHEN 'published' THEN a.Story WHEN 'withdrawn' THEN '' END
+                       CASE a.Status WHEN 'published' THEN a.Story WHEN 'withdrawn' THEN '' END,
+                       a.Status IS 'published' OR a.Status IS 'withdrawn'
                 FROM LongevitymaxxingCheckIns c
                 JOIN LongevitymaxxingParticipants p ON p.Id = c.ParticipantId
                 LEFT JOIN LongevitymaxxingAdviceRequests a
@@ -3083,7 +3084,7 @@ public sealed partial class LongevitymaxxingChallengeService
                   ON r.PostParticipantId = c.ParticipantId
                  AND r.PostChallengeDay = c.ChallengeDay
                 WHERE p.ConfirmedAtUtc IS NOT NULL
-                  AND (@postParticipantId IS NULL OR (c.ParticipantId = @postParticipantId AND c.ChallengeDay = @challengeDay))
+                  {(postParticipantId is null ? "" : "AND c.ParticipantId = @postParticipantId AND c.ChallengeDay = @challengeDay")}
                   {(publicOnly ? "AND c.CheckedInAtUtc >= @publicNotesStart" : "")}
                   AND (
                     (c.Note IS NOT NULL AND TRIM(c.Note) <> '')
@@ -3098,8 +3099,11 @@ public sealed partial class LongevitymaxxingChallengeService
                 GROUP BY p.Id, p.DisplayName, c.ChallengeDay, c.ChallengeDate, c.Note,
                          COALESCE(c.DiscussionUpdatedAtUtc, c.UpdatedAtUtc);
                 """;
-            Add(cmd, "@postParticipantId", postParticipantId);
-            Add(cmd, "@challengeDay", challengeDay);
+            if (postParticipantId is not null)
+            {
+                Add(cmd, "@postParticipantId", postParticipantId);
+                Add(cmd, "@challengeDay", challengeDay);
+            }
             if (publicOnly)
                 Add(cmd, "@publicNotesStart", PublicParticipantNotesStartAtUtc);
             var rows = new List<DiscussionThreadRow>();
@@ -3121,7 +3125,8 @@ public sealed partial class LongevitymaxxingChallengeService
                     reader.GetInt32(6),
                     latestReplyAt is null || latestReplyAt <= postUpdatedAt ? postUpdatedAt : latestReplyAt.Value,
                     reader.GetBoolean(8),
-                    reader.IsDBNull(9) ? null : reader.GetString(9)));
+                    reader.IsDBNull(9) ? null : reader.GetString(9),
+                    reader.GetBoolean(10)));
             }
             return rows;
         });
@@ -3166,7 +3171,7 @@ public sealed partial class LongevitymaxxingChallengeService
                         row.ReplyCount,
                         imagesByCheckIn.GetValueOrDefault(key) ?? [],
                         replies)
-                    { Advice = GetAdviceThread(sqlite, row.ParticipantId, row.ChallengeDay) };
+                    { Advice = row.HasAdvice ? GetAdviceThread(sqlite, row.ParticipantId, row.ChallengeDay) : null };
                 })
                 .ToList();
         });
@@ -3178,7 +3183,7 @@ public sealed partial class LongevitymaxxingChallengeService
         {
             using var cmd = sqlite.CreateCommand();
             cmd.CommandText =
-                """
+                $"""
                 SELECT post.Id, post.Kind, post.ParticipantId, participant.DisplayName,
                        post.OccurredDate, post.OccurredAtUtc, COUNT(reply.Id), MAX(reply.CreatedAtUtc),
                        post.SourceEventId, post.AnnouncementText
@@ -3186,11 +3191,12 @@ public sealed partial class LongevitymaxxingChallengeService
                 JOIN LongevitymaxxingParticipants participant ON participant.Id = post.ParticipantId
                 LEFT JOIN LongevitymaxxingDiscussionSystemPostReplies reply ON reply.PostId = post.Id
                 WHERE participant.ConfirmedAtUtc IS NOT NULL
-                  AND (@postId IS NULL OR post.Id = @postId)
+                  {(postId is null ? "" : "AND post.Id = @postId")}
                 GROUP BY post.Id, post.Kind, post.ParticipantId, participant.DisplayName,
                          post.OccurredDate, post.OccurredAtUtc, post.SourceEventId, post.AnnouncementText;
                 """;
-            Add(cmd, "@postId", postId);
+            if (postId is not null)
+                Add(cmd, "@postId", postId);
             var rows = new List<SystemDiscussionPostRow>();
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
@@ -4408,8 +4414,9 @@ public sealed partial class LongevitymaxxingChallengeService
         string UpdatedAtUtc,
         int ReplyCount,
         DateTimeOffset LastActivityAtUtc,
-        bool NeedsAdvice = false,
-        string? AdviceStory = null);
+        bool NeedsAdvice,
+        string? AdviceStory,
+        bool HasAdvice);
 
     private sealed record SystemDiscussionPostRow(
         string Id,
