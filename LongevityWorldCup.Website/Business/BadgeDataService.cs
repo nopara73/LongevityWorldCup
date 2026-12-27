@@ -50,7 +50,7 @@ public sealed partial class BadgeDataService : IDisposable
     public void ComputeAndPersistAwards()
     {
         var now = _clock.GetUtcNow().UtcDateTime;
-        var snapshot = _athletes.GetAthletesSnapshot();
+        var (snapshot, archivedProfiles) = _athletes.GetRosterSnapshot();
         var stats = PhenoStatsCalculator.BuildAll(snapshot, now.Date);
         if (stats.Count == 0) return;
 
@@ -83,7 +83,7 @@ public sealed partial class BadgeDataService : IDisposable
         // cascades through second and third place without swallowing unrelated new awards.
         var quietSlots = new HashSet<AwardSlot>(correctedSlots);
         var restorations = new Dictionary<Guid, CompetitionRuling.Restoration[]>();
-        var archived = _athletes.GetArchivedProfiles().OfType<JsonObject>()
+        var archived = archivedProfiles.OfType<JsonObject>()
             .ToDictionary(profile => profile["AthleteSlug"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase);
         foreach (var ruling in _athletes.Rulings)
         {

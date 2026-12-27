@@ -88,15 +88,17 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     public IReadOnlySet<string> GetActiveAthleteSlugs()
     {
-        lock (_athletesJsonLock)
-        {
-            return _athletes
-                .OfType<JsonObject>()
-                .Select(a => a["AthleteSlug"]?.GetValue<string>())
-                .Where(slug => !string.IsNullOrWhiteSpace(slug))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase)!;
-        }
+        lock (_athletesJsonLock) return ReadSlugs(_athletes);
     }
+
+    internal (IReadOnlySet<string> Active, IReadOnlySet<string> Archived) GetRosterSlugs()
+    {
+        lock (_athletesJsonLock) return (ReadSlugs(_athletes), ReadSlugs(_archivedProfiles));
+    }
+
+    private static HashSet<string> ReadSlugs(JsonArray profiles) =>
+        profiles.OfType<JsonObject>().Select(profile => profile["AthleteSlug"]?.GetValue<string>())
+            .Where(slug => !string.IsNullOrWhiteSpace(slug)).ToHashSet(StringComparer.OrdinalIgnoreCase)!;
 
     private readonly IWebHostEnvironment _env;
     private readonly EventDataService _eventDataService;

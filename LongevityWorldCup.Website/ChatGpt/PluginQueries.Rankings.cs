@@ -34,14 +34,14 @@ internal sealed partial class PluginQueries
         if (!year.HasValue) return (athletes.GetPublicLeaderboard(today), null, asOf);
 
         // A year filter removes panels. Apply it only to a private copy.
-        var source = athletes.GetAthletesSnapshot();
+        var (source, archived) = athletes.GetRosterSnapshot();
         var prefix = year.Value.ToString(CultureInfo.InvariantCulture) + "-";
         foreach (var athlete in source.OfType<JsonObject>())
             if (athlete["Biomarkers"] is JsonArray tests)
                 for (var i = tests.Count - 1; i >= 0; i--)
                     if (tests[i] is not JsonObject panel || LeaderboardFactsService.ResultDate(panel)?.StartsWith(prefix, StringComparison.Ordinal) != true)
                         tests.RemoveAt(i);
-        var field = new PublicLeaderboardSnapshot(source, today, athletes.GetArchivedProfiles());
+        var field = new PublicLeaderboardSnapshot(source, today, archived);
         return (field, year, asOf);
     }
 
