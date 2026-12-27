@@ -786,44 +786,13 @@ public class XImageService
     {
         var normalized = AthleteSlug.Normalize(slug);
         var athlete = field.FindProfile(normalized);
-        var path = FindProfilePath(normalized, athlete?["ProfilePic"]?.GetValue<string>());
+        var path = GeneratedImage.PublishedPortrait(_env.WebRootPath, athlete?["ProfilePic"]?.GetValue<string>());
         if (path is null)
             return null;
 
         var name = athlete?["DisplayName"]?.GetValue<string>() ?? athlete?["Name"]?.GetValue<string>();
         name = string.IsNullOrWhiteSpace(name) ? AthleteSlug.ToDisplayName(normalized) : name.Trim();
         return new AthletePortrait(normalized, name, path);
-    }
-
-    private string? FindProfilePath(string normalizedSlug, string? url)
-    {
-        if (!string.IsNullOrWhiteSpace(url))
-        {
-            var relativeUrl = url.Trim();
-            var queryStart = relativeUrl.IndexOf('?');
-            if (queryStart >= 0)
-                relativeUrl = relativeUrl[..queryStart];
-
-            var rel = relativeUrl.TrimStart('/').Replace('/', IOPath.DirectorySeparatorChar);
-            var fullPath = IOPath.Combine(_env.WebRootPath, rel);
-            if (File.Exists(fullPath))
-                return fullPath;
-        }
-
-        var athleteDir = IOPath.Combine(_env.WebRootPath, "athletes", normalizedSlug);
-        if (!Directory.Exists(athleteDir))
-            return null;
-
-        var direct = IOPath.Combine(athleteDir, normalizedSlug + ".webp");
-        if (File.Exists(direct))
-            return direct;
-
-        return Directory.EnumerateFiles(athleteDir)
-            .FirstOrDefault(p =>
-                p.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ||
-                p.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
-                p.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
-                p.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase));
     }
 
     private static async Task<Stream> SaveToStreamAsync(Image<Rgba32> image)

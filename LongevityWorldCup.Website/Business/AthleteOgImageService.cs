@@ -225,8 +225,8 @@ public sealed class AthleteOgImageService
     {
         image.Mutate(ctx => ShareCardCanvas.DrawPortraitRing(ctx, PortraitCenterX, BodyCenterY, PortraitRadius, RankColor, PortraitRing));
 
-        var profilePath = ResolveProfilePath(payload.ProfilePicUrl);
-        if (!string.IsNullOrWhiteSpace(profilePath) && File.Exists(profilePath))
+        var profilePath = GeneratedImage.PublishedPortrait(_env.WebRootPath, payload.ProfilePicUrl);
+        if (profilePath is not null)
         {
             try
             {
@@ -336,7 +336,7 @@ public sealed class AthleteOgImageService
             description,
             profilePicUrl ?? "",
             profileImageId ?? "",
-            ImageAssetRevision.ForFile(ResolveProfilePath(profilePicUrl)),
+            ImageAssetRevision.ForFile(GeneratedImage.PublishedPortrait(_env.WebRootPath, profilePicUrl)),
             logoTicks.ToString(CultureInfo.InvariantCulture),
             _fonts.Ticks);
 
@@ -689,20 +689,6 @@ public sealed class AthleteOgImageService
         }
 
         return TryGetDomainContext(context, out _, out _, out _);
-    }
-
-    private string? ResolveProfilePath(string? profilePicUrl)
-    {
-        if (string.IsNullOrWhiteSpace(profilePicUrl))
-            return null;
-
-        var relativeUrl = profilePicUrl.Trim();
-        var queryStart = relativeUrl.IndexOf('?');
-        if (queryStart >= 0)
-            relativeUrl = relativeUrl[..queryStart];
-
-        var relative = relativeUrl.TrimStart('/').Replace('/', IOPath.DirectorySeparatorChar);
-        return IOPath.Combine(_env.WebRootPath, relative);
     }
 
     private static string ResolveLeagueSlugOrDefault(string? rawLeagueContext)

@@ -197,7 +197,7 @@ public sealed class LeagueOgImageService
         var teams = share.Neutral ? [] : selection.FlagTeams.Take(3).ToArray();
         var slugs = selection.ByFlag ? teams.Select(team => team.Flag.Slug).ToArray() : rows.Select(row => row.Slug).ToArray();
         var names = selection.ByFlag ? teams.Select(team => team.Flag.Name).ToArray() : rows.Select(row => row.DisplayName).ToArray();
-        var profiles = selection.ByFlag ? [] : slugs.Select(slug => TryResolveProfilePath(slug, source, out var profile) ? profile : null).ToArray();
+        var profiles = selection.ByFlag ? [] : slugs.Select(slug => ProfilePath(slug, source)).ToArray();
         var scores = selection.ByFlag
             ? teams.Select(team => team.Rank.HasValue ? PublicHtmlFormat.Signed(team.Score, 2) + " years" : team.Athletes.Count + "/3 to qualify").ToArray()
             : rows.Select(row => row.EffectiveAgeReductionYears.HasValue ? PublicHtmlFormat.Signed(row.EffectiveAgeReductionYears, row.MetricDecimals) + " years" : "—").ToArray();
@@ -328,7 +328,7 @@ public sealed class LeagueOgImageService
             var name = hasAthlete && i < payload.Top3Names.Count ? payload.Top3Names[i] : "OPEN";
             var profilePath = payload.ProfilePaths is { } captured
                 ? (i < captured.Count ? captured[i] : null)
-                : (TryResolveProfilePath(slug, fallback ??= _athletes.GetAthletesSnapshot(), out var currentPath) ? currentPath : null);
+                : ProfilePath(slug, fallback ??= _athletes.GetAthletesSnapshot());
             await DrawLeaderboardRowAsync(image, row, slug, name, profilePath,
                 i < payload.RowFlagPaths.Count ? payload.RowFlagPaths[i] : null, payload.ByFlag,
                 i < payload.Ranks.Count ? payload.Ranks[i] : "—",
@@ -537,59 +537,12 @@ public sealed class LeagueOgImageService
             .ToArray();
     }
 
-    private bool TryResolveProfilePath(string athleteSlug, JsonArray snapshot, out string fullPath)
+    private string? ProfilePath(string slug, JsonArray snapshot)
     {
-        fullPath = "";
-        if (string.IsNullOrWhiteSpace(athleteSlug))
-            return false;
-
-        var normalizedSlug = AthleteSlug.Normalize(athleteSlug);
-        var athlete = snapshot
-            .OfType<JsonObject>()
-            .FirstOrDefault(o =>
-                string.Equals(
-                    AthleteSlug.Normalize(o["AthleteSlug"]?.GetValue<string>()),
-                    normalizedSlug,
-                    StringComparison.Ordinal));
-        var profileUrl = athlete?["ProfilePic"]?.GetValue<string>();
-        if (!string.IsNullOrWhiteSpace(profileUrl))
-        {
-            var relativeUrl = profileUrl.Trim();
-            var queryStart = relativeUrl.IndexOf('?');
-            if (queryStart >= 0)
-                relativeUrl = relativeUrl[..queryStart];
-
-            var rel = relativeUrl.TrimStart('/').Replace('/', IOPath.DirectorySeparatorChar);
-            var byUrlPath = IOPath.Combine(_env.WebRootPath, rel);
-            if (File.Exists(byUrlPath))
-            {
-                fullPath = byUrlPath;
-                return true;
-            }
-        }
-
-        var athleteDir = IOPath.Combine(_env.WebRootPath, "athletes", normalizedSlug);
-        if (!Directory.Exists(athleteDir))
-            return false;
-
-        var direct = IOPath.Combine(athleteDir, normalizedSlug + ".webp");
-        if (File.Exists(direct))
-        {
-            fullPath = direct;
-            return true;
-        }
-
-        var fallback = Directory.EnumerateFiles(athleteDir)
-            .FirstOrDefault(p =>
-                p.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ||
-                p.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
-                p.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
-                p.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase));
-        if (string.IsNullOrWhiteSpace(fallback))
-            return false;
-
-        fullPath = fallback;
-        return true;
+        var normalized = AthleteSlug.Normalize(slug);
+        var profile = snapshot.OfType<JsonObject>().FirstOrDefault(row =>
+            AthleteSlug.Normalize(row["AthleteSlug"]?.GetValue<string>()) == normalized);
+        return GeneratedImage.PublishedPortrait(_env.WebRootPath, profile?["ProfilePic"]?.GetValue<string>());
     }
 
     private void CleanupOldRenders(string internalSlug, string keepFullPath)

@@ -252,8 +252,7 @@ internal class Program
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             PublishFileAtomically(file, destination, overwrite: true);
 
-            if (string.Equals(Path.GetFileNameWithoutExtension(file), athleteFolderName, StringComparison.OrdinalIgnoreCase)
-                && AthleteFiles.IsProfileImage(file))
+            if (AthleteFiles.IsProfileImage(file, athleteFolderName))
                 DeleteObsoleteProfileImages(athleteFolder, athleteFolderName, destination);
         }
     }
@@ -288,7 +287,7 @@ internal class Program
                      SearchOption.TopDirectoryOnly))
         {
             if (string.Equals(candidate, activeProfilePath, StringComparison.OrdinalIgnoreCase) ||
-                !AthleteFiles.IsProfileImage(candidate))
+                !AthleteFiles.IsProfileImage(candidate, athleteFolderName))
             {
                 continue;
             }

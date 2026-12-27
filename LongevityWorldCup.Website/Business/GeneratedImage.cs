@@ -8,6 +8,21 @@ namespace LongevityWorldCup.Website.Business;
 // the original, or make a later startup collide with an occupied cache path.
 internal static class GeneratedImage
 {
+    // Only use the portrait selected by the published roster. A source
+    // directory can also contain lab proofs or a replacement under review.
+    internal static string? PublishedPortrait(string webRoot, string? url)
+    {
+        const string prefix = "/generated/profiles/athletes/";
+        if (url is null || !url.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var name = url.AsSpan(prefix.Length);
+        var query = name.IndexOf('?');
+        if (query >= 0) name = name[..query];
+        if (name.IsEmpty || name.ContainsAny('/', '\\') || name.SequenceEqual(".") || name.SequenceEqual(".."))
+            return null;
+        var path = Path.Combine(webRoot, "generated", "profiles", "athletes", name.ToString());
+        return File.Exists(path) ? path : null;
+    }
+
     private static FileStream Open(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 1);
 

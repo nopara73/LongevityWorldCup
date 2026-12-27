@@ -155,7 +155,7 @@ public static class RecoveryBundle
             var folder = path[..path.LastIndexOf('/')];
             if (IsAthleteProfile(path)) profiles.Add(folder);
             else if (AthleteFiles.IsProofFile(Path.GetFileName(path)) ||
-                (AthleteFiles.IsProfileImage(path) && Path.GetFileNameWithoutExtension(path) == Path.GetFileName(folder)))
+                AthleteFiles.IsProfileImage(path, Path.GetFileName(folder)))
                 media.Add(folder);
         }
         if (profiles.Count == 0 || !media.IsSubsetOf(profiles))

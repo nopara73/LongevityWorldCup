@@ -35,21 +35,10 @@ public sealed class HighlightOgImageService(
 
     private static string Version(string inputs) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(inputs)))[..24];
 
-    // Only the public snapshot's local, content-addressed portrait is eligible.
-    internal string? PublishedPortrait(string? url)
-    {
-        const string prefix = "/generated/profiles/athletes/";
-        if (url is null || !url.StartsWith(prefix, StringComparison.Ordinal)) return null;
-        var name = url[prefix.Length..].Split('?', 2)[0];
-        if (name.Length == 0 || name.Contains('\\') || Path.GetFileName(name) != name) return null;
-        var path = Path.Combine(env.WebRootPath, "generated", "profiles", "athletes", name);
-        return File.Exists(path) ? path : null;
-    }
-
     private Preview? Plan(SharedHighlight shared)
     {
         if (!_fonts.Exist || !File.Exists(_logo)) return null;
-        var portrait = PublishedPortrait(shared.Actor?.Portrait);
+        var portrait = GeneratedImage.PublishedPortrait(env.WebRootPath, shared.Actor?.Portrait);
         var title = shared.Headline;
         var date = shared.Date + " UTC";
         var inputs = string.Join('\n', "shared-event-v1", shared.Id, title, date, Path.GetFileName(portrait),
@@ -76,7 +65,7 @@ public sealed class HighlightOgImageService(
             var slug = AthleteSlug.Normalize(mention);
             if (portraits.Count == 2 || !seen.Add(slug)) return mention;
             var athlete = athletes.GetAthleteSnapshot(slug) ?? athletes.GetArchivedProfile(slug);
-            if (PublishedPortrait(athlete?["ProfilePic"]?.GetValue<string>()) is { } path) portraits.Add(path);
+            if (GeneratedImage.PublishedPortrait(env.WebRootPath, athlete?["ProfilePic"]?.GetValue<string>()) is { } path) portraits.Add(path);
             return mention;
         });
 

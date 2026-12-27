@@ -18,7 +18,7 @@ namespace LongevityWorldCup.Website.Business;
 /// every badge of the group, drawn as the site draws them, so a shared group arrives whole.
 /// </summary>
 public sealed partial class BadgeBurstOgImageService(
-    IWebHostEnvironment env, HighlightOgImageService highlights, DatabaseManager db,
+    IWebHostEnvironment env, DatabaseManager db,
     ILogger<BadgeBurstOgImageService> log)
 {
     private const int PortraitWidth = 420;
@@ -45,7 +45,7 @@ public sealed partial class BadgeBurstOgImageService(
     {
         if (shared.Group is not { } burst || !_fonts.Exist || !File.Exists(_logo) || !File.Exists(_iconFont) || !File.Exists(_iconCss))
             return null;
-        var portrait = highlights.PublishedPortrait(shared.Actor?.Portrait);
+        var portrait = GeneratedImage.PublishedPortrait(env.WebRootPath, shared.Actor?.Portrait);
         var headline = shared.Headline;
         var date = shared.Date + " UTC";
         var medals = string.Join('|', burst.Awards.Select(award => BadgeMedal.For(award).CacheKey));

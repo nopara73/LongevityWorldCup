@@ -116,6 +116,40 @@ public sealed class ShareCardLayoutTests(TestWebApplicationFactory factory)
         Assert.True(pinkLeft - whiteRight >= 28, $"Wordmark ends at {whiteRight}, context begins at {pinkLeft}.");
     }
 
+    [Theory]
+    [InlineData("league")]
+    [InlineData("social")]
+    [InlineData("sidecar")]
+    public async Task ProofsAndExtraImagesAreNeverPortraits(string consumer)
+    {
+        using var workspace = CreateLeagueWorkspace();
+        const string slug = "fixture_athlete_0";
+        var folder = Path.Combine(workspace.Root, "athletes", slug);
+        Directory.Move(Path.Combine(workspace.Root, "athletes", "fixture-athlete-0"), folder);
+        File.Move(Path.Combine(folder, "fixture-athlete-0.png"),
+            Path.Combine(folder, consumer == "sidecar" ? slug + ".draft.png" : "proof_1.png"));
+
+        await using var isolated = new TestWebApplicationFactory(builder => builder.UseWebRoot(workspace.Root));
+        var athlete = isolated.Services.GetRequiredService<AthleteDataService>().GetAthleteSnapshot(slug)!;
+        Assert.Null(athlete["ProfilePic"]);
+        if (consumer == "sidecar") return;
+        Assert.Single(athlete["Proofs"]!.AsArray());
+
+        if (consumer == "social")
+        {
+            using var image = await isolated.Services.GetRequiredService<XImageService>().BuildSingleAthleteImageAsync(slug);
+            Assert.Null(image);
+        }
+        else
+        {
+            var images = isolated.Services.GetRequiredService<LeagueOgImageService>();
+            Assert.True(images.TryGetCurrentPayload("ultimate", out var payload));
+            var index = payload.Top3Slugs.ToList().IndexOf(slug);
+            Assert.InRange(index, 0, 2);
+            Assert.Null(payload.ProfilePaths![index]);
+        }
+    }
+
     [Fact]
     public async Task LeagueRender_KeepsThePortraitsCapturedWithItsSignature()
     {
