@@ -833,8 +833,9 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
     display: none;
 }
 
-/* The last row must keep its height while the lab result is being typed. */
-.biomarker-card-content:has(#crp:focus) #crp-entry-help {
+/* The last row must keep its height while the lab result is being typed,
+   and once it is in: leaving the field must not move the result under a press. */
+.biomarker-card-content:has(#crp:focus, #crp:valid) #crp-entry-help {
     display: block;
 }
 
@@ -1416,11 +1417,32 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
 .bioage-rank-row-name a {
     color: inherit;
-    text-decoration: none;
+    text-decoration: underline;
+    text-decoration-color: var(--lwc-border);
+    text-underline-offset: 0.2em;
 }
 
-.bioage-rank-row-name a:hover {
-    text-decoration: underline;
+/* Like a leaderboard row, the whole row opens the profile. Your own row opens
+   nothing and keeps its own look. */
+.bioage-rank-row:has(> .bioage-rank-row-name a) {
+    position: relative;
+}
+
+.bioage-rank-row-name a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+
+/* A neutral lift, so a hovered athlete never reads as your own tinted row. */
+.bioage-rank-row:has(> .bioage-rank-row-name a:is(:hover, :focus-visible, :active)) {
+    background-color: var(--lwc-surface-muted);
+}
+
+.bioage-rank-row-name a:is(:hover, :focus-visible, :active) {
+    color: var(--lwc-accent-hover);
+    text-decoration-color: currentColor;
 }
 
 .bioage-rank-loading {

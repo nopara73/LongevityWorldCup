@@ -168,18 +168,22 @@ public sealed class BioageRankPreviewBrowserTests(
                     const options = {clock, ageReduction: -1000, dateOfBirth: new Date(1980, 0, 1)};
                     await window.LwcBioAgeRankPreview.render(target, options);
                     const element = document.getElementById(target);
-                    const immediate = {number: element.querySelector('.bioage-rank-number').textContent,
+                    const shownNumber = element.querySelector('.bioage-rank-number');
+                    const immediate = {number: shownNumber.textContent,
                         busy: element.getAttribute('aria-busy')};
                     if (!completions.length) throw new Error('The first reveal must have a pending completion.');
                     let release;
                     window.getSharedAthletes = () => new Promise(resolve => release = resolve);
-                    const pending = window.LwcBioAgeRankPreview.render(target, {...options, ageReduction: 4});
+                    // A changed result updates the shown rows in place; a cleared one starts over.
                     if (clear) window.LwcBioAgeRankPreview.clear(target);
+                    const pending = window.LwcBioAgeRankPreview.render(target, {...options, ageReduction: 4});
                     const finishOldReveal = completions.shift();
                     const result = {immediate, busy: element.getAttribute('aria-busy'), hidden: element.hidden,
                         loading: !!element.querySelector('.bioage-rank-loading')};
                     release([]);
                     await pending;
+                    result.kept = element.querySelector('.bioage-rank-number') === shownNumber;
+                    result.score = element.querySelector('.current .bioage-rank-row-score').textContent;
                     result.revealingBefore = element.classList.contains('bioage-rank-revealing');
                     finishOldReveal();
                     result.revealingAfter = element.classList.contains('bioage-rank-revealing');
@@ -187,13 +191,16 @@ public sealed class BioageRankPreviewBrowserTests(
                 } finally { window.setTimeout = nativeTimeout; }
             }
             """, new { target, clock, clear });
-        Assert.Equal(clear ? null : "true", observed.GetProperty("busy").GetString());
-        Assert.Equal(clear, observed.GetProperty("hidden").GetBoolean());
-        Assert.Equal(!clear, observed.GetProperty("loading").GetBoolean());
+        Assert.Equal("true", observed.GetProperty("busy").GetString());
+        Assert.False(observed.GetProperty("hidden").GetBoolean());
+        Assert.Equal(clear, observed.GetProperty("loading").GetBoolean());
         Assert.Equal("#1", observed.GetProperty("immediate").GetProperty("number").GetString());
         Assert.Equal("false", observed.GetProperty("immediate").GetProperty("busy").GetString());
-        Assert.Equal(!clear, observed.GetProperty("revealingBefore").GetBoolean());
-        Assert.Equal(!clear, observed.GetProperty("revealingAfter").GetBoolean());
+        Assert.Equal(!clear, observed.GetProperty("kept").GetBoolean());
+        Assert.Equal("+4.0y", observed.GetProperty("score").GetString());
+        // Only a fresh preview plays the reveal, and the first reveal's end cannot cut it short.
+        Assert.Equal(clear, observed.GetProperty("revealingBefore").GetBoolean());
+        Assert.Equal(clear, observed.GetProperty("revealingAfter").GetBoolean());
     }
 
     [Theory]
@@ -328,5 +335,44 @@ public sealed class BioageRankPreviewBrowserTests(
         await Assertions.Expect(preview).ToBeHiddenAsync();
         await Assertions.Expect(preview).ToBeEmptyAsync();
         Assert.Null(await preview.GetAttributeAsync("aria-busy"));
+    }
+
+    // Pressing a name takes focus out of the field typed last. That commit must
+    // not redraw the rows or move them, or the press never becomes a click.
+    [Theory]
+    [InlineData("/pheno-age", "phenoAgeRankPreview", "crp", "0.9", 1440, false)]
+    [InlineData("/bortz-age", "bortzAgeRankPreview", "vitamin_d", "42", 390, true)]
+    public async Task RankNeighbour_OnePressRightAfterTheLastValueOpensTheProfile(
+        string path, string target, string lastField, string lastValue, int width, bool touch)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ViewportSize = new() { Width = width, Height = 844 },
+            HasTouch = touch,
+            IsMobile = touch,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
+        if (path == "/bortz-age") await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
+        else await FlowActionDockBrowserTests.FillPhenoBiomarkersAsync(page);
+
+        // Type a new last value; leaving the field afterwards commits it.
+        var field = page.Locator($"#{lastField}");
+        await field.FillAsync(lastValue);
+        var neighbour = page.Locator($"#{target}[aria-busy='false'] .bioage-rank-row:not(.current) .bioage-rank-row-name a").First;
+        await Assertions.Expect(neighbour).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#continueButton")).ToBeEnabledAsync();
+        await Assertions.Expect(field).ToBeFocusedAsync();
+        var href = await neighbour.GetAttributeAsync("href");
+
+        if (touch) await neighbour.TapAsync();
+        else await neighbour.ClickAsync();
+
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
+        Assert.Equal(href, new Uri(page.Url).AbsolutePath);
     }
 }

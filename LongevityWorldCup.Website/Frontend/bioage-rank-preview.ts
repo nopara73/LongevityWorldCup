@@ -154,6 +154,8 @@ declare global {
         || '/assets/content-images/play-athlete-placeholder.webp';
     var sharedAthletesPromise: Promise<unknown[]> | null = null;
     var targetRenderTokens = new Map<string, number>();
+    // What each preview on screen was drawn from, once it has finished drawing.
+    var shownPreviews = new Map<string, string>();
 
     function advanceTargetRenderToken(targetId: string): number {
         var nextToken = (targetRenderTokens.get(targetId) || 0) + 1;
@@ -782,6 +784,38 @@ declare global {
         target.replaceChildren(recovery);
     }
 
+    function previewKey(clock: BioageRankClock, ageReduction: number, options: BioageRankPreviewOptions): string {
+        return JSON.stringify([clock, ageReduction, options.dateOfBirth.getTime(), options.measurements ?? null,
+            !!options.reportedCrp, options.updating?.AthleteSlug ?? options.updating?.Name ?? null, invitedFlag()]);
+    }
+
+    // Patch the preview on screen into the new one node by node. A name under a
+    // finger or the keyboard stays the same element in the same place, so a
+    // press that began before the update still lands on it.
+    function patchPreview(from: Node, to: Node): void {
+        if (from instanceof Element && to instanceof Element) {
+            Array.from(from.attributes).forEach(function (attribute) {
+                // A reader may have opened the bloodwork explanation.
+                if (!to.hasAttribute(attribute.name) && !(attribute.name === 'open' && from.localName === 'details')) {
+                    from.removeAttribute(attribute.name);
+                }
+            });
+            Array.from(to.attributes).forEach(function (attribute) {
+                if (from.getAttribute(attribute.name) !== attribute.value) from.setAttribute(attribute.name, attribute.value);
+            });
+        } else if (from.nodeValue !== to.nodeValue) {
+            from.nodeValue = to.nodeValue;
+        }
+        var current = Array.from(from.childNodes);
+        Array.from(to.childNodes).forEach(function (next, index) {
+            var node = current[index];
+            if (!node) from.appendChild(next);
+            else if (node.nodeType === next.nodeType && node.nodeName === next.nodeName) patchPreview(node, next);
+            else from.replaceChild(next, node);
+        });
+        current.slice(to.childNodes.length).forEach(function (node) { node.remove(); });
+    }
+
     function clearTargetAccessibilityState(target: HTMLElement): void {
         target.removeAttribute('role');
         target.removeAttribute('aria-atomic');
@@ -795,12 +829,19 @@ declare global {
     ): Promise<void> {
         const target = document.getElementById(targetId);
         if (!(target instanceof HTMLElement) || !options) return Promise.resolve();
+        var clock: BioageRankClock = options.clock === 'bortz' ? 'bortz' : 'pheno';
+        var ageReduction = Number(options.ageReduction);
+        var key = Number.isFinite(ageReduction) && options.dateOfBirth instanceof Date
+            ? previewKey(clock, ageReduction, options) : null;
+        // Leaving a field recalculates the same result. Redrawing it would take
+        // the name being pressed out from under the press.
+        if (key && shownPreviews.get(targetId) === key && !target.hidden) return Promise.resolve();
+        var shown = shownPreviews.has(targetId) && !target.hidden;
+        shownPreviews.delete(targetId);
         var renderToken = advanceTargetRenderToken(targetId);
         target.classList.remove('bioage-rank-revealing');
 
-        var clock: BioageRankClock = options.clock === 'bortz' ? 'bortz' : 'pheno';
-        var ageReduction = Number(options.ageReduction);
-        if (!Number.isFinite(ageReduction) || !(options.dateOfBirth instanceof Date)) {
+        if (!key) {
             target.hidden = true;
             target.innerHTML = '';
             clearTargetAccessibilityState(target);
@@ -812,10 +853,13 @@ declare global {
         target.setAttribute('role', 'status');
         target.setAttribute('aria-atomic', 'true');
         target.setAttribute('aria-busy', 'true');
-        const loading = document.createElement('div');
-        loading.className = 'bioage-rank-loading';
-        loading.textContent = 'Calculating rank...';
-        target.replaceChildren(loading);
+        // A changed result keeps the old rows in place until the new ones are ready.
+        if (!shown) {
+            const loading = document.createElement('div');
+            loading.className = 'bioage-rank-loading';
+            loading.textContent = 'Calculating rank...';
+            target.replaceChildren(loading);
+        }
         trackRankPreview('rank_preview_requested', clock, 'requested');
 
         return getSharedAthletes()
@@ -846,12 +890,20 @@ declare global {
                 var rankedFieldSize = rows.length;
                 var topPercent = Math.max(1, Math.ceil(rank / rankedFieldSize * 100));
                 const team = flagImpact(projectFlag(summaries, you, clock, invitedFlag()));
-                target.innerHTML = (team ? '<div class="flag-impact">' + team + '</div>' : '')
+                const html = (team ? '<div class="flag-impact">' + team + '</div>' : '')
                     + buildHtml(clock, rank, rankedFieldSize, topPercent, rows, youIndex)
                     + bloodworkHtml(rows, clock, options);
+                if (shown) {
+                    const next = document.createElement('template');
+                    next.innerHTML = html;
+                    patchPreview(target, next.content);
+                } else {
+                    target.innerHTML = html;
+                }
                 installAvatarFallbacks(target);
                 target.setAttribute('aria-busy', 'false');
-                playRankReveal(target, renderToken);
+                shownPreviews.set(targetId, key!);
+                if (!shown) playRankReveal(target, renderToken);
             })
             .catch(function () {
                 if (!isCurrentTargetRenderToken(targetId, renderToken)) return;
@@ -870,6 +922,7 @@ declare global {
         var target = document.getElementById(targetId);
         if (!(target instanceof HTMLElement)) return;
         advanceTargetRenderToken(targetId);
+        shownPreviews.delete(targetId);
         target.classList.remove('bioage-rank-revealing');
         target.hidden = true;
         target.innerHTML = '';

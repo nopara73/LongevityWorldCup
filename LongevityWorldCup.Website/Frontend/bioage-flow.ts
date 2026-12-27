@@ -3281,6 +3281,9 @@ interface Window {
     let liveRunActive = false;
     let liveFirstArrival = false;
     let liveRevealSuppressed = false;
+    // The form as the shown result last read it. Leaving a field that is
+    // unchanged since then must not redraw the result under a press.
+    let liveResultForm = '';
     let liveTimer = 0;
     let liveReadout: HTMLButtonElement | null = null;
     let livePartialAge = NaN;
@@ -3674,8 +3677,17 @@ interface Window {
         return 'calculatePhenoAge' in api ? api.calculatePhenoAge(values) : api.calculateBortzAge(values);
     }
 
+    function readLiveForm(controller: BioageBiomarkerEntryController): string {
+        return Array.from(controller.form.elements, element =>
+            element instanceof HTMLInputElement && (element.type === 'checkbox' || element.type === 'radio')
+                ? `${element.name || element.id}:${element.checked}`
+                : element instanceof HTMLInputElement || element instanceof HTMLSelectElement
+                    ? `${element.name || element.id}=${element.value}` : '').join('\n');
+    }
+
     function runLiveInstrument(): boolean {
         liveTimer = 0;
+        liveResultForm = '';
         const options = liveInstrumentOptions;
         if (!options || isUpdateMode() || options.getStep() !== 2) return false;
         const controller = biomarkerEntryControllers.get(options.clock);
@@ -3702,6 +3714,7 @@ interface Window {
         } finally {
             liveRunActive = false;
         }
+        if (resultElement.classList.contains('show')) liveResultForm = readLiveForm(controller);
         if (!shown && resultElement.classList.contains('show')) {
             resultElement.classList.add('bioage-result--arrived');
             window.setTimeout(() => resultElement.classList.remove('bioage-result--arrived'), 900);
@@ -3774,7 +3787,9 @@ interface Window {
             // Recheck a ready result now so the button stays enabled through the click.
             if (event.target instanceof HTMLInputElement && controller.inputs.includes(event.target)
                 && document.querySelector('#continueButton.show:enabled')) {
-                flushLiveInstrument();
+                // The usual case: the result already reads this exact form, and
+                // the press that took focus away is landing on it right now.
+                if (readLiveForm(controller) !== liveResultForm) flushLiveInstrument();
                 return;
             }
             if (event.target instanceof HTMLSelectElement && /Unit$/.test(event.target.id)) {
