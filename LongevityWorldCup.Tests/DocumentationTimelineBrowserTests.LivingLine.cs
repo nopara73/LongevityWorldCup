@@ -79,7 +79,8 @@ public sealed partial class DocumentationTimelineBrowserTests
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 1440, Height = 900 },
-            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light
+            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
+            ReducedMotion = ReducedMotion.NoPreference
         });
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/history");
@@ -100,12 +101,24 @@ public sealed partial class DocumentationTimelineBrowserTests
         Assert.InRange(maxOpacity, 0, .121);
         await ScrollToEntryAsync(page, 4);
         await ScrollToEntryAsync(page, 0);
+        // The outgoing animation can disappear before its finish callback changes
+        // the year. Observe the preference change before checking the cancellation.
+        await using var motion = await page.EvaluateHandleAsync("""
+            () => {
+                const state = { reduced: false };
+                matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change',
+                    event => state.reduced = event.matches, { once: true });
+                return state;
+            }
+            """);
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-        await page.WaitForFunctionAsync("() => document.querySelector('.documentation-timeline-year-face').getAnimations().length === 0");
-        Assert.Equal("2018", await page.Locator(".documentation-timeline-year-face").TextContentAsync());
+        await page.WaitForFunctionAsync("state => state.reduced", motion);
+        var year = page.Locator(".documentation-timeline-year-face");
+        Assert.Equal(0, await year.EvaluateAsync<int>("face => face.getAnimations().length"));
+        Assert.Equal("2018", await year.TextContentAsync());
         // Intentional wait: a canceled outgoing/incoming animation must not overwrite the settled year after its full 480ms lifetime.
         await page.WaitForTimeoutAsync(550);
-        Assert.Equal("2018", await page.Locator(".documentation-timeline-year-face").TextContentAsync());
+        Assert.Equal("2018", await year.TextContentAsync());
         Assert.Equal("none", await page.Locator(".documentation-timeline-now").EvaluateAsync<string>("e=>getComputedStyle(e,'::after').animationName"));
     }
 
