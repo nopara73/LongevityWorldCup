@@ -116,8 +116,10 @@ public sealed class ShareCardLayoutTests(TestWebApplicationFactory factory)
         Assert.True(pinkLeft - whiteRight >= 28, $"Wordmark ends at {whiteRight}, context begins at {pinkLeft}.");
     }
 
-    [Fact]
-    public async Task ConcurrentRequestsRepairAnEmptyCardWithoutLeavingPartialFiles()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentRequestsRepairAnIncompleteCardWithoutLeavingPartialFiles(bool truncated)
     {
         using var workspace = CreateLeagueWorkspace();
         var images = new PageOgImageService(new ImageEnvironment(workspace.Root), NullLogger<PageOgImageService>.Instance);
@@ -125,7 +127,7 @@ public sealed class ShareCardLayoutTests(TestWebApplicationFactory factory)
         var path = (await images.EnsureRenderedImageAsync(payload))!;
         var original = await File.ReadAllBytesAsync(path);
         Assert.NotEmpty(original);
-        await File.WriteAllBytesAsync(path, []);
+        await File.WriteAllBytesAsync(path, truncated ? original[..^1] : []);
 
         var paths = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => images.EnsureRenderedImageAsync(payload)));
 

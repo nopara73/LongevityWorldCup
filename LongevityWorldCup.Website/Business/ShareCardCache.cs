@@ -14,12 +14,12 @@ internal sealed class ShareCardCache(string directory, ILogger log, string? boun
     {
         var name = key is null ? signature : $"{key}-{signature}";
         var path = Path.Combine(directory, name + ".png");
-        if (Ready(path)) return path;
+        if (GeneratedImage.HasCompletePng(path)) return path;
 
         await _renderLock.WaitAsync(ct);
         try
         {
-            if (Ready(path)) return path;
+            if (GeneratedImage.HasCompletePng(path)) return path;
 
             Directory.CreateDirectory(directory);
             var temporary = ImageRenderFiles.CreateTempPath(path);
@@ -27,7 +27,7 @@ internal sealed class ShareCardCache(string directory, ILogger log, string? boun
             {
                 await render(payload, temporary, ct);
                 ct.ThrowIfCancellationRequested();
-                // Atomically replace an empty file left by an interrupted write.
+                // Atomically replace a truncated file left by an interrupted write.
                 if (File.Exists(path)) File.Move(temporary, path, overwrite: true);
                 else ImageRenderFiles.Publish(temporary, path);
             }
@@ -51,8 +51,6 @@ internal sealed class ShareCardCache(string directory, ILogger log, string? boun
         }
         finally { _renderLock.Release(); }
     }
-
-    private static bool Ready(string path) => new FileInfo(path) is { Exists: true, Length: > 0 };
 
     private void RemovePreviousVersions(string key, string keep)
     {

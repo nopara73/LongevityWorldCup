@@ -47,6 +47,27 @@ internal static class GeneratedImage
         catch (UnauthorizedAccessException) { return false; }
     }
 
+    internal static bool HasCompletePng(string path)
+    {
+        if (!File.Exists(path)) return false;
+        try
+        {
+            // A PNG has a fixed signature and ends with an empty IEND chunk
+            // and its CRC. Check both ends without decoding the whole card.
+            using var file = Open(path);
+            if (file.Length < 45) return false;
+            Span<byte> bytes = stackalloc byte[12];
+            file.ReadExactly(bytes[..8]);
+            if (bytes[0] != 0x89 || !bytes[1..8].SequenceEqual("PNG\r\n\u001a\n"u8)) return false;
+            file.Seek(-bytes.Length, SeekOrigin.End);
+            file.ReadExactly(bytes);
+            return bytes[..8].SequenceEqual("\0\0\0\0IEND"u8)
+                && BinaryPrimitives.ReadUInt32BigEndian(bytes[8..]) == 0xAE426082;
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
     internal static bool HasCompleteWebp(string path)
     {
         if (!File.Exists(path)) return false;
