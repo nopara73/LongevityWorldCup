@@ -27,6 +27,7 @@ public sealed class HomepageChromeRegressionBrowserTests(
 
         Assert.True(athleteCount > 0);
         Assert.Equal($"VIEW ALL ATHLETES ({athleteCount})", (await button.InnerTextAsync()).Trim());
+        await Assertions.Expect(page.Locator("#homeStandingsCount")).ToHaveTextAsync($"{athleteCount} athletes");
         Assert.Equal("false", await button.GetAttributeAsync("data-use-default-leaderboard-url"));
     }
 
@@ -135,15 +136,25 @@ public sealed class HomepageChromeRegressionBrowserTests(
             await SettleLayoutAsync(page);
 
             var description = page.Locator(".game-description");
-            var link = description.Locator("a[href=\"/about\"]");
+            var link = description.Locator("#homeStandings");
+            var about = description.Locator("a[href=\"/about\"]");
+            await Assertions.Expect(about).ToHaveAccessibleNameAsync("About Longevity World Cup");
+            await Assertions.Expect(link).ToHaveAttributeAsync("href", "/leaderboard");
             Assert.Equal("center", await description.EvaluateAsync<string>("element => getComputedStyle(element).textAlign"));
             Assert.True((await link.BoundingBoxAsync())?.Height >= 44, "The heading band must be tappable.");
+            Assert.True(await about.EvaluateAsync<bool>("""
+                element => {
+                    const box = element.getBoundingClientRect();
+                    return box.width >= 44 && box.height >= 44
+                        && box.right <= element.nextElementSibling.getBoundingClientRect().left;
+                }
+                """));
 
             var horizontalOffset = await link.EvaluateAsync<double>(
                 """
                 element => {
                     const text = document.createRange();
-                    text.selectNodeContents(element);
+                    text.selectNodeContents(element.firstChild);
                     const rect = text.getBoundingClientRect();
                     return Math.abs((rect.left + rect.right) / 2 - document.documentElement.clientWidth / 2);
                 }

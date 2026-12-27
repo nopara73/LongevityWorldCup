@@ -266,7 +266,9 @@ namespace LongevityWorldCup.Website.Middleware
                     string? championPortrait = null;
                     if (containsLeaderboardContent)
                     {
-                        leaderboardContent = ApplyPublicContent(leaderboardContent, context, pageSelection, out championPortrait, out var leagueTitle);
+                        leaderboardContent = ApplyPublicContent(leaderboardContent, context, pageSelection, out championPortrait, out var leagueTitle, out var homeCount);
+                        if (!isFullBoard)
+                            bodyContent = ApplyHomeStandingsLinks(bodyContent, context.Request.Query, homeCount);
                         // The full board owns the heading. Only the preview needs it inside the shared controls.
                         const string titleSlot = "<!--LEADERBOARD-LEAGUE-TITLE-->";
                         var heading = LeaderboardHtmlRenderer.RenderLeagueTitle(leagueTitle);
@@ -578,11 +580,28 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     $"{Environment.NewLine}{content}{Environment.NewLine}");
         }
 
+        // The two links surrounding the preview must work before the directory loads.
+        private static string ApplyHomeStandingsLinks(string html, IQueryCollection query, string? count)
+        {
+            if (count is not null)
+                html = PublicProfileHtmlRenderer.SetContent(html, "homeStandingsCount", count);
+            if (query.Count == 0) return html;
+
+            var selection = QueryString.Create(query.Where(pair =>
+                pair.Key is "view" or "filters" or "search" or "group" or "sort" or "dir" or "then" or "thenDir" or "source" or "redact" or "redacted"));
+            if (!selection.HasValue) return html;
+            var href = System.Net.WebUtility.HtmlEncode("/leaderboard" + selection);
+            foreach (var id in new[] { "homeStandings", "viewAllAthletesBtn" })
+                html = html.Replace($"id=\"{id}\" href=\"/leaderboard\"", $"id=\"{id}\" href=\"{href}\"", StringComparison.Ordinal);
+            return html;
+        }
+
         private string ApplyPublicContent(string html, HttpContext context, PublicLeaderboardSelection? pageSelection,
-            out string? championPortrait, out string leagueTitle)
+            out string? championPortrait, out string leagueTitle, out string? homeCount)
         {
             championPortrait = null;
             leagueTitle = pageSelection?.LeagueTitle ?? "";
+            homeCount = null;
             try
             {
                 var path = GetRequestCanonicalPath(context);
@@ -645,6 +664,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     }
                     if (isPreview)
                     {
+                        if (total > 0 && selection.Archives.Count == 0) homeCount = count;
                         var visible = table.Rows.Take(10).ToList();
                         var podium = selection.IsDefault ? table : snapshot.Select("/", QueryCollection.Empty).Snapshot;
                         if (path == "/" && IsHomepageRequest(context) && selection.IsDefault &&

@@ -3848,6 +3848,8 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
         }
     }
     if (showResults) updateLeaderboardText(showResults, waitingOnly ? 'Show results' : `Show ${resultLabel}`);
+    const homeCount = document.getElementById('homeStandingsCount');
+    if (homeCount) updateLeaderboardText(homeCount, count && !archiveCount ? resultLabel : '');
     if (sidebarToggle && sidebarToggle.dataset.filterCount !== String(filterCount)) {
         sidebarToggle.dataset.filterCount = String(filterCount);
         sidebarToggle.setAttribute('aria-description', `${filterCount} active ${filterCount === 1 ? 'filter' : 'filters'}`);
@@ -4052,7 +4054,10 @@ function buildLeaderboardNavigationUrl(state, searchQuery = getRuntimeElementByI
 
 function updateFullLeaderboardLink() {
     const viewAll = getViewAllAthletesButton();
-    if (viewAll) viewAll.href = window.getFullLeaderboardUrlWithCurrentState();
+    if (!viewAll) return;
+    const url = window.getFullLeaderboardUrlWithCurrentState();
+    viewAll.href = url;
+    document.getElementById('homeStandings')?.setAttribute('href', url);
 }
 
 function getLeaderboardSelectionKey(state = getSelectedLeaderboardState()) {

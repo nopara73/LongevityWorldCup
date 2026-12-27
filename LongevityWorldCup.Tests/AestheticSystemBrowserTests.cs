@@ -2387,10 +2387,10 @@ public sealed class AestheticSystemBrowserTests(
                 Assert.Equal(15, condition.Value);
             }
             else Assert.Equal("em", condition.Unit);
-            Assert.Contains(condition.Name, new[] { "league-filters", "league-status", "podium", "athlete-stats", "athlete-proofs", "athlete-results", "athlete-header", "finder", "leaderboard" });
+            Assert.Contains(condition.Name, new[] { "league-filters", "league-status", "podium", "home-standings", "athlete-stats", "athlete-proofs", "athlete-results", "athlete-header", "finder", "leaderboard" });
             var desktop = condition.Name == "league-filters" || condition.Name == "podium" && condition.Value == 32;
             var railLayout = condition.Name == "leaderboard" && condition.Value is 16 or 20;
-            var route = condition.Name == "podium" ? "/"
+            var route = condition.Name is "podium" or "home-standings" ? "/"
                 : railLayout ? "/leaderboard"
                 : standingLayout ? "/flag/hungary"
                 : condition.Name == "athlete-header" ? "/athlete/benjamin-garden"
@@ -2512,6 +2512,7 @@ public sealed class AestheticSystemBrowserTests(
                             applied = arg.Value === 20 ? identity.top >= Math.max(close.bottom, steps.bottom) - 1
                                 : pro.top >= portrait.bottom - 1;
                         }
+                        else if (arg.Name === 'home-standings') applied = getComputedStyle(probe.querySelector('#homeStandingsCount')).display !== 'none';
                         else if (arg.Name === 'leaderboard') {
                             const row = probe.querySelector('tbody tr:not(.no-results):not(.tier-separator)');
                             const identity = row.querySelector('.athlete-identity').getBoundingClientRect();
