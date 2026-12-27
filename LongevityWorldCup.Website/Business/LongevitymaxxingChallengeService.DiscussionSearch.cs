@@ -69,7 +69,7 @@ public sealed partial class LongevitymaxxingChallengeService
                 }
             }
 
-            var hits = new List<LongevitymaxxingDiscussionSearchHit>();
+            var matches = new List<(SearchOpening Post, string Body, string? ReplyId, string? Author, bool Remarks)>();
             foreach (var post in openings.Values)
             {
                 if (request.Filter == "mine" && (post.Announcement || post.Key.ParticipantId != viewer) && !joined.Contains(post.Key)) continue;
@@ -82,18 +82,34 @@ public sealed partial class LongevitymaxxingChallengeService
                     if (replies.TryGetValue(post.Key, out var reply)) (replyId, replyAuthor, body) = reply;
                     else if (!opening) continue;
                 }
-                hits.Add(new(post.Key, post.Name, Excerpt(body), replyId, replyAuthor, post.ReplyCount,
-                    post.LastActivity, post.NeedsAdvice, unread.ContainsKey(post.Key), remarks, post.Announcement));
+                matches.Add((post, body, replyId, replyAuthor, remarks));
             }
-            return new LongevitymaxxingDiscussionSearchPage(hits.OrderByDescending(hit => hit.LastActivityAtUtc)
-                .ThenBy(hit => hit.Thread.ParticipantId, StringComparer.Ordinal).ThenByDescending(hit => hit.Thread.ChallengeDay)
-                .ThenBy(hit => hit.Thread.SystemPostId, StringComparer.Ordinal).Skip(request.Offset).Take(20).ToList(), hits.Count);
+
+            // Count every match, but scan for an excerpt only on the requested page.
+            var hits = matches.OrderByDescending(hit => hit.Post.LastActivity)
+                .ThenBy(hit => hit.Post.Key.ParticipantId, StringComparer.Ordinal)
+                .ThenByDescending(hit => hit.Post.Key.ChallengeDay)
+                .ThenBy(hit => hit.Post.Key.SystemPostId, StringComparer.Ordinal)
+                .Skip(request.Offset).Take(20)
+                .Select(hit => new LongevitymaxxingDiscussionSearchHit(
+                    hit.Post.Key, hit.Post.Name, Excerpt(hit.Body), hit.ReplyId, hit.Author, hit.Post.ReplyCount,
+                    hit.Post.LastActivity, hit.Post.NeedsAdvice, unread.ContainsKey(hit.Post.Key), hit.Remarks, hit.Post.Announcement))
+                .ToList();
+            return new LongevitymaxxingDiscussionSearchPage(hits, matches.Count);
         });
 
-        static int Find(string text, string term) => CultureInfo.InvariantCulture.CompareInfo.IndexOf(
+        static int Find(string text, ReadOnlySpan<char> term) => CultureInfo.InvariantCulture.CompareInfo.IndexOf(
             text, term, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace);
-        bool Matches(string names, string text) => terms.All(term => Find(text, term) >= 0 ||
-            Find(names, term.Length > 1 && term[0] == '@' ? term[1..] : term) >= 0);
+        bool Matches(string names, string text)
+        {
+            foreach (var term in terms)
+            {
+                var name = term.Length > 1 && term[0] == '@' ? term.AsSpan(1) : term.AsSpan();
+                if (Find(names, name) < 0 && Find(text, term) < 0) return false;
+            }
+            return true;
+        }
+
         string Excerpt(string text)
         {
             const int limit = 170;
@@ -101,7 +117,7 @@ public sealed partial class LongevitymaxxingChallengeService
             var match = terms.Select(term => Find(text, term)).Where(position => position >= 0).DefaultIfEmpty(0).Min();
             var start = Math.Clamp(match - 36, 0, text.Length - limit);
             var end = start + limit;
-            if (char.IsLowSurrogate(text[start])) start--;
+            if (start > 0 && char.IsLowSurrogate(text[start])) start--;
             if (end < text.Length && char.IsLowSurrogate(text[end])) end++;
             return (start > 0 ? "…" : "") + text[start..end] + (end < text.Length ? "…" : "");
         }
