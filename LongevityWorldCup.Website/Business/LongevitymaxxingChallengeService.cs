@@ -2955,36 +2955,26 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         return participant;
     }
 
+    private const string ParticipantSelect = """
+        SELECT Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken,
+               ConfirmedAtUtc, StoppedEmailsAtUtc, ChallengeInactiveAtUtc, CreatedAtUtc
+        FROM LongevitymaxxingParticipants
+        """;
+
     private static ParticipantRecord? FindParticipantByEmail(SqliteConnection sqlite, string email)
     {
         using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            """
-            SELECT Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken,
-                   ConfirmedAtUtc, StoppedEmailsAtUtc,
-                   ChallengeInactiveAtUtc, ChallengeInactiveReason, CreatedAtUtc, UpdatedAtUtc
-            FROM LongevitymaxxingParticipants
-            WHERE Email = @email
-            LIMIT 1;
-            """;
+        cmd.CommandText = ParticipantSelect + " WHERE Email = @email LIMIT 1;";
         Add(cmd, "@email", email);
-        return ReadParticipants(cmd).FirstOrDefault();
+        return ReadParticipant(cmd);
     }
 
     private static ParticipantRecord? FindParticipantByAccessToken(SqliteConnection sqlite, string token)
     {
         using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            """
-            SELECT Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken,
-                   ConfirmedAtUtc, StoppedEmailsAtUtc,
-                   ChallengeInactiveAtUtc, ChallengeInactiveReason, CreatedAtUtc, UpdatedAtUtc
-            FROM LongevitymaxxingParticipants
-            WHERE AccessToken = @token
-            LIMIT 1;
-            """;
+        cmd.CommandText = ParticipantSelect + " WHERE AccessToken = @token LIMIT 1;";
         Add(cmd, "@token", token);
-        return ReadParticipants(cmd).FirstOrDefault();
+        return ReadParticipant(cmd);
     }
 
     private static ParticipantRecord? FindParticipantByConfirmationToken(
@@ -2994,43 +2984,29 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     {
         using var cmd = sqlite.CreateCommand();
         cmd.Transaction = transaction;
-        cmd.CommandText =
-            """
-            SELECT Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken,
-                   ConfirmedAtUtc, StoppedEmailsAtUtc,
-                   ChallengeInactiveAtUtc, ChallengeInactiveReason, CreatedAtUtc, UpdatedAtUtc
-            FROM LongevitymaxxingParticipants
-            WHERE ConfirmationToken = @token
-            LIMIT 1;
-            """;
+        cmd.CommandText = ParticipantSelect + " WHERE ConfirmationToken = @token LIMIT 1;";
         Add(cmd, "@token", token);
-        return ReadParticipants(cmd).FirstOrDefault();
+        return ReadParticipant(cmd);
     }
 
-    private static IReadOnlyList<ParticipantRecord> ReadParticipants(SqliteCommand cmd)
+    private static ParticipantRecord? ReadParticipant(SqliteCommand cmd)
     {
-        var rows = new List<ParticipantRecord>();
         using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            rows.Add(new ParticipantRecord(
-                reader.GetString(0),
-                reader.GetString(1),
-                reader.GetString(2),
-                reader.GetString(3),
-                reader.IsDBNull(4) ? null : reader.GetString(4),
-                reader.GetString(5),
-                reader.GetString(6),
-                reader.GetString(7),
-                reader.IsDBNull(8) ? null : ParseNullableDateTimeOffset(reader.GetString(8)),
-                reader.IsDBNull(9) ? null : ParseNullableDateTimeOffset(reader.GetString(9)),
-                reader.IsDBNull(10) ? null : ParseNullableDateTimeOffset(reader.GetString(10)),
-                reader.IsDBNull(11) ? null : reader.GetString(11),
-                ParseNullableDateTimeOffset(reader.GetString(12))!.Value,
-                ParseNullableDateTimeOffset(reader.GetString(13))!.Value));
-        }
+        if (!reader.Read()) return null;
 
-        return rows;
+        return new ParticipantRecord(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.IsDBNull(4) ? null : reader.GetString(4),
+            reader.GetString(5),
+            reader.GetString(6),
+            reader.GetString(7),
+            reader.IsDBNull(8) ? null : ParseNullableDateTimeOffset(reader.GetString(8)),
+            reader.IsDBNull(9) ? null : ParseNullableDateTimeOffset(reader.GetString(9)),
+            reader.IsDBNull(10) ? null : ParseNullableDateTimeOffset(reader.GetString(10)),
+            ParseNullableDateTimeOffset(reader.GetString(11))!.Value);
     }
 
     private static (int Sleep, int Exercise, int Nutrition, int Vices) ValidateAnswers(int sleep, int exercise, int nutrition, int vices)
@@ -3600,9 +3576,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         DateTimeOffset? ConfirmedAtUtc,
         DateTimeOffset? StoppedEmailsAtUtc,
         DateTimeOffset? ChallengeInactiveAtUtc,
-        string? ChallengeInactiveReason,
-        DateTimeOffset CreatedAtUtc,
-        DateTimeOffset UpdatedAtUtc)
+        DateTimeOffset CreatedAtUtc)
         : ParticipantProfile(Id, DisplayName, TimeZoneId, AthleteSlug, StoppedEmailsAtUtc, CreatedAtUtc);
 
     private sealed record DiscussionReplyRecord(
