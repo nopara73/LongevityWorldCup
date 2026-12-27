@@ -126,10 +126,12 @@ public sealed class EditProfileLayoutBrowserTests(
     [InlineData("notes.txt", "text/plain", "Profile picture must be an image file.")]
     public async Task UnreadablePortrait_PreservesTheDraftAndAllowsAnotherImage(string name, string type, string reason)
     {
-        await using var context = await CreateContextAsync(390, 844, dark: true);
+        const string original = "/assets/content-images/play-athlete-placeholder.jpg";
+        await using var context = await CreateContextAsync(390, 844, dark: true, picture: original);
         var page = await OpenEditorAsync(context);
         await page.Locator("#whyDisplayInput").FillAsync("Keep this unsent motivation.");
-        var before = await page.Locator(".edit-profile-visual .illustration").GetAttributeAsync("src");
+        var portrait = page.Locator(".edit-profile-visual .illustration");
+        await Assertions.Expect(portrait).ToHaveAttributeAsync("src", original);
         await page.Locator("#profilePicInputModal").SetInputFilesAsync(new FilePayload
         {
             Name = name, MimeType = type, Buffer = "not image bytes"u8.ToArray()
@@ -140,7 +142,7 @@ public sealed class EditProfileLayoutBrowserTests(
         await Assertions.Expect(page.Locator("#changeProfileCropperModal")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#changeProfilePicButton")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("#whyDisplayInput")).ToHaveValueAsync("Keep this unsent motivation.");
-        Assert.Equal(before, await page.Locator(".edit-profile-visual .illustration").GetAttributeAsync("src"));
+        Assert.Equal(original, await portrait.GetAttributeAsync("src"));
         var webRoot = App.Services.GetRequiredService<IWebHostEnvironment>().WebRootPath;
         await page.Locator("#profilePicInputModal").SetInputFilesAsync(Path.Combine(webRoot, "assets", "logo.png"));
         await page.WaitForFunctionAsync("() => window.changeProfileCropper?.ready && !document.getElementById('changeProfileCropButton').disabled");
@@ -150,7 +152,7 @@ public sealed class EditProfileLayoutBrowserTests(
         await Assertions.Expect(page.Locator("#changeProfilePicButton")).ToHaveAttributeAsync("aria-invalid", "false");
         await Assertions.Expect(page.Locator("#changeProfilePicButtonError")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#whyDisplayInput")).ToHaveValueAsync("Keep this unsent motivation.");
-        Assert.Equal(before, await page.Locator(".edit-profile-visual .illustration").GetAttributeAsync("src"));
+        Assert.Equal(original, await portrait.GetAttributeAsync("src"));
     }
 
     [Theory]

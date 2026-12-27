@@ -597,7 +597,9 @@ interface Window {
             pending.onload = null; pending.onerror = null;
             if (ready) {
                 const arriving = picture.hidden;
-                if (pending !== picture) picture.src = fullSrc;
+                // Reassigning an already loaded preview aborts any decode in progress, even for the same URL.
+                const previewReady = picture.src === pending.src && picture.complete && picture.naturalWidth > 0;
+                if (pending !== picture && !previewReady) picture.src = fullSrc;
                 picture.hidden = false;
                 loadedImage = pending;
                 // Opening uses the thumbnail's aspect ratio. Refit only after the flight.
