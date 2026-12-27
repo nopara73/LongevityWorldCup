@@ -9,13 +9,19 @@ namespace LongevityWorldCup.Tests;
 public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    [Fact]
-    public async Task PhoneBack_ClosesTheSheetAndKeepsTheFilteredBoard()
+    [Theory]
+    [InlineData("back", true)]
+    [InlineData("back", false)]
+    [InlineData("show", false)]
+    [InlineData("close", false)]
+    public async Task PhoneSheet_ClosingKeepsTheFilterAndTheNextBackLeaves(string way, bool navigationApi)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
         });
+        // Older Safari and Firefox run the page's own popstate listeners first.
+        if (!navigationApi) await context.AddInitScriptAsync("Object.defineProperty(window, 'navigation', { value: undefined })");
         var page = await context.NewPageAsync();
         await page.GotoAsync("/about");
         await page.GotoAsync("/leaderboard");
@@ -27,9 +33,12 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
         await Assertions.Expect(page).ToHaveURLAsync(new Regex("amateur", RegexOptions.IgnoreCase));
         var filtered = page.Url;
 
-        // Back closes the sheet; the board stays, with the filter chosen in it.
-        await page.GoBackAsync();
+        // The sheet closes; the board stays, with the filter chosen in it.
+        if (way == "back") await page.GoBackAsync();
+        else await page.Locator(way == "show" ? "#showLeaderboardResults" : ".sidebar-close").TapAsync();
         await Assertions.Expect(page.Locator("body")).Not.ToHaveClassAsync(new Regex(@"\bsidebar-drawer-open\b"));
+        await page.WaitForFunctionAsync("() => !history.state?.lwcBackHold");
+        await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))");
         await Assertions.Expect(page).ToHaveURLAsync(filtered);
         await Assertions.Expect(amateur).ToBeCheckedAsync();
 

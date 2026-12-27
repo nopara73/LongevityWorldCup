@@ -5353,6 +5353,7 @@ function writeLeaderboardUrl(selectedState, query) {
     if (selectedState.byFlag) url.searchParams.set('group', 'flags');
     else url.searchParams.delete('group');
     if (url.href !== location.href) history.replaceState(history.state || {}, "", url.href);
+    window.LwcTouch?.keepAddress();
 }
 
 function updateRankingExplanation(currentLeaderboardView, byFlag = getSelectedLeaderboardState().byFlag) {
@@ -8993,6 +8994,8 @@ function populateProofsGallery(fullAthleteData) {
 let leaderboardHistoryRestoreTimer = 0;
 function reconcileRestoredLeaderboard(event) {
     if (isAthleteDialogOnlyRuntime) return;
+    // Closing the filter sheet steps back: keep the filters chosen in it.
+    if (event.type === 'popstate') window.LwcTouch?.keepAddress(true);
     const url = new URL(location.href);
     const filterUrlKey = getLeaderboardFilterUrlKey(url);
     const restoreFilters = filterUrlKey !== null && renderedLeaderboardFilterUrlKey !== null &&

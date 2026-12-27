@@ -47,6 +47,7 @@ interface LwcTouchApi {
     readonly scroller: (element: HTMLElement) => void;
     readonly refresh: () => void;
     readonly holdBack: (close: () => void) => () => void;
+    readonly keepAddress: (arriving?: boolean) => void;
 }
 
 interface Window {
@@ -1134,6 +1135,15 @@ interface Window {
         const href = entry ? (below ? entry.url : null) : step.href;
         if (href && href !== location.href) history.replaceState(history.state, "", href);
     }
+    // Without the Navigation API a page's own popstate listener can run first.
+    // A page that rewrites its address under an open panel reports each write
+    // here, and asks for the address back before reading it on arrival.
+    function keepAddress(arriving = false): void {
+        const step = held;
+        if (!step) return;
+        if (history.state?.lwcBackHold === step.token) step.href = location.href;
+        else if (arriving) carryAddress(step);
+    }
     function holdBack(close: () => void): () => void {
         if (held?.returning) {
             // Reopened while its step is on the way back: take it again on arrival.
@@ -1203,5 +1213,5 @@ interface Window {
         if (!returned && step.open) step.close();
     }, true);
 
-    window.LwcTouch = { claim, release, isTouch, isKeyboardTapActive: () => !!viewportTap?.editing, waitForPress, views, sheet, pull, scroller, refresh, holdBack };
+    window.LwcTouch = { claim, release, isTouch, isKeyboardTapActive: () => !!viewportTap?.editing, waitForPress, views, sheet, pull, scroller, refresh, holdBack, keepAddress };
 })();
