@@ -204,16 +204,27 @@ interface Window {
     }
 
     // ---------------------------------------------------------------- mode
-    function syncMode(): void {
-        if (touchOnly.matches) root.dataset["lwcTouch"] = "touch";
-        else if (coarse.matches) root.dataset["lwcTouch"] = "hybrid";
+    function syncMode(): boolean {
+        const mode = touchOnly.matches ? "touch" : coarse.matches ? "hybrid" : undefined;
+        if (root.dataset["lwcTouch"] === mode) return false;
+        if (mode) root.dataset["lwcTouch"] = mode;
         else delete root.dataset["lwcTouch"];
+        return true;
+    }
+
+    function pointerChanged(): void {
+        // Both queries can change together. Cancel the gesture once per mode switch.
+        if (!syncMode()) return;
+        cancelGestures();
+        refresh();
     }
 
     syncMode();
-    touchOnly.addEventListener("change", () => { cancelGestures(); syncMode(); refresh(); });
-    coarse.addEventListener("change", () => { cancelGestures(); syncMode(); refresh(); });
-    anyCoarse.addEventListener("change", refresh);
+    // Chromium can consume a pending change when refresh reads matches.
+    // Keep the subscribed lists separate from the ones used during interaction.
+    window.matchMedia(touchOnly.media).addEventListener("change", pointerChanged);
+    window.matchMedia(coarse.media).addEventListener("change", pointerChanged);
+    window.matchMedia(anyCoarse.media).addEventListener("change", refresh);
 
     // -------------------------------------------------------- sticky hover
     // :hover on a touch-only screen latches after a tap. Rewriting it to

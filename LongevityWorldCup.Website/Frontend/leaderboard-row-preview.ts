@@ -382,7 +382,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     window.visualViewport?.addEventListener("scroll", refitTouchPeek);
     window.addEventListener("lwc:sticky-header-change", () => { if (peekRow) placePeek(peekRow, placedAtX); });
     window.addEventListener("pagehide", hidePeek);
-    finePointer.addEventListener("change", hidePeek);
+    window.matchMedia(finePointer.media).addEventListener("change", hidePeek);
     document.addEventListener("lwc:standings-ready", event => {
         if ((event as CustomEvent<{ selectionChanged: boolean }>).detail?.selectionChanged) { hidePeek(); return; }
         // A pull refresh replaces the rows. Keep a touch preview attached to
