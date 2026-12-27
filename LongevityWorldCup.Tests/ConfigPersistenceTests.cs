@@ -23,6 +23,8 @@ public sealed class ConfigPersistenceTests
         Assert.Equal("smtp.resend.com", config.SmtpServer);
         Assert.Equal("resend", config.SmtpUser);
         Assert.NotNull(config.LongevitymaxxingChallenge);
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(configPath));
         Assert.Empty(Directory.EnumerateFiles(temp.Path, "*.tmp"));
     }
 
@@ -46,6 +48,7 @@ public sealed class ConfigPersistenceTests
         });
         await WriteRuntimeConfigAsync(runtimeConfigPath, new
         {
+            EmailFrom = "ignored@example.com",
             XAccessToken = "new-x-access",
             XRefreshToken = "new-x-refresh",
             ThreadsAccessToken = "new-threads",
@@ -175,6 +178,86 @@ public sealed class ConfigPersistenceTests
         Assert.Equal("saved-instagram", root.GetProperty("InstagramAccessToken").GetString());
         Assert.Equal("2026-12-01T00:00:00Z", root.GetProperty("InstagramAccessTokenExpiresAtUtc").GetString());
         Assert.Equal("2026-10-03T12:00:00Z", root.GetProperty("InstagramAccessTokenLastRefreshAttemptAtUtc").GetString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveAsync_LeavesExistingReadersOnACompleteSnapshot(bool readOnly)
+    {
+        using var temp = new TempDirectory();
+        var primary = Path.Combine(temp.Path, "config.json");
+        var runtime = Path.Combine(temp.Path, "runtime-config.json");
+        const string initial = """{"XAccessToken":"previous"}""";
+        await File.WriteAllTextAsync(primary, initial);
+        if (readOnly)
+        {
+            await File.WriteAllTextAsync(runtime, initial);
+            File.SetAttributes(primary, FileAttributes.ReadOnly);
+        }
+
+        try
+        {
+            var path = readOnly ? runtime : primary;
+            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            var config = await Config.LoadAsync(primary, runtime);
+            config.SmtpPassword = "private";
+            config.XAccessToken = "rotated";
+            await config.SaveAsync();
+
+            Assert.Equal(initial, await reader.ReadToEndAsync());
+            if (!OperatingSystem.IsWindows())
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+            Assert.Equal("rotated", (await Config.LoadAsync(primary, runtime)).XAccessToken);
+            if (readOnly)
+            {
+                Assert.Equal(initial, await File.ReadAllTextAsync(primary));
+                Assert.DoesNotContain("SmtpPassword", await File.ReadAllTextAsync(runtime));
+            }
+            Assert.Empty(Directory.EnumerateFiles(temp.Path, "*.tmp"));
+        }
+        finally
+        {
+            File.SetAttributes(primary, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
+    public async Task TokenRefresh_MergesIndependentUpdatesWithoutCopyingOtherSettingsToTheSidecar()
+    {
+        using var temp = new TempDirectory();
+        var primary = Path.Combine(temp.Path, "config.json");
+        var runtime = Path.Combine(temp.Path, "data", "runtime-config.json");
+        await File.WriteAllTextAsync(primary, """{"SmtpPassword":"private","XRefreshToken":"from-primary"}""");
+        File.SetAttributes(primary, FileAttributes.ReadOnly);
+        try
+        {
+            var instagram = await Config.LoadAsync(primary, runtime);
+            var facebook = await Config.LoadAsync(primary, runtime);
+            var threads = await Config.LoadAsync(primary, runtime);
+            instagram.InstagramAccessToken = "renewed";
+            instagram.InstagramAccessTokenExpiresAtUtc = "2027-01-29T00:00:00Z";
+            facebook.FacebookUserAccessToken = "user";
+            facebook.FacebookPageAccessToken = "page";
+            threads.ThreadsAccessToken = "another";
+            threads.ThreadsAccessTokenLastRefreshAttemptAtUtc = "2026-12-29T00:00:00Z";
+
+            await Task.WhenAll(instagram.SaveInstagramTokensAsync(), facebook.SaveFacebookTokensAsync(), threads.SaveThreadsTokensAsync());
+
+            var loaded = await Config.LoadAsync(primary, runtime);
+            Assert.Equal("renewed", loaded.InstagramAccessToken);
+            Assert.Equal(instagram.InstagramAccessTokenExpiresAtUtc, loaded.InstagramAccessTokenExpiresAtUtc);
+            Assert.Equal("user", loaded.FacebookUserAccessToken);
+            Assert.Equal("page", loaded.FacebookPageAccessToken);
+            Assert.Equal("another", loaded.ThreadsAccessToken);
+            Assert.Equal(threads.ThreadsAccessTokenLastRefreshAttemptAtUtc, loaded.ThreadsAccessTokenLastRefreshAttemptAtUtc);
+            Assert.Equal("from-primary", loaded.XRefreshToken);
+            Assert.DoesNotContain("SmtpPassword", await File.ReadAllTextAsync(runtime));
+        }
+        finally
+        {
+            File.SetAttributes(primary, FileAttributes.Normal);
+        }
     }
 
     private static async Task WriteConfigAsync(string path, Config config)

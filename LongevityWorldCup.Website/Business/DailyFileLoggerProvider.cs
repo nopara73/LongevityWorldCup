@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using LongevityWorldCup.Website.Tools;
@@ -9,21 +10,25 @@ public sealed class DailyFileLoggerProvider : ILoggerProvider
 {
     private readonly string _logDirectory;
     private readonly int _retentionDays;
+    private readonly TimeProvider _time;
+    private readonly FileStreamOptions _append = new() { Mode = FileMode.Append, Access = FileAccess.Write, Share = FileShare.Read, BufferSize = 1 };
     private readonly object _writeLock = new();
     private readonly ConcurrentDictionary<string, DailyFileLogger> _loggers = new(StringComparer.Ordinal);
     private int _disposed;
     private DateOnly _currentUtcDay;
     private string _currentLogPath;
 
-    public DailyFileLoggerProvider(string? logDirectory = null, int retentionDays = 10)
+    public DailyFileLoggerProvider(string? logDirectory = null, int retentionDays = 10, TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
+        if (!OperatingSystem.IsWindows()) _append.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         _retentionDays = Math.Max(1, retentionDays);
         _logDirectory = string.IsNullOrWhiteSpace(logDirectory)
             ? Path.Combine(EnvironmentHelpers.GetDataDir(), "Logs")
             : logDirectory;
 
-        Directory.CreateDirectory(_logDirectory);
-        _currentUtcDay = DateOnly.FromDateTime(DateTime.UtcNow);
+        PrivateFiles.CreateDirectory(_logDirectory);
+        _currentUtcDay = DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime);
         _currentLogPath = BuildLogPath(_currentUtcDay);
         CleanupOldLogs(_currentUtcDay);
     }
@@ -47,7 +52,7 @@ public sealed class DailyFileLoggerProvider : ILoggerProvider
         {
             lock (_writeLock)
             {
-                var nowUtc = DateTime.UtcNow;
+                var nowUtc = _time.GetUtcNow().UtcDateTime;
                 var utcDay = DateOnly.FromDateTime(nowUtc);
                 if (utcDay != _currentUtcDay)
                 {
@@ -57,7 +62,11 @@ public sealed class DailyFileLoggerProvider : ILoggerProvider
                 }
 
                 var entry = FormatEntry(nowUtc, categoryName, logLevel, eventId, message, exception);
-                File.AppendAllText(_currentLogPath, entry);
+                using var output = new FileStream(_currentLogPath, _append);
+                var size = Encoding.UTF8.GetByteCount(entry);
+                Span<byte> bytes = size <= 1024 ? stackalloc byte[size] : new byte[size];
+                Encoding.UTF8.GetBytes(entry, bytes);
+                output.Write(bytes);
             }
         }
         catch
@@ -67,7 +76,7 @@ public sealed class DailyFileLoggerProvider : ILoggerProvider
 
     private string BuildLogPath(DateOnly utcDay)
     {
-        return Path.Combine(_logDirectory, $"{utcDay:yyyy-MM-dd}.log");
+        return Path.Combine(_logDirectory, utcDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".log");
     }
 
     private void CleanupOldLogs(DateOnly currentUtcDay)
@@ -79,7 +88,7 @@ public sealed class DailyFileLoggerProvider : ILoggerProvider
             try
             {
                 var fileName = Path.GetFileNameWithoutExtension(path);
-                if (DateOnly.TryParseExact(fileName, "yyyy-MM-dd", out var fileDay) && fileDay < cutoffDay)
+                if (DateOnly.TryParseExact(fileName, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var fileDay) && fileDay < cutoffDay)
                     File.Delete(path);
             }
             catch
@@ -91,7 +100,7 @@ public sealed class DailyFileLoggerProvider : ILoggerProvider
     private static string FormatEntry(DateTime utcNow, string categoryName, LogLevel logLevel, EventId eventId, string message, Exception? exception)
     {
         var sb = new StringBuilder();
-        sb.Append(utcNow.ToString("yyyy-MM-dd HH:mm:ss.fff"));
+        sb.Append(utcNow.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture));
         sb.Append("Z [");
         sb.Append(logLevel);
         sb.Append("] ");
@@ -141,7 +150,7 @@ public sealed class DailyFileLoggerProvider : ILoggerProvider
 
         public bool IsEnabled(LogLevel logLevel)
         {
-            return logLevel != LogLevel.None;
+            return logLevel != LogLevel.None && Volatile.Read(ref _provider._disposed) == 0;
         }
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)

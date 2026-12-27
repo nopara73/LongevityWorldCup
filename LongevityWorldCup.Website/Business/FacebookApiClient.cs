@@ -66,55 +66,7 @@ public class FacebookApiClient
             return null;
         }
 
-        const int maxAttempts = 2;
-        for (var attempt = 1; attempt <= maxAttempts; attempt++)
-        {
-            var endpoint = $"{GraphApiBaseUrl}/{Uri.EscapeDataString(pageId)}/feed";
-            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
-            req.Content = new FormUrlEncodedContent(new[]
-            {
-                new KeyValuePair<string, string>("message", text),
-                new KeyValuePair<string, string>("access_token", accessToken)
-            });
-
-            var res = await _http.SendAsync(req);
-            var json = await res.Content.ReadAsStringAsync();
-
-            if (!res.IsSuccessStatusCode)
-            {
-                _log.LogError("Facebook publish failed: {StatusCode} {Body}", res.StatusCode, json);
-                if (ShouldRefreshToken(res.StatusCode, json) && attempt < maxAttempts)
-                {
-                    var refreshed = await TryRefreshPageAccessTokenAsync();
-                    if (refreshed)
-                    {
-                        pageId = GetPageId();
-                        accessToken = GetPageAccessToken();
-                        if (!string.IsNullOrWhiteSpace(pageId) && !string.IsNullOrWhiteSpace(accessToken))
-                            continue;
-                    }
-                }
-
-                return null;
-            }
-
-            try
-            {
-                using var doc = JsonDocument.Parse(json);
-                if (doc.RootElement.TryGetProperty("id", out var idEl))
-                    return idEl.GetString();
-            }
-            catch (Exception ex)
-            {
-                _log.LogError(ex, "Facebook publish response parse failed: {Json}", json);
-                return null;
-            }
-
-            _log.LogWarning("Facebook publish returned no id.");
-            return null;
-        }
-
-        return null;
+        return await PublishAsync(pageId, accessToken, text, imageUrl: null);
     }
 
     public async Task<string?> SendPhotoPostAsync(string text, string imageUrl)
@@ -135,64 +87,53 @@ public class FacebookApiClient
             return null;
         }
 
+        return await PublishAsync(pageId, accessToken, text, imageUrl);
+    }
+
+    private async Task<string?> PublishAsync(string pageId, string accessToken, string text, string? imageUrl)
+    {
+        var resource = imageUrl is null ? "feed" : "photos";
         const int maxAttempts = 2;
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            _log.LogInformation(
-                "Facebook photo publish attempt {Attempt}/{MaxAttempts} for imageUrl {ImageUrl} with textLength {TextLength}",
-                attempt,
-                maxAttempts,
-                imageUrl,
-                text.Length);
+            var fields = new Dictionary<string, string> { ["message"] = text, ["access_token"] = accessToken };
+            if (imageUrl is not null)
+                fields["url"] = imageUrl;
 
-            var endpoint = $"{GraphApiBaseUrl}/{Uri.EscapeDataString(pageId)}/photos";
-            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
-            req.Content = new FormUrlEncodedContent(new[]
+            var endpoint = $"{GraphApiBaseUrl}/{Uri.EscapeDataString(pageId)}/{resource}";
+            using var form = new FormUrlEncodedContent(fields);
+            using var response = await _http.PostAsync(endpoint, form);
+            var json = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
             {
-                new KeyValuePair<string, string>("url", imageUrl),
-                new KeyValuePair<string, string>("message", text),
-                new KeyValuePair<string, string>("access_token", accessToken)
-            });
+                _log.LogError("Facebook {Resource} publish failed: {StatusCode}", resource, response.StatusCode);
+                if (attempt == maxAttempts || !ShouldRefreshToken(response.StatusCode, json)
+                    || !await TryRefreshPageAccessTokenAsync()) return null;
 
-            var res = await _http.SendAsync(req);
-            var json = await res.Content.ReadAsStringAsync();
-
-            if (!res.IsSuccessStatusCode)
-            {
-                _log.LogError("Facebook photo publish failed: {StatusCode} {Body}", res.StatusCode, json);
-                if (ShouldRefreshToken(res.StatusCode, json) && attempt < maxAttempts)
-                {
-                    var refreshed = await TryRefreshPageAccessTokenAsync();
-                    if (refreshed)
-                    {
-                        pageId = GetPageId();
-                        accessToken = GetPageAccessToken();
-                        if (!string.IsNullOrWhiteSpace(pageId) && !string.IsNullOrWhiteSpace(accessToken))
-                            continue;
-                    }
-                }
-
-                return null;
+                var refreshedPage = GetPageId();
+                var refreshedToken = GetPageAccessToken();
+                if (string.IsNullOrWhiteSpace(refreshedPage) || string.IsNullOrWhiteSpace(refreshedToken)) return null;
+                pageId = refreshedPage;
+                accessToken = refreshedToken;
+                continue;
             }
 
             try
             {
                 using var doc = JsonDocument.Parse(json);
-                if (doc.RootElement.TryGetProperty("post_id", out var postIdEl))
-                    return postIdEl.GetString();
-                if (doc.RootElement.TryGetProperty("id", out var idEl))
-                    return idEl.GetString();
+                if (imageUrl is not null && doc.RootElement.TryGetProperty("post_id", out var postId))
+                    return postId.GetString();
+                if (doc.RootElement.TryGetProperty("id", out var id)) return id.GetString();
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             {
-                _log.LogError(ex, "Facebook photo publish response parse failed: {Json}", json);
+                _log.LogError("Facebook {Resource} publish response parse failed ({ErrorType}).", resource, ex.GetType().Name);
                 return null;
             }
 
-            _log.LogWarning("Facebook photo publish returned no id.");
+            _log.LogWarning("Facebook {Resource} publish returned no id.", resource);
             return null;
         }
-
         return null;
     }
 
@@ -256,11 +197,11 @@ public class FacebookApiClient
                 ["fb_exchange_token"] = userToken
             }.Select(kv => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
 
-            var tokenRes = await _http.GetAsync(refreshUrl);
+            using var tokenRes = await _http.GetAsync(refreshUrl);
             var tokenJson = await tokenRes.Content.ReadAsStringAsync();
             if (!tokenRes.IsSuccessStatusCode)
             {
-                _log.LogError("Facebook long-lived token refresh failed: {StatusCode} {Body}", tokenRes.StatusCode, tokenJson);
+                _log.LogError("Facebook long-lived token refresh failed: {StatusCode}", tokenRes.StatusCode);
                 return false;
             }
 
@@ -274,7 +215,7 @@ public class FacebookApiClient
             }
             catch (Exception ex)
             {
-                _log.LogError(ex, "Facebook long-lived token refresh parse failed: {Json}", tokenJson);
+                _log.LogError("Facebook long-lived token refresh parse failed ({ErrorType}).", ex.GetType().Name);
                 return false;
             }
 
@@ -285,11 +226,11 @@ public class FacebookApiClient
             }
 
             var pagesUrl = $"{GraphApiBaseUrl}/me/accounts?fields=id,name,access_token&access_token={Uri.EscapeDataString(refreshedUserToken)}";
-            var pagesRes = await _http.GetAsync(pagesUrl);
+            using var pagesRes = await _http.GetAsync(pagesUrl);
             var pagesJson = await pagesRes.Content.ReadAsStringAsync();
             if (!pagesRes.IsSuccessStatusCode)
             {
-                _log.LogError("Facebook page token refresh failed: {StatusCode} {Body}", pagesRes.StatusCode, pagesJson);
+                _log.LogError("Facebook page token refresh failed: {StatusCode}", pagesRes.StatusCode);
                 return false;
             }
 
@@ -311,7 +252,7 @@ public class FacebookApiClient
             }
             catch (Exception ex)
             {
-                _log.LogError(ex, "Facebook page token refresh parse failed: {Json}", pagesJson);
+                _log.LogError("Facebook page token refresh parse failed ({ErrorType}).", ex.GetType().Name);
                 return false;
             }
 
@@ -331,7 +272,7 @@ public class FacebookApiClient
 
             try
             {
-                await _config.SaveAsync();
+                await _config.SaveFacebookTokensAsync();
             }
             catch (Exception ex)
             {
