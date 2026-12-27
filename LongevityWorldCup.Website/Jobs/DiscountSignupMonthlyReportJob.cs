@@ -28,7 +28,7 @@ public sealed class DiscountSignupMonthlyReportJob(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Discount signup monthly report failed.");
+            _logger.LogError("Discount signup monthly report failed. ExceptionType={ExceptionType}", ex.GetType().Name);
         }
     }
 }

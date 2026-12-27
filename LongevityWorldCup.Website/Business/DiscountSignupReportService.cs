@@ -80,7 +80,7 @@ public sealed class SmtpDiscountSignupReportEmailSender(ILogger<SmtpDiscountSign
     }
 }
 
-public sealed class DiscountSignupReportService
+public sealed class DiscountSignupReportService : IDisposable
 {
     public const string DefaultRecipientEmail = "longevityworldcup@gmail.com";
     public const string MightyKlausRecipientEmail = "klaus@klaustownsend.com";
@@ -88,6 +88,7 @@ public sealed class DiscountSignupReportService
     private const string ReportsTable = "DiscountSignupMonthlyReportLog";
     private const string FullApplicationSubmissionKind = "full-application";
 
+    private readonly SemaphoreSlim _reportGate = new(1, 1);
     private readonly DatabaseManager _db;
     private readonly IAthleteSnapshotProvider _athletes;
     private readonly IBtcpayInvoiceClient _btcpay;
@@ -114,6 +115,8 @@ public sealed class DiscountSignupReportService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         EnsureTables();
     }
+
+    public void Dispose() => _reportGate.Dispose();
 
     public static bool ShouldTrackDiscountSignup(string? discountCode, string submissionKind)
     {
@@ -261,6 +264,24 @@ public sealed class DiscountSignupReportService
         if (periodEnd <= periodStart)
             throw new ArgumentException("Report period end must be after period start.", nameof(periodEndUtc));
 
+        // The singleton can also be called outside Quartz. Keep the sent check,
+        // delivery and receipt together without holding SQLite across network I/O.
+        await _reportGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await SendReportAsync(normalizedDiscount, periodStart, periodEnd, generatedAtUtc.ToUniversalTime(), ct)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _reportGate.Release();
+        }
+    }
+
+    private async Task<DiscountSignupReportResult> SendReportAsync(
+        string normalizedDiscount, DateTimeOffset periodStart, DateTimeOffset periodEnd,
+        DateTimeOffset generatedAtUtc, CancellationToken ct)
+    {
         if (HasReportBeenSent(normalizedDiscount, periodStart))
         {
             return DiscountSignupReportResult.NotSent(normalizedDiscount, periodStart, periodEnd, "already sent");
@@ -269,18 +290,18 @@ public sealed class DiscountSignupReportService
         await RefreshPaymentStatusesAsync(normalizedDiscount, periodStart, periodEnd, ct).ConfigureAwait(false);
 
         var records = GetApplications(normalizedDiscount, periodStart, periodEnd);
-        var report = BuildReport(normalizedDiscount, periodStart, periodEnd, generatedAtUtc.ToUniversalTime(), records, _athletes.GetAthletesSnapshot());
+        var report = BuildReport(normalizedDiscount, periodStart, periodEnd, generatedAtUtc, records, _athletes.GetAthletesSnapshot());
         var recipients = GetReportRecipientEmails(_config.DiscountSignupReportEmailTo);
-        var recipientLogValue = string.Join(", ", recipients);
+        ct.ThrowIfCancellationRequested();
 
         await _email.SendAsync(_config, recipients, report.Subject, report.Body, ct).ConfigureAwait(false);
-        MarkReportSent(normalizedDiscount, periodStart, periodEnd, generatedAtUtc.ToUniversalTime(), recipientLogValue, report.Subject, report.Body);
+        MarkReportSent(normalizedDiscount, periodStart, periodEnd, generatedAtUtc, string.Join(", ", recipients), report.Subject, report.Body);
 
         _logger.LogInformation(
-            "Sent {DiscountCode} signup report for {PeriodStart:yyyy-MM} to {RecipientEmails}. Completed={CompletedCount} Paid={PaidCount} Accepted={AcceptedCount}",
+            "Sent {DiscountCode} signup report for {PeriodStart:yyyy-MM} to {RecipientCount} recipients. Completed={CompletedCount} Paid={PaidCount} Accepted={AcceptedCount}",
             normalizedDiscount,
             periodStart,
-            recipientLogValue,
+            recipients.Count,
             report.CompletedCount,
             report.PaidCount,
             report.AcceptedCount);
@@ -532,7 +553,7 @@ public sealed class DiscountSignupReportService
         string subject,
         string body)
     {
-        _db.Run(sqlite =>
+        _db.RunDurable(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
             cmd.CommandText =

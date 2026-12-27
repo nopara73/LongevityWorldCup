@@ -155,6 +155,46 @@ public sealed class DiscountSignupReportServiceTests
     }
 
     [Fact]
+    public async Task OverlappingRequestsDeliverOneReportAndARejectedDeliveryCanBeRetried()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        var date = Submitted.AddMonths(1);
+        fixture.Email.BeforeDelivery = () => throw new InvalidOperationException("rejected");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.SendPreviousMonthReportAsync(date));
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Email.BeforeDelivery = () => { entered.TrySetResult(); return release.Task; };
+        var first = fixture.Service.SendPreviousMonthReportAsync(date);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var second = fixture.Service.SendPreviousMonthReportAsync(date);
+        release.SetResult();
+
+        var results = await Task.WhenAll(first, second);
+        Assert.Single(results, item => item.Sent);
+        Assert.Single(results, item => item.Reason == "already sent");
+        Assert.Single(fixture.Email.Sent);
+    }
+
+    [Fact]
+    public async Task DiagnosticsExcludeInvoiceDetailsAndReportRecipients()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        await fixture.Service.RecordApplicationAsync(Signup("private", "private-invoice"));
+        fixture.Btcpay.Results["private-invoice"] = BtcpayInvoiceLookupResult.Failure("name@example.test");
+
+        var result = await fixture.Service.SendPreviousMonthReportAsync(Submitted.AddMonths(1));
+
+        Assert.True(result.Sent);
+        Assert.NotEmpty(fixture.Log.Messages);
+        Assert.All(fixture.Log.Messages, text =>
+        {
+            Assert.DoesNotContain("private-invoice", text);
+            Assert.DoesNotContain("@", text);
+        });
+    }
+
+    [Fact]
     public async Task SendReportForPeriodCountsCompletedPaidAndAcceptedApplications()
     {
         using var fixture = DiscountReportFixture.Create();
@@ -379,6 +419,7 @@ public sealed class DiscountSignupReportServiceTests
 
         public void Dispose()
         {
+            Service.Dispose();
             Database.Dispose();
             try
             {
