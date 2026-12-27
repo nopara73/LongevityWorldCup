@@ -211,6 +211,40 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("archive")]
+    [InlineData("missing")]
+    [InlineData("json")]
+    [InlineData("records")]
+    public void UnreadableSubmissionStaysPendingAndDoesNotBlockTheNextApproval(string invalid)
+    {
+        Seed();
+        var initial = File.ReadAllBytes(AthleteFile);
+        var zip = Path.Combine(root.FullName, "broken.zip");
+        if (invalid == "archive")
+            File.WriteAllText(zip, "incomplete");
+        else
+        {
+            using var archive = ZipFile.Open(zip, ZipArchiveMode.Create);
+            archive.CreateEntry("proof_1.png");
+            if (invalid != "missing")
+            {
+                using var writer = new StreamWriter(archive.CreateEntry("athlete.json").Open());
+                writer.Write(invalid == "json" ? "{" : """{"Biomarkers":["unreadable"]}""");
+            }
+        }
+
+        var original = File.ReadAllBytes(zip);
+        Assert.False(Apply(zip, out var reason));
+        Assert.False(string.IsNullOrWhiteSpace(reason));
+        Assert.Equal(original, File.ReadAllBytes(zip));
+        Assert.Equal(initial, File.ReadAllBytes(AthleteFile));
+        Assert.Single(Directory.GetFiles(Folder, "proof_*"));
+
+        Assert.True(Apply(Package("next"), out reason), reason);
+        Assert.Equal("next", File.ReadAllText(Path.Combine(Folder, "proof_2.png")));
+    }
+
     private void AssertPending(string zip)
     {
         var pending = File.ReadAllBytes(zip);

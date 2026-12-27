@@ -110,10 +110,30 @@ internal class Program
         var tempDir = CreateTempDirectory();
         try
         {
-            ZipFile.ExtractToDirectory(zip, tempDir);
             var incomingPath = Path.Combine(tempDir, "athlete.json");
+            JObject incoming;
+            try
+            {
+                ZipFile.ExtractToDirectory(zip, tempDir);
+                if (!File.Exists(incomingPath))
+                {
+                    reason = "Missing athlete.json.";
+                    return false;
+                }
+                incoming = JObject.Parse(File.ReadAllText(incomingPath));
+            }
+            catch (InvalidDataException)
+            {
+                reason = "Unreadable application ZIP.";
+                return false;
+            }
+            catch (Newtonsoft.Json.JsonException)
+            {
+                reason = "Unreadable athlete.json.";
+                return false;
+            }
+
             var approvedPath = Path.Combine(athleteFolder, "athlete.json");
-            var incoming = JObject.Parse(File.ReadAllText(incomingPath));
             var existingFolder = Directory.Exists(athleteFolder);
             var approved = File.Exists(approvedPath) ? JObject.Parse(File.ReadAllText(approvedPath)) : null;
             var previous = incoming["Biomarkers"] is JArray { Count: > 0 }
@@ -177,7 +197,9 @@ internal class Program
     {
         if (incoming["Biomarkers"] is null or { Type: JTokenType.Null } or JArray { Count: 0 }) return null;
         if (incoming["Biomarkers"] is not JArray panels) return "Invalid biomarker records.";
-        var submitted = panels.ToObject<Differential[]>()!;
+        Differential[] submitted;
+        try { submitted = panels.ToObject<Differential[]>()!; }
+        catch (Newtonsoft.Json.JsonException) { return "Invalid biomarker records."; }
         if (submitted.Any(panel => !BloodDrawRules.HasDate(panel?.Date)))
             return "Missing or invalid blood draw date.";
 
