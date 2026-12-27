@@ -4,6 +4,9 @@ namespace LongevityWorldCup.Website.Business;
 
 public sealed partial class EventDataService
 {
+    // The leading tx[...] identifies a donation even when a provider later reports a different sum.
+    private const string DonationKey = "substr(Text, 1, instr(Text, ']')) COLLATE NOCASE";
+
     internal static void InitializeEventSchema(SqliteConnection sqlite)
     {
         using var transaction = sqlite.BeginTransaction();
@@ -43,14 +46,18 @@ public sealed partial class EventDataService
             command.ExecuteNonQuery();
         }
         AddColumn("VisibleOnWebsite", "INTEGER NOT NULL DEFAULT 1");
+        // Null is an older Event whose visibility reason was stored only in channel history.
+        AddColumn("HiddenForMissingAthlete", "INTEGER");
         AddColumn("Restorations", "TEXT");
         foreach (var column in new[] { "XSkipReason", "ThreadsSkipReason", "FacebookSkipReason" })
             AddColumn(column, "TEXT");
 
-        command.CommandText = """
+        command.CommandText = $"""
             CREATE INDEX IF NOT EXISTS IX_Events_OccurredAt ON Events(OccurredAt);
             CREATE INDEX IF NOT EXISTS IX_Events_Type_OccurredAt ON Events(Type, OccurredAt);
             CREATE INDEX IF NOT EXISTS IX_Events_Relevance ON Events(Relevance);
+            CREATE INDEX IF NOT EXISTS IX_Events_DonationKey ON Events({DonationKey})
+                WHERE Type = {(int)EventType.DonationReceived};
             CREATE TABLE IF NOT EXISTS HighlightPermalinks (
                 EventId TEXT PRIMARY KEY NOT NULL, Slug TEXT NOT NULL UNIQUE
             );
