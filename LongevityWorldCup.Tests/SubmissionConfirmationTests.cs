@@ -125,8 +125,22 @@ public sealed class SubmissionConfirmationTests
         using var f = new Fixture();
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var legacy = new ApplicationSubmissionRetryStore(cache, f.Responses, f.Clock);
-        await using (var lease = await legacy.AcquireAsync("historical", "fingerprint", CancellationToken.None))
+        var request = Applicant("application", "free");
+        request.SubmissionId = "historical";
+        request.Why = "Santé & longevity <3";
+        // Recreate a receipt from the previous buffered JSON writer.
+        var json = JsonSerializer.SerializeToUtf8Bytes(request, new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        });
+        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(json));
+        await using (var lease = await legacy.AcquireAsync("historical", fingerprint, CancellationToken.None))
             lease.Complete(Response);
+        var controller = f.Controller();
+        var replay = Assert.IsType<OkObjectResult>(await controller.Application(request, default));
+        Assert.Equal(Response, replay.Value);
+        Assert.Equal(0, controller.AuditAttempts);
         Assert.Equal(Response, await f.Retries.GetCompletedResponseAsync("historical", CancellationToken.None));
         Assert.Null(f.Store.Get("historical"));
         await f.Dispatcher().RunOnceAsync();

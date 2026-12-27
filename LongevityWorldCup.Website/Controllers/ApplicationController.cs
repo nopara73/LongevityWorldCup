@@ -2419,8 +2419,13 @@ namespace LongevityWorldCup.Website.Controllers
 
         private static string CreateApplicationSubmissionFingerprint(ApplicantData applicantData)
         {
-            var json = JsonSerializer.SerializeToUtf8Bytes(applicantData, CachedJsonSerializerOptions);
-            return Convert.ToHexString(SHA256.HashData(json));
+            // Retried submissions must hash the same JSON as existing receipts, including
+            // indentation and escaping. Stream it to avoid a second copy of every proof.
+            using var hash = SHA256.Create();
+            using var stream = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write);
+            JsonSerializer.Serialize(stream, applicantData, CachedJsonSerializerOptions);
+            stream.FlushFinalBlock();
+            return Convert.ToHexString(hash.Hash!);
         }
 
         private void LogAuthoritativePaymentDecision(
