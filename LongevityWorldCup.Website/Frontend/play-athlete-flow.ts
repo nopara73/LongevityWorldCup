@@ -565,6 +565,7 @@ function createAthleteSelectionController(
     let resumeAthleteLoad = false;
     let isBound = false;
     let hasUserEditedInput = false;
+    let composing = false;
     let restoreSavedSelection = false;
     // The keyboard may close while Back is still pressed. Fit the list, but
     // don't scroll the search field back over the action under the finger.
@@ -763,6 +764,21 @@ function createAthleteSelectionController(
         return true;
     }
 
+    // A directory response can land while the system's candidate list is
+    // open. Reconcile the cached profile only after the edit is settled.
+    function reconcilePreview(): void {
+        if (composing || !athleteAutocompleteReady || !pendingPreview) return;
+        const preview = pendingPreview;
+        pendingPreview = null;
+        if (currentAthlete !== preview) return;
+        const match = getSavedAthlete();
+        if (match?.Name !== preview.Name) clearStoredPreview();
+        else if (getAthleteDisplayName(match) !== getAthleteDisplayName(preview)
+            || getAthletePictureImageSrc(match) !== getAthletePictureImageSrc(preview)) {
+            renderSelectedAthletePreview(match, { transition: false });
+        } else currentAthlete = match;
+    }
+
     function clearSearchFeedback(): void {
         if (!errorElement.classList.contains("athlete-search-empty")) return;
         errorElement.replaceChildren();
@@ -833,6 +849,7 @@ function createAthleteSelectionController(
     }
 
     function renderAthleteMatches(): boolean {
+        if (composing) return false;
         const query = normalizeAthleteSearch(input.value.trim());
         const terms = query.split(/\s+/).filter(term => term);
         clearCurrentAthleteSelectionIfInputChanged(input.value);
@@ -1049,20 +1066,11 @@ function createAthleteSelectionController(
                     seen.add(name);
                 }
                 athleteAutocompleteReady = true;
-                if (pendingPreview && currentAthlete === pendingPreview) {
-                    // The cached preview can beat the list. Never keep an
-                    // obsolete confirmation or replace a new search.
-                    const match = getSavedAthlete();
-                    if (match?.Name !== pendingPreview.Name) clearStoredPreview();
-                    else if (getAthleteDisplayName(match) !== getAthleteDisplayName(pendingPreview)
-                        || getAthletePictureImageSrc(match) !== getAthletePictureImageSrc(pendingPreview)) {
-                        renderSelectedAthletePreview(match, { transition: false });
-                    } else currentAthlete = match;
-                } else if (restoreSavedSelection && !currentAthlete && !hasUserEditedInput) {
+                if (restoreSavedSelection && !currentAthlete && !hasUserEditedInput) {
                     const match = getSavedAthlete();
                     if (match) selectAthlete(match, { transition: loadOptions.savedSelectionTransition !== false });
                 }
-                pendingPreview = null;
+                reconcilePreview();
 
                 if (!currentAthlete && document.activeElement === input) {
                     renderAthleteMatches();
@@ -1096,6 +1104,7 @@ function createAthleteSelectionController(
         if (isBound) return api;
         isBound = true;
         window.addEventListener('pagehide', () => {
+            finishComposition();
             resumeAthleteLoad = athleteLoadController !== null;
             athleteLoadController?.abort();
             closeAllLists();
@@ -1111,9 +1120,30 @@ function createAthleteSelectionController(
             retryAthleteLoad();
             if (athleteAutocompleteReady) renderAthleteMatches();
         });
-        input.addEventListener("blur", closeAllLists);
+        function startComposition(): void {
+            if (composing) return;
+            composing = true;
+            hasUserEditedInput = true;
+            confirmButton.disabled = true;
+            clearSearchFeedback();
+            closeAllLists();
+        }
+        function finishComposition(): void {
+            if (!composing) return;
+            composing = false;
+            clearCurrentAthleteSelectionIfInputChanged(input.value);
+            reconcilePreview();
+            confirmButton.disabled = !currentAthlete;
+        }
+        input.addEventListener("compositionstart", startComposition);
+        input.addEventListener("blur", () => {
+            finishComposition();
+            closeAllLists();
+        });
         function updateSearch(event: Event): void {
-            if (event instanceof InputEvent && event.isComposing) return;
+            if (event.type === "compositionend") finishComposition();
+            if (event instanceof InputEvent && event.isComposing) startComposition();
+            if (composing) return;
             hasUserEditedInput = true;
             retryAthleteLoad();
             if (document.activeElement === input || event.type === "input") renderAthleteMatches();
@@ -1122,7 +1152,7 @@ function createAthleteSelectionController(
         input.addEventListener("compositionend", updateSearch);
 
         input.addEventListener("keydown", event => {
-            if (event.isComposing) return;
+            if (composing || event.isComposing || event.keyCode === 229) return;
             if ((event.key === "ArrowDown" || event.key === "ArrowUp")
                 && !document.getElementById(autocompleteListId) && athleteAutocompleteReady) {
                 renderAthleteMatches();
