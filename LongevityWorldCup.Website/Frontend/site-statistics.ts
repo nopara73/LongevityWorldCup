@@ -722,13 +722,16 @@
         filters: DashboardFilters | null,
         previous: boolean,
         signal: AbortSignal): Promise<DashboardEvent[]> {
+        if (!hasMoreEvents(initialPage)) return initialEvents;
         const events = initialEvents.slice();
+        const requested = new Set<string>();
         let page = initialPage || null;
         let cursor = page && page.nextCursor;
         while (hasMoreEvents(page)) {
             if (!filters || !cursor)
                 throw new Error("The dashboard returned an incomplete event window without a continuation cursor.");
 
+            requested.add(cursor);
             const fromUtc = previous ? filters.previousFromUtc : filters.fromUtc;
             const toUtc = previous ? filters.previousToUtc : filters.toUtc;
             if (!fromUtc || !toUtc)
@@ -750,7 +753,7 @@
             events.push(...nextEvents);
             page = payload.page || null;
             const nextCursor = page && page.nextCursor;
-            if (hasMoreEvents(page) && (!nextEvents.length || !nextCursor || nextCursor === cursor))
+            if (hasMoreEvents(page) && (!nextEvents.length || !nextCursor || requested.has(nextCursor)))
                 throw new Error("Dashboard event pagination did not advance.");
             cursor = nextCursor;
         }
