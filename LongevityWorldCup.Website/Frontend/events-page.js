@@ -1699,11 +1699,16 @@ const eventsPageAssets = document.currentScript.dataset;
     // the page it left; otherwise the browser can only restore into a short feed.
     const historyFeedKey = table => table.closest('#events-root-index') ? 'home'
         : table.closest('.event-board-page') ? 'events' : null;
+    // Chromium blurs the link between pageswap and pagehide. Remember it
+    // while it still has focus, then save the feed with the history entry.
+    let departingFocus;
+    window.addEventListener('pageswap', () => { departingFocus = document.activeElement; });
     window.addEventListener('pagehide', () => {
+        const active = departingFocus || document.activeElement;
+        departingFocus = null;
         const feeds = {};
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
             const rows = [...table.querySelectorAll('tr.main-row')];
-            const active = document.activeElement;
             const focusedRow = active?.closest('tr');
             const mainRow = focusedRow?.classList.contains('details-row') ? focusedRow.previousElementSibling : focusedRow;
             feeds[historyFeedKey(table)] = {
@@ -2967,6 +2972,8 @@ const eventsPageAssets = document.currentScript.dataset;
             const unit = [row];
             unit.render = () => {
                 renderRow(r, idx, row);
+                // Return to a settled story. Only new rows should slide in.
+                if (idx < restoredFeed?.rendered) row.classList.add('is-visible');
                 if ((sharedDate || r.linkedGroup || athletePageTargetSlug) && idx === requestedIndex)
                     markSharedRow(row, requestedEventId, !restoredFeed?.rendered && !existingRows.has(r.id));
                 if (chapters) row.classList.toggle('day-continues', !!row.dataset.day && row.dataset.day === units[idx + 1]?.[0].dataset.day);
