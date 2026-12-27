@@ -66,7 +66,7 @@ public class XImageService
         const int stripWidth = 1024;
         const int stripHeight = 196;
         var segmentWidth = stripWidth / athletes.Count;
-        var hasLongNames = HasLongNewcomerName(athletes, _fonts.Bold);
+        var hasLongNames = HasLongNewcomerName(athletes);
         var portraitSize = athletes.Count >= 4
             ? (hasLongNames ? 112 : 126)
             : (hasLongNames ? 126 : 156);
@@ -96,15 +96,8 @@ public class XImageService
 
             image.Mutate(ctx =>
             {
-                DrawBoundedNameLabel(
-                    ctx,
-                    athlete.Name,
-                    _fonts.Bold,
-                    new PointF(nameX, portraitY + (portraitSize / 2f)),
-                    maxNameWidth,
-                    athletes.Count >= 4 ? 28f : 32f,
-                    18f,
-                    maxLines: 2);
+                DrawNewcomerName(ctx, athlete.Name, new PointF(nameX, portraitY + (portraitSize / 2f)),
+                    maxNameWidth, athletes.Count >= 4 ? 28f : 32f);
 
                 if (i < athletes.Count - 1)
                 {
@@ -415,142 +408,52 @@ public class XImageService
         }, label, MutedTextColor);
     }
 
-    private void DrawBoundedNameLabel(
-        IImageProcessingContext ctx,
-        string text,
-        FontFamily family,
-        PointF leftCenter,
-        float maxWidth,
-        float startSize,
-        float minSize,
-        int maxLines)
+    private void DrawNewcomerName(IImageProcessingContext ctx, string name, PointF leftCenter, float width, float startSize)
     {
-        if (string.IsNullOrWhiteSpace(text) || maxWidth <= 0 || maxLines <= 0)
-            return;
-
-        Font font;
-        IReadOnlyList<string> lines;
-        for (var singleLineSize = startSize; singleLineSize >= minSize; singleLineSize -= 1f)
+        const float minSize = 18f;
+        var font = ImageTextLayout.FitFontToWidth(_fonts.Bold, name, startSize, minSize, width, 1f, _fonts.Fallbacks);
+        if (TextMeasurer.MeasureSize(name, _fonts.Text(font)).Width <= width)
         {
-            var singleLineFont = family.CreateFont(singleLineSize, FontStyle.Bold);
-            if (TextMeasurer.MeasureSize(text, _fonts.Text(singleLineFont)).Width > maxWidth)
-                continue;
-
-            font = singleLineFont;
-            lines = [text];
-            DrawBoundedNameLines(ctx, lines, font, leftCenter, TextColor);
+            DrawWithShadow(ctx, name, font, new PointF(leftCenter.X, leftCenter.Y - font.Size / 2f), TextColor, 2f);
             return;
         }
 
-        var size = startSize;
-        while (true)
+        // Try two lines before shortening a name. Keep words together where
+        // possible, including when the first line ends just before a space.
+        var firstSpace = name.IndexOf(' ');
+        for (var size = startSize; ; size--)
         {
-            font = family.CreateFont(size, FontStyle.Bold);
-            var wrapped = WrapTextStrict(text, font, maxWidth, maxLines);
-            lines = wrapped.Lines;
-            if (!wrapped.Truncated || size <= minSize)
-                break;
-            size -= 1f;
-        }
-
-        DrawBoundedNameLines(ctx, lines, font, leftCenter, TextColor);
-    }
-
-    private void DrawBoundedNameLines(
-        IImageProcessingContext ctx,
-        IReadOnlyList<string> lines,
-        Font font,
-        PointF leftCenter,
-        Color color)
-    {
-        var lineHeight = MathF.Ceiling(font.Size * 1.08f);
-        var totalHeight = (lineHeight * lines.Count) - MathF.Max(0f, lineHeight - font.Size);
-        var y = leftCenter.Y - (totalHeight / 2f);
-        foreach (var line in lines)
-        {
-            DrawWithShadow(ctx, line, font, new PointF(leftCenter.X, y), color, 2f);
-            y += lineHeight;
-        }
-    }
-
-    private bool HasLongNewcomerName(IReadOnlyList<AthletePortrait> athletes, FontFamily family)
-    {
-        var probeFont = family.CreateFont(24f, FontStyle.Bold);
-        return athletes.Any(a => TextMeasurer.MeasureSize(a.Name, _fonts.Text(probeFont)).Width > 170f);
-    }
-
-    private WrappedText WrapTextStrict(string text, Font font, float maxWidth, int maxLines)
-    {
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var lines = new List<string>();
-        var current = "";
-        var truncated = false;
-
-        for (var index = 0; index < words.Length; index++)
-        {
-            var word = words[index];
-            var candidate = string.IsNullOrWhiteSpace(current) ? word : $"{current} {word}";
-            if (TextMeasurer.MeasureSize(candidate, _fonts.Text(font)).Width <= maxWidth)
+            font = _fonts.Bold.CreateFont(size, FontStyle.Bold);
+            var options = _fonts.Text(font);
+            var prefix = ImageTextLayout.FittingPrefix(name, options, width);
+            var split = prefix.Length;
+            if (firstSpace > split)
             {
-                current = candidate;
+                if (size > minSize) continue;
+                split = firstSpace;
+            }
+            else if (firstSpace >= 0 && split < name.Length && !char.IsWhiteSpace(name[split]))
+            {
+                split = prefix.LastIndexOf(' ');
+            }
+            var rest = name[split..].TrimStart();
+            if (size > minSize && TextMeasurer.MeasureSize(rest, options).Width > width)
                 continue;
-            }
 
-            if (!string.IsNullOrWhiteSpace(current))
-            {
-                lines.Add(current);
-                current = "";
-                if (lines.Count >= maxLines)
-                {
-                    truncated = true;
-                    lines[^1] = AppendEllipsisToWidth(lines[^1], font, maxWidth);
-                    return new WrappedText(lines, truncated);
-                }
-
-                index--;
-                continue;
-            }
-
-            lines.Add(ImageTextLayout.EllipsizeToWidth(word, font, maxWidth, _fonts.Fallbacks));
-            truncated = true;
-            if (lines.Count >= maxLines)
-                return new WrappedText(lines, truncated);
+            var lineHeight = MathF.Ceiling(font.Size * 1.08f);
+            var y = leftCenter.Y - (lineHeight + font.Size) / 2f;
+            var first = ImageTextLayout.EllipsizeToWidth(name[..split], font, width, _fonts.Fallbacks);
+            DrawWithShadow(ctx, first, font, new PointF(leftCenter.X, y), TextColor, 2f);
+            var second = ImageTextLayout.EllipsizeToWidth(rest, font, width, _fonts.Fallbacks);
+            DrawWithShadow(ctx, second, font, new PointF(leftCenter.X, y + lineHeight), TextColor, 2f);
+            return;
         }
-
-        if (!string.IsNullOrWhiteSpace(current))
-            lines.Add(current);
-
-        if (lines.Count > maxLines)
-        {
-            truncated = true;
-            lines = lines.Take(maxLines).ToList();
-            lines[^1] = AppendEllipsisToWidth(lines[^1], font, maxWidth);
-        }
-
-        if (lines.Count == maxLines && words.Length > 0)
-        {
-            var consumed = string.Join(" ", lines).Length;
-            if (consumed < text.Trim().Length)
-            {
-                truncated = true;
-                lines[^1] = AppendEllipsisToWidth(lines[^1], font, maxWidth);
-            }
-        }
-
-        return new WrappedText(lines, truncated);
     }
 
-    private string AppendEllipsisToWidth(string text, Font font, float maxWidth)
+    private bool HasLongNewcomerName(IReadOnlyList<AthletePortrait> athletes)
     {
-        const string ellipsis = "...";
-        var trimmed = text.TrimEnd();
-        while (trimmed.Length > 0 &&
-               TextMeasurer.MeasureSize(trimmed + ellipsis, _fonts.Text(font)).Width > maxWidth)
-        {
-            trimmed = trimmed[..^1].TrimEnd();
-        }
-
-        return string.IsNullOrWhiteSpace(trimmed) ? ellipsis : trimmed + ellipsis;
+        var options = _fonts.Text(_fonts.Bold.CreateFont(24f, FontStyle.Bold));
+        return athletes.Any(a => TextMeasurer.MeasureSize(a.Name, options).Width > 170f);
     }
 
     private static void ClipRoundedRectangle(Image<Rgba32> image, float radius)
@@ -821,6 +724,5 @@ public class XImageService
     }
 
     private sealed record AthletePortrait(string Slug, string Name, string ProfilePath);
-    private sealed record WrappedText(IReadOnlyList<string> Lines, bool Truncated);
     private readonly record struct LeaderboardRow(int Rank, int X, int Y, int Width, int Height, int PortraitSize);
 }

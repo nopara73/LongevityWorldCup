@@ -27,6 +27,11 @@ internal static class ImageTextLayout
         if (TextMeasurer.MeasureSize(text, options).Width <= maxWidth)
             return text;
 
+        return FittingPrefix(text, options, maxWidth, ellipsis) + ellipsis;
+    }
+
+    internal static string FittingPrefix(string text, RichTextOptions options, float maxWidth, string suffix = "")
+    {
         var trimmed = text.TrimEnd();
         var starts = StringInfo.ParseCombiningCharacters(trimmed);
         var low = 0;
@@ -35,11 +40,11 @@ internal static class ImageTextLayout
         {
             var middle = low + ((high - low + 1) / 2);
             var end = middle == starts.Length ? trimmed.Length : starts[middle];
-            if (TextMeasurer.MeasureSize(trimmed[..end].TrimEnd() + ellipsis, options).Width <= maxWidth)
+            if (TextMeasurer.MeasureSize(trimmed[..end].TrimEnd() + suffix, options).Width <= maxWidth)
                 low = middle;
             else high = middle - 1;
         }
         var length = low == starts.Length ? trimmed.Length : starts[low];
-        return trimmed[..length].TrimEnd() + ellipsis;
+        return trimmed[..length].TrimEnd();
     }
 }
