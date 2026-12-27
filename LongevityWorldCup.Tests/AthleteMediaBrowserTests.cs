@@ -67,14 +67,16 @@ public sealed class AthleteMediaBrowserTests(
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator(".am-shelf [data-filter=listen]")).ToHaveAttributeAsync("aria-pressed", "true");
 
-        // Forward should read the audio story even though the shelf now has more rows.
         var all = page.Locator(".am-shelf [data-filter=all]");
         await all.ClickAsync();
+        // Forward reopens just the audio story after site data is cleared, even on a larger shelf.
+        await page.EvaluateAsync("localStorage.clear()");
         await page.GoForwardAsync();
         await Assertions.Expect(page.Locator(".am-detail .am-type")).ToHaveTextAsync("audio");
         await page.GoBackAsync();
         await Assertions.Expect(all).ToBeVisibleAsync();
         await Assertions.Expect(all).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(page.Locator(".am-items [data-viewed]")).ToHaveCountAsync(1);
     }
 
     [Fact]

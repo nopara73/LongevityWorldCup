@@ -245,21 +245,25 @@ function detail(story: Story, index: number, list: Story[]) {
 // Dismiss the older back catalog per athlete. Only an actual open counts
 // across profiles when several athletes appear in the same piece.
 const opened = new Set<string>();
+const unsavedOpens = new Set<string>();
 const storageKey = 'lwc.athlete-media.v1';
 const storyKey = (story: Story) => story.id || story.url;
 
 function saveHistory(key: string, entries: Set<string>) {
     try {
         localStorage.setItem(key, JSON.stringify([...entries]));
-    } catch { /* Session only. */ }
+        return true;
+    } catch { return false; }
 }
 
 // Earlier versions saved source URLs. Carry both opened and archived stories
 // over to the stable ID while the catalog still recognizes the old link.
-function readHistory(items: Story[], entries = opened, key = storageKey) {
+function readHistory(items: Story[], entries: Set<string>, key: string) {
     let saved: unknown;
     try {
-        saved = JSON.parse(localStorage.getItem(key) || 'null');
+        const raw = localStorage.getItem(key);
+        entries.clear();
+        saved = JSON.parse(raw || 'null');
     } catch { return false; }
     if (!Array.isArray(saved)) return false;
     for (const value of saved) if (typeof value === 'string') entries.add(value);
@@ -274,13 +278,27 @@ function readHistory(items: Story[], entries = opened, key = storageKey) {
     return true;
 }
 
+// A tab must not write cleared history back on the next open. Only retain
+// unsaved visits across reads when the browser refused a write.
+function syncOpened(items: Story[], event?: Event) {
+    if (event instanceof StorageEvent) {
+        if (event.key !== null && event.key !== storageKey) return false;
+        if (event.newValue === null) unsavedOpens.clear();
+    }
+    readHistory(items, opened, storageKey);
+    for (const id of unsavedOpens) opened.add(id);
+    return true;
+}
+
 function remember(story: Story, catalog: Story[]) {
-    readHistory(catalog);
-    if (opened.has(storyKey(story))) return;
-    opened.add(storyKey(story));
+    syncOpened(catalog);
+    const id = storyKey(story);
+    if (opened.has(id)) return;
+    opened.add(id);
     // A story opened via a shared link counts on each guest's first visit, too.
     for (const { slug } of story.people) initialArchive(slug, catalog.filter(s => slug in s.credits));
-    saveHistory(storageKey, opened);
+    if (saveHistory(storageKey, opened)) unsavedOpens.clear();
+    else unsavedOpens.add(id);
 }
 
 function initialArchive(slug: string, items: Story[]): Set<string> {
@@ -296,7 +314,7 @@ function initialArchive(slug: string, items: Story[]): Set<string> {
 type IsNew = (story: Story) => boolean;
 
 function prepareCollection(slug: string, items: Story[]) {
-    readHistory(items);
+    syncOpened(items);
     const archive = initialArchive(slug,items);
     const isNew = (s: Story) => !opened.has(storyKey(s)) && !archive.has(storyKey(s));
     // Only order on entry. A story stays in its original row while reading.
@@ -598,8 +616,7 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     const view = viewer(modal,items,{person, catalog: stories, isNew, refresh});
     button.onclick = () => view.open(items.length === 1 ? items[0] : undefined);
     function sync(event: Event) {
-        if (event instanceof StorageEvent && event.key !== storageKey) return;
-        readHistory(stories);
+        if (!syncOpened(stories, event)) return;
         refresh();
         view.sync();
     }
@@ -682,8 +699,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         <span>${byline(s)}</span>
     </button>`;
     function syncViewed(event?: Event) {
-        if (event instanceof StorageEvent && event.key !== storageKey) return;
-        readHistory(stories);
+        if (!syncOpened(stories, event)) return;
         for (const button of results.querySelectorAll<HTMLElement>('.am-card')) {
             const story = matches[Number(button.dataset.index)];
             if (story) markStory(button, story, isNew);
