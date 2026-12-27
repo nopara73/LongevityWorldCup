@@ -1,0 +1,89 @@
+using System.Buffers.Binary;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Webp;
+
+namespace LongevityWorldCup.Website.Business;
+
+// Generated files are disposable. A partial copy must not permanently hide
+// the original, or make a later startup collide with an occupied cache path.
+internal static class GeneratedImage
+{
+    private static FileStream Open(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 1);
+
+    private static bool Matches(string path, ReadOnlySpan<byte> source)
+    {
+        if (!File.Exists(path)) return false;
+        try
+        {
+            using var file = Open(path);
+            if (file.Length != source.Length) return false;
+            Span<byte> buffer = stackalloc byte[8192];
+            while (!source.IsEmpty)
+            {
+                var block = buffer[..Math.Min(buffer.Length, source.Length)];
+                file.ReadExactly(block);
+                if (!block.SequenceEqual(source[..block.Length])) return false;
+                source = source[block.Length..];
+            }
+            return true;
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    internal static bool HasCompleteWebp(string path)
+    {
+        if (!File.Exists(path)) return false;
+        try
+        {
+            // RIFF carries the exact file length minus its first eight bytes.
+            // Check the container without decoding every cached thumbnail.
+            using var file = Open(path);
+            Span<byte> header = stackalloc byte[16];
+            file.ReadExactly(header);
+            return header[..4].SequenceEqual("RIFF"u8)
+                && BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) == file.Length - 8
+                && header[8..15].SequenceEqual("WEBPVP8"u8)
+                && header[15] is (byte)' ' or (byte)'L' or (byte)'X';
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    internal static Task CopyAsync(string path, ReadOnlyMemory<byte> source, CancellationToken ct)
+    {
+        if (Matches(path, source.Span)) return Task.CompletedTask;
+        return PublishAsync(path, pending => File.WriteAllBytesAsync(pending, source, ct),
+            () => Matches(path, source.Span), ct);
+    }
+
+    internal static Task SaveWebpAsync(string path, Image image, int quality, CancellationToken ct) =>
+        PublishAsync(path, pending => image.SaveAsync(pending,
+            new WebpEncoder { FileFormat = WebpFileFormatType.Lossy, Quality = quality }, ct),
+            () => HasCompleteWebp(path), ct);
+
+    private static async Task PublishAsync(string path, Func<string, Task> write, Func<bool> published, CancellationToken ct)
+    {
+        var pending = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await write(pending).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                File.Move(pending, path, overwrite: true);
+            }
+            catch (Exception error) when ((error is IOException or UnauthorizedAccessException) && published())
+            {
+                // Another publisher won and a reader may already hold its file open.
+            }
+        }
+        finally
+        {
+            try { File.Delete(pending); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+}

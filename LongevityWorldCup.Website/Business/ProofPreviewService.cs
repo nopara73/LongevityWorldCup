@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Security.Cryptography;
 using LongevityWorldCup.Website.Tools;
 using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Processing;
 
 namespace LongevityWorldCup.Website.Business;
@@ -33,7 +32,6 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
 
         await _generation.WaitAsync(ct);
         byte[]? bytes = null;
-        string? pending = null;
         try
         {
             int length;
@@ -67,21 +65,7 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
                 image.Metadata.ExifProfile = null;
                 image.Metadata.XmpProfile = null;
                 image.Metadata.IptcProfile = null;
-                pending = Path.Combine(_cache, $".{Guid.NewGuid():N}.tmp");
-                await image.SaveAsync(pending, new WebpEncoder
-                {
-                    FileFormat = WebpFileFormatType.Lossy, Quality = 82
-                }, ct);
-                // Readers never see a partially encoded image, including when
-                // two requests for the same proof arrive together.
-                if (File.Exists(path) && new FileInfo(path).Length == 0) File.Delete(path);
-                try
-                {
-                    File.Move(pending, path, overwrite: false);
-                    pending = null;
-                }
-                catch (IOException) when (File.Exists(path) && new FileInfo(path).Length > 0) { }
-                catch (UnauthorizedAccessException) when (File.Exists(path) && new FileInfo(path).Length > 0) { }
+                await GeneratedImage.SaveWebpAsync(path, image, 82, ct).ConfigureAwait(false);
             }
             return new ProofPreview(path, revision + "-640-v1", lastModified);
         }
@@ -94,12 +78,6 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
         finally
         {
             if (bytes is not null) ArrayPool<byte>.Shared.Return(bytes);
-            if (pending is not null)
-            {
-                try { File.Delete(pending); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
             _generation.Release();
         }
     }
@@ -110,7 +88,7 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
         {
             var now = DateTime.UtcNow;
             var preview = new FileInfo(path);
-            var cached = preview.Exists && preview.Length > 0;
+            var cached = GeneratedImage.HasCompleteWebp(path);
             if (cached && preview.LastWriteTimeUtc < now.AddDays(-1))
                 preview.LastWriteTimeUtc = now;
             if (now >= _nextPruneUtc)

@@ -2,13 +2,9 @@ using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using LongevityWorldCup.Website.Tools;
 using System.Text.Json;
-using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Webp;
-using SixLabors.ImageSharp.Processing;
 
 namespace LongevityWorldCup.Website.Business;
 
@@ -76,12 +72,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     ];
     private readonly TimeProvider _clock;
     private static readonly TimeSpan NewAthleteWindow = TimeSpan.FromDays(30);
-    private static readonly ProfileThumbnail[] ProfileThumbnails =
-    [
-        new("ProfilePicThumb", "_thumb_sm", Size: 96, Quality: 70),
-        new("ProfilePicLeaderboardThumb", "_thumb_md", Size: 320, Quality: 84)
-    ];
-    private static readonly TimeSpan GeneratedProfileAssetRetention = TimeSpan.FromDays(7);
     private const string ProfileImageIdProperty = "ProfileImageId";
     private const string LegacyWithoutProfileImageId = "legacy-without-profile-image";
 
@@ -542,30 +532,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             }
 
             portraitTime.Start();
-            var pic = AthleteFiles.ProfileImage(folder);
-            var publishedProfile = pic is null
-                ? null
-                : await PublishProfileImageSnapshotAsync(pic, folderName, portraitBuffer, cancellationToken).ConfigureAwait(false);
-            athlete[ProfileImageIdProperty] = publishedProfile?.ImageId;
-            athlete["ProfilePic"] = publishedProfile?.Url;
-            if (publishedProfile is not null)
-                activeGeneratedProfileAssets.Add(Path.GetFullPath(publishedProfile.Path));
-
-            foreach (var thumbnail in ProfileThumbnails)
-            {
-                if (publishedProfile is null)
-                {
-                    athlete[thumbnail.Property] = null;
-                    continue;
-                }
-
-                var path = Path.Combine(_profileThumbDir, $"{folderName}{thumbnail.Suffix}_{publishedProfile.ImageId}.webp");
-                activeGeneratedProfileAssets.Add(Path.GetFullPath(path));
-                var url = BuildOrGetProfileThumbUrl(publishedProfile, thumbnail, path, cancellationToken);
-                athlete[thumbnail.Property] = url ?? publishedProfile.Url;
-                if (url is null)
-                    failedThumbnails.Add(new(athlete, publishedProfile, thumbnail, path));
-            }
+            var profileImageId = await LoadPortraitAsync(athlete, folder, portraitBuffer, activeGeneratedProfileAssets,
+                failedThumbnails, cancellationToken).ConfigureAwait(false);
             portraitTime.Stop();
 
             var proofs = new JsonArray();
@@ -582,7 +550,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 // Use the bytes represented in this scan. The files may already
                 // have changed again by the time the reviewer polls the website.
                 if (previewRevisions is not null)
-                    previewRevisions[slug] = AthleteFiles.PreviewRevision(text, publishedProfile?.ImageId, proofs.GetValues<string>());
+                    previewRevisions[slug] = AthleteFiles.PreviewRevision(text, profileImageId, proofs.GetValues<string>());
             }
         }
 
@@ -593,273 +561,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         _logger?.LogInformation("Checked portraits for {AthleteCount} athletes in {PortraitElapsedMs} ms.",
             athletesRoot.Count, portraitTime.ElapsedMilliseconds);
         return new(athletesRoot, archived, previewRevisions);
-    }
-
-    private async Task<PublishedProfileImage> PublishProfileImageSnapshotAsync(
-        string sourcePath,
-        string folderName,
-        MemoryStream portraitBuffer,
-        CancellationToken cancellationToken)
-    {
-        for (var attempt = 0; ; attempt++)
-        {
-            try
-            {
-                await using var stream = new FileStream(
-                    sourcePath,
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.Read | FileShare.Delete,
-                    bufferSize: 64 * 1024,
-                    options: FileOptions.Asynchronous | FileOptions.SequentialScan);
-                portraitBuffer.SetLength(0);
-                await stream.CopyToAsync(portraitBuffer, cancellationToken).ConfigureAwait(false);
-                break;
-            }
-            catch (IOException) when (attempt < 5)
-            {
-                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
-            }
-        }
-
-        var sourceBytes = portraitBuffer.GetBuffer().AsMemory(0, checked((int)portraitBuffer.Length));
-        var imageId = Convert.ToHexStringLower(SHA256.HashData(sourceBytes.Span));
-        var extension = Path.GetExtension(sourcePath).ToLowerInvariant();
-        var publishedFileName = $"{folderName}_{imageId}{extension}";
-        var publishedPath = Path.Combine(_publishedProfileDir, publishedFileName);
-        if (!HasExpectedLength(publishedPath, sourceBytes.Length))
-        {
-            var pendingPath = Path.Combine(
-                _publishedProfileDir,
-                $".{publishedFileName}.{Guid.NewGuid():N}.tmp");
-            try
-            {
-                await File.WriteAllBytesAsync(pendingPath, sourceBytes, cancellationToken).ConfigureAwait(false);
-                try
-                {
-                    File.Move(pendingPath, publishedPath, overwrite: false);
-                }
-                catch (IOException) when (HasExpectedLength(publishedPath, sourceBytes.Length))
-                {
-                    // Another app instance atomically published these same hash-bound bytes.
-                }
-                catch (UnauthorizedAccessException) when (HasExpectedLength(publishedPath, sourceBytes.Length))
-                {
-                    // Windows can report access denied while another instance has just
-                    // opened the winning immutable file. Its hash-bound length is enough
-                    // to treat this publisher as the idempotent loser.
-                }
-            }
-            finally
-            {
-                if (File.Exists(pendingPath))
-                    File.Delete(pendingPath);
-            }
-        }
-
-        return new PublishedProfileImage(
-            imageId,
-            publishedPath,
-            $"/generated/profiles/athletes/{publishedFileName}?v={imageId}");
-    }
-
-    private static bool HasExpectedLength(string path, long expectedLength)
-    {
-        try
-        {
-            var file = new FileInfo(path);
-            return file.Exists && file.Length == expectedLength;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
-
-    private sealed record PublishedProfileImage(string ImageId, string Path, string Url);
-
-    private sealed record ProfileThumbnail(string Property, string Suffix, int Size, int Quality);
-
-    private sealed record FailedThumbnail(
-        JsonObject Athlete, PublishedProfileImage Source, ProfileThumbnail Thumbnail, string Path);
-
-    private string? BuildOrGetProfileThumbUrl(
-        PublishedProfileImage source, ProfileThumbnail thumbnail, string thumbPath, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!File.Exists(source.Path))
-            return null;
-
-        var thumbFileName = Path.GetFileName(thumbPath);
-        string? pendingThumbPath = null;
-        try
-        {
-            var needsGenerate = !File.Exists(thumbPath) ||
-                                new FileInfo(thumbPath).Length <= 0;
-
-            if (needsGenerate)
-            {
-                pendingThumbPath = Path.Combine(
-                    _profileThumbDir,
-                    $".{thumbFileName}.{Guid.NewGuid():N}.tmp");
-                using var image = ImageInput.Load(source.Path);
-                cancellationToken.ThrowIfCancellationRequested();
-                image.Mutate(ctx => ctx
-                    .AutoOrient()
-                    .Resize(new ResizeOptions
-                    {
-                        Size = new Size(thumbnail.Size, thumbnail.Size),
-                        Mode = ResizeMode.Crop,
-                        Position = AnchorPositionMode.Center
-                    }));
-
-                image.Metadata.ExifProfile = null;
-                image.Save(pendingThumbPath, new WebpEncoder
-                {
-                    FileFormat = WebpFileFormatType.Lossy,
-                    Quality = thumbnail.Quality
-                });
-                cancellationToken.ThrowIfCancellationRequested();
-                var expectedThumbLength = new FileInfo(pendingThumbPath).Length;
-                if (File.Exists(thumbPath) && !HasExpectedLength(thumbPath, expectedThumbLength))
-                    File.Delete(thumbPath);
-
-                try
-                {
-                    File.Move(pendingThumbPath, thumbPath, overwrite: false);
-                    pendingThumbPath = null;
-                }
-                catch (IOException) when (HasExpectedLength(thumbPath, expectedThumbLength))
-                {
-                    // Another instance published the same content-addressed thumbnail.
-                }
-                catch (UnauthorizedAccessException) when (HasExpectedLength(thumbPath, expectedThumbLength))
-                {
-                    // Treat the already-published immutable file as the winner.
-                }
-            }
-
-            var publishedThumbInfo = new FileInfo(thumbPath);
-            if (!publishedThumbInfo.Exists || publishedThumbInfo.Length <= 0)
-                return null;
-
-            return $"/generated/thumbs/athletes/{thumbFileName}?v={source.ImageId}";
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch
-        {
-            return null;
-        }
-        finally
-        {
-            if (!string.IsNullOrWhiteSpace(pendingThumbPath) && File.Exists(pendingThumbPath))
-            {
-                try
-                {
-                    File.Delete(pendingThumbPath);
-                }
-                catch
-                {
-                    // A failed cleanup must not hide the usable original portrait fallback.
-                }
-            }
-
-        }
-    }
-
-    private void PruneStaleGeneratedProfileAssets(
-        IReadOnlySet<string> activePaths,
-        CancellationToken cancellationToken)
-    {
-        var cutoffUtc = DateTime.UtcNow - GeneratedProfileAssetRetention;
-        PruneDirectory(_publishedProfileDir, activePaths, cutoffUtc, cancellationToken);
-        PruneDirectory(_profileThumbDir, activePaths, cutoffUtc, cancellationToken);
-    }
-
-    private static void PruneDirectory(
-        string directory,
-        IReadOnlySet<string> activePaths,
-        DateTime cutoffUtc,
-        CancellationToken cancellationToken)
-    {
-        foreach (var path in Directory
-                     .EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly)
-                     .Where(path => !path.EndsWith(".inactive", StringComparison.OrdinalIgnoreCase)))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var inactiveMarkerPath = path + ".inactive";
-            try
-            {
-                if (activePaths.Contains(Path.GetFullPath(path)))
-                {
-                    if (File.Exists(inactiveMarkerPath))
-                        File.Delete(inactiveMarkerPath);
-                    continue;
-                }
-
-                if (!File.Exists(inactiveMarkerPath))
-                {
-                    try
-                    {
-                        using var marker = new FileStream(
-                            inactiveMarkerPath,
-                            FileMode.CreateNew,
-                            FileAccess.Write,
-                            FileShare.Read);
-                    }
-                    catch (IOException) when (File.Exists(inactiveMarkerPath))
-                    {
-                        // Another instance recorded the same deactivation boundary.
-                    }
-
-                    continue;
-                }
-
-                if (File.GetLastWriteTimeUtc(inactiveMarkerPath) > cutoffUtc)
-                    continue;
-
-                File.Delete(path);
-                File.Delete(inactiveMarkerPath);
-            }
-            catch (IOException)
-            {
-                // A concurrent render or static response can retain the file until
-                // the next full athlete reload.
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Best-effort retention cleanup must never block athlete hydration.
-            }
-        }
-
-        foreach (var markerPath in Directory.EnumerateFiles(
-                     directory,
-                     "*.inactive",
-                     SearchOption.TopDirectoryOnly))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            try
-            {
-                var assetPath = markerPath[..^".inactive".Length];
-                if (!File.Exists(assetPath))
-                    File.Delete(markerPath);
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-        }
     }
 
     private void DebounceReload()
@@ -893,7 +594,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     // One repair attempt per failed size per snapshot, even for an undecodable original.
                     var failures = failedThumbnails;
                     failedThumbnails = [];
-                    RetryFailedThumbnails(failures, cancellationToken);
+                    await RetryFailedThumbnailsAsync(failures, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
@@ -914,29 +615,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 _logger?.LogError(ex, "Athlete source reload failed; the watcher remains active for the next change.");
             }
         }
-    }
-
-    private void RetryFailedThumbnails(List<FailedThumbnail> failures, CancellationToken cancellationToken)
-    {
-        var started = Stopwatch.GetTimestamp();
-        var recovered = 0;
-        foreach (var failure in failures)
-        {
-            var url = BuildOrGetProfileThumbUrl(failure.Source, failure.Thumbnail, failure.Path, cancellationToken);
-            if (url is null)
-                continue;
-
-            ChangeRoster(() =>
-            {
-                if (ReferenceEquals(failure.Athlete.Parent, _athletes))
-                {
-                    failure.Athlete[failure.Thumbnail.Property] = url;
-                    recovered++;
-                }
-            });
-        }
-        _logger?.LogInformation("Recovered {RecoveredCount} of {FailedCount} portrait thumbnails in {ElapsedMs} ms.",
-            recovered, failures.Count, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
     private static void CanonicalizeIsoDatesInPlace(JsonNode node)
