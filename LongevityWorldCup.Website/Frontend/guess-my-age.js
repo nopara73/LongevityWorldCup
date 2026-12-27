@@ -904,11 +904,10 @@ function startGmaResultPrelude(presentation) {
 
 // A miss uses the space vacated by the buttons. Draw in one fixed coordinate
 // system so resizing, text zoom and a hundred flying pills cost no layout reads.
-function makeGmaMiss(guess, actual, hasBanner) {
+function makeGmaMiss(guess, actual) {
     const older = guess > actual;
     const years = Math.min(130, Math.abs(guess - actual));
     const wild = years >= 10;
-    const icons = older ? ['🩸', '❤️', '💊'] : ['⏳', '💀', '🥊'];
     const face = older ? (wild ? '😱' : '😳') : (wild ? '😂' : '👀');
     const icon = document.createElement('span');
     icon.className = 'gma-miss-icon';
@@ -953,7 +952,7 @@ function makeGmaMiss(guess, actual, hasBanner) {
             if (!tiles) return;
             tiles.drawImage(image, 0, 0);
             gmaCard.appendChild(scene);
-            if (!stopped && !hasBanner) gmaCard.addEventListener('pointerdown', finish);
+            if (!stopped) gmaCard.addEventListener('pointerdown', finish);
             draw(performance.now());
         }
         if (image.complete && image.naturalWidth) start();
@@ -968,22 +967,14 @@ function makeGmaMiss(guess, actual, hasBanner) {
     }
 
     image.src = guessMyAgeAssets.reactions;
-    // Play the joke during travel when the first-guess or crowd stamp needs
-    // this same slot on landing. Plain misses keep the final pose on screen.
-    if (hasBanner && !stopped) play();
-    gmaSliderWrap.appendChild(icon);
+    // Load the sheet during the count, but leave the thumb alone until it stops.
     return {
-        move(age, progress) {
-            icon.style.setProperty('--gma-frac', gmaRangeFraction(age));
-            const glyph = icons[Math.min(2, Math.floor(progress * 3))];
-            if (icon.textContent !== glyph) icon.textContent = glyph;
-        },
         land() {
             icon.style.setProperty('--gma-frac', gmaRangeFraction(clampGmaAge(actual)));
             icon.textContent = face;
-            if (hasBanner) clearScene();
-            else play();
+            gmaSliderWrap.appendChild(icon);
         },
+        play,
         finish,
         cancel() {
             clearScene();
@@ -1096,7 +1087,6 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
 
     const roundedStart = Math.round(clampGmaAge(startAge));
     positionGmaRevealBubble(realBubble, roundedStart);
-    gmaMiss?.move(roundedStart, 0);
     realBubble.dataset.revealPhase = 'staged';
 
     function settleReveal() {
@@ -1112,39 +1102,22 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
     }
 
     const roundedActual = Math.round(clampGmaAge(actualAge));
-    const distance = Math.abs(roundedActual - roundedStart);
-    const isExact = distance === 0;
-    let detourAge = roundedActual;
-    if (isExact) {
-        const roomBelow = roundedActual - +gmaRange.min;
-        const roomAbove = +gmaRange.max - roundedActual;
-        detourAge = clampGmaAge(roundedActual + (roomAbove >= roomBelow ? 50 : -50));
-    } else if (distance < 50) {
-        const detourDistance = 50 - distance;
-        detourAge = clampGmaAge(
-            roundedStart + (Math.sign(roundedActual - roundedStart) * detourDistance));
-    }
-
-    const targets = detourAge !== roundedActual
-        ? [Math.round(detourAge), roundedActual]
-        : [roundedActual];
-    const segments = targets.map((target, index) => ({
-        start: index === 0 ? roundedStart : targets[index - 1],
-        end: target,
-        phase: index === 0 && targets.length > 1 ? 'detour' : targets.length > 1 ? 'return' : 'direct'
-    }));
-    const totalSteps = segments.reduce(
-        (total, segment) => total + Math.abs(segment.end - segment.start),
-        0);
-    const travelBudget = Math.min(
-        GMA_MAX_TRAVEL_MS,
-        Math.max(3200, 1900 + (totalSteps * 55)));
-    const delayWeights = Array.from(
-        { length: Math.max(totalSteps, 1) },
-        (_, index) => 0.3 + (0.7 * Math.pow((index + 1) / Math.max(totalSteps, 1), 2)));
-    const weightTotal = delayWeights.reduce((total, weight) => total + weight, 0);
-
-    realBubble.dataset.travelSteps = String(totalSteps);
+    // Neither the first direction nor its pace should give away the answer.
+    // Sweep toward the nearer end, turning inward when there isn't room there.
+    const below = roundedStart - Number(gmaRange.min);
+    const above = Number(gmaRange.max) - roundedStart;
+    const left = below >= 30 && (below <= above || above < 30);
+    const sweep = Math.min(50, Math.round((left ? below : above) * 2 / 3));
+    const turn = roundedStart + (left ? -sweep : sweep);
+    const remaining = Math.abs(roundedActual - turn);
+    const openingMs = 3200;
+    const finishMs = Math.min(GMA_MAX_TRAVEL_MS - openingMs, remaining * 75);
+    const travelBudget = openingMs + finishMs;
+    const segments = [
+        { start: roundedStart, end: turn, phase: 'detour', duration: openingMs },
+        { start: turn, end: roundedActual, phase: 'return', duration: finishMs }
+    ];
+    realBubble.dataset.travelSteps = String(sweep + remaining);
     realBubble.dataset.travelBudget = String(travelBudget);
 
     return new Promise(resolve => {
@@ -1153,7 +1126,6 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
         let isFinished = false;
         let segmentIndex = 0;
         let currentAge = roundedStart;
-        let completedSteps = 0;
         const motionQuery = typeof window.matchMedia === 'function'
             ? window.matchMedia('(prefers-reduced-motion: reduce)')
             : null;
@@ -1221,15 +1193,16 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
             }
 
             const step = Math.sign(segment.end - currentAge);
-            const delay = travelBudget * (delayWeights[completedSteps] / weightTotal);
+            // Spend each leg's budget independently and slow down toward its end.
+            const steps = Math.abs(segment.end - segment.start);
+            const index = Math.abs(currentAge - segment.start);
+            const delay = segment.duration / steps * (0.5 + (index + 0.5) / steps);
             revealTimer = window.setTimeout(() => {
                 revealTimer = 0;
                 currentAge += step;
-                completedSteps += 1;
                 realBubble.dataset.revealPhase = segment.phase;
                 realBubble.classList.toggle('is-returning', segment.phase === 'return');
                 positionGmaRevealBubble(realBubble, currentAge);
-                gmaMiss?.move(currentAge, completedSteps / totalSteps);
                 scheduleNextTick();
             }, delay);
         }
@@ -1243,10 +1216,8 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
             }
         }
         const runStartedAt = performance.now();
-        if (gmaMiss) {
-            gmaCard.addEventListener('pointerdown', skipRun);
-            gmaCard.addEventListener('keydown', skipRun);
-        }
+        gmaCard.addEventListener('pointerdown', skipRun);
+        gmaCard.addEventListener('keydown', skipRun);
         realBubble.classList.add('is-travelling');
         realBubble.dataset.revealPhase = segments[0]?.phase || 'direct';
         revealFallbackTimer = window.setTimeout(
@@ -2388,11 +2359,9 @@ gmaSubmitBtn.addEventListener('click', async function () {
                     ? ' You beat the crowd!'
                     : '';
         gmaStatus.classList.add('gma-status--semantic');
-        gmaStatus.textContent = `Actual age: ${realAge}. Your guess: ${userGuess}. ${reactionCopy}${outcomeCopy}`;
+        gmaStatus.textContent = `Your guess: ${userGuess}.`;
         gmaCard.removeAttribute('aria-busy');
-        gmaCard.dataset.gmaReaction = reactionKind;
         modalContent.classList.add('gma-result-ready');
-        showGmaReaction(reactionKind);
 
         const preludeCompleted = await preludePromise;
         if (!preludeCompleted || !isCurrentGmaPresentation(presentation)) return;
@@ -2406,7 +2375,7 @@ gmaSubmitBtn.addEventListener('click', async function () {
         gmaBubble.classList.add('gma-bubble-inactive');
         if (userError) {
             try {
-                gmaMiss = makeGmaMiss(userGuess, realAge, isFirstGuess || beatCrowd);
+                gmaMiss = makeGmaMiss(userGuess, realAge);
             } catch (error) {
                 // Optional art cannot turn a completed guess into a retry.
                 console.warn('Could not prepare the Guess My Age reaction.', error);
@@ -2420,6 +2389,9 @@ gmaSubmitBtn.addEventListener('click', async function () {
         if (!revealCompleted || !isCurrentGmaPresentation(presentation)) return;
 
         cancelGmaMotionEphemera();
+        // All players get the answer and its reactions on the same beat.
+        gmaCard.dataset.gmaReaction = reactionKind;
+        gmaStatus.textContent = `Actual age: ${realAge}. Your guess: ${userGuess}. ${reactionCopy}${outcomeCopy}`;
         focusGmaCloseControl();
         showGmaGap(userGuess, realAge, isFirstGuess ? 'first' : beatCrowd ? 'crowd' : 'plain');
         keepGmaFocusInView();
@@ -2428,18 +2400,19 @@ gmaSubmitBtn.addEventListener('click', async function () {
             ? 16000
             : 5000;
         try {
+            showGmaReaction(reactionKind);
             gmaMiss?.land();
             if (userError === 0) {
                 gmaCard.classList.add('celebrate-exact');
                 popBanner(true, false, outcomeDwell);
                 spawnGmaCelebration('exact', presentation);
-            } else if (isFirstGuess) {
-                popBanner(false, true, outcomeDwell);
-                spawnGmaCelebration('first');
-            } else if (beatCrowd) {
-                gmaCard.classList.add('celebrate-better');
-                popBanner(false, false, outcomeDwell);
-                spawnGmaCelebration('crowd');
+            } else if (isFirstGuess || beatCrowd) {
+                // The stamp and the scene share the button row. Give each a turn.
+                if (beatCrowd) gmaCard.classList.add('celebrate-better');
+                popBanner(false, isFirstGuess, outcomeDwell, gmaMiss?.play);
+                spawnGmaCelebration(isFirstGuess ? 'first' : 'crowd');
+            } else {
+                gmaMiss?.play();
             }
         } catch (presentationError) {
             // The server result and local completion are already durable. A decorative
@@ -2482,7 +2455,7 @@ function hideCard(e) {
     leaveCompletedGmaRound(athleteSlug, profileImageId);
 }
 
-function popBanner(isExact, isFirst, outcomeDwell) {
+function popBanner(isExact, isFirst, outcomeDwell, onHidden) {
     gmaBannerController?.cancel();
     const b = document.createElement('div');
     b.setAttribute('aria-hidden', 'true');
@@ -2518,25 +2491,29 @@ function popBanner(isExact, isFirst, outcomeDwell) {
     });
     let hideTimer = 0;
     let removeTimer = 0;
-    const cancel = event => {
-        if (event && event.target !== b) return;
+    const cancel = () => {
         window.cancelAnimationFrame(frame);
         window.clearTimeout(hideTimer);
         window.clearTimeout(removeTimer);
-        b.removeEventListener('animationend', cancel);
+        b.removeEventListener('animationend', dismiss);
         b.remove();
         if (gmaBannerController?.cancel === cancel) gmaBannerController = null;
+    };
+    const dismiss = event => {
+        if (event && event.target !== b) return;
+        cancel();
+        onHidden?.();
     };
     gmaBannerController = { cancel };
 
     const bannerDwell = prefersReducedGmaMotion()
         ? 1200
-        : Math.max(2000, outcomeDwell - 600);
+        : onHidden ? 2000 : Math.max(2000, outcomeDwell - 600);
     hideTimer = window.setTimeout(() => {
         hideTimer = 0;
         b.classList.add('hide');
-        b.addEventListener('animationend', cancel);
-        removeTimer = window.setTimeout(cancel, 600);
+        b.addEventListener('animationend', dismiss);
+        removeTimer = window.setTimeout(dismiss, 600);
     }, bannerDwell);
 
 }

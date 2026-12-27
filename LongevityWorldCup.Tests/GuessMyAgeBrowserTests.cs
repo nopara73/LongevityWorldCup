@@ -734,13 +734,17 @@ public sealed class GuessMyAgeBrowserTests(
         {
             releaseFirstGuess.TrySetResult(true);
         }
-        var reactionSnapshot = await page.EvaluateAsync<JsonElement>("() => window.__gmaAcceptedResultPromise");
-        Assert.Equal(1, reactionSnapshot.GetProperty("count").GetInt32());
-        Assert.Equal("beside-portrait", reactionSnapshot.GetProperty("placement").GetString());
+        await page.WaitForFunctionAsync("() => !!document.querySelector('.gma-result-ready')");
         await page.Clock.RunForAsync(1980);
         await page.WaitForFunctionAsync("() => document.getElementById('gmaRealBubble')?.dataset.revealPhase === 'detour'");
         Assert.Equal("true", await range.GetAttributeAsync("aria-hidden"));
         Assert.True(await range.EvaluateAsync<bool>("element => element.inert"));
+        Assert.Equal(0, await page.Locator(".gma-reaction, .gma-miss-icon").CountAsync());
+        Assert.DoesNotContain("Actual age:", await status.InnerTextAsync());
+        await AdvanceRevealUntilAsync(page, "() => !!document.querySelector('#gmaRealBubble.is-settled')");
+        var reactionSnapshot = await page.EvaluateAsync<JsonElement>("() => window.__gmaAcceptedResultPromise");
+        Assert.Equal(1, reactionSnapshot.GetProperty("count").GetInt32());
+        Assert.Equal("beside-portrait", reactionSnapshot.GetProperty("placement").GetString());
         var phoneReaction = new[]
         {
             reactionSnapshot.GetProperty("fontSize").GetDouble(),
@@ -756,9 +760,6 @@ public sealed class GuessMyAgeBrowserTests(
         Assert.True(phoneReaction[2] <= phoneReaction[5] + 0.5);
         Assert.True(phoneReaction[3] >= -0.5);
         Assert.True(phoneReaction[4] <= phoneReaction[6] + 0.5);
-        await page.Clock.RunForAsync(7000);
-        await page.WaitForFunctionAsync("() => document.getElementById('gmaRealBubble')?.classList.contains('is-settled') === true");
-
         Assert.Equal(1, guessRequests);
         Assert.DoesNotContain("not accepted", await status.InnerTextAsync(), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("You guessed older — oof.", await status.InnerTextAsync());
@@ -871,8 +872,7 @@ public sealed class GuessMyAgeBrowserTests(
             "range => { range.value = '50'; range.dispatchEvent(new Event('input', { bubbles: true })); }");
 
         await submit.ClickAsync();
-        // Network completion can precede JSON processing; observe the semantic
-        // result without advancing a reveal that these assertions do not need.
+        await AdvanceRevealUntilAsync(page, "() => !!document.querySelector('#gmaRealBubble.is-settled')");
         await Assertions.Expect(status).ToContainTextAsync("First accepted guess!");
         Assert.Contains("You guessed older — oof.", await status.InnerTextAsync());
         await page.WaitForFunctionAsync(

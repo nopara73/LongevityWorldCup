@@ -1056,13 +1056,10 @@ public sealed class GuessMyAgeStageBrowserTests(
             """;
         var before = await page.EvaluateAsync<double[]>(geometryScript, "#guessAgeContainer .gma-btn--primary");
 
-        await page.Locator("#guessAgeContainer .gma-btn--primary").ClickAsync();
-        await page.WaitForFunctionAsync(
-            "() => document.getElementById('gmaStatus')?.textContent?.includes('Actual age:') === true");
         await PauseClockAsync(page);
-        await page.Clock.RunForAsync(2100);
-        await page.WaitForFunctionAsync("() => document.getElementById('gmaRealBubble')");
-        await page.Clock.RunForAsync(7400);
+        await page.Locator("#guessAgeContainer .gma-btn--primary").ClickAsync();
+        await AdvanceRevealUntilAsync(page, "() => !!document.querySelector('.gma-pop-banner.show')");
+        Assert.Contains("Actual age: 44.", await page.Locator("#gmaStatus").TextContentAsync());
         await page.GetByText("You beat the crowd!", new PageGetByTextOptions { Exact = true }).WaitForAsync();
         await page.WaitForFunctionAsync(
             """

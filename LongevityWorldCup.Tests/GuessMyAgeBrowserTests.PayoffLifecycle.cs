@@ -9,6 +9,54 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class GuessMyAgePayoffBrowserTests
 {
     [Theory]
+    [InlineData(41, 41, "😱", null)]
+    [InlineData(56, 56, "👀", null)]
+    [InlineData(52, null, "😳", "First accepted guess!")]
+    [InlineData(70, 20, "😂", "You beat the crowd!")]
+    [InlineData(54, 41, null, "Bullseye!")]
+    public async Task Reveal_KeepsTheSameGuessNeutralUntilTheAnswerLands(
+        int actual, int? previousCrowdAge, string? face, string? reward)
+    {
+        await using var context = await NewStageContextAsync(Browser, App.BaseAddress,
+            JsonSerializer.Serialize(new { previousCrowdAge, crowdAge = actual, crowdCount = 12, actualAge = actual, guessAccepted = true }),
+            390, 844);
+        var page = await OpenStageAsync(context, "no-spoiler", 54);
+        await PauseClockAsync(page);
+        await page.Locator(".gma-btn--primary").EvaluateAsync("button => button.click()");
+        await AdvanceRevealUntilAsync(page, "() => !!document.querySelector('#gmaRealBubble.is-travelling')");
+        await page.Clock.RunForAsync(700);
+        var moving = page.Locator("#gmaRealBubble.is-travelling");
+        Assert.Equal(1, await moving.CountAsync());
+        // Every result for 54 starts with the same downward sweep, even a bullseye.
+        Assert.InRange(int.Parse(await moving.InnerTextAsync()), 19, 53);
+        Assert.Equal(0, await page.Locator(".gma-miss-icon, .gma-miss-scene, .gma-reaction, .gma-pop-banner, [data-gma-reaction]").CountAsync());
+        Assert.Equal("Your guess: 54.", await page.Locator("#gmaStatus").TextContentAsync());
+        await page.Clock.RunForAsync(2100);
+        Assert.Equal(1, await moving.CountAsync());
+        Assert.Equal(0, await page.Locator(".gma-miss-icon, .gma-miss-scene, .gma-reaction, .gma-pop-banner, [data-gma-reaction]").CountAsync());
+        Assert.Equal("Your guess: 54.", await page.Locator("#gmaStatus").TextContentAsync());
+
+        await AdvanceRevealUntilAsync(page, "() => !!document.querySelector('#gmaRealBubble.is-settled')");
+        Assert.Equal(actual.ToString(), await page.Locator("#gmaRealBubble").TextContentAsync());
+        Assert.Contains($"Actual age: {actual}. Your guess: 54.", await page.Locator("#gmaStatus").TextContentAsync());
+        if (reward != null)
+            await Assertions.Expect(page.Locator(".gma-pop-banner-copy")).ToHaveTextAsync(reward);
+        if (face == null)
+        {
+            Assert.Equal(0, await page.Locator(".gma-miss-icon, .gma-miss-scene").CountAsync());
+            return;
+        }
+        await Assertions.Expect(page.Locator(".gma-miss-icon")).ToHaveTextAsync(face);
+        if (reward != null)
+        {
+            Assert.Equal(0, await page.Locator(".gma-miss-scene").CountAsync());
+            await page.Clock.RunForAsync(2800);
+            Assert.Equal(0, await page.Locator(".gma-pop-banner").CountAsync());
+        }
+        await Assertions.Expect(page.Locator(".gma-miss-scene")).ToBeVisibleAsync();
+    }
+
+    [Theory]
     [InlineData(30, 130)]
     [InlineData(125, 25)]
     public async Task NarrowCard_FitsEveryPieceOfALargeMiss(int guess, int actual)
