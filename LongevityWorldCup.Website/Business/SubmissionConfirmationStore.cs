@@ -66,9 +66,9 @@ public sealed class SubmissionConfirmationStore
     internal SubmissionConfirmation? GetByKey(string key) => _database.Run(db =>
     {
         using var command = db.CreateCommand();
-        command.CommandText = "SELECT Data FROM SubmissionConfirmations WHERE SubmissionKey=$key;";
+        command.CommandText = "SELECT State, Data FROM SubmissionConfirmations WHERE SubmissionKey=$key;";
         command.Parameters.AddWithValue("$key", key);
-        return command.ExecuteScalar() is string json ? Deserialize(json) : null;
+        return ReadReceipt(command, key);
     });
 
     internal IReadOnlyList<string> GetDue(DateTimeOffset now) => _database.Run(db =>
@@ -95,13 +95,14 @@ public sealed class SubmissionConfirmationStore
             UPDATE SubmissionConfirmations SET LeaseToken=$token, LeaseUntilUtc=$until
             WHERE SubmissionKey=$key AND State IN ('Pending', 'Sending') AND NextAttemptUtc <= $now
                 AND (LeaseUntilUtc IS NULL OR LeaseUntilUtc <= $now)
-            RETURNING Data;
+            RETURNING State, Data;
             """;
         command.Parameters.AddWithValue("$key", key);
         command.Parameters.AddWithValue("$token", token);
         command.Parameters.AddWithValue("$until", now.Add(LeaseDuration).ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
-        return command.ExecuteScalar() is string json ? new SubmissionConfirmationLease(token, Deserialize(json)) : null;
+        var receipt = ReadReceipt(command, key);
+        return receipt is null ? null : new SubmissionConfirmationLease(token, receipt);
     });
 
     internal void Save(SubmissionConfirmationLease lease, SubmissionConfirmation receipt, DateTimeOffset now, bool release = true)
@@ -147,8 +148,21 @@ public sealed class SubmissionConfirmationStore
     }
 
     private static string Key(string id) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id))).ToLowerInvariant();
-    private static SubmissionConfirmation Deserialize(string json) => JsonSerializer.Deserialize<SubmissionConfirmation>(json)
-        ?? throw new InvalidDataException("Invalid submission confirmation record.");
+
+    private static SubmissionConfirmation? ReadReceipt(SqliteCommand command, string key)
+    {
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        if (reader.GetValue(0) is not string state || reader.GetValue(1) is not string json)
+            throw new InvalidDataException("Missing submission confirmation data.");
+
+        var receipt = JsonSerializer.Deserialize<SubmissionConfirmation>(json, ApplicationSubmissionRetryStore.StoredJson);
+        // Do not serve a different applicant's response, or replay an ambiguous send
+        // if the saved envelope disagrees with the delivery queue.
+        if (receipt is null || receipt.SubmissionKey != key || receipt.State != state)
+            throw new InvalidDataException("Inconsistent submission confirmation record.");
+        return receipt;
+    }
 }
 
 internal sealed record SubmissionConfirmation(string SubmissionKey, string RequestFingerprint,

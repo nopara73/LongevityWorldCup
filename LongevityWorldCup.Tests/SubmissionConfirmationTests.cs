@@ -134,6 +134,28 @@ public sealed class SubmissionConfirmationTests
     }
 
     [Fact]
+    public async Task FileCleanup_UsesReceiptExpiryEvenIfARestoreChangedTheTimestamp()
+    {
+        using var f = new Fixture();
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var files = new ApplicationSubmissionRetryStore(cache, f.Responses, f.Clock);
+        await using (var first = await files.AcquireAsync("first", "fingerprint", default))
+            first.Complete(Response);
+        var path = Assert.Single(Directory.GetFiles(f.Responses, "*.json"));
+        File.SetLastWriteTimeUtc(path, f.Clock.GetUtcNow().UtcDateTime.AddDays(-60));
+
+        await using (var other = await files.AcquireAsync("other", "fingerprint", default))
+            other.Complete(Response);
+        Assert.Equal(Response, await f.Retries.GetCompletedResponseAsync("first", default));
+
+        f.Clock.Advance(ApplicationSubmissionRetryStore.CompletedSubmissionLifetime);
+        await using (var last = await files.AcquireAsync("last", "fingerprint", default))
+            last.Complete(Response);
+        Assert.False(File.Exists(path));
+        Assert.Null(await f.Retries.GetCompletedResponseAsync("first", default));
+    }
+
+    [Fact]
     public async Task AtomicCompletion_RecoversWithoutResponseFiles_AndCannotChangeRecipientOnRetry()
     {
         using var f = new Fixture();
@@ -146,6 +168,55 @@ public sealed class SubmissionConfirmationTests
         Assert.False(lease.ShouldProcess);
         Assert.Contains("athlete@example.test", f.Store.Get("submission-1")!.Message);
         Assert.DoesNotContain("other@example.test", f.Store.Get("submission-1")!.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnreadableConfirmation_ReusesAValidFileOrPausesUntilStorageRecovers(bool fileAvailable)
+    {
+        using var f = new Fixture();
+        var submitted = Applicant("application", "paid");
+        var payload = JsonSerializer.Serialize(submitted);
+        var first = f.Controller();
+        var accepted = Assert.IsType<ApplicationSubmissionResponse>(Assert.IsType<OkObjectResult>(
+            await first.Application(submitted, default)).Value);
+        Assert.Equal(1, first.AuditAttempts);
+        Assert.Equal(1, f.Provider.CreateCalls);
+        f.Restart();
+        if (!fileAvailable) File.Delete(Assert.Single(Directory.GetFiles(f.Responses, "*.json")));
+
+        // Hide the real table behind an unreadable one on this connection.
+        f.Database.Run(db =>
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = "CREATE TEMP TABLE SubmissionConfirmations (UnexpectedColumn TEXT);";
+            command.ExecuteNonQuery();
+        });
+        var controller = f.Controller();
+        var request = new ApplicationSubmissionStatusRequest { SubmissionId = "submission-1" };
+        var retry = await controller.Application(JsonSerializer.Deserialize<ApplicantData>(payload)!, default);
+        var status = await controller.SubmissionStatus(request, default);
+        if (fileAvailable)
+        {
+            Assert.Equal(accepted, Assert.IsType<OkObjectResult>(retry).Value);
+            Assert.Equal(accepted, Assert.IsType<OkObjectResult>(status).Value);
+        }
+        else
+        {
+            Assert.Equal(StatusCodes.Status503ServiceUnavailable, Assert.IsType<StatusCodeResult>(retry).StatusCode);
+            Assert.Equal(StatusCodes.Status503ServiceUnavailable, Assert.IsType<StatusCodeResult>(status).StatusCode);
+            Assert.Equal("no-store", controller.Response.Headers.CacheControl.ToString());
+        }
+        Assert.Equal(0, controller.AuditAttempts);
+
+        f.Restart();
+        var recovered = f.Controller();
+        Assert.Equal(accepted, Assert.IsType<OkObjectResult>(await recovered.SubmissionStatus(request, default)).Value);
+        Assert.Equal(accepted, Assert.IsType<OkObjectResult>(await recovered.Application(
+            JsonSerializer.Deserialize<ApplicantData>(payload)!, default)).Value);
+        Assert.Equal(0, recovered.AuditAttempts);
+        Assert.Equal(1, f.Provider.CreateCalls);
     }
 
     [Fact]
@@ -248,6 +319,38 @@ public sealed class SubmissionConfirmationTests
         f.Clock.Advance(TimeSpan.FromDays(1));
         await f.Dispatcher().RunOnceAsync();
         Assert.Equal(0, f.Smtp.SendCalls);
+    }
+
+    [Theory]
+    [InlineData("invalid-json")]
+    [InlineData("mismatched-key")]
+    [InlineData("ambiguous-dispatch")]
+    public async Task UnreadableReceipt_NeverSendsOrBlocksTheNextConfirmation(string fault)
+    {
+        using var f = new Fixture();
+        f.Queue();
+        f.Database.Run(db =>
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = fault switch
+            {
+                "invalid-json" => "UPDATE SubmissionConfirmations SET Data='{';",
+                "mismatched-key" => "UPDATE SubmissionConfirmations SET Data=json_set(Data, '$.SubmissionKey', 'another');",
+                _ => "UPDATE SubmissionConfirmations SET State='Sending';"
+            };
+            command.ExecuteNonQuery();
+        });
+        f.Clock.Advance(TimeSpan.FromSeconds(1));
+        using var message = Message("second@example.test");
+        f.Store.Complete("submission-2", "second", Response, message, f.Clock.GetUtcNow());
+
+        await f.Dispatcher().RunOnceAsync();
+
+        Assert.Equal(1, f.Smtp.SendCalls);
+        Assert.Equal("Sent", f.Store.Get("submission-2")!.State);
+        Assert.DoesNotContain(f.Log.Messages, entry => entry.Contains("@example.test", StringComparison.Ordinal));
+        await Assert.ThrowsAsync<SubmissionRecoveryException>(() =>
+            f.Retries.GetCompletedResponseAsync("submission-1", default).AsTask());
     }
 
     [Fact]
