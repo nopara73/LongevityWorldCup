@@ -1,6 +1,6 @@
-// The frontend build versions this import and the two PDF.js URLs below.
-import { disposePdf, newProofEditPage, paintProofAreas, ProofRedaction, renderPdfPage, waitForPdfWorker, wrapProofDialogTab } from './proof-helpers.js';
-import type { PdfDocument, PdfJsLibrary, ProofEditPage } from './proof-helpers.js';
+// The frontend build versions this import after hashing its PDF.js dependencies.
+import { disposePdf, ensurePdfJsReady, newProofEditPage, paintProofAreas, ProofRedaction, renderPdfPage, waitForPdfWorker, wrapProofDialogTab } from './proof-helpers.js';
+import type { PdfDocument, ProofEditPage } from './proof-helpers.js';
 
 // This page has no draft, analytics, upload or application lifecycle. Only the
 // current page is decoded. The page map holds rectangles, never report text.
@@ -205,9 +205,7 @@ async function show(signal: AbortSignal, number: number, cropMode = false, saved
 async function open(file: File, signal: AbortSignal): Promise<void> {
     if (file.size > 64 * 1024 * 1024) throw new Error('Unsupported size');
     if (file.type === 'application/pdf') {
-        const modulePath = './pdf.min.js';
-        const library: PdfJsLibrary = await waitForPdfWorker(import(modulePath));
-        library.GlobalWorkerOptions!.workerSrc = new URL('./pdf.worker.min.js', import.meta.url).href;
+        const library = await ensurePdfJsReady();
         const options = { data: await file.arrayBuffer(), useWorkerFetch: false, useWasm: false,
             isEvalSupported: false, enableXfa: false, stopAtErrors: true };
         signal.throwIfAborted();

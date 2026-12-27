@@ -713,7 +713,6 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await PrepareAsync(context, true);
         var original = await ReadSourcesAsync(page);
-        await page.WaitForFunctionAsync("() => !window.__lwcPdfJsReady");
         await page.Clock.InstallAsync();
         var first = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
         var retry = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -722,11 +721,14 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
             if (!first.TrySetResult(route)) retry.TrySetResult(route);
             return Task.CompletedTask;
         });
-        var pdf = new FilePayload { Name = "report.pdf", MimeType = "application/pdf", Buffer = "%PDF-1.4\n%%EOF"u8.ToArray() };
+        var report = await context.NewPageAsync();
+        await report.SetContentAsync("<p>Albumin 42 g/L</p>");
+        var pdf = new FilePayload { Name = "report.pdf", MimeType = "application/pdf", Buffer = await report.PdfAsync() };
+        await report.CloseAsync();
         await page.Locator("#proofPicInput").SetInputFilesAsync(pdf);
         var stalled = await first.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeDisabledAsync();
-        await page.EvaluateAsync("() => { window.__latePdfError = document.querySelector('script[data-lwc-pdfjs]').onerror; }");
+        Assert.StartsWith("/js/pdf.min.js?v=", new Uri(stalled.Request.Url).PathAndQuery);
 
         await page.Locator("#backButton").ClickAsync();
         await page.Clock.FastForwardAsync(20_000);
@@ -743,23 +745,12 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
 
         await page.Locator("#proofPicInput").SetInputFilesAsync(pdf);
         var requestedAgain = await retry.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        // A late error from the abandoned request must not invalidate this retry.
-        await page.EvaluateAsync("() => window.__latePdfError()");
-        Assert.True(await page.EvaluateAsync<bool>("() => !!window.__lwcPdfJsReady"));
+        Assert.NotEqual(stalled.Request.Url, requestedAgain.Request.Url);
+        // A late failure must not invalidate the new request for the pinned renderer.
         await stalled.AbortAsync();
-        await requestedAgain.FulfillAsync(new()
-        {
-            ContentType = "application/javascript",
-            Body = """
-                window.pdfjsLib = { getDocument: () => ({ promise: Promise.resolve({
-                    numPages: 1,
-                    getPage: async () => ({
-                        getViewport: () => ({width: 16, height: 16}),
-                        render: ({canvasContext}) => { canvasContext.fillRect(0, 0, 16, 16); return {promise: Promise.resolve()}; }
-                    })
-                }) }) };
-                """
-        });
+        // The bundled renderer must work on browsers without the newest Map methods.
+        await page.EvaluateAsync("() => { delete Map.prototype.getOrInsertComputed; delete WeakMap.prototype.getOrInsertComputed; }");
+        await requestedAgain.ContinueAsync();
         await Assertions.Expect(page.Locator(".proof-page-preview")).ToHaveCountAsync(original.Length + 2);
         await Assertions.Expect(page.Locator("#nextButton")).ToBeEnabledAsync();
         Assert.Equal(original, (await ReadSourcesAsync(page)).Take(original.Length));

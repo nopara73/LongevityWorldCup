@@ -92,7 +92,6 @@ interface ProofHelpersWindowApi {
 declare global {
     interface Window extends ProofHelpersWindowApi {
         pdfjsLib?: PdfJsLibrary;
-        __lwcPdfJsReady?: Promise<PdfJsLibrary> | null;
         customAlert: (message: string) => Promise<unknown>;
         showLoading: () => void;
         hideLoading: () => void;
@@ -2536,8 +2535,6 @@ window.setupProofUploadHTML = function (
         }
     }
 
-    ensurePdfJsReady().catch(() => {});
-
     // Attach event listener to the Upload Proof button
     if (uploadProofButton && !uploadProofButton.hasAttribute('data-listener')) {
         uploadProofButton.addEventListener('click', function () {
@@ -2991,14 +2988,14 @@ function createProofPasswordDialog(fileName: string, unlock: (password: string) 
 
 // Workers can stop responding after the PDF.js script has loaded. Limit each
 // request separately so an entire report need not finish within one minute.
-function watchPdfWorker<T>(work: Promise<T>) {
+function watchPdfWorker<T>(work: Promise<T>, timeoutMs = 60_000) {
     let deadline: number | undefined;
     let cancel!: (reason: Error) => void;
     const stopped = new Promise<never>((_, reject) => { cancel = reject; });
     const pause = () => window.clearTimeout(deadline);
     const resume = () => {
         pause();
-        deadline = window.setTimeout(() => cancel(new Error('PDF worker timed out.')), 60_000);
+        deadline = window.setTimeout(() => cancel(new Error('PDF worker timed out.')), timeoutMs);
     };
     resume();
     return { promise: Promise.race([work, stopped]).finally(pause), pause, resume, cancel };
@@ -3025,7 +3022,8 @@ export async function disposePdf(resource: { destroy?: () => Promise<void> }): P
 
 async function openProofPdf(data: ArrayBuffer, fileName: string, isActive?: () => boolean): Promise<PdfDocument | null> {
     const library = await ensurePdfJsReady();
-    const task = library.getDocument({ data });
+    const options = { data, useWorkerFetch: false, useWasm: false, isEvalSupported: false, enableXfa: false };
+    const task = library.getDocument(options);
     const opening = watchPdfWorker(task.promise);
     let prompt: ReturnType<typeof createProofPasswordDialog> | undefined;
     let reply: ((password: string | Error) => void) | undefined;
@@ -3071,53 +3069,30 @@ async function openProofPdf(data: ArrayBuffer, fileName: string, isActive?: () =
 }
 
 let pdfRendererFailures = 0;
+let pdfRenderer: Promise<PdfJsLibrary> | undefined;
 
-function ensurePdfJsReady(): Promise<PdfJsLibrary> {
-    if (window.pdfjsLib && typeof window.pdfjsLib.getDocument === 'function') {
-        setPdfWorker(window.pdfjsLib);
-        return Promise.resolve(window.pdfjsLib);
-    }
-
-    if (window.__lwcPdfJsReady) return window.__lwcPdfJsReady;
-
-    const readiness = new Promise<PdfJsLibrary>((resolve, reject) => {
-        const pdfScript = document.createElement('script');
-        const rendererUrl = new URL('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.8.162/pdf.min.js');
-        // Removing a script need not cancel its transfer. A retry needs a fresh request.
-        if (pdfRendererFailures) rendererUrl.searchParams.set('retry', String(pdfRendererFailures));
-        pdfScript.src = rendererUrl.href;
-        pdfScript.async = true;
-        pdfScript.dataset.lwcPdfjs = 'true';
-        let settled = false;
-        const finish = (pdfLibrary?: PdfJsLibrary): void => {
-            if (settled) return;
-            settled = true;
-            window.clearTimeout(deadline);
-            pdfScript.onload = pdfScript.onerror = null;
-            if (pdfLibrary && typeof pdfLibrary.getDocument === 'function') {
-                setPdfWorker(pdfLibrary);
-                resolve(pdfLibrary);
-            } else {
-                pdfScript.remove();
-                pdfRendererFailures++;
-                window.__lwcPdfJsReady = null;
-                reject(new Error('PDF renderer failed to load.'));
-            }
-        };
-        // A stalled script request can remain pending and lock both upload inputs.
-        const deadline = window.setTimeout(() => finish(), 15_000);
-        pdfScript.onload = () => finish(window.pdfjsLib);
-        pdfScript.onerror = () => finish();
-        document.head.appendChild(pdfScript);
+// Both proof tools use the same pinned renderer and worker. Wait until a PDF is
+// selected so preparing images never downloads either module.
+export function ensurePdfJsReady(): Promise<PdfJsLibrary> {
+    if (pdfRenderer) return pdfRenderer;
+    if (!pdfRendererFailures && window.pdfjsLib?.getDocument) return Promise.resolve(window.pdfjsLib);
+    pdfRenderer = loadPdfRenderer().catch(error => {
+        pdfRendererFailures++;
+        pdfRenderer = undefined;
+        throw error;
     });
-    window.__lwcPdfJsReady = readiness;
-
-    return readiness;
+    return pdfRenderer;
 }
 
-function setPdfWorker(pdfLib: PdfJsLibrary): void {
-    if (!pdfLib || !pdfLib.GlobalWorkerOptions) return;
-    pdfLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.8.162/pdf.worker.min.js';
+async function loadPdfRenderer(): Promise<PdfJsLibrary> {
+    const path = new URL('./pdf.min.js', import.meta.url);
+    // Retrying the same URL could reuse a failed or still-pending module.
+    if (pdfRendererFailures) path.searchParams.set('retry', String(pdfRendererFailures));
+    const library: PdfJsLibrary = await watchPdfWorker(import(path.href), 15_000).promise;
+    if (typeof library.getDocument !== 'function' || !library.GlobalWorkerOptions) throw new Error('PDF renderer failed to load.');
+    library.GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.min.js', import.meta.url).href;
+    window.pdfjsLib = library;
+    return library;
 }
 
 function checkProofImages(
