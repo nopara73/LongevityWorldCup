@@ -68,9 +68,14 @@ public sealed partial class LeaderboardFeelBrowserTests
                 const rail = document.querySelector('.lb-rail');
                 const row = document.querySelector('#athleteLeaderboard tbody tr[data-athlete-name]');
                 const head = document.querySelector('#athleteLeaderboard thead').getBoundingClientRect();
+                const rank = rail.querySelector('.lb-rail-thumb');
+                const badge = rank.getBoundingClientRect();
+                const jump = rail.querySelector('.lb-rail-tick').getBoundingClientRect();
                 return rail.classList.contains('is-visible') && !rail.inert && rail.contains(document.activeElement)
                     && row.getBoundingClientRect().top >= head.bottom - 1 && row.getBoundingClientRect().top < head.bottom + 10
-                    && rail.querySelector('.lb-rail-thumb').textContent === row.querySelector('.rank').textContent.trim();
+                    && rank.textContent === row.querySelector('.rank').textContent.trim()
+                    && badge.top >= head.top && badge.bottom <= head.bottom && badge.bottom <= jump.top
+                    && !rail.querySelector('.lb-rail-balloon img').hasAttribute('src');
             }
             """));
         await first.PressAsync("Tab");
@@ -167,9 +172,11 @@ public sealed partial class LeaderboardFeelBrowserTests
             () => {
                 const balloon = document.querySelector('.lb-rail-balloon');
                 const name = balloon.querySelector('span'), box = balloon.getBoundingClientRect();
-                const thumb = document.querySelector('.lb-rail-thumb').textContent;
+                const badge = document.querySelector('.lb-rail-thumb');
+                const thumb = badge.textContent;
                 const row = [...document.querySelectorAll('#athleteLeaderboard tbody tr[data-athlete-name]')].find(r => r.querySelector('.rank').textContent.trim() === thumb);
                 return name.textContent === window.railExpectedAthleteName
+                    && badge.getBoundingClientRect().left >= document.querySelector('#athleteLeaderboard thead .leaderboard-rules-link').getBoundingClientRect().right
                     && name.textContent === row?.dataset.athleteName && name.scrollWidth <= name.clientWidth + 1
                     && name.scrollHeight <= name.clientHeight + 1 && balloon.scrollWidth <= balloon.clientWidth + 1
                     && balloon.scrollHeight <= balloon.clientHeight + 1 && box.left >= 0 && box.right <= innerWidth
