@@ -2465,8 +2465,13 @@ function releaseAthleteModal() {
 }
 
 function getAthleteModalFocusables(root = modal) {
+    // Focusing Close can scroll to the top before the next frame unpins
+    // the header. Its duplicate buttons would lose focus as soon as it hides.
+    const header = root === modal && root.querySelector('.modal-sticky-header');
+    const skipHeader = header && (!header.classList.contains('visible') || header.closest('.modal-content')?.scrollTop <= 0);
     return Array.from(root.querySelectorAll('a[href], button, input, select, textarea, iframe, [tabindex]'))
-        .filter(element => element.tabIndex >= 0 && !element.disabled && !element.closest('[inert], [hidden], [aria-hidden="true"]')
+        .filter(element => element.tabIndex >= 0 && !element.disabled && !(skipHeader && header.contains(element))
+            && !element.closest('[inert], [hidden], [aria-hidden="true"]')
             && element.getClientRects().length && getComputedStyle(element).visibility === 'visible')
         .flatMap(element => {
             if (element.tagName !== 'IFRAME') return [element];

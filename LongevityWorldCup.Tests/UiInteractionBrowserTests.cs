@@ -377,6 +377,37 @@ public sealed class UiInteractionBrowserTests(
         await Assertions.Expect(content).Not.ToHaveAttributeAsync("data-athlete-slug", originalSlug!);
     }
 
+    [Fact]
+    public async Task Profile_ReverseTabSkipsTheStickyHeaderAsTheProfileReturnsToTheTop()
+    {
+        await using var context = await NewContextAsync(1440, 900);
+        await RouteRivalEventAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/michael-lustgarten", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await RevealAthleteStoryAsync(page);
+        await Assertions.Expect(page.Locator("#modalStickyHeader.visible")).ToBeVisibleAsync();
+        // Replay the scroll caused by focusing Close in the same frame as
+        // Shift+Tab, before the pending scroll event can unpin the header.
+        await page.EvaluateAsync("""
+            () => {
+                document.getElementById('closeAthleteDetailsModal').focus({preventScroll:true});
+                document.addEventListener('keydown', function returnToTop(event) {
+                    if (event.key !== 'Tab') return;
+                    document.removeEventListener('keydown', returnToTop, true);
+                    document.querySelector('#detailsModal .modal-content').scrollTo({top:0, behavior:'instant'});
+                }, true);
+            }
+            """);
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.True(await page.EvaluateAsync<bool>("!!document.activeElement.closest('#proofsGallery')"),
+            await FocusDiagnosticsAsync(page));
+        await WaitForVisibleFocusAsync(page);
+        await page.Keyboard.PressAsync("Tab");
+        Assert.True(await page.EvaluateAsync<bool>("document.activeElement.matches('#closeAthleteDetailsModal, #stickyCloseBtn')"),
+            await FocusDiagnosticsAsync(page));
+    }
+
     [Theory]
     [InlineData(1440)]
     [InlineData(390)]
