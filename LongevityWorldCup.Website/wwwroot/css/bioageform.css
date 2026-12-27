@@ -822,6 +822,7 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
 .crp-entry-note {
     margin: 0.4rem 0 0;
+    text-wrap: balance;
     color: var(--lwc-muted, #526373);
     font-size: var(--lwc-type-sm);
     line-height: 1.5;
@@ -833,14 +834,8 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 }
 
 #crp[data-crp-default] ~ #crpUnit,
-#crp-entry-help,
 #crp-score-note:empty {
     display: none;
-}
-
-/* The last row must keep its height while the lab result is being typed. */
-.biomarker-card-content:has(#crp:focus) #crp-entry-help {
-    display: block;
 }
 
 .bioage-biomarker-error {
@@ -975,6 +970,9 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
     .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-header,
     .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card.active .biomarker-card-header {
+        /* Align with the control even when a hint or error appears below it. */
+        align-self: start;
+        min-height: calc(46px + 1rem);
         padding: 0.6rem var(--lwc-space-4, 1rem) 0.6rem var(--bioage-pad-x);
         font-size: 1rem;
     }
@@ -1072,6 +1070,7 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
     .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-header,
     .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card.active .biomarker-card-header {
+        min-height: 0;
         padding: 0.8rem var(--bioage-pad-x) 0;
     }
 

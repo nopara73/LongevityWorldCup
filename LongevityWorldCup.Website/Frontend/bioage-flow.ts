@@ -2134,6 +2134,12 @@ interface Window {
             else scheduleBioageDraftSave(controller);
         };
 
+        function releaseEditSpace(): void {
+            const focused = document.activeElement;
+            if (focused instanceof HTMLInputElement && controller.inputs.includes(focused)) return;
+            document.documentElement.style.removeProperty('min-height');
+        }
+
         controller.inputs.forEach(input => {
             syncFixedUnitPresentation(input);
             getOrCreateBiomarkerError(input);
@@ -2172,7 +2178,13 @@ interface Window {
                 }
             });
             input.addEventListener('blur', () => {
-                if (!controller.isUpdate) document.documentElement.style.removeProperty('min-height');
+                if (!controller.isUpdate) {
+                    // Releasing the scroll range at pointerdown can move the
+                    // pressed field before its native click reaches it.
+                    const press = window.LwcTouch?.waitForPress?.();
+                    if (press) void press.then(releaseEditSpace);
+                    else releaseEditSpace();
+                }
                 scheduleBioageDraftSave(controller);
             });
             input.addEventListener('keydown', event => {
