@@ -244,6 +244,10 @@ public sealed class SiteStatisticsServiceTests
         var dashboard = await service.GetDashboardAsync(new SiteStatisticsDashboardQuery { Range = "7d" });
         Assert.Equal(2, dashboard.Events.Count);
         Assert.Single(dashboard.Events.Select(ev => ev.SessionHash).Distinct());
+        var referrer = Assert.Single(dashboard.TrafficSummary.Referrers);
+        Assert.Equal(firstSource, referrer.Label);
+        Assert.Equal(1, referrer.Sessions);
+        Assert.Equal(2, referrer.Events);
         Assert.All(dashboard.Events, ev =>
         {
             Assert.Equal(firstSource, ev.FirstSource);
@@ -899,6 +903,17 @@ public sealed class SiteStatisticsServiceTests
         var internalOnly = await service.GetDashboardAsync(new SiteStatisticsDashboardQuery { Range = "30d", Source = "internal" });
         Assert.Empty(internalOnly.Events);
 
+        // A legacy session may have a first referrer but no source label.
+        database.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "UPDATE SiteStatisticSessions SET FirstSource = NULL";
+            cmd.ExecuteNonQuery();
+        });
+        var legacy = await service.GetDashboardAsync(new SiteStatisticsDashboardQuery { Range = "30d", Source = "search" });
+        Assert.Equal(2, legacy.Events.Count);
+        Assert.Equal("search", Assert.Single(legacy.TrafficSummary.Sources).Label);
+
         var json = JsonSerializer.Serialize(dashboard);
         Assert.DoesNotContain("private-token", json);
     }
@@ -1234,13 +1249,31 @@ public sealed class SiteStatisticsServiceTests
         InsertDashboardEvent(
             database,
             DateTimeOffset.UtcNow.AddMinutes(-5),
-            "S-LEGACY-BIOAGE",
+            "1",
             "calculator_started",
             "pheno",
             route: "/pheno-age?update=redacted&Year=redacted&Month=redacted&Day=redacted&AlbGL=redacted&CreatUmolL=redacted");
 
+        // The two legacy URLs belong to one visit. Its old identifier "1" must
+        // stay distinct from the first row in the session table.
+        var seen = DateTimeOffset.UtcNow.AddMinutes(-4);
+        InsertDashboardEvent(database, seen, "1", "site_page_viewed", "pheno", route: "/onboarding/pheno-age.html?Year=redacted");
+        InsertDashboardEvent(database, seen, "1", "site_page_viewed", "pheno", route: "/pheno-age");
+        await service.RecordClientEventAsync(new SiteStatisticsEventRequest
+        {
+            EventName = "site_page_viewed",
+            SessionId = "new-visit",
+            Flow = "pheno",
+            Route = "/pheno-age"
+        }, new DefaultHttpContext());
+
         var dashboard = await service.GetDashboardAsync(new SiteStatisticsDashboardQuery { Range = "7d" });
-        var ev = Assert.Single(dashboard.Events);
+        var ev = Assert.Single(dashboard.Events, e => e.EventName == "calculator_started");
+        var page = Assert.Single(dashboard.TrafficSummary.TopPages);
+        Assert.Equal("/pheno-age", page.Route);
+        Assert.Equal(3, page.PageViews);
+        Assert.Equal(2, page.Sessions);
+        Assert.Equal(2, dashboard.TrafficSummary.Totals.Sessions);
         var json = JsonSerializer.Serialize(dashboard);
 
         Assert.Equal("/pheno-age", ev.Route);
