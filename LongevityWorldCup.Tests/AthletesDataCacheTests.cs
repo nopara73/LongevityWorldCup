@@ -47,6 +47,31 @@ public sealed class AthletesDataCacheTests(TestWebApplicationFactory sharedFacto
 public sealed class AthletePublicationTests
 {
     [Fact]
+    public async Task ConcurrentReadersShareTheFieldUntilTheUtcDateOrRosterChanges()
+    {
+        using var factory = new TestWebApplicationFactory();
+        var source = factory.Services.GetRequiredService<IAthleteSnapshotProvider>();
+        var day = new DateTime(2026, 12, 31, 0, 0, 0, DateTimeKind.Utc);
+        var reads = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(hour => Task.Run(() => source.GetPublicLeaderboard(day.AddHours(hour)))));
+        Assert.All(reads, field => Assert.Same(reads[0], field));
+
+        var first = reads[0].Athletes.First(a => a.Stats.ChronoAge.HasValue);
+        var tomorrow = source.GetPublicLeaderboard(day.AddDays(1));
+        var next = tomorrow.Athletes.Single(a => a.Row.Slug == first.Row.Slug);
+        Assert.True(next.Stats.ChronoAge > first.Stats.ChronoAge);
+
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        athletes.UpdateAthletesJsonInPlace(row =>
+        {
+            if (row["AthleteSlug"]?.GetValue<string>() == first.Row.Slug) row["DisplayName"] = "Updated name";
+        });
+        var revised = source.GetPublicLeaderboard(day.AddDays(1));
+        Assert.Equal("Updated name", revised.Athletes.Single(a => a.Row.Slug == first.Row.Slug).Row.DisplayName);
+        Assert.NotEqual("Updated name", next.Source["DisplayName"]?.GetValue<string>());
+    }
+
+    [Fact]
     public async Task MonthlyPlacementsRefreshTheApiAndStandingsWithoutChangingEarlierReads()
     {
         using var factory = new TestWebApplicationFactory();

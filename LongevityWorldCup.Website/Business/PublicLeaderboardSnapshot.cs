@@ -21,10 +21,12 @@ public sealed class PublicLeaderboardSnapshot
     public IReadOnlyList<PublicAthlete> Athletes { get; }
     internal IReadOnlyList<ArchivedProfile> Archives { get; }
     internal JsonArray Source { get; }
+    internal DateTime AsOf { get; }
 
     public PublicLeaderboardSnapshot(JsonArray athletes, DateTime asOf, JsonArray? archivedProfiles = null)
     {
         Source = athletes;
+        AsOf = asOf;
         Archives = archivedProfiles?.OfType<JsonObject>()
             .Where(profile => profile["Disqualification"] is JsonObject)
             .Select(profile => LeaderboardSnapshotBuilder.BuildArchivedProfile(profile, asOf))
@@ -47,7 +49,7 @@ public sealed class PublicLeaderboardSnapshot
         {
             var athlete = new PublicAthlete(row, stats[row.Slug], source[row.Slug]);
             return athlete with { Row = row with { OrderValues = LeaderboardOrdering.Values(athlete) } };
-        }).ToList();
+        }).ToList().AsReadOnly();
     }
 
     public PublicLeaderboardSelection Select(string path, IQueryCollection query)
@@ -154,7 +156,7 @@ public sealed class PublicLeaderboardSnapshot
     public IReadOnlyList<PublicAthlete> Order(string view)
     {
         // The snapshot already holds the full-precision Ultimate standings.
-        if (view == "ultimate") return Athletes.ToList();
+        if (view == "ultimate") return Athletes;
 
         if (view is "improvement" or "bortz-improvement")
         {

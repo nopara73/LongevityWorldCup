@@ -586,8 +586,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             try
             {
                 var path = GetRequestCanonicalPath(context);
-                var asOf = DateTime.UtcNow.Date;
                 var snapshot = GetPublicLeaderboardSnapshot(context);
+                var asOf = snapshot.AsOf;
                 var selection = pageSelection ?? (IsLeaderboardDocument(path)
                     ? snapshot.Select(IsAthleteRoute(path) ? "/" : path, context.Request.Query)
                     : null);
@@ -646,7 +646,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     if (isPreview)
                     {
                         var visible = table.Rows.Take(10).ToList();
-                        var podium = snapshot.Select("/", QueryCollection.Empty).Snapshot;
+                        var podium = selection.IsDefault ? table : snapshot.Select("/", QueryCollection.Empty).Snapshot;
                         if (path == "/" && IsHomepageRequest(context) && selection.IsDefault &&
                             podium.Rows.FirstOrDefault()?.LeaderboardThumbnailUrl is { Length: > 0 } portrait)
                             championPortrait = portrait;
@@ -690,7 +690,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         {
             const string key = "Lwc.PublicLeaderboardSnapshot";
             if (context.Items[key] is PublicLeaderboardSnapshot snapshot) return snapshot;
-            snapshot = new PublicLeaderboardSnapshot(athleteSnapshots.GetAthletesSnapshot(), DateTime.UtcNow.Date, athleteSnapshots.GetArchivedProfiles());
+            snapshot = athleteSnapshots.GetPublicLeaderboard(DateTime.UtcNow);
             context.Items[key] = snapshot;
             return snapshot;
         }

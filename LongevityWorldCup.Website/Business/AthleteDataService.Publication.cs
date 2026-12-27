@@ -28,6 +28,38 @@ public partial class AthleteDataService
 
     private AthleteJson? _activeJson;
     private AthleteJson? _archivedJson;
+    private (DateTime Day, Lazy<PublicLeaderboardSnapshot> Board)? _leaderboard;
+
+    PublicLeaderboardSnapshot IAthleteSnapshotProvider.GetPublicLeaderboard(DateTime day) =>
+        GetPublicLeaderboard(day);
+
+    internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime day)
+    {
+        day = day.Date;
+        Lazy<PublicLeaderboardSnapshot> board;
+        lock (_athletesJsonLock)
+        {
+            if (_leaderboard is { } current && current.Day == day)
+            {
+                board = current.Board;
+            }
+            else
+            {
+                // Capture both lists together. Score once outside the lock, even
+                // when several requests arrive just after a reload or midnight.
+                board = CaptureLeaderboard(day);
+                _leaderboard = (day, board);
+            }
+        }
+        return board.Value;
+    }
+
+    private Lazy<PublicLeaderboardSnapshot> CaptureLeaderboard(DateTime day)
+    {
+        var active = GetAthletesSnapshot();
+        var archived = GetArchivedProfiles();
+        return new(() => new PublicLeaderboardSnapshot(active, day, archived));
+    }
 
     (string ETag, JsonArray? Rows) IAthleteSnapshotProvider.GetAthletesIfChanged(string? knownETag)
     {
@@ -63,6 +95,7 @@ public partial class AthleteDataService
             {
                 _activeJson = null;
                 _archivedJson = null;
+                _leaderboard = null;
             }
         }
     }

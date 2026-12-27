@@ -16,6 +16,11 @@ public interface IAthleteSnapshotProvider
 {
     JsonArray GetAthletesSnapshot();
 
+    // Read-only views may share the scored field. Callers that change a result
+    // panel or any other source data must use a detached roster instead.
+    internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime day) =>
+        new(GetAthletesSnapshot(), day.Date, GetArchivedProfiles());
+
     // Null rows mean the caller still has this exact roster. Providers without
     // a publication cache can derive the validator from their detached copy.
     internal (string ETag, JsonArray? Rows) GetAthletesIfChanged(string? knownETag)
