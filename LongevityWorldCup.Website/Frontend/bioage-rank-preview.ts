@@ -195,7 +195,7 @@ declare global {
     }
 
     function isCompletePhenoBiomarkerSet(set: unknown): set is PhenoBiomarkerSet {
-        if (!isObject(set) || !Reflect.get(set, 'Date')) return false;
+        if (!isObject(set) || !getOptionalString(set, 'Date')) return false;
         return hasFiniteProperties(set, phenoKeys) && Number(Reflect.get(set, 'CrpMgL')) > 0;
     }
 
@@ -208,6 +208,8 @@ declare global {
         // local date fields, so give it the same day shown on the standings.
         const timestamp = new Date(value);
         const date = new Date(timestamp.getUTCFullYear(), timestamp.getUTCMonth(), timestamp.getUTCDate());
+        // Skip a bad historical panel without rejecting the entire field.
+        if (!Number.isFinite(date.getTime()) || !Number.isFinite(dob.getTime()) || date < dob) return NaN;
         var sharedCalculator = Reflect.get(window, 'calculateAgeAtDate');
         if (typeof sharedCalculator === 'function') {
             return (sharedCalculator as (dob: Date, date: Date) => number).call(window, dob, date);
