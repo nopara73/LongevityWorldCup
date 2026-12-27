@@ -828,19 +828,32 @@ function countEdits(typed: string, name: string, limit: number): number {
     if (Math.abs(typed.length - name.length) > limit) return Infinity;
     const width = name.length;
     let earlier: number[] = [];
-    let row = Array.from({ length: width + 1 }, (_, index) => index);
+    let row: number[] = [];
+    let next: number[] = [];
+    for (let j = 0; j <= Math.min(width, limit + 1); j++) row[j] = j;
+    let minimum = 0;
     for (let i = 1; i <= typed.length; i++) {
-        const next = [i];
-        for (let j = 1; j <= width; j++) {
+        // A length difference larger than the edit limit cannot match.
+        // Mark both boundaries so reused rows never contribute stale costs.
+        const start = Math.max(1, i - limit);
+        const end = Math.min(width, i + limit);
+        minimum = i;
+        next[start - 1] = start === 1 ? i : limit + 1;
+        next[end + 1] = limit + 1;
+        for (let j = start; j <= end; j++) {
             let cost = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (typed[i - 1] === name[j - 1] ? 0 : 1));
             if (i > 1 && j > 1 && typed[i - 1] === name[j - 2] && typed[i - 2] === name[j - 1]) cost = Math.min(cost, earlier[j - 2]! + 1);
-            next.push(cost);
+            next[j] = cost;
+            minimum = Math.min(minimum, cost);
         }
-        if (Math.min(...next) > limit) return Infinity;
+        if (minimum > limit) return Infinity;
+        // The transposition check only needs the previous two rows.
+        const spare = earlier;
         earlier = row;
         row = next;
+        next = spare;
     }
-    return Math.min(row[width]!, Math.min(...row) + 0.25);
+    return Math.min(row[width]!, minimum + 0.25);
 }
 
 window.findSimilarNames = function (query, people) {
