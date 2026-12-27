@@ -67,7 +67,7 @@ public class FacebookEventService
         }
 
         var directory = _directory;
-        var plan = CustomEventSocialComposer.BuildPlan(eventId, rawText, 63206, directory.DisplayName, includeEventUrl: visibleOnWebsite);
+        var plan = CustomEventSocialComposer.BuildPlan(eventId, rawText, FacebookApiClient.MaxTextLength, directory.DisplayName, visibleOnWebsite);
         _log.LogInformation(
             "Facebook custom event plan for event {EventId}: mode {Mode}, visibleOnWebsite {VisibleOnWebsite}, postLength {PostLength}, titleLength {TitleLength}, bodyLength {BodyLength}",
             eventId,
@@ -117,7 +117,7 @@ public class FacebookEventService
             return type == EventType.CustomEvent ? null
                 : _messageComposer?.TryBuildMessage(type, rawText, eventId, visibleOnWebsite, directory, directory.DisplayName);
 
-        return CustomEventSocialComposer.BuildPlan(eventId, rawText, 63206, directory.DisplayName, includeEventUrl: visibleOnWebsite).PostText;
+        return CustomEventSocialComposer.BuildPlan(eventId, rawText, FacebookApiClient.MaxTextLength, directory.DisplayName, visibleOnWebsite).PostText;
     }
 
     public string? TryBuildFillerMessage(FillerType fillerType, string payloadText)

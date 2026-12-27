@@ -110,8 +110,7 @@ public sealed class MastodonAnnouncementService(
         string? alt = null;
         if (item.Type == EventType.CustomEvent)
         {
-            var plan = CustomEventSocialComposer.BuildPlan(item.Id, item.Text, MastodonPost.MaxCharacters, directory.DisplayName,
-                includeEventUrl: item.VisibleOnWebsite, textLength: MastodonPost.Count, truncate: MastodonPost.Truncate);
+            var plan = CustomEventSocialComposer.BuildMastodonPlan(item.Id, item.Text, directory.DisplayName, item.VisibleOnWebsite);
             text = plan.PostText;
             if (string.IsNullOrWhiteSpace(text)) return null;
             if (plan.Mode != CustomEventPostMode.Text)

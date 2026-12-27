@@ -59,12 +59,24 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     }
 
     [Fact]
-    public async Task CustomEventAutoposterImage_RenderAsPngCanvas()
+    public async Task CustomEventAutoposterImage_PreviewMatchesPublishedMentions()
     {
         var factory = sharedFactory;
         var images = factory.Services.GetRequiredService<CustomEventImageService>();
 
-        await AssertPngCanvasAsync(await images.RenderToStreamAsync("Season update\nLongevity World Cup athletes keep pushing biological age sport forward."));
+        var directory = factory.Services.GetRequiredService<AthleteDataService>().GetSocialDirectory();
+        var athlete = directory.Athletes.First(a => a.XHandle is not null &&
+            a.XHandle != SocialContactParser.TryBuildMention(a.MediaContact, SocialPlatform.X));
+        const string title = "Season update";
+        var content = $"[mention]({athlete.Slug}) made the podium.";
+        using var published = await images.RenderToStreamAsync($"{title}\n\n{content}", directory.NameForX);
+        Assert.NotNull(published);
+
+        using var client = factory.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/custom-event-preview/image", new { title, content, platform = "x" });
+        response.EnsureSuccessStatusCode();
+        Assert.Equal(published.ToArray(), await response.Content.ReadAsByteArrayAsync());
+        await AssertPngCanvasAsync(await response.Content.ReadAsStreamAsync());
     }
 
     [Fact]

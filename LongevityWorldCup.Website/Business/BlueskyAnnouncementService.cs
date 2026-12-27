@@ -99,8 +99,7 @@ public sealed class BlueskyAnnouncementService(
         string? alt = null;
         if (e.Type == EventType.CustomEvent)
         {
-            var plan = CustomEventSocialComposer.BuildPlan(e.Id, e.Text, BlueskyPost.MaxGraphemes, directory.DisplayName,
-                includeEventUrl: e.VisibleOnWebsite, textLength: BlueskyPost.Count, truncate: BlueskyPost.Truncate);
+            var plan = CustomEventSocialComposer.BuildBlueskyPlan(e.Id, e.Text, directory.DisplayName, e.VisibleOnWebsite);
             if (string.IsNullOrWhiteSpace(plan.PostText)) return null;
             record = BlueskyPost.CreateRecord(plan.PostText, now);
             if (plan.Mode != CustomEventPostMode.Text)
