@@ -558,13 +558,18 @@ interface Window {
         stopLoad();
         const generation = ++loadGeneration;
         loadedImage = null;
-        const fullSrc = image.dataset.lwcViewSrc || image.dataset.fullSrc || image.closest<HTMLButtonElement>('[data-photo-src]')?.dataset.photoSrc || image.currentSrc || image.src;
+        const previewSrc = image.currentSrc || image.src;
+        const fullSrc = image.dataset.lwcViewSrc || image.dataset.fullSrc || image.closest<HTMLButtonElement>('[data-photo-src]')?.dataset.photoSrc || previewSrc;
         const preview = options.kind !== 'proof' && image.complete && image.naturalWidth > 0
             && !image.matches('.portrait-fallback, [data-lwc-portrait-fallback]');
         picture.removeAttribute('srcset');
         picture.hidden = !preview;
-        if (preview) { picture.src = image.currentSrc || image.src; loadedImage = image; }
-        else picture.removeAttribute('src');
+        if (preview) {
+            // Keep the supplied path when it is also the selected preview, including relative check-in photo URLs.
+            const matchesFullSrc = image.getAttribute('src') === fullSrc && image.src === previewSrc;
+            picture.src = matchesFullSrc ? fullSrc : previewSrc;
+            loadedImage = image;
+        } else picture.removeAttribute('src');
         // A proof's page preview stands in, dimmed, until the original is ready.
         const face = preview ? '' : faceOf(image);
         if (face) {
@@ -597,9 +602,9 @@ interface Window {
             pending.onload = null; pending.onerror = null;
             if (ready) {
                 const arriving = picture.hidden;
-                // Reassigning an already loaded preview aborts any decode in progress, even for the same URL.
-                const previewReady = picture.src === pending.src && picture.complete && picture.naturalWidth > 0;
-                if (pending !== picture && !previewReady) picture.src = fullSrc;
+                // Writing the same URL again interrupts decode, even while the preview is still loading.
+                const previewFailed = picture.complete && picture.naturalWidth === 0;
+                if (pending !== picture && (picture.src !== pending.src || previewFailed)) picture.src = fullSrc;
                 picture.hidden = false;
                 loadedImage = pending;
                 // Opening uses the thumbnail's aspect ratio. Refit only after the flight.
