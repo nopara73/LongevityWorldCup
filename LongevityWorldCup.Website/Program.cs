@@ -281,8 +281,8 @@ namespace LongevityWorldCup.Website
 
             var appConfig = Config.LoadAsync().GetAwaiter().GetResult();
             builder.Services.AddSingleton(appConfig);
-            builder.Logging.AddProvider(new DailyFileLoggerProvider());
-            builder.Logging.AddProvider(new SlackErrorLoggerProvider(appConfig.SlackErrorWebhookUrl));
+            builder.Services.AddSingleton<ILoggerProvider>(_ => new DailyFileLoggerProvider());
+            builder.Services.AddSingleton<ILoggerProvider>(_ => new SlackErrorLoggerProvider(appConfig.SlackErrorWebhookUrl));
             // Webhook paths, invoice IDs and profile hashes identify private requests.
             // Credentials and POST bodies must stay with the configured provider.
             static void ConfigurePrivateClient(IHttpClientBuilder client, bool allowRedirects = false) =>
