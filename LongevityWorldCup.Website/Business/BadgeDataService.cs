@@ -865,6 +865,38 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         }
     }
 
+    // Places are shared across the Ultimate League, even when the clock used
+    // for an individual finish differs between tracks.
+    private const string SeasonMedals = """
+        SELECT SeasonId, AthleteSlug, Place, SeasonClosesAtUtc, TopN FROM (
+            SELECT SeasonId, AthleteSlug, Place, SeasonClosesAtUtc,
+                   CASE WHEN SeasonId = 2025 THEN 20 ELSE 10 END AS TopN
+            FROM SeasonFinalResults
+        )
+        WHERE Place BETWEEN 1 AND TopN
+        """;
+
+    internal void RefreshMissingSeasonAwards(int seasonId)
+    {
+        // A failed or deferred refresh leaves medals outstanding. Check the
+        // stored awards so the next scheduled run can retry after a restart.
+        var missing = _db.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = $"""
+                SELECT AthleteSlug, Place FROM ({SeasonMedals}) WHERE SeasonId = $season
+                EXCEPT
+                SELECT AthleteSlug, Place FROM {AwardsTable}
+                WHERE BadgeLabel = $label AND LeagueCategory = 'Global' AND LeagueValue IS NULL
+                LIMIT 1;
+                """;
+            cmd.Parameters.AddWithValue("$season", seasonId);
+            cmd.Parameters.AddWithValue("$label", BuildSeasonLabel(seasonId));
+            return cmd.ExecuteScalar() is not null;
+        });
+        if (missing) _refreshAwards.Invoke();
+    }
+
     private void AddSeasonFinalResultsAwards(List<AwardRow> awards)
     {
         _db.Run(sqlite =>
@@ -874,17 +906,7 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
             cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='SeasonFinalResults';";
             if (cmd.ExecuteScalar() is null) return;
 
-            // Places are shared across the Ultimate League, even when the
-            // clock used for an individual finish differs between tracks.
-            cmd.CommandText = """
-                WITH finishes AS (
-                    SELECT SeasonId, AthleteSlug, Place, SeasonClosesAtUtc,
-                           CASE WHEN SeasonId = 2025 THEN 20 ELSE 10 END AS TopN
-                    FROM SeasonFinalResults
-                )
-                SELECT SeasonId, AthleteSlug, Place, SeasonClosesAtUtc, TopN FROM finishes
-                WHERE Place BETWEEN 1 AND TopN ORDER BY SeasonId, Place;
-                """;
+            cmd.CommandText = SeasonMedals + " ORDER BY SeasonId, Place;";
             using var reader = cmd.ExecuteReader();
             var ruleHashes = new Dictionary<int, string>();
             while (reader.Read())
