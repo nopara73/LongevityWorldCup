@@ -127,6 +127,37 @@ public sealed class IconSystemBrowserTests(PlaywrightBrowserFixture browserFixtu
     }
 
     [Fact]
+    public async Task SkippedRows_WaitForLayoutBeforeMeasuringIcons()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/about");
+        await page.EvaluateAsync("""
+            () => {
+                const root = document.createElement('div');
+                root.innerHTML = '<div id="skippedRow" style="content-visibility:hidden"><i class="fa fa-link" style="font-size:32px"></i></div>' +
+                    '<i id="visibleIcon" class="fa fa-link" style="font-size:16px"></i>';
+                const icon = root.querySelector('#skippedRow i');
+                const read = window.getComputedStyle;
+                window.skippedIconReads = 0;
+                window.getComputedStyle = function (element, ...args) {
+                    if (element === icon) window.skippedIconReads++;
+                    return read.call(this, element, ...args);
+                };
+                document.body.prepend(root);
+            }
+            """);
+
+        // The two drawings arrive together. Only the visible one needs a size.
+        var icon = page.Locator("#skippedRow i");
+        await Assertions.Expect(icon).ToHaveAttributeAsync("data-lwc-icon", "link");
+        await Assertions.Expect(page.Locator("#visibleIcon")).ToHaveAttributeAsync("data-lwc-icon-tier", "m");
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.skippedIconReads"));
+        await page.EvaluateAsync("document.getElementById('skippedRow').style.contentVisibility = 'visible'");
+        await Assertions.Expect(icon).ToHaveAttributeAsync("data-lwc-icon-tier", "l");
+    }
+
+    [Fact]
     public async Task ReorderingExistingControls_DoesNotRemeasureEveryGlyphButStillTracksTextSizeChanges()
     {
         await using var context = await NewContextAsync(Browser, App, new());

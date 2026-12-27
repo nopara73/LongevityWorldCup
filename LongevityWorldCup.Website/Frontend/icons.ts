@@ -192,22 +192,18 @@ interface Window {
     const tierObserver = new ResizeObserver(entries => {
         for (const entry of entries) {
             if (!(entry.target instanceof HTMLElement)) continue;
-            // A filtered-out row has no optical size. ResizeObserver will
-            // report its visible size again if a later search brings it back.
-            if (entry.contentRect.width || entry.contentRect.height) queueTier(entry.target);
+            // Read the font only after layout gives the icon a size. Asking
+            // sooner forces the browser to lay out each skipped standings row.
+            if (entry.contentRect.width || entry.contentRect.height) pendingTier.add(entry.target);
             else pendingTier.delete(entry.target);
         }
+        // A stroke adjustment can also change fractional box sizes. Keep
+        // those writes out of the resize notification that prompted them.
+        if (pendingTier.size && !tierFrame) tierFrame = requestAnimationFrame(flushTiers);
     });
-    function queueTier(host: HTMLElement): void {
-        pendingTier.add(host);
-        if (!tierFrame) tierFrame = requestAnimationFrame(flushTiers);
-    }
     function observeTier(host: HTMLElement): void {
         if (tierHosts.has(host)) return;
-        // Moving a row keeps its observed hosts and their sizes. Only newly
-        // adopted/reconnected icons need an initial read; resize reports keep
-        // actual text-size changes current without work on every filter.
-        queueTier(host);
+        // Reordering a row keeps its observed hosts and their sizes.
         tierHosts.add(host);
         tierObserver.observe(host);
     }
