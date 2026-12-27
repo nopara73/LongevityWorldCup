@@ -22,7 +22,7 @@ public sealed class PublicLeaderboardSnapshot
     private readonly Dictionary<string, Lazy<IReadOnlyList<PublicAthlete>>> _leagueOrders;
     private readonly Lazy<IReadOnlyList<LeaderboardSnapshotRow>> _ultimateRows;
     internal IReadOnlyList<LeaderboardSnapshotRow> UltimateRows => _ultimateRows.Value;
-    private readonly JsonArray _archivedProfiles;
+    internal JsonArray ArchivedSource { get; }
     internal ScoredRoster Standings { get; }
     internal IEnumerable<PhenoStatsCalculator.Result> Scores => Standings.Scores.Values;
     internal IReadOnlyList<ArchivedProfile> Archives { get; }
@@ -33,8 +33,8 @@ public sealed class PublicLeaderboardSnapshot
     {
         Source = athletes;
         AsOf = asOf;
-        _archivedProfiles = archivedProfiles ?? [];
-        Archives = _archivedProfiles.OfType<JsonObject>()
+        ArchivedSource = archivedProfiles ?? [];
+        Archives = ArchivedSource.OfType<JsonObject>()
             .Where(profile => profile["Disqualification"] is JsonObject)
             .Select(profile => LeaderboardSnapshotBuilder.BuildArchivedProfile(profile, asOf))
             .OrderBy(profile => profile.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -195,7 +195,7 @@ public sealed class PublicLeaderboardSnapshot
 
     // The profile renderer attaches its copy to a new JSON array.
     internal JsonObject? GetArchivedProfile(string slug) =>
-        (JsonObject?)AthleteDataService.FindAthleteBySlug(_archivedProfiles, slug)?.DeepClone();
+        (JsonObject?)AthleteDataService.FindAthleteBySlug(ArchivedSource, slug)?.DeepClone();
 
     internal (PublicAthlete Athlete, int Rank)? Standing(string slug, string view)
     {

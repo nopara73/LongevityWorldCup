@@ -61,30 +61,46 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
         "/league/crowd"
     ];
 
+    private sealed record PublishedSitemap(LeaderboardFactsService.FactsSnapshot Facts,
+        IReadOnlyDictionary<string, DateTimeOffset?> Dates, EventDataService.PublicFeedSnapshot? Feed, string Xml);
+    private PublishedSitemap? _published;
+
     public string BuildXml()
     {
         var (facts, documents) = leaderboardFacts.CaptureCatalog();
+        var dates = freshness.RequestPageDates();
+        var feed = events?.PublicFeed;
+        var current = Volatile.Read(ref _published);
+        if (current is not null && ReferenceEquals(current.Facts, facts) &&
+            ReferenceEquals(current.Dates, dates) && ReferenceEquals(current.Feed, feed))
+            return current.Xml;
+
+        DateTime? Modified(string path) => dates.GetValueOrDefault(
+            "page:" + SiteBaseUrl + new PathString(NormalizePath(path)).ToUriComponent())?.UtcDateTime;
+
         var entries = StaticRoutes.Select(route => new SitemapUrlEntry(route.Path,
-            documents.TryGetValue(route.Path, out var document) ? document.LastModifiedUtc?.UtcDateTime : GetLastModifiedUtcForPath(route.Path),
+            documents.TryGetValue(route.Path, out var document) ? document.LastModifiedUtc?.UtcDateTime : Modified(route.Path),
             route.ChangeFrequency, route.Priority)).ToList();
         var snapshot = facts.Leaderboard;
         foreach (var path in PublicLeaguePaths)
-            entries.Add(new SitemapUrlEntry(path, GetLastModifiedUtcForPath(path), "daily", 0.8m));
-        var archives = leaderboardFacts.GetArchivedProfilesByPath();
+            entries.Add(new SitemapUrlEntry(path, Modified(path), "daily", 0.8m));
+        var archives = facts.ArchivesByPath;
         var flags = snapshot.Rows.Select(row => row.Flag).Concat(archives.Values.Select(profile => profile["Flag"]?.GetValue<string>()));
         foreach (var flag in FlagRouteCatalog.BuildRoutes(flags))
-            entries.Add(new SitemapUrlEntry(flag.Path, GetLastModifiedUtcForPath(flag.Path), "daily", 0.7m));
+            entries.Add(new SitemapUrlEntry(flag.Path, Modified(flag.Path), "daily", 0.7m));
         foreach (var row in snapshot.Rows)
-            entries.Add(new SitemapUrlEntry(row.AthletePath, GetLastModifiedUtcForPath(row.AthletePath), "weekly", 0.6m));
+            entries.Add(new SitemapUrlEntry(row.AthletePath, Modified(row.AthletePath), "weekly", 0.6m));
         foreach (var path in archives.Keys)
-            entries.Add(new SitemapUrlEntry(path, GetLastModifiedUtcForPath(path), "yearly", 0.4m));
-        if (events is not null)
-            foreach (var slug in events.PublicFeed.Highlights.Keys)
+            entries.Add(new SitemapUrlEntry(path, Modified(path), "yearly", 0.4m));
+        if (feed is not null)
+            foreach (var slug in feed.Highlights.Keys)
             {
                 var path = HighlightArticle.PathFor(slug);
-                entries.Add(new SitemapUrlEntry(path, GetLastModifiedUtcForPath(path), "monthly", 0.6m));
+                entries.Add(new SitemapUrlEntry(path, Modified(path), "monthly", 0.6m));
             }
-        return BuildXml(entries);
+        var xml = BuildXml(entries);
+        Volatile.Write(ref _published, new PublishedSitemap(facts, dates, feed, xml));
+        return xml;
     }
 
     public DateTime? GetLastModifiedUtcForPath(string path) => freshness.GetLastModifiedUtc(NormalizePath(path));

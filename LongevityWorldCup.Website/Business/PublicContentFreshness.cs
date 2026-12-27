@@ -18,10 +18,15 @@ public sealed class PublicContentFreshness(
         if (facts.GetDocumentForPath(path) is { } document) return document.LastModifiedUtc?.UtcDateTime;
         var url = SitemapService.SiteBaseUrl + new PathString(path).ToUriComponent();
         if (!IndexNowContentSnapshot.IsCanonicalUrl(url)) return null;
+        return RequestPageDates().GetValueOrDefault("page:" + url)?.UtcDateTime;
+    }
+
+    // One sitemap should use one complete observation. Rendering never waits
+    // on a site-wide proof/template/event scan.
+    internal IReadOnlyDictionary<string, DateTimeOffset?> RequestPageDates()
+    {
         Interlocked.Exchange(ref _scanRequested, 1);
-        // Rendering never waits on a site-wide proof/template/event scan. Until
-        // the background observation completes, retain the last verified date.
-        return Volatile.Read(ref _dates).GetValueOrDefault("page:" + url)?.UtcDateTime;
+        return Volatile.Read(ref _dates);
     }
 
     public void Refresh()

@@ -29,11 +29,13 @@ public sealed class IndexNowContentSnapshot(
         var (capture, documents) = facts.CaptureCatalog(now.UtcDateTime, cancellationToken);
         var snapshot = capture.Athletes;
         var leaderboard = capture.Leaderboard;
-        var archives = facts.GetArchivedProfilesByPath();
+        var archives = capture.ArchivesByPath;
+        var proofHashes = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var athlete in snapshot.OfType<JsonObject>().Concat(archives.Values))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            athlete["IndexNowProofHash"] = pages.HashProofs(athlete["Proofs"]?.AsArray() ?? []);
+            var slug = athlete["AthleteSlug"]!.GetValue<string>();
+            proofHashes[slug] = pages.HashProofs(athlete["Proofs"]?.AsArray() ?? []);
         }
         var articles = events.PublicFeed.Highlights.Where(pair => pair.Value.OccurredAtUtc <= now.UtcDateTime).ToArray();
         var paths = SitemapService.StaticRoutes.Select(route => route.Path)
@@ -45,14 +47,15 @@ public sealed class IndexNowContentSnapshot(
             .Concat(archives.Keys);
         var pageHashes = pages.Build(paths, cancellationToken);
         var result = Build(snapshot, leaderboard, events.GetEvents(visibleOnWebsite: true, toUtc: now.UtcDateTime),
-            pageHashes, JsonSerializer.SerializeToNode(challenge.GetPublicState(now)), now.UtcDateTime, trackEveryPublicChange, capture.Stats).ToDictionary();
+            pageHashes, JsonSerializer.SerializeToNode(challenge.GetPublicState(now)), now.UtcDateTime, trackEveryPublicChange, capture.Stats, proofHashes).ToDictionary();
         foreach (var (path, profile) in archives)
         {
             if (!pageHashes.TryGetValue(path, out var page)) continue;
             var url = SiteBaseUrl + new PathString(path).ToUriComponent();
             if (IsCanonicalUrl(url))
                 result[url] = Fingerprint(new { Page = page, Ruling = profile["Disqualification"],
-                    Profile = ProfileFields.ToDictionary(field => field, field => profile[field]) });
+                    Profile = ProfileFields.ToDictionary(field => field, field => field == "IndexNowProofHash"
+                        ? JsonValue.Create(proofHashes[profile["AthleteSlug"]!.GetValue<string>()]) : profile[field]) });
         }
         // Match the rendered article, including linked names, against this scan's roster.
         if (articles.Length > 0)
@@ -76,7 +79,8 @@ public sealed class IndexNowContentSnapshot(
 
     internal static IReadOnlyDictionary<string, string> Build(JsonArray athletes, LeaderboardSnapshot leaderboard,
         IReadOnlyList<EventItem> events, IReadOnlyDictionary<string, string> pageHashes, JsonNode? challenge, DateTime asOf,
-        bool trackEveryPublicChange = false, IReadOnlyDictionary<string, PhenoStatsCalculator.Result>? stats = null)
+        bool trackEveryPublicChange = false, IReadOnlyDictionary<string, PhenoStatsCalculator.Result>? stats = null,
+        IReadOnlyDictionary<string, string>? proofHashes = null)
     {
         var source = athletes.OfType<JsonObject>().ToDictionary(a => a["AthleteSlug"]!.GetValue<string>(), StringComparer.Ordinal);
         stats ??= PhenoStatsCalculator.BuildAll(athletes, asOf.Date);
@@ -131,6 +135,7 @@ public sealed class IndexNowContentSnapshot(
                     field is "Biomarkers" or "Badges" && athlete[field] is JsonArray array
                         ? array.OrderBy(node => CanonicalSortKey(node, canonicalBytes), StringComparer.Ordinal).ToArray()
                         : (object?)athlete[field]);
+                if (proofHashes is not null) profile["IndexNowProofHash"] = proofHashes[row.Slug];
                 profile["MediaContact"] = row.MediaContact;
                 // Proof versions use file timestamps. Names/presence are public profile content;
                 // these storage URLs never enter the notification URL list.
