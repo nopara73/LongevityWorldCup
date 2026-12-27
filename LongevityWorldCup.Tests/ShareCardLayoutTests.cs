@@ -117,6 +117,78 @@ public sealed class ShareCardLayoutTests(TestWebApplicationFactory factory)
     }
 
     [Fact]
+    public async Task ConcurrentRequestsRepairAnEmptyCardWithoutLeavingPartialFiles()
+    {
+        using var workspace = CreateLeagueWorkspace();
+        var images = new PageOgImageService(new ImageEnvironment(workspace.Root), NullLogger<PageOgImageService>.Instance);
+        Assert.True(images.TryGetCurrentPayload("about", out var payload));
+        var path = (await images.EnsureRenderedImageAsync(payload))!;
+        var original = await File.ReadAllBytesAsync(path);
+        Assert.NotEmpty(original);
+        await File.WriteAllBytesAsync(path, []);
+
+        var paths = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => images.EnsureRenderedImageAsync(payload)));
+
+        Assert.All(paths, result => Assert.Equal(path, result));
+        Assert.Equal(original, await File.ReadAllBytesAsync(path));
+        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task RefreshingBortzKeepsTheSeparateBortzImprovementCard()
+    {
+        using var workspace = CreateLeagueWorkspace();
+        var images = new LeagueOgImageService(new ImageEnvironment(workspace.Root),
+            factory.Services.GetRequiredService<AthleteDataService>(), NullLogger<LeagueOgImageService>.Instance);
+        Assert.True(images.TryGetCurrentPayload("bortz-improvement", out var improvement));
+        Assert.True(images.TryGetCurrentPayload("bortz", out var bortz));
+
+        var sibling = (await images.EnsureRenderedImageAsync(improvement))!;
+        var original = await File.ReadAllBytesAsync(sibling);
+        var stale = (await images.EnsureRenderedImageAsync(bortz with { Signature = "0123456789ab" }))!;
+        var current = await images.EnsureRenderedImageAsync(bortz);
+
+        Assert.True(File.Exists(current));
+        Assert.False(File.Exists(stale));
+        Assert.True(File.Exists(sibling));
+        Assert.Equal(original, await File.ReadAllBytesAsync(sibling));
+    }
+
+    [Theory]
+    [InlineData("league")]
+    [InlineData("social")]
+    [InlineData("sidecar")]
+    public async Task ProofsAndExtraImagesAreNeverPortraits(string consumer)
+    {
+        using var workspace = CreateLeagueWorkspace();
+        const string slug = "fixture_athlete_0";
+        var folder = Path.Combine(workspace.Root, "athletes", slug);
+        Directory.Move(Path.Combine(workspace.Root, "athletes", "fixture-athlete-0"), folder);
+        File.Move(Path.Combine(folder, "fixture-athlete-0.png"),
+            Path.Combine(folder, consumer == "sidecar" ? slug + ".draft.png" : "proof_1.png"));
+
+        await using var isolated = new TestWebApplicationFactory(builder => builder.UseWebRoot(workspace.Root));
+        var athlete = isolated.Services.GetRequiredService<AthleteDataService>().GetAthleteSnapshot(slug)!;
+        Assert.Null(athlete["ProfilePic"]);
+        if (consumer == "sidecar") return;
+        Assert.Single(athlete["Proofs"]!.AsArray());
+
+        if (consumer == "social")
+        {
+            using var image = await isolated.Services.GetRequiredService<XImageService>().BuildSingleAthleteImageAsync(slug);
+            Assert.Null(image);
+        }
+        else
+        {
+            var images = isolated.Services.GetRequiredService<LeagueOgImageService>();
+            Assert.True(images.TryGetCurrentPayload("ultimate", out var payload));
+            var index = payload.Top3Slugs.ToList().IndexOf(slug);
+            Assert.InRange(index, 0, 2);
+            Assert.Null(payload.ProfilePaths![index]);
+        }
+    }
+
+    [Fact]
     public async Task LeagueRender_KeepsThePortraitsCapturedWithItsSignature()
     {
         using var workspace = CreateLeagueWorkspace();

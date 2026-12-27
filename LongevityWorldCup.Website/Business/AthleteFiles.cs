@@ -7,15 +7,19 @@ namespace LongevityWorldCup.Website.Business;
 // Linked into ApplicationReviewer so a preview checks the same files the website publishes.
 internal static class AthleteFiles
 {
-    internal static bool IsProfileImage(string path) =>
+    internal static bool IsProfileImage(string path, string folderName) =>
+        string.Equals(Path.GetFileNameWithoutExtension(path), folderName, StringComparison.OrdinalIgnoreCase) &&
         GetProfileImageExtensionPriority(Path.GetExtension(path)) != int.MaxValue;
 
-    internal static string? ProfileImage(string folder) =>
-        Directory.EnumerateFiles(folder, $"{Path.GetFileName(folder)}.*", SearchOption.TopDirectoryOnly)
-            .Where(IsProfileImage)
+    internal static string? ProfileImage(string folder)
+    {
+        var name = Path.GetFileName(folder);
+        return Directory.EnumerateFiles(folder, $"{name}.*", SearchOption.TopDirectoryOnly)
+            .Where(path => IsProfileImage(path, name))
             .OrderByDescending(File.GetLastWriteTimeUtc)
             .ThenBy(path => GetProfileImageExtensionPriority(Path.GetExtension(path)))
             .FirstOrDefault();
+    }
 
     private static int GetProfileImageExtensionPriority(string extension)
         => extension.ToLowerInvariant() switch

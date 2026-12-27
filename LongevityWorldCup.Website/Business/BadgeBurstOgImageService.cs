@@ -18,7 +18,7 @@ namespace LongevityWorldCup.Website.Business;
 /// every badge of the group, drawn as the site draws them, so a shared group arrives whole.
 /// </summary>
 public sealed partial class BadgeBurstOgImageService(
-    IWebHostEnvironment env, HighlightOgImageService highlights, DatabaseManager db,
+    IWebHostEnvironment env, DatabaseManager db,
     ILogger<BadgeBurstOgImageService> log)
 {
     private const int PortraitWidth = 420;
@@ -27,12 +27,11 @@ public sealed partial class BadgeBurstOgImageService(
     private const int MedalRows = 2;
 
     // Rendered from public data only, behind the route's own lookup.
-    private readonly string _cache = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(db.DbPath)!, "badge-previews");
+    private readonly ShareCardCache _renders = new(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(db.DbPath)!, "badge-previews"), log);
     private readonly Fonts _fonts = GetFonts(env.WebRootPath);
     private readonly string _logo = System.IO.Path.Combine(env.WebRootPath, "assets", "HdLogo.png");
     private readonly string _iconFont = System.IO.Path.Combine(env.WebRootPath, "vendor", "font-awesome", "6.7.2", "webfonts", "fa-solid-900.ttf");
     private readonly string _iconCss = System.IO.Path.Combine(env.WebRootPath, "vendor", "font-awesome", "6.7.2", "css", "all.min.css");
-    private readonly SemaphoreSlim _renderLock = new(1, 1);
     private readonly FileContentHashCache _hashes = new(StringComparer.Ordinal);
     private Lazy<(FontFamily Family, Dictionary<string, string> Glyphs)?>? _loadedIcons;
 
@@ -45,7 +44,7 @@ public sealed partial class BadgeBurstOgImageService(
     {
         if (shared.Group is not { } burst || !_fonts.Exist || !File.Exists(_logo) || !File.Exists(_iconFont) || !File.Exists(_iconCss))
             return null;
-        var portrait = highlights.PublishedPortrait(shared.Actor?.Portrait);
+        var portrait = GeneratedImage.PublishedPortrait(env.WebRootPath, shared.Actor?.Portrait);
         var headline = shared.Headline;
         var date = shared.Date + " UTC";
         var medals = string.Join('|', burst.Awards.Select(award => BadgeMedal.For(award).CacheKey));
@@ -58,34 +57,10 @@ public sealed partial class BadgeBurstOgImageService(
     internal string? BuildVersionedImageUrl(string siteBaseUrl, SharedHighlight shared) =>
         Plan(shared) is { } card ? $"{siteBaseUrl}/og/badges/{Uri.EscapeDataString(card.Burst.Id)}.png?v={card.Version}" : null;
 
-    internal async Task<string?> EnsureRenderedImageAsync(Card card, CancellationToken ct = default)
-    {
-        if (!_fonts.Exist || !File.Exists(_logo) || Icons() is null) return null;
-        var output = System.IO.Path.Combine(_cache, card.Version + ".png");
-        if (File.Exists(output)) return output;
-
-        await _renderLock.WaitAsync(ct);
-        try
-        {
-            if (File.Exists(output)) return output;
-            Directory.CreateDirectory(_cache);
-            var temp = ImageRenderFiles.CreateTempPath(output);
-            try
-            {
-                await RenderAsync(card, temp, ct);
-                ImageRenderFiles.Publish(temp, output);
-            }
-            finally
-            {
-                ImageRenderFiles.DeleteTemp(temp);
-            }
-            return output;
-        }
-        finally
-        {
-            _renderLock.Release();
-        }
-    }
+    internal Task<string?> EnsureRenderedImageAsync(Card card, CancellationToken ct = default) =>
+        !_fonts.Exist || !File.Exists(_logo) || Icons() is null
+            ? Task.FromResult<string?>(null)
+            : _renders.GetAsync(key: null, card.Version, card, RenderAsync, ct);
 
     private (FontFamily Family, Dictionary<string, string> Glyphs)? Icons()
     {

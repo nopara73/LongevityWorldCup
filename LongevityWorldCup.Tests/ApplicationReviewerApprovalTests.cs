@@ -175,6 +175,8 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
     public void ProfileEditDoesNotRevalidateOrReplaceHistory()
     {
         Seed(new JsonObject { ["Date"] = Draw, ["LymPc"] = 40d, ["NeutrophilPc"] = 61d });
+        var draft = Path.Combine(Folder, "sample.draft.png");
+        File.WriteAllText(draft, "unrelated");
         var before = JsonNode.Parse(File.ReadAllText(AthleteFile))!["Biomarkers"];
         var edit = Package("edit");
         Assert.True(Apply(edit, out var reason), reason);
@@ -183,6 +185,7 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
         Assert.Equal("edit", after["Why"]!.GetValue<string>());
         Assert.Equal("edit", File.ReadAllText(Path.Combine(Folder, "sample.png")));
         Assert.False(File.Exists(Path.Combine(Folder, "sample.jpg")));
+        Assert.Equal("unrelated", File.ReadAllText(draft));
     }
 
     [Fact]
