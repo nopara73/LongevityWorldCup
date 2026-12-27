@@ -16,7 +16,7 @@ public class SlackWebhookClient
         _log = log;
     }
 
-    public async Task SendAsync(string text, string? imageUrl = null, string? altText = null)
+    public async Task SendAsync(string text, string? imageUrl = null, string? altText = null, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_webhookUrl))
         {
@@ -36,7 +36,7 @@ public class SlackWebhookClient
         var payload = JsonSerializer.Serialize(body);
         using var req = new HttpRequestMessage(HttpMethod.Post, _webhookUrl);
         req.Content = new StringContent(payload, Encoding.UTF8, "application/json");
-        using var res = await _http.SendAsync(req);
+        using var res = await _http.SendAsync(req, cancellationToken);
         if (!res.IsSuccessStatusCode)
             throw new HttpRequestException($"Slack webhook returned HTTP {(int)res.StatusCode}.", null, res.StatusCode);
     }
