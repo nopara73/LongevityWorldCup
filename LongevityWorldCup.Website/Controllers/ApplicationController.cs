@@ -5,9 +5,6 @@ using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.AspNetCore.Mvc;
 using MimeKit;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Webp;
-using SixLabors.ImageSharp.Processing;
 using System.Diagnostics;
 using System.Globalization;
 using System.ComponentModel.DataAnnotations;
@@ -34,6 +31,7 @@ namespace LongevityWorldCup.Website.Controllers
     {
         private readonly IWebHostEnvironment _environment = environment ?? throw new ArgumentNullException(nameof(environment));
         private readonly ILogger<ApplicationController> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        private readonly ApplicationImages _images = new(logger);
         private readonly ApplicationSubmissionRetryStore _applicationSubmissionRetries = applicationSubmissionRetries ?? throw new ArgumentNullException(nameof(applicationSubmissionRetries));
         private readonly DiscountSignupReportService? _discountSignupReports = discountSignupReports;
         private readonly IBtcpayInvoiceClient _btcpayInvoices = btcpayInvoices;
@@ -103,89 +101,9 @@ namespace LongevityWorldCup.Website.Controllers
             return result;
         }
 
-        private const int MaxBase64Length = 10 * 1024 * 1024; // 10 MB
         private const int MaxProofImages = 37;
-        private const int ProfileImageMaxDimension = 2048;
-        private const int ProofImageMaxDimension = 2560;
-        private const int ExistingWebpProfilePassthroughBytes = 4 * 1024 * 1024;
-        private const int ExistingWebpProofPassthroughBytes = 2 * 1024 * 1024;
         private const string MightyKlausDiscountCode = DiscountCodes.MightyKlaus;
         private const decimal MightyKlausDiscountPercent = DiscountCodes.MightyKlausPercent;
-
-        // Helper method to parse Base64 image strings and extract bytes, content type, and extension
-        private static (byte[]? bytes, string? contentType, string? extension) ParseBase64Image(string base64String)
-        {
-            if (string.IsNullOrWhiteSpace(base64String) || base64String.Length > MaxBase64Length)
-            {
-                return (null, null, null);
-            }
-
-            try
-            {
-                var match = DataUriRegex().Match(base64String);
-                if (match.Success)
-                {
-                    string contentType = match.Groups["type"].Value;
-                    string base64Data = match.Groups["data"].Value;
-                    byte[] bytes = Convert.FromBase64String(base64Data);
-
-                    var detected = DetectImageFormat(bytes);
-                    if (detected.HasValue)
-                    {
-                        return (bytes, detected.Value.ContentType, detected.Value.Extension);
-                    }
-
-                    // Extract the extension from the content type
-                    string extension = contentType.Contains('/') ? contentType.Split('/')[1] : "bin";
-
-                    return (bytes, contentType, extension);
-                }
-            }
-            catch
-            {
-                // Ignore exceptions
-            }
-            return (null, null, null);
-        }
-
-        private static (string ContentType, string Extension)? DetectImageFormat(byte[] bytes)
-        {
-            if (bytes.Length >= 12
-                && bytes[0] == 0x52
-                && bytes[1] == 0x49
-                && bytes[2] == 0x46
-                && bytes[3] == 0x46
-                && bytes[8] == 0x57
-                && bytes[9] == 0x45
-                && bytes[10] == 0x42
-                && bytes[11] == 0x50)
-            {
-                return ("image/webp", "webp");
-            }
-
-            if (bytes.Length >= 8
-                && bytes[0] == 0x89
-                && bytes[1] == 0x50
-                && bytes[2] == 0x4E
-                && bytes[3] == 0x47
-                && bytes[4] == 0x0D
-                && bytes[5] == 0x0A
-                && bytes[6] == 0x1A
-                && bytes[7] == 0x0A)
-            {
-                return ("image/png", "png");
-            }
-
-            if (bytes.Length >= 3
-                && bytes[0] == 0xFF
-                && bytes[1] == 0xD8
-                && bytes[2] == 0xFF)
-            {
-                return ("image/jpeg", "jpg");
-            }
-
-            return null;
-        }
 
         [HttpPost("application")]
         [RequestSizeLimit(Middleware.ApplicationUploadLimitMiddleware.MaxBodyBytes)]
@@ -632,9 +550,9 @@ namespace LongevityWorldCup.Website.Controllers
 
                 // 1b) Save profile picture
                 string? applicationProfileImageId = null;
-                var hasSubmittedProfileImage = IsSubmittedImageData(applicantData.ProfilePic);
+                var hasSubmittedProfileImage = ApplicationImages.IsSubmittedImageData(applicantData.ProfilePic);
                 if (!string.IsNullOrWhiteSpace(applicantData.ProfilePic) && !hasSubmittedProfileImage
-                    && (!isEditSubmissionOnly || applicantData.ProfilePic.StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
+                    && (!isEditSubmissionOnly || applicantData.ProfilePic.AsSpan().TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
                 {
                     _logger.LogError(
                         "Application submission rejected because profile image was present but was not image data. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
@@ -646,8 +564,8 @@ namespace LongevityWorldCup.Website.Controllers
 
                 if (hasSubmittedProfileImage)
                 {
-                    var parsedProfile = ParseBase64Image(applicantData.ProfilePic!);
-                    if (parsedProfile.bytes is null)
+                    var parsedProfile = ApplicationImages.Decode(applicantData.ProfilePic);
+                    if (parsedProfile is null)
                     {
                         _logger.LogError(
                             "Application submission rejected because profile image could not be parsed. SubmissionId={SubmissionId} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
@@ -656,14 +574,14 @@ namespace LongevityWorldCup.Website.Controllers
                         return await ProfileBadRequestWithStatsAsync("profile_image_parse_failed", "Please choose your profile picture again.").ConfigureAwait(false);
                     }
 
-                    var profileImage = OptimizeProfileImage(parsedProfile, submissionId);
-                    if (!profileImage.Success)
-                        return await ProfileBadRequestWithStatsAsync("profile_image_processing_failed", profileImage.ErrorMessage ?? "Please choose your profile picture again.").ConfigureAwait(false);
+                    var profileImage = _images.OptimizeProfile(parsedProfile, submissionId);
+                    if (profileImage is null)
+                        return await ProfileBadRequestWithStatsAsync("profile_image_processing_failed", "The profile image could not be processed. Please upload a smaller image and try again.").ConfigureAwait(false);
 
                     // Match the published portrait after optimization, including on a recovered receipt.
                     if (!isEditSubmissionOnly && !isResultSubmissionOnly)
-                        applicationProfileImageId = Convert.ToHexStringLower(SHA256.HashData(profileImage.Bytes!));
-                    await System.IO.File.WriteAllBytesAsync(Path.Combine(athleteFolder, $"{folderKey}.{profileImage.Extension}"), profileImage.Bytes!, ct);
+                        applicationProfileImageId = Convert.ToHexStringLower(SHA256.HashData(profileImage.Bytes));
+                    await System.IO.File.WriteAllBytesAsync(Path.Combine(athleteFolder, $"{folderKey}.{profileImage.Extension}"), profileImage.Bytes, ct);
                 }
 
                 // 1c) Save each proof
@@ -672,8 +590,8 @@ namespace LongevityWorldCup.Website.Controllers
                     int idx = 1;
                     foreach (var b64 in applicantData.ProofPics)
                     {
-                        var parsedProof = ParseBase64Image(b64);
-                        if (parsedProof.bytes is null)
+                        var parsedProof = ApplicationImages.Decode(b64);
+                        if (parsedProof is null)
                         {
                             _logger.LogError(
                                 "Application submission rejected because proof image could not be parsed. SubmissionId={SubmissionId} ProofIndex={ProofIndex} ProofDataUrlLength={ProofDataUrlLength}",
@@ -683,16 +601,13 @@ namespace LongevityWorldCup.Website.Controllers
                             return await ProofBadRequestWithStatsAsync("proof_parse_failed", $"Proof image {idx} could not be read. Please upload a smaller image or PDF page and try again.", idx).ConfigureAwait(false);
                         }
 
-                        var proofImage = OptimizeProofImage(parsedProof, submissionId, idx);
-                        if (!proofImage.Success)
-                            return await ProofBadRequestWithStatsAsync("proof_processing_failed", proofImage.ErrorMessage ?? "Proof image could not be processed.", idx).ConfigureAwait(false);
+                        var proofImage = _images.OptimizeProof(parsedProof, submissionId, idx);
+                        if (proofImage is null)
+                            return await ProofBadRequestWithStatsAsync("proof_processing_failed", $"Proof image {idx} could not be processed. Please upload a smaller image or PDF page and try again.", idx).ConfigureAwait(false);
 
-                        if (proofImage.Bytes != null)
-                        {
-                            var proofName = $"proof_{idx}.{proofImage.Extension}";
-                            await System.IO.File.WriteAllBytesAsync(Path.Combine(athleteFolder, proofName), proofImage.Bytes!, ct);
-                            idx++;
-                        }
+                        var proofName = $"proof_{idx}.{proofImage.Extension}";
+                        await System.IO.File.WriteAllBytesAsync(Path.Combine(athleteFolder, proofName), proofImage.Bytes, ct);
+                        idx++;
                     }
 
                     await TrackApplicationProofEventAsync(
@@ -2059,7 +1974,7 @@ namespace LongevityWorldCup.Website.Controllers
             }
             else if (isEditSubmissionOnly)
             {
-                if (IsSubmittedImageData(applicantData.ProfilePic))
+                if (ApplicationImages.IsSubmittedImageData(applicantData.ProfilePic))
                     fields.Add("- Profile picture: new image submitted");
 
                 if (existing is { Count: > 0 })
@@ -2094,7 +2009,7 @@ namespace LongevityWorldCup.Website.Controllers
                 AddSubmittedField(fields, "Why", applicantData.Why);
                 if (applicantData.DateOfBirth is not null)
                     fields.Add("- Date of birth");
-                if (IsSubmittedImageData(applicantData.ProfilePic))
+                if (ApplicationImages.IsSubmittedImageData(applicantData.ProfilePic))
                     fields.Add("- Profile picture");
                 if (applicantData.Biomarkers?.Any() is true)
                     fields.Add($"- Biomarkers/results: {applicantData.Biomarkers.Count} record(s) submitted");
@@ -2306,12 +2221,6 @@ namespace LongevityWorldCup.Website.Controllers
                 : normalized[..maxLength] + "...";
         }
 
-        private static bool IsSubmittedImageData(string? value)
-        {
-            return !string.IsNullOrWhiteSpace(value)
-                && value.TrimStart().StartsWith("data:image/", StringComparison.OrdinalIgnoreCase);
-        }
-
         private static string BuildProfileUrl(HttpRequest request, string profileSlug)
         {
             if (request.Host.HasValue)
@@ -2507,160 +2416,6 @@ namespace LongevityWorldCup.Website.Controllers
             return DiscountCodes.Normalize(value);
         }
 
-        private ImageOptimizationResult OptimizeProfileImage((byte[]? bytes, string? contentType, string? extension) imageData, string submissionId)
-        {
-            return OptimizeImage(
-                imageData,
-                submissionId,
-                proofIndex: null,
-                maxDimension: ProfileImageMaxDimension,
-                webpQuality: null,
-                existingWebpPassthroughBytes: ExistingWebpProfilePassthroughBytes,
-                allowBoundedOriginalPassthrough: false,
-                userErrorMessage: "The profile image could not be processed. Please upload a smaller image and try again.");
-        }
-
-        private ImageOptimizationResult OptimizeProofImage((byte[]? bytes, string? contentType, string? extension) imageData, string submissionId, int proofIndex)
-        {
-            return OptimizeImage(
-                imageData,
-                submissionId,
-                proofIndex,
-                maxDimension: ProofImageMaxDimension,
-                webpQuality: 88,
-                existingWebpPassthroughBytes: ExistingWebpProofPassthroughBytes,
-                allowBoundedOriginalPassthrough: true,
-                userErrorMessage: $"Proof image {proofIndex} could not be processed. Please upload a smaller image or PDF page and try again.");
-        }
-
-        private ImageOptimizationResult OptimizeImage(
-            (byte[]? bytes, string? contentType, string? extension) imageData,
-            string submissionId,
-            int? proofIndex,
-            int maxDimension,
-            int? webpQuality,
-            int existingWebpPassthroughBytes,
-            bool allowBoundedOriginalPassthrough,
-            string userErrorMessage)
-        {
-            if (imageData.bytes == null || imageData.contentType == null || imageData.extension == null)
-            {
-                return ImageOptimizationResult.Failure(userErrorMessage);
-            }
-
-            try
-            {
-                if (allowBoundedOriginalPassthrough
-                    && CanPassThroughBoundedOriginalImage(imageData, maxDimension, existingWebpPassthroughBytes))
-                {
-                    return ImageOptimizationResult.Ok(imageData.bytes, imageData.contentType, imageData.extension);
-                }
-
-                // Load the image from bytes
-                using var inputStream = new MemoryStream(imageData.bytes);
-                using var image = ImageInput.Load(inputStream);
-
-                var webpEncoder = webpQuality.HasValue
-                    ? new WebpEncoder
-                    {
-                        FileFormat = WebpFileFormatType.Lossy,
-                        Quality = webpQuality.Value,
-                        SkipMetadata = true
-                    }
-                    : new WebpEncoder
-                    {
-                        FileFormat = WebpFileFormatType.Lossy,
-                        SkipMetadata = true
-                    };
-
-                using var outputStream = new MemoryStream();
-
-                image.Mutate(x => x.AutoOrient());
-                if (Math.Max(image.Width, image.Height) > maxDimension)
-                {
-                    image.Mutate(x => x.Resize(new ResizeOptions
-                    {
-                        Mode = ResizeMode.Max,
-                        Size = new SixLabors.ImageSharp.Size(maxDimension, maxDimension)
-                    }));
-                }
-
-                image.Save(outputStream, webpEncoder);
-
-                return ImageOptimizationResult.Ok(outputStream.ToArray(), "image/webp", "webp");
-            }
-            catch (Exception ex)
-            {
-                if (allowBoundedOriginalPassthrough
-                    && CanPassThroughBoundedOriginalImage(imageData, maxDimension, existingWebpPassthroughBytes))
-                {
-                    _logger.LogWarning(
-                        "Image optimization failed with {ExceptionType}: {ExceptionMessage}. Saving original submitted image. SubmissionId={SubmissionId} ProofIndex={ProofIndex} ContentType={ContentType} Extension={Extension} Bytes={Bytes}",
-                        ex.GetType().Name,
-                        TrimForLog(ex.Message, 160),
-                        submissionId,
-                        proofIndex,
-                        imageData.contentType,
-                        imageData.extension,
-                        imageData.bytes.Length);
-
-                    return ImageOptimizationResult.Ok(imageData.bytes, imageData.contentType, imageData.extension);
-                }
-
-                _logger.LogError(
-                    ex,
-                    "Image optimization failed. SubmissionId={SubmissionId} ProofIndex={ProofIndex} ContentType={ContentType} Extension={Extension} Bytes={Bytes}",
-                    submissionId,
-                    proofIndex,
-                    imageData.contentType,
-                    imageData.extension,
-                    imageData.bytes.Length);
-                return ImageOptimizationResult.Failure(userErrorMessage);
-            }
-        }
-
-        private static bool CanPassThroughBoundedOriginalImage(
-            (byte[]? bytes, string? contentType, string? extension) imageData,
-            int maxDimension,
-            int maxBytes)
-        {
-            if (imageData.bytes is null
-                || imageData.extension is null
-                || imageData.bytes.Length > maxBytes
-                || !(imageData.extension.Equals("png", StringComparison.OrdinalIgnoreCase)
-                    || imageData.extension.Equals("jpg", StringComparison.OrdinalIgnoreCase)
-                    || imageData.extension.Equals("jpeg", StringComparison.OrdinalIgnoreCase)
-                    || imageData.extension.Equals("webp", StringComparison.OrdinalIgnoreCase)))
-            {
-                return false;
-            }
-
-            try
-            {
-                using var inputStream = new MemoryStream(imageData.bytes);
-                var imageInfo = ImageInput.Identify(inputStream);
-                if (imageInfo is null
-                    || imageInfo.Width > maxDimension
-                    || imageInfo.Height > maxDimension
-                    || imageInfo.Metadata.ExifProfile is not null
-                    || imageInfo.Metadata.IptcProfile is not null
-                    || imageInfo.Metadata.XmpProfile is not null)
-                {
-                    return false;
-                }
-
-                return !imageData.extension.Equals("png", StringComparison.OrdinalIgnoreCase)
-                    || imageInfo.Metadata.GetPngMetadata().TextData.Count == 0;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        [GeneratedRegex(@"data:(?<type>.+?);base64,(?<data>.+)")]
-        protected static partial Regex DataUriRegex();
-
         private static bool IsValidDateOfBirth(DateOfBirthData dateOfBirth)
         {
             return dateOfBirth.Year is >= 1 and <= 9999
@@ -2737,15 +2492,6 @@ namespace LongevityWorldCup.Website.Controllers
             }
 
             return true;
-        }
-
-        private sealed record ImageOptimizationResult(bool Success, byte[]? Bytes, string? ContentType, string? Extension, string ErrorMessage)
-        {
-            public static ImageOptimizationResult Ok(byte[] bytes, string contentType, string extension)
-                => new(true, bytes, contentType, extension, "");
-
-            public static ImageOptimizationResult Failure(string errorMessage)
-                => new(false, null, null, null, errorMessage);
         }
     }
 
