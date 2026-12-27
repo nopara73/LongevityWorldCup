@@ -241,6 +241,7 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
                 FirstAttemptAtUtc = CASE WHEN @clear = 1 THEN NULL ELSE SocialDeliveries.FirstAttemptAtUtc END,
                 UpdatedAtUtc = @now
             WHERE (@status NOT IN ('review', 'pending') OR SocialDeliveries.Status = 'pending')
+              AND (@platform <> 'webpush' OR SocialDeliveries.Status = 'pending')
               AND (@unattempted = 0 OR (SocialDeliveries.Status = 'pending' AND SocialDeliveries.FirstAttemptAtUtc IS NULL));
             """;
         cmd.Parameters.AddWithValue("@id", id);
