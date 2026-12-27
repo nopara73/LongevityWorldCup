@@ -90,39 +90,55 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[data
     transition:scale var(--lwc-motion-base, 200ms) var(--lwc-ease-pop, ease), translate var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease);
 }
 
-/* 6) Phone rank rail: rank anchors along the edge, with a thumb that shows
-      the rank under the column heads. Only numbers, no new words. */
+/* Phone rank rail. The number stays in the pinned head while the marker
+   moves beside the jumps. Their 44px targets span the full track width. */
 .lb-rail{
-    position:fixed; z-index:3; right:4px; top:calc(var(--site-sticky-height, 52px) + 88px); bottom:48px; width:44px;
+    position:fixed; z-index:3; right:2px; top:calc(var(--site-sticky-height, 52px) + 88px); width:44px;
+    bottom:max(48px, env(safe-area-inset-bottom, 0px) + 48px);
     opacity:0; visibility:hidden; touch-action:none; user-select:none; -webkit-user-select:none;
-    transition:opacity var(--lwc-motion-base, 200ms) linear, visibility 0s linear var(--lwc-motion-base, 200ms);
+    translate:14px 0;
+    transition:opacity var(--lwc-motion-base, 200ms) linear, translate var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, cubic-bezier(.2,0,0,1)), visibility 0s linear var(--lwc-motion-base, 200ms);
 }
-.lb-rail.is-visible{ opacity:1; visibility:visible; transition-delay:0s; }
+.lb-rail.is-visible{ opacity:1; visibility:visible; translate:0 0; transition-delay:0s; }
 .lb-rail-track{ position:absolute; inset:12px 0; }
-.lb-rail-track::before{ content:""; position:absolute; top:0; bottom:0; right:8px; width:3px; border-radius:3px; background:var(--lwc-border); }
+.lb-rail-track::before{
+    content:""; position:absolute; top:0; bottom:0; right:6px; width:3px; border-radius:3px;
+    background:color-mix(in srgb, var(--lwc-border) 80%, transparent);
+    transition:width var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease), right var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease), background-color var(--lwc-motion-fast, 140ms) linear;
+}
+.lb-rail.is-scrubbing .lb-rail-track::before{ right:4px; width:7px; background:color-mix(in srgb, var(--lwc-accent) 22%, var(--lwc-border)); }
+.lb-rail-track::after{
+    content:""; position:absolute; top:var(--rank-position, 0%); right:2px; translate:0 -50%; pointer-events:none;
+    width:11px; height:11px; border-radius:var(--lwc-radius-pill, 999px);
+    background:var(--lwc-accent); box-shadow:0 0 0 2px var(--lwc-surface);
+}
+.lb-rail.is-scrubbing .lb-rail-track::after{ height:22px; }
 .lb-rail-tick{
-    position:absolute; right:0; translate:0 -50%; min-width:44px; min-height:44px; margin:0; padding:0 2px;
-    border:1px solid var(--lwc-border); border-radius:var(--lwc-radius-pill, 999px); background:var(--lwc-surface); color:var(--lwc-ink);
-    font-family:inherit; font-size:.75rem; font-weight:700; line-height:1.2; font-variant-numeric:tabular-nums; white-space:nowrap; cursor:pointer;
-    opacity:1;
+    position:absolute; right:0; translate:0 -50%; min-width:44px; min-height:44px; margin:0; padding:0 16px 0 0;
+    border:0; border-radius:0; background:transparent; box-shadow:none;
+    color:var(--lwc-muted, #52606d); text-align:right; cursor:pointer;
+    font-family:inherit; font-size:.68rem; font-weight:700; line-height:1.2; font-variant-numeric:tabular-nums; white-space:nowrap;
 }
-.lb-rail.is-scrubbing .lb-rail-tick, .lb-rail-tick.is-section{ opacity:1; }
-.lb-rail.is-scrubbing .lb-rail-tick:not(.is-section){
-    padding:3px 6px; border-radius:var(--lwc-radius-pill, 999px);
-    background:var(--lwc-surface); box-shadow:var(--lwc-shadow-sm); color:var(--lwc-ink);
-}
-.lb-rail-tick::after{ content:""; position:absolute; right:-7px; top:50%; width:5px; height:1px; background:var(--lwc-border-strong, var(--lwc-border)); }
-.lb-rail-tick.is-section{ background:transparent; border:0; }
-.lb-rail-tick.is-section::before{ content:""; display:block; width:9px; height:9px; margin:auto; border-radius:50%; background:var(--lwc-surface); box-shadow:inset 0 0 0 2px var(--lwc-accent); }
+.lb-rail-tick::after{ content:""; position:absolute; right:4px; top:50%; width:7px; height:2px; border-radius:2px; background:var(--lwc-border-strong, var(--lwc-border)); }
+.lb-rail-tick.is-section::before{ content:""; display:block; width:9px; height:9px; margin-left:auto; border-radius:50%; background:var(--lwc-surface); box-shadow:inset 0 0 0 2px var(--lwc-accent); }
 .lb-rail-tick.is-section::after{ content:none; }
-.lb-rail-thumb{
-    position:absolute; pointer-events:none; right:2px; translate:0 -50%;
-    min-width:28px; padding:4px 7px; box-sizing:border-box; border-radius:var(--lwc-radius-pill, 999px);
-    background:var(--lwc-accent); color:var(--lwc-on-accent); text-align:center;
-    font-size:.75rem; font-weight:800; line-height:1.2; font-variant-numeric:tabular-nums;
-    box-shadow:var(--lwc-shadow-sm);
+.lb-rail.is-scrubbing .lb-rail-tick:not(.is-section){ color:var(--lwc-ink); }
+.lb-rail:not(.is-scrubbing) .lb-rail-tick:active{
+    color:var(--lwc-accent); background:color-mix(in srgb, var(--lwc-accent) 14%, transparent); border-radius:var(--lwc-radius-sm, 4px);
 }
-.lb-rail.is-scrubbing .lb-rail-thumb{ scale:1.08; }
+.lb-rail-tick:focus-visible{ outline:2px solid var(--lwc-accent); outline-offset:-2px; border-radius:var(--lwc-radius-sm, 4px); }
+.lb-rail-thumb{
+    position:absolute; pointer-events:none; right:1px; translate:0 -50%;
+    min-width:36px; padding:4px 5px; box-sizing:border-box; border-radius:var(--lwc-radius-pill, 999px);
+    background:var(--lwc-accent); color:var(--lwc-on-accent); text-align:center;
+    font-size:.72rem; font-weight:800; line-height:1.2; font-variant-numeric:tabular-nums; white-space:nowrap;
+    box-shadow:0 2px 8px color-mix(in srgb, var(--lwc-accent) 35%, transparent);
+}
+.lb-rail-thumb::before{ content:"#"; font-size:.8em; }
+@media (forced-colors:active){
+    .lb-rail-track::before, .lb-rail-track::after, .lb-rail-tick.is-section::before { background:CanvasText; }
+    .lb-rail-thumb{ border:1px solid CanvasText; }
+}
 @media (min-width:769px){ .lb-rail{ display:none; } }
 
 /* Native fragments work on the first server paint. Hydration measures the
@@ -163,13 +179,13 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[id^=
     .lb-tab-ink.is-gliding{
         transition:transform var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease), width var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease), opacity var(--lwc-motion-fast, 140ms) linear;
     }
-    .lb-rail-thumb{ transition:scale var(--lwc-motion-fast, 140ms) var(--lwc-ease-pop, ease), translate var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease); }
+    html[data-lwc-motion="on"] .lb-rail-track::after{ transition:height var(--lwc-motion-fast, 140ms) var(--lwc-ease-pop, ease); }
 }
-html:not([data-lwc-motion="on"]) :is(.lb-rail, .lb-rail-thumb, .lb-tab-ink, .lb-head-progress),
+html:not([data-lwc-motion="on"]) :is(.lb-rail, .lb-tab-ink, .lb-head-progress),
 html:not([data-lwc-motion="on"]) main[data-leaderboard-page="full"] #athleteLeaderboard :is(thead, th, .portrait, .rank, .sponsor-coming-soon, .order-indicator svg),
 html:not([data-lwc-motion="on"]) main[data-leaderboard-page="full"] #athleteLeaderboard th::after{ transition:none !important; }
 @media (prefers-reduced-motion:reduce){
-    :is(.lb-rail, .lb-rail-thumb, .lb-tab-ink, .lb-head-progress),
+    :is(.lb-rail, .lb-tab-ink, .lb-head-progress),
     main[data-leaderboard-page="full"] #athleteLeaderboard :is(thead, th, .portrait, .rank, .sponsor-coming-soon, .order-indicator svg){ transition:none !important; }
 }
 
@@ -179,40 +195,7 @@ html:not([data-lwc-motion="on"]) main[data-leaderboard-page="full"] #athleteLead
     #athleteLeaderboard { --rail-clearance:40px; }
 }
 
-/* 7) The rank rail as an instrument.
-      It appears only once the column heads are pinned, so it never covers
-      the tabs or the intro, and hangs from just under them. At rest it is a
-      slim track with small rank marks; the thumb carries the rank under the
-      heads. Scrubbing widens the track and opens a balloon beside the thumb
-      with the portrait, rank and name of the athlete under it. Only numbers
-      and athletes' own names, no new words. */
-.lb-rail{
-    bottom:max(48px, env(safe-area-inset-bottom, 0px) + 48px);
-    width:44px; right:2px;
-    translate:14px 0;
-    transition:opacity var(--lwc-motion-base, 200ms) linear, translate var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, cubic-bezier(.2,0,0,1)), visibility 0s linear var(--lwc-motion-base, 200ms);
-}
-.lb-rail.is-visible{ translate:0 0; }
-.lb-rail-track::before{
-    right:6px; width:3px; background:color-mix(in srgb, var(--lwc-border) 80%, transparent);
-    transition:width var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease), right var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease), background-color var(--lwc-motion-fast, 140ms) linear;
-}
-.lb-rail.is-scrubbing .lb-rail-track::before{ right:4px; width:7px; background:color-mix(in srgb, var(--lwc-accent) 22%, var(--lwc-border)); }
-
-/* Marks: a small number and a notch on the track; the 44px target stays invisible. */
-.lb-rail-tick,
-.lb-rail.is-scrubbing .lb-rail-tick:not(.is-section){
-    min-width:44px; min-height:44px; padding:0 14px 0 0;
-    border:0; border-radius:0; background:transparent; box-shadow:none;
-    color:var(--lwc-muted, #52606d); font-size:.68rem; font-weight:700; text-align:right;
-}
-.lb-rail-tick::after{ right:4px; width:7px; height:2px; border-radius:2px; background:var(--lwc-border-strong, var(--lwc-border)); }
-.lb-rail.is-scrubbing .lb-rail-tick:not(.is-section){ color:var(--lwc-ink); }
-.lb-rail-tick:focus-visible{ outline:2px solid var(--lwc-accent); outline-offset:-2px; border-radius:var(--lwc-radius-sm, 4px); }
-
-.lb-rail-thumb{ right:0; min-width:30px; padding:3px 7px; box-shadow:0 2px 8px color-mix(in srgb, var(--lwc-accent) 35%, transparent); }
-
-/* The balloon: who is under the thumb, while scrubbing. */
+/* The athlete under the pointer, only while scrubbing. */
 .lb-rail-balloon{
     position:absolute; right:46px; translate:0 -50%;
     display:grid; grid-template-columns:36px minmax(0, 1fr); grid-template-rows:auto auto; column-gap:8px; align-items:center;
@@ -223,7 +206,9 @@ html:not([data-lwc-motion="on"]) main[data-leaderboard-page="full"] #athleteLead
     transition:opacity var(--lwc-motion-fast, 140ms) linear, scale var(--lwc-motion-fast, 140ms) var(--lwc-ease-pop, ease);
 }
 .lb-rail.is-scrubbing .lb-rail-balloon{ opacity:1; scale:1; }
-.lb-rail-balloon > img{ grid-row:1 / span 2; width:36px; height:36px; border-radius:50%; object-fit:cover; box-shadow:0 0 0 2px var(--lwc-accent); }
+.lb-rail-balloon::before, .lb-rail-balloon > img{ grid-area:1 / 1 / span 2 / 2; width:36px; height:36px; border-radius:50%; }
+.lb-rail-balloon:has(> img:not([hidden]))::before{ content:""; background:var(--lwc-surface-accent); box-shadow:inset 0 0 0 1px var(--lwc-border); }
+.lb-rail-balloon > img{ object-fit:cover; box-shadow:0 0 0 2px var(--lwc-accent); }
 .lb-rail-balloon > img[hidden]{ display:none; }
 .lb-rail-balloon > strong{ grid-column:2; color:var(--lwc-accent); font-size:.8rem; font-weight:800; line-height:1.1; font-variant-numeric:tabular-nums; }
 .lb-rail-balloon > span{ grid-column:2; min-width:0; font-size:.85rem; font-weight:600; line-height:1.2; overflow-wrap:anywhere; }

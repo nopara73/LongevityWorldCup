@@ -194,13 +194,17 @@ function initializeLeaderboardFeel(): void {
     const thumb = document.createElement("span");
     thumb.className = "lb-rail-thumb";
     thumb.setAttribute("aria-hidden", "true");
-    // While scrubbing, a balloon beside the thumb shows who is under it.
+    // While scrubbing, a balloon beside the pointer shows the selected athlete.
     const balloon = document.createElement("div");
     balloon.className = "lb-rail-balloon";
     balloon.setAttribute("aria-hidden", "true");
     const balloonPicture = document.createElement("img");
     balloonPicture.alt = "";
     balloonPicture.decoding = "async";
+    balloonPicture.addEventListener("load", () => {
+        if (balloonPicture.currentSrc === balloonPicture.src) balloonPicture.style.visibility = "";
+    });
+    balloonPicture.addEventListener("error", () => { balloonPicture.hidden = true; });
     const balloonRank = document.createElement("strong");
     const balloonName = document.createElement("span");
     balloon.append(balloonPicture, balloonRank, balloonName);
@@ -335,6 +339,48 @@ function initializeLeaderboardFeel(): void {
             && !document.querySelector("dialog[open], .modal[style*='display: block'], .sidebar-overlay.active");
     }
 
+    function showBalloon(current: HTMLTableRowElement, rank: string, position: number): void {
+        if (current !== balloonRow) {
+            balloonRow = current;
+            const portrait = current.querySelector<HTMLImageElement>("img.portrait");
+            const src = portrait?.currentSrc || portrait?.src || "";
+            balloonPicture.hidden = !src;
+            if (src && balloonPicture.src !== src) {
+                // Never pair the previous portrait with the next name while it loads.
+                balloonPicture.style.visibility = "hidden";
+                balloonPicture.src = src;
+            }
+            balloonRank.textContent = rank;
+            balloonName.textContent = current.dataset["athleteName"] || "";
+            finishBalloonMotion();
+            if (moving() && typeof balloonRank.animate === "function") {
+                try {
+                    balloonAnimation = balloonRank.animate([{ transform: "translateY(40%)", opacity: 0.2 }, { transform: "none", opacity: 1 }],
+                        { duration: 140, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+                } catch { /* Optional motion must not interrupt rank navigation. */ }
+            }
+        }
+        const halfBalloon = balloon.offsetHeight / 2;
+        const thumbTop = track.offsetTop + position * placedTrackHeight;
+        balloon.style.top = `${Math.max(halfBalloon, Math.min(rail.clientHeight - halfBalloon, thumbTop))}px`;
+    }
+
+    function currentIndex(line: number): number {
+        // A scrub can select the last row even if it can't reach the header.
+        let low = 0;
+        let high = railRows.length - 1;
+        if (scrubIndex !== null) return Math.min(scrubIndex, high);
+        while (low < high) {
+            const mid = (low + high) >> 1;
+            // The rank sits in the middle of the row. Once it passes under
+            // the head, a sliver of the portrait shouldn't keep it selected.
+            const row = railRows[mid]!.getBoundingClientRect();
+            if (row.top + row.height / 2 < line) low = mid + 1;
+            else high = mid;
+        }
+        return low;
+    }
+
     function syncRail(): void {
         railFrame = 0;
         // A short phone search temporarily uses a second body. Keep the
@@ -350,45 +396,21 @@ function initializeLeaderboardFeel(): void {
         const sticky = stickyTop();
         const headHeight = head.getBoundingClientRect().height;
         const line = sticky + headHeight + 8;
-        // Measure ticks, thumb and pointer positions against the same geometry.
+        // Keep the rank in the reserved end of the column head. Only the
+        // marker travels along the track, leaving every jump label readable.
         rail.style.top = `${Math.round(line + 4)}px`;
+        thumb.style.top = `${-12 - headHeight / 2}px`;
         if (!railActive(sticky, headHeight) || !placeTicks()) {
             hideRail();
             return;
         }
-        let low = 0;
-        let high = railRows.length - 1;
-        while (low < high) {
-            const mid = (low + high) >> 1;
-            if ((railRows[mid]?.getBoundingClientRect().bottom ?? 0) < line) low = mid + 1;
-            else high = mid;
-        }
-        // At the document's end, the selected scrub row may not be able to
-        // scroll all the way to the header. Keep its label under the pointer.
-        const selected = scrubIndex === null ? low : Math.min(scrubIndex, railRows.length - 1);
-        const current = railRows[selected];
-        const rank = current ? rankOf(current) : "";
+        const selected = currentIndex(line);
+        const current = railRows[selected]!;
+        const rank = rankOf(current);
+        const position = selected / (railRows.length - 1);
         if (thumb.textContent !== rank) thumb.textContent = rank;
-        const thumbTop = 12 + (selected / (railRows.length - 1)) * track.clientHeight;
-        thumb.style.top = `${thumbTop}px`;
-        if (current && current !== balloonRow) {
-            balloonRow = current;
-            const portrait = current.querySelector<HTMLImageElement>("img.portrait");
-            const src = portrait?.currentSrc || portrait?.src || "";
-            balloonPicture.hidden = !src;
-            if (src && balloonPicture.src !== src) balloonPicture.src = src;
-            balloonRank.textContent = rank;
-            balloonName.textContent = current.dataset["athleteName"] || "";
-            finishBalloonMotion();
-            if (scrubbing && moving() && typeof balloonRank.animate === "function") {
-                try {
-                    balloonAnimation = balloonRank.animate([{ transform: "translateY(40%)", opacity: 0.2 }, { transform: "none", opacity: 1 }],
-                        { duration: 140, easing: "cubic-bezier(0.2, 0, 0, 1)" });
-                } catch { /* Optional motion must not interrupt rank navigation. */ }
-            }
-        }
-        const halfBalloon = balloon.offsetHeight / 2;
-        balloon.style.top = `${Math.max(halfBalloon, Math.min(rail.clientHeight - halfBalloon, thumbTop))}px`;
+        track.style.setProperty("--rank-position", `${position * 100}%`);
+        if (scrubbing) showBalloon(current, rank, position);
         if (rail.inert) {
             rail.classList.add("is-visible");
             rail.inert = false;
