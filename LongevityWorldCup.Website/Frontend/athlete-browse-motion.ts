@@ -623,8 +623,10 @@
     modal.addEventListener("athlete-dialog-ready", () => playSafely(enterStep));
     observeContent();
 
-    reduced.addEventListener("change", () => {
-        if (!reduced.matches) return;
+    // Reading matches in a radar frame can consume Chromium's pending change
+    // for that query. Keep a separate listener so the profile slide stops too.
+    window.matchMedia(reduced.media).addEventListener("change", event => {
+        if (!event.matches) return;
         gateOpen = false;
         clearMotion();
         resetCounts();
