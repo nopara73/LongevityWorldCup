@@ -95,6 +95,30 @@ public sealed class DatabaseManager : IDisposable
         return 0;
     });
 
+    // NORMAL WAL commits can disappear on power loss. Persist checkout and
+    // dispatch state before contacting another system, then restore the shared policy.
+    internal T RunDurable<T>(Func<SqliteConnection, T> work) => Run(db =>
+    {
+        using var pragma = db.CreateCommand();
+        pragma.CommandText = "PRAGMA synchronous;";
+        var previous = Convert.ToInt32(pragma.ExecuteScalar());
+        if (previous >= 2) return work(db); // Already FULL or EXTRA.
+        pragma.CommandText = "PRAGMA synchronous=FULL;";
+        pragma.ExecuteNonQuery();
+        try { return work(db); }
+        finally
+        {
+            pragma.CommandText = $"PRAGMA synchronous={previous};";
+            pragma.ExecuteNonQuery();
+        }
+    });
+
+    internal void RunDurable(Action<SqliteConnection> work) => RunDurable(db =>
+    {
+        work(db);
+        return 0;
+    });
+
     public async Task<T> RunAsync<T>(Func<SqliteConnection, Task<T>> work, CancellationToken ct = default)
     {
         var outer = _operation.Value is not { Finished: false };

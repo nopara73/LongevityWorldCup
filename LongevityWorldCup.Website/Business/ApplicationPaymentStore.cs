@@ -13,7 +13,7 @@ public sealed class ApplicationPaymentStore
     public ApplicationPaymentStore(DatabaseManager database)
     {
         _database = database;
-        Write(db =>
+        _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
             command.CommandText = """
@@ -39,7 +39,7 @@ public sealed class ApplicationPaymentStore
             request.OrderId, null, config.BTCPayBaseUrl!.TrimEnd('/'), config.BTCPayStoreId!,
             request.BuyerName, request.BuyerEmail, request.Metadata["submissionType"]?.ToString(),
             now, now.AddMinutes(1), SubmissionId: request.Metadata.GetValueOrDefault("submissionId")?.ToString());
-        Write(db =>
+        _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
             command.CommandText = """
@@ -54,7 +54,7 @@ public sealed class ApplicationPaymentStore
     public void AttachInvoice(string orderId, string invoiceId)
     {
         // May race recovery by orderId after a slow provider response. Never replace a different invoice.
-        Write(db =>
+        _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
             command.CommandText = """
@@ -103,7 +103,7 @@ public sealed class ApplicationPaymentStore
         return (IReadOnlyList<string>)orders;
     });
 
-    internal ApplicationPaymentLease? TryClaim(string orderId, DateTimeOffset now) => Write(db =>
+    internal ApplicationPaymentLease? TryClaim(string orderId, DateTimeOffset now) => _database.RunDurable(db =>
     {
         using var command = db.CreateCommand();
         var token = Guid.NewGuid().ToString("N");
@@ -122,7 +122,7 @@ public sealed class ApplicationPaymentStore
     });
 
     internal void Save(ApplicationPaymentLease lease, ApplicationPayment payment, DateTimeOffset now, bool release = true)
-        => Write(db =>
+        => _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
             command.CommandText = """
@@ -141,25 +141,6 @@ public sealed class ApplicationPaymentStore
             if (command.ExecuteNonQuery() != 1)
                 throw new InvalidOperationException("Application payment lease expired or changed; refusing to dispatch or overwrite it.");
         });
-
-    private void Write(Action<SqliteConnection> work) => Write(db => { work(db); return 0; });
-
-    private T Write<T>(Func<SqliteConnection, T> work) => _database.Run(db =>
-    {
-        // NORMAL WAL commits can disappear on power loss. Flush payment/dispatch state before
-        // exposing checkout or contacting SMTP, without changing other services' write policy.
-        using var pragma = db.CreateCommand();
-        pragma.CommandText = "PRAGMA synchronous;";
-        var previous = Convert.ToInt32(pragma.ExecuteScalar());
-        pragma.CommandText = "PRAGMA synchronous=FULL;";
-        pragma.ExecuteNonQuery();
-        try { return work(db); }
-        finally
-        {
-            pragma.CommandText = $"PRAGMA synchronous={previous};";
-            pragma.ExecuteNonQuery();
-        }
-    });
 
     private static void BindPayment(SqliteCommand command, ApplicationPayment payment)
     {
