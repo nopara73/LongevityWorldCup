@@ -142,23 +142,20 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
                 stats.Count);
         }
 
-        _db.Run(sqlite =>
+        // Advance the comparison baseline only when its announcements can
+        // be saved too. Otherwise a retry would see no change to report.
+        var announcements = suppressBadgeEvents ? [] : badgeEvents.Select(item =>
+            (item.AthleteSlug, item.OccurredAtUtc, item.BadgeLabel, item.LeagueCategory, item.LeagueValue,
+                item.Place, item.BecameSoloOwner, item.ReplacedSlug, item.ReplacedSlugs)).ToArray();
+        _events.WriteBadgeAwards(announcements, (sqlite, tx) =>
         {
-            using var tx = sqlite.BeginTransaction();
-
             SuppressCorrectionAnnouncements(sqlite, tx, changedRules, correctedSlots);
-
             StoreAwardsIfChanged(sqlite, tx, awards);
             foreach (var (id, entries) in restorations)
                 EventDataService.StoreRestorations(sqlite, tx, id, entries);
 
             AthleteDataCorrections.CompleteBadgeBaselines(sqlite, tx, silentCorrections);
-            tx.Commit();
         });
-
-        if (restorations.Count > 0) _events.RefreshPublicEvents();
-        if (!suppressBadgeEvents)
-            CreateBadgeAwardEvents(badgeEvents);
     }
 
     private static CompetitionRuling.Restoration[] BuildRestorations(
@@ -759,16 +756,6 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         }
 
         return items;
-    }
-
-    private void CreateBadgeAwardEvents(IReadOnlyList<BadgeEventItem> items)
-    {
-        if (items.Count == 0)
-            return;
-
-        _events.CreateBadgeAwardEvents(
-            items.Select(i => (i.AthleteSlug, i.OccurredAtUtc, i.BadgeLabel, i.LeagueCategory, i.LeagueValue, i.Place, i.BecameSoloOwner, i.ReplacedSlug, i.ReplacedSlugs)),
-            skipIfExists: true);
     }
 
     private static string? TryGetStringNode(JsonObject o, string key)
