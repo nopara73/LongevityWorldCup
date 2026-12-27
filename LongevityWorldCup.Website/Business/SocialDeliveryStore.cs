@@ -87,9 +87,7 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
         cmd.CommandText = $"""
             SELECT e.Id, e.Type, e.Text, e.OccurredAt, e.Relevance, e.VisibleOnWebsite,
                    COALESCE(d.AttemptCount, 0), d.RecordKey, d.RecordJson, d.FirstAttemptAtUtc,
-                   CASE WHEN e.VisibleOnWebsite = 0 AND
-                     (e.XSkipReason = 'MissingAthlete' OR e.ThreadsSkipReason = 'MissingAthlete' OR e.FacebookSkipReason = 'MissingAthlete')
-                     THEN 1 ELSE 0 END
+                   {EventDataService.HiddenForMissingAthleteSql}
             FROM Events e LEFT JOIN SocialDeliveries d ON d.EventId = e.Id AND d.Platform = @platform
             WHERE (d.Status IS NULL OR d.Status = 'pending')
               AND {EventDataService.DeliverableEvent}
