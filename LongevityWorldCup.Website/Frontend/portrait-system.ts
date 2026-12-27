@@ -495,8 +495,8 @@ interface Window {
     }).observe(root, { childList: true, subtree: true, attributes: true,
         attributeFilter: ["src", "srcset", "alt", "data-athlete-name", "data-display-name", "data-lwc-image-role"] });
 
-    reduced.addEventListener("change", () => {
-        if (reduced.matches) {
+    window.matchMedia(reduced.media).addEventListener("change", event => {
+        if (event.matches) {
             clearDrift();
             document.querySelectorAll<HTMLImageElement>('img[data-lwc-portrait-state="developing"]').forEach(img => {
                 if (known.has(img) && isAthletePortrait(img)) setState(img, "ready");

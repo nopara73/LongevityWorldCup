@@ -1076,7 +1076,7 @@ interface Window {
     });
     observer.observe(root, { childList: true, subtree: true });
     window.addEventListener("resize", refresh, { passive: true });
-    reduced.addEventListener("change", cancelGestures);
+    window.matchMedia(reduced.media).addEventListener("change", cancelGestures);
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", refresh, { once: true });
     else refresh();

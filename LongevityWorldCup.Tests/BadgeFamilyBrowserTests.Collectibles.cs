@@ -110,8 +110,9 @@ public sealed partial class BadgeFamilyBrowserTests
         var chip = page.Locator("#collectible-fixture .badge-overflow-count");
         await chip.TapAsync();
         await Assertions.Expect(tip.Locator(".badge-tip-mini")).ToHaveCountAsync(32);
-        await page.Keyboard.PressAsync("Control+End");
-        await Assertions.Expect(tip.Locator(".badge-tip-row").Last).ToBeInViewportAsync();
+        await PhonePopupBottomBrowserTests.AssertEndSurvivesRefitAsync(tip.Locator(".badge-tip-content"),
+            () => page.SetViewportSizeAsync(390, 540));
+        await Assertions.Expect(tip.Locator(".badge-tip-row").Last).ToBeInViewportAsync(new() { Ratio = 1 });
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(chip).ToBeFocusedAsync();
     }

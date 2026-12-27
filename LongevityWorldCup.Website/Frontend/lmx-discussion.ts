@@ -236,8 +236,8 @@ interface Window {
         measure();
     }
 
-    reduced.addEventListener("change", () => {
-        if (reduced.matches) arrivals.forEach(animation => animation.cancel());
+    window.matchMedia(reduced.media).addEventListener("change", event => {
+        if (event.matches) arrivals.forEach(animation => animation.cancel());
     });
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });

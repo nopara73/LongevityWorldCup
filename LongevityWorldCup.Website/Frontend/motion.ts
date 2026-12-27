@@ -37,7 +37,10 @@ interface Window {
 (() => {
     if (window.LwcMotion) return;
     const root = document.documentElement;
+    // In Chromium a frame reading matches can consume the pending change for that list.
+    // Reserve the subscribed list for events, even while an interaction checks the current setting.
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const currentMotion = window.matchMedia(reduced.media);
     // Rows further than this outside the viewport snap: nobody sees them travel.
     const flipMargin = 160;
     const flipLimit = 80;
@@ -55,11 +58,11 @@ interface Window {
     }
 
     function enabled(): boolean {
-        return root.dataset["lwcMotion"] === "on" && !reduced.matches;
+        return root.dataset["lwcMotion"] === "on" && !currentMotion.matches;
     }
 
     function open(event: Event): void {
-        if (!event.isTrusted || reduced.matches) return;
+        if (!event.isTrusted || currentMotion.matches) return;
         root.dataset["lwcMotion"] = "on";
         window.removeEventListener("pointerdown", open, true);
         window.removeEventListener("keydown", open, true);
@@ -67,8 +70,8 @@ interface Window {
 
     window.addEventListener("pointerdown", open, true);
     window.addEventListener("keydown", open, true);
-    function preferenceChanged(): void {
-        if (!reduced.matches) return;
+    function preferenceChanged(event: MediaQueryListEvent): void {
+        if (!event.matches) return;
         delete root.dataset["lwcMotion"];
         for (const animation of ownedAnimations.values()) animation.cancel();
         ownedAnimations.clear();
@@ -256,6 +259,7 @@ interface Window {
     if (window.LwcWait) return;
     const root = document.documentElement;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const currentMotion = window.matchMedia(reduced.media);
     const selector = "button, [role='button'], a.button, .lmx-button";
     const properties = ["--lwc-wait-bg", "--lwc-wait-image", "--lwc-wait-fg", "--lwc-wait-border", "--lwc-wait-shadow"];
     interface ControlWait {
@@ -391,7 +395,7 @@ interface Window {
         // An instant response confirms without ever inserting a pending fill.
         if (wait.shown) wait.fill.setAttribute("data-lwc-wait-end", outcome);
         wait.timer = window.setTimeout(() => { clearControl(wait); refreshSync(); },
-            reduced.matches ? 0 : token("--lwc-wait-settle", 520));
+            currentMotion.matches ? 0 : token("--lwc-wait-settle", 520));
         refreshSync();
         return wait.done;
     }
@@ -440,7 +444,7 @@ interface Window {
             target.setAttribute("data-lwc-wait-region", "settle");
             previous.line.setAttribute("data-lwc-wait-end", "");
             previous.timer = window.setTimeout(() => { clearRegion(target, previous); refreshSync(); },
-                reduced.matches ? 0 : previous.settleMs);
+                currentMotion.matches ? 0 : previous.settleMs);
         }
         refreshSync();
     }
@@ -469,7 +473,7 @@ interface Window {
             root.setAttribute("data-lwc-sync", syncFailed ? "error" : "done");
             syncTimer = window.setTimeout(() => {
                 if (generation === syncGeneration) root.removeAttribute("data-lwc-sync");
-            }, reduced.matches ? 0 : token("--lwc-wait-settle", 520));
+            }, currentMotion.matches ? 0 : token("--lwc-wait-settle", 520));
         }
         if (!background.size) syncFailed = false;
     }
@@ -528,8 +532,8 @@ interface Window {
         if (!background.size || scrollFrame) return;
         scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; refreshSync(); });
     }, { passive: true });
-    function preferenceChanged(): void {
-        if (!reduced.matches) return;
+    function preferenceChanged(event: MediaQueryListEvent): void {
+        if (!event.matches) return;
         for (const wait of controls.values()) if (wait.ending) clearControl(wait);
         for (const [element, wait] of regions) if (wait.ending) clearRegion(element, wait);
         refreshSync();

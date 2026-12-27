@@ -93,8 +93,8 @@
     const PLAY_CARD_LAYOUT_QUERY = '(min-width: 761px) and (min-height: 600px)';
     const reducedPlayMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-    reducedPlayMotion.addEventListener('change', () => {
-        if (!reducedPlayMotion.matches || !document.querySelector('.play-hub-main')) return;
+    window.matchMedia(reducedPlayMotion.media).addEventListener('change', event => {
+        if (!event.matches || !document.querySelector('.play-hub-main')) return;
         document.querySelector('[data-dashboard-deal]')?.removeAttribute('data-dashboard-deal');
         cancelPlayPanelMotion();
         finishPlayStartIntro();

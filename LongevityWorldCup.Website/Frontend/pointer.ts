@@ -414,7 +414,9 @@ interface Window {
     ring.className = "lwc-focus-ring";
     ring.setAttribute("aria-hidden", "true");
     ring.hidden = true;
-    const ringExcludedHosts = "dialog:modal, [role='dialog'], [popover]:popover-open, .lwc-tip";
+    // Scrolling previews clip the link's own outline. A separate page-level
+    // halo would keep following that link over unrelated rows and headers.
+    const ringExcludedHosts = "dialog:modal, [role='dialog'], [popover]:popover-open, .lwc-tip, .lb-peek, .event-athlete-preview";
     let ringTarget: HTMLElement | null = null;
     let ringFrame = 0;
     let ringIdleFrames = 0;
@@ -512,12 +514,14 @@ interface Window {
         markKeyboardRow(target, modality === "keyboard");
         if (!(target instanceof HTMLElement) || tip.contains(target)) return;
         if (modality !== "keyboard") { hideRing(); return; }
+        // Escape returns focus from a scrollable tip without reopening it.
+        const returningFromTip = event.relatedTarget === tip && target === tipOwner;
         // :focus-visible is resolved after focusin in some engines; check next frame.
         requestAnimationFrame(() => {
             if (document.activeElement !== target || modality !== "keyboard") return;
             if (ringAllowed(target)) moveRing(target);
             else hideRing();
-            if (target.matches(":focus-visible") && !target.closest(tipExcluded)) scheduleTip(target, 650, "keyboard");
+            if (!returningFromTip && target.matches(":focus-visible") && !target.closest(tipExcluded)) scheduleTip(target, 650, "keyboard");
         });
     });
     document.addEventListener("focusout", event => {
@@ -680,13 +684,47 @@ interface Window {
         return true;
     }
 
+    // Native End can finish animating to the old limit after the keyboard,
+    // dock or sticky header has shortened the popup. Follow just this reading
+    // until the user moves on, including refits driven entirely by CSS.
+    function jumpInPopup(current: HTMLElement, end: boolean, ctrl: boolean): boolean {
+        const actions = ctrl && current.closest<HTMLElement>(".lwc-share, .athlete-share-menu, .site-menu-body");
+        const panel = actions || current.closest<HTMLElement>(".lwc-tip, .badge-tip-content, .search-reason-popover, .event-athlete-preview, .lb-peek");
+        // Tapping a badge can leave a collapsed caret in its title. Keep
+        // unmodified caret navigation, but allow Ctrl+End in the reading.
+        if (!panel || (!ctrl && hasTextSelection(panel)) || panel.scrollHeight <= panel.clientHeight) return false;
+        // Action menus keep their focused control in view on every refit.
+        if (actions) focusablesIn(actions).at(end ? -1 : 0)?.focus({ preventScroll: true });
+        panel.scrollTop = end ? panel.scrollHeight : 0;
+        if (!end) return true;
+
+        const listeners = new AbortController();
+        const stop = () => { observer.disconnect(); listeners.abort(); };
+        const observer = new ResizeObserver(() => {
+            if (!panel.contains(document.activeElement)) { stop(); return; }
+            panel.scrollTop = panel.scrollHeight;
+        });
+        observer.observe(panel);
+        for (const type of ["focusout", "keydown", "wheel", "pointerdown", "touchstart"]) {
+            panel.addEventListener(type, stop, { capture: true, passive: true, signal: listeners.signal });
+        }
+        return true;
+    }
+
     // Bubble phase on window: page handlers that already own these keys run
     // first and mark the event, and this layer then stays out of the way.
     window.addEventListener("keydown", event => {
-        if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        if (event.defaultPrevented || event.isComposing || event.metaKey || event.altKey || event.shiftKey) return;
+        const edge = event.key === "Home" || event.key === "End";
+        if (event.ctrlKey && !edge) return;
         const current = event.target;
         if (!(current instanceof HTMLElement) || current.closest(editable)) return;
         if (!window.getSelection()?.isCollapsed) return;
+        if (edge && jumpInPopup(current, event.key === "End", event.ctrlKey)) {
+            event.preventDefault();
+            return;
+        }
+        if (event.ctrlKey) return;
 
         if (event.key === "Escape") {
             hideTip(true);
@@ -721,8 +759,8 @@ interface Window {
         if (event.key !== "Escape" || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
         const owner = tipOwner;
         const tipFocused = tip.contains(document.activeElement);
-        hideTip(true);
         if (tipFocused && owner?.isConnected) { owner.focus({ preventScroll: true }); event.preventDefault(); }
+        hideTip(true);
         const before = document.activeElement;
         requestAnimationFrame(() => requestAnimationFrame(() => {
             if (event.defaultPrevented && document.activeElement !== before) { refreshRing(); pulseRing("return"); }
@@ -760,7 +798,7 @@ interface Window {
     window.addEventListener("pagehide", clearTransientState);
     document.addEventListener("visibilitychange", () => { if (document.hidden) clearTransientState(); });
     window.addEventListener("blur", hideRing);
-    reduced.addEventListener?.("change", () => {
+    window.matchMedia(reduced.media).addEventListener?.("change", () => {
         ring.classList.remove("is-gliding");
         tip.classList.remove("is-gliding");
         for (const animation of [...(ring.getAnimations?.() ?? []), ...(tip.getAnimations?.() ?? [])]) animation.cancel();

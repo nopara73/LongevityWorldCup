@@ -149,7 +149,7 @@ interface Window {
 
         window.LwcBioageDates = { refresh: () => sync(false) };
         window.addEventListener("pageshow", () => sync(false));
-        reduced.addEventListener("change", () => sync(false));
+        window.matchMedia(reduced.media).addEventListener("change", () => sync(false));
         sync(false);
     }
 

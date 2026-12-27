@@ -1,5 +1,7 @@
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Jobs;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -25,6 +27,40 @@ public sealed class SeasonAwardTests : IDisposable
         _factory.Services.GetRequiredService<SeasonFinalizerService>(); // Creates the real finish table.
         _db = _factory.Services.GetRequiredService<DatabaseManager>();
         _badges = _factory.Services.GetRequiredService<BadgeDataService>();
+    }
+
+    [Fact]
+    public async Task ScheduledRefreshRetriesMissingMedalsAndPublishesThemOnProfiles()
+    {
+        Finish(2026, 1, "finisher_1", "BortzAge");
+        var finalizer = _factory.Services.GetRequiredService<SeasonFinalizerService>();
+        var clock = new AfterClose();
+        finalizer.TryFinalizeActiveSeason(clock.GetUtcNow().UtcDateTime);
+        Execute("""
+            CREATE TRIGGER InterruptMedals BEFORE INSERT ON BadgeAwards WHEN NEW.BadgeLabel='S26'
+            BEGIN SELECT RAISE(ABORT, 'Interrupted medals'); END;
+            """);
+        await Assert.ThrowsAsync<SqliteException>(async () =>
+            await new SeasonFinalizerJob(finalizer, _badges, clock).Execute(null!));
+        Execute("DROP TRIGGER InterruptMedals;");
+
+        // Quartz creates a new job on the next scheduled run.
+        await new SeasonFinalizerJob(finalizer, _badges, clock).Execute(null!);
+        var profile = _factory.Services.GetRequiredService<AthleteDataService>().GetAthleteSnapshot("finisher_1")!;
+        var medal = Assert.Single(profile["Badges"]!.AsArray(), badge => badge!["Label"]!.GetValue<string>() == "S26");
+        Assert.Equal(1, medal!["Place"]!.GetValue<int>());
+
+        void Execute(string sql) => _db.Run(connection =>
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            command.ExecuteNonQuery();
+        });
+    }
+
+    private sealed class AfterClose : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(SeasonFinalizerService.ClosesAtUtc.AddMinutes(10));
     }
 
     [Fact]

@@ -1,43 +1,28 @@
-using System.Threading;
-using Quartz;
 using LongevityWorldCup.Website.Business;
+using Quartz;
 
-namespace LongevityWorldCup.Website.Jobs
+namespace LongevityWorldCup.Website.Jobs;
+
+[DisallowConcurrentExecution]
+public sealed class SeasonFinalizerJob : IJob
 {
-    [DisallowConcurrentExecution]
-    public sealed class SeasonFinalizerJob : IJob
+    private readonly SeasonFinalizerService _seasonFinalizer;
+    private readonly BadgeDataService _badges;
+    private readonly TimeProvider _clock;
+
+    public SeasonFinalizerJob(SeasonFinalizerService seasonFinalizer, BadgeDataService badges, TimeProvider? clock = null)
     {
-        private readonly SeasonFinalizerService _seasonFinalizer;
-        private readonly BadgeDataService _badges;
+        _seasonFinalizer = seasonFinalizer ?? throw new ArgumentNullException(nameof(seasonFinalizer));
+        _badges = badges ?? throw new ArgumentNullException(nameof(badges));
+        _clock = clock ?? TimeProvider.System;
+    }
 
-        private static int _badgesRefreshedAfterSeasonClose;
-
-        public SeasonFinalizerJob(SeasonFinalizerService seasonFinalizer, BadgeDataService badges)
-        {
-            _seasonFinalizer = seasonFinalizer ?? throw new ArgumentNullException(nameof(seasonFinalizer));
-            _badges = badges ?? throw new ArgumentNullException(nameof(badges));
-        }
-
-        public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var r = _seasonFinalizer.TryFinalizeActiveSeason(DateTime.UtcNow);
-
-            if (!r.IsDue)
-                return ValueTask.CompletedTask;
-
-            if (!r.AlreadyFinalized)
-            {
-                _badges.ComputeAndPersistAwards();
-                Interlocked.Exchange(ref _badgesRefreshedAfterSeasonClose, 1);
-                return ValueTask.CompletedTask;
-            }
-
-            if (Interlocked.CompareExchange(ref _badgesRefreshedAfterSeasonClose, 1, 0) == 0)
-                _badges.ComputeAndPersistAwards();
-
-            return ValueTask.CompletedTask;
-        }
+    public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var season = _seasonFinalizer.TryFinalizeActiveSeason(_clock.GetUtcNow().UtcDateTime);
+        if (season.IsDue)
+            _badges.RefreshMissingSeasonAwards(season.SeasonId);
+        return ValueTask.CompletedTask;
     }
 }

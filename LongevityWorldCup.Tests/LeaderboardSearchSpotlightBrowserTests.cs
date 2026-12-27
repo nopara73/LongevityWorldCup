@@ -561,6 +561,10 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         await Assertions.Expect(page.Locator("#site-sticky-header.visible:not([inert])")).ToBeVisibleAsync();
         await panel.PressAsync("Control+End");
         await page.WaitForFunctionAsync("() => { const e=document.querySelector('.search-reason-popover'); return e.scrollTop + e.clientHeight >= e.scrollHeight - 1; }");
+        await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 360, 120);
+        Assert.True(await panel.EvaluateAsync<bool>("e => e.scrollTop + e.clientHeight >= e.scrollHeight - 1"));
+        await page.Keyboard.PressAsync("Control+Home");
+        Assert.Equal(0, await panel.EvaluateAsync<double>("e => e.scrollTop"));
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(reason).ToBeFocusedAsync();
     }

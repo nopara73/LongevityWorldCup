@@ -122,6 +122,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_SITE_STATISTICS_TRACKING_JS}}"] = "/js/site-statistics-tracking.js",
         ["{{ASSET_SITE_WEBMANIFEST}}"] = "/versioned/assets/site.webmanifest",
         ["{{ASSET_TROLLFACE}}"] = "/assets/content-images/trollface.png",
+        ["{{ASSET_GMA_REACTIONS}}"] = "/assets/content-images/gma-reactions.svg",
         ["{{ASSET_AESTHETIC_SYSTEM_CSS}}"] = "/css/aesthetic-system.css",
         ["{{ASSET_TYPE_SYSTEM_CSS}}"] = "/css/type-system.css",
         ["{{ASSET_LAYOUT_SYSTEM_CSS}}"] = "/css/layout-system.css",

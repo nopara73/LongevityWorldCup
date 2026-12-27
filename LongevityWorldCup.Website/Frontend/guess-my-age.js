@@ -60,6 +60,7 @@ let gmaPortraitGlide = null;
 const gmaMotionEphemera = new Map();
 let gmaSparkController = null;
 let gmaBannerController = null;
+let gmaMiss = null;
 
 function cancelGmaPortraitGlide() {
     gmaPortraitGlide?.cancel();
@@ -68,6 +69,8 @@ function cancelGmaPortraitGlide() {
 
 function cancelGmaPresentation() {
     gmaPresentationGeneration += 1;
+    gmaMiss?.cancel();
+    gmaMiss = null;
     cancelGmaExactJackpot();
     cancelGmaTrollTakeover();
 
@@ -718,6 +721,7 @@ function prefersReducedGmaMotion() {
 window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener('change', event => {
     if (!event.matches) return;
     if (modalContent.classList.contains('guess-mode')) modalContent.classList.add('gma-motion-stopped');
+    gmaMiss?.finish();
     cancelGmaMotionEphemera();
     cancelGmaExactJackpot();
     cancelGmaProfileHandoff();
@@ -898,11 +902,201 @@ function startGmaResultPrelude(presentation) {
     });
 }
 
+// A miss uses the space vacated by the buttons. Draw in one fixed coordinate
+// system so resizing, text zoom and a hundred flying pills cost no layout reads.
+function makeGmaMiss(guess, actual, hasBanner) {
+    const older = guess > actual;
+    const years = Math.min(130, Math.abs(guess - actual));
+    const wild = years >= 10;
+    const icons = older ? ['🩸', '❤️', '💊'] : ['⏳', '💀', '🥊'];
+    const face = older ? (wild ? '😱' : '😳') : (wild ? '😂' : '👀');
+    const icon = document.createElement('span');
+    icon.className = 'gma-miss-icon';
+    icon.setAttribute('aria-hidden', 'true');
+
+    const scene = document.createElement('canvas');
+    scene.className = 'gma-miss-scene';
+    scene.setAttribute('aria-hidden', 'true');
+    scene.width = 1080;
+    scene.height = 300;
+    const image = new Image();
+    const sheet = document.createElement('canvas');
+    const context = scene.getContext('2d');
+    let frame = 0;
+    let started = 0;
+    let stopped = prefersReducedGmaMotion();
+
+    function draw(now) {
+        if (!started) started = now;
+        const t = stopped ? 2 : Math.min(2, (now - started) / 1000);
+        context.setTransform(3, 0, 0, 3, 0, 0);
+        context.clearRect(0, 0, 360, 100);
+        drawGmaMiss(context, sheet, older, wild, years, t);
+        if (t < 2) frame = requestAnimationFrame(draw);
+        else gmaCard.removeEventListener('pointerdown', finish);
+    }
+
+    function finish(event) {
+        event?.preventDefault();
+        stopped = true;
+        cancelAnimationFrame(frame);
+        if (scene.isConnected) draw(0);
+    }
+
+    function play() {
+        if (!context) return;
+        function start() {
+            // Rasterize the vector sheet once, not once per pill on every frame.
+            sheet.width = image.naturalWidth;
+            sheet.height = image.naturalHeight;
+            const tiles = sheet.getContext('2d');
+            if (!tiles) return;
+            tiles.drawImage(image, 0, 0);
+            gmaCard.appendChild(scene);
+            if (!stopped && !hasBanner) gmaCard.addEventListener('pointerdown', finish);
+            draw(performance.now());
+        }
+        if (image.complete && image.naturalWidth) start();
+        else image.onload = start;
+    }
+
+    function clearScene() {
+        image.onload = null;
+        cancelAnimationFrame(frame);
+        gmaCard.removeEventListener('pointerdown', finish);
+        scene.remove();
+    }
+
+    image.src = guessMyAgeAssets.reactions;
+    // Play the joke during travel when the first-guess or crowd stamp needs
+    // this same slot on landing. Plain misses keep the final pose on screen.
+    if (hasBanner && !stopped) play();
+    gmaSliderWrap.appendChild(icon);
+    return {
+        move(age, progress) {
+            icon.style.setProperty('--gma-frac', gmaRangeFraction(age));
+            const glyph = icons[Math.min(2, Math.floor(progress * 3))];
+            if (icon.textContent !== glyph) icon.textContent = glyph;
+        },
+        land() {
+            icon.style.setProperty('--gma-frac', gmaRangeFraction(clampGmaAge(actual)));
+            icon.textContent = face;
+            if (hasBanner) clearScene();
+            else play();
+        },
+        finish,
+        cancel() {
+            clearScene();
+            icon.remove();
+        }
+    };
+}
+
+function drawGmaMiss(ctx, sheet, older, wild, years, time) {
+    // Tiles in gma-reactions.svg are 200px square. Motion ends at two seconds.
+    const progress = (start, duration) => Math.min(1, Math.max(0, (time - start) / duration));
+    const ease = p => 1 - (1 - p) ** 3;
+    const arc = p => Math.sin(Math.PI * p);
+    function stamp(tile, x, y, size, angle = 0) {
+        if (size <= 0) return;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle * Math.PI / 180);
+        ctx.drawImage(sheet, tile * 200, 0, 200, 200, -size / 2, -size / 2, size, size);
+        ctx.restore();
+    }
+
+    if (older) {
+        const tip = ease(progress(0, .4));
+        const fall = ease(progress(.88, .56));
+        const x = wild ? 100 - 61 * fall : 143 - 10 * fall;
+        stamp(0, x, 45 + 15 * fall, 72 - (wild ? 11 : 2) * fall, -88 + 123 * tip + (wild ? 121 : -49) * fall);
+        const cap = progress(0, .5);
+        stamp(1, x + 63 * cap, 21 + 42 * cap - 30 * arc(cap), 23 * (1 - cap), 812 * cap);
+        if (wild) {
+            const brake = arc(progress(1.1, .34));
+            const van = -60 + 170 * ease(progress(.64, .65));
+            stamp(2, van, 55 - brake * 6, 94, brake * 9);
+            stamp(3, van + 4, 23 - brake * 6, 38 + 4 * Math.sin(time * 16));
+        }
+    } else {
+        const hit = progress(.47, .58);
+        const reach = progress(.26, .21) ** 3;
+        const retract = ease(progress(.51, .43));
+        const target = wild ? 100 : 116;
+        const glove = 301 - (270 - target) * reach * (1 - retract) - (wild ? 28 : 49) * retract;
+        ctx.beginPath();
+        ctx.moveTo(352, 53);
+        for (let i = 1; i <= 12; i++) {
+            ctx.lineTo(352 - (330 - glove) * i / 12, i % 2 ? 44 : 62);
+        }
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#8199a6';
+        ctx.stroke();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#d4e8ee';
+        ctx.stroke();
+        ctx.fillStyle = '#8199a6';
+        ctx.fillRect(348, 36, 10, 34);
+        ctx.save();
+        ctx.translate(glove, 53);
+        ctx.scale(-1, 1);
+        stamp(7, 0, 0, (wild ? 84 : 65) + 12 * arc(progress(.28, .33)), wild ? -10 : 0);
+        ctx.restore();
+        const knockedOut = wild && hit > 0;
+        const x = target - (wild ? 39 * ease(hit) : 25 * arc(hit));
+        const y = 57 - (wild ? 20 : 9) * arc(hit) + (wild ? 5 : 0) * ease(hit);
+        stamp(knockedOut ? 9 : 8, x, y, knockedOut ? 68 : 77, wild ? -446 * ease(hit) : -25 * arc(hit));
+        const flash = progress(.44, .25);
+        if (flash < 1) stamp(10, target, 45, (wild ? 94 : 55) * arc(flash));
+        if (knockedOut) {
+            const orbit = progress(.68, .33);
+            ctx.beginPath();
+            ctx.ellipse(x, 20, 27 * orbit, 6 * orbit, -.13, 0, Math.PI * 2);
+            ctx.strokeStyle = '#ffde6f';
+            ctx.stroke();
+            for (let i = 0; i < 3; i++) {
+                const angle = time * 7 + i * 2 * Math.PI / 3;
+                stamp(11, x + Math.cos(angle) * 27, 20 + Math.sin(angle) * 6, 17 * orbit, time * 200);
+            }
+        }
+    }
+
+    // One pill or star per year. The three orbiting stars count toward a KO.
+    // A row two pieces shorter than the last needs r * (columns - r + 1) slots.
+    const count = years - (!older && wild ? 3 : 0);
+    const rows = Math.ceil(Math.sqrt(count / 2.5));
+    const columns = Math.ceil(count / rows) + rows - 1;
+    const step = Math.min(older ? 36 : 25, (older ? (wild ? 196 : 142) : 115) / Math.max(1, columns - 1));
+    const size = Math.min(older ? 35 : 24, step * (older ? 1.34 : 1.1));
+    const bottom = 96 - size * .45;
+    const lift = Math.min(size * .82, (bottom - 16) / Math.max(1, rows - 1));
+    const center = older ? (wild ? 243 : 219) : (wild ? 171 : 181);
+    for (let i = 0, row = 0; row < rows && i < count; row++) {
+        const length = Math.min(columns - 2 * row, count - i);
+        for (let column = 0; column < length; column++, i++) {
+            const delay = (older ? .26 : .47) + Math.min(.18, .68 / count) * i;
+            const p = progress(delay, .6 + .14 * gmaJackpotUnit(i, 3));
+            if (!p) continue;
+            const from = older ? (wild ? 125 : 168) : 112;
+            const x = center + (column - (length - 1) / 2) * step + (wild ? 4 * gmaJackpotUnit(i, 5) - 2 : 0);
+            const z = Math.min(1, p / .75);
+            const y = 49 + (bottom - lift * row - 49 - (wild ? 3 * gmaJackpotUnit(i, 4) : 0)) * z
+                - (12 + 20 * gmaJackpotUnit(i, 2)) * arc(z) - 6 * arc(Math.max(0, p * 4 - 3));
+            const tile = older ? 4 + i % 3 : (i % 7 === 2 ? 12 : 11);
+            stamp(tile, from + (x - from) * p, y, size * Math.min(1, p * 6),
+                (older ? (i % 2 ? 27 : -34) : i * 11) - 240 * (1 - p));
+        }
+    }
+}
+
 function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
     if (!isCurrentGmaPresentation(presentation)) return Promise.resolve(false);
 
     const roundedStart = Math.round(clampGmaAge(startAge));
     positionGmaRevealBubble(realBubble, roundedStart);
+    gmaMiss?.move(roundedStart, 0);
     realBubble.dataset.revealPhase = 'staged';
 
     function settleReveal() {
@@ -976,6 +1170,8 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
         function finishReveal(shouldSettle) {
             if (isFinished) return;
             isFinished = true;
+            gmaCard.removeEventListener('pointerdown', skipRun);
+            gmaCard.removeEventListener('keydown', skipRun);
             if (revealTimer) window.clearTimeout(revealTimer);
             if (revealFallbackTimer) window.clearTimeout(revealFallbackTimer);
             clearMotionListener();
@@ -988,6 +1184,15 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
 
         function cancelReveal() {
             finishReveal(false);
+        }
+
+        function skipRun(event) {
+            if (event.type === 'keydown' && (event.repeat || event.altKey || event.ctrlKey || event.metaKey
+                || (event.key !== 'Enter' && event.key !== ' '))) return;
+            if (performance.now() - runStartedAt < 400) return;
+            event.preventDefault();
+            gmaMiss?.finish();
+            finishReveal(true);
         }
 
         function handleMotionChange(event) {
@@ -1024,6 +1229,7 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
                 realBubble.dataset.revealPhase = segment.phase;
                 realBubble.classList.toggle('is-returning', segment.phase === 'return');
                 positionGmaRevealBubble(realBubble, currentAge);
+                gmaMiss?.move(currentAge, completedSteps / totalSteps);
                 scheduleNextTick();
             }, delay);
         }
@@ -1035,6 +1241,11 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
             } else if (typeof motionQuery.addListener === 'function') {
                 motionQuery.addListener(handleMotionChange);
             }
+        }
+        const runStartedAt = performance.now();
+        if (gmaMiss) {
+            gmaCard.addEventListener('pointerdown', skipRun);
+            gmaCard.addEventListener('keydown', skipRun);
         }
         realBubble.classList.add('is-travelling');
         realBubble.dataset.revealPhase = segments[0]?.phase || 'direct';
@@ -2193,6 +2404,14 @@ gmaSubmitBtn.addEventListener('click', async function () {
         gmaSliderWrap.appendChild(realBubble);
 
         gmaBubble.classList.add('gma-bubble-inactive');
+        if (userError) {
+            try {
+                gmaMiss = makeGmaMiss(userGuess, realAge, isFirstGuess || beatCrowd);
+            } catch (error) {
+                // Optional art cannot turn a completed guess into a retry.
+                console.warn('Could not prepare the Guess My Age reaction.', error);
+            }
+        }
         const revealCompleted = await animateActualAgeReveal(
             realBubble,
             userGuess,
@@ -2209,6 +2428,7 @@ gmaSubmitBtn.addEventListener('click', async function () {
             ? 16000
             : 5000;
         try {
+            gmaMiss?.land();
             if (userError === 0) {
                 gmaCard.classList.add('celebrate-exact');
                 popBanner(true, false, outcomeDwell);

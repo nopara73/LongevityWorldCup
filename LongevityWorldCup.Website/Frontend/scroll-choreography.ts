@@ -305,7 +305,7 @@
         }
         document.addEventListener('focusin', event => { if (!pointerDown) finishInteractionEntrance(event); }, true);
         document.addEventListener('click', finishInteractionEntrance, { capture: true, passive: true });
-        reduce.addEventListener?.('change', () => { if (reduce.matches) releaseAll(); });
+        window.matchMedia(reduce.media).addEventListener?.('change', event => { if (event.matches) releaseAll(); });
         window.addEventListener('pageshow', event => { if (event.persisted) releaseAll(); });
         window.addEventListener('pagehide', releaseAll);
     }

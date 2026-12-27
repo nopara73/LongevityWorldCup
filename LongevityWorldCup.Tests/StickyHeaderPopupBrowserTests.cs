@@ -49,7 +49,15 @@ public sealed class StickyHeaderPopupBrowserTests(PlaywrightBrowserFixture brows
         var popup = page.Locator(panel);
         await Assertions.Expect(popup).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#site-sticky-header.visible")).ToHaveCountAsync(0);
-        await page.EvaluateAsync("() => window.releaseHeader()");
+        if (panel == "#leaderboard-peek")
+        {
+            await page.Keyboard.PressAsync("Tab");
+            await Assertions.Expect(popup.Locator(".lb-peek-top")).ToBeFocusedAsync();
+            await PhonePopupBottomBrowserTests.AssertEndSurvivesRefitAsync(popup, () => page.EvaluateAsync("() => window.releaseHeader()"));
+            await page.Keyboard.PressAsync("Control+Home");
+            await AssertMidpointSurvivesRefitAsync(popup);
+        }
+        else await page.EvaluateAsync("() => window.releaseHeader()");
         await AssertClearsHeaderAsync(popup);
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(owner).ToBeFocusedAsync();
@@ -84,6 +92,19 @@ public sealed class StickyHeaderPopupBrowserTests(PlaywrightBrowserFixture brows
         Assert.True(await tip.EvaluateAsync<bool>("e => !e.closest('[inert]') && e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth"));
         await AssertClearsHeaderAsync(tip, header);
         await Assertions.Expect(owner).ToBeFocusedAsync();
+    }
+
+    internal static async Task AssertMidpointSurvivesRefitAsync(ILocator preview)
+    {
+        Assert.True(await preview.EvaluateAsync<bool>("""
+            e => e.contains(document.activeElement) && getComputedStyle(document.activeElement).outlineStyle !== 'none'
+                && !document.querySelector('.lwc-focus-ring.is-on')
+            """), "The link needs an outline clipped by its preview, without a detached halo over the page.");
+        // Measuring an unconstrained card during a refit must not reset its own scrolling.
+        var middle = await preview.EvaluateAsync<double>("e => { e.scrollTop = (e.scrollHeight - e.clientHeight) / 2; return e.scrollTop; }");
+        Assert.True(middle > 0);
+        await preview.Page.EvaluateAsync("() => window.dispatchEvent(new Event('lwc:sticky-header-change'))");
+        Assert.Equal(middle, await preview.EvaluateAsync<double>("e => e.scrollTop"));
     }
 
     internal static Task PositionAsync(ILocator owner, int y) => owner.EvaluateAsync("""
