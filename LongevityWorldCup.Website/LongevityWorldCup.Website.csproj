@@ -10,6 +10,9 @@
     <DocumentationPageGeneratorProject>$(RepositoryRoot)/LongevityWorldCup.MarkdownPageGenerator/LongevityWorldCup.MarkdownPageGenerator.csproj</DocumentationPageGeneratorProject>
     <DocumentationPageGeneratorDll>$(RepositoryRoot)/LongevityWorldCup.MarkdownPageGenerator/bin/$(Configuration)/net10.0/LongevityWorldCup.MarkdownPageGenerator.dll</DocumentationPageGeneratorDll>
     <BuildFrontend Condition="'$(BuildFrontend)' == ''">true</BuildFrontend>
+    <!-- Runtime files belong to the host and can change during a build. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);AppData/**;wwwroot/generated/**;wwwroot/athletes/*.zip</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);config.json;config.json.bak*;runtime-config.json;smtp-credentials.json;smtp-token/**;lwc-telegram</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,10 +31,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="AppData\**" />
-    <Content Remove="AppData\**" />
-    <EmbeddedResource Remove="AppData\**" />
-    <None Remove="AppData\**" />
     <None Update="Scripts\custom_event.sh">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
