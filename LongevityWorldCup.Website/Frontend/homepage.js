@@ -721,6 +721,7 @@ async function copyBitcoinAddress() {
     }
 
     const attempt = ++bitcoinCopyAttempt;
+    const focus = document.activeElement;
     let copied = false;
     try {
         if (typeof navigator.clipboard?.writeText === 'function') {
@@ -729,7 +730,7 @@ async function copyBitcoinAddress() {
         }
     } catch (_) { /* Try the selection-based fallback below. */ }
     // A late permission response must not replace a newer confirmation or selection.
-    if (attempt !== bitcoinCopyAttempt) return;
+    if (attempt !== bitcoinCopyAttempt || document.activeElement !== focus) return;
 
     const addressStub = bitcoinCopyButton.closest('.btc-address');
     const copyIcon = bitcoinCopyButton.querySelector('i');

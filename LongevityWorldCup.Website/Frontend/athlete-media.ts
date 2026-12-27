@@ -425,12 +425,13 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     let copyTimer = 0;
     async function copyLink(button: HTMLElement, story: Story) {
         const attempt = ++copyAttempt;
-        window.clearTimeout(copyTimer);
+        const focus = document.activeElement;
         const url = new URL(link(story), location.origin).href;
         const feedback = select(dialog, '.am-feedback');
         try {
             await navigator.clipboard.writeText(url);
             if (copyAttempt !== attempt || !button.isConnected) return;
+            window.clearTimeout(copyTimer);
             button.innerHTML = icon('check', 19);
             feedback.textContent = 'Link copied';
             copyTimer = window.setTimeout(() => {
@@ -438,7 +439,8 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
                 feedback.textContent = '';
             }, 1800);
         } catch {
-            if (copyAttempt !== attempt || !button.isConnected) return;
+            if (copyAttempt !== attempt || !button.isConnected || document.activeElement !== focus) return;
+            window.clearTimeout(copyTimer);
             button.innerHTML = icon('link', 19);
             const input = document.createElement('input');
             input.readOnly = true;

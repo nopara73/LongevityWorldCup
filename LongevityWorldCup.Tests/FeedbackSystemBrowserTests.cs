@@ -248,6 +248,14 @@ public sealed class FeedbackSystemBrowserTests(
         await Assertions.Expect(page.Locator("#btcAddressLink")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#bitcoinCopyButton i")).ToHaveClassAsync("fas fa-copy");
         Assert.False(await page.Locator(".btc-address").EvaluateAsync<bool>("e => e.classList.contains('is-copied')"));
+
+        // Showing a late confirmation would hide the address the reader just selected.
+        await page.EvaluateAsync("() => { navigator.clipboard.writeText = () => new Promise(resolve => window.copied = resolve); }");
+        await page.Locator("#bitcoinCopyButton").PressAsync("Enter");
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(page.Locator("#btcAddressLink")).ToBeFocusedAsync();
+        await page.EvaluateAsync("() => window.copied()");
+        await Assertions.Expect(page.Locator("#btcAddressLink")).ToBeFocusedAsync();
     }
 
     [Theory]

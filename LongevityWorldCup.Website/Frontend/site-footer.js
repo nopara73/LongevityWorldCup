@@ -48,18 +48,22 @@
     // The dialog clones the footer on first open. Handle both before the menu
     // closes on navigation, and leave the support link usable without clipboard access.
     let copyTimer;
+    let copyAttempt = 0;
     document.addEventListener('click', async event => {
         const link = event.target instanceof Element && event.target.closest('.footer-integrations a[data-mcp-url]');
         if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
             event.shiftKey || event.altKey || !navigator.clipboard?.writeText) return;
 
         event.preventDefault();
+        const attempt = ++copyAttempt;
+        const focus = document.activeElement;
         try {
             await navigator.clipboard.writeText(link.dataset.mcpUrl);
         } catch {
-            location.assign(link.href);
+            if (attempt === copyAttempt && link.isConnected && document.activeElement === focus) location.assign(link.href);
             return;
         }
+        if (attempt !== copyAttempt || !link.isConnected) return;
         link.classList.add('is-copied');
         link.parentElement.querySelector('[role="status"]').textContent = 'MCP URL copied';
         clearTimeout(copyTimer);

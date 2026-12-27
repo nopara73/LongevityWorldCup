@@ -18,6 +18,38 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     protected override bool UseIsolatedApplicationPerTest => true;
 
     [Fact]
+    public async Task Dashboard_LateCopiesCannotReplaceNewerFeedbackOrReportTheWrongFilters()
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await RoutePagedDashboardAsync(page, []);
+        await page.GotoAsync("/internal/site-statistics.html?tab=Onboarding+Diagnostics");
+        var status = page.Locator("#statsStatus");
+        await Assertions.Expect(page.Locator("#statsExport")).ToBeEnabledAsync();
+        await page.EvaluateAsync("""
+            () => {
+                window.copies = [];
+                Object.defineProperty(navigator, 'clipboard', { value: {
+                    writeText: () => new Promise((resolve, reject) => copies.push({ resolve, reject }))
+                }});
+            }
+            """);
+        var copy = page.Locator("#copyLink");
+        await copy.ClickAsync();
+        await copy.ClickAsync();
+        await page.EvaluateAsync("copies[1].resolve()");
+        await page.EvaluateAsync("copies[0].reject()");
+        await Assertions.Expect(status).ToHaveTextAsync("Copied dashboard link.");
+        await copy.ClickAsync();
+        await page.Locator("#statsRange").SelectOptionAsync("30d");
+        await Assertions.Expect(status).ToContainTextAsync("30 days");
+        var report = await status.InnerTextAsync();
+        await page.EvaluateAsync("copies[2].resolve()");
+        Assert.Equal(report, await status.InnerTextAsync());
+    }
+
+    [Fact]
     public async Task Dashboard_DefaultUrlStaysCleanAndOnlyChangedFiltersRoundTrip()
     {
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });

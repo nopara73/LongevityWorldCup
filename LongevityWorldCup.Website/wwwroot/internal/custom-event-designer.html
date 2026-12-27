@@ -2379,34 +2379,39 @@
             copySecretHashBtn.disabled = !secretHashOutput.value;
         }
 
+        let secretHashVersion = 0;
+
         function clearGeneratedSecretHash() {
+            ++secretHashVersion;
             secretHashOutput.value = "";
             secretHashOutput.hidden = true;
+            refreshCopyState();
             setSecretHashStatus("", "");
             updateSecretHashControls();
         }
 
         async function generateSecretHash() {
+            clearGeneratedSecretHash();
             if (!designerSecretInput.value) {
-                clearGeneratedSecretHash();
                 setSecretHashStatus("Enter a secret first.", "error");
                 return;
             }
 
+            const version = secretHashVersion;
             generateSecretHashBtn.disabled = true;
             setSecretHashStatus("Generating...", "");
 
             try {
-                secretHashOutput.value = await buildDesignerSecretHash(designerSecretInput.value);
+                const result = await buildDesignerSecretHash(designerSecretInput.value);
+                if (version !== secretHashVersion) return;
+                secretHashOutput.value = result;
                 secretHashOutput.hidden = false;
                 setSecretHashStatus("Hash generated.", "success");
             } catch (error) {
-                secretHashOutput.value = "";
-                secretHashOutput.hidden = true;
+                if (version !== secretHashVersion) return;
                 setSecretHashStatus(error && error.message ? error.message : "Could not generate hash.", "error");
-            } finally {
-                updateSecretHashControls();
             }
+            updateSecretHashControls();
         }
 
         async function copySecretHash() {

@@ -170,17 +170,22 @@ const eventsPageAssets = document.currentScript.dataset;
     function permalink(path) {
         return `<a class="event-permalink" href="${esc(path)}" target="_top" aria-label="Copy link to this highlight" title="Copy link"><i class="fa-solid fa-link" aria-hidden="true"></i></a>`;
     }
+    // A late denial must not navigate away from a newer choice on another row.
+    let permalinkAttempt = 0;
     async function copyPermalink(event) {
         if (event.button || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || !navigator.clipboard?.writeText) return;
         const link = event.currentTarget;
         event.preventDefault();
+        const attempt = ++permalinkAttempt;
+        const focus = document.activeElement;
         try {
             await navigator.clipboard.writeText(link.href);
         } catch {
             // A browser that denies clipboard access can still open the link.
-            window.open(link.href, '_top');
+            if (attempt === permalinkAttempt && link.isConnected && document.activeElement === focus) window.open(link.href, '_top');
             return;
         }
+        if (attempt !== permalinkAttempt || !link.isConnected) return;
         const icon = link.querySelector('i');
         link.title = 'Copied';
         link.setAttribute('aria-label', 'Link copied');

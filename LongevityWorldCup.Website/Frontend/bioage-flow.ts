@@ -634,11 +634,16 @@ interface Window {
                 const attempt = ++importAttempt;
                 if (selected.size > 2048) return invalid();
                 const current = () => open.isConnected && attempt === importAttempt;
+                // A new edit belongs to the draw on screen, not the file still opening.
+                const edited = () => { ++importAttempt; };
+                form.addEventListener('input', edited, { once: true });
                 try {
                     const text = await selected.text();
                     if (current()) load(text);
                 } catch {
                     if (current()) invalid();
+                } finally {
+                    form.removeEventListener('input', edited);
                 }
             };
             paste.onclick = () => {

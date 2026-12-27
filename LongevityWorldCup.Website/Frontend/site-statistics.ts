@@ -392,6 +392,7 @@
         selectedLabel: "all events"
     };
     let loadGeneration = 0;
+    let statusVersion = 0;
     let dashboardLoadState: DashboardLoadState = "loading";
     let trafficChartObserver: ResizeObserver | null = null;
     let disposeTrafficCrosshair: (() => void) | undefined;
@@ -3432,6 +3433,7 @@
     }
 
     function setStatus(message: string, error?: boolean): void {
+        ++statusVersion;
         const host = el("statsStatus");
         host.textContent = message;
         host.classList.toggle("error", !!error);
@@ -3478,12 +3480,15 @@
     }
 
     async function copyLink(): Promise<void> {
+        const version = ++statusVersion;
+        const url = window.location.href;
+        let copied = false;
         try {
-            await navigator.clipboard.writeText(window.location.href);
-            setStatus("Copied dashboard link.");
-        } catch (_) {
-            setStatus("Copy failed; the URL is already in the address bar.", true);
-        }
+            await navigator.clipboard.writeText(url);
+            copied = true;
+        } catch { /* The address bar remains available. */ }
+        if (version !== statusVersion || url !== window.location.href) return;
+        setStatus(copied ? "Copied dashboard link." : "Copy failed; the URL is already in the address bar.", !copied);
     }
 
     function csv(value: unknown): string {

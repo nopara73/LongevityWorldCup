@@ -182,6 +182,12 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await page.EvaluateAsync("data => { window.requirements = data; }", JsonSerializer.SerializeToElement(requirements, PluginHost.Json));
         var preview = card.GetByText("Preview rank").Nth(index);
         await preview.ClickAsync();
+        // A slow clipboard denial must not take the review link away from a keyboard user.
+        await card.EvaluateAsync("() => { navigator.clipboard.writeText = () => new Promise((_, reject) => window.deny = reject); }");
+        await card.GetByText("Copy results").ClickAsync();
+        await review.FocusAsync();
+        await card.EvaluateAsync("() => window.deny()");
+        await Assertions.Expect(review).ToBeFocusedAsync();
         await card.GetByText("How to apply").ClickAsync();
         await card.GetByText("Check entry requirements").ClickAsync();
         await card.GetByText("How to enter").WaitForAsync();
@@ -640,6 +646,30 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         else
             await page.EvaluateAsync("() => { reads[1].finish(); return reads[1].done; }");
         await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("45");
+    }
+
+    [Fact]
+    public async Task ImportDoesNotEraseADrawDateEditedWhileTheFileWasOpening()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/pheno-age#import-results");
+        await page.EvaluateAsync("""
+            () => {
+                const read = File.prototype.text;
+                File.prototype.text = function () {
+                    return window.pendingRead = new Promise(resolve => window.finishRead = () => resolve(read.call(this)));
+                };
+            }
+            """);
+        var picker = await page.RunAndWaitForFileChooserAsync(() => page.Locator(".result-import").GetByText("Open file").ClickAsync());
+        await picker.SetFilesAsync(new FilePayload { Name = "panel.txt", MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(PhenoPanel) });
+        var date = page.Locator("#blood-draw-date");
+        await date.FillAsync("2026-02-12");
+        await page.EvaluateAsync("() => { window.finishRead(); return window.pendingRead; }");
+        Assert.Equal("2026-02-12", await date.InputValueAsync());
+        Assert.Empty(await page.Locator("#albumin").InputValueAsync());
+        await Assertions.Expect(date).ToBeFocusedAsync();
     }
 
     [Fact]
