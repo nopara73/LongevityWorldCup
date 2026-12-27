@@ -474,6 +474,29 @@ public sealed class SubmissionConfirmationTests
         Assert.DoesNotContain(report, data.RootElement.GetRawText());
     }
 
+    [Theory]
+    [InlineData("applicant-ada")]
+    [InlineData("original_folder")]
+    public async Task EditArchiveUpdatesTheExistingAthleteEvenIfTheirNameBuildsADifferentPath(string folder)
+    {
+        using var fixture = new Fixture();
+        var root = Path.Combine(fixture.Environment.WebRootPath, "athletes");
+        var original = Path.Combine(root, folder);
+        Directory.Move(Path.Combine(root, "applicant_ada"), original);
+        var applicant = Applicant("edit", "free");
+        applicant.ProfilePic = Applicant("application", "free").ProfilePic;
+
+        var controller = fixture.Controller(archive: true);
+        Assert.IsType<OkObjectResult>(await controller.Application(applicant, CancellationToken.None));
+        Assert.Equal(folder + ".zip", controller.AttachmentName);
+        var archive = Path.Combine(fixture.Environment.ContentRootPath, "saved.zip");
+        Assert.True(LongevityWorldCup.ApplicationReviewer.Program.TryApplyApplication(
+            fixture.Environment.ContentRootPath, archive, original, out var reason), reason);
+        Assert.True(File.Exists(Path.Combine(original, folder + ".webp")));
+        using var data = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(original, "athlete.json")));
+        Assert.Equal(applicant.Why, data.RootElement.GetProperty("Why").GetString());
+    }
+
     private static ApplicantData Applicant(string kind, string payment)
     {
         using var image = new Image<Rgb24>(2, 2);

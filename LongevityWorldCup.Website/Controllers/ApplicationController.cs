@@ -366,10 +366,12 @@ namespace LongevityWorldCup.Website.Controllers
 
             try
             {
-                var folderKey = SanitizeFileName(applicantData.Name ?? "noname");
+                var requestedFolder = SanitizeFileName(applicantData.Name ?? "noname");
                 var existingAthlete = isResultSubmissionOnly || isEditSubmissionOnly
-                    ? ReadExistingAthlete(_environment, folderKey, applicantData.Name, _athleteSnapshots)
+                    ? ReadExistingAthlete(_environment, requestedFolder, applicantData.Name, _athleteSnapshots)
                     : null;
+                // The reviewer uses the archive name as the destination directory.
+                var folderKey = existingAthlete?.FolderKey ?? requestedFolder;
                 var existingAthleteFields = existingAthlete?.Fields ?? new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
                 // Reconstruct the draw from this athlete's approved file. Keep
                 // applicantData.Biomarkers scoped to the new proof images.
@@ -2092,7 +2094,7 @@ namespace LongevityWorldCup.Website.Controllers
                 : string.Join(", ", metrics);
         }
 
-        internal sealed record ExistingApplicationAthlete(string Slug, IReadOnlyDictionary<string, string?> Fields, JsonObject? Snapshot);
+        internal sealed record ExistingApplicationAthlete(string FolderKey, string Slug, IReadOnlyDictionary<string, string?> Fields, JsonObject? Snapshot);
 
         internal static ExistingApplicationAthlete? ReadExistingAthlete(
             IWebHostEnvironment environment,
@@ -2138,8 +2140,9 @@ namespace LongevityWorldCup.Website.Controllers
 
             ExistingApplicationAthlete FromFile(string path, Dictionary<string, string?> fields)
             {
-                var slug = BuildExpectedAthleteSlug(Path.GetFileName(Path.GetDirectoryName(path))!);
-                return new(slug, fields, snapshots?.GetAthleteSnapshot(slug));
+                var folder = Path.GetFileName(Path.GetDirectoryName(path))!;
+                var slug = BuildExpectedAthleteSlug(folder);
+                return new(folder, slug, fields, snapshots?.GetAthleteSnapshot(slug));
             }
         }
 
