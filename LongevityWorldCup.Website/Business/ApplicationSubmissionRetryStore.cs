@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using LongevityWorldCup.Website.Tools;
@@ -34,6 +32,7 @@ public sealed class ApplicationSubmissionRetryStore
     private readonly ILogger<ApplicationSubmissionRetryStore> _logger;
     private readonly SubmissionConfirmationStore? _confirmations;
     private readonly Lock _fileChanges = new();
+    private DateTimeOffset? _lastCleanup;
     private readonly ConcurrentDictionary<string, SubmissionLock> _locks = new(StringComparer.Ordinal);
 
     public ApplicationSubmissionRetryStore(
@@ -229,6 +228,7 @@ public sealed class ApplicationSubmissionRetryStore
             return null;
         }
 
+        if (!completed.BelongsTo(path)) throw new JsonException("Mismatched submission response.");
         if (completed.ExpiresAtUtc > _timeProvider.GetUtcNow()) return completed;
         TryDeleteExpiredSubmission(path);
         return null;
@@ -288,14 +288,14 @@ public sealed class ApplicationSubmissionRetryStore
         {
             using (var output = PrivateFiles.CreateNew(temporaryPath))
             {
-                JsonSerializer.Serialize(output, completedSubmission);
+                JsonSerializer.Serialize(output, completedSubmission with { SubmissionKey = Path.GetFileNameWithoutExtension(destinationPath) });
                 output.Flush(flushToDisk: true);
             }
             lock (_fileChanges)
             {
                 // An expiry scan must not delete a replacement published by another request.
-                TryDeleteExpiredSubmissions();
                 File.Move(temporaryPath, destinationPath, overwrite: true);
+                TryDeleteExpiredSubmissions();
             }
         }
         finally
@@ -307,11 +307,8 @@ public sealed class ApplicationSubmissionRetryStore
         }
     }
 
-    private string GetStoragePath(string submissionId)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(submissionId));
-        return Path.Combine(_storageDirectory, Convert.ToHexString(hash).ToLowerInvariant() + ".json");
-    }
+    private string GetStoragePath(string submissionId) =>
+        Path.Combine(_storageDirectory, SubmissionConfirmationStore.Key(submissionId) + ".json");
 
     private void TryDeleteExpiredSubmission(string path)
     {
@@ -330,6 +327,10 @@ public sealed class ApplicationSubmissionRetryStore
         try
         {
             var now = _timeProvider.GetUtcNow();
+            // Individual reads always enforce expiry. A submission need not walk
+            // the full 24-day directory if another request has just pruned it.
+            if (_lastCleanup is { } last && now >= last && now - last < TimeSpan.FromHours(1)) return;
+            _lastCleanup = now;
             var oldestRetainedWriteTime = now.Subtract(CompletedSubmissionLifetime).UtcDateTime;
             foreach (var path in Directory.EnumerateFiles(_storageDirectory, "*.json", SearchOption.TopDirectoryOnly))
             {
@@ -339,7 +340,7 @@ public sealed class ApplicationSubmissionRetryStore
                     // Use mtime only to skip recent files, never to authorize deletion.
                     if (File.GetLastWriteTimeUtc(path) > oldestRetainedWriteTime) continue;
                     var saved = JsonSerializer.Deserialize<CompletedSubmission>(File.ReadAllBytes(path), ApplicationRecordJson.Options);
-                    if (saved is not null && saved.ExpiresAtUtc <= now)
+                    if (saved is not null && saved.BelongsTo(path) && saved.ExpiresAtUtc <= now)
                         File.Delete(path);
                 }
                 catch (Exception ex)
@@ -378,7 +379,14 @@ public sealed class ApplicationSubmissionRetryStore
     private sealed record CompletedSubmission(
         string RequestFingerprint,
         ApplicationSubmissionResponse Response,
-        DateTimeOffset ExpiresAtUtc);
+        DateTimeOffset ExpiresAtUtc,
+        string? SubmissionKey = null)
+    {
+        // Historical files did not include the key. New files must stay bound
+        // to the same submission even when restored to a different directory.
+        public bool BelongsTo(string path) => SubmissionKey is null ||
+            string.Equals(SubmissionKey, Path.GetFileNameWithoutExtension(path), StringComparison.Ordinal);
+    }
 
     internal sealed class SubmissionLock
     {

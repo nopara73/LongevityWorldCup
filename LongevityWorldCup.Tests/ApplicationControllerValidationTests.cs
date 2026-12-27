@@ -827,14 +827,40 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     }
 
     [Theory]
-    [InlineData("anna-maria", "Submitted Athlete")]
+    [InlineData("stage_name", "shared_name", "{")]
+    [InlineData("stage_name", "another", """{"Name":"Shared Name"}""")]
+    [InlineData("shared-name", "shared_name", """{"Name":"Another Athlete"}""")]
+    public void ProfileChangesDoNotBorrowAnotherAthletesContactOrPaymentHistory(
+        string firstFolder, string secondFolder, string secondProfile)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            void Save(string key, string json)
+            {
+                var folder = Directory.CreateDirectory(Path.Combine(root.FullName, "athletes", key));
+                File.WriteAllText(Path.Combine(folder.FullName, "athlete.json"), json);
+            }
+
+            Save(firstFolder, """{"Name":"Other","DisplayName":"Shared Name","MediaContact":"other@example.test"}""");
+            Save(secondFolder, secondProfile);
+
+            var env = new TestWebHostEnvironment { WebRootPath = root.FullName };
+            var match = ApplicationController.ReadExistingAthlete(env, "shared_name", "Shared Name", snapshots: null);
+            Assert.Null(match);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("anna-maria-lane", "Submitted Athlete")]
     [InlineData("stage_name", "Stored Athlete")]
     public void ExistingAthleteEditsUseTheProfileFromTheMatchedFolder(string folderKey, string submittedName)
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", Guid.NewGuid().ToString("N"));
         try
         {
-            var athleteFolder = Path.Combine(tempRoot, "athletes", "anna_maria");
+            var athleteFolder = Path.Combine(tempRoot, "athletes", "anna_maria-lane");
             Directory.CreateDirectory(athleteFolder);
             File.WriteAllText(
                 Path.Combine(athleteFolder, "athlete.json"),
@@ -845,22 +871,31 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
                 }
                 """);
 
+            var other = Directory.CreateDirectory(Path.Combine(tempRoot, "athletes", "other"));
+            File.WriteAllText(Path.Combine(other.FullName, "athlete.json"),
+                """{"DisplayName":"Submitted Athlete","MediaContact":"other@example.test"}""");
+
             var environment = new TestWebHostEnvironment { WebRootPath = tempRoot };
             var roster = new MutableAthleteSnapshot(new JsonArray
             {
                 new JsonObject { ["AthleteSlug"] = "other", ["DisplayName"] = submittedName, ["LowestBortzAge"] = 34 },
-                new JsonObject { ["AthleteSlug"] = "anna_maria", ["Name"] = "Stored Athlete" }
+                new JsonObject { ["AthleteSlug"] = "anna_maria_lane", ["Name"] = "Stored Athlete" }
             });
             var athlete = Assert.IsType<ApplicationController.ExistingApplicationAthlete>(
                 ApplicationController.ReadExistingAthlete(environment, folderKey, submittedName, roster));
 
             Assert.Equal("athlete@example.test", athlete.Fields["MediaContact"]);
-            Assert.Equal("anna_maria", athlete.Slug);
+            Assert.Equal("anna_maria-lane", athlete.FolderKey);
+            Assert.Equal("anna_maria_lane", athlete.Slug);
             Assert.Equal(athlete.Slug, athlete.Snapshot!["AthleteSlug"]!.GetValue<string>());
             var decision = ApplicationPaymentPolicy.Evaluate(new ApplicantData { Name = submittedName },
                 isResultSubmissionOnly: false, isEditSubmissionOnly: true, athlete.Fields, athlete.Snapshot);
             Assert.True(decision.Success);
             Assert.False(decision.IsPro);
+
+            var batch = Directory.CreateDirectory(Path.Combine(tempRoot, "athletes", "incoming"));
+            Directory.Move(athleteFolder, Path.Combine(batch.FullName, "anna_maria-lane"));
+            Assert.Null(ApplicationController.ReadExistingAthlete(environment, folderKey, "Stored Athlete", roster));
         }
         finally
         {

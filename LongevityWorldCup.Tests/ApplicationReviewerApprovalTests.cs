@@ -189,6 +189,24 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
     }
 
     [Fact]
+    public void ReviewRetainsThePackageWhenAnotherFolderUsesTheSamePublicSlug()
+    {
+        var approved = Directory.CreateDirectory(Path.Combine(root.FullName, "sample_name"));
+        var path = Path.Combine(approved.FullName, "athlete.json");
+        var json = RedemptionArcTests.Athlete("sample_name", RedemptionArcTests.Panel(Draw, 0)).ToJsonString();
+        File.WriteAllText(path, json);
+        var zip = Package("sample-name", RedemptionArcTests.Panel(Draw, 0));
+        var target = Path.Combine(root.FullName, "sample-name");
+
+        Assert.False(Reviewer.TryApplyApplication(root.FullName, zip, target, out var reason));
+        Assert.Contains("sample_name", reason);
+        Assert.True(File.Exists(zip));
+        Assert.False(Directory.Exists(target));
+        Assert.Equal(json, File.ReadAllText(path));
+        Assert.Single(approved.GetFiles());
+    }
+
+    [Fact]
     public void ApprovedProofsAppendInPageOrderAcrossTheTenthPage()
     {
         Seed();

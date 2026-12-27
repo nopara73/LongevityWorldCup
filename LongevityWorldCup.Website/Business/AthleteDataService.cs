@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using LongevityWorldCup.Website.Tools;
@@ -467,6 +468,30 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return result;
     }
 
+    private static async Task<(JsonObject Athlete, string? Source)> ReadAthleteFileAsync(
+        string path, bool keepSource, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                var bytes = AthleteFiles.JsonUtf8(await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false));
+                var root = JsonNode.Parse(bytes);
+                var source = keepSource ? Encoding.UTF8.GetString(bytes) : null;
+                if (root is not JsonObject profile) throw new JsonException("Expected a profile object.");
+                return (profile, source);
+            }
+            catch (IOException) when (attempt < 5)
+            {
+                await Task.Delay(50, ct).ConfigureAwait(false);
+            }
+            catch (JsonException error)
+            {
+                throw new JsonException($"Invalid athlete data in {path}.", error);
+            }
+        }
+    }
+
     private async Task<LoadedRoster> LoadAthletesAsync(
         List<FailedThumbnail> failedThumbnails, CancellationToken cancellationToken = default)
     {
@@ -483,27 +508,14 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         var stories = ReadStoryIndex(_env.WebRootPath);
         var athletesDir = Path.Combine(_env.WebRootPath, "athletes");
         var files = Directory.EnumerateFiles(athletesDir, "athlete.json", SearchOption.AllDirectories);
+        var slugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // retry read in case the file is mid-write
-            string text = "";
-            for (int i = 0; ; i++)
-            {
-                try
-                {
-                    text = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
-                    break;
-                }
-                catch (IOException) when (i < 5)
-                {
-                    await Task.Delay(50, cancellationToken).ConfigureAwait(false);
-                }
-            }
-
-            var athlete = JsonNode.Parse(text)!.AsObject();
+            var (athlete, source) = await ReadAthleteFileAsync(file, previewRevisions is not null, cancellationToken)
+                .ConfigureAwait(false);
             if (athlete["Biomarkers"] is JsonArray reports)
             {
                 var draws = BiomarkerDraws.ForScoring(reports);
@@ -518,7 +530,11 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             var folderName = Path.GetFileName(folder); // e.g. "michelle_franz-montan"
 
             // so we can look up this JsonObject later by slug
-            var slug = folderName.Replace('-', '_'); // e.g. "michelle_franz_montan"
+            var slug = AthleteFiles.Slug(folderName); // e.g. "michelle_franz_montan"
+            // The directory, database and Events must agree on one identity
+            // before registering anyone or binding votes to a portrait.
+            if (!slugs.Add(slug))
+                throw new InvalidDataException($"More than one athlete folder maps to '{slug}'.");
             athlete["AthleteSlug"] = slug;
 
             // Both values come only from the editorial catalog. A story count
@@ -531,13 +547,14 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 if (media.Upgrade is not null) athlete["ProUpgradeStoryId"] = media.Upgrade;
             }
 
+            var (portrait, proofUrls) = AthleteFiles.ReadMedia(folder);
             portraitTime.Start();
-            var profileImageId = await LoadPortraitAsync(athlete, folder, portraitBuffer, activeGeneratedProfileAssets,
-                failedThumbnails, cancellationToken).ConfigureAwait(false);
+            var profileImageId = await LoadPortraitAsync(athlete, folderName, portrait, portraitBuffer,
+                activeGeneratedProfileAssets, failedThumbnails, cancellationToken).ConfigureAwait(false);
             portraitTime.Stop();
 
             var proofs = new JsonArray();
-            foreach (var url in AthleteFiles.ProofUrls(folder)) proofs.Add(url);
+            foreach (var url in proofUrls) proofs.Add(url);
             athlete["Proofs"] = proofs;
 
             CanonicalizeIsoDatesInPlace(athlete);
@@ -550,7 +567,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 // Use the bytes represented in this scan. The files may already
                 // have changed again by the time the reviewer polls the website.
                 if (previewRevisions is not null)
-                    previewRevisions[slug] = AthleteFiles.PreviewRevision(text, profileImageId, proofs.GetValues<string>());
+                    previewRevisions[slug] = AthleteFiles.PreviewRevision(source!, profileImageId, proofUrls);
             }
         }
 
@@ -621,39 +638,32 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     {
         if (node is JsonObject obj)
         {
-            var keys = obj.Select(kv => kv.Key).ToList();
-            foreach (var key in keys)
-            {
-                var val = obj[key];
-                if (CanonicalDate(val) is { } date)
-                {
-                    obj[key] = date;
-                }
-                else if (val is not null)
-                {
-                    CanonicalizeIsoDatesInPlace(val);
-                }
-            }
+            // Replacing a value preserves its position and the order of public JSON.
+            for (var i = 0; i < obj.Count; i++)
+                if (Normalize(obj.GetAt(i).Value) is { } date) obj.SetAt(i, date);
         }
         else if (node is JsonArray arr)
         {
-            for (int i = 0; i < arr.Count; i++)
-            {
-                var val = arr[i];
-                if (CanonicalDate(val) is { } date)
-                {
-                    arr[i] = date;
-                }
-                else if (val is not null)
-                {
-                    CanonicalizeIsoDatesInPlace(val);
-                }
-            }
+            for (var i = 0; i < arr.Count; i++)
+                if (Normalize(arr[i]) is { } date) arr[i] = date;
         }
-        static string? CanonicalDate(JsonNode? value) =>
-            value is JsonValue scalar && scalar.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text)
-            && IsoDateLike.IsMatch(text) && DateOnly.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+
+        static string? Normalize(JsonNode? value)
+        {
+            if (value is JsonObject or JsonArray)
+            {
+                CanonicalizeIsoDatesInPlace(value);
+                return null;
+            }
+            if (value is not JsonValue scalar || !scalar.TryGetValue<string>(out var text)
+                || text is not { Length: >= 8 and <= 11 } || text[4] != '-') return null;
+
+            // Most dates in the source are already yyyy-MM-dd.
+            if (text.Length == 10 && text[7] == '-' && char.IsAsciiDigit(text[^1])) return null;
+            return IsoDateLike.IsMatch(text)
+                && DateOnly.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
                 ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
+        }
     }
 
     // Detect and emit athlete-count milestones (retroactive + ongoing).

@@ -338,6 +338,27 @@ public sealed class AcceptedResultEventTests
     }
 
     [Fact]
+    public async Task DuplicatePublicSlugsCannotRegisterEitherProfileUntilResolved()
+    {
+        using var workspace = new TestWorkspace();
+        using var factory = workspace.CreateFactory();
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        workspace.PublishTogether("new-one", "new_one");
+
+        var failed = await Record.ExceptionAsync(() => Reload(athletes));
+        Assert.Equal(0L, workspace.Execute("SELECT COUNT(*) FROM Athletes WHERE Key='new_one';"));
+        Assert.IsType<InvalidDataException>(failed);
+        Assert.Equal(Slug, Assert.Single(athletes.GetAthletesSnapshot())!["AthleteSlug"]!.GetValue<string>());
+        Assert.DoesNotContain(events.GetEvents(EventType.Joined), e => e.Text == "slug[new_one]");
+
+        workspace.WithdrawFromBatch("new-one");
+        await Reload(athletes);
+        Assert.Equal("new_one", athletes.GetAthleteSnapshot("new_one")!["Name"]!.GetValue<string>());
+        Assert.Single(events.GetEvents(EventType.Joined), e => e.Text == "slug[new_one]");
+    }
+
+    [Fact]
     public async Task FailedRegistrationKeepsPublishedRosterAndRetriesBothJoins()
     {
         using var workspace = new TestWorkspace();

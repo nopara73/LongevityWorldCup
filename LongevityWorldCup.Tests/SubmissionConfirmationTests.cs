@@ -160,15 +160,24 @@ public sealed class SubmissionConfirmationTests
         var path = Assert.Single(Directory.GetFiles(f.Responses, "*.json"));
         File.SetLastWriteTimeUtc(path, f.Clock.GetUtcNow().UtcDateTime.AddDays(-60));
 
+        // Cross the cleanup interval so the restored timestamp is actually examined.
+        f.Clock.Advance(TimeSpan.FromHours(1));
         await using (var other = await files.AcquireAsync("other", "fingerprint", default))
             other.Complete(Response);
         Assert.Equal(Response, await f.Retries.GetCompletedResponseAsync("first", default));
+        var otherPath = Assert.Single(Directory.GetFiles(f.Responses, "*.json"), file => file != path);
 
-        f.Clock.Advance(ApplicationSubmissionRetryStore.CompletedSubmissionLifetime);
+        f.Clock.Advance(ApplicationSubmissionRetryStore.CompletedSubmissionLifetime - TimeSpan.FromMinutes(30));
         await using (var last = await files.AcquireAsync("last", "fingerprint", default))
             last.Complete(Response);
         Assert.False(File.Exists(path));
         Assert.Null(await f.Retries.GetCompletedResponseAsync("first", default));
+        Assert.True(File.Exists(otherPath));
+
+        // Pruning just ran. Reads must still discard a receipt the instant it expires.
+        f.Clock.Advance(TimeSpan.FromMinutes(30));
+        Assert.Null(await files.GetCompletedResponseAsync("other", default));
+        Assert.False(File.Exists(otherPath));
     }
 
     [Fact]
@@ -367,6 +376,43 @@ public sealed class SubmissionConfirmationTests
         Assert.DoesNotContain(f.Log.Messages, entry => entry.Contains("@example.test", StringComparison.Ordinal));
         await Assert.ThrowsAsync<SubmissionRecoveryException>(() =>
             f.Retries.GetCompletedResponseAsync("submission-1", default).AsTask());
+    }
+
+    [Fact]
+    public async Task ConfirmationExpiringDuringAuthenticationCannotTransmit()
+    {
+        using var f = new Fixture();
+        f.Queue();
+        f.Clock.Advance(ApplicationSubmissionRetryStore.CompletedSubmissionLifetime - TimeSpan.FromSeconds(1));
+        f.Smtp.DuringConnect = _ => { f.Clock.Advance(TimeSpan.FromSeconds(1)); return Task.CompletedTask; };
+
+        await f.Dispatcher().RunOnceAsync();
+
+        Assert.Equal(0, f.Smtp.SendCalls);
+        Assert.Equal("Exhausted", f.Store.Get("submission-1")!.State);
+    }
+
+    [Fact]
+    public async Task AMessageCopiedFromADifferentSubmissionDoesNotReachSmtp()
+    {
+        using var f = new Fixture();
+        f.Queue();
+        using var other = Message("other@example.test");
+        other.MessageId = "lwc-submission-other@longevityworldcup.com";
+        f.Database.Run(db =>
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = "UPDATE SubmissionConfirmations SET Data=json_set(Data, '$.Message', $other);";
+            command.Parameters.AddWithValue("$other", other.ToString());
+            command.ExecuteNonQuery();
+        });
+
+        await f.Dispatcher().RunOnceAsync();
+
+        Assert.Equal(0, f.Smtp.ConnectCalls);
+        Assert.Equal("Exhausted", f.Store.Get("submission-1")!.State);
+        Assert.Equal(Response, await f.Retries.GetCompletedResponseAsync("submission-1", default));
+        Assert.DoesNotContain(f.Log.Messages, entry => entry.Contains("other@example.test", StringComparison.Ordinal));
     }
 
     [Fact]
