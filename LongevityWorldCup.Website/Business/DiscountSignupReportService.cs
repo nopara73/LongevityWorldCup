@@ -91,6 +91,7 @@ public sealed class DiscountSignupReportService
     private readonly DatabaseManager _db;
     private readonly IAthleteSnapshotProvider _athletes;
     private readonly IBtcpayInvoiceClient _btcpay;
+    private readonly ApplicationPaymentStore _payments;
     private readonly IDiscountSignupReportEmailSender _email;
     private readonly Config _config;
     private readonly ILogger<DiscountSignupReportService> _logger;
@@ -101,11 +102,13 @@ public sealed class DiscountSignupReportService
         IBtcpayInvoiceClient btcpay,
         IDiscountSignupReportEmailSender email,
         Config config,
+        ApplicationPaymentStore payments,
         ILogger<DiscountSignupReportService> logger)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _athletes = athletes ?? throw new ArgumentNullException(nameof(athletes));
         _btcpay = btcpay ?? throw new ArgumentNullException(nameof(btcpay));
+        _payments = payments ?? throw new ArgumentNullException(nameof(payments));
         _email = email ?? throw new ArgumentNullException(nameof(email));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -123,7 +126,8 @@ public sealed class DiscountSignupReportService
         if (!ShouldTrackDiscountSignup(application.DiscountCode, application.SubmissionKind))
             return;
 
-        var now = DateTimeOffset.UtcNow;
+        // The first completed submission owns the period and applicant details. A retry
+        // can supply a missing checkout link, but cannot transfer a recorded payment.
         var submittedAt = application.SubmittedAtUtc.ToUniversalTime();
         await _db.RunAsync(sqlite =>
         {
@@ -147,7 +151,7 @@ public sealed class DiscountSignupReportService
                     CheckoutLink,
                     UpdatedAtUtc
                 )
-                VALUES (
+                SELECT
                     @id,
                     @submissionId,
                     @discountCode,
@@ -163,21 +167,16 @@ public sealed class DiscountSignupReportService
                     @invoiceId,
                     @checkoutLink,
                     @updatedAtUtc
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM {ApplicationsTable}
+                    WHERE InvoiceId COLLATE BINARY = @invoiceId AND SubmissionId <> @submissionId
                 )
                 ON CONFLICT(SubmissionId) DO UPDATE SET
-                    DiscountCode = excluded.DiscountCode,
-                    SubmittedAtUtc = excluded.SubmittedAtUtc,
-                    ApplicantName = excluded.ApplicantName,
-                    DisplayName = excluded.DisplayName,
-                    AccountEmail = excluded.AccountEmail,
-                    ExpectedAthleteSlug = excluded.ExpectedAthleteSlug,
-                    SubmissionKind = excluded.SubmissionKind,
-                    RequestedAmount = excluded.RequestedAmount,
-                    RequestedCurrency = excluded.RequestedCurrency,
-                    PaymentRequired = excluded.PaymentRequired,
-                    InvoiceId = COALESCE(excluded.InvoiceId, {ApplicationsTable}.InvoiceId),
-                    CheckoutLink = COALESCE(excluded.CheckoutLink, {ApplicationsTable}.CheckoutLink),
-                    UpdatedAtUtc = excluded.UpdatedAtUtc;
+                    InvoiceId = COALESCE({ApplicationsTable}.InvoiceId, excluded.InvoiceId),
+                    CheckoutLink = COALESCE(excluded.CheckoutLink, {ApplicationsTable}.CheckoutLink)
+                WHERE {ApplicationsTable}.SubmissionId COLLATE BINARY = excluded.SubmissionId
+                  AND ({ApplicationsTable}.InvoiceId IS NULL OR excluded.InvoiceId IS NULL
+                    OR {ApplicationsTable}.InvoiceId COLLATE BINARY = excluded.InvoiceId);
                 """;
             Add(cmd, "@id", Guid.NewGuid().ToString("N"));
             Add(cmd, "@submissionId", application.SubmissionId);
@@ -193,8 +192,9 @@ public sealed class DiscountSignupReportService
             Add(cmd, "@paymentRequired", application.PaymentRequired ? 1 : 0);
             Add(cmd, "@invoiceId", TrimToNull(application.InvoiceId));
             Add(cmd, "@checkoutLink", TrimToNull(application.CheckoutLink));
-            Add(cmd, "@updatedAtUtc", now.ToString("o"));
-            cmd.ExecuteNonQuery();
+            Add(cmd, "@updatedAtUtc", DateTimeOffset.UtcNow.ToString("o"));
+            if (cmd.ExecuteNonQuery() != 1)
+                throw new InvalidOperationException("Conflicting discount signup invoice assignment.");
             return Task.CompletedTask;
         }, ct).ConfigureAwait(false);
     }
@@ -204,6 +204,8 @@ public sealed class DiscountSignupReportService
         if (string.IsNullOrWhiteSpace(invoiceId) || !invoice.Success)
             return;
 
+        // Keep the strongest receipt through stale and incomplete refreshes. Provider
+        // IDs are case sensitive even in databases with NOCASE invoice columns.
         var observedAt = (observedAtUtc ?? DateTimeOffset.UtcNow).ToUniversalTime();
         await _db.RunAsync(sqlite =>
         {
@@ -213,15 +215,13 @@ public sealed class DiscountSignupReportService
                 UPDATE {ApplicationsTable}
                 SET InvoiceStatus = @status,
                     InvoiceAdditionalStatus = @additionalStatus,
-                    InvoiceAmount = @invoiceAmount,
-                    InvoiceCurrency = @invoiceCurrency,
+                    InvoiceAmount = COALESCE(@invoiceAmount, InvoiceAmount),
+                    InvoiceCurrency = COALESCE(@invoiceCurrency, InvoiceCurrency),
                     PaidAmount = @paidAmount,
-                    PaidAtUtc = CASE
-                        WHEN @isPaid = 1 THEN COALESCE(PaidAtUtc, @paidAtUtc)
-                        ELSE PaidAtUtc
-                    END,
-                    UpdatedAtUtc = @updatedAtUtc
-                WHERE InvoiceId = @invoiceId;
+                    PaidAtUtc = CASE WHEN @isPaid = 1 THEN COALESCE(PaidAtUtc, @observedAtUtc) ELSE PaidAtUtc END,
+                    UpdatedAtUtc = @observedAtUtc
+                WHERE InvoiceId COLLATE BINARY = @invoiceId
+                  AND (PaidAtUtc IS NULL OR (@hasPayment = 1 AND UpdatedAtUtc <= @observedAtUtc));
                 """;
             Add(cmd, "@status", TrimToNull(invoice.Status));
             Add(cmd, "@additionalStatus", TrimToNull(invoice.AdditionalStatus));
@@ -229,8 +229,8 @@ public sealed class DiscountSignupReportService
             Add(cmd, "@invoiceCurrency", TrimToNull(invoice.Currency));
             Add(cmd, "@paidAmount", FormatNullableDecimal(invoice.PaidAmount) ?? TrimToNull(invoice.PaidAmountText));
             Add(cmd, "@isPaid", invoice.IsPaid ? 1 : 0);
-            Add(cmd, "@paidAtUtc", observedAt.ToString("o"));
-            Add(cmd, "@updatedAtUtc", observedAt.ToString("o"));
+            Add(cmd, "@hasPayment", invoice.PaidAmount > 0m ? 1 : 0);
+            Add(cmd, "@observedAtUtc", observedAt.ToString("o"));
             Add(cmd, "@invoiceId", invoiceId.Trim());
             cmd.ExecuteNonQuery();
             return Task.CompletedTask;
@@ -356,35 +356,79 @@ public sealed class DiscountSignupReportService
 
     private async Task RefreshPaymentStatusesAsync(string discountCode, DateTimeOffset periodStartUtc, DateTimeOffset periodEndUtc, CancellationToken ct)
     {
-        var invoices = GetApplications(discountCode, periodStartUtc, periodEndUtc)
-            .Where(r => !string.IsNullOrWhiteSpace(r.InvoiceId))
-            .Select(r => r.InvoiceId!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        foreach (var invoiceId in invoices)
+        var checkedInvoices = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in GetApplications(discountCode, periodStartUtc, periodEndUtc))
         {
             ct.ThrowIfCancellationRequested();
+            var invoiceId = await ResolveInvoiceAsync(row, ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(invoiceId) || !checkedInvoices.Add(invoiceId)) continue;
 
             BtcpayInvoiceLookupResult invoice;
             try
             {
                 invoice = await _btcpay.GetInvoiceAsync(_config, invoiceId, ct).ConfigureAwait(false);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                _logger.LogWarning(ex, "Failed to refresh BTCPay invoice {InvoiceId} for discount signup report.", invoiceId);
+                _logger.LogWarning("Could not refresh a discount signup invoice. ExceptionType={ExceptionType}", ex.GetType().Name);
                 continue;
             }
 
             if (!invoice.Success)
             {
-                _logger.LogWarning("Failed to refresh BTCPay invoice {InvoiceId} for discount signup report: {Error}", invoiceId, invoice.Error);
+                _logger.LogWarning("BTCPay did not return a discount signup invoice.");
                 continue;
             }
 
             await UpdatePaymentStatusForInvoiceAsync(invoiceId, invoice, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
         }
+    }
+
+    private async Task<string?> ResolveInvoiceAsync(DiscountSignupStoredApplication row, CancellationToken ct)
+    {
+        if (!row.PaymentRequired) return null;
+
+        ApplicationPayment? payment;
+        try
+        {
+            payment = row.InvoiceId is null
+                ? _payments.GetUniqueBySubmission(row.SubmissionId)
+                : _payments.GetByInvoice(row.InvoiceId);
+        }
+        catch (InvalidDataException)
+        {
+            _logger.LogWarning("Could not read a payment record for the discount signup report.");
+            return null;
+        }
+
+        // Legacy checkouts can have a direct link but no matching intent.
+        if (payment is null) return row.InvoiceId;
+        if (!payment.BelongsToStore(_config) || payment.InvoiceId is not { Length: > 0 } invoiceId ||
+            payment.SubmissionType is not (null or "application"))
+            return null;
+        if (payment.SubmissionId is null) return row.InvoiceId;
+        if (payment.SubmissionId != row.SubmissionId || payment.SubmissionType != "application") return null;
+
+        // Recovery might run before the signup is recorded, or after the
+        // checkout response was lost. Only fill a missing, undisputed link.
+        if (row.InvoiceId is null && !_db.RunDurable(sqlite =>
+        {
+            using var command = sqlite.CreateCommand();
+            command.CommandText = $"""
+                UPDATE {ApplicationsTable} SET InvoiceId = @invoice
+                WHERE Id = @id AND SubmissionId = @submission AND PaymentRequired = 1 AND InvoiceId IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM {ApplicationsTable} WHERE InvoiceId COLLATE BINARY = @invoice);
+                """;
+            Add(command, "@invoice", invoiceId);
+            Add(command, "@id", row.Id);
+            Add(command, "@submission", row.SubmissionId);
+            return command.ExecuteNonQuery() == 1;
+        })) return null;
+
+        // Preserve confirmed receipts even when the provider is unavailable at report time.
+        if (payment.PaidInvoice is { } paid && (!row.PaidAtUtc.HasValue || payment.PaymentObservedAtUtc > row.UpdatedAtUtc))
+            await UpdatePaymentStatusForInvoiceAsync(invoiceId, paid, payment.PaymentObservedAtUtc, ct).ConfigureAwait(false);
+        return invoiceId;
     }
 
     private IReadOnlyList<DiscountSignupStoredApplication> GetApplications(string discountCode, DateTimeOffset periodStartUtc, DateTimeOffset periodEndUtc)
@@ -543,7 +587,7 @@ public sealed class DiscountSignupReportService
                     RequestedAmount TEXT NOT NULL,
                     RequestedCurrency TEXT NOT NULL,
                     PaymentRequired INTEGER NOT NULL,
-                    InvoiceId TEXT NULL COLLATE NOCASE,
+                    InvoiceId TEXT NULL,
                     CheckoutLink TEXT NULL,
                     InvoiceStatus TEXT NULL,
                     InvoiceAdditionalStatus TEXT NULL,
@@ -560,8 +604,8 @@ public sealed class DiscountSignupReportService
                 CREATE INDEX IF NOT EXISTS IX_{ApplicationsTable}_Discount_SubmittedAtUtc
                     ON {ApplicationsTable}(DiscountCode, SubmittedAtUtc);
 
-                CREATE INDEX IF NOT EXISTS IX_{ApplicationsTable}_InvoiceId
-                    ON {ApplicationsTable}(InvoiceId);
+                CREATE INDEX IF NOT EXISTS IX_{ApplicationsTable}_ExactInvoiceId
+                    ON {ApplicationsTable}(InvoiceId COLLATE BINARY) WHERE InvoiceId IS NOT NULL;
 
                 CREATE TABLE IF NOT EXISTS {ReportsTable} (
                     DiscountCode TEXT NOT NULL COLLATE NOCASE,

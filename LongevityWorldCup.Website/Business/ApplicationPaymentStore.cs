@@ -8,6 +8,9 @@ namespace LongevityWorldCup.Website.Business;
 public sealed class ApplicationPaymentStore
 {
     internal static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(2);
+    // Older and damaged intents must not prevent opening the outbox. Use the
+    // same expression in the index and lookup so recovery never scans all buyers.
+    private const string StoredSubmissionId = "CASE WHEN json_valid(Data) THEN json_extract(Data, '$.SubmissionId') END";
     private readonly DatabaseManager _database;
 
     public ApplicationPaymentStore(DatabaseManager database)
@@ -16,7 +19,7 @@ public sealed class ApplicationPaymentStore
         _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
-            command.CommandText = """
+            command.CommandText = $"""
                 CREATE TABLE IF NOT EXISTS ApplicationPayments (
                     OrderId TEXT PRIMARY KEY,
                     InvoiceId TEXT UNIQUE,
@@ -28,6 +31,8 @@ public sealed class ApplicationPaymentStore
                 );
                 CREATE INDEX IF NOT EXISTS IX_ApplicationPayments_Due
                     ON ApplicationPayments (State, NextAttemptUtc);
+                CREATE INDEX IF NOT EXISTS IX_ApplicationPayments_SubmissionId
+                    ON ApplicationPayments ({StoredSubmissionId});
                 """;
             command.ExecuteNonQuery();
         });
@@ -71,6 +76,23 @@ public sealed class ApplicationPaymentStore
 
     public ApplicationPayment? GetByInvoice(string invoiceId) => Read("InvoiceId", invoiceId);
     internal ApplicationPayment? GetByOrder(string orderId) => Read("OrderId", orderId);
+
+    // A lost checkout response can leave the signup without its invoice ID.
+    // Never choose between multiple payment attempts with the same submission.
+    internal ApplicationPayment? GetUniqueBySubmission(string submissionId) => _database.Run(db =>
+    {
+        using var command = db.CreateCommand();
+        command.CommandText = $"""
+            SELECT OrderId, InvoiceId, State, Data FROM ApplicationPayments
+            WHERE OrderId = (
+                SELECT MIN(OrderId) FROM ApplicationPayments
+                WHERE {StoredSubmissionId} = $id
+                HAVING COUNT(*) = 1
+            );
+            """;
+        command.Parameters.AddWithValue("$id", submissionId);
+        return ReadPayment(command);
+    });
 
     // A browser checking payment status only needs the delivery flag. The
     // provider can confirm a payment independently of the saved email data.
@@ -193,6 +215,10 @@ public sealed record ApplicationPayment(
     string? SubmissionId = null,
     DateTimeOffset? PaymentObservedAtUtc = null)
 {
+    internal bool BelongsToStore(Config config) =>
+        StoreId == config.BTCPayStoreId &&
+        string.Equals(ProviderBaseUrl, config.BTCPayBaseUrl?.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+
     public string MessageId => $"lwc-payment-{OrderId}@longevityworldcup.com";
 }
 

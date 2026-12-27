@@ -45,8 +45,7 @@ public sealed class ApplicationPaymentReconciler(
                 return;
             }
 
-            if (!string.Equals(payment.ProviderBaseUrl, config.BTCPayBaseUrl?.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
-                || payment.StoreId != config.BTCPayStoreId)
+            if (!payment.BelongsToStore(config))
                 throw new InvalidOperationException("BTCPay configuration no longer matches this payment's store.");
 
             if (payment.InvoiceId is null)
@@ -80,8 +79,7 @@ public sealed class ApplicationPaymentReconciler(
                     try { await discounts.UpdatePaymentStatusForInvoiceAsync(payment.InvoiceId, invoice, timeProvider.GetUtcNow(), ct); }
                     catch (Exception ex) when (!ct.IsCancellationRequested)
                     {
-                        logger.LogWarning("Could not update discount attribution for invoice {InvoiceId}. ExceptionType={ExceptionType}",
-                            payment.InvoiceId, ex.GetType().Name);
+                        logger.LogWarning("Could not update discount attribution. ExceptionType={ExceptionType}", ex.GetType().Name);
                     }
                 }
                 if (!invoice.IsPaid)
