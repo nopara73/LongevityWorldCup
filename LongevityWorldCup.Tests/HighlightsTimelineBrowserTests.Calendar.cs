@@ -35,6 +35,8 @@ public sealed partial class HighlightsTimelineBrowserTests
         var sheet = page.Locator("#eventPulseDrop");
         await page.Locator("tr.main-row[data-event-id='story-71']").WaitForAsync(new() { State = WaitForSelectorState.Attached });
         await page.Locator("tr.main-row[data-event-id='story-12']").ScrollIntoViewIfNeededAsync();
+        // The pinned class can change before the browser updates hit testing for the sticky row.
+        await Assertions.Expect(button).ToBeInViewportAsync();
         // WebKit need not synthesize a click on a non-interactive text span.
         // Both the label and the day must hit the actual button.
         Assert.True(await button.EvaluateAsync<bool>("""
