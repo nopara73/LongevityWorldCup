@@ -212,27 +212,21 @@ function compareBestRankCandidates(a, b) {
     return String(a.leagueLabel || a.leagueName || '').localeCompare(String(b.leagueLabel || b.leagueName || ''));
 }
 
-function assignRankedBestCandidates(items, candidateFactory) {
-    (Array.isArray(items) ? items : []).forEach((athlete, index) => {
-        const candidate = candidateFactory(athlete, index);
-        addBestRankCandidate(athlete, {
-            ...candidate,
-            rank: index + 1
-        });
+function assignRankedBestCandidates(athletes, league) {
+    athletes.forEach((athlete, index) => {
+        addBestRankCandidate(athlete, { ...league, rank: index + 1 });
     });
-}
-
-function sortedRankableAthletes(athletes, predicate, comparator) {
-    return (Array.isArray(athletes) ? athletes : [])
-        .filter(predicate || (() => true))
-        .slice()
-        .sort(comparator);
 }
 
 function assignBestRankCandidates(athletes) {
     const rows = Array.isArray(athletes) ? athletes : [];
+    const flagNames = new Map();
     rows.forEach(athlete => {
+        if (athlete.flagFilterKey && !flagNames.has(athlete.flagFilterKey)) {
+            flagNames.set(athlete.flagFilterKey, athlete.canonicalFlag);
+        }
         athlete.bestRankCandidates = [];
+        athlete.ranks = {};
         if (Number.isFinite(athlete.rank)) {
             addBestRankCandidate(athlete, {
                 rank: athlete.rank,
@@ -246,86 +240,87 @@ function assignBestRankCandidates(athletes) {
         }
     });
 
+    // The board is ordered already, but the public helper also accepts an
+    // unsorted field. Keep its caller's array intact.
+    const ultimate = rows.slice().sort(window.compareAthleteRank);
     assignRankedBestCandidates(
-        sortedRankableAthletes(rows, hasBortzRankData, window.compareAthleteRank),
-        () => ({
+        ultimate.filter(hasBortzRankData),
+        {
             leagueName: 'Bortz Age',
             leagueLabel: 'Bortz Age leaderboard',
             leagueType: 'bortz',
             href: buildViewHref('bortz'),
             tiePriority: 10
-        })
+        }
     );
 
     assignRankedBestCandidates(
-        sortedRankableAthletes(rows, athlete => Number.isFinite(athlete.ageReduction), window.compareAthleteRankPhenoOnly),
-        () => ({
+        rows.filter(athlete => Number.isFinite(athlete.ageReduction)).sort(window.compareAthleteRankPhenoOnly),
+        {
             leagueName: 'Pheno Age',
             leagueLabel: 'Pheno Age leaderboard',
             leagueType: 'pheno',
             href: buildViewHref('pheno'),
             tiePriority: 11
-        })
+        }
     );
 
     assignRankedBestCandidates(
-        sortedRankableAthletes(rows, athlete => !hasBortzRankData(athlete), window.compareAthleteRankPhenoOnly),
-        () => ({
+        rows.filter(athlete => !hasBortzRankData(athlete)).sort(window.compareAthleteRankPhenoOnly),
+        {
             leagueName: 'Amateur League',
             leagueLabel: 'Amateur League',
             leagueType: 'amateur',
             href: buildFiltersHref('Amateur'),
             targetBlank: true,
             tiePriority: -1
-        })
+        }
     );
 
     assignRankedBestCandidates(
-        sortedRankableAthletes(rows, athlete => Number.isFinite(athlete.phenoAgeImprovement), window.compareAthleteRankPhenoImprovement),
-        () => ({
+        rows.filter(athlete => Number.isFinite(athlete.phenoAgeImprovement)).sort(window.compareAthleteRankPhenoImprovement),
+        {
             leagueName: 'Pheno Improvement',
             leagueLabel: 'Pheno Improvement leaderboard',
             leagueType: 'pheno-improvement',
             href: buildViewHref('improvement'),
             tiePriority: 12
-        })
+        }
     );
 
     assignRankedBestCandidates(
-        sortedRankableAthletes(rows, athlete => Number.isFinite(athlete.bortzAgeImprovement), window.compareAthleteRankBortzImprovement),
-        () => ({
+        rows.filter(athlete => Number.isFinite(athlete.bortzAgeImprovement)).sort(window.compareAthleteRankBortzImprovement),
+        {
             leagueName: 'Bortz Improvement',
             leagueLabel: 'Bortz Improvement leaderboard',
             leagueType: 'bortz-improvement',
             href: buildViewHref('bortz-improvement'),
             tiePriority: 12
-        })
+        }
     );
 
     assignRankedBestCandidates(
-        sortedRankableAthletes(
-            rows,
-            athlete => athlete.crowdCount >= CROWD_AGE_LEADERBOARD_MINIMUM_GUESS_COUNT && Number.isFinite(athlete.crowdAgeReduction),
-            window.compareAthleteRankCrowdAge),
-        () => ({
+        rows.filter(athlete => athlete.crowdCount >= CROWD_AGE_LEADERBOARD_MINIMUM_GUESS_COUNT
+            && Number.isFinite(athlete.crowdAgeReduction)).sort(window.compareAthleteRankCrowdAge),
+        {
             leagueName: 'Crowd Age',
             leagueLabel: 'Crowd Age leaderboard',
             leagueType: 'crowd',
             href: buildViewHref('crowd'),
             tiePriority: 13
-        })
+        }
     );
 
     assignRankedBestCandidates(
         orderByNumberDesc(
             rows.filter(athlete => Number.isFinite(athlete.phenoPaceOfAging)),
             athlete => -athlete.phenoPaceOfAging),
-        () => ({
+        {
             leagueName: 'Pheno pace of aging',
             leagueLabel: 'Pheno pace of aging ranking',
             leagueType: 'pheno-pace',
             tiePriority: 14
-        })
+        }
     );
 
     assignRankedBestCandidates(
@@ -335,103 +330,75 @@ function assignBestRankCandidates(athletes) {
                 athlete.chronoAtLowestBortzAge != null &&
                 Number.isFinite(athlete.lowestBortzAge / athlete.chronoAtLowestBortzAge)),
             athlete => athlete.lowestBortzAge / athlete.chronoAtLowestBortzAge),
-        () => ({
+        {
             leagueName: 'Bortz pace of aging',
             leagueLabel: 'Bortz pace of aging ranking',
             leagueType: 'bortz-pace',
             tiePriority: 14
-        })
+        }
     );
 
-    const addGroupedRanks = (values, predicate, comparator, candidateFactory) => {
-        values.filter(Boolean).forEach(value => {
-            assignRankedBestCandidates(
-                sortedRankableAthletes(rows, athlete => predicate(athlete, value), comparator),
-                athlete => candidateFactory(athlete, value)
-            );
-        });
+    // Use the same place for the profile details and the best league rank.
+    const addLeagues = (keyFor, describe) => {
+        const leagues = new Map();
+        for (const athlete of ultimate) {
+            const key = keyFor(athlete);
+            if (!key) continue;
+            let league = leagues.get(key);
+            if (!league) {
+                league = { rank: 0, details: describe(athlete, key) };
+                leagues.set(key, league);
+            }
+            const rank = ++league.rank;
+            athlete.ranks[key] = rank;
+            addBestRankCandidate(athlete, { ...league.details, rank });
+        }
     };
-
-    const divisions = [...new Set(rows.map(athlete => athlete.division).filter(Boolean))];
-    addGroupedRanks(
-        divisions,
-        (athlete, division) => athlete.division === division,
-        window.compareAthleteRank,
-        (_athlete, division) => ({
-            leagueName: division,
-            leagueLabel: `${division} League`,
-            leagueType: 'division',
-            href: `/league/${window.slugifyName(division, true)}`,
-            tiePriority: 20
+    addLeagues(athlete => athlete.division, ({ division }) => ({
+        leagueName: division,
+        leagueLabel: `${division} League`,
+        leagueType: 'division',
+        href: `/league/${window.slugifyName(division, true)}`,
+        tiePriority: 20
+    }));
+    addLeagues(athlete => athlete.generation, ({ generation }) => ({
+        leagueName: generation,
+        leagueLabel: `${generation} League`,
+        leagueType: 'generation',
+        href: `/league/${window.slugifyName(generation, true)}`,
+        tiePriority: 21
+    }));
+    addLeagues(
+        ({ generation, division }) => generation && division && `${generation}_${division}`,
+        ({ generation, division }, key) => ({
+            leagueName: key,
+            leagueLabel: `${generation} ${division} League`,
+            leagueType: 'combination',
+            href: buildFiltersHref([generation, division]),
+            tiePriority: 22
         })
     );
-
-    const generations = [...new Set(rows.map(athlete => athlete.generation).filter(Boolean))];
-    addGroupedRanks(
-        generations,
-        (athlete, generation) => athlete.generation === generation,
-        window.compareAthleteRank,
-        (_athlete, generation) => ({
-            leagueName: generation,
-            leagueLabel: `${generation} League`,
-            leagueType: 'generation',
-            href: `/league/${window.slugifyName(generation, true)}`,
-            tiePriority: 21
-        })
-    );
-
-    divisions.forEach(division => {
-        generations.forEach(generation => {
-            assignRankedBestCandidates(
-                sortedRankableAthletes(
-                    rows,
-                    athlete => athlete.division === division && athlete.generation === generation,
-                    window.compareAthleteRank),
-                () => ({
-                    leagueName: `${generation}_${division}`,
-                    leagueLabel: `${generation} ${division} League`,
-                    leagueType: 'combination',
-                    href: buildFiltersHref([generation, division]),
-                    tiePriority: 22
-                })
-            );
-        });
-    });
-
-    const exclusiveLeagues = [...new Set(rows.map(athlete => athlete.exclusiveLeague).filter(Boolean))];
-    addGroupedRanks(
-        exclusiveLeagues,
-        (athlete, exclusiveLeague) => athlete.exclusiveLeague === exclusiveLeague,
-        window.compareAthleteRank,
-        (_athlete, exclusiveLeague) => ({
-            leagueName: exclusiveLeague,
-            leagueLabel: `${exclusiveLeague} League`,
-            leagueType: 'exclusive',
-            href: exclusiveLeague === 'Prosperan'
-                ? '/league/prosperan'
-                : buildFiltersHref(exclusiveLeague),
-            tiePriority: 23
-        })
-    );
-
-    const flagOptions = window.LwcFlags.countFlagUsage(rows, athlete => athlete.canonicalFlag);
-    flagOptions.forEach(flagOption => {
-        assignRankedBestCandidates(
-            sortedRankableAthletes(
-                rows,
-                athlete => athlete.flagFilterKey === flagOption.key,
-                window.compareAthleteRank),
-            () => ({
-                leagueName: flagOption.name,
-                leagueLabel: flagOption.name,
-                leagueLabelHtml: renderFlagLabel(flagOption.name),
+    addLeagues(athlete => athlete.exclusiveLeague, ({ exclusiveLeague }) => ({
+        leagueName: exclusiveLeague,
+        leagueLabel: `${exclusiveLeague} League`,
+        leagueType: 'exclusive',
+        href: exclusiveLeague === 'Prosperan' ? '/league/prosperan' : buildFiltersHref(exclusiveLeague),
+        tiePriority: 23
+    }));
+    addLeagues(
+        athlete => athlete.flagFilterKey && `flag:${athlete.flagFilterKey}`,
+        athlete => {
+            const name = flagNames.get(athlete.flagFilterKey);
+            return {
+                leagueName: name,
+                leagueLabel: name,
+                leagueLabelHtml: renderFlagLabel(name),
                 leagueType: 'flag',
-                href: buildFlagHref(flagOption.name),
+                href: buildFlagHref(name),
                 tiePriority: 24
-            })
-        );
-    });
-
+            };
+        }
+    );
 }
 
 function renderBestRankLink(bestRankCandidate) {
@@ -1678,64 +1645,6 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             athleteResults.forEach(a => {
                 a.rankImproved =
                     Number.isFinite(a.lastMonthRank) && a.rank < a.lastMonthRank;
-            });
-
-            // Initialize a 'ranks' object for each athlete to store ranks based on different criteria
-            athleteResults.forEach(athlete => { athlete.ranks = {}; });
-
-            // Assign ranks based on divisions
-            const divisions = [...new Set(athleteResults.map(athlete => athlete.division))];
-            divisions.forEach(division => {
-                const athletesInDivision = athleteResults.filter(athlete => athlete.division === division);
-                athletesInDivision.sort(window.compareAthleteRank);
-                athletesInDivision.forEach((athlete, index) => {
-                    athlete.ranks[division] = index + 1;
-                });
-            });
-
-            // Assign ranks based on generations
-            const generations = [...new Set(athleteResults.map(athlete => athlete.generation).filter(Boolean))];
-            generations.forEach(generation => {
-                const athletesInGeneration = athleteResults.filter(athlete => athlete.generation === generation);
-                athletesInGeneration.sort(window.compareAthleteRank);
-                athletesInGeneration.forEach((athlete, index) => {
-                    athlete.ranks[generation] = index + 1;
-                });
-            });
-
-            // Assign ranks based on combinations of division and generation
-            divisions.forEach(division => {
-                generations.forEach(generation => {
-                    const athletesInCombo = athleteResults.filter(
-                        athlete => athlete.division === division && athlete.generation === generation
-                    );
-                    athletesInCombo.sort(window.compareAthleteRank);
-                    athletesInCombo.forEach((athlete, index) => {
-                        const key = `${generation}_${division}`;
-                        athlete.ranks[key] = index + 1;
-                    });
-                });
-            });
-
-            // Assign ranks based on exclusive leagues (e.g. Prosperan)
-            const exclusiveLeagues = [...new Set(athleteResults.map(a => a.exclusiveLeague).filter(Boolean))];
-            exclusiveLeagues.forEach(exclusiveLeague => {
-                const athletesInExclusive = athleteResults.filter(a => a.exclusiveLeague === exclusiveLeague);
-                athletesInExclusive.sort(window.compareAthleteRank);
-                athletesInExclusive.forEach((athlete, index) => {
-                    athlete.ranks[exclusiveLeague] = index + 1;
-                });
-            });
-
-            // Assign ranks based on flags
-            const flagRankKeys = [...new Set(athleteResults.map(a => a.flagFilterKey).filter(Boolean))];
-            flagRankKeys.forEach(flagKey => {
-                const athletesInFlag = athleteResults.filter(a => a.flagFilterKey === flagKey);
-                athletesInFlag.sort(window.compareAthleteRank);
-                athletesInFlag.forEach((athlete, index) => {
-                    const key = getFlagRankKey(athlete.canonicalFlag);
-                    if (key) athlete.ranks[key] = index + 1;
-                });
             });
 
             athletesOrderedByPace = orderByNumberAsc(athleteResults, a => a.phenoPaceOfAging);
