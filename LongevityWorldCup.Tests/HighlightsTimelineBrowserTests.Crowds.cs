@@ -130,9 +130,10 @@ public sealed partial class HighlightsTimelineBrowserTests
     }
 
     [Theory]
-    [InlineData("/")]
-    [InlineData("/events")]
-    public async Task Crowds_TouchOpensLocallyAndEachMemberHasAClearTarget(string path)
+    [InlineData("/", false)]
+    [InlineData("/events", false)]
+    [InlineData("/events", true)]
+    public async Task Crowds_TouchOpensLocallyAndEachMemberHasAClearTarget(string path, bool narrowLine)
     {
         const string longName = "CrowdAthleteWithAnUnusuallyLongUnbrokenName";
         await using var context = await OpenAsync(320, 640, "dark", MakeCrowdEvents(39), MakeCrowdAthletes(39).Replace("Crowd Athlete 8", longName), path);
@@ -142,6 +143,9 @@ public sealed partial class HighlightsTimelineBrowserTests
         var button = row.Locator("button.custom-event-expander");
         var other = await page.Locator("tr.main-row:not(.event-crowd-row) a").First.ElementHandleAsync();
         Assert.Empty(await row.Locator(".event-crowd a[href]").AllAsync());
+        // Leave less room for the pile, as with a wider count or a fallback font.
+        if (narrowLine)
+            await row.Locator(".event-crowd").EvaluateAsync("pile => pile.style.maxWidth = '108px'");
         var chip = row.Locator(".event-crowd-more > span:visible");
         await Assertions.Expect(chip).ToHaveTextAsync("+35");
         Assert.True(await chip.EvaluateAsync<bool>(
@@ -149,7 +153,15 @@ public sealed partial class HighlightsTimelineBrowserTests
             chip => chip.scrollWidth <= chip.clientWidth && chip.scrollHeight <= chip.clientHeight
                 && chip.getBoundingClientRect().right <= chip.closest('tr').querySelector('button').getBoundingClientRect().left
             """));
-        await row.Locator(".event-crowd-face").First.TapAsync();
+        var first = row.Locator(".event-crowd-face").First;
+        await first.ScrollIntoViewIfNeededAsync();
+        Assert.True(await first.EvaluateAsync<bool>("""
+            face => {
+                const r = face.getBoundingClientRect();
+                return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === face;
+            }
+            """), "Another portrait covers the first face.");
+        await first.TapAsync();
         await Assertions.Expect(button).ToHaveAttributeAsync("aria-expanded", "true");
         var profile = page.GetByRole(AriaRole.Link, new() { Name = longName, Exact = true });
         await Assertions.Expect(profile).ToBeVisibleAsync();

@@ -1282,7 +1282,7 @@ export class ProofRedaction {
     private pinch: { distance: number; scale: number; x: number; y: number } | null = null;
     private lastFit = 0;
     private observer: ResizeObserver;
-    private status = document.createElement('span');
+    readonly status = document.createElement('span');
     private retryButton: HTMLButtonElement;
     private undoButton: HTMLButtonElement;
     private deleteButton: HTMLButtonElement;
@@ -1444,9 +1444,8 @@ export class ProofRedaction {
         this.render();
     }
 
-    private fitScale(): number {
-        return Math.min((this.element.clientWidth - 32) / this.image.naturalWidth,
-            (this.element.clientHeight - 32) / this.image.naturalHeight, 1);
+    private fitScale(width = this.element.clientWidth, height = this.element.clientHeight): number {
+        return Math.min((width - 32) / this.image.naturalWidth, (height - 32) / this.image.naturalHeight, 1);
     }
 
     private fit(): void {
@@ -1607,9 +1606,14 @@ export class ProofRedaction {
 
     private keydown(event: KeyboardEvent): void {
         if (!this.page || event.target !== this.element) return;
-        // Keep browser zoom and tab-navigation shortcuts native. Only Undo is
-        // owned by the editor when a platform command modifier is held.
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() !== 'z') return;
+        // Only claim Undo. Treating Redo as another Undo can uncover private details.
+        if (event.ctrlKey || event.metaKey) {
+            if (event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.undo();
+            return;
+        }
         if (event.code === 'Space' && !event.altKey) {
             event.preventDefault();
             event.stopPropagation();
@@ -1623,12 +1627,10 @@ export class ProofRedaction {
         const page = this.page;
         const area = page.areas[page.selected];
         const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
-        if (!['Enter', 'Delete', 'Backspace', 'Escape', 'PageUp', 'PageDown', '+', '=', '-', 'z', 'Z', ...arrows].includes(event.key)) return;
-        if (event.key.toLowerCase() === 'z' && !(event.ctrlKey || event.metaKey)) return;
+        if (!['Enter', 'Delete', 'Backspace', 'Escape', 'PageUp', 'PageDown', '+', '=', '-', ...arrows].includes(event.key)) return;
         if (event.key === 'Escape' && page.selected < 0 && !this.gesture) return;
         event.preventDefault();
         event.stopPropagation();
-        if (event.key.toLowerCase() === 'z') { this.undo(); return; }
         if (event.key === '+' || event.key === '=') { this.zoom(1.4); return; }
         if (event.key === '-') { this.zoom(1 / 1.4); return; }
         if (event.key === 'PageUp' || event.key === 'PageDown') {
@@ -1680,11 +1682,13 @@ export class ProofRedaction {
     render(): void {
         const page = this.page;
         if (!page) return;
+        // Read the stage once, before changing the overlay or toolbar.
+        const width = this.element.clientWidth, height = this.element.clientHeight;
         const w = this.image.naturalWidth * page.scale, h = this.image.naturalHeight * page.scale;
-        const canPan = page.scale > this.fitScale() + .001;
+        const canPan = page.scale > this.fitScale(width, height) + .001;
         if (!canPan) this.tool = 'hide';
-        page.x = w <= this.element.clientWidth - 32 ? (this.element.clientWidth - w) / 2 : Math.max(this.element.clientWidth - w - 16, Math.min(16, page.x));
-        page.y = h <= this.element.clientHeight - 32 ? (this.element.clientHeight - h) / 2 : Math.max(this.element.clientHeight - h - 16, Math.min(16, page.y));
+        page.x = w <= width - 32 ? (width - w) / 2 : Math.max(width - w - 16, Math.min(16, page.x));
+        page.y = h <= height - 32 ? (height - h) / 2 : Math.max(height - h - 16, Math.min(16, page.y));
         this.sheet.style.transform = `translate(${page.x}px, ${page.y}px) scale(${page.scale})`;
         const moving = this.tool === 'move' || this.spacePan || this.gesture?.kind === 'pan';
         this.element.dataset.tool = moving ? 'move' : 'hide';
@@ -1715,13 +1719,13 @@ export class ProofRedaction {
             }
         });
         while (this.overlay.children.length > shapeIndex) this.overlay.lastElementChild?.remove();
-        this.moveButton.hidden = !canPan;
-        this.moveButton.setAttribute('aria-pressed', String(this.tool === 'move'));
-        this.undoButton.disabled = !page.undo.length;
+        this.moveButton.toggleAttribute('hidden', !canPan);
+        const pressed = String(this.tool === 'move');
+        if (this.moveButton.getAttribute('aria-pressed') !== pressed) this.moveButton.setAttribute('aria-pressed', pressed);
+        this.undoButton.toggleAttribute('disabled', !page.undo.length);
         const selected = page.areas[page.selected];
         this.deleteButton.hidden = !selected || !!this.gesture || !!this.pinch || moving;
         if (!this.deleteButton.hidden && selected) {
-            const width = this.element.clientWidth, height = this.element.clientHeight;
             const x = page.x + selected.x * page.scale, y = page.y + selected.y * page.scale;
             const right = x + selected.width * page.scale, bottom = y + selected.height * page.scale;
             // Keep removal beside the selection, clear of its 44px corner targets.
@@ -1735,16 +1739,18 @@ export class ProofRedaction {
             this.deleteButton.style.top = `${position[1]}px`;
             this.deleteButton.hidden = right < 0 || bottom < 0 || x > width || y > height;
         }
-        this.retryButton.hidden = !page.failed;
+        this.retryButton.toggleAttribute('hidden', !page.failed);
         this.element.dataset.saveState = page.failed ? 'failed' : page.revision !== page.savedRevision ? 'saving' : 'saved';
         this.element.setAttribute('aria-label', `Hide details on proof page${page.selected >= 0 ? `, area ${page.selected + 1} of ${page.areas.length} selected` : ''}`);
         const keyboard = this.element.matches(':focus-visible');
         // Do not reflow the page underneath an active finger or pointer.
-        if (!this.gesture && !this.pinch) this.status.textContent = page.failed ? 'Could not save. Retry to continue.'
+        if (this.gesture || this.pinch) return;
+        const hint = page.failed ? 'Could not save. Retry to continue.'
             : page.revision !== page.savedRevision ? 'Saving…' : page.selected >= 0
             ? keyboard ? 'Arrows: move · Shift: resize · Delete: remove' : 'Drag to adjust'
             : keyboard ? page.areas.length ? 'Enter: add · Page ↑ / ↓: select · Arrows: pan' : 'Enter: add area · Arrows: pan · + / −: zoom'
                 : moving ? 'Drag to move page' : 'Drag to hide';
+        if (this.status.textContent !== hint) this.status.textContent = hint;
     }
 
     dispose(): void {
@@ -2084,16 +2090,10 @@ class ProofReview {
             dialog.setAttribute('aria-label', 'Hide details');
             dialog.innerHTML = `<div class="proof-review-toolbar"><div class="proof-review-title"><span class="proof-review-position" role="status"></span><h2></h2></div><button type="button" class="proof-review-close" aria-label="Close proof editor">Close</button></div><div class="proof-review-filmstrip" role="group" aria-label="Proof pages"></div>`;
             dialog.querySelector('.proof-review-close')!.addEventListener('click', () => dialog.close());
+            dialog.addEventListener('keydown', wrapProofDialogTab);
             dialog.addEventListener('keydown', event => {
+                if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
                 const inFilmstrip = document.activeElement?.closest('.proof-review-filmstrip');
-                if (event.key === 'Tab') {
-                    const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]')).filter(control => control.getClientRects().length > 0);
-                    const first = controls[0], last = controls[controls.length - 1];
-                    if ((event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {
-                        event.preventDefault();
-                        (event.shiftKey ? last : first)?.focus();
-                    }
-                }
                 if (!inFilmstrip) return;
                 if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
                     event.preventDefault();
@@ -2111,6 +2111,7 @@ class ProofReview {
             });
             dialog.addEventListener('close', () => {
                 if (dialog.open) return;
+                window.removeEventListener('resize', this.revealThumbnail);
                 this.editor?.dispose();
                 this.editor = null;
                 document.body.classList.remove('proof-review-open');
@@ -2134,6 +2135,7 @@ class ProofReview {
         document.body.classList.add('proof-review-open');
         this.opener = document.activeElement;
         this.dialog.showModal();
+        window.addEventListener('resize', this.revealThumbnail);
         this.updateViewer();
         this.editor.element.focus();
     }
@@ -2165,11 +2167,15 @@ class ProofReview {
         // A long filename can become a tall column between the page count and Close.
         const width = title.clientWidth;
         dialog.classList.toggle('is-compact-title', width < parseFloat(getComputedStyle(title).fontSize) * 3 || title.clientHeight > width);
-        const strip = dialog.querySelector<HTMLElement>('.proof-review-filmstrip')!;
-        const current = strip.querySelector<HTMLElement>('[aria-current="true"]');
-        // A wrapping filename can also push the selected thumbnail below the dialog.
-        current?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        this.revealThumbnail();
     }
+
+    // A transiently wider filmstrip can lose its scroll position even if
+    // the title and dialog end the frame at exactly their original sizes.
+    private revealThumbnail = (): void => {
+        this.dialog?.querySelector<HTMLElement>('.proof-review-thumb[aria-current="true"]')
+            ?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    };
 
     private updateViewer(): void {
         const dialog = this.dialog;
@@ -2868,10 +2874,23 @@ window.setupProofUploadHTML = function (
     checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer);
 }
 
+// The protected PDF, redaction and final preview dialogs use the same
+// keyboard loop. Keep the preview itself reachable when it supports zoom.
+export function wrapProofDialogTab(this: HTMLDialogElement, event: KeyboardEvent): void {
+    if (event.key !== 'Tab' || event.defaultPrevented) return;
+    const controls = Array.from(this.querySelectorAll<HTMLElement>('button, input, a[href], [tabindex]'))
+        .filter(control => control.tabIndex >= 0 && !control.matches(':disabled') && control.getClientRects().length);
+    const first = controls[0], last = controls.at(-1);
+    if (document.activeElement !== (event.shiftKey ? first : last)) return;
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+}
+
 function confirmPdfCopy(label: string, previousLabel: string, preview: string,
     placement?: { areas: ProofArea[]; width: number; height: number }): Promise<PdfCopyDecision> {
     const dialog = document.createElement('dialog');
     dialog.className = 'proof-file-dialog proof-copy-dialog';
+    dialog.addEventListener('keydown', wrapProofDialogTab);
     dialog.setAttribute('aria-label', 'Keep earlier redactions?');
     dialog.innerHTML = `<form method="dialog">
         <div class="proof-password-heading"><i class="fas fa-file-lines" aria-hidden="true"></i><div>
@@ -2934,6 +2953,7 @@ function confirmPdfCopy(label: string, previousLabel: string, preview: string,
 function createProofPasswordDialog(fileName: string, unlock: (password: string) => void, skip: () => void) {
     const dialog = document.createElement('dialog');
     dialog.className = 'proof-file-dialog proof-password-dialog';
+    dialog.addEventListener('keydown', wrapProofDialogTab);
     dialog.setAttribute('aria-labelledby', 'proof-password-title');
     dialog.setAttribute('aria-describedby', 'proof-password-file');
     dialog.innerHTML = `<form method="dialog" autocomplete="off">

@@ -749,7 +749,7 @@ interface FlowActionDockApi {
             window.setTimeout(scheduleRefresh, 0);
         }, true);
         mobileMedia.addEventListener?.('change', scheduleRefresh);
-        keyboardMedia.addEventListener?.('change', scheduleRefresh);
+        window.matchMedia(keyboardMedia.media).addEventListener?.('change', scheduleRefresh);
 
         if (window.visualViewport) {
             window.visualViewport.addEventListener('resize', scheduleFocusedControlClearance);

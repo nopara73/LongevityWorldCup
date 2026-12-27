@@ -524,12 +524,11 @@ public sealed class InstagramIntegrationTests
         public DeliveryFixture()
         {
             Db = new DatabaseManager(dbPath: Path.Combine(_root, "test.db"));
+            Db.Run(EventDataService.InitializeEventSchema);
             Db.Run(sqlite =>
             {
                 using var cmd = sqlite.CreateCommand();
                 cmd.CommandText = """
-                    CREATE TABLE Events (Id TEXT PRIMARY KEY, Type INTEGER, Text TEXT, OccurredAt TEXT, Relevance REAL,
-                        VisibleOnWebsite INTEGER, XSkipReason TEXT, ThreadsSkipReason TEXT, FacebookSkipReason TEXT);
                     INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite)
                         VALUES ('old', 6, 'Old announcement', @now, 15, 0);
                     """;

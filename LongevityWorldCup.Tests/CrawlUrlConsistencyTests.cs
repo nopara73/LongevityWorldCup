@@ -17,16 +17,31 @@ public sealed class CrawlUrlConsistencyTests(TestWebApplicationFactory sharedFac
         AllowAutoRedirect = false
     });
 
-    public static IEnumerable<object[]> MissingPages =>
-        from path in new[]
+    public static IEnumerable<object[]> MissingPages()
+    {
+        // Exercise all three methods for each source of a 404, then GET for the other spellings.
+        foreach (var path in new[]
         {
-            "/missing-public-page", "/athlete/does-not-exist", "/league/does-not-exist", "/flag/does-not-exist",
-            "/athlete", "/athlete/", "/league/", "/flag/", "/athlete/ron-lugbill/extra",
-            "/flag/hungary/extra", "/league/amateur/extra", "/flag/hungary%3Fextra", "/league/amateur%23extra",
-            "/error/404", "/error/404.html", "/event-board-embed.html?embed=1"
-        }
-        from method in new[] { "GET", "HEAD", "POST" }
-        select new object[] { path, method };
+            "/missing-public-page", "/athlete/does-not-exist", "/league/amateur%23extra",
+            "/error/404.html", "/event-board-embed.html?embed=1"
+        })
+        foreach (var method in new[] { "GET", "HEAD", "POST" })
+            yield return [path, method];
+
+        foreach (var path in new[]
+        {
+            "/league/does-not-exist", "/flag/does-not-exist", "/athlete", "/athlete/", "/league/", "/flag/",
+            "/athlete/ron-lugbill/extra", "/flag/hungary/extra", "/league/amateur/extra", "/flag/hungary%3Fextra", "/error/404",
+            // Retired challenges, calculators and their public assets must stay unavailable.
+            "/helstab-kihivas", "/helstab-kihivas?legacy=test", "/HELSTAB-KIHIVAS/",
+            "/helstab-kihivas/helstab-kihivas", "/helstab-kihivas/helstab-kihivas.html",
+            "/HELSTAB-KIHIVAS/HELSTAB-KIHIVAS.HTML/", "/css/helstab-kihivas.css",
+            "/mortality-age", "/MORTALITY-AGE/", "/onboarding/mortality-age", "/onboarding/mortality-age.html",
+            "/js/mortality-age.js", "/js/mortality-age-model.js", "/css/mortality-age.css",
+            "/research/mortality-age-model.json", "/research/mortality-age.pdf"
+        })
+            yield return [path, "GET"];
+    }
 
     [Theory]
     [MemberData(nameof(MissingPages))]
@@ -254,6 +269,7 @@ public sealed class CrawlUrlConsistencyTests(TestWebApplicationFactory sharedFac
     {
         using var client = CreateClient();
         var robots = await client.GetStringAsync("/robots.txt");
+        Assert.Contains("User-agent: GPTBot", robots, StringComparison.OrdinalIgnoreCase);
         // Evaluate longest-match precedence for each published group, including exact
         // endpoint endings and queries. A blanket Allow: / cannot override Disallow: /api/.
         var groups = new List<List<(bool Allow, string Pattern)>>();
@@ -291,7 +307,19 @@ public sealed class CrawlUrlConsistencyTests(TestWebApplicationFactory sharedFac
             }
             foreach (var path in new[] { "/api/application/application", "/api/application/submission-status?token=secret", "/api/site-statistics/dashboard", "/api/Guess/athlete-age", "/athletes/ron-lugbill/proof.pdf", "/join", "/review", "/event-board-embed.html" })
                 Assert.False(Allowed(path), path);
-            foreach (var path in new[] { "/privacy", "/athlete/ron-lugbill", "/league/amateur", "/flag/hungary", "/ai/leaderboard.md", "/llms.txt" })
+            Assert.False(Allowed("/onboarding/"));
+            Assert.False(Allowed("/dashboard"));
+            foreach (var path in new[] { "/pheno-age", "/bortz-age" })
+            {
+                Assert.Contains((true, path + "$"), group);
+                Assert.DoesNotContain((false, path), group);
+                Assert.True(Allowed(path), path);
+            }
+            foreach (var path in new[]
+            {
+                "/privacy", "/athlete/ron-lugbill", "/league/amateur", "/flag/hungary", "/swagger/index.html",
+                "/ai/index.md", "/ai/leaderboard.md", "/llms.txt", "/llms-full.txt", "/.well-known/agent-card.json"
+            })
                 Assert.True(Allowed(path), path);
         }
     }

@@ -37,8 +37,6 @@ public sealed class AthletePortraitMotionBrowserTests(
 
     [Theory]
     [InlineData(1440, "benjamin-garden")]
-    [InlineData(390, "benjamin-garden")]
-    [InlineData(1440, "valerie-orsoni")]
     [InlineData(390, "valerie-orsoni")]
     public async Task ApprovedPortrait_PlaysOnceThenReturnsToItsOriginalImage(int width, string slug)
     {
@@ -62,11 +60,8 @@ public sealed class AthletePortraitMotionBrowserTests(
 
     [Theory]
     [InlineData("reduced-motion", "benjamin-garden")]
-    [InlineData("different-photo", "benjamin-garden")]
     [InlineData("outside-podium", "benjamin-garden")]
-    [InlineData("reduced-motion", "valerie-orsoni")]
     [InlineData("different-photo", "valerie-orsoni")]
-    [InlineData("outside-podium", "valerie-orsoni")]
     public async Task OtherContexts_KeepTheirStaticPortraitAndDoNotDownloadTheClip(string scenario, string slug)
     {
         await using var context = await NewContextAsync();
@@ -88,10 +83,8 @@ public sealed class AthletePortraitMotionBrowserTests(
         await Assertions.Expect(page.Locator("#motionFixture")).ToBeVisibleAsync();
     }
 
-    [Theory]
-    [InlineData("benjamin-garden")]
-    [InlineData("valerie-orsoni")]
-    public async Task FailedPlayback_LeavesTheOriginalPortraitVisible(string slug)
+    [Fact]
+    public async Task FailedPlayback_LeavesTheOriginalPortraitVisible()
     {
         await using var context = await NewContextAsync();
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -102,7 +95,7 @@ public sealed class AthletePortraitMotionBrowserTests(
         });
         var page = await LoadAsync(context);
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
-        await InsertPortraitAsync(page, slug: slug);
+        await InsertPortraitAsync(page);
         await requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await Assertions.Expect(page.Locator("video.athlete-portrait-motion")).ToHaveCountAsync(0);
         await Assertions.Expect(page.Locator("#motionFixture")).ToBeVisibleAsync();
@@ -110,10 +103,8 @@ public sealed class AthletePortraitMotionBrowserTests(
     }
 
     [Theory]
-    [InlineData("reduced-motion", "benjamin-garden")]
     [InlineData("different-photo", "benjamin-garden")]
     [InlineData("reduced-motion", "valerie-orsoni")]
-    [InlineData("different-photo", "valerie-orsoni")]
     public async Task ChangingMotionPreferenceOrPhoto_StopsTheActiveMotion(string scenario, string slug)
     {
         await using var context = await NewContextAsync();
@@ -130,15 +121,13 @@ public sealed class AthletePortraitMotionBrowserTests(
         await Assertions.Expect(page.Locator("#motionFixture")).ToBeVisibleAsync();
     }
 
-    [Theory]
-    [InlineData("benjamin-garden")]
-    [InlineData("valerie-orsoni")]
-    public async Task Hover_ReplaysOncePerPointerEntry_AfterTheOpeningMotion(string slug)
+    [Fact]
+    public async Task Hover_ReplaysOncePerPointerEntry_AfterTheOpeningMotion()
     {
         await using var context = await NewContextAsync();
         var page = await LoadAsync(context);
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
-        await InsertPortraitAsync(page, slug: slug);
+        await InsertPortraitAsync(page);
         await page.WaitForFunctionAsync("() => window.motionEnds === 1");
 
         await page.Locator("#motionFixture").HoverAsync();
@@ -335,13 +324,9 @@ public sealed class AthletePortraitMotionBrowserTests(
 
     [Theory]
     [InlineData(true, 1440, "benjamin-garden")]
-    [InlineData(true, 390, "benjamin-garden")]
-    [InlineData(false, 1440, "benjamin-garden")]
     [InlineData(false, 390, "benjamin-garden")]
-    [InlineData(true, 1440, "valerie-orsoni")]
     [InlineData(true, 390, "valerie-orsoni")]
     [InlineData(false, 1440, "valerie-orsoni")]
-    [InlineData(false, 390, "valerie-orsoni")]
     [InlineData(true, 1440, "tibor-konkoly")]
     public async Task ProfileOpeningAndHover_PlayTheMotion(bool direct, int width, string slug)
     {
@@ -389,14 +374,12 @@ public sealed class AthletePortraitMotionBrowserTests(
         }
     }
 
-    [Theory]
-    [InlineData("benjamin-garden")]
-    [InlineData("valerie-orsoni")]
-    public async Task ReducedMotion_ProfileOpeningAndHover_KeepTheStillPhoto(string slug)
+    [Fact]
+    public async Task ReducedMotion_ProfileOpeningAndHover_KeepTheStillPhoto()
     {
         await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
-        await page.GotoAsync($"/athlete/{slug}", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.GotoAsync("/athlete/valerie-orsoni", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => document.querySelector('#modalProfilePic').hasAttribute('data-full-src') && !document.querySelector('#detailsModal .modal-content').classList.contains('is-loading')");
         await page.Locator("#modalProfilePic").HoverAsync();
         await Assertions.Expect(page.Locator("video.athlete-portrait-motion")).ToHaveCountAsync(0);

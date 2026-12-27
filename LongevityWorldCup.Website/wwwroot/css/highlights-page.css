@@ -397,7 +397,7 @@ main.event-board-page {
 .event-board-page .events-board {
     --event-date-column: 4.5rem;
     /* Month headings stop under the site's sticky bar. */
-    --event-month-top: max(3.25rem, var(--site-sticky-height, 0px));
+    --event-month-top: var(--site-sticky-height, 3.25rem);
     --event-avatar-target: 52px;
     --event-avatar-inset: 0px;
     --event-avatar-gap: var(--lwc-space-3, 12px);
@@ -1127,6 +1127,10 @@ main.event-board-page {
     box-shadow: 0 10px 18px -16px rgba(15, 23, 42, .55);
 }
 
+.event-board-page .events-board tbody tr.events-month-row.is-pinned {
+    box-shadow: var(--lwc-elevation-bar);
+}
+
 .event-board-page .events-board tbody tr.events-month-row.is-pinned > th::after {
     transform: scaleX(1);
 }
@@ -1230,6 +1234,117 @@ main.event-board-page {
     display: block;
 }
 
+/* Below the rail's width the pinned band also carries the day calendar: it
+   unfolds under the band, on the day being read, wherever the reader is. */
+.event-board-page .events-month-calendar { display: none; }
+@media (max-width: 1279.98px) {
+    .event-board-page .events-board tbody tr.events-month-row > th { min-height: 44px; }
+    /* WebKit only turns a tap into a click on an interactive target. Let the
+       native button cover the month and day as well as the chevron. */
+    .event-board-page .events-day-chip { margin-right: 36px; }
+    .event-board-page .events-board .events-month-calendar {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        display: grid;
+        place-items: center end;
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        height: 100%;
+        min-height: 0;
+        margin: 0;
+        padding: 0 calc(var(--feed-pad-x) + 2px) 0 0;
+        border: 0;
+        border-radius: var(--radius-md, 8px);
+        background: transparent;
+        box-shadow: none;
+        color: var(--events-header-action);
+        cursor: pointer;
+        visibility: hidden;
+        opacity: 0;
+        transition: opacity 200ms var(--feed-ease, ease), visibility 0s 200ms;
+    }
+    /* Focusing the band's own button must not scroll the band out of its pin,
+       and a focused button never vanishes from under the keyboard. */
+    .event-board-page .events-board tbody tr.events-month-row .events-month-calendar { scroll-margin: 0; }
+    .event-board-page .events-board tbody tr.events-month-row:is(.is-pinned, :focus-within) .events-month-calendar {
+        visibility: visible;
+        opacity: 1;
+        transition: opacity 200ms var(--feed-ease, ease);
+    }
+    .event-board-page .events-month-calendar::before {
+        content: "\f078";
+        font-family: var(--fa-style-family-classic, "Font Awesome 6 Free");
+        font-size: 12px;
+        font-weight: 900;
+        line-height: 1;
+        transition: transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+    }
+    .event-board-page .events-month-calendar[aria-expanded="true"]::before { transform: rotate(180deg); }
+    .event-board-page .events-board .events-month-calendar:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -2px;
+    }
+    @container (max-width: 15rem) {
+        .event-board-page .events-board tbody tr.events-month-row > th {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 4px;
+            letter-spacing: .04em;
+        }
+        .event-board-page .events-day-chip { margin: 0 0 36px; }
+        .event-board-page .events-board .events-month-calendar {
+            align-items: end;
+            padding-right: calc(var(--feed-pad-x) + 1.125rem - 6px);
+            padding-bottom: calc(var(--lwc-space-2, 8px) + 10px);
+        }
+    }
+}
+/* The sheet is the band's own colour, hung from its lower edge. Bands still
+   pass over it as the next month pins. */
+.event-pulse-drop {
+    --drop-top: calc(var(--site-sticky-height, 3.25rem) + var(--drop-band-height));
+    --pulse-width: calc(var(--drop-width) - 2 * var(--feed-pad-x) - 2px);
+    position: fixed;
+    z-index: 2;
+    top: var(--drop-top);
+    /* Keep a partial year anchored under the chevron without a blank panel to its left. */
+    right: calc(100% - var(--drop-left) - var(--drop-width));
+    width: max-content;
+    max-width: var(--drop-width);
+    max-height: calc(100dvh - var(--drop-top));
+    overflow: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+    padding: var(--lwc-space-2, 8px) var(--feed-pad-x) var(--lwc-space-3, 12px);
+    border: 1px solid var(--events-border);
+    border-top: 0;
+    border-radius: 0 0 var(--radius-lg, 12px) var(--radius-lg, 12px);
+    background: var(--events-header-bg);
+    box-shadow: 0 18px 28px -18px rgba(15, 23, 42, .55);
+}
+.event-pulse-drop[hidden] { display: none; }
+/* On short screens leave the full seven-day column and year controls side by side. */
+@media (max-height: 380px) and (min-width: 460px) {
+    .event-pulse-drop { padding-block: 4px; }
+    .event-pulse-drop .event-pulse { flex-direction: row; align-items: center; }
+    .event-pulse-drop .event-pulse-grid { min-width: 0; }
+    .event-pulse-drop .event-pulse-years {
+        max-width: 35%;
+        justify-content: center;
+        margin-block: 3px;
+    }
+}
+@media (min-width: 1280px) {
+    .event-pulse-drop { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .event-board-page .events-board tbody tr.events-month-row:is(.is-pinned, :focus-within) .events-month-calendar,
+    .event-board-page .events-board .events-month-calendar,
+    .event-board-page .events-month-calendar::before { transition: none; }
+}
+
 /* The row whose day the band is showing gets a quiet marker on its date. */
 .event-board-page .events-board tbody tr.main-row.is-current-day > td.col-date {
     color: var(--secondary-color, #087685);
@@ -1281,7 +1396,7 @@ main.event-board-page { position: relative; }
 .event-pulse-rail, .event-pulse-slot[hidden], .event-pulse[hidden], .event-pulse-year[hidden] { display: none; }
 .event-pulse,
 :is(.event-pulse-slot, .event-pulse-rail)[data-waiting]::before {
-    --pulse-step: clamp(14px, calc((100cqi - 14px) / 53), 17px);
+    --pulse-step: clamp(14px, calc((var(--pulse-width, 100cqi) - 14px) / 53), 17px);
     --pulse-mark: calc(var(--pulse-step) - 3px);
     --pulse-years: 30px;
     --event-pulse-month: color-mix(in srgb, var(--lwc-border-strong) 70%, transparent);
@@ -1429,7 +1544,7 @@ main.event-board-page { position: relative; }
     main.event-board-page {
         --feed-calendar: 196px;
         --feed-width: calc(100% - var(--feed-calendar));
-        --calendar-top: calc(max(3.25rem, var(--site-sticky-height, 0px)) + .75rem);
+        --calendar-top: calc(var(--site-sticky-height, 3.25rem) + .75rem);
         --calendar-height: calc(100dvh - var(--calendar-top) - .75rem);
     }
     .event-board-heading,
@@ -1966,4 +2081,117 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
 
 @keyframes shared-highlight-found {
     from { background-color: color-mix(in srgb, var(--events-header-action) 38%, transparent); }
+}
+
+/* One athlete's Highlights wear their face and name, the way flag and league
+   boards carry theirs. The page's own title steps back above them, and both
+   it and the cross lead back to everyone's. */
+.event-board-heading h1:has(.event-board-athlete) {
+    display: grid;
+    justify-items: start;
+    gap: var(--lwc-space-1, 4px);
+}
+
+.event-board-kicker {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    color: var(--events-muted);
+    font-size: .8125rem;
+    font-weight: 800;
+    letter-spacing: .08em;
+    line-height: 1.2;
+    text-decoration: none;
+    text-transform: uppercase;
+}
+
+.event-board-kicker:is(:hover, :focus-visible) {
+    color: var(--events-header-ink);
+    text-decoration: underline;
+    text-underline-offset: .2em;
+}
+
+.event-board-athlete {
+    display: flex;
+    align-items: center;
+    gap: var(--lwc-space-2, 8px);
+    max-width: 100%;
+    min-width: 0;
+}
+
+.event-board-athlete-name {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--lwc-space-3, 12px);
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+}
+
+.event-board-athlete-name:is(:hover, :focus-visible) .event-board-athlete-text {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: .15em;
+}
+
+.event-board-athlete-portrait {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--card-bg);
+    box-shadow: 0 0 0 2px var(--card-bg), 0 0 0 4px var(--events-header-action);
+}
+
+.event-board-athlete-portrait :is(img, .avatar-fallback) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.event-board-athlete-portrait .avatar-fallback {
+    display: grid;
+    place-items: center;
+    font-size: 1rem;
+}
+
+.event-board-athlete-text {
+    /* Move a long name below the portrait before breaking a word. */
+    flex: 1 1 min-content;
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.event-board-athlete-clear {
+    display: inline-grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--events-border);
+    border-radius: 50%;
+    color: var(--events-muted);
+    font-size: 1rem;
+    text-decoration: none;
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.event-board-athlete-clear:is(:hover, :focus-visible) {
+    border-color: var(--events-header-action);
+    background: var(--events-hover-bg);
+    color: var(--events-header-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .event-board-heading.is-athlete-board .event-board-athlete {
+        animation: event-board-athlete-in 240ms cubic-bezier(.2, .8, .2, 1) both;
+    }
+}
+
+@keyframes event-board-athlete-in {
+    from { opacity: 0; transform: translateY(6px); }
 }

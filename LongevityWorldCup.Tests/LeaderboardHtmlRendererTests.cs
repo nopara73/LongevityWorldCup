@@ -16,7 +16,7 @@ public class LeaderboardHtmlRendererTests
 
         var html = LeaderboardHtmlRenderer.RenderRows(new LeaderboardSnapshot(rows));
 
-        Assert.Equal(35, CountOccurrences(html, "server-rendered-leaderboard-row"));
+        Assert.Equal(35, CountOccurrences(html, " data-athlete-name=\""));
         Assert.Contains("id=\"rank-35\"", html);
         Assert.Contains("tier-amateur", html);
     }

@@ -10,6 +10,7 @@
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <Compile Include="..\LongevityWorldCup.Website\Business\BloodDrawRules.cs" Link="BloodDrawRules.cs" />
+    <Compile Include="..\LongevityWorldCup.Website\Business\AthleteFiles.cs" Link="AthleteFiles.cs" />
     <InternalsVisibleTo Include="LongevityWorldCup.Tests" />
   </ItemGroup>
 

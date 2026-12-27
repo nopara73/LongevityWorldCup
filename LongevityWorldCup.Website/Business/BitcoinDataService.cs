@@ -10,141 +10,115 @@ namespace LongevityWorldCup.Website.Business
         private const int MinConfirmations = 3;
 
         private readonly IHttpClientFactory _httpClientFactory;
-        private readonly IMemoryCache _cache;
+        private readonly CachedLookup<decimal> _usdRate;
+        private readonly CachedLookup<long> _balance;
         private readonly EventDataService _events;
         private readonly ILogger<BitcoinDataService> _log;
 
         public BitcoinDataService(IHttpClientFactory httpClientFactory, IMemoryCache cache, EventDataService events, ILogger<BitcoinDataService> log)
         {
             _httpClientFactory = httpClientFactory;
-            _cache = cache;
             _events = events;
             _log = log;
-        }
-
-        public async Task<decimal> GetBtcUsdAsync(CancellationToken ct = default)
-        {
-            const string cacheKey = "btcToUsdRate";
-            if (_cache.TryGetValue(cacheKey, out decimal cachedUsdRate))
-                return cachedUsdRate;
-
-            var client = _httpClientFactory.CreateClient();
-            async Task<decimal?> TryGetPriceAsync(string url, string currency, string field)
-            {
-                try
-                {
-                    var json = await client.GetStringAsync(url, ct);
-                    using var doc = JsonDocument.Parse(json);
-                    return doc.RootElement.GetProperty(currency).GetProperty(field).GetDecimal();
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-                {
-                    _log.LogDebug(ex, "Bitcoin price request failed for {Url}", url);
-                    return null;
-                }
-            }
-
-            var usd = await TryGetPriceAsync("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd", "bitcoin", "usd")
-                ?? await TryGetPriceAsync("https://blockchain.info/ticker", "USD", "last")
-                ?? throw new InvalidOperationException("Both primary and fallback APIs failed for BTC to USD rate.");
-            return _cache.Set(cacheKey, usd, TimeSpan.FromMinutes(1));
+            _usdRate = new(cache, "btcToUsdRate", TimeSpan.FromMinutes(1), FetchUsdRateAsync);
+            _balance = new(cache, $"balance_{MinConfirmations}conf_{DonationAddress}", TimeSpan.FromMinutes(3), FetchBalanceAsync);
         }
 
         public string GetDonationAddress() => DonationAddress;
 
-        public async Task<long> GetTotalReceivedSatoshisAsync(CancellationToken ct = default)
+        public Task<decimal> GetBtcUsdAsync(CancellationToken ct = default) => _usdRate.GetAsync(ct);
+
+        public Task<long> GetTotalReceivedSatoshisAsync(CancellationToken ct = default) => _balance.GetAsync(ct);
+
+        private async Task<decimal> FetchUsdRateAsync()
         {
-            var cacheExpiration = TimeSpan.FromMinutes(3);
-            var cacheKey = $"balance_{MinConfirmations}conf_{DonationAddress}";
-            if (_cache.TryGetValue(cacheKey, out long cachedTotal))
-                return cachedTotal;
+            using var client = _httpClientFactory.CreateClient();
+            return await TryReadAsync(client, "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd",
+                       json => ReadRate(json, "bitcoin", "usd"))
+                ?? await TryReadAsync(client, "https://blockchain.info/ticker", json => ReadRate(json, "USD", "last"))
+                ?? throw new InvalidOperationException("Both primary and fallback APIs failed for BTC to USD rate.");
+        }
 
-            var client = _httpClientFactory.CreateClient();
+        private static decimal? ReadRate(string json, string currency, string field)
+        {
+            using var doc = JsonDocument.Parse(json);
+            var rate = doc.RootElement.GetProperty(currency).GetProperty(field).GetDecimal();
+            return rate > 0 ? rate : null;
+        }
 
-            // Primary: blockchain.info one-shot confirmed balance with confirmations filter
-            async Task<long?> TryPrimaryAsync()
-            {
-                try
+        private async Task<long> FetchBalanceAsync()
+        {
+            using var client = _httpClientFactory.CreateClient();
+            var primary = $"https://blockchain.info/q/addressbalance/{DonationAddress}?confirmations={MinConfirmations}";
+            var fallback = $"https://api.blockcypher.com/v1/btc/main/addrs/{DonationAddress}/balance?confirmations={MinConfirmations}";
+            return await TryReadAsync<long>(client, primary, text =>
+                       long.TryParse(text, CultureInfo.InvariantCulture, out var sats) && sats >= 0 ? sats : null)
+                ?? await TryReadAsync<long>(client, fallback, json =>
                 {
-                    var url = $"https://blockchain.info/q/addressbalance/{DonationAddress}?confirmations={MinConfirmations}";
-                    using var resp = await client.GetAsync(url, ct);
-                    if (!resp.IsSuccessStatusCode) return null;
-
-                    var s = (await resp.Content.ReadAsStringAsync(ct)).Trim();
-                    return long.TryParse(s, out var sats) ? sats : null;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-                {
-                    _log.LogDebug(ex, "addressbalance primary failed");
-                    return null;
-                }
-            }
-
-            // Fallback: BlockCypher one-shot confirmed balance with confirmations filter
-            async Task<long?> TryFallbackAsync()
-            {
-                try
-                {
-                    // If you have a BlockCypher token, append &token=YOURTOKEN
-                    var url = $"https://api.blockcypher.com/v1/btc/main/addrs/{DonationAddress}/balance?confirmations={MinConfirmations}";
-                    using var resp = await client.GetAsync(url, ct);
-                    if (!resp.IsSuccessStatusCode) return null;
-
-                    var json = await resp.Content.ReadAsStringAsync(ct);
                     using var doc = JsonDocument.Parse(json);
+                    var sats = doc.RootElement.GetProperty("balance").GetInt64();
+                    return sats >= 0 ? sats : null;
+                })
+                ?? throw new InvalidOperationException("Both primary and fallback APIs failed for confirmed UTXO balance.");
+        }
 
-                    if (doc.RootElement.TryGetProperty("balance", out var balEl) &&
-                        balEl.ValueKind == JsonValueKind.Number)
+        private async Task<T?> TryReadAsync<T>(HttpClient client, string url, Func<string, T?> parse) where T : struct
+        {
+            // Leave room for both providers within the browser's ten-second public data deadline.
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            try
+            {
+                return parse(await client.GetStringAsync(url, deadline.Token));
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException
+                or KeyNotFoundException or InvalidOperationException or FormatException)
+            {
+                _log.LogDebug(ex, "Prize data request failed for {Url}", url);
+                return null;
+            }
+        }
+
+        private sealed class CachedLookup<T>(IMemoryCache cache, string key, TimeSpan lifetime, Func<Task<T>> fetch)
+            where T : struct
+        {
+            private readonly Lock _gate = new();
+            private Task<T>? _refresh;
+
+            public Task<T> GetAsync(CancellationToken ct)
+            {
+                if (ct.IsCancellationRequested) return Task.FromCanceled<T>(ct);
+                lock (_gate)
+                {
+                    // A completed refresh has already published its value, or failed and can be retried.
+                    if (_refresh is null || _refresh.IsCompleted)
                     {
-                        return balEl.GetInt64();
+                        if (cache.TryGetValue(key, out T value)) return Task.FromResult(value);
+                        _refresh = RefreshAsync();
                     }
 
-                    return null;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-                {
-                    _log.LogDebug(ex, "BlockCypher balance fallback failed");
-                    return null;
+                    // A visitor can leave without canceling the bounded refresh for everyone else.
+                    return _refresh.WaitAsync(ct);
                 }
             }
 
-            var primary = await TryPrimaryAsync();
-            if (primary is long p)
-            {
-                _cache.Set(cacheKey, p, cacheExpiration);
-                return p;
-            }
-
-            var fb = await TryFallbackAsync();
-            if (fb is long f)
-            {
-                _cache.Set(cacheKey, f, cacheExpiration);
-                return f;
-            }
-
-            throw new InvalidOperationException("Both primary and fallback APIs failed for confirmed UTXO balance.");
+            private async Task<T> RefreshAsync() => cache.Set(key, await fetch(), lifetime);
         }
 
         public async Task<int> CheckDonationAddressAndCreateEventsAsync(CancellationToken ct = default)
         {
-            var txs = await FetchAddressDonationTransactionsAsync(ct);
-            if (txs.Count == 0) return 0;
+            var transactions = await FetchAddressDonationTransactionsAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            if (transactions.Count == 0) return 0;
 
-            var items = txs
-                .Where(t => t.AmountSatoshis > 0 && t.Confirmations >= MinConfirmations)
-                .GroupBy(t => t.TxId) // <-- de-dupe by TxId
-                .Select(g => g.OrderBy(t => t.OccurredAtUtc).First()) // pick a stable canonical timestamp
-                .Select(t => (t.TxId, t.OccurredAtUtc, t.AmountSatoshis))
-                .OrderBy(t => t.OccurredAtUtc)
-                .ToList();
-
-            _events.CreateDonationReceivedEvents(items, skipIfExists: true);
-            return items.Count;
+            // Keep the earliest receipt instant if the provider repeats an entry.
+            var items = transactions.OrderBy(t => t.OccurredAtUtc)
+                .Select(t => (t.TxId, t.OccurredAtUtc, t.AmountSatoshis));
+            return _events.CreateDonationReceivedEvents(items);
         }
 
         private async Task<IReadOnlyList<DonationTx>> FetchAddressDonationTransactionsAsync(CancellationToken ct)
         {
-            var client = _httpClientFactory.CreateClient();
+            using var client = _httpClientFactory.CreateClient();
 
             // --- Primary: blockchain.info ---
             try
@@ -153,7 +127,7 @@ namespace LongevityWorldCup.Website.Business
                 if (long.TryParse(height, CultureInfo.InvariantCulture, out var currentHeight) && currentHeight > 0)
                 {
                     var json = await client.GetStringAsync($"https://blockchain.info/rawaddr/{DonationAddress}?limit=50", ct);
-                    return ParseBlockchainInfoRawAddr(json, DonationAddress, currentHeight);
+                    return ReadDonations(json, currentHeight);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -165,7 +139,7 @@ namespace LongevityWorldCup.Website.Business
             try
             {
                 var json = await client.GetStringAsync($"https://api.blockcypher.com/v1/btc/main/addrs/{DonationAddress}/full?limit=50&txlimit=50", ct);
-                return ParseBlockCypherFull(json, DonationAddress);
+                return ReadDonations(json, chainHeight: null);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -175,90 +149,86 @@ namespace LongevityWorldCup.Website.Business
             return Array.Empty<DonationTx>();
         }
 
-        private static IReadOnlyList<DonationTx> ParseBlockchainInfoRawAddr(string json, string address, long currentHeight)
+        private static IReadOnlyList<DonationTx> ReadDonations(string json, long? chainHeight)
         {
-            var list = new List<DonationTx>();
             using var doc = JsonDocument.Parse(json);
+            var donations = new List<DonationTx>();
             foreach (var tx in doc.RootElement.GetProperty("txs").EnumerateArray())
             {
-                var hash = tx.GetProperty("hash").GetString() ?? "";
-                var time = tx.TryGetProperty("time", out var t) ? t.GetInt64() : 0;
-                var dt = DateTimeOffset.FromUnixTimeSeconds(time).UtcDateTime;
+                if (tx.ValueKind != JsonValueKind.Object || !tx.TryGetProperty("hash", out var hash)
+                    || hash.ValueKind != JsonValueKind.String || hash.GetString() is not { Length: > 0 } id
+                    || !id.All(char.IsAsciiHexDigit)) continue;
 
-                long amountToAddress = 0;
-                if (tx.TryGetProperty("out", out var outputs))
+                DateTime? received;
+                if (chainHeight is long height)
                 {
-                    foreach (var o in outputs.EnumerateArray())
-                    {
-                        var addr = o.TryGetProperty("addr", out var a) ? a.GetString() : null;
-                        if (string.Equals(addr, address, StringComparison.OrdinalIgnoreCase))
-                        {
-                            amountToAddress += o.GetProperty("value").GetInt64();
-                        }
-                    }
+                    var block = ReadInteger(tx, "block_height");
+                    if (block is not > 0 || height - block.Value < MinConfirmations - 1) continue;
+                    var time = ReadInteger(tx, "time");
+                    if (time is not > 0 || time > DateTimeOffset.MaxValue.ToUnixTimeSeconds()) continue;
+                    received = DateTimeOffset.FromUnixTimeSeconds(time.Value).UtcDateTime;
+                }
+                else
+                {
+                    if (ReadInteger(tx, "confirmations") is null or < MinConfirmations) continue;
+                    received = ReadUtcTimestamp(tx, "received") ?? ReadUtcTimestamp(tx, "confirmed");
+                    if (received is null) continue;
                 }
 
-                int confirmations = 0;
-                long blockHeight = tx.TryGetProperty("block_height", out var bh) && bh.ValueKind is JsonValueKind.Number
-                    ? bh.GetInt64()
-                    : 0;
-                if (blockHeight > 0)
-                {
-                    // confirmations = currentHeight - block_height + 1
-                    var diff = currentHeight - blockHeight + 1;
-                    if (diff > 0 && diff < int.MaxValue) confirmations = (int)diff;
-                }
-
-                if (amountToAddress > 0)
-                    list.Add(new DonationTx(hash, amountToAddress, dt, confirmations));
+                var amount = ReceivedSatoshis(tx, chainHeight.HasValue);
+                if (amount > 0) donations.Add(new(id, amount, received.Value));
             }
-
-            return list;
+            return donations;
         }
 
-        private static IReadOnlyList<DonationTx> ParseBlockCypherFull(string json, string address)
+        private static long ReceivedSatoshis(JsonElement tx, bool blockchainInfo)
         {
-            var list = new List<DonationTx>();
-            using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("txs", out var txs)) return list;
+            if (!tx.TryGetProperty(blockchainInfo ? "out" : "outputs", out var outputs)
+                || outputs.ValueKind != JsonValueKind.Array) return 0;
 
-            foreach (var tx in txs.EnumerateArray())
+            // Providers can paginate outputs within a transaction. Recording a
+            // partial total would suppress the complete receipt on the next poll.
+            if (tx.TryGetProperty("vout_sz", out _) && ReadInteger(tx, "vout_sz") != outputs.GetArrayLength()) return 0;
+            if (tx.TryGetProperty("next_outputs", out var next) && next.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(next.GetString())) return 0;
+
+            long total = 0;
+            foreach (var output in outputs.EnumerateArray())
             {
-                var hash = tx.GetProperty("hash").GetString() ?? "";
+                if (output.ValueKind != JsonValueKind.Object) return 0;
+                var matches = blockchainInfo
+                    ? output.TryGetProperty("addr", out var address) && IsDonationAddress(address)
+                    : output.TryGetProperty("addresses", out var addresses) && addresses.ValueKind == JsonValueKind.Array
+                        && addresses.EnumerateArray().Any(IsDonationAddress);
+                if (!matches) continue;
 
-                // Prefer first-seen time for OccurredAtUtc to be consistent with blockchain.info's "time"
-                var occurredUtc = ReadUtcTimestamp(tx, "received") ?? ReadUtcTimestamp(tx, "confirmed") ?? DateTime.UtcNow;
-
-                int confirmations = tx.TryGetProperty("confirmations", out var c) && c.ValueKind is JsonValueKind.Number
-                    ? c.GetInt32()
-                    : 0;
-
-                long amountToAddress = 0;
-                if (tx.TryGetProperty("outputs", out var outputs))
-                {
-                    foreach (var o in outputs.EnumerateArray())
-                    {
-                        if (o.TryGetProperty("addresses", out var addrs))
-                        {
-                            var matches = addrs.EnumerateArray().Any(a => string.Equals(a.GetString(), address, StringComparison.OrdinalIgnoreCase));
-                            if (matches)
-                                amountToAddress += o.GetProperty("value").GetInt64();
-                        }
-                    }
-                }
-
-                if (amountToAddress > 0)
-                    list.Add(new DonationTx(hash, amountToAddress, occurredUtc, confirmations));
+                // A bad value makes this transaction's total unreliable. Other
+                // confirmed receipts in the same response are still usable.
+                var value = ReadInteger(output, "value");
+                if (value is null or < 0 || value > long.MaxValue - total) return 0;
+                total += value.Value;
             }
-
-            return list;
+            return total;
         }
 
-        private static DateTime? ReadUtcTimestamp(JsonElement tx, string property) =>
-            tx.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String &&
-            DateTime.TryParse(value.GetString(), CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var utc) ? utc : null;
+        private static bool IsDonationAddress(JsonElement address) =>
+            address.ValueKind == JsonValueKind.String &&
+            string.Equals(address.GetString(), DonationAddress, StringComparison.OrdinalIgnoreCase);
 
-        private readonly record struct DonationTx(string TxId, long AmountSatoshis, DateTime OccurredAtUtc, int Confirmations);
+        private static long? ReadInteger(JsonElement item, string key) =>
+            item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number
+                && value.TryGetInt64(out var number) ? number : null;
+
+        private static DateTime? ReadUtcTimestamp(JsonElement tx, string property)
+        {
+            // A time without a date must never inherit the date of the poll.
+            if (!tx.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.String
+                || !value.TryGetDateTime(out var timestamp)) return null;
+            return timestamp.Kind == DateTimeKind.Unspecified
+                ? DateTime.SpecifyKind(timestamp, DateTimeKind.Utc)
+                : timestamp.ToUniversalTime();
+        }
+
+        private readonly record struct DonationTx(string TxId, long AmountSatoshis, DateTime OccurredAtUtc);
     }
 }

@@ -5,6 +5,7 @@ interface PlayAthlete {
     Disqualification?: unknown;
     DisplayName?: string;
     ProfilePic?: string;
+    ProfileImageId?: string;
     ProfilePicLeaderboardThumb?: string;
     ProfilePicThumb?: string;
     Biomarkers?: unknown[];
@@ -132,7 +133,7 @@ interface LwcFlowActionDockApi {
 
 interface Window {
     resolveRememberedAthlete(athletes: PlayAthlete[]): PlayAthlete | null;
-    persistSelectedAthlete(athlete: PlayAthlete | null): boolean;
+    persistSelectedAthlete(athlete: PlayAthlete | null, source?: 'apply' | 'play'): boolean;
     modulesReady?: Promise<unknown[]>;
     playAthleteFlow: PlayAthleteFlowApi;
     addActiveDiscountMetadataToPaymentOffer?: (offer: PendingPaymentOffer) => unknown;

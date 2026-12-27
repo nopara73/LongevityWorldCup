@@ -24,12 +24,31 @@ public sealed class HighlightArticleTests
         var before = events.PublicFeed;
         Assert.DoesNotContain(id, await client.GetStringAsync("/api/events"));
         Assert.DoesNotContain(path, await client.GetStringAsync("/sitemap.xml"));
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+        using var miss = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.NotFound, miss.StatusCode);
+        Assert.DoesNotContain("Scheduled news", await miss.Content.ReadAsStringAsync());
         clock.Advance(TimeSpan.FromMinutes(5));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(path)).StatusCode);
         Assert.NotEqual(before.ETag, events.PublicFeed.ETag);
         Assert.Contains(path, await client.GetStringAsync("/sitemap.xml"));
         Assert.Contains(id, await client.GetStringAsync("/api/events"));
+    }
+
+    [Fact]
+    public async Task RecoveryCatalog_EscapesScriptClosersAndOmitsArticleBodies()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        const string title = "Results </script><script>example</script>";
+        factory.Services.GetRequiredService<EventDataService>().CreateCustomEvent(title, "Article body only");
+        using var response = await client.GetAsync("/highlights/results");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(title, html);
+        Assert.DoesNotContain("Article body only", html);
+        var json = html.Split("id=\"notFoundNearMisses\">")[1].Split("</script>")[0];
+        using var data = JsonDocument.Parse(json);
+        Assert.Contains(data.RootElement.GetProperty("items").EnumerateArray(), item => item.GetProperty("n").GetString() == title);
     }
 
     [Fact]
@@ -96,6 +115,37 @@ public sealed class HighlightArticleTests
     }
 
     [Fact]
+    public async Task ConcurrentPreviewRequestsRepairAnEmptyImageAndOnlyEvictOldRenders()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var ruling = CompetitionRuling.MacLeod;
+        ruling.RecordOnWebsite(factory.Services.GetRequiredService<EventDataService>());
+        const string url = "/og/highlight/connor-and-duncan-macleod-disqualified.png";
+        var original = await client.GetByteArrayAsync(url);
+        Assert.NotEmpty(original);
+        var cache = Path.Combine(factory.WorkingDirectory, "highlight-previews");
+        var image = Assert.Single(Directory.GetFiles(cache, "*.png"));
+        await File.WriteAllBytesAsync(image, []);
+        var unrelated = Path.Combine(cache, "example.png");
+        await File.WriteAllTextAsync(unrelated, "other");
+        for (var i = 0; i < 256; i++)
+        {
+            var older = Path.Combine(cache, $"{i:x24}.png");
+            await File.WriteAllTextAsync(older, "old");
+            File.SetLastWriteTimeUtc(older, DateTime.UnixEpoch.AddDays(i));
+        }
+
+        var images = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => client.GetByteArrayAsync(url)));
+        Assert.All(images, bytes => Assert.Equal(original, bytes));
+        Assert.Equal(original, await File.ReadAllBytesAsync(image));
+        Assert.Equal("other", await File.ReadAllTextAsync(unrelated));
+        Assert.False(File.Exists(Path.Combine(cache, $"{0:x24}.png")));
+        Assert.True(File.Exists(Path.Combine(cache, $"{1:x24}.png")));
+        Assert.Empty(Directory.GetFiles(cache, "*.tmp"));
+    }
+
+    [Fact]
     public async Task SharedImagesFollowThePublicEventEvenWhenAnAthleteHasSeveral()
     {
         await using var factory = new TestWebApplicationFactory();
@@ -132,7 +182,11 @@ public sealed class HighlightArticleTests
             Assert.Equal(1, cmd.ExecuteNonQuery());
         });
         events.ReloadIntoCache();
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(url)).StatusCode);
+        Assert.NotNull(image.Headers.ETag);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.IfNoneMatch.Add(image.Headers.ETag);
+        using var hidden = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
         Assert.DoesNotContain("shared-highlight-title", await client.GetStringAsync("/events?event=" + id));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(other)).StatusCode);
     }

@@ -19,7 +19,7 @@ public sealed partial class MediaKitBrowserTests
         await InstallKitFixtureAsync(context);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media");
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
         await page.EvaluateAsync("() => document.fonts.ready");
         var group = page.Locator(".media-kit-group").Filter(new() { Has = page.Locator(".media-kit-group-head") }).First;
         await group.EvaluateAsync("e => scrollTo({top:e.getBoundingClientRect().top + scrollY + 100,behavior:'instant'})");

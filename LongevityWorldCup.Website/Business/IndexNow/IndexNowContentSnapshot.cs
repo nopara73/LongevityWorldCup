@@ -18,10 +18,24 @@ public sealed class IndexNowContentSnapshot(
     private static readonly string[] ProfileFields =
     [
         "Name", "DisplayName", "DateOfBirth", "Division", "Generation", "ExclusiveLeague", "Flag",
-        "Why", "PersonalLink", "PodcastLink", "ProfileImageId", "Biomarkers", "Badges", "Placements", "IndexNowProofHash"
+        "Why", "PersonalLink", "StoryCount", "ProfileImageId", "Biomarkers", "Badges", "Placements", "IndexNowProofHash"
     ];
     private static readonly string[] ProfileRankPaths =
         ["/league/bortz", "/league/pheno", "/league/improvement", "/league/bortz-improvement", "/league/crowd"];
+
+    // IndexNow coalesces minor changes. Page freshness tracks all public
+    // changes. Keep one completed scan for each policy, including its inputs.
+    private sealed record CompletedScan(
+        LeaderboardFactsService.FactsSnapshot Roster, EventDataService.PublicFeedSnapshot Feed,
+        int PublishedEvents, string ChallengeHash,
+        IReadOnlyDictionary<string, string> Proofs, IReadOnlyDictionary<string, string> Pages,
+        IReadOnlyDictionary<string, string> Result);
+
+    private CompletedScan? _freshness;
+    private CompletedScan? _notifications;
+
+    private static bool SameHashes(IReadOnlyDictionary<string, string> first, IReadOnlyDictionary<string, string> second) =>
+        first.Count == second.Count && first.All(pair => second.TryGetValue(pair.Key, out var hash) && pair.Value == hash);
 
     public IReadOnlyDictionary<string, string> Build(CancellationToken cancellationToken, bool trackEveryPublicChange = false)
     {
@@ -29,13 +43,19 @@ public sealed class IndexNowContentSnapshot(
         var (capture, documents) = facts.CaptureCatalog(now.UtcDateTime, cancellationToken);
         var snapshot = capture.Athletes;
         var leaderboard = capture.Leaderboard;
-        var archives = facts.GetArchivedProfilesByPath();
+        var archives = capture.ArchivesByPath;
+        var proofHashes = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var athlete in snapshot.OfType<JsonObject>().Concat(archives.Values))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            athlete["IndexNowProofHash"] = pages.HashProofs(athlete["Proofs"]?.AsArray() ?? []);
+            var slug = athlete["AthleteSlug"]!.GetValue<string>();
+            proofHashes[slug] = pages.HashProofs(athlete["Proofs"]?.AsArray() ?? []);
         }
-        var articles = events.PublicFeed.Highlights.Where(pair => pair.Value.OccurredAtUtc <= now.UtcDateTime).ToArray();
+        // An external write can precede the watcher. Use one published feed for
+        // both the article routes and the Events that appear on profile pages.
+        events.RefreshPublicEvents();
+        var feed = events.PublicFeed;
+        var articles = feed.Highlights.Where(pair => pair.Value.OccurredAtUtc <= now.UtcDateTime).ToArray();
         var paths = SitemapService.StaticRoutes.Select(route => route.Path)
             .Concat(articles.Select(pair => HighlightArticle.PathFor(pair.Key)))
             .Concat(SitemapService.PublicLeaguePaths)
@@ -44,15 +64,28 @@ public sealed class IndexNowContentSnapshot(
             .Concat(leaderboard.Rows.Select(row => row.AthletePath))
             .Concat(archives.Keys);
         var pageHashes = pages.Build(paths, cancellationToken);
-        var result = Build(snapshot, leaderboard, events.GetEvents(visibleOnWebsite: true, toUtc: now.UtcDateTime),
-            pageHashes, JsonSerializer.SerializeToNode(challenge.GetPublicState(now)), now.UtcDateTime, trackEveryPublicChange, capture.Stats).ToDictionary();
+        var challengeHash = ChallengeFingerprint(challenge.GetPublicState(now));
+        // Time can make an existing result eligible without a database write.
+        // For an immutable feed this count identifies the entire eligible set.
+        var published = feed.Items.Count(item => item.OccurredAtUtc <= now.UtcDateTime);
+        ref var slot = ref (trackEveryPublicChange ? ref _freshness : ref _notifications);
+        cancellationToken.ThrowIfCancellationRequested();
+        var previous = Volatile.Read(ref slot);
+        if (previous is not null && ReferenceEquals(previous.Roster, capture) && ReferenceEquals(previous.Feed, feed)
+            && previous.PublishedEvents == published && previous.ChallengeHash == challengeHash
+            && SameHashes(previous.Pages, pageHashes) && SameHashes(previous.Proofs, proofHashes))
+            return previous.Result;
+
+        var result = Build(snapshot, leaderboard, feed.Items, pageHashes, challengeHash, now.UtcDateTime,
+            trackEveryPublicChange, capture.Stats, proofHashes, cancellationToken).ToDictionary();
         foreach (var (path, profile) in archives)
         {
             if (!pageHashes.TryGetValue(path, out var page)) continue;
             var url = SiteBaseUrl + new PathString(path).ToUriComponent();
             if (IsCanonicalUrl(url))
                 result[url] = Fingerprint(new { Page = page, Ruling = profile["Disqualification"],
-                    Profile = ProfileFields.ToDictionary(field => field, field => profile[field]) });
+                    Profile = ProfileFields.ToDictionary(field => field, field => field == "IndexNowProofHash"
+                        ? JsonValue.Create(proofHashes[profile["AthleteSlug"]!.GetValue<string>()]) : profile[field]) });
         }
         // Match the rendered article, including linked names, against this scan's roster.
         if (articles.Length > 0)
@@ -71,12 +104,25 @@ public sealed class IndexNowContentSnapshot(
         // Their dependencies are broader than the Ultimate-only HTML leaderboard.
         foreach (var (path, document) in documents)
             result[SiteBaseUrl + path] = IndexNowPageContent.Hash(document.Markdown);
-        return result;
+        cancellationToken.ThrowIfCancellationRequested();
+        var completed = new CompletedScan(capture, feed, published, challengeHash, proofHashes, pageHashes, result.AsReadOnly());
+        Volatile.Write(ref slot, completed);
+        return completed.Result;
     }
 
+    // A discussion cursor includes the current time and a decaying score. Only the
+    // visible order and the presence of another page matter to readers and crawlers.
+    internal static string ChallengeFingerprint(LongevitymaxxingPublicState state) => ContentHash.Sha256Json(new
+    {
+        State = state with { DiscussionSnapshot = null },
+        ThreadOrder = state.DiscussionSnapshot?.Keys,
+        HasMore = state.DiscussionSnapshot?.NextCursor is not null
+    });
+
     internal static IReadOnlyDictionary<string, string> Build(JsonArray athletes, LeaderboardSnapshot leaderboard,
-        IReadOnlyList<EventItem> events, IReadOnlyDictionary<string, string> pageHashes, JsonNode? challenge, DateTime asOf,
-        bool trackEveryPublicChange = false, IReadOnlyDictionary<string, PhenoStatsCalculator.Result>? stats = null)
+        IReadOnlyList<EventItem> events, IReadOnlyDictionary<string, string> pageHashes, string? challengeHash, DateTime asOf,
+        bool trackEveryPublicChange = false, IReadOnlyDictionary<string, PhenoStatsCalculator.Result>? stats = null,
+        IReadOnlyDictionary<string, string>? proofHashes = null, CancellationToken cancellationToken = default)
     {
         var source = athletes.OfType<JsonObject>().ToDictionary(a => a["AthleteSlug"]!.GetValue<string>(), StringComparer.Ordinal);
         stats ??= PhenoStatsCalculator.BuildAll(athletes, asOf.Date);
@@ -123,6 +169,7 @@ public sealed class IndexNowContentSnapshot(
 
         foreach (var (path, pageHash) in pageHashes)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             object? content = null;
             if (path.StartsWith("/athlete/", StringComparison.Ordinal))
             {
@@ -131,6 +178,7 @@ public sealed class IndexNowContentSnapshot(
                     field is "Biomarkers" or "Badges" && athlete[field] is JsonArray array
                         ? array.OrderBy(node => CanonicalSortKey(node, canonicalBytes), StringComparer.Ordinal).ToArray()
                         : (object?)athlete[field]);
+                if (proofHashes is not null) profile["IndexNowProofHash"] = proofHashes[row.Slug];
                 profile["MediaContact"] = row.MediaContact;
                 // Proof versions use file timestamps. Names/presence are public profile content;
                 // these storage URLs never enter the notification URL list.
@@ -161,7 +209,7 @@ public sealed class IndexNowContentSnapshot(
             else if (path == "/events")
                 content = sharedEvents;
             else if (path == "/longevitymaxxing")
-                content = challenge;
+                content = challengeHash;
 
             var url = SiteBaseUrl + new PathString(path).ToUriComponent();
             if (IsCanonicalUrl(url)) hashes[url] = Fingerprint(new { Page = pageHash, Content = content }, canonicalBytes);
@@ -266,12 +314,7 @@ public sealed class IndexNowContentSnapshot(
         {
             case JsonValueKind.Object:
                 writer.WriteStartObject();
-                foreach (var property in node.EnumerateObject().Select(property => (property.Name, property.Value))
-                    .OrderBy(property => property.Name, StringComparer.Ordinal))
-                {
-                    writer.WritePropertyName(property.Name);
-                    WriteCanonical(writer, property.Value);
-                }
+                WriteMembers(writer, node);
                 writer.WriteEndObject();
                 break;
             case JsonValueKind.Array:
@@ -282,6 +325,40 @@ public sealed class IndexNowContentSnapshot(
             default:
                 node.WriteTo(writer);
                 break;
+        }
+    }
+
+    private readonly record struct Member(string Name, JsonElement Value, int Index);
+
+    // A changed leaderboard includes thousands of small JSON objects. Reuse a
+    // sort buffer for each recursion level, without retaining any JSON documents.
+    private static void WriteMembers(Utf8JsonWriter writer, JsonElement node)
+    {
+        var count = node.GetPropertyCount();
+        var members = ArrayPool<Member>.Shared.Rent(count);
+        try
+        {
+            var i = 0;
+            foreach (var property in node.EnumerateObject())
+            {
+                members[i] = new(property.Name, property.Value, i);
+                i++;
+            }
+            members.AsSpan(0, count).Sort(static (left, right) =>
+            {
+                var order = string.CompareOrdinal(left.Name, right.Name);
+                // Duplicate names keep input order, as in a stable sort.
+                return order != 0 ? order : left.Index.CompareTo(right.Index);
+            });
+            foreach (var member in members.AsSpan(0, count))
+            {
+                writer.WritePropertyName(member.Name);
+                WriteCanonical(writer, member.Value);
+            }
+        }
+        finally
+        {
+            ArrayPool<Member>.Shared.Return(members, clearArray: true);
         }
     }
 }

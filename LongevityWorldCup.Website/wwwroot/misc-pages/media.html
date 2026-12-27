@@ -43,8 +43,58 @@
             transform: none;
         }
 
+        /* Every whole-kit download sits together in the cover: the ZIP, then the
+           kit's own documents at the same height beside it. */
         .media-kit-panel .media-kit-actions {
-            margin-top: var(--lwc-space-6);
+            display: flex;
+            flex-wrap: wrap;
+            align-items: stretch;
+            gap: var(--lwc-space-3);
+            margin: var(--lwc-space-6) 0 0;
+        }
+
+        .media-kit-cover-files {
+            flex: 1 1 calc(30rem + var(--lwc-space-3));
+            min-width: 0;
+        }
+
+        .media-kit-cover-files:empty {
+            display: none;
+        }
+
+        /* The documents share the cover's row between them. */
+        .media-kit-cover-files .media-kit-docs {
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--media-kit-tile)), 1fr));
+        }
+
+        .media-kit-cover-files .media-file-doc {
+            align-self: stretch;
+        }
+
+        .media-kit-cover-files .media-kit-skeleton span {
+            aspect-ratio: auto;
+            min-height: calc(3.5rem + 2 * var(--lwc-space-3) + 2px);
+            padding: var(--lwc-space-3);
+            border-radius: var(--lwc-radius-md);
+        }
+
+        /* Reserve the same wrapping space as the fact sheet's name and
+           two-format picker, between the document icon and download. */
+        .media-kit-skeleton .media-file-details {
+            min-height: 3.5rem;
+            margin-inline: calc(3.5rem + var(--lwc-space-3)) calc(44px + var(--lwc-space-3));
+        }
+
+        .media-kit-skeleton .media-file-details::before {
+            content: "";
+            width: 5.5rem;
+            height: 1lh;
+        }
+
+        .media-kit-skeleton .media-file-details::after {
+            content: "";
+            width: max(94px, 4.5rem);
+            height: 50px;
         }
 
         .media-kit-primary-download {
@@ -100,6 +150,7 @@
 
         .media-kit-groups {
             display: grid;
+            gap: clamp(1.25rem, 3vw, 2rem);
             counter-reset: media-kit-folder;
         }
 
@@ -131,24 +182,38 @@
             margin: 0;
         }
 
-        /* Folders are numbered sections on the sheet, ruled apart by a hairline:
-           accent index, folder name, file count, then one even grid of files. */
+        /* Folders are numbered cards on the sheet. A header band carries the
+           accent index, folder name and file count, and stays with its pictures
+           while they scroll; the card's body holds the folder's files. */
         .media-kit-group:not(.media-kit-root) {
+            --media-kit-card-pad: clamp(0.75rem, 2vw, 1.25rem);
             counter-increment: media-kit-folder;
-            padding-block: clamp(1.5rem, 3.2vw, 2.25rem) 0;
+            gap: 0;
+            border: 1px solid var(--lwc-border);
+            border-radius: var(--lwc-radius-lg);
+            background: var(--lwc-surface);
+            overflow: clip;
         }
 
-        .media-kit-group + .media-kit-group {
-            margin-top: clamp(1.75rem, 3.5vw, 2.5rem);
-            border-top: 1px solid var(--lwc-border);
+        .media-kit-group:not(.media-kit-root) > .media-kit-file-list {
+            margin: var(--media-kit-card-pad);
         }
 
-        .media-kit-group-head {
+        .media-kit-group:not(.media-kit-root) > .media-kit-file-list + .media-kit-file-list {
+            margin-top: 0;
+        }
+
+        .media-kit-panel .media-kit-group-head {
             display: flex;
-            align-items: baseline;
-            gap: var(--lwc-space-3);
+            align-items: center;
+            gap: min(var(--lwc-space-3), 2vw);
             min-width: 0;
-            margin-bottom: var(--lwc-space-1);
+            min-height: 3.25rem;
+            margin: 0;
+            padding: var(--lwc-space-2) min(var(--media-kit-card-pad), 3vw);
+            border-bottom: 1px solid var(--lwc-border);
+            background: var(--lwc-surface-accent);
+            box-sizing: border-box;
         }
 
         .media-kit-group-head::before {
@@ -166,21 +231,22 @@
         .media-kit-panel .media-kit-group-title {
             margin: 0;
             min-width: 0;
-            color: var(--lwc-ink);
-            font-size: clamp(1.25rem, 2.2vw, 1.5rem);
-            font-weight: 700;
-            letter-spacing: -0.01em;
-            line-height: 1.25;
+            color: var(--lwc-accent-hover);
+            font-size: 0.85rem;
+            font-weight: 800;
+            letter-spacing: min(0.08em, 0.4vw);
+            line-height: 1.2;
             text-align: left;
-            text-transform: capitalize;
+            text-transform: uppercase;
             overflow-wrap: anywhere;
         }
 
         .media-kit-group-count {
             flex: none;
+            margin-left: auto;
             align-self: center;
-            min-width: 1.75rem;
-            padding: 0.1rem 0.55rem;
+            min-width: 1.75em;
+            padding: 0.1rem min(0.55rem, 2vw);
             border: 1px solid var(--lwc-border);
             border-radius: var(--lwc-radius-pill);
             background: var(--lwc-surface-muted);
@@ -247,6 +313,11 @@
 
         .media-kit-tiles.media-kit-featured {
             --media-kit-row: 40rem;
+        }
+
+        /* Leave room for names to wrap at word boundaries. */
+        .media-kit-tiles:not(.media-kit-docs, .media-kit-featured, .media-kit-logos) {
+            --media-kit-min-tile: 8rem;
         }
 
         /* Leave room for the logo's filename and download side by side. */
@@ -370,14 +441,19 @@
             text-align: center;
         }
 
+        .media-file-name,
+        .media-kit-cover-files .media-kit-skeleton span {
+            font-size: var(--lwc-type-sm);
+            line-height: 1.4;
+        }
+
         .media-file-name {
             min-width: 0;
             padding: 0.65rem 0.8rem 0.75rem;
             border-top: 1px solid var(--lwc-border);
             color: var(--lwc-ink);
-            font-size: var(--lwc-type-sm);
             font-weight: 500;
-            line-height: 1.4;
+            text-wrap: balance;
             overflow-wrap: break-word;
             word-break: normal;
         }
@@ -483,6 +559,7 @@
         .media-kit-docs .media-file-doc {
             display: grid;
             grid-template-columns: auto minmax(0, 1fr) auto;
+            grid-template-rows: auto;
             align-items: center;
             gap: var(--lwc-space-3);
             padding: var(--lwc-space-3);
@@ -513,6 +590,10 @@
         }
 
         @container media-kit-docs (max-width: 18rem) {
+            .media-kit-skeleton span:last-child {
+                min-height: calc(3.5rem + 3 * var(--lwc-space-3) + 1lh + 2px);
+            }
+
             .media-kit-docs .media-file-doc:not(:has(.media-file-details)) {
                 grid-template-columns: auto minmax(0, 1fr);
             }
@@ -529,6 +610,17 @@
 
         /* Grouped captions wrap beside the icon until the controls need a full row. */
         @container media-kit-docs (max-width: 15rem) {
+            /* Leave room for the 44px control alongside a scaled document icon. */
+            .media-kit-group .media-file-doc {
+                column-gap: min(var(--lwc-space-3), 3vw);
+                padding-inline: min(var(--lwc-space-3), 3vw);
+            }
+
+            .media-kit-skeleton .media-file-details {
+                margin: calc(3.5rem + var(--lwc-space-3)) 0 0;
+                min-height: 0;
+            }
+
             .media-kit-docs .media-file-doc:has(.media-file-details) {
                 grid-template-columns: auto minmax(0, 1fr);
             }
@@ -617,15 +709,42 @@
                 gap: var(--lwc-space-2);
             }
 
+            /* Pictures fall into two even columns, each whole at its own shape,
+               so every caption gets a column's width instead of a sliver. */
+            .media-kit-tiles:not(.media-kit-docs, .media-kit-featured, .media-kit-logos) {
+                display: block;
+                /* Two columns, or one when enlarged text needs the width. */
+                columns: 8.25rem 2;
+                column-gap: var(--lwc-space-2);
+            }
+
+            .media-kit-tiles:not(.media-kit-docs, .media-kit-featured, .media-kit-logos) > .media-file-tile {
+                width: 100%;
+                margin-bottom: var(--lwc-space-2);
+                break-inside: avoid;
+            }
+
+            /* Keep even a single remaining logo full width. */
+            .media-kit-tiles.media-kit-logos {
+                display: grid;
+            }
+
+            .media-kit-logos .media-file-thumb {
+                aspect-ratio: 2 / 1;
+            }
+
             .media-kit-docs {
                 --media-kit-tile: 100vw;
                 gap: var(--lwc-space-2);
             }
 
+            .media-file-name,
+            .media-kit-cover-files .media-kit-skeleton span {
+                line-height: 1.45;
+            }
+
             .media-file-name {
                 padding: 0.5rem min(0.6rem, 3vw) 0.55rem;
-                font-size: var(--lwc-type-sm);
-                line-height: 1.45;
             }
 
             .media-kit-featured .media-file-name {
@@ -662,12 +781,18 @@
                 <h1 id="media-kit-title" class="media-kit-title landing-title" data-aos="fade" data-aos-duration="700" data-aos-delay="250">Media kit</h1>
                 <p class="media-kit-intro landing-lead">Press-ready assets for Longevity World Cup.</p>
 
-                <p class="media-kit-actions">
+                <div class="media-kit-actions">
                     <a href="{{ASSET_MEDIA_KIT_ZIP}}" download="MediaKit.zip"
                        class="media-kit-primary-download">
                         Download full media kit (ZIP)
                     </a>
-                </p>
+                    <!-- The kit's own documents join the whole-kit download as the archive opens. -->
+                    <div id="kitFiles" class="media-kit-cover-files">
+                        <div class="media-kit-skeleton media-kit-docs" aria-hidden="true">
+                            <span><i class="media-file-details"></i></span><span></span>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <!-- Live file list extracted from ZIP (auto-load) -->
@@ -697,12 +822,16 @@
 
         const loadingEl = document.getElementById('loading');
         const listEl = document.getElementById('fileList');
+        const kitFilesEl = document.getElementById('kitFiles');
         const fallbackEl = document.getElementById('fallback');
         const previewEl = document.getElementById('zipPreview');
         const previousLayout = history.state?.mediaKitLayout;
         if (previousLayout?.width === previewEl.offsetWidth && previousLayout.archive === ZIP_URL
             && Number.isFinite(previousLayout.height) && previousLayout.height > 0) {
             previewEl.style.minHeight = previousLayout.height + 'px';
+            // The cover's documents open above the sheet's body; hold their room too.
+            if (Number.isFinite(previousLayout.kitFiles) && previousLayout.kitFiles > 0)
+                kitFilesEl.style.minHeight = previousLayout.kitFiles + 'px';
         }
         // Previews need their URL for as long as the page is visible.
         // Keep them across bfcache restores; release them on an actual departure.
@@ -720,7 +849,8 @@
             // Give native history restoration the same scroll range while the ZIP reopens.
             if (listEl.childElementCount) {
                 history.replaceState({ ...history.state, mediaKitLayout: {
-                    archive: ZIP_URL, width: previewEl.offsetWidth, height: previewEl.offsetHeight
+                    archive: ZIP_URL, width: previewEl.offsetWidth, height: previewEl.offsetHeight,
+                    kitFiles: kitFilesEl.offsetHeight
                 } }, '');
             }
             if (event.persisted) return;
@@ -867,10 +997,12 @@
         // or the height its narrowest picture needs.
         // It measures now and returns the change, so a sheet costs one layout.
         function justifyRows(list) {
+            // Phone columns and full-width logo cards are sized entirely by CSS.
+            const style = getComputedStyle(list);
+            if (style.display !== 'flex') return null;
             const tiles = [...list.children];
             const width = list.clientWidth;
             if (!tiles.length || !(width > 0)) return null;
-            const style = getComputedStyle(list);
             const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
             const length = (name, fallback) => {
                 const value = style.getPropertyValue(name).trim();
@@ -1100,6 +1232,7 @@
 
                     const name = document.createElement('span');
                     name.className = 'media-file-name';
+                    name.title = filenameOf(path);
                     const btn = document.createElement('button');
                     btn.type = 'button';
                     btn.textContent = 'Download';
@@ -1180,6 +1313,7 @@
                             radio.addEventListener('change', () => {
                                 path = candidate;
                                 suffix.data = path.slice(path.lastIndexOf('.') + 1);
+                                name.title = filenameOf(path);
                                 btn.setAttribute('aria-label', `Download ${filenameOf(path)}`);
                                 if (!isPicture) {
                                     thumb.firstElementChild.className = extensionOf(path) === 'pdf'
@@ -1256,11 +1390,11 @@
                     group.className = 'media-kit-group';
 
                     if (!folder) {
-                        // The kit's own top-level files: its hero pictures are featured
-                        // large, with its documents as a compact strip below.
+                        // The kit's own top-level files: its hero pictures open the body,
+                        // and its documents join the whole-kit download in the cover.
                         group.classList.add('media-kit-root');
                         if (pictures.length) group.appendChild(createList('media-kit-featured', pictures));
-                        if (docs.length) group.appendChild(createList('media-kit-docs', docs));
+                        if (docs.length) kitFilesEl.replaceChildren(createList('media-kit-docs', docs));
                     } else {
                         const head = document.createElement('div');
                         head.className = 'media-kit-group-head';
@@ -1277,7 +1411,8 @@
                         if (docs.length) group.appendChild(createList('media-kit-docs', docs));
                         if (pictures.length) group.appendChild(createList(/^logos?$/i.test(folder) ? 'media-kit-logos' : '', pictures));
                     }
-                    listEl.appendChild(group);
+                    // A top level with only documents has nothing left to show here.
+                    if (group.childElementCount) listEl.appendChild(group);
                 }
                 sizeSheet();
                 if ('ResizeObserver' in window) {
@@ -1290,10 +1425,12 @@
                 fallbackEl.style.display = 'flex';
             } finally {
                 loadingEl.style.display = 'none';
+                if (!kitFilesEl.querySelector('.media-kit-file-list')) kitFilesEl.replaceChildren();
                 if (previewEl.style.minHeight) {
                     // The rows are sized before releasing the restored scroll range.
                     previewEl.style.removeProperty('min-height');
                 }
+                kitFilesEl.style.removeProperty('min-height');
             }
         }
 

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using LongevityWorldCup.Website.Business;
 using static LongevityWorldCup.Website.Business.FlagCanonicalizer;
 
@@ -7,20 +8,41 @@ namespace LongevityWorldCup.Website.ChatGpt;
 // Partial terms and aliases are for discovery only. A lookup must identify one athlete.
 internal sealed class PluginAthleteQuery
 {
-    internal readonly record struct Identity(string Slug, string? Display, string? Name = null, string? Aliases = null);
+    // Only the roster supplies these keys. Keep them with its snapshot so a
+    // reload replaces the index without retaining names submitted in queries.
+    private static readonly ConditionalWeakTable<PublicLeaderboardSnapshot, Identity[]> Index = new();
+
+    internal readonly struct Identity
+    {
+        public string Slug { get; }
+        public string Route { get; }
+        public string Display { get; }
+        public string Name { get; }
+        public string Words { get; }
+
+        public Identity(string slug, string? display, string? name = null, string? aliases = null)
+        {
+            Slug = slug;
+            Route = NormalizeKey(slug);
+            Display = NormalizeKey(display);
+            Name = NormalizeKey(name);
+            Words = $" {Route} {Display} {Name} {NormalizeKey(aliases)}";
+        }
+    }
+
     private enum Match { Slug, FullName, WordStarts, Substring }
 
     private readonly string slug;
     private readonly string key;
     private readonly string? reversed;
-    private readonly string[] terms;
+    private readonly (string Text, string Prefix)[] terms;
 
     internal PluginAthleteQuery(string input)
     {
         slug = AthleteSlug.Normalize(input);
         key = NormalizeKey(input);
         if (key.Length == 0) throw new PluginInputException("Provide an athlete name or slug. Use list_athletes to browse.");
-        terms = key.Split(' ');
+        terms = key.Split(' ').Select(term => (term, " " + term)).ToArray();
         var parts = input.Split(',', StringSplitOptions.TrimEntries);
         if (parts is [var last, var first]) reversed = NormalizeKey(first + " " + last);
     }
@@ -30,19 +52,20 @@ internal sealed class PluginAthleteQuery
     private Match? Score(Identity person, bool exactOnly)
     {
         if (person.Slug == slug) return Match.Slug;
-        var route = NormalizeKey(person.Slug);
-        var label = NormalizeKey(person.Display);
-        var canonical = NormalizeKey(person.Name);
-        if (Exact(route) || Exact(label) || Exact(canonical)) return Match.FullName;
+        if (Exact(person.Route) || Exact(person.Display) || Exact(person.Name)) return Match.FullName;
         if (exactOnly) return null;
-        var words = $" {route} {label} {canonical} {NormalizeKey(person.Aliases)}";
-        if (!terms.All(term => words.Contains(term, StringComparison.Ordinal))) return null;
-        return terms.All(term => words.Contains(" " + term, StringComparison.Ordinal)) ? Match.WordStarts : Match.Substring;
+        var wordStarts = true;
+        foreach (var term in terms)
+        {
+            if (!person.Words.Contains(term.Text, StringComparison.Ordinal)) return null;
+            wordStarts &= person.Words.Contains(term.Prefix, StringComparison.Ordinal);
+        }
+        return wordStarts ? Match.WordStarts : Match.Substring;
     }
 
-    private static IEnumerable<Identity> Profiles(PublicLeaderboardSnapshot field) =>
-        field.Athletes.Select(a => new Identity(a.Row.Slug, a.Row.DisplayName, a.Stats.Name))
-            .Concat(field.Archives.Select(a => new Identity(a.Slug, a.DisplayName, Aliases: a.SearchAliases)));
+    private static Identity[] Profiles(PublicLeaderboardSnapshot field) => Index.GetValue(field, static snapshot =>
+        snapshot.Athletes.Select(a => new Identity(a.Row.Slug, a.Row.DisplayName, a.Stats.Name))
+            .Concat(snapshot.Archives.Select(a => new Identity(a.Slug, a.DisplayName, aliases: a.SearchAliases))).ToArray());
 
     internal string[] Find(PublicLeaderboardSnapshot field) => Profiles(field)
         .Select(person => (person.Slug, Match: Score(person, exactOnly: false)))

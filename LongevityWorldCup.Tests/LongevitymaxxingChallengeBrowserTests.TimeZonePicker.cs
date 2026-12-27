@@ -6,6 +6,48 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
+    [Fact]
+    public async Task ActionSidebarResize_KeepsTheFocusedFieldWhenTheFormStopsSticking()
+    {
+        await using var context = await NewTimeZoneContextAsync(1440);
+        var (page, id) = await PrepareTimeZonePickerAsync(context, profile: false);
+        var button = page.Locator("#" + id + "Button");
+        await button.FocusAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(button).ToBeFocusedAsync();
+        foreach (var width in new[] { 1440, 620 })
+        {
+            await page.SetViewportSizeAsync(width, 390);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(button).ToBeFocusedAsync();
+            await Assertions.Expect(button).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        }
+        await Assertions.Expect(page.Locator("#lmxSignupName")).ToHaveValueAsync("Timezone Tester");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SignupSuggestions_ResizeFollowsOnlyTheKeyboardSelection(bool timeZone)
+    {
+        await using var context = await NewTimeZoneContextAsync(touch: true);
+        var (page, id) = await PrepareTimeZonePickerAsync(context, false);
+        if (timeZone)
+            await page.Locator("#" + id + "Button").ClickAsync();
+        else
+            await page.Locator(".lmx-identity-options label").Filter(new() { HasText = "Yes" }).ClickAsync();
+        var input = page.Locator(timeZone ? "#" + id + "Search" : "#lmxSignupAthlete");
+        if (!timeZone) await input.FillAsync("a");
+        var list = page.Locator(timeZone ? "#" + id + "List" : "#lmxSignupAthlete-autocomplete-list");
+        await list.GetByRole(AriaRole.Option).Nth(5).WaitForAsync();
+        await input.PressAsync("ArrowUp");
+        await PhoneKeyboardTapBrowserTests.AssertSuggestionSurvivesResizeAsync(input, list);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(list).ToBeHiddenAsync();
+        await Assertions.Expect(timeZone ? page.Locator("#" + id + "Button") : input).ToBeFocusedAsync();
+    }
+
     [Theory]
     [InlineData(false, "São Paulo", "America/Sao_Paulo")]
     [InlineData(true, "Zürich", "Europe/Zurich")]

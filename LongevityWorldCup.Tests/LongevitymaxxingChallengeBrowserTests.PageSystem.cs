@@ -98,6 +98,39 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(page.Locator("#lmxCheckinPanel")).ToBeVisibleAsync();
     }
 
+    [Fact]
+    public async Task PageSystem_ParticipantTabNavigationPreservesTheFormAndDiscussion()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await OpenDiscussionWorkspaceAsync(context);
+        var home = page.Locator("#lmxHomeTab");
+        await home.ClickAsync();
+        await using var items = await page.EvaluateHandleAsync("""
+            () => Array.from(document.querySelectorAll('#lmxCheckinList .lmx-plant, #lmxCheckinList input, #lmxNotes > article, #lmxNotes button'))
+            """);
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(page.Locator("#lmxCheckinTab")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Assertions.Expect(page.Locator("#lmxProfileTab")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("End");
+        await Assertions.Expect(home).ToBeFocusedAsync();
+        Assert.True(await items.EvaluateAsync<bool>("nodes => nodes.length > 0 && nodes.every(n => n.isConnected)"));
+    }
+
+    [Fact]
+    public async Task PageSystem_ParticipantTabNavigationLeavesBrowserShortcutsAlone()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await OpenDiscussionWorkspaceAsync(context);
+        var checkin = page.Locator("#lmxCheckinTab");
+        await checkin.PressAsync("Control+End");
+        await Assertions.Expect(checkin).ToBeFocusedAsync();
+        await Assertions.Expect(checkin).ToHaveAttributeAsync("aria-selected", "true");
+    }
+
     [Theory]
     [InlineData(390, 100, ColorScheme.Light)]
     [InlineData(1440, 100, ColorScheme.Dark)]

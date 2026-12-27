@@ -51,8 +51,12 @@
     }
 }
 
-/* The about link caps the podium, or the standings when a ranking is selected. */
+/* Keep the title over the centre of the podium. The arrow balances the
+   separate About control, even when the title needs two lines. */
 html body main.homepage-main > .game-description {
+    --home-info-size: 44px;
+    display: grid;
+    grid-template-columns: var(--home-info-size) minmax(0, 1fr);
     margin: 0;
     border-radius: var(--lwc-radius-lg) var(--lwc-radius-lg) 0 0;
     outline: 1px solid var(--lwc-border);
@@ -62,24 +66,80 @@ html body main.homepage-main > .game-description {
     font-size: 0.8rem;
     font-weight: 800;
     line-height: 1.3;
-    letter-spacing: 0.12em;
+    letter-spacing: clamp(-.025em, 1vw - .15em, .12em);
     text-align: center;
     text-transform: uppercase;
+    text-wrap: balance;
 }
 
 .game-description a {
-    display: block;
+    display: grid;
+    align-items: center;
+    position: relative;
     box-sizing: border-box;
     min-height: 44px;
-    padding: 0.85rem min(1.25rem, 4%);
+    padding: .4rem 0;
     color: inherit;
     font-weight: inherit;
     text-decoration: none;
     border-radius: inherit;
 }
 
+.game-description a:first-child {
+    border-start-end-radius: 0;
+}
+
+.game-description a:first-child::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    height: 52%;
+    border-inline-end: 1px solid color-mix(in srgb, var(--lwc-accent) 25%, transparent);
+}
+
+#homeStandings {
+    container: home-standings / inline-size;
+    padding-inline-end: var(--home-info-size);
+    border-start-start-radius: 0;
+}
+
+.game-description a:first-child::before,
+#homeStandings::after {
+    display: grid;
+    place-items: center;
+    width: var(--home-info-size);
+    font: 900 min(1rem, 22px)/1 var(--fa-style-family-classic, "Font Awesome 6 Free");
+    letter-spacing: 0;
+}
+
+.game-description a:first-child::before { content: "\f05a" / ""; }
+#homeStandings::after {
+    content: "\f061" / "";
+    position: absolute;
+    right: 0;
+}
+
+#homeStandingsCount { display: none; }
+@container home-standings (min-width: 40em) {
+    #homeStandingsCount {
+        display: block;
+        position: absolute;
+        right: var(--home-info-size);
+        font-size: .875rem;
+        font-variant-numeric: tabular-nums;
+        text-transform: none;
+        letter-spacing: 0;
+    }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    #homeStandings::after { transition: translate var(--lwc-motion-base) var(--lwc-ease-standard); }
+    #homeStandings:hover::after { translate: 3px; }
+}
+
 .game-description a:hover,
 .game-description a:focus-visible {
+    background: color-mix(in srgb, var(--lwc-accent) 7%, transparent);
     text-decoration: underline;
     text-decoration-thickness: 0.08em;
     text-underline-offset: 0.16em;

@@ -175,6 +175,8 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
     public void ProfileEditDoesNotRevalidateOrReplaceHistory()
     {
         Seed(new JsonObject { ["Date"] = Draw, ["LymPc"] = 40d, ["NeutrophilPc"] = 61d });
+        var draft = Path.Combine(Folder, "sample.draft.png");
+        File.WriteAllText(draft, "unrelated");
         var before = JsonNode.Parse(File.ReadAllText(AthleteFile))!["Biomarkers"];
         var edit = Package("edit");
         Assert.True(Apply(edit, out var reason), reason);
@@ -183,6 +185,100 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
         Assert.Equal("edit", after["Why"]!.GetValue<string>());
         Assert.Equal("edit", File.ReadAllText(Path.Combine(Folder, "sample.png")));
         Assert.False(File.Exists(Path.Combine(Folder, "sample.jpg")));
+        Assert.Equal("unrelated", File.ReadAllText(draft));
+    }
+
+    [Fact]
+    public void ReviewRetainsThePackageWhenAnotherFolderUsesTheSamePublicSlug()
+    {
+        var approved = Directory.CreateDirectory(Path.Combine(root.FullName, "sample_name"));
+        var path = Path.Combine(approved.FullName, "athlete.json");
+        var json = RedemptionArcTests.Athlete("sample_name", RedemptionArcTests.Panel(Draw, 0)).ToJsonString();
+        File.WriteAllText(path, json);
+        var zip = Package("sample-name", RedemptionArcTests.Panel(Draw, 0));
+        var target = Path.Combine(root.FullName, "sample-name");
+
+        Assert.False(Reviewer.TryApplyApplication(root.FullName, zip, target, out var reason));
+        Assert.Contains("sample_name", reason);
+        Assert.True(File.Exists(zip));
+        Assert.False(Directory.Exists(target));
+        Assert.Equal(json, File.ReadAllText(path));
+        Assert.Single(approved.GetFiles());
+    }
+
+    [Fact]
+    public void ApprovedProofsAppendInPageOrderAcrossTheTenthPage()
+    {
+        Seed();
+        var zip = Package("first");
+        using (var archive = ZipFile.Open(zip, ZipArchiveMode.Update))
+        {
+            foreach (var page in new[] { 10, 3, 8, 12, 5, 4, 11, 6, 7, 2, 9 })
+            {
+                var extension = page % 2 == 0 ? "webp" : "png";
+                using var writer = new StreamWriter(archive.CreateEntry($"proof_{page}.{extension}").Open());
+                writer.Write($"page {page}");
+            }
+        }
+
+        Assert.True(Apply(zip, out var reason), reason);
+
+        Assert.Equal("original", File.ReadAllText(Path.Combine(Folder, "proof_1.png")));
+        Assert.Equal("first", File.ReadAllText(Path.Combine(Folder, "proof_2.png")));
+        for (var page = 2; page <= 12; page++)
+        {
+            var extension = page % 2 == 0 ? "webp" : "png";
+            Assert.Equal($"page {page}", File.ReadAllText(Path.Combine(Folder, $"proof_{page + 1}.{extension}")));
+        }
+    }
+
+    [Theory]
+    [InlineData("archive")]
+    [InlineData("missing")]
+    [InlineData("json")]
+    [InlineData("records")]
+    public void UnreadableSubmissionStaysPendingAndDoesNotBlockTheNextApproval(string invalid)
+    {
+        Seed();
+        var initial = File.ReadAllBytes(AthleteFile);
+        var zip = Path.Combine(root.FullName, "broken.zip");
+        if (invalid == "archive")
+            File.WriteAllText(zip, "incomplete");
+        else
+        {
+            using var archive = ZipFile.Open(zip, ZipArchiveMode.Create);
+            archive.CreateEntry("proof_1.png");
+            if (invalid != "missing")
+            {
+                using var writer = new StreamWriter(archive.CreateEntry("athlete.json").Open());
+                writer.Write(invalid == "json" ? "{" : """{"Biomarkers":["unreadable"]}""");
+            }
+        }
+
+        var original = File.ReadAllBytes(zip);
+        Assert.False(Apply(zip, out var reason));
+        Assert.False(string.IsNullOrWhiteSpace(reason));
+        Assert.Equal(original, File.ReadAllBytes(zip));
+        Assert.Equal(initial, File.ReadAllBytes(AthleteFile));
+        Assert.Single(Directory.GetFiles(Folder, "proof_*"));
+
+        Assert.True(Apply(Package("next"), out reason), reason);
+        Assert.Equal("next", File.ReadAllText(Path.Combine(Folder, "proof_2.png")));
+    }
+
+    [Fact]
+    public void AnOpenReaderKeepsTheCompletePreviousAthleteDuringApproval()
+    {
+        Seed();
+        var initial = File.ReadAllBytes(AthleteFile);
+        using var reader = File.Open(AthleteFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+        Assert.True(Apply(Package("next"), out var reason), reason);
+
+        using var previous = new MemoryStream();
+        reader.CopyTo(previous);
+        Assert.Equal(initial, previous.ToArray());
+        Assert.Equal("next", JsonNode.Parse(File.ReadAllText(AthleteFile))!["Why"]!.GetValue<string>());
     }
 
     private void AssertPending(string zip)

@@ -112,8 +112,9 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     #athleteLeaderboard.leaderboard--ordered > table :is(.sponsor-th,.sponsor-td) { display:none; }
     #athleteLeaderboard.leaderboard--ordered > table thead th[data-order-key="metric"] { width:clamp(104px,11cqi,8.5rem); }
     #athleteLeaderboard.leaderboard--ordered > table thead th.leaderboard-order-column { width:clamp(96px,calc(22cqi - 7.25rem),9rem); min-width:0; }
-    /* A narrow value column still widens for its heading's longest word. */
-    #athleteLeaderboard.leaderboard--ordered > table thead th.leaderboard-order-column .leaderboard-column-order { grid-template-columns:auto minmax(min-content,1fr); }
+    /* Size the column for both the arrow and the label's longest word.
+       With an auto track the SVG can shrink all the way to zero. */
+    #athleteLeaderboard.leaderboard--ordered > table thead th.leaderboard-order-column .leaderboard-column-order { grid-template-columns:1em minmax(min-content,1fr); }
     #athleteLeaderboard.leaderboard--ordered > table thead .media-contact-th { width:clamp(72px,8cqi,6rem); min-width:0; word-break:normal; }
     .leaderboard--ordered > table th[data-order-key="name"], .leaderboard--ordered > table td.athlete-td { width:auto; }
     /* Ordered rows keep the board's one line: portrait, name, then the badge row
@@ -239,35 +240,61 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > :is(th.leaderboard-order-column,th[data-order-key="metric"]) .leaderboard-column-order {
         display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; align-content:center;
     }
+    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th:is(.leaderboard-order-column,[data-order-key="metric"]) .order-indicator { order:-1; margin-top:0; }
+    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th.leaderboard-order-column small { flex-basis:100%; text-align:right; }
+}
+@container ordered-board (max-width:32em) {
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th.leaderboard-order-column .leaderboard-column-order { width:100%; }
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th[data-order-key="metric"] .leaderboard-metric-heading { width:100%; justify-content:flex-end; }
-    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th:is(.leaderboard-order-column,[data-order-key="metric"]) .order-indicator { order:-1; margin-top:0; }
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th:is(.leaderboard-order-column,[data-order-key="metric"]) .order-heading-label { min-width:0; text-align:right; overflow-wrap:anywhere; }
-    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th.leaderboard-order-column small { flex-basis:100%; text-align:right; }
 
-    /* Only a second value shares the line. A score paired with the athlete's
-       name is the sole result and keeps its normal size. */
+    /* Distinguish a tie-breaker from the main result. A score paired with
+       the athlete's name is the only number and keeps its normal size. */
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .leaderboard-order-value ~ .leaderboard-order-value,
     #athleteLeaderboard.leaderboard--ordered[data-order-metric="1"] > table > tbody > tr[data-athlete-name] > .leaderboard-order-value { font-size:.8rem; color:var(--lwc-muted); }
     #athleteLeaderboard.leaderboard--ordered[data-order-columns="1"][data-order-metric="2"] > table > tbody > tr[data-athlete-name] > .age-reduction-td .age-reduction { font-size:.8rem; }
 }
-/* Stack before the longest selected heading outgrows its sort button. */
+/* When results drop below the athlete, give the headings that full line
+   too. The arrow sits alongside the label, even when the label wraps. */
 @container ordered-board (max-width:18.75em) {
-    #athleteLeaderboard.leaderboard--ordered > table > :is(thead,tbody) > tr {
-        --order-tracks:2.25rem minmax(0,1fr);
-        --order-value-column:2; --order-value-row:auto; --order-value-gap:.35rem; --order-column-gap:.5rem;
+    #athleteLeaderboard.leaderboard--ordered > table > thead > tr,
+    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] {
+        --portrait-size:max(40px,1.5rem); --order-rank-width:2.25rem;
+        --order-tracks:var(--order-rank-width) minmax(0,1fr);
+        --order-value-column:1 / -1; --order-value-row:auto; --order-value-gap:.125rem;
+        --order-name-gap:min(.5rem,8px); --order-column-gap:min(.35rem,6px);
+        padding:min(.5rem,10px) min(.4rem,8px);
     }
-    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th:is([data-order-level="1"],[data-order-level="2"]) .leaderboard-column-order { grid-template-columns:minmax(0,1fr); }
-    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th:is([data-order-level="1"],[data-order-level="2"]) .order-heading-label { grid-column:1; grid-row:2; min-height:0; }
-    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th:is([data-order-level="1"],[data-order-level="2"]) .order-indicator { grid-column:1; grid-row:1; justify-self:end; }
-    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th:is([data-order-level="1"],[data-order-level="2"]) small { grid-column:1; grid-row:3; }
+    #athleteLeaderboard.leaderboard--ordered > table > thead > tr { padding-block:min(.25rem,5px); }
+    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr.tier-amateur[data-athlete-name] { padding-left:calc(min(.4rem,8px) - 4px); }
+    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th:is(.leaderboard-order-column,[data-order-key="metric"]) .leaderboard-column-order {
+        grid-template-columns:auto minmax(0,max-content); column-gap:min(.3rem,6px);
+        justify-content:end; align-content:center;
+    }
+    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th[data-order-key="name"] .leaderboard-column-order {
+        display:flex; flex-wrap:wrap; align-items:center;
+        & .order-indicator { align-self:center; margin-top:0; }
+    }
+
+    /* Keep even three digits beside the portrait and medals within its height. */
+    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .rank-td { align-self:start; min-height:var(--portrait-size); }
+    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .rank-td .rank { font-size:var(--lwc-type-sm,.875rem); }
+    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .rank-td .rank[data-place] { max-width:var(--portrait-size); }
+
+    /* When a name drops below the portrait, a long word can extend
+       under the rank without moving the right edge of the result. */
+    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .athlete-td { flex-wrap:wrap; justify-content:flex-end; }
+    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .athlete-td > .portrait-wrapper { margin-right:auto; }
+    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .athlete-td > .athlete-identity {
+        flex:1 0 min-content;
+        max-width:calc(100% + var(--order-rank-width) + var(--order-column-gap));
+    }
 }
-/* At enlarged text sizes even the longest name word cannot share the remaining
-   identity width with a portrait. Give every name the same start below it. */
+/* At the narrowest sizes, start every name below its portrait. */
 @container ordered-board (max-width:10em) {
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th[data-order-key="name"] { padding-left:0; }
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .athlete-td { flex-direction:column; flex-wrap:nowrap; align-items:flex-start; }
-    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .rank-td { align-self:start; min-height:var(--portrait-size); }
+    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .athlete-td > .athlete-identity { align-self:flex-end; width:fit-content; min-width:100%; }
 }
 /* Keep both the values and long names out of the fixed rail. At very
    narrow container widths leave room for the rank, portrait and name. */
@@ -282,6 +309,6 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     .leaderboard-order-row { column-gap:.35rem; }
     #leaderboardOrderPanel select { font-size:.85rem; }
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr,
-    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] { padding-right:.5rem; }
+    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] { padding-right:min(.5rem,8px); }
     #athleteLeaderboard.leaderboard--ordered table .age-reduction { font-size:.9rem; }
 }

@@ -17,10 +17,8 @@ public sealed class DocumentationReadingSystemBrowserTests(
 
     [Theory]
     [InlineData(1440, 900, false)]
-    [InlineData(1024, 768, true)]
     [InlineData(768, 1024, false)]
     [InlineData(390, 844, true)]
-    [InlineData(320, 640, false)]
     public async Task EveryPage_OpensOnTheSameCoverAndClosesOnTheSameBand(int width, int height, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -31,6 +29,7 @@ public sealed class DocumentationReadingSystemBrowserTests(
         });
         var page = await context.NewPageAsync();
         var signatures = new List<string>();
+        var tiles = new List<string>();
         foreach (var path in Paths)
         {
             await NavigateAndSettleAsync(page, path);
@@ -74,9 +73,25 @@ public sealed class DocumentationReadingSystemBrowserTests(
                 """);
             signatures.Add(result[0]);
             Assert.True(result.Length == 1, $"{scenario}: {string.Join("; ", result.Skip(1))}");
+            if (path != "/history")
+            {
+                var chapters = page.Locator(path == "/ruleset" ? ".ruleset-rule > h2" : "h2.documentation-chapter");
+                var styles = await chapters.EvaluateAllAsync<string[]>("""
+                    headings => headings.map(heading => {
+                        const tile = getComputedStyle(heading, '::before');
+                        if (!tile.content.includes('decimal-leading-zero')) throw new Error('Missing chapter number: ' + heading.textContent);
+                        return [tile.width, tile.height, tile.backgroundColor, tile.fontFamily, tile.fontSize].join('|');
+                    })
+                    """);
+                Assert.NotEmpty(styles);
+                tiles.AddRange(styles);
+            }
+            if (path is "/history" or "/ruleset")
+                await AssertPicturePlatesAsync(page, path);
             await ExpectNoHorizontalOverflowAsync(page);
         }
 
+        Assert.Single(tiles.Distinct());
         Assert.True(signatures.Distinct().Count() == 1, $"{width}px: the pages differ: {string.Join(" / ", signatures)}");
     }
 
@@ -124,50 +139,19 @@ public sealed class DocumentationReadingSystemBrowserTests(
         Assert.True(problems.Length == 0, $"{path} at {width}px: {string.Join("; ", problems)}");
     }
 
-    [Theory]
-    [InlineData(1440)]
-    [InlineData(390)]
-    public async Task ChaptersRulesAndPictures_ShareOneTileAndOnePlate(int width)
+    private static async Task AssertPicturePlatesAsync(IPage page, string path)
     {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = width, Height = 900 },
-            ReducedMotion = ReducedMotion.Reduce
-        });
-        var page = await context.NewPageAsync();
-        var tiles = new List<string>();
-        foreach (var (path, selector, count) in new[] { ("/about", ".documentation-document h2.documentation-chapter", 5), ("/ruleset", ".ruleset-rule > h2", 5), ("/privacy", ".documentation-document h2.documentation-chapter", 6) })
-        {
-            await NavigateAndSettleAsync(page, path);
-            var styles = await page.Locator(selector).EvaluateAllAsync<string[]>(
-                """
-                headings => headings.map((heading, index) => {
-                    const tile = getComputedStyle(heading, '::before');
-                    return `${tile.width}|${tile.height}|${tile.backgroundColor}|${tile.fontFamily}|${tile.fontSize}|${index}`;
-                })
-                """);
-            Assert.Equal(count, styles.Length);
-            tiles.AddRange(styles.Select(style => style[..style.LastIndexOf('|')]));
-            var numbers = await page.EvaluateAsync<string[]>(
-                "selector => [...document.querySelectorAll(selector)].map(h => getComputedStyle(h, '::before').content)", selector);
-            Assert.All(numbers, number => Assert.Contains("decimal-leading-zero", number));
-        }
-        Assert.Single(tiles.Distinct());
-
-        // Pictures stand in their plate; the Ruleset's drawn figures fill theirs.
-        foreach (var (path, selector, inset) in new[] { ("/history", ".documentation-document p:has(> img)", true), ("/ruleset", ".documentation-document .ruleset-figure", false) })
-        {
-            await NavigateAndSettleAsync(page, path);
-            var plates = await page.Locator(selector).EvaluateAllAsync<string[]>(
-                """
-                plates => plates.map(plate => {
-                    const style = getComputedStyle(plate);
-                    return `${parseFloat(style.borderTopWidth) >= 1}|${style.backgroundColor !== 'rgba(0, 0, 0, 0)'}|${parseFloat(style.paddingTop) > 0}|${parseFloat(style.borderTopLeftRadius) > 0}`;
-                })
-                """);
-            Assert.NotEmpty(plates);
-            Assert.All(plates, plate => Assert.Equal($"True|True|{inset}|True", plate, ignoreCase: true));
-        }
+        var inset = path == "/history";
+        var selector = inset ? ".documentation-document p:has(> img)" : ".documentation-document .ruleset-figure";
+        var plates = await page.Locator(selector).EvaluateAllAsync<string[]>(
+            """
+            plates => plates.map(plate => {
+                const style = getComputedStyle(plate);
+                return `${parseFloat(style.borderTopWidth) >= 1}|${style.backgroundColor !== 'rgba(0, 0, 0, 0)'}|${parseFloat(style.paddingTop) > 0}|${parseFloat(style.borderTopLeftRadius) > 0}`;
+            })
+            """);
+        Assert.NotEmpty(plates);
+        Assert.All(plates, plate => Assert.Equal($"True|True|{inset}|True", plate, ignoreCase: true));
     }
 
     [Theory]

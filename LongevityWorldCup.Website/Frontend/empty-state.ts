@@ -19,6 +19,7 @@ interface Window {
     if (window.LwcEmptyState) return;
     const root = document.documentElement;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const motionChanges = window.matchMedia(reduced.media);
     // One clock for every scene: matches --lwc-empty-loop in empty-state.css.
     const loopMs = 3600;
     const marker = "data-lwc-empty";
@@ -292,9 +293,9 @@ interface Window {
         for (const host of entrances.keys()) finishEntrance(host);
         for (const animation of [...gestures]) animation.cancel();
     }
-    const preferenceChanged = () => { if (reduced.matches) stopEntrances(); };
-    if (typeof reduced.addEventListener === "function") reduced.addEventListener("change", preferenceChanged);
-    else reduced.addListener?.(preferenceChanged);
+    const preferenceChanged = (event: MediaQueryListEvent) => { if (event.matches) stopEntrances(); };
+    if (typeof motionChanges.addEventListener === "function") motionChanges.addEventListener("change", preferenceChanged);
+    else motionChanges.addListener?.(preferenceChanged);
     window.addEventListener("pagehide", () => {
         root.setAttribute("data-lwc-empty-restoring", "");
         stopEntrances();

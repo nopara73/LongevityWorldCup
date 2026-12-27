@@ -153,6 +153,95 @@ public sealed class SilentAthleteCorrectionTests
     }
 
     [Fact]
+    public void UnreadableAwardsCannotClearPublishedBadges()
+    {
+        using var workspace = new Workspace();
+        using var factory = workspace.Factory();
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        int PublishedCount() => athletes.GetAthletesSnapshot().OfType<JsonObject>()
+            .Sum(athlete => athlete["Badges"]!.AsArray().Count);
+        var expected = PublishedCount();
+        Assert.True(expected > 0);
+
+        var original = athletes.GetAthletesJson();
+        Execute(factory, """
+            CREATE TEMP TABLE BadgeAwards AS SELECT AthleteSlug FROM main.BadgeAwards;
+            UPDATE Athletes SET Placements='[7]' WHERE Key='peer';
+            """);
+        Assert.Throws<SqliteException>(athletes.RefreshBadgesFromDatabase);
+        Assert.Throws<SqliteException>(athletes.OnDatabaseChanged);
+        Assert.Equal(expected, PublishedCount());
+        Assert.Equal(original.ETag, athletes.GetAthletesJson().ETag);
+
+        Execute(factory, "DROP TABLE temp.BadgeAwards;");
+        athletes.OnDatabaseChanged();
+        Assert.Equal(expected, PublishedCount());
+        Assert.Equal(7, athletes.GetAthleteSnapshot("peer")!["Placements"]![0]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void UnreadableAwardHistoryCannotConsumeACorrectionOrARealBadgeChange()
+    {
+        using var workspace = new Workspace();
+        using (var baseline = workspace.Factory()) Assert.Equal(0, Pending(baseline));
+        workspace.WriteCorrected();
+        workspace.WritePeerResult();
+        using var factory = workspace.Factory(refreshBadges: false);
+        var original = EventIds(factory);
+
+        // Shadow the persisted awards with an unreadable row for one attempt.
+        Execute(factory, """
+            CREATE TEMP TABLE BadgeAwards AS SELECT * FROM main.BadgeAwards;
+            UPDATE temp.BadgeAwards SET AthleteSlug=NULL WHERE rowid=1;
+            """);
+        Assert.Throws<InvalidOperationException>(() => factory.Services.GetRequiredService<BadgeDataService>());
+        Assert.Equal(1, Pending(factory));
+        Assert.True(original.SetEquals(EventIds(factory)));
+
+        Execute(factory, "DROP TABLE temp.BadgeAwards;");
+        factory.Services.GetRequiredService<BadgeDataService>();
+        Assert.Equal(0, Pending(factory));
+        var added = factory.Services.GetRequiredService<EventDataService>().GetEvents(EventType.BadgeAward)
+            .Where(item => !original.Contains(item.Id)).ToArray();
+        Assert.Single(added, item => item.Text.StartsWith("slug[peer] badge[≥2 submissions]", StringComparison.Ordinal));
+        Assert.DoesNotContain(added, item => item.Text.StartsWith("slug[correction_target]", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FailedBadgeEventPreservesTheAwardAndCorrectionBaselinesForRestart()
+    {
+        using var workspace = new Workspace();
+        using (var baseline = workspace.Factory()) Assert.Equal(0, Pending(baseline));
+        workspace.WriteCorrected();
+        workspace.WritePeerResult();
+
+        const string peerAward = "SELECT COUNT(*) FROM BadgeAwards WHERE AthleteSlug='peer' AND BadgeLabel='≥2 submissions';";
+        HashSet<string> original;
+        using (var interrupted = workspace.Factory(refreshBadges: false))
+        {
+            original = EventIds(interrupted);
+            Execute(interrupted, $"""
+                CREATE TRIGGER FailBadgeEvent BEFORE INSERT ON Events WHEN NEW.Type={(int)EventType.BadgeAward}
+                BEGIN SELECT RAISE(ABORT, 'Interrupted badge announcement'); END;
+                """);
+            Assert.Throws<SqliteException>(() => interrupted.Services.GetRequiredService<BadgeDataService>());
+            Assert.Equal(0L, Scalar(interrupted, peerAward));
+            Assert.Equal(1, Pending(interrupted));
+            Assert.True(original.SetEquals(EventIds(interrupted)));
+            Execute(interrupted, "DROP TRIGGER FailBadgeEvent;");
+        }
+
+        using var restarted = workspace.Factory();
+        restarted.Services.GetRequiredService<BadgeDataService>().ComputeAndPersistAwards();
+        Assert.Equal(1L, Scalar(restarted, peerAward));
+        Assert.Equal(0, Pending(restarted));
+        var added = restarted.Services.GetRequiredService<EventDataService>().GetEvents(EventType.BadgeAward)
+            .Where(item => !original.Contains(item.Id)).ToArray();
+        Assert.Single(added, item => item.Text.StartsWith("slug[peer] badge[≥2 submissions]", StringComparison.Ordinal));
+        Assert.DoesNotContain(added, item => item.Text.StartsWith("slug[correction_target]", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ApprovedManifestIsBoundToExactSignaturesAndDoesNotMuteOtherUpdates()
     {
         using var stream = typeof(AthleteDataCorrections).Assembly.GetManifestResourceStream("LongevityWorldCup.Website.DataCorrections.BiomarkerAudit20261018.json")!;

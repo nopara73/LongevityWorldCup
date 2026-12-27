@@ -10,6 +10,45 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData("open")]
+    [InlineData("clear")]
+    [InlineData("close")]
+    public async Task LeagueFilters_KeepFocusChosenBeforeTheNextFrame(string action)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        if (action != "open")
+        {
+            await page.Locator(".sidebar-toggle").ClickAsync();
+            await Assertions.Expect(page.Locator(".sidebar-close")).ToBeFocusedAsync();
+        }
+        if (action == "clear") await page.Locator("input[name=leagueTrack][value=Amateur i]").CheckAsync();
+        var trigger = action switch
+        {
+            "open" => ".sidebar-toggle",
+            "clear" => "#clearSidebarFiltersBtn",
+            _ => ".sidebar-close"
+        };
+        var next = action == "close" ? "#athleteSearch" : "input[name=leagueTrack][value=Amateur i]";
+        Assert.True(await page.Locator(trigger).EvaluateAsync<bool>("""
+            (button, selector) => {
+                button.focus();
+                button.click();
+                const input = document.querySelector(selector);
+                input.focus();
+                return document.activeElement === input;
+            }
+            """, next));
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(page.Locator(next)).ToBeFocusedAsync();
+    }
+
+    [Theory]
     [InlineData(1440)]
     [InlineData(390)]
     public async Task PointerAndKeyboard_FocusAVisibleControlWithTheMatchingIndicator(int width)

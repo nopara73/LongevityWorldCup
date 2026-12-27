@@ -79,7 +79,7 @@ namespace LongevityWorldCup.Website.Controllers
                 try
                 {
                     var outcome = _svc.SubmitAgeGuess(key, normalizedProfileImageId, ageGuess, submissionId,
-                        () => _crowdAgeGuessRateLimiter.TryAccept(clientIdentifier, key, normalizedProfileImageId, out retryAfter),
+                        () => _crowdAgeGuessRateLimiter.TryReserve(clientIdentifier, key, normalizedProfileImageId, DateTimeOffset.UtcNow, out retryAfter),
                         out previousCrowdAge);
                     if (outcome == AthleteDataService.GuessOutcome.ProfileChanged) return ProfileImageChanged();
                     accepted = outcome != AthleteDataService.GuessOutcome.RateLimited;

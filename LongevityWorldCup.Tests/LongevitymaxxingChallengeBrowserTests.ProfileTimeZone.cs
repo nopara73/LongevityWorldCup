@@ -243,7 +243,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             await Assertions.Expect(save).ToBeFocusedAsync();
             await save.PressAsync("Enter");
             Assert.Single(submissions);
+            await save.Locator(".lwc-wait-fill").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+            await save.EvaluateAsync("e => window.pendingZoneFill = e.querySelector('.lwc-wait-fill')");
             await ChooseProfileTimeZoneAsync(page, query, laterZone);
+            Assert.True(await save.EvaluateAsync<bool>("e => e.querySelector('.lwc-wait-fill') === window.pendingZoneFill"));
             Assert.True(await ProfileExitGuardAsync(page));
             await page.Locator("#lmxProfilePictureButton").FocusAsync();
             gate.TrySetResult();

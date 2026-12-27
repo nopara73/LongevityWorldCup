@@ -60,11 +60,8 @@ internal sealed partial class PluginQueries
     {
         var (field, year, asOf) = RankingField(args);
         var directory = new PluginDirectory(field);
-        var flags = field.Athletes.Select(a => a.Row.Flag).ToArray();
-        FlagRouteInfo Resolve(string name) => FlagRouteCatalog.TryResolve(name, flags, out var flag) ? flag
-            : throw new PluginInputException("No active competitors for this flag. Check list_flags with representedOnly.");
-        var first = Resolve(args.Text("flag"));
-        var second = args.Optional("opponent") is { } opponent ? Resolve(opponent) : null;
+        var first = directory.ResolveTeam(args.Text("flag"));
+        var second = args.Optional("opponent") is { } opponent ? directory.ResolveTeam(opponent) : null;
         if (first.Slug == second?.Slug)
             throw new PluginInputException("Choose two different flags. Use get_flag_team for a single flag.");
 
@@ -78,8 +75,7 @@ internal sealed partial class PluginQueries
         const string rules = "Teams need three eligible scorers on the same clock. Lower totals win. In Ultimate, complete bortz teams precede complete pheno teams.";
         if (second == null)
         {
-            var key = FlagCanonicalizer.Resolve(first.Name).Key;
-            return new TeamResult("team", Site + first.Path, first.Name, flags.Count(f => FlagCanonicalizer.Resolve(f).Key == key),
+            return new TeamResult("team", Site + first.Path, first.Name, directory.TeamSize(first.Name),
                 rules + " Unranked scores are partial totals. Member ranks are Ultimate ranks.",
                 competitions.Select(c => c.Score(first)), asOf, year);
         }

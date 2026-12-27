@@ -330,10 +330,14 @@ public sealed class AthleteTransitionBrowserTests(
         var page = await OpenAsync(context);
         await page.EvaluateAsync("""
             () => {
+                const steps = window.heldProfileSteps = [];
                 const animate = Element.prototype.animate;
                 Element.prototype.animate = function(...args) {
                     const animation = animate.apply(this,args);
-                    if (this.id === 'athlete-profile') animation.pause();
+                    if (this.id === 'athlete-profile') {
+                        animation.pause();
+                        steps.push(animation);
+                    }
                     return animation;
                 };
             }
@@ -346,6 +350,9 @@ public sealed class AthleteTransitionBrowserTests(
         await page.Locator(".modal-content > .athlete-steps [data-step=previous]").ClickAsync();
         await WaitForProfileAsync(page);
         Assert.NotEqual(prior, page.Url);
+        // The original slide must have been cancelled and the return trip must not start another.
+        var states = await page.EvaluateAsync<string[]>("() => window.heldProfileSteps.map(step => step.playState)");
+        Assert.Equal("idle", Assert.Single(states));
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
     }

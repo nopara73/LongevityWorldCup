@@ -33,7 +33,7 @@ namespace LongevityWorldCup.Website
         private const string SiteCorsPolicy = "AllowSpecificOrigin";
         private const string PublicApiPathPrefix = "/api/data";
 
-        public static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
             if (RecoveryBackupCommand.TryRun(args)) return;
             InitializeDefaultConfig(); // Ensure default config file is created
@@ -229,6 +229,7 @@ namespace LongevityWorldCup.Website
                     Path.Combine(sp.GetRequiredService<IWebHostEnvironment>().ContentRootPath, "wwwroot"),
                 sp.GetRequiredService<TimeProvider>()));
             builder.Services.AddSingleton<CrowdAgeGuessRateLimiter>();
+            builder.Services.AddSingleton<NewsletterRateLimiter>();
             builder.Services.AddSingleton<AthleteDataCorrections>();
             builder.Services.AddSingleton(CompetitionRuling.MacLeod);
             builder.Services.AddSingleton<AthleteDataService>();
@@ -278,56 +279,56 @@ namespace LongevityWorldCup.Website
             if (builder.Configuration.GetValue("EnableSubmissionConfirmations", builder.Environment.IsProduction()))
                 builder.Services.AddHostedService<SubmissionConfirmationWorker>();
 
-            var appConfig = Config.LoadAsync().GetAwaiter().GetResult();
+            var appConfig = await Config.LoadAsync();
             builder.Services.AddSingleton(appConfig);
-            builder.Logging.AddProvider(new DailyFileLoggerProvider());
-            builder.Logging.AddProvider(new SlackErrorLoggerProvider(appConfig.SlackErrorWebhookUrl));
-            builder.Services.AddHttpClient<SlackWebhookClient>();
+            builder.Services.AddSingleton<ILoggerProvider>(_ => new DailyFileLoggerProvider());
+            builder.Services.AddSingleton<ILoggerProvider>(_ => new SlackErrorLoggerProvider(appConfig.SlackErrorWebhookUrl));
+            // Webhook paths, invoice IDs and profile hashes identify private requests.
+            // Credentials and POST bodies must stay with the configured provider.
+            static void ConfigurePrivateClient(IHttpClientBuilder client, bool allowRedirects = false) =>
+                client.RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+                {
+                    AllowAutoRedirect = allowRedirects,
+                    UseCookies = false,
+                    ActivityHeadersPropagator = null
+                });
+
+            ConfigurePrivateClient(builder.Services.AddHttpClient<SlackWebhookClient>());
             builder.Services.AddSingleton<SlackEventService>();
             builder.Services.AddSingleton<XDevPreviewService>();
-            builder.Services.AddHttpClient<XApiClient>();
+            ConfigurePrivateClient(builder.Services.AddHttpClient<XApiClient>());
             builder.Services.AddSingleton<XEventService>();
-            builder.Services.AddHttpClient<ThreadsApiClient>();
-            builder.Services.AddHttpClient<FacebookApiClient>();
+            ConfigurePrivateClient(builder.Services.AddHttpClient<ThreadsApiClient>());
+            ConfigurePrivateClient(builder.Services.AddHttpClient<FacebookApiClient>());
             builder.Services.AddSingleton<ThreadsEventService>();
             builder.Services.AddSingleton<FacebookEventService>();
-            builder.Services.AddHttpClient(nameof(MastodonApiClient), client => client.Timeout = TimeSpan.FromSeconds(30))
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(MastodonApiClient),
+                client => client.Timeout = TimeSpan.FromSeconds(30)));
             builder.Services.AddSingleton<MastodonApiClient>();
-            builder.Services.AddHttpClient(nameof(BlueskyApiClient), client => client.Timeout = TimeSpan.FromSeconds(30))
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(BlueskyApiClient),
+                client => client.Timeout = TimeSpan.FromSeconds(30)));
             builder.Services.AddSingleton<BlueskyApiClient>();
             builder.Services.AddSingleton<BlueskyAnnouncementService>();
             builder.Services.AddSingleton<SocialDeliveryStore>();
-            builder.Services.AddHttpClient(nameof(WebPushTransport), client => client.Timeout = TimeSpan.FromSeconds(15))
-                .RemoveAllLoggers()
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(WebPushTransport),
+                client => client.Timeout = TimeSpan.FromSeconds(15)));
             builder.Services.AddSingleton<WebPushTransport>();
             builder.Services.AddSingleton<WebPushStore>();
             builder.Services.AddSingleton<WebPushAnnouncementService>();
             builder.Services.AddSingleton<MastodonAnnouncementService>();
-            builder.Services.AddHttpClient(nameof(InstagramApiClient), client => client.Timeout = TimeSpan.FromSeconds(30))
-                .RemoveAllLoggers()
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(InstagramApiClient),
+                client => client.Timeout = TimeSpan.FromSeconds(30)));
             builder.Services.AddSingleton<InstagramApiClient>();
             builder.Services.AddSingleton<InstagramPublishingStore>();
             builder.Services.AddSingleton<InstagramPublisher>();
             builder.Services.AddSingleton<InstagramImageService>();
             builder.Services.AddSingleton<InstagramAnnouncementImageService>();
             builder.Services.AddSingleton<InstagramAnnouncementService>();
-            builder.Services.AddHttpClient(nameof(TelegramApiClient), client =>
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(TelegramApiClient), client =>
             {
                 client.BaseAddress = new Uri("https://api.telegram.org/");
                 client.Timeout = TimeSpan.FromSeconds(20);
-            })
-                // The Bot API token is part of the request path.
-                .RemoveAllLoggers()
-                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-                {
-                    AllowAutoRedirect = false,
-                    UseCookies = false,
-                    ActivityHeadersPropagator = null
-                });
+            }));
             builder.Services.AddSingleton<TelegramApiClient>();
             builder.Services.AddSingleton<TelegramAnnouncementService>();
             builder.Services.AddSingleton<INostrRelayTransport, NostrRelayTransport>();
@@ -335,25 +336,20 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<NostrAnnouncementService>();
             builder.Services.AddSingleton<RedditDeliveryStore>();
             builder.Services.AddSingleton<RedditAnnouncementService>();
-            builder.Services.AddHttpClient(nameof(RedditIftttPublisher), client =>
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(RedditIftttPublisher), client =>
             {
                 client.BaseAddress = new Uri("https://maker.ifttt.com/");
                 client.Timeout = TimeSpan.FromSeconds(20);
-            })
-                // The Webhooks key is part of the request path.
-                .RemoveAllLoggers()
-                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-                {
-                    AllowAutoRedirect = false,
-                    UseCookies = false,
-                    ActivityHeadersPropagator = null
-                });
+            }));
             builder.Services.AddSingleton<RedditIftttPublisher>();
             builder.Services.AddSingleton<XFillerPostLogService>();
             builder.Services.AddSingleton<ThreadsFillerPostLogService>();
             builder.Services.AddSingleton<FacebookFillerPostLogService>();
             builder.Services.AddSingleton<ILongevitymaxxingEmailSender, SmtpLongevitymaxxingEmailSender>();
+            // Gravatar can redirect the public picture to its CDN.
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(LongevitymaxxingChallengeService)), allowRedirects: true);
             builder.Services.AddSingleton<LongevitymaxxingChallengeService>();
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(BtcpayInvoiceClient)));
             builder.Services.AddSingleton<IBtcpayInvoiceClient, BtcpayInvoiceClient>();
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<ApplicationPaymentStore>();
@@ -392,14 +388,19 @@ namespace LongevityWorldCup.Website
                     });
             });
 
-            var app = builder.Build();
+            await RunWebsiteAsync(builder, enableStartupBadgeRefresh);
+        }
+
+        internal static async Task RunWebsiteAsync(WebApplicationBuilder builder, bool enableStartupBadgeRefresh)
+        {
+            // Roster and event initialization can fail before the host starts.
+            // Own the app here so those failures also release watchers and SQLite.
+            await using var app = builder.Build();
 
             var athleteDataService = app.Services.GetRequiredService<AthleteDataService>();
             var events = app.Services.GetRequiredService<EventDataService>();
-            var archivedSlugs = athleteDataService.GetArchivedProfiles()
-                .Select(profile => profile!["AthleteSlug"]!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var hiddenMissingAthleteEvents = events.CleanupEventsForMissingAthletes(
-                athleteDataService.GetActiveAthleteSlugs(), archivedSlugs);
+            var (activeSlugs, archivedSlugs) = athleteDataService.GetRosterSlugs();
+            var hiddenMissingAthleteEvents = events.CleanupEventsForMissingAthletes(activeSlugs, archivedSlugs);
             if (hiddenMissingAthleteEvents > 0)
             {
                 app.Logger.LogInformation(
@@ -584,12 +585,14 @@ namespace LongevityWorldCup.Website
                     return Results.Json(new
                     {
                         moduleVersionId = typeof(Program).Assembly.ManifestModule.ModuleVersionId,
-                        contentRoot = Path.GetFullPath(app.Environment.ContentRootPath)
+                        contentRoot = Path.GetFullPath(app.Environment.ContentRootPath),
+                        athleteRevision = athleteDataService.GetPreviewRevision(context.Request.Query["athlete"].ToString())
                     });
                 }).ExcludeFromDescription();
             }
 
-            app.Run();
+            await app.StartAsync();
+            await app.WaitForShutdownAsync();
         }
 
         private static Task WriteHealthCheckResponse(HttpContext context, HealthReport report)
@@ -662,7 +665,6 @@ namespace LongevityWorldCup.Website
             };
 
             // Serialize to JSON and atomically publish it so parallel test hosts do not see a partial file.
-            string json = JsonSerializer.Serialize(defaultConfig, JsonOptions); // Use cached options
             string configDirectory = Path.GetDirectoryName(Path.GetFullPath(configFilePath))
                 ?? Directory.GetCurrentDirectory();
             string tempConfigFilePath = Path.Combine(
@@ -671,7 +673,8 @@ namespace LongevityWorldCup.Website
 
             try
             {
-                File.WriteAllText(tempConfigFilePath, json);
+                using (var output = PrivateFiles.CreateNew(tempConfigFilePath))
+                    JsonSerializer.Serialize(output, defaultConfig, JsonOptions);
                 File.Move(tempConfigFilePath, configFilePath);
             }
             catch (IOException) when (File.Exists(configFilePath))

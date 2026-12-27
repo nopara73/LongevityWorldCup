@@ -63,6 +63,24 @@ public sealed class AssetVersionProviderTests
     }
 
     [Fact]
+    public void AppendVersion_RehashesAtomicReplacementWithOriginalSizeAndTimestamp()
+    {
+        using var temp = new TempDirectory();
+        var file = WriteAsset(temp.Path, "wwwroot/site.css", "body{color:red}");
+        var replacement = WriteAsset(temp.Path, "wwwroot/updated.css", "body{color:tan}");
+        File.SetLastWriteTimeUtc(replacement, File.GetLastWriteTimeUtc(file));
+        var webRoot = Path.Combine(temp.Path, "wwwroot");
+        // Make the rename observable even on filesystems with coarse timestamp precision.
+        Directory.SetLastWriteTimeUtc(webRoot, DateTime.UtcNow.AddDays(-1));
+        var provider = CreateProvider(webRoot);
+        Assert.Equal($"/site.css?v={ExpectedVersion("body{color:red}")}", provider.AppendVersion("/site.css"));
+
+        File.Move(replacement, file, overwrite: true);
+
+        Assert.Equal($"/site.css?v={ExpectedVersion("body{color:tan}")}", provider.AppendVersion("/site.css"));
+    }
+
+    [Fact]
     public void AppendVersion_RehashesRecreatedAssetWithOriginalSizeAndTimestamp()
     {
         using var temp = new TempDirectory();

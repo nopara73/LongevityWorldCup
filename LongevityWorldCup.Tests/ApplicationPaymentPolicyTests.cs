@@ -80,6 +80,24 @@ public sealed class ApplicationPaymentPolicyTests
         Assert.True(decision.PaymentOffer.PerfectGuessDiscount);
     }
 
+    [Theory]
+    [InlineData(true, true, 0)]
+    [InlineData(false, true, 90)]
+    [InlineData(true, false, 100)]
+    public void OnlyCreditedStoriesGrantAFreeUpgrade(bool credited, bool upgrade, int expectedUsd)
+    {
+        var athlete = ExistingAthlete([new JsonObject { ["BadgeLabel"] = "Podcast" }]);
+        if (credited) athlete["ProUpgradeStoryId"] = "guest-interview";
+        var fields = ExistingAthleteFields(personalLink: null, biomarkers: [CompletePhenoBiomarkers()]);
+        var decision = ApplicationPaymentPolicy.Evaluate(
+            new ApplicantData { Name = "Guest", ChronoBortzDifference = "-3", Biomarkers = [CompleteBortzBiomarkers()] },
+            isResultSubmissionOnly: upgrade, isEditSubmissionOnly: false, fields, athlete);
+
+        Assert.True(decision.Success);
+        Assert.Equal((decimal)expectedUsd, decision.PaymentOffer!.AmountUsd);
+        Assert.Equal(expectedUsd != 0, decision.PaymentRequired);
+    }
+
     [Fact]
     public void NewProEntry_ServerCalculatesReusableAndPerfectGuessDiscounts()
     {

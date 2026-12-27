@@ -80,9 +80,18 @@ if ! cmp -s "$source_manifest" "$published_manifest"; then
   exit 1
 fi
 
+# Existing service workers check their original script URL for updates.
+# Capture its content version before activation replaces the live files.
+live_worker="$publish_root/wwwroot/js/web-push-worker.js"
+previous_worker_version=
+if [ -f "$live_worker" ]; then
+  live_worker_hash="$(sha256sum "$live_worker")"
+  previous_worker_version="$(printf '%.16s' "$live_worker_hash")"
+fi
+
 # The application owns the contents of this directory across releases.
 sudo install -d -m 755 -o www-data -g www-data "$publish_root/wwwroot/generated"
 sudo python3 "$deploy_source/.github/scripts/activate_release.py" \
   "$publish_root" "$publish_output" "$published_manifest" \
   sudo -u "$(id -un)" -- sh "$deploy_source/.github/scripts/verify-production.sh" \
-  "$verified_sha" "$work" "$publish_output" "$deploy_source"
+  "$verified_sha" "$work" "$publish_output" "$deploy_source" "$previous_worker_version"

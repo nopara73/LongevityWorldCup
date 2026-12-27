@@ -19,20 +19,10 @@ public sealed partial class SiteStatisticsService : IHostedService
     private const int MaxTextLength = 160;
     private const int MaxCampaignTextLength = 96;
     private const int MaxMetadataJsonLength = 4096;
-    private const int DefaultDashboardLimit = 2500;
-    private const int MaxDashboardLimit = 5000;
     private const int MaxQueuedEvents = 2000;
     private const int FlushBatchSize = 250;
-    private const string PageViewEventNamesSql = "'site_page_viewed','onboarding_entry_viewed','onboarding_page_viewed','challenge_page_viewed'";
-    private const string SuccessActionEventNamesSql = "'calculator_result_generated','application_submit_succeeded','application_submit_accepted','challenge_signup_succeeded'";
-    private const string EffectiveReferrerSql = "CASE WHEN s.SessionHash IS NULL THEN e.ReferrerDomain ELSE s.FirstReferrerDomain END";
-    private const string EffectiveSourceSql = "stats_source(coalesce(s.FirstSource, e.Source), " + EffectiveReferrerSql + ", s.FirstUtmSource)";
-    private const string EffectiveAiProviderSql = "stats_ai_provider(" + EffectiveReferrerSql + ", s.FirstUtmSource)";
-    private const string SourceFilterSql = "(@source = '' OR (" + EffectiveSourceSql + ") = @source OR 'ai:' || (" + EffectiveAiProviderSql + ") = @source)";
     private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(1);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private static readonly TimeSpan DefaultDashboardRange = TimeSpan.FromDays(30);
-    private static readonly DateTimeOffset AllTimeDashboardStartUtc = DateTimeOffset.UnixEpoch;
     private static readonly HashSet<string> InternalReferrerDomains = new(StringComparer.OrdinalIgnoreCase)
     {
         "longevityworldcup.com",
@@ -178,519 +168,6 @@ public sealed partial class SiteStatisticsService : IHostedService
         return RecordEventAsync(request, context, actorId, ct);
     }
 
-    public async Task<SiteStatisticsDashboardResponse> GetDashboardAsync(SiteStatisticsDashboardQuery query, CancellationToken ct = default)
-    {
-        await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        await FlushQueuedEventsAsync(ct).ConfigureAwait(false);
-
-        var now = DateTimeOffset.UtcNow;
-        var from = ResolveFrom(query.Range, now);
-        var previousFrom = IsAllTimeRange(query.Range) ? from : from - (now - from);
-        var limit = Math.Clamp(query.Limit ?? DefaultDashboardLimit, 1, MaxDashboardLimit);
-
-        return await _database.RunAsync(sqlite =>
-        {
-            var events = ReadDashboardEvents(sqlite, from, now, query, limit);
-            var previousEvents = ReadDashboardEvents(sqlite, previousFrom, from, query, limit);
-            var trafficSummary = ReadTrafficSummary(sqlite, from, now, previousFrom, from, query);
-            var aiReferrals = ReadAiReferrals(sqlite, from, now, query);
-
-            var filters = new SiteStatisticsDashboardFilters(
-                Range: string.IsNullOrWhiteSpace(query.Range) ? "30d" : query.Range!,
-                Flow: query.Flow,
-                Device: query.Device,
-                Source: query.Source,
-                FromUtc: from.ToString("O", CultureInfo.InvariantCulture),
-                ToUtc: now.ToString("O", CultureInfo.InvariantCulture),
-                PreviousFromUtc: previousFrom.ToString("O", CultureInfo.InvariantCulture),
-                PreviousToUtc: from.ToString("O", CultureInfo.InvariantCulture),
-                Limit: limit);
-
-            return Task.FromResult(new SiteStatisticsDashboardResponse(
-                GeneratedAtUtc: now.ToString("O", CultureInfo.InvariantCulture),
-                Filters: filters,
-                TrafficSummary: trafficSummary,
-                Events: events.Events,
-                PreviousEvents: previousEvents.Events,
-                EventsPage: events.Page,
-                PreviousEventsPage: previousEvents.Page,
-                AiReferrals: aiReferrals));
-        }, ct).ConfigureAwait(false);
-    }
-
-    public async Task<SiteStatisticsDashboardEventsPageResponse> GetDashboardEventsPageAsync(
-        SiteStatisticsDashboardEventsPageQuery query,
-        CancellationToken ct = default)
-    {
-        await EnsureInitializedAsync(ct).ConfigureAwait(false);
-        await FlushQueuedEventsAsync(ct).ConfigureAwait(false);
-
-        if (query.FromUtc is null || query.ToUtc is null)
-            throw new ArgumentException("Both fromUtc and toUtc are required.", nameof(query));
-
-        var from = query.FromUtc.Value.ToUniversalTime();
-        var to = query.ToUtc.Value.ToUniversalTime();
-        if (from < AllTimeDashboardStartUtc || from >= to)
-            throw new ArgumentException("The dashboard event window is invalid.", nameof(query));
-
-        var limit = Math.Clamp(query.Limit ?? DefaultDashboardLimit, 1, MaxDashboardLimit);
-        var filters = new SiteStatisticsDashboardQuery
-        {
-            Flow = query.Flow,
-            Device = query.Device,
-            Source = query.Source
-        };
-
-        return await _database.RunAsync(sqlite =>
-        {
-            var page = ReadDashboardEvents(sqlite, from, to, filters, limit, query.Cursor);
-            return Task.FromResult(new SiteStatisticsDashboardEventsPageResponse(page.Events, page.Page));
-        }, ct).ConfigureAwait(false);
-    }
-
-    private static DashboardEventPageResult ReadDashboardEvents(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query,
-        int limit,
-        string? cursor = null)
-    {
-        var before = GetDashboardPageBoundary(cursor, from, to, query);
-        using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            $$"""
-            SELECT e.Id, e.OccurredAtUtc, e.SessionHash, e.ActorHash, e.EventName, e.Flow, e.Route, e.Component, e.Step, e.Outcome,
-                   e.ErrorCode, e.DurationMs, e.DeviceClass, e.BrowserFamily, e.ReferrerDomain, e.Source, e.MetadataJson,
-                   s.LandingRoute, s.FirstReferrerDomain, s.FirstSource, s.FirstCampaign, s.FirstUtmSource,
-                   s.FirstUtmMedium, s.FirstUtmCampaign, s.FirstUtmTerm, s.FirstUtmContent, s.SessionHash
-            FROM SiteStatisticEvents e
-            LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-            WHERE e.OccurredAtUtc >= @from
-              AND (e.OccurredAtUtc, e.Id) < (@beforeUtc, @beforeId)
-              AND (@flow = '' OR e.Flow = @flow)
-              AND (@device = '' OR e.DeviceClass = @device)
-              AND {{SourceFilterSql}}
-            ORDER BY e.OccurredAtUtc DESC, e.Id DESC
-            LIMIT @fetchLimit;
-            """;
-        Add(cmd, "@from", from.ToString("O", CultureInfo.InvariantCulture));
-        Add(cmd, "@beforeUtc", before.OccurredAtUtc);
-        Add(cmd, "@beforeId", before.Id);
-        Add(cmd, "@flow", NormalizeFilter(query.Flow));
-        Add(cmd, "@device", NormalizeFilter(query.Device));
-        Add(cmd, "@source", NormalizeFilter(query.Source));
-        Add(cmd, "@fetchLimit", limit + 1);
-
-        var events = new List<SiteStatisticsDashboardEvent>();
-        string? nextCursor = null;
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            var occurredAtUtc = ReadString(reader, 1);
-            var referrerDomain = ReadNullableString(reader, 14);
-            var hasSession = !reader.IsDBNull(26);
-            var firstReferrerDomain = hasSession ? ReadNullableString(reader, 18) : referrerDomain;
-            var firstUtmSource = ReadNullableString(reader, 21);
-            var aiReferral = AiReferralPolicy.Classify(firstReferrerDomain, firstUtmSource);
-            var routeProjection = BuildRouteProjection(ReadNullableString(reader, 6));
-            var landingRouteProjection = BuildRouteProjection(ReadNullableString(reader, 17));
-            var metadata = ReadMetadata(ReadNullableString(reader, 16));
-            if (!string.IsNullOrWhiteSpace(routeProjection.EntryMode) && !metadata.ContainsKey("entryMode"))
-            {
-                metadata = new Dictionary<string, string>(metadata, StringComparer.OrdinalIgnoreCase)
-                {
-                    ["entryMode"] = routeProjection.EntryMode
-                };
-            }
-
-            events.Add(new SiteStatisticsDashboardEvent(
-                OccurredAtUtc: RoundToMinute(occurredAtUtc),
-                SessionHash: ReadString(reader, 2),
-                ActorHash: ReadNullableString(reader, 3),
-                EventName: ReadString(reader, 4),
-                Flow: ReadNullableString(reader, 5),
-                Route: routeProjection.Route,
-                Component: ReadNullableString(reader, 7),
-                Step: ReadNullableString(reader, 8),
-                Outcome: ReadNullableString(reader, 9),
-                ErrorCode: ReadNullableString(reader, 10),
-                DurationMs: reader.IsDBNull(11) ? null : reader.GetInt64(11),
-                DeviceClass: ReadNullableString(reader, 12),
-                BrowserFamily: ReadNullableString(reader, 13),
-                ReferrerDomain: referrerDomain,
-                Source: NormalizeSource(ReadNullableString(reader, 15), referrerDomain),
-                LandingRoute: landingRouteProjection.Route,
-                FirstReferrerDomain: firstReferrerDomain,
-                FirstSource: NormalizeSource(ReadNullableString(reader, hasSession ? 19 : 15), firstReferrerDomain, firstUtmSource),
-                FirstCampaign: ReadNullableString(reader, 20),
-                FirstUtmSource: firstUtmSource,
-                FirstUtmMedium: ReadNullableString(reader, 22),
-                FirstUtmCampaign: ReadNullableString(reader, 23),
-                FirstUtmTerm: ReadNullableString(reader, 24),
-                FirstUtmContent: ReadNullableString(reader, 25),
-                Metadata: metadata,
-                AiProvider: aiReferral?.Provider,
-                AiAttributionBasis: aiReferral?.Basis));
-
-            if (events.Count == limit)
-            {
-                var position = new DashboardEventPosition(occurredAtUtc, ReadString(reader, 0));
-                if (reader.Read()) nextCursor = EncodeDashboardEventCursor(position, from, to, query);
-                break;
-            }
-        }
-
-        return new DashboardEventPageResult(
-            events, new SiteStatisticsDashboardEventPage(HasMore: nextCursor is not null, NextCursor: nextCursor));
-    }
-
-    private static SiteStatisticsTrafficSummary ReadTrafficSummary(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        DateTimeOffset previousFrom,
-        DateTimeOffset previousTo,
-        SiteStatisticsDashboardQuery query)
-    {
-        var sessionStats = ReadTrafficSessionStats(sqlite, from, to, query);
-
-        return new SiteStatisticsTrafficSummary(
-            Totals: ReadTrafficTotals(sqlite, from, to, query),
-            PreviousTotals: ReadTrafficTotals(sqlite, previousFrom, previousTo, query),
-            CleanTotals: BuildCleanTrafficTotals(sessionStats),
-            Quality: BuildTrafficQuality(sessionStats),
-            Daily: ReadDailyTraffic(sqlite, from, to, query),
-            TopPages: ReadTopPages(sqlite, from, to, query),
-            Sources: ReadTrafficBreakdown(sqlite, from, to, query, EffectiveSourceSql),
-            Referrers: ReadTrafficBreakdown(
-                sqlite,
-                from,
-                to,
-                query,
-                "coalesce(nullif(s.FirstReferrerDomain, ''), nullif(e.ReferrerDomain, ''), 'direct')"),
-            Devices: ReadTrafficBreakdown(sqlite, from, to, query, "coalesce(nullif(e.DeviceClass, ''), 'unknown')"),
-            Browsers: ReadTrafficBreakdown(sqlite, from, to, query, "coalesce(nullif(e.BrowserFamily, ''), 'unknown')"),
-            Outcomes: ReadTrafficOutcomes(sqlite, from, to, query));
-    }
-
-    private static SiteStatisticsTrafficOutcomes ReadTrafficOutcomes(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query)
-    {
-        using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            $$"""
-            SELECT COUNT(*),
-                   COUNT(DISTINCT e.SessionHash),
-                   COALESCE(SUM(CASE WHEN e.EventName = 'calculator_result_generated' THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN e.EventName = 'challenge_signup_succeeded' THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN e.EventName = 'application_submit_succeeded' AND
-                       json_extract(CASE WHEN json_valid(e.MetadataJson) THEN e.MetadataJson ELSE '{}' END, '$.submissionKind') = 'full-application' THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN e.EventName = 'application_submit_succeeded' AND
-                       json_extract(CASE WHEN json_valid(e.MetadataJson) THEN e.MetadataJson ELSE '{}' END, '$.submissionKind') = 'result-upload' THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN e.EventName = 'application_submit_succeeded' AND
-                       json_extract(CASE WHEN json_valid(e.MetadataJson) THEN e.MetadataJson ELSE '{}' END, '$.submissionKind') = 'edit-request' THEN 1 ELSE 0 END), 0)
-            FROM SiteStatisticEvents e
-            LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-            WHERE e.OccurredAtUtc >= @from
-              AND e.OccurredAtUtc < @to
-              AND (@flow = '' OR e.Flow = @flow)
-              AND (@device = '' OR e.DeviceClass = @device)
-              AND {{SourceFilterSql}}
-              AND e.EventName IN ({{SuccessActionEventNamesSql}});
-            """;
-        AddTrafficFilterParameters(cmd, from, to, query);
-
-        using var reader = cmd.ExecuteReader();
-        reader.Read();
-        var actions = reader.GetInt64(0);
-        var calculatorResults = reader.GetInt64(2);
-        var signups = reader.GetInt64(3);
-        var applications = reader.GetInt64(4);
-        var uploads = reader.GetInt64(5);
-        var edits = reader.GetInt64(6);
-        return new SiteStatisticsTrafficOutcomes(
-            Actions: actions,
-            // A session can have outcomes on multiple UTC dates. Count it once for the whole window.
-            Sessions: reader.GetInt64(1),
-            CalculatorResults: calculatorResults,
-            NewApplications: applications,
-            ChallengeSignups: signups,
-            ResultUploads: uploads,
-            ProfileEdits: edits,
-            UnknownSubmissions: actions - calculatorResults - signups - applications - uploads - edits);
-    }
-
-    private static SiteStatisticsTrafficTotals ReadTrafficTotals(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query)
-    {
-        using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            $$"""
-            SELECT COUNT(DISTINCT e.SessionHash) AS Sessions,
-                   COALESCE(SUM(CASE WHEN e.EventName IN ({{PageViewEventNamesSql}}) THEN 1 ELSE 0 END), 0) AS PageViews,
-                   COUNT(*) AS Events
-            FROM SiteStatisticEvents e
-            LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-            WHERE e.OccurredAtUtc >= @from
-              AND e.OccurredAtUtc < @to
-              AND (@flow = '' OR e.Flow = @flow)
-              AND (@device = '' OR e.DeviceClass = @device)
-              AND {{SourceFilterSql}};
-            """;
-        AddTrafficFilterParameters(cmd, from, to, query);
-
-        using var reader = cmd.ExecuteReader();
-        return reader.Read()
-            ? new SiteStatisticsTrafficTotals(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2))
-            : new SiteStatisticsTrafficTotals(0, 0, 0);
-    }
-
-    private static IReadOnlyList<SiteStatisticsTrafficDailyPoint> ReadDailyTraffic(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query)
-    {
-        using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            $$"""
-            SELECT substr(e.OccurredAtUtc, 1, 10) AS Day,
-                   COUNT(DISTINCT e.SessionHash) AS Sessions,
-                   COALESCE(SUM(CASE WHEN e.EventName IN ({{PageViewEventNamesSql}}) THEN 1 ELSE 0 END), 0) AS PageViews,
-                   COUNT(*) AS Events,
-                   COUNT(DISTINCT CASE WHEN e.EventName IN ({{SuccessActionEventNamesSql}}) THEN e.SessionHash END) AS SuccessSessions,
-                   COALESCE(SUM(CASE WHEN e.EventName IN ({{SuccessActionEventNamesSql}}) THEN 1 ELSE 0 END), 0) AS SuccessActions
-            FROM SiteStatisticEvents e
-            LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-            WHERE e.OccurredAtUtc >= @from
-              AND e.OccurredAtUtc < @to
-              AND (@flow = '' OR e.Flow = @flow)
-              AND (@device = '' OR e.DeviceClass = @device)
-              AND {{SourceFilterSql}}
-            GROUP BY Day
-            ORDER BY Day ASC;
-            """;
-        AddTrafficFilterParameters(cmd, from, to, query);
-
-        var points = new List<SiteStatisticsTrafficDailyPoint>();
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            points.Add(new SiteStatisticsTrafficDailyPoint(
-                Day: ReadString(reader, 0),
-                Sessions: reader.GetInt64(1),
-                PageViews: reader.GetInt64(2),
-                Events: reader.GetInt64(3),
-                SuccessSessions: reader.GetInt64(4),
-                SuccessActions: reader.GetInt64(5)));
-        }
-
-        return points;
-    }
-
-    private static IReadOnlyList<SiteStatisticsTrafficPage> ReadTopPages(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query)
-    {
-        using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            $$"""
-            SELECT e.Route,
-                   e.SessionHash,
-                   COUNT(*) AS PageViews
-            FROM SiteStatisticEvents e
-            LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-            WHERE e.OccurredAtUtc >= @from
-              AND e.OccurredAtUtc < @to
-              AND e.EventName IN ({{PageViewEventNamesSql}})
-              AND (@flow = '' OR e.Flow = @flow)
-              AND (@device = '' OR e.DeviceClass = @device)
-              AND {{SourceFilterSql}}
-            GROUP BY e.Route, e.SessionHash;
-            """;
-        AddTrafficFilterParameters(cmd, from, to, query);
-
-        var pages = new Dictionary<string, MutableTrafficPage>(StringComparer.OrdinalIgnoreCase);
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            var route = BuildRouteProjection(ReadNullableString(reader, 0)).Route ?? "unknown";
-            if (!pages.TryGetValue(route, out var page))
-            {
-                page = new MutableTrafficPage();
-                pages[route] = page;
-            }
-
-            page.Sessions.Add(ReadString(reader, 1));
-            page.PageViews += reader.GetInt64(2);
-        }
-
-        return pages
-            .Select(kvp => new SiteStatisticsTrafficPage(kvp.Key, kvp.Value.Sessions.Count, kvp.Value.PageViews))
-            .OrderByDescending(page => page.PageViews)
-            .ThenByDescending(page => page.Sessions)
-            .ThenBy(page => page.Route, StringComparer.OrdinalIgnoreCase)
-            .Take(15)
-            .ToList();
-    }
-
-    private static IReadOnlyList<SiteStatisticsTrafficBreakdown> ReadTrafficBreakdown(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query,
-        string labelSql)
-    {
-        using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            $$"""
-            SELECT {{labelSql}} AS Label,
-                   COUNT(DISTINCT e.SessionHash) AS Sessions,
-                   COALESCE(SUM(CASE WHEN e.EventName IN ({{PageViewEventNamesSql}}) THEN 1 ELSE 0 END), 0) AS PageViews,
-                   COUNT(*) AS Events
-            FROM SiteStatisticEvents e
-            LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-            WHERE e.OccurredAtUtc >= @from
-              AND e.OccurredAtUtc < @to
-              AND (@flow = '' OR e.Flow = @flow)
-              AND (@device = '' OR e.DeviceClass = @device)
-              AND {{SourceFilterSql}}
-            GROUP BY Label
-            ORDER BY Sessions DESC, PageViews DESC, Events DESC, Label ASC
-            LIMIT 12;
-            """;
-        AddTrafficFilterParameters(cmd, from, to, query);
-
-        var rows = new List<SiteStatisticsTrafficBreakdown>();
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            rows.Add(new SiteStatisticsTrafficBreakdown(
-                Label: ReadString(reader, 0),
-                Sessions: reader.GetInt64(1),
-                PageViews: reader.GetInt64(2),
-                Events: reader.GetInt64(3)));
-        }
-
-        return rows;
-    }
-
-    private static IReadOnlyList<TrafficSessionAggregate> ReadTrafficSessionStats(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query)
-    {
-        using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            $$"""
-            WITH filtered AS (
-                SELECT e.SessionHash,
-                       e.EventName,
-                       coalesce(nullif(e.Route, ''), 'unknown') AS Route
-                FROM SiteStatisticEvents e
-                LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-                WHERE e.OccurredAtUtc >= @from
-                  AND e.OccurredAtUtc < @to
-                  AND (@flow = '' OR e.Flow = @flow)
-                  AND (@device = '' OR e.DeviceClass = @device)
-                  AND {{SourceFilterSql}}
-            ),
-            session_totals AS (
-                SELECT SessionHash,
-                       COUNT(*) AS Events,
-                       COALESCE(SUM(CASE WHEN EventName IN ({{PageViewEventNamesSql}}) THEN 1 ELSE 0 END), 0) AS PageViews
-                FROM filtered
-                GROUP BY SessionHash
-            ),
-            route_pageviews AS (
-                SELECT SessionHash,
-                       Route,
-                       COUNT(*) AS PageViews
-                FROM filtered
-                WHERE EventName IN ({{PageViewEventNamesSql}})
-                GROUP BY SessionHash, Route
-            ),
-            session_routes AS (
-                SELECT SessionHash,
-                       COALESCE(MAX(PageViews), 0) AS LargestRepeatedPageViews
-                FROM route_pageviews
-                GROUP BY SessionHash
-            )
-            SELECT t.SessionHash,
-                   t.Events,
-                   t.PageViews,
-                   COALESCE(r.LargestRepeatedPageViews, 0) AS LargestRepeatedPageViews
-            FROM session_totals t
-            LEFT JOIN session_routes r ON r.SessionHash = t.SessionHash;
-            """;
-        AddTrafficFilterParameters(cmd, from, to, query);
-
-        var rows = new List<TrafficSessionAggregate>();
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            rows.Add(new TrafficSessionAggregate(
-                SessionHash: ReadString(reader, 0),
-                Events: reader.GetInt64(1),
-                PageViews: reader.GetInt64(2),
-                LargestRepeatedPageViews: reader.GetInt64(3)));
-        }
-
-        return rows;
-    }
-
-    private static SiteStatisticsTrafficTotals BuildCleanTrafficTotals(IReadOnlyList<TrafficSessionAggregate> sessionStats)
-    {
-        var clean = sessionStats.Where(static row => !IsNoisyTrafficSession(row)).ToList();
-        return new SiteStatisticsTrafficTotals(
-            Sessions: clean.Count,
-            PageViews: clean.Sum(static row => row.PageViews),
-            Events: clean.Sum(static row => row.Events));
-    }
-
-    private static SiteStatisticsTrafficQuality BuildTrafficQuality(IReadOnlyList<TrafficSessionAggregate> sessionStats)
-    {
-        var totalEvents = sessionStats.Sum(static row => row.Events);
-        var totalPageViews = sessionStats.Sum(static row => row.PageViews);
-        var topSessionEvents = sessionStats.Count == 0 ? 0 : sessionStats.Max(static row => row.Events);
-        var noisy = sessionStats.Where(static row => IsNoisyTrafficSession(row)).ToList();
-        var repeatedPageViewSessions = sessionStats.Count(static row => row.LargestRepeatedPageViews >= 20);
-        var pageViewDominantSessions = sessionStats.Count(static row =>
-            row.PageViews >= 20 && row.Events > 0 && row.PageViews / (double)row.Events >= 0.6);
-        var noisyPageViews = noisy.Sum(static row => row.PageViews);
-
-        return new SiteStatisticsTrafficQuality(
-            RawSessions: sessionStats.Count,
-            CleanSessions: Math.Max(0, sessionStats.Count - noisy.Count),
-            NoisySessions: noisy.Count,
-            TopSessionEvents: topSessionEvents,
-            TopSessionShare: totalEvents == 0 ? 0 : topSessionEvents / (double)totalEvents,
-            RepeatedPageViewSessions: repeatedPageViewSessions,
-            PageViewDominantSessions: pageViewDominantSessions,
-            NoisyPageViews: noisyPageViews,
-            NoisyPageViewShare: totalPageViews == 0 ? 0 : noisyPageViews / (double)totalPageViews);
-    }
-
-    private static bool IsNoisyTrafficSession(TrafficSessionAggregate row)
-    {
-        if (row.Events < 20)
-            return false;
-
-        return row.LargestRepeatedPageViews >= 20 ||
-               (row.Events >= 40 && row.Events > 0 && row.LargestRepeatedPageViews / (double)row.Events >= 0.6) ||
-               (row.PageViews >= 20 && row.Events > 0 && row.PageViews / (double)row.Events >= 0.6);
-    }
-
     private async Task RecordEventAsync(SiteStatisticsEventRequest request, HttpContext? context, string? actorId, CancellationToken ct)
     {
         try
@@ -718,8 +195,8 @@ public sealed partial class SiteStatisticsService : IHostedService
     private QueuedSiteStatisticEvent? BuildQueuedEvent(SiteStatisticsEventRequest request, HttpContext? context, string? actorId)
     {
         var occurredAt = DateTimeOffset.UtcNow;
-        var eventName = SafeToken(request.EventName, MaxEventNameLength);
-        if (string.IsNullOrWhiteSpace(eventName) || LooksSensitiveValue(eventName))
+        var eventName = SafeDisplayToken(request.EventName, MaxEventNameLength);
+        if (string.IsNullOrWhiteSpace(eventName))
             return null;
 
         var rawRoute = request.Route ?? ContextRoute(context) ?? string.Empty;
@@ -877,7 +354,9 @@ public sealed partial class SiteStatisticsService : IHostedService
                     FirstUtmCampaign = CASE WHEN SiteStatisticSessions.FirstTouchCaptured = 0 AND excluded.FirstTouchCaptured = 1 THEN excluded.FirstUtmCampaign ELSE SiteStatisticSessions.FirstUtmCampaign END,
                     FirstUtmTerm = CASE WHEN SiteStatisticSessions.FirstTouchCaptured = 0 AND excluded.FirstTouchCaptured = 1 THEN excluded.FirstUtmTerm ELSE SiteStatisticSessions.FirstUtmTerm END,
                     FirstUtmContent = CASE WHEN SiteStatisticSessions.FirstTouchCaptured = 0 AND excluded.FirstTouchCaptured = 1 THEN excluded.FirstUtmContent ELSE SiteStatisticSessions.FirstUtmContent END,
-                    FirstTouchCaptured = max(SiteStatisticSessions.FirstTouchCaptured, excluded.FirstTouchCaptured);
+                    FirstTouchCaptured = max(SiteStatisticSessions.FirstTouchCaptured, excluded.FirstTouchCaptured)
+                WHERE excluded.FirstSeenAtUtc < SiteStatisticSessions.FirstSeenAtUtc
+                   OR (SiteStatisticSessions.FirstTouchCaptured = 0 AND excluded.FirstTouchCaptured = 1);
                 """;
             var sessionHashParam = sessionCmd.Parameters.Add("@sessionHash", SqliteType.Text);
             var firstSeenParam = sessionCmd.Parameters.Add("@firstSeen", SqliteType.Text);
@@ -926,9 +405,8 @@ public sealed partial class SiteStatisticsService : IHostedService
             var source = cmd.Parameters.Add("@source", SqliteType.Text);
             var metadata = cmd.Parameters.Add("@metadata", SqliteType.Text);
 
-            foreach (var item in events)
+            void UpdateSession(QueuedSiteStatisticEvent item)
             {
-                ct.ThrowIfCancellationRequested();
                 sessionHashParam.Value = item.SessionHash;
                 firstSeenParam.Value = item.OccurredAtUtc;
                 landingRouteParam.Value = item.LandingRoute ?? (object)DBNull.Value;
@@ -942,6 +420,21 @@ public sealed partial class SiteStatisticsService : IHostedService
                 firstUtmContentParam.Value = item.FirstUtmContent ?? (object)DBNull.Value;
                 hasExplicitFirstTouchParam.Value = item.HasExplicitFirstTouch ? 1 : 0;
                 sessionCmd.ExecuteNonQuery();
+            }
+
+            // Only earlier timestamps and the first explicit browser touch can
+            // change a session. SQLite applies the same guard across batches.
+            var written = new Dictionary<string, QueuedSiteStatisticEvent>(events.Count, StringComparer.Ordinal);
+            foreach (var item in events)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!written.TryGetValue(item.SessionHash, out var prior) ||
+                    string.CompareOrdinal(item.OccurredAtUtc, prior.OccurredAtUtc) < 0 ||
+                    (item.HasExplicitFirstTouch && !prior.HasExplicitFirstTouch))
+                {
+                    UpdateSession(item);
+                    written[item.SessionHash] = item;
+                }
 
                 id.Value = item.Id;
                 occurred.Value = item.OccurredAtUtc;
@@ -978,7 +471,6 @@ public sealed partial class SiteStatisticsService : IHostedService
             if (!_initialized)
             {
                 sqlite.CreateFunction<string?, string?, string?, string>("stats_source", NormalizeSource, isDeterministic: true);
-                sqlite.CreateFunction<string?, string?, string?>("stats_ai_provider", (host, tag) => AiReferralPolicy.Classify(host, tag)?.Provider, isDeterministic: true);
                 using var cmd = sqlite.CreateCommand();
                 cmd.CommandText =
                     """
@@ -1087,22 +579,31 @@ public sealed partial class SiteStatisticsService : IHostedService
         string? referrerDomain,
         string source)
     {
-        var landingRouteRaw = string.IsNullOrWhiteSpace(request.LandingRoute)
-            ? rawRoute
-            : request.LandingRoute!;
-        var landingRoute = BuildRouteProjection(landingRouteRaw).Route ?? sanitizedRoute;
+        var landingRouteRaw = string.IsNullOrWhiteSpace(request.LandingRoute) ? rawRoute : request.LandingRoute;
+        var landingRoute = landingRouteRaw == rawRoute
+            ? sanitizedRoute
+            : BuildRouteProjection(landingRouteRaw).Route ?? sanitizedRoute;
+
+        // A fragment is local to the browser, even if it resembles a campaign query.
+        var landing = WithoutFragment(landingRouteRaw);
+        var queryStart = landing.IndexOf('?');
+        var parameters = queryStart < 0 ? null : QueryHelpers.ParseQuery(landing[(queryStart + 1)..]);
+        string? Campaign(string? value, string key)
+            => SafeCampaignValue(value)
+               ?? (parameters is not null && parameters.TryGetValue(key, out var values)
+                   ? SafeCampaignValue(values.FirstOrDefault())
+                   : null);
+
         // An explicit browser first touch may have no referrer. The telemetry/API
         // request's Referer is our own page and must not become the acquisition source.
         var firstReferrerDomain = SafeDomain(request.FirstReferrerDomain)
             ?? (string.IsNullOrWhiteSpace(request.FirstSource) ? referrerDomain : null);
-        var firstUtmSource = SafeCampaignValue(request.FirstUtmSource) ?? QueryValue(landingRouteRaw, "utm_source");
-        var firstUtmMedium = SafeCampaignValue(request.FirstUtmMedium) ?? QueryValue(landingRouteRaw, "utm_medium");
-        var firstUtmCampaign = SafeCampaignValue(request.FirstUtmCampaign) ?? QueryValue(landingRouteRaw, "utm_campaign");
-        var firstUtmTerm = SafeCampaignValue(request.FirstUtmTerm) ?? QueryValue(landingRouteRaw, "utm_term");
-        var firstUtmContent = SafeCampaignValue(request.FirstUtmContent) ?? QueryValue(landingRouteRaw, "utm_content");
-        var firstCampaign = SafeCampaignValue(request.FirstCampaign)
-            ?? QueryValue(landingRouteRaw, "campaign")
-            ?? firstUtmCampaign;
+        var firstUtmSource = Campaign(request.FirstUtmSource, "utm_source");
+        var firstUtmMedium = Campaign(request.FirstUtmMedium, "utm_medium");
+        var firstUtmCampaign = Campaign(request.FirstUtmCampaign, "utm_campaign");
+        var firstUtmTerm = Campaign(request.FirstUtmTerm, "utm_term");
+        var firstUtmContent = Campaign(request.FirstUtmContent, "utm_content");
+        var firstCampaign = Campaign(request.FirstCampaign, "campaign") ?? firstUtmCampaign;
         var hasCampaign = !string.IsNullOrWhiteSpace(firstCampaign)
             || !string.IsNullOrWhiteSpace(firstUtmSource)
             || !string.IsNullOrWhiteSpace(firstUtmMedium)
@@ -1146,27 +647,10 @@ public sealed partial class SiteStatisticsService : IHostedService
         return $"{context.Request.Path.Value}{context.Request.QueryString.Value}";
     }
 
-    private static string? QueryValue(string? route, string key)
+    private static string WithoutFragment(string route)
     {
-        if (string.IsNullOrWhiteSpace(route))
-            return null;
-
-        var queryStart = route.IndexOf('?', StringComparison.Ordinal);
-        if (queryStart < 0 || queryStart == route.Length - 1)
-            return null;
-
-        var query = route[(queryStart + 1)..];
-        try
-        {
-            var parsed = QueryHelpers.ParseQuery(query);
-            return parsed.TryGetValue(key, out var values)
-                ? SafeCampaignValue(values.FirstOrDefault())
-                : null;
-        }
-        catch
-        {
-            return null;
-        }
+        var hash = route.IndexOf('#');
+        return hash < 0 ? route : route[..hash];
     }
 
     private static RouteProjection BuildRouteProjection(string? route)
@@ -1174,29 +658,31 @@ public sealed partial class SiteStatisticsService : IHostedService
         if (string.IsNullOrWhiteSpace(route))
             return new RouteProjection(null, null);
 
-        if (!Uri.TryCreate(route, UriKind.RelativeOrAbsolute, out var uri))
-            return new RouteProjection(SafeToken(route.Split('?')[0], MaxTextLength), null);
-
-        var rawPath = uri.IsAbsoluteUri ? uri.AbsolutePath : route.Split('?')[0];
+        route = WithoutFragment(route);
+        var queryStart = route.IndexOf('?');
+        var rawPath = queryStart < 0 ? route : route[..queryStart];
+        if (Uri.TryCreate(route, UriKind.RelativeOrAbsolute, out var uri) && uri.IsAbsoluteUri)
+            rawPath = uri.AbsolutePath;
+        if (rawPath.Contains('@') || rawPath.Contains("%40", StringComparison.Ordinal))
+            return new RouteProjection(null, null);
         var path = SafeToken(CanonicalizeBioagePath(rawPath), MaxTextLength);
         if (string.IsNullOrWhiteSpace(path))
             return new RouteProjection(null, null);
 
-        if (!route.Contains('?'))
+        if (queryStart < 0)
             return new RouteProjection(path, null);
 
-        var query = route[(route.IndexOf('?') + 1)..];
+        var query = route[(queryStart + 1)..];
         if (IsBioageCalculatorPath(path))
             return new RouteProjection(path, ResolveBioageEntryMode(query));
 
         var pairs = new List<string>();
         foreach (var part in query.Split('&', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var key = part.Split('=')[0];
-            if (SensitiveQueryKeys.Any(s => string.Equals(s, key, StringComparison.OrdinalIgnoreCase)))
-                continue;
-            var safeKey = SafeToken(key, 32);
-            if (!string.IsNullOrWhiteSpace(safeKey))
+            var equals = part.IndexOf('=');
+            var key = Uri.UnescapeDataString(equals < 0 ? part : part[..equals]);
+            var safeKey = SafeDisplayToken(key, 32);
+            if (!string.IsNullOrWhiteSpace(safeKey) && !SensitiveQueryKeys.Contains(safeKey, StringComparer.OrdinalIgnoreCase))
                 pairs.Add($"{safeKey}=redacted");
         }
 
@@ -1269,7 +755,7 @@ public sealed partial class SiteStatisticsService : IHostedService
 
         foreach (var (rawKey, rawValue) in metadata)
         {
-            var key = SafeToken(rawKey, 64);
+            var key = SafeDisplayToken(rawKey, 64);
             if (string.IsNullOrWhiteSpace(key) || IsSensitiveMetadataKey(key))
                 continue;
 
@@ -1339,7 +825,7 @@ public sealed partial class SiteStatisticsService : IHostedService
             var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (rawKey, rawValue) in raw)
             {
-                var key = SafeToken(rawKey, 64);
+                var key = SafeDisplayToken(rawKey, 64);
                 if (string.IsNullOrWhiteSpace(key) || IsSensitiveMetadataKey(key))
                     continue;
 
@@ -1368,8 +854,10 @@ public sealed partial class SiteStatisticsService : IHostedService
 
     private static string? SafeDisplayToken(string? value, int maxLength)
     {
+        // Filtering punctuation first can turn an email into an ordinary-looking label.
+        if (LooksSensitiveValue(value)) return null;
         var token = SafeToken(value, maxLength);
-        return LooksSensitiveValue(token) ? null : token;
+        return token != value && LooksSensitiveValue(token) ? null : token;
     }
 
     private static string? RequestStatsSessionId(HttpContext? context)
@@ -1392,7 +880,7 @@ public sealed partial class SiteStatisticsService : IHostedService
 
         var trimmed = value.Trim();
         var lower = trimmed.ToLowerInvariant();
-        if (trimmed.Contains('@') ||
+        if (trimmed.Contains('@') || trimmed.Contains("%40", StringComparison.Ordinal) ||
             lower.StartsWith("http://", StringComparison.Ordinal) ||
             lower.StartsWith("https://", StringComparison.Ordinal) ||
             lower.StartsWith("data:", StringComparison.Ordinal) ||
@@ -1428,16 +916,17 @@ public sealed partial class SiteStatisticsService : IHostedService
         if (cleaned.Length > maxLength)
             cleaned = cleaned[..maxLength];
 
-        var sb = new StringBuilder(cleaned.Length);
-        foreach (var c in cleaned)
+        StringBuilder? filtered = null;
+        for (var i = 0; i < cleaned.Length; i++)
         {
+            var c = cleaned[i];
             if (char.IsLetterOrDigit(c) || c is '_' or '-' or '.' or '/' or ':' or ' ' or '$')
-            {
-                sb.Append(c);
-            }
+                filtered?.Append(c);
+            else
+                filtered ??= new StringBuilder(cleaned.Length).Append(cleaned, 0, i);
         }
 
-        return sb.ToString().Trim();
+        return (filtered?.ToString() ?? cleaned).Trim();
     }
 
     private static string BuildHash(string prefix, string value)
@@ -1455,14 +944,15 @@ public sealed partial class SiteStatisticsService : IHostedService
     {
         if (AiReferralPolicy.Classify(referrerDomain, utmSource) is not null) return "ai";
         // Client-supplied source labels alone do not establish AI attribution.
-        if (source?.StartsWith("ai", StringComparison.OrdinalIgnoreCase) == true) source = null;
+        var label = SafeDisplayToken(source, MaxTextLength);
+        if (label?.StartsWith("ai", StringComparison.OrdinalIgnoreCase) == true) label = null;
         if (IsInternalReferrerDomain(referrerDomain))
             return "internal";
 
         if (IsEmailReferrerDomain(referrerDomain))
             return "email";
 
-        return SafeDisplayToken(source, MaxTextLength)
+        return label
             ?? ClassifyExternalReferrer(referrerDomain)
             ?? "direct";
     }
@@ -1552,91 +1042,6 @@ public sealed partial class SiteStatisticsService : IHostedService
         return string.IsNullOrWhiteSpace(ua) ? "unknown" : "other";
     }
 
-    private static string EncodeDashboardEventCursor(
-        DashboardEventPosition position,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query)
-    {
-        var cursor = new DashboardEventCursor(
-            position.OccurredAtUtc,
-            position.Id,
-            from.ToString("O", CultureInfo.InvariantCulture),
-            to.ToString("O", CultureInfo.InvariantCulture),
-            NormalizeFilter(query.Flow),
-            NormalizeFilter(query.Device),
-            NormalizeFilter(query.Source));
-        return WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(cursor, JsonOptions));
-    }
-
-    private static DashboardEventPosition GetDashboardPageBoundary(
-        string? cursor,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query)
-    {
-        // No event ID sorts before the empty string, so this excludes the end instant.
-        var end = new DashboardEventPosition(to.ToString("O", CultureInfo.InvariantCulture), string.Empty);
-        if (string.IsNullOrWhiteSpace(cursor)) return end;
-
-        try
-        {
-            var decoded = JsonSerializer.Deserialize<DashboardEventCursor>(
-                WebEncoders.Base64UrlDecode(cursor),
-                JsonOptions);
-            if (decoded is null)
-                throw new FormatException();
-
-            if (!DateTimeOffset.TryParse(
-                    decoded.OccurredAtUtc,
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.AssumeUniversal,
-                    out _) ||
-                decoded.Id is not { Length: 32 } ||
-                !decoded.Id.All(Uri.IsHexDigit) ||
-                !string.Equals(decoded.FromUtc, from.ToString("O", CultureInfo.InvariantCulture), StringComparison.Ordinal) ||
-                !string.Equals(decoded.ToUtc, end.OccurredAtUtc, StringComparison.Ordinal) ||
-                !string.Equals(decoded.Flow, NormalizeFilter(query.Flow), StringComparison.Ordinal) ||
-                !string.Equals(decoded.Device, NormalizeFilter(query.Device), StringComparison.Ordinal) ||
-                !string.Equals(decoded.Source, NormalizeFilter(query.Source), StringComparison.Ordinal))
-            {
-                throw new FormatException();
-            }
-
-            return string.CompareOrdinal(decoded.OccurredAtUtc, end.OccurredAtUtc) < 0
-                ? new DashboardEventPosition(decoded.OccurredAtUtc, decoded.Id) : end;
-        }
-        catch (Exception ex) when (ex is FormatException or ArgumentException or JsonException)
-        {
-            throw new ArgumentException("The dashboard event cursor is invalid.", nameof(cursor), ex);
-        }
-    }
-
-    private static DateTimeOffset ResolveFrom(string? range, DateTimeOffset now)
-        => (range ?? "30d").Trim().ToLowerInvariant() switch
-        {
-            "today" => new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero),
-            "7d" => now.AddDays(-7),
-            "90d" => now.AddDays(-90),
-            "season" => new DateTimeOffset(now.Year, 1, 1, 0, 0, 0, TimeSpan.Zero),
-            "alltime" or "all-time" => AllTimeDashboardStartUtc,
-            "30d" or _ => now.Subtract(DefaultDashboardRange)
-        };
-
-    private static bool IsAllTimeRange(string? range)
-        => string.Equals(range?.Trim(), "alltime", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(range?.Trim(), "all-time", StringComparison.OrdinalIgnoreCase);
-
-    private static string NormalizeFilter(string? value)
-        => string.IsNullOrWhiteSpace(value) || string.Equals(value, "all", StringComparison.OrdinalIgnoreCase)
-            ? string.Empty
-            : value.Trim();
-
-    private static string RoundToMinute(string value)
-        => DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto)
-            ? new DateTimeOffset(dto.Year, dto.Month, dto.Day, dto.Hour, dto.Minute, 0, TimeSpan.Zero).ToString("O", CultureInfo.InvariantCulture)
-            : value;
-
     private static string ReadString(SqliteDataReader reader, int ordinal)
         => reader.IsDBNull(ordinal) ? string.Empty : reader.GetString(ordinal);
 
@@ -1645,46 +1050,6 @@ public sealed partial class SiteStatisticsService : IHostedService
 
     private static void Add(SqliteCommand cmd, string name, object? value)
         => cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
-
-    private static void AddTrafficFilterParameters(
-        SqliteCommand cmd,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query)
-    {
-        Add(cmd, "@from", from.ToString("O", CultureInfo.InvariantCulture));
-        Add(cmd, "@to", to.ToString("O", CultureInfo.InvariantCulture));
-        Add(cmd, "@flow", NormalizeFilter(query.Flow));
-        Add(cmd, "@device", NormalizeFilter(query.Device));
-        Add(cmd, "@source", NormalizeFilter(query.Source));
-    }
-
-    private sealed class MutableTrafficPage
-    {
-        public HashSet<string> Sessions { get; } = new(StringComparer.Ordinal);
-        public long PageViews { get; set; }
-    }
-
-    private sealed record TrafficSessionAggregate(
-        string SessionHash,
-        long Events,
-        long PageViews,
-        long LargestRepeatedPageViews);
-
-    private sealed record DashboardEventCursor(
-        string OccurredAtUtc,
-        string Id,
-        string FromUtc,
-        string ToUtc,
-        string Flow,
-        string Device,
-        string Source);
-
-    private sealed record DashboardEventPosition(string OccurredAtUtc, string Id);
-
-    private sealed record DashboardEventPageResult(
-        IReadOnlyList<SiteStatisticsDashboardEvent> Events,
-        SiteStatisticsDashboardEventPage Page);
 }
 
 internal sealed record SessionFirstTouch(
@@ -1755,139 +1120,3 @@ public sealed class SiteStatisticsEventRequest
     public string? FirstUtmContent { get; set; }
     public Dictionary<string, JsonElement>? Metadata { get; set; }
 }
-
-public sealed class SiteStatisticsDashboardQuery
-{
-    public string? Range { get; set; }
-    public string? Flow { get; set; }
-    public string? Device { get; set; }
-    public string? Source { get; set; }
-    public int? Limit { get; set; }
-}
-
-public sealed class SiteStatisticsDashboardEventsPageQuery
-{
-    public DateTimeOffset? FromUtc { get; set; }
-    public DateTimeOffset? ToUtc { get; set; }
-    public string? Flow { get; set; }
-    public string? Device { get; set; }
-    public string? Source { get; set; }
-    public int? Limit { get; set; }
-    public string? Cursor { get; set; }
-}
-
-public sealed record SiteStatisticsDashboardResponse(
-    string GeneratedAtUtc,
-    SiteStatisticsDashboardFilters Filters,
-    SiteStatisticsTrafficSummary TrafficSummary,
-    IReadOnlyList<SiteStatisticsDashboardEvent> Events,
-    IReadOnlyList<SiteStatisticsDashboardEvent> PreviousEvents,
-    SiteStatisticsDashboardEventPage EventsPage,
-    SiteStatisticsDashboardEventPage PreviousEventsPage,
-    SiteStatisticsAiReport AiReferrals);
-
-public sealed record SiteStatisticsDashboardEventsPageResponse(
-    IReadOnlyList<SiteStatisticsDashboardEvent> Events,
-    SiteStatisticsDashboardEventPage Page);
-
-public sealed record SiteStatisticsDashboardEventPage(
-    bool HasMore,
-    string? NextCursor);
-
-public sealed record SiteStatisticsDashboardFilters(
-    string Range,
-    string? Flow,
-    string? Device,
-    string? Source,
-    string FromUtc,
-    string ToUtc,
-    string PreviousFromUtc,
-    string PreviousToUtc,
-    int Limit);
-
-public sealed record SiteStatisticsDashboardEvent(
-    string OccurredAtUtc,
-    string SessionHash,
-    string? ActorHash,
-    string EventName,
-    string? Flow,
-    string? Route,
-    string? Component,
-    string? Step,
-    string? Outcome,
-    string? ErrorCode,
-    long? DurationMs,
-    string? DeviceClass,
-    string? BrowserFamily,
-    string? ReferrerDomain,
-    string? Source,
-    string? LandingRoute,
-    string? FirstReferrerDomain,
-    string? FirstSource,
-    string? FirstCampaign,
-    string? FirstUtmSource,
-    string? FirstUtmMedium,
-    string? FirstUtmCampaign,
-    string? FirstUtmTerm,
-    string? FirstUtmContent,
-    IReadOnlyDictionary<string, string> Metadata,
-    string? AiProvider = null,
-    string? AiAttributionBasis = null);
-
-public sealed record SiteStatisticsTrafficSummary(
-    SiteStatisticsTrafficTotals Totals,
-    SiteStatisticsTrafficTotals PreviousTotals,
-    SiteStatisticsTrafficTotals CleanTotals,
-    SiteStatisticsTrafficQuality Quality,
-    IReadOnlyList<SiteStatisticsTrafficDailyPoint> Daily,
-    IReadOnlyList<SiteStatisticsTrafficPage> TopPages,
-    IReadOnlyList<SiteStatisticsTrafficBreakdown> Sources,
-    IReadOnlyList<SiteStatisticsTrafficBreakdown> Referrers,
-    IReadOnlyList<SiteStatisticsTrafficBreakdown> Devices,
-    IReadOnlyList<SiteStatisticsTrafficBreakdown> Browsers,
-    SiteStatisticsTrafficOutcomes Outcomes);
-
-public sealed record SiteStatisticsTrafficOutcomes(
-    long Actions,
-    long Sessions,
-    long CalculatorResults,
-    long NewApplications,
-    long ChallengeSignups,
-    long ResultUploads,
-    long ProfileEdits,
-    long UnknownSubmissions);
-
-public sealed record SiteStatisticsTrafficTotals(
-    long Sessions,
-    long PageViews,
-    long Events);
-
-public sealed record SiteStatisticsTrafficQuality(
-    long RawSessions,
-    long CleanSessions,
-    long NoisySessions,
-    long TopSessionEvents,
-    double TopSessionShare,
-    long RepeatedPageViewSessions,
-    long PageViewDominantSessions,
-    long NoisyPageViews,
-    double NoisyPageViewShare);
-
-public sealed record SiteStatisticsTrafficDailyPoint(
-    string Day,
-    long Sessions,
-    long PageViews,
-    long Events,
-    long SuccessSessions,
-    long SuccessActions);
-
-public sealed record SiteStatisticsTrafficPage(
-    string Route,
-    long Sessions,
-    long PageViews);
-
-public sealed record SiteStatisticsTrafficBreakdown(
-    string Label,
-    long Sessions,
-    long PageViews,
-    long Events);

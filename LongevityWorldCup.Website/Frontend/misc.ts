@@ -910,9 +910,30 @@ window.resolveRememberedAthlete = function (athletes) {
     return match;
 };
 
+// A calculator offers one public draft in this tab. Bind the offer to the
+// explicit choice, even when the athlete already has an update in progress.
+// Only the receiving calculator knows which fields and units it can accept.
+function chooseCalculatorDraft(name: string, source?: 'apply' | 'play'): void {
+    try {
+        const offered = sessionStorage.getItem('bioageForPlay');
+        sessionStorage.removeItem('bioageForPlay');
+        sessionStorage.removeItem('bioageForUpdate');
+        if (!source) return;
+
+        const clock = source === 'apply' ? sessionStorage.getItem('bioageClock') : offered;
+        if (clock !== 'pheno' && clock !== 'bortz') return;
+        // A submitted panel must still have its calculator's matching offer.
+        // Older partial drafts only had a clock and the raw input fields.
+        if (offered !== clock && (offered || sessionStorage.getItem('biomarkerData'))) return;
+        const key = sessionStorage.getItem('biomarkerDraftKey');
+        if (key && key !== `bioageDraft:${clock}:v1`) return;
+        sessionStorage.setItem('bioageForUpdate', JSON.stringify([clock, name]));
+    } catch { /* Leave the original draft in place when storage is full. */ }
+}
+
 // A profile link can enter an existing tab with a different athlete's work.
 // Use the same handoff as Select, including its draft and proof boundaries.
-window.persistSelectedAthlete = function (athlete) {
+window.persistSelectedAthlete = function (athlete, source) {
     if (!athlete?.Name || athlete.Disqualification) return false;
     let previous: string | undefined;
     try { previous = JSON.parse(sessionStorage.getItem('selectedAthlete') || 'null')?.Name; }
@@ -924,10 +945,18 @@ window.persistSelectedAthlete = function (athlete) {
         sessionStorage.setItem('selectedAthlete', JSON.stringify(athlete));
     } catch { return false; }
 
-    if (previous !== athlete.Name) {
-        window.proofRecovery.discard();
+    chooseCalculatorDraft(athlete.Name, source);
+    const changed = previous !== athlete.Name;
+    if (changed) window.proofRecovery.discard();
+    // Retire the public result on selection, including when the same athlete
+    // was remembered. Back can revisit the form but cannot claim it again.
+    if (changed || (source === 'apply' && !sessionStorage.getItem('biomarkerDraftKey')?.includes(':update:'))
+        || sessionStorage.getItem('bioageForUpdate')) {
         for (const key of ['bioageClock', 'biomarkerDraftKey', 'biomarkerData', 'biomarkerSheet',
-            'chronoPhenoDifference', 'chronoBortzDifference', 'bioageResultPath', 'proofPagesReturn',
+            'chronoPhenoDifference', 'chronoBortzDifference']) sessionStorage.removeItem(key);
+    }
+    if (changed) {
+        for (const key of ['bioageResultPath', 'proofPagesReturn',
             'proofReturn', 'proofTrackerTicks', 'bioageResumeResult', 'contactEmail']) {
             sessionStorage.removeItem(key);
         }
@@ -942,6 +971,7 @@ window.persistSelectedAthlete = function (athlete) {
     }
     try { localStorage.setItem('selectedAthleteName', athlete.Name); }
     catch { /* Session-only selection still works. */ }
+    refreshResultWaits();
     return true;
 };
 
@@ -1415,9 +1445,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function getErrorMessage(error: unknown): string | null {
-    if (!isRecord(error) || typeof error.message !== 'string' || !error.message) return null;
-    return error.message.slice(0, 500);
+// Keep free-form response text in the browser. It can contain an applicant's details.
+function submissionErrorType(error: unknown): string | null {
+    const type = isRecord(error) ? error.type : null;
+    if (typeof type !== 'string') return null;
+    return /^(?:HTTP [1-5][0-9]{2}|(?:Abort|Network|Syntax|Timeout|Type)?Error)$/.test(type) ? type : 'Error';
 }
 
 function compactApplicationDataString(value: string): string {
@@ -1752,6 +1784,121 @@ window.clearPendingApplicationSubmission = function (submissionId?: string) {
     }
 };
 
+// A private shortcut to an accepted application. Never put it in the athlete directory.
+const APPLICATION_WAIT_KEY = 'applicationInReview';
+const APPLICATION_WAIT_LIFETIME_MS = 45 * 24 * 60 * 60 * 1000;
+let applicationWait: ApplicationWait | null | undefined;
+let applicationExpiry: number | undefined;
+let arrivedAthlete: string | undefined;
+
+function normalizeWaitName(value: string): string {
+    return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+// Cache the small display record, not the contact or the checkout. Typing never
+// needs to fetch or decode the stored portrait again.
+function refreshApplicationWait(): void {
+    const previous = applicationWait;
+    applicationWait = null;
+    window.clearTimeout(applicationExpiry);
+    try {
+        const raw = localStorage.getItem(APPLICATION_WAIT_KEY);
+        if (raw) {
+            let item: unknown;
+            try { item = JSON.parse(raw); } catch { /* Discard a damaged record. */ }
+            const now = Date.now();
+            if (isRecord(item) && typeof item.name === 'string' && item.name.trim() && item.name.length <= 100
+                && typeof item.waitId === 'string' && item.waitId && typeof item.sentAt === 'number'
+                && item.sentAt <= now && now - item.sentAt < APPLICATION_WAIT_LIFETIME_MS) {
+                applicationWait = {
+                    waitId: item.waitId, name: item.name.trim(), sentAt: item.sentAt,
+                    portrait: typeof item.portrait === 'string' && item.portrait.startsWith('data:image/jpeg;base64,') ? item.portrait : null,
+                    flag: typeof item.flag === 'string' ? item.flag : null,
+                    profileImageId: typeof item.profileImageId === 'string' && /^[a-f0-9]{64}$/.test(item.profileImageId) ? item.profileImageId : null
+                };
+                applicationExpiry = window.setTimeout(refreshApplicationWait, Math.min(2147483647, item.sentAt + APPLICATION_WAIT_LIFETIME_MS - now));
+            } else localStorage.removeItem(APPLICATION_WAIT_KEY);
+        }
+    } catch { /* Storage is optional. */ }
+    if (previous !== undefined && previous?.waitId !== applicationWait?.waitId) {
+        window.dispatchEvent(new Event('lwc-application-wait-change'));
+    }
+}
+
+function readApplicationWait(): ApplicationWait | null {
+    if (applicationWait === undefined) refreshApplicationWait();
+    return applicationWait ?? null;
+}
+
+window.addEventListener('storage', event => {
+    if (applicationWait !== undefined && (!event.key || event.key === APPLICATION_WAIT_KEY)) refreshApplicationWait();
+});
+window.addEventListener('pageshow', event => {
+    if (event.persisted && applicationWait !== undefined) refreshApplicationWait();
+});
+
+window.LwcApplicationWait = {
+    href: '/review?from=waiting-application',
+    read: readApplicationWait,
+    remember(name, portrait, flag, receipt) {
+        const trimmed = name.trim();
+        if (!trimmed || trimmed.length > 100) return null;
+        // Pair the shortcut and checkout without persisting another submission ID.
+        const waitId = window.crypto.getRandomValues(new Uint32Array(4)).join('-');
+        const wait = {
+            name: trimmed, sentAt: Date.now(), portrait, flag, waitId,
+            profileImageId: receipt?.profileImageId, paymentUnavailable: receipt?.paymentUnavailable, contact: receipt?.contact
+        };
+        try {
+            localStorage.setItem(APPLICATION_WAIT_KEY, JSON.stringify(wait));
+        } catch {
+            try { localStorage.setItem(APPLICATION_WAIT_KEY, JSON.stringify({ ...wait, portrait: null })); }
+            catch { return null; }
+        }
+        refreshApplicationWait();
+        return waitId;
+    },
+    matches(query, exact) {
+        const wait = readApplicationWait();
+        if (!wait) return null;
+        const name = normalizeWaitName(wait.name);
+        const search = normalizeWaitName(query);
+        if (!search) return null;
+        if (exact) return name === search ? wait : null;
+        const words = name.split(' ');
+        return search.split(' ').every(term => words.some(word => word.startsWith(term))) ? wait : null;
+    },
+    reconcile(athletes) {
+        const wait = readApplicationWait();
+        if (!wait?.profileImageId) return;
+        // A display name (even a unique one) cannot establish arrival. Require
+        // the approved file to contain this receipt's exact optimized portrait.
+        const matches = athletes.filter(athlete => athlete?.ProfileImageId === wait.profileImageId
+            && (athlete.Name === wait.name || athlete.DisplayName === wait.name));
+        const athlete = matches[0];
+        if (matches.length !== 1 || !athlete?.Name || athlete.Disqualification
+            || athletes.some(other => other !== athlete && other?.Name === athlete.Name)) return;
+        try {
+            const current = JSON.parse(localStorage.getItem(APPLICATION_WAIT_KEY) || 'null');
+            if (current?.waitId !== wait.waitId) return;
+            localStorage.removeItem(APPLICATION_WAIT_KEY);
+            applicationWait = null;
+            window.clearTimeout(applicationExpiry);
+            const key = 'contactEmailFor:' + athlete.Name;
+            if (current.contact && !localStorage.getItem(key)) localStorage.setItem(key, current.contact);
+            if (!localStorage.getItem('selectedAthleteName') && !sessionStorage.getItem('selectedAthlete')) {
+                localStorage.setItem('selectedAthleteName', athlete.Name);
+                arrivedAthlete = athlete.Name;
+            }
+        } catch { /* No automatic selection if storage is unavailable. */ }
+    },
+    takeArrival(name) {
+        if (name !== arrivedAthlete) return false;
+        arrivedAthlete = undefined;
+        return true;
+    }
+};
+
 function matchesSubmissionEntry(pending: PendingApplicationSubmission): boolean {
     if (pending.submissionKind === 'full-application') return pending.entryId === readApplicationEntryId();
     if (pending.submissionKind === 'result-upload') {
@@ -2020,8 +2167,7 @@ window.buildApplicationSubmissionReport = function (applicantData, submissionId,
         proofDataUrlLengths: proofs.map(value => typeof value === 'string' ? value.length : 0),
         profilePicDataUrlLength: profilePic ? profilePic.length : null,
         jsonBodyLength,
-        errorType: isRecord(error) ? error.type || null : null,
-        errorMessage: getErrorMessage(error)
+        errorType: submissionErrorType(error)
     };
 };
 
@@ -2208,5 +2354,252 @@ window.renderHypotheticalRankResult = function (container, result) {
         ${nearbyHtml ? `<ol class="bioage-rank-nearby">${nearbyHtml}</ol>` : ''}
     `;
 };
+
+// Local receipt for this browser's selected athlete. Upload success is not a
+// review decision. Retire the reminder only when the submitted values appear,
+// on an athlete switch, or after 45 days. Never put lab values in local storage.
+const RESULT_WAIT_KEY = 'resultsInReview';
+const RESULT_WAIT_LIFETIME_MS = 45 * 24 * 60 * 60 * 1000;
+const resultWaitDateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+let resultWaits: ResultWait[] = [];
+let resultExpiryTimer = 0;
+
+function validDrawDate(date: unknown): date is string {
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    const parsed = new Date(date);
+    const today = new Date();
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().startsWith(date)
+        && parsed.getTime() <= Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+}
+
+function isResultClock(clock: unknown): clock is ResultWaitClock {
+    return clock === 'pheno' || clock === 'bortz';
+}
+
+function selectedResultAthlete(): string | null {
+    try {
+        const saved = localStorage.getItem('selectedAthleteName');
+        const selected: unknown = JSON.parse(sessionStorage.getItem('selectedAthlete') || 'null');
+        if (selected === null) return saved;
+        if (!isRecord(selected) || selected.Disqualification || typeof selected.Name !== 'string') return null;
+        return saved && saved !== selected.Name ? null : selected.Name;
+    } catch { return null; }
+}
+
+function saveResultWaits(waits: ResultWait[]): void {
+    try {
+        if (waits.length) localStorage.setItem(RESULT_WAIT_KEY, JSON.stringify(waits));
+        else localStorage.removeItem(RESULT_WAIT_KEY);
+    } catch { /* Best effort. Storage must never block the confirmation. */ }
+}
+
+function readResultWaits(): ResultWait[] {
+    try {
+        const raw = localStorage.getItem(RESULT_WAIT_KEY);
+        if (!raw) return [];
+        const stored: unknown = JSON.parse(raw);
+        if (!Array.isArray(stored)) {
+            saveResultWaits([]);
+            return [];
+        }
+        const name = selectedResultAthlete();
+        const now = Date.now();
+        const waits = stored.filter((item): item is ResultWait => isRecord(item)
+            && typeof item.name === 'string' && item.name === name && validDrawDate(item.date)
+            && typeof item.sentAt === 'number' && item.sentAt <= now && now - item.sentAt < RESULT_WAIT_LIFETIME_MS
+            && Array.isArray(item.clocks) && item.clocks.length > 0 && item.clocks.every(isResultClock)
+            && typeof item.receipt === 'string' && Array.isArray(item.panels) && item.panels.length > 0
+            && item.panels.every(panel => isRecord(panel) && typeof panel.signature === 'string'
+                && typeof panel.prior === 'number' && Number.isInteger(panel.prior) && panel.prior >= 0
+                && Array.isArray(panel.keys) && panel.keys.length > 0 && panel.keys.every(key => typeof key === 'string')));
+        // An older tab may still have a different athlete's session.
+        if (name && waits.length !== stored.length) saveResultWaits(waits);
+        return waits.sort((a, b) => b.sentAt - a.sentAt || b.date.localeCompare(a.date));
+    } catch { return []; }
+}
+
+function panelSignature(draw: Record<string, unknown>, keys: string[]): string {
+    return compactApplicationDataString(JSON.stringify(keys.map(key => [key, Number(draw[key])])));
+}
+
+// Corrections can be partial. Compare only the submitted measurements in
+// a single public record. Previously published identical draws don't count.
+function matchingPanels(records: unknown, date: string, keys: string[], signature: string): number {
+    if (!Array.isArray(records)) return 0;
+    return records.filter(record => isRecord(record) && record.Date === date
+        && keys.every(key => typeof record[key] === 'number' && Number.isFinite(record[key]))
+        && panelSignature(record, keys) === signature).length;
+}
+
+function rememberResult(athlete: { Name: string; Biomarkers?: unknown }, clocks: string[], draws: unknown[],
+    submissionId: string, sentAt = Date.now()): void {
+    const name = athlete.Name;
+    const kept = [...new Set(clocks.filter(isResultClock))];
+    if (!name || name !== selectedResultAthlete() || !submissionId || !kept.length || !Array.isArray(draws)) return;
+    const waits = readResultWaits();
+    const receipt = compactApplicationDataString(submissionId);
+    const submitted = new Map<string, ResultWait>();
+    for (const draw of draws) {
+        if (!isRecord(draw) || !validDrawDate(draw.Date)) continue;
+        const date = draw.Date;
+        const keys = Object.keys(draw).filter(key => key !== 'Date' && draw[key] != null
+            && String(draw[key]).trim() && Number.isFinite(Number(draw[key]))).sort();
+        if (!keys.length) continue;
+        const signature = panelSignature(draw, keys);
+        const prior = matchingPanels(athlete.Biomarkers, date, keys, signature);
+        const wait = submitted.get(date) ?? { name, date, clocks: kept, sentAt, receipt, panels: [] };
+        wait.panels.push({ keys, signature, prior });
+        submitted.set(date, wait);
+    }
+    if (!submitted.size) return;
+    for (const wait of waits) {
+        if (wait.sentAt > sentAt || wait.receipt === receipt) submitted.delete(wait.date);
+    }
+    saveResultWaits([...waits.filter(wait => !submitted.has(wait.date)), ...submitted.values()]);
+    refreshResultWaits();
+}
+
+function reconcileResults(athletes: unknown): void {
+    if (!resultWaits.length || !Array.isArray(athletes)) return;
+    const waits = readResultWaits();
+    const name = waits[0]?.name;
+    if (!name) return;
+    const matching = athletes.filter(entry => isRecord(entry) && entry.Name === name);
+    const athlete: unknown = matching[0];
+    if (matching.length !== 1 || !isRecord(athlete) || athlete.Disqualification) return;
+    const remaining = waits.filter(wait => wait.name !== athlete.Name || !wait.panels.every(panel =>
+        matchingPanels(athlete.Biomarkers, wait.date, panel.keys, panel.signature) > panel.prior));
+    if (remaining.length !== waits.length) {
+        saveResultWaits(remaining);
+        refreshResultWaits();
+    }
+}
+
+function resultReceipt(review = false): string | null {
+    try {
+        const current: unknown = JSON.parse(sessionStorage.getItem('reviewSubmission') || 'null');
+        if (!isRecord(current) || current.kind !== 'result' || typeof current.id !== 'string' || !current.id) return null;
+        if (review && history.state?.lwcReview?.receiptId !== current.id) return null;
+        return compactApplicationDataString(current.id);
+    } catch { return null; }
+}
+
+function resultFor(name: string | undefined, clock?: ResultWaitClock, date?: string): ResultWait | undefined {
+    return resultWaits.find(wait => wait.name === name && (!clock || wait.clocks.includes(clock)) && (!date || wait.date === date));
+}
+
+function setResultMark(host: Element | null, place: string, wait?: ResultWait,
+    options: { dated?: boolean; link?: boolean; before?: Element | null } = {}): void {
+    if (!host) return;
+    const existing = host.querySelector<HTMLElement>(':scope > .result-wait-mark');
+    if (!wait) {
+        existing?.remove();
+        return;
+    }
+    if (existing?.dataset.date === wait.date && (existing instanceof HTMLAnchorElement) === !!options.link) return;
+    const mark = document.createElement(options.link ? 'a' : 'span');
+    mark.className = 'result-wait-mark' + (options.dated ? ' result-wait-mark--dated' : '');
+    mark.dataset.place = place;
+    mark.dataset.date = wait.date;
+    const date = resultWaitDateFormat.format(new Date(wait.date));
+    if (mark instanceof HTMLAnchorElement) mark.href = '/review?from=proof-upload';
+    else mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', 'Result review · ' + date);
+    mark.innerHTML = '<i class="fas fa-hourglass-half" aria-hidden="true"></i>'
+        + (options.dated ? '<time datetime="' + wait.date + '" aria-hidden="true">' + date + '</time>' : '');
+    if (existing) existing.replaceWith(mark);
+    else host.insertBefore(mark, options.before ?? null);
+}
+
+function renderResultForm(): void {
+    const head = document.querySelector<HTMLElement>('.bioage-update-head');
+    if (!head) return;
+    const clock = head.closest('#bortzAgeForm') ? 'bortz' : 'pheno';
+    const name = head.dataset.athlete;
+    const text = head.querySelector('.bioage-update-head-text');
+    const wait = resultFor(name, clock);
+    setResultMark(text, 'form', wait, { dated: true, before: text?.querySelector('#mainInstructions') ?? null });
+    head.classList.toggle('has-result-wait', !!wait);
+    const input = document.querySelector<HTMLInputElement>('#blood-draw-date');
+    const control = input?.closest('.blood-draw-date-control') ?? null;
+    const sent = input?.value ? resultFor(name, clock, input.value) : undefined;
+    setResultMark(control, 'field', sent);
+    control?.classList.toggle('is-result-sent', !!sent);
+}
+
+function renderResultProfile(): void {
+    const profile = document.getElementById('athlete-profile');
+    if (!profile) return;
+    const name = profile.dataset.athlete;
+    const wait = resultFor(name);
+    setResultMark(profile.querySelector('.portrait-wrapper'), 'profile', wait);
+    profile.classList.toggle('has-result-wait', !!wait);
+    const clock = document.getElementById('ageTabPheno')?.getAttribute('aria-selected') === 'true' ? 'pheno' : 'bortz';
+    setResultMark(document.getElementById('ageResultPicker'), 'picker', resultFor(name, clock), { dated: true });
+}
+
+function renderResultMenu(): void {
+    const crest = document.querySelector('.play-menu-crest');
+    const portrait = crest?.querySelector<HTMLElement>('.play-crest-portrait');
+    const wait = resultFor(portrait?.dataset.athlete);
+    setResultMark(crest, 'crest', wait);
+    crest?.classList.toggle('has-result-wait', !!wait);
+    const card = document.querySelector<HTMLElement>('.play-dashboard-card');
+    const dashboard = resultFor(card?.dataset.athlete);
+    setResultMark(card, 'dashboard', dashboard, { dated: true, link: !!dashboard && dashboard.receipt === resultReceipt() });
+    card?.classList.toggle('has-result-wait', !!dashboard);
+}
+
+// Mobile search moves the existing cells between different rows. Keep the
+// mark with the portrait so switching athletes also clears a filtered result.
+let markedPortrait: Element | null = null;
+function renderResultRow(row: HTMLElement): void {
+    const wait = resultFor(row.dataset.athleteName);
+    if (!wait) return;
+    markedPortrait = row.querySelector('.portrait-wrapper');
+    setResultMark(markedPortrait, 'row', wait);
+}
+
+function refreshResultWaits(): void {
+    const previous = resultWaits;
+    resultWaits = readResultWaits();
+    if (!previous.length && !resultWaits.length) return;
+    window.clearTimeout(resultExpiryTimer);
+    if (resultWaits.length) {
+        const expiry = Math.min(...resultWaits.map(wait => wait.sentAt)) + RESULT_WAIT_LIFETIME_MS;
+        resultExpiryTimer = window.setTimeout(refreshResultWaits, Math.min(2147483647, expiry - Date.now()));
+    }
+    const review = document.querySelector('.application-review-panel[data-review-kind="result"] .application-review-head');
+    if (review) {
+        const receipt = resultReceipt(true);
+        setResultMark(review, 'review', resultWaits.find(wait => wait.receipt === receipt), { dated: true });
+    }
+    renderResultMenu();
+    renderResultForm();
+    renderResultProfile();
+    const name = resultWaits[0]?.name;
+    if (markedPortrait && (!name || markedPortrait.closest<HTMLElement>('tr')?.dataset.athleteName !== name)) {
+        setResultMark(markedPortrait, 'row');
+        markedPortrait = null;
+    }
+    if (name) {
+        const row = document.querySelector<HTMLElement>('.leaderboard tr[data-athlete-name="' + CSS.escape(name) + '"]');
+        if (row) renderResultRow(row);
+    }
+}
+
+window.LwcResultWait = {
+    remember: rememberResult, read: readResultWaits, reconcile: reconcileResults,
+    menu() { if (resultWaits.length) renderResultMenu(); },
+    form() { if (resultWaits.length) renderResultForm(); },
+    profile() { if (resultWaits.length) renderResultProfile(); },
+    row(row) { if (resultWaits.length) renderResultRow(row); }
+};
+window.addEventListener('storage', event => {
+    if (!event.key || event.key === RESULT_WAIT_KEY || event.key === 'selectedAthleteName') refreshResultWaits();
+});
+window.addEventListener('pageshow', event => { if (event.persisted) refreshResultWaits(); });
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', refreshResultWaits, { once: true });
+else refreshResultWaits();
 
 export {};

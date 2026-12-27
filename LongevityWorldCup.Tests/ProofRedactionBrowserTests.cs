@@ -13,6 +13,29 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData("Control")]
+    [InlineData("Meta")]
+    public async Task RedoShortcut_DoesNotUndoAnotherRedaction(string modifier)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding: false);
+        var files = await ReportsAsync(page, pdf: false);
+        await UploadAsync(page, [files[0]]);
+        var original = (await SourcesAsync(page)).Single();
+        await page.Locator(".proof-page-preview").ClickAsync();
+        await ReadyAsync(page);
+        await DrawAsync(page, 50, 170, 600, 170);
+        await DrawAsync(page, 700, 900, 160, 80);
+        var stage = page.Locator(".proof-edit-stage");
+        await stage.PressAsync($"{modifier}+z");
+        await Assertions.Expect(Areas(page)).ToHaveCountAsync(1);
+        await stage.PressAsync($"{modifier}+Shift+Z");
+        await SavedAsync(page);
+        Assert.Single(await Areas(page).AllAsync());
+        AssertFlattened(original, (await SourcesAsync(page)).Single());
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Refresh_RestoresOnlyTheMatchingProofMasksBeforeSubmission(bool onboarding)
@@ -137,6 +160,8 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Keep earlier redactions?" });
         await page.Locator("#proofPicInput").SetInputFilesAsync([reprint]);
         await dialog.WaitForAsync();
+        await DialogKeyboardBrowserTests.AssertTabLoopAsync(dialog.Locator(".proof-print-viewport, button").First,
+            dialog.Locator(".proof-copy-skip"));
         Assert.Empty(await SourcesAsync(page));
         await Assertions.Expect(page.Locator(onboarding ? "#nextButton" : "#submitButton")).ToBeDisabledAsync();
         await dialog.PressAsync("Escape");

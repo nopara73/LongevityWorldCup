@@ -27,10 +27,6 @@ public sealed class BadgeBurstOgController(HighlightCatalog highlights, BadgeBur
     {
         if (highlights.FindGroup(id) is not { } group || images.Plan(group) is not { } card) return NotFound();
         var path = await images.EnsureRenderedImageAsync(card, ct);
-        if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return NotFound();
-        Response.Headers.CacheControl = Request.Query["v"] == card.Version
-            ? "public, max-age=31536000, immutable"
-            : "public, max-age=0, must-revalidate";
-        return PhysicalFile(path, "image/png");
+        return ShareCardResponse.Png(HttpContext, path, card.Version);
     }
 }

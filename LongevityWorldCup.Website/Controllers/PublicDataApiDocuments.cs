@@ -46,9 +46,13 @@ public sealed class PublicAthleteApiDocument
     [JsonPropertyName("PersonalLink")]
     public string? PersonalLink { get; init; }
 
-    /// <summary>Optional public podcast or interview link.</summary>
-    [JsonPropertyName("PodcastLink")]
-    public string? PodcastLink { get; init; }
+    /// <summary>Number of published stories featuring or created by this athlete.</summary>
+    [JsonPropertyName("StoryCount")]
+    public int? StoryCount { get; init; }
+
+    /// <summary>ID of the media appearance that qualifies this athlete for a free Pro upgrade.</summary>
+    [JsonPropertyName("ProUpgradeStoryId")]
+    public string? ProUpgradeStoryId { get; init; }
 
     /// <summary>Optional special league assignment, currently used for exclusive leagues such as Prosperan.</summary>
     [JsonPropertyName("ExclusiveLeague")]

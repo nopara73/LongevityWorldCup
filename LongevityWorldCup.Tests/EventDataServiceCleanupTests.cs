@@ -93,6 +93,76 @@ public sealed class EventDataServiceCleanupTests(TestWebApplicationFactory share
     }
 
     [Fact]
+    public void AReturningAthleteRestoresTheResultEvenWhenEveryChannelAlreadyHasASkipReason()
+    {
+        var events = sharedFactory.Services.GetRequiredService<EventDataService>();
+        var db = sharedFactory.Services.GetRequiredService<DatabaseManager>();
+        db.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "DELETE FROM Events;";
+            cmd.ExecuteNonQuery();
+            InsertEvent(sqlite, "quiet-rank", EventType.NewRank, "slug[alice] rank[1] prev[bob]");
+            cmd.CommandText = """
+                UPDATE Events SET XProcessed=1, ThreadsProcessed=1, FacebookProcessed=1,
+                  XSkipReason='AlreadySkipped', ThreadsSkipReason='Old', FacebookSkipReason='Superseded';
+                """;
+            cmd.ExecuteNonQuery();
+        });
+        var active = Enumerable.Range(1, 10).Select(i => $"athlete_{i}").Append("alice").ToHashSet();
+        Assert.Equal(1, events.CleanupEventsForMissingAthletes(active));
+        Assert.Empty(events.GetEvents(visibleOnWebsite: true));
+        active.Add("bob");
+        events.CleanupEventsForMissingAthletes(active);
+        Assert.Equal("quiet-rank", Assert.Single(events.GetEvents(visibleOnWebsite: true)).Id);
+        db.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "SELECT XSkipReason || ThreadsSkipReason || FacebookSkipReason FROM Events;";
+            Assert.Equal("AlreadySkippedOldSuperseded", cmd.ExecuteScalar());
+        });
+    }
+
+    [Fact]
+    public void RemovingAthleteRetiresQueuedNotificationsEvenAfterTheResultReturns()
+    {
+        var events = sharedFactory.Services.GetRequiredService<EventDataService>();
+        var db = sharedFactory.Services.GetRequiredService<DatabaseManager>();
+        var push = sharedFactory.Services.GetRequiredService<WebPushStore>();
+        var social = sharedFactory.Services.GetRequiredService<SocialDeliveryStore>();
+        const string id = "queued-before-removal";
+        db.Run(sqlite =>
+        {
+            using var clear = sqlite.CreateCommand();
+            clear.CommandText = "DELETE FROM Events;";
+            clear.ExecuteNonQuery();
+            InsertEvent(sqlite, id, EventType.NewRank, "slug[alice] rank[1]");
+        });
+
+        var now = DateTimeOffset.UtcNow;
+        push.QueueAutomatic(Assert.Single(events.GetEvents()), "alice", now);
+        Assert.Single(push.Pending());
+        social.Prepare(SocialDeliveryStore.Mastodon, id, "{}", "alice", now);
+        Assert.True(social.BeginAttempt(SocialDeliveryStore.Mastodon, id, now));
+
+        var active = Enumerable.Range(1, 10).Select(i => $"athlete_{i}").ToHashSet();
+        Assert.Equal(1, events.CleanupEventsForMissingAthletes(active));
+        Assert.Empty(push.Pending());
+        active.Add("alice");
+        events.CleanupEventsForMissingAthletes(active);
+        Assert.Equal(id, Assert.Single(events.GetEvents(visibleOnWebsite: true)).Id);
+        Assert.Empty(push.Pending());
+        Assert.Empty(social.GetPending(SocialDeliveryStore.Bluesky, false, now));
+        db.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "SELECT Status FROM SocialDeliveries WHERE EventId=@id AND Platform='mastodon';";
+            cmd.Parameters.AddWithValue("@id", id);
+            Assert.Equal("review", cmd.ExecuteScalar());
+        });
+    }
+
+    [Fact]
     public void CleanupEventsForMissingAthletes_SkipsWhenActiveSlugSetLooksInvalid()
     {
         var factory = sharedFactory;

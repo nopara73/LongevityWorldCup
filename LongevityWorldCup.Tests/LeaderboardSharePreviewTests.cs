@@ -16,6 +16,37 @@ namespace LongevityWorldCup.Tests;
 public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory factory)
 {
     [Theory]
+    [InlineData("/og/athlete/michael-lustgarten.png")]
+    [InlineData("/og/league/bortz.png")]
+    [InlineData("/og/leaderboard.png?view=pheno")]
+    [InlineData("/og/page/about.png")]
+    public async Task ShareCardsSupportHeadAndConditionalRequestsWithoutResendingThePng(string path)
+    {
+        using var client = factory.CreateClient();
+        using var image = await client.GetAsync(path);
+        image.EnsureSuccessStatusCode();
+        Assert.True(image.Headers.CacheControl?.MustRevalidate);
+        using var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, path));
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+        Assert.Equal("image/png", head.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(image.Content.Headers.ContentLength, head.Content.Headers.ContentLength);
+        Assert.Empty(await head.Content.ReadAsByteArrayAsync());
+        var tag = image.Headers.ETag;
+        Assert.NotNull(tag);
+        Assert.Equal(tag, head.Headers.ETag);
+
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Head })
+        {
+            using var request = new HttpRequestMessage(method, path);
+            request.Headers.IfNoneMatch.ParseAdd("\"older\", " + tag.Tag);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.NotModified, response.StatusCode);
+            Assert.Equal(tag, response.Headers.ETag);
+            Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+        }
+    }
+
+    [Theory]
     [InlineData("/leaderboard")]
     [InlineData("/league/pheno")]
     [InlineData("/league/bortz")]
@@ -28,6 +59,8 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
     [InlineData("/league/gen-alpha")]
     [InlineData("/flag/hungary")]
     [InlineData("/flag/united-states")]
+    [InlineData("/flag/korea-south")]
+    [InlineData("/flag/vive-in-harmonia-diu-vive")]
     [InlineData("/flag/conquer-aging-or-die-trying")]
     [InlineData("/flag/live-long-enough-to-live-forever")]
     [InlineData("/flag/hungary?filters=Women%27s")]
@@ -146,6 +179,25 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
         Assert.Equal(image.PathAndQuery, json!["imageUrl"]!.GetValue<string>());
         Assert.DoesNotContain("private-arbitrary-search", image.Query);
         Assert.Contains("v=", image.Query);
+    }
+
+    [Theory]
+    [InlineData("/leaderboard", "Hungary,Canada", "/assets/og-image.png")]
+    [InlineData("/league/womens", "Hungary,United States", "/assets/og-image.png")]
+    [InlineData("/leaderboard", "Hungary", "/og/leaderboard.png")]
+    public async Task GenericAndNeutralShareUrlsOnlyKeepBoardParameters(string path, string filters, string imagePath)
+    {
+        using var client = factory.CreateClient();
+        var html = await client.GetStringAsync(path + "?filters=" + Uri.EscapeDataString(filters)
+            + "&utm_source=tracking&search=Town%20%26%20City&thenDir=desc&extra=unrelated");
+        var share = new Uri(Meta(html, "og:url"));
+        Assert.Equal("https://longevityworldcup.com" + path, share.GetLeftPart(UriPartial.Path));
+        var query = new QueryString(share.Query).ToQuery();
+        Assert.Equal(3, query.Count);
+        Assert.Equal(filters, query["filters"].ToString());
+        Assert.Equal("Town & City", query["search"].ToString());
+        Assert.Equal("desc", query["thenDir"].ToString());
+        Assert.Equal(imagePath, new Uri(Meta(html, "og:image")).AbsolutePath);
     }
 
     [Fact]

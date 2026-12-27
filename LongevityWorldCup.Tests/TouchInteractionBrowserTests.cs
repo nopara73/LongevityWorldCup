@@ -322,6 +322,82 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
         Assert.Equal(0, await page.EvaluateAsync<int>("window.refreshes"));
     }
 
+    // A final input event can read the new pointer capabilities before Chromium
+    // delivers change. Wait on an independent list so a missed update fails the assertion.
+    private static async Task EnableTouchDuringAsync(IPage page, string interaction)
+    {
+        await page.EvaluateAsync("""
+            () => matchMedia('(pointer: coarse)').addEventListener('change', event => {
+                window.touchChanged = event.matches;
+            }, { once: true })
+            """);
+        var cdp = await page.Context.NewCDPSessionAsync(page);
+        await Task.WhenAll(
+            cdp.SendAsync("Emulation.setTouchEmulationEnabled", new Dictionary<string, object> { ["enabled"] = true, ["maxTouchPoints"] = 1 }),
+            page.EvaluateAsync(interaction));
+        await page.WaitForFunctionAsync("() => window.touchChanged");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+    }
+
+    [Fact]
+    public async Task PointerChange_DuringRowHoverRetiresThePreviewAndCancelsGestures()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }
+        });
+        var page = await context.NewPageAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/leaderboard");
+        await Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var name = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible .athlete-name").Nth(1);
+        await name.HoverAsync();
+        await Expect(page.Locator("#leaderboard-peek")).ToBeVisibleAsync();
+        await Expect(page.Locator("tr.is-laned")).ToHaveCountAsync(1);
+        await page.EvaluateAsync("""
+            () => {
+                window.cancellations = 0;
+                document.addEventListener('lwc:gesture-cancel', () => window.cancellations++);
+            }
+            """);
+        await EnableTouchDuringAsync(page, """
+            () => {
+                const name = document.querySelector('tr.is-laned .athlete-name');
+                for (const type of ['pointerover', 'pointermove'])
+                    name.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'mouse' }));
+                LwcTouch.refresh();
+            }
+            """);
+        Assert.True(await page.EvaluateAsync<bool>("() => LwcTouch.isTouch()"));
+        Assert.Equal(1, await page.EvaluateAsync<int>("() => window.cancellations"));
+        await Expect(page.Locator("#leaderboard-peek")).ToBeHiddenAsync();
+        await Expect(page.Locator("tr.is-laned, .lb-lane.is-on")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task PointerChange_DuringFieldPressRestoresKeyboardClearance()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1090, Height = 900 }
+        });
+        var page = await context.NewPageAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/pheno-age");
+        await page.Locator("#blood-draw-date").FocusAsync();
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await page.SetViewportSizeAsync(1090, 530);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        const string clearance = "() => document.documentElement.style.getPropertyValue('--flow-input-keyboard-occlusion')";
+        Assert.Equal("0px", await page.EvaluateAsync<string>(clearance));
+        await EnableTouchDuringAsync(page, """
+            () => {
+                for (const type of ['pointerdown', 'pointerup'])
+                    document.activeElement.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerType: 'touch' }));
+            }
+            """);
+        await Expect(page.Locator("#blood-draw-date")).ToBeFocusedAsync();
+        Assert.Equal("370px", await page.EvaluateAsync<string>(clearance));
+    }
+
     [Fact]
     public async Task Desktop_DefersAutomaticTouchWorkUntilTouchBecomesAvailable()
     {

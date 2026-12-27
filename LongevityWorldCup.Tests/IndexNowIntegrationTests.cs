@@ -59,6 +59,7 @@ public sealed class IndexNowIntegrationTests(TestWebApplicationFactory factory)
         var initial = new LeaderboardFactsService(new MutableAthleteSnapshot(AiSummaryTests.Athletes()),
             new ContentRevisionStore(), events, clock);
         Assert.Contains(SitemapService.SiteBaseUrl + "/athlete/alpha", urls.Keys);
+        Assert.Contains(SitemapService.SiteBaseUrl + "/athlete/retired", urls.Keys);
         Assert.Equal(IndexNowPageContent.Hash(initial.GetAthleteNamesMarkdown().Markdown),
             urls[SitemapService.SiteBaseUrl + "/ai/athlete-names.md"]);
         Assert.Equal(1, roster.Reads);
@@ -67,12 +68,29 @@ public sealed class IndexNowIntegrationTests(TestWebApplicationFactory factory)
         var sitemap = new SitemapService(facts, freshness).BuildXml();
         Assert.Contains("/athlete/beta", sitemap);
         Assert.DoesNotContain("/athlete/alpha", sitemap);
+        Assert.DoesNotContain("/athlete/retired", sitemap);
         Assert.Equal(2, roster.Reads);
     }
 
     private sealed class UpdatingRoster : IAthleteSnapshotProvider
     {
         public int Reads { get; private set; }
+
+        // The archived profile is present in the first publication only.
+        // Reading the archive separately would already return the next edition.
+        PublicLeaderboardSnapshot IAthleteSnapshotProvider.GetPublicLeaderboard(DateTime? asOfUtc)
+        {
+            var athletes = GetAthletesSnapshot();
+            var archived = new JsonArray();
+            if (Reads == 1)
+            {
+                var profile = athletes[0]!.DeepClone().AsObject();
+                profile["AthleteSlug"] = "retired";
+                profile["Disqualification"] = new JsonObject();
+                archived.Add(profile);
+            }
+            return new(athletes, asOfUtc!.Value, archived);
+        }
 
         public JsonArray GetAthletesSnapshot()
         {

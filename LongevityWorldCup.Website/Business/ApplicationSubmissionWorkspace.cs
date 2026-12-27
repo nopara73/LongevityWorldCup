@@ -11,15 +11,8 @@ internal sealed class ApplicationSubmissionWorkspace : IDisposable
 
     public string RootPath { get; }
 
-    public static ApplicationSubmissionWorkspace Create()
-    {
-        var rootPath = Path.Combine(
-            Path.GetTempPath(),
-            "LWC",
-            Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(rootPath);
-        return new ApplicationSubmissionWorkspace(rootPath);
-    }
+    public static ApplicationSubmissionWorkspace Create() =>
+        new(Directory.CreateTempSubdirectory("LWC-").FullName);
 
     public void Dispose()
     {

@@ -21,7 +21,6 @@ public class XApiClient
         bool Retryable,
         HttpStatusCode? StatusCode,
         string? Summary,
-        string? ResponseBody,
         string? RateLimitRemaining,
         string? RateLimitReset);
 
@@ -68,7 +67,7 @@ public class XApiClient
                 !string.IsNullOrWhiteSpace(_config.XConsumerSecret),
                 !string.IsNullOrWhiteSpace(_config.XUserAccessToken),
                 !string.IsNullOrWhiteSpace(_config.XUserAccessTokenSecret));
-            return new XMediaUploadResult(null, new XApiFailure(false, null, "Missing OAuth 1.0a media credentials", null, null, null));
+            return new XMediaUploadResult(null, new XApiFailure(false, null, "Missing OAuth 1.0a media credentials", null, null));
         }
 
         using var form = new MultipartFormDataContent();
@@ -91,20 +90,19 @@ public class XApiClient
             oauth1.Value.AccessTokenSecret));
         req.Content = form;
 
-        var res = await _http.SendAsync(req);
+        using var res = await _http.SendAsync(req);
         var json = await res.Content.ReadAsStringAsync();
 
         if (!res.IsSuccessStatusCode)
         {
-            var failure = BuildFailure(res.StatusCode, json, res.Headers, res.Content.Headers);
+            var failure = BuildFailure(res, json);
             _log.LogError(
-                "X media upload failed. StatusCode={StatusCode} Retryable={Retryable} Summary={Summary} RateLimitRemaining={RateLimitRemaining} RateLimitReset={RateLimitReset} Body={Body}",
+                "X media upload failed. StatusCode={StatusCode} Retryable={Retryable} Summary={Summary} RateLimitRemaining={RateLimitRemaining} RateLimitReset={RateLimitReset}",
                 failure.StatusCode,
                 failure.Retryable,
                 failure.Summary,
                 failure.RateLimitRemaining,
-                failure.RateLimitReset,
-                failure.ResponseBody);
+                failure.RateLimitReset);
             return new XMediaUploadResult(null, failure);
         }
 
@@ -127,10 +125,10 @@ public class XApiClient
         }
         catch (Exception ex)
         {
-            _log.LogError(ex, "X media upload response parse failed: {Json}", json);
+            _log.LogError("X media upload response parse failed ({ErrorType}).", ex.GetType().Name);
         }
 
-        return new XMediaUploadResult(null, new XApiFailure(false, res.StatusCode, "X media upload succeeded but no media id was returned", json, null, null));
+        return new XMediaUploadResult(null, new XApiFailure(false, res.StatusCode, "X media upload succeeded but no media id was returned", null, null));
     }
 
     public async Task<string?> SendTweetAsync(string text, IReadOnlyList<string>? mediaIds = null, string? inReplyToTweetId = null, bool openPreviewInBrowser = true)
@@ -184,7 +182,7 @@ public class XApiClient
             }
             req.Content = new StringContent(payload, Encoding.UTF8, "application/json");
 
-            var res = await _http.SendAsync(req);
+            using var res = await _http.SendAsync(req);
             var json = await res.Content.ReadAsStringAsync();
 
             if (res.IsSuccessStatusCode)
@@ -198,7 +196,7 @@ public class XApiClient
                 }
                 catch (Exception ex)
                 {
-                    _log.LogWarning(ex, "X send succeeded but response parse failed.");
+                    _log.LogWarning("X send succeeded but response parse failed ({ErrorType}).", ex.GetType().Name);
                 }
                 return null;
             }
@@ -217,34 +215,32 @@ public class XApiClient
             var retryable = (int)res.StatusCode >= 500 || res.StatusCode == HttpStatusCode.TooManyRequests;
             if (attempt < maxAttempts && retryable)
             {
-                var failure = BuildFailure(res.StatusCode, json, res.Headers, res.Content.Headers);
+                var failure = BuildFailure(res, json);
                 _log.LogWarning(
-                    "X API error while sending tweet. StatusCode={StatusCode} Retryable={Retryable} Summary={Summary} RateLimitRemaining={RateLimitRemaining} RateLimitReset={RateLimitReset}. Retrying in {Delay}ms (attempt {Attempt}). Body={Body}",
+                    "X API error while sending tweet. StatusCode={StatusCode} Retryable={Retryable} Summary={Summary} RateLimitRemaining={RateLimitRemaining} RateLimitReset={RateLimitReset}. Retrying in {Delay}ms (attempt {Attempt}).",
                     failure.StatusCode,
                     failure.Retryable,
                     failure.Summary,
                     failure.RateLimitRemaining,
                     failure.RateLimitReset,
                     delayMs,
-                    attempt,
-                    failure.ResponseBody);
+                    attempt);
                 await Task.Delay(delayMs);
                 continue;
             }
 
             if (!retryable)
             {
-                var failure = BuildFailure(res.StatusCode, json, res.Headers, res.Content.Headers);
+                var failure = BuildFailure(res, json);
                 _log.LogError(
-                    "X tweet send failed with non-retryable response. StatusCode={StatusCode} Summary={Summary} RateLimitRemaining={RateLimitRemaining} RateLimitReset={RateLimitReset} Body={Body}",
+                    "X tweet send failed with non-retryable response. StatusCode={StatusCode} Summary={Summary} RateLimitRemaining={RateLimitRemaining} RateLimitReset={RateLimitReset}",
                     failure.StatusCode,
                     failure.Summary,
                     failure.RateLimitRemaining,
-                    failure.RateLimitReset,
-                    failure.ResponseBody);
+                    failure.RateLimitReset);
             }
 
-            res.EnsureSuccessStatusCode();
+            throw new HttpRequestException($"X post returned HTTP {(int)res.StatusCode}.", null, res.StatusCode);
         }
 
         return null;
@@ -290,7 +286,7 @@ public class XApiClient
             req.Headers.Add("Authorization", $"Basic {basic}");
             req.Content = new StringContent(bodyStr, Encoding.UTF8, "application/x-www-form-urlencoded");
 
-            var res = await _http.SendAsync(req);
+            using var res = await _http.SendAsync(req);
             var json = await res.Content.ReadAsStringAsync();
 
             if (!res.IsSuccessStatusCode)
@@ -328,7 +324,7 @@ public class XApiClient
 
             try
             {
-                await _config.SaveAsync();
+                await _config.SaveXTokensAsync();
             }
             catch (Exception ex)
             {
@@ -450,76 +446,40 @@ public class XApiClient
             .Replace("%7E", "~", StringComparison.Ordinal);
     }
 
-    private static XApiFailure BuildFailure(
-        HttpStatusCode statusCode,
-        string? responseBody,
-        System.Net.Http.Headers.HttpResponseHeaders headers,
-        System.Net.Http.Headers.HttpContentHeaders contentHeaders)
+    // The failure travels through logs and dispatch exceptions. Keep diagnostic
+    // codes and numeric rate limits, never provider-supplied text or credentials.
+    private static XApiFailure BuildFailure(HttpResponseMessage response, string json)
     {
-        var retryable = (int)statusCode >= 500 || statusCode == HttpStatusCode.TooManyRequests;
-        var summary = BuildFailureSummary(responseBody);
-        var rateLimitRemaining = TryGetHeader(headers, "x-rate-limit-remaining");
-        var rateLimitReset = TryGetHeader(headers, "x-rate-limit-reset");
-
-        _ = contentHeaders;
-
+        var status = response.StatusCode;
         return new XApiFailure(
-            Retryable: retryable,
-            StatusCode: statusCode,
-            Summary: summary,
-            ResponseBody: responseBody,
-            RateLimitRemaining: rateLimitRemaining,
-            RateLimitReset: rateLimitReset);
+            Retryable: (int)status >= 500 || status == HttpStatusCode.TooManyRequests,
+            StatusCode: status,
+            Summary: ReadErrorCode(json),
+            RateLimitRemaining: ReadLimit("x-rate-limit-remaining"),
+            RateLimitReset: ReadLimit("x-rate-limit-reset"));
+
+        string? ReadLimit(string name)
+        {
+            if (!response.Headers.TryGetValues(name, out var values)) return null;
+            var value = values.FirstOrDefault();
+            return value is { Length: > 0 and <= 20 } && value.All(char.IsAsciiDigit) ? value : null;
+        }
     }
 
-    private static string? BuildFailureSummary(string? responseBody)
+    private static string? ReadErrorCode(string json)
     {
-        if (string.IsNullOrWhiteSpace(responseBody))
-            return null;
-
         try
         {
-            using var doc = JsonDocument.Parse(responseBody);
+            using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-
-            if (root.TryGetProperty("errors", out var errorsEl) && errorsEl.ValueKind == JsonValueKind.Array && errorsEl.GetArrayLength() > 0)
-            {
-                var parts = new List<string>();
-                foreach (var item in errorsEl.EnumerateArray())
-                {
-                    var code = item.TryGetProperty("code", out var codeEl) ? codeEl.ToString() : null;
-                    var message = item.TryGetProperty("message", out var messageEl) ? messageEl.GetString() : null;
-                    if (!string.IsNullOrWhiteSpace(code) || !string.IsNullOrWhiteSpace(message))
-                        parts.Add(string.IsNullOrWhiteSpace(code) ? message! : $"{code}: {message}");
-                }
-
-                if (parts.Count > 0)
-                    return string.Join(" | ", parts);
-            }
-
-            var detail = root.TryGetProperty("detail", out var detailEl) ? detailEl.GetString() : null;
-            var title = root.TryGetProperty("title", out var titleEl) ? titleEl.GetString() : null;
-            var type = root.TryGetProperty("type", out var typeEl) ? typeEl.GetString() : null;
-
-            var summaryParts = new[] { title, detail, type }
-                .Where(s => !string.IsNullOrWhiteSpace(s))
-                .ToArray();
-
-            if (summaryParts.Length > 0)
-                return string.Join(" | ", summaryParts);
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("errors", out var errors)
+                || errors.ValueKind != JsonValueKind.Array) return null;
+            foreach (var error in errors.EnumerateArray())
+                if (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var code)
+                    && code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out var number))
+                    return $"X error {number}";
         }
-        catch
-        {
-        }
-
-        return responseBody.Length <= 300 ? responseBody : responseBody[..300];
-    }
-
-    private static string? TryGetHeader(System.Net.Http.Headers.HttpHeaders headers, string name)
-    {
-        if (!headers.TryGetValues(name, out var values))
-            return null;
-
-        return values.FirstOrDefault();
+        catch (JsonException) { }
+        return null;
     }
 }

@@ -182,6 +182,12 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await page.EvaluateAsync("data => { window.requirements = data; }", JsonSerializer.SerializeToElement(requirements, PluginHost.Json));
         var preview = card.GetByText("Preview rank").Nth(index);
         await preview.ClickAsync();
+        // A slow clipboard denial must not take the review link away from a keyboard user.
+        await card.EvaluateAsync("() => { navigator.clipboard.writeText = () => new Promise((_, reject) => window.deny = reject); }");
+        await card.GetByText("Copy results").ClickAsync();
+        await review.FocusAsync();
+        await card.EvaluateAsync("() => window.deny()");
+        await Assertions.Expect(review).ToBeFocusedAsync();
         await card.GetByText("How to apply").ClickAsync();
         await card.GetByText("Check entry requirements").ClickAsync();
         await card.GetByText("How to enter").WaitForAsync();
@@ -318,6 +324,164 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         }
     }
 
+    [Theory]
+    [InlineData(320, 100)]
+    [InlineData(320, 200)]
+    [InlineData(390, 200)]
+    [InlineData(720, 200)]
+    [InlineData(1280, 100)]
+    public async Task LocalProofCropControlsStayInsideTheEditor(int width, int textSize)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 812 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        var png = await page.EvaluateAsync<string>("""
+            percent => {
+                document.documentElement.style.fontSize = percent + '%';
+                const canvas = document.createElement('canvas');
+                canvas.width = 420;
+                canvas.height = 540;
+                return canvas.toDataURL().split(',')[1];
+            }
+            """, textSize);
+        await page.Locator("#file").SetInputFilesAsync(new FilePayload
+        {
+            Name = "report.png", MimeType = "image/png", Buffer = Convert.FromBase64String(png)
+        });
+        await page.Locator("#crop").ClickAsync();
+        await Assertions.Expect(page.Locator("#review")).ToHaveTextAsync("Apply crop");
+        await page.EvaluateAsync("document.fonts.ready.then(() => true)");
+        var fits = await page.Locator("#work").EvaluateAsync<bool>("""
+            (work, normalText) => {
+                const box = work.getBoundingClientRect();
+                const pager = work.querySelector('.censor-pager').getBoundingClientRect();
+                return [...work.querySelectorAll('.censor-pager button, #crop, #review')].every(control => {
+                    const r = control.getBoundingClientRect();
+                    return r.left >= box.left && r.right <= box.right && r.width >= 44 && r.height >= 44
+                        && control.scrollWidth <= control.clientWidth + 1
+                        && (!normalText || (r.top < pager.bottom && r.bottom > pager.top));
+                });
+            }
+            """, textSize == 100);
+        Assert.True(fits, "The page controls and both crop actions must fit without clipping.");
+        await page.Locator(".proof-edit-stage").PressAsync("Enter");
+        await page.Locator("#review").ClickAsync();
+        await Assertions.Expect(page.Locator("#crop")).ToHaveTextAsync("Uncrop");
+    }
+
+    [Fact]
+    public async Task LocalProofReviewFitsTheWholePageAndReturnsToTheEditor()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        await page.Locator("#file").SetInputFilesAsync(await TallReportAsync(page));
+        var stage = page.Locator(".proof-edit-stage");
+        var preview = page.Locator(".preview");
+        foreach (var (width, height, percent) in new[] { (390, 844, 100), (320, 640, 200), (720, 450, 100), (640, 320, 200), (1440, 900, 100) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", percent);
+            await page.Locator("#review").ClickAsync();
+            await page.Locator("dialog[open]").WaitForAsync();
+            await Assertions.Expect(preview).ToBeVisibleAsync();
+            await DialogKeyboardBrowserTests.AssertTabLoopAsync(preview, page.Locator("#download"));
+            await page.EvaluateAsync("document.fonts.ready.then(() => true)");
+            var fits = await preview.EvaluateAsync<bool>("""
+                view => {
+                    const image = view.querySelector('img').getBoundingClientRect();
+                    const box = view.getBoundingClientRect();
+                    const dialog = view.closest('dialog');
+                    const fits = el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
+                    return image.width > 0 && image.height > 0 && image.left >= box.left && image.right <= box.right
+                        && image.top >= box.top && image.bottom <= box.bottom && fits(view) && fits(dialog)
+                        && [...dialog.querySelectorAll('footer, button, a')].every(el => {
+                            const r = el.getBoundingClientRect();
+                            return fits(el) && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+                        });
+                }
+                """);
+            Assert.True(fits, $"Check all four edges and footer controls at {width}x{height}, {percent}% text.");
+            await preview.PressAsync("Enter");
+            Assert.True(await preview.EvaluateAsync<bool>("view => view.scrollHeight > view.clientHeight"));
+            await preview.PressAsync("Space");
+            await Assertions.Expect(preview).ToHaveJSPropertyAsync("scrollTop", 0);
+            await page.Locator("#edit").ClickAsync();
+            await Assertions.Expect(stage).ToBeFocusedAsync();
+            await stage.PressAsync("Enter");
+        }
+        await page.Locator("#review").ClickAsync();
+        await page.Locator("dialog[open]").WaitForAsync();
+        await Assertions.Expect(preview).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(stage).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("dialog img[src], #download[href]")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task LocalProofNudgesKeepUnchangedToolbarAndHints()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        await page.Locator("#file").SetInputFilesAsync(await TallReportAsync(page));
+        var stage = page.Locator(".proof-edit-stage");
+        await stage.PressAsync("Enter");
+        await stage.PressAsync("Alt+ArrowRight");
+        var unchanged = await stage.EvaluateAsync<bool>("""
+            stage => {
+                const rect = stage.querySelector('rect[data-area]');
+                const start = rect.x.baseVal.value;
+                const observer = new MutationObserver(() => {});
+                for (const el of document.querySelectorAll('nav, #caption, #suggest'))
+                    observer.observe(el, {childList: true, attributes: true, subtree: true});
+                for (let i = 0; i < 5; i++)
+                    stage.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', altKey: true}));
+                const changes = observer.takeRecords();
+                observer.disconnect();
+                return Math.abs(rect.x.baseVal.value - start - 5) < .01 && !changes.length;
+            }
+            """);
+        Assert.True(unchanged, "Fine adjustments should only move the selection.");
+    }
+
+    [Fact]
+    public async Task LocalProofNavigationDiscardsAnUnfinishedDecode()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        await page.EvaluateAsync("""
+            () => {
+                const decode = window.createImageBitmap;
+                window.createImageBitmap = async file => {
+                    const bitmap = await decode(file);
+                    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+                    window.navigatedDuringDecode = true;
+                    return bitmap;
+                };
+            }
+            """);
+        await page.Locator("#file").SetInputFilesAsync(await TallReportAsync(page));
+        await page.WaitForFunctionAsync("() => window.navigatedDuringDecode");
+        await Assertions.Expect(page.Locator("#work[inert]")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#picker")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#surface img, dialog img[src], #download[href]")).ToHaveCountAsync(0);
+    }
+
+    private static async Task<FilePayload> TallReportAsync(IPage page)
+    {
+        var png = await page.EvaluateAsync<string>("""
+            () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = 450;
+                canvas.height = 1330;
+                return canvas.toDataURL().split(',')[1];
+            }
+            """);
+        return new FilePayload { Name = "tall.png", MimeType = "image/png", Buffer = Convert.FromBase64String(png) };
+    }
+
     [Fact]
     public async Task LocalProofExportFlattensOnlyTheSelectedAreaAndClearsTheOriginal()
     {
@@ -426,6 +590,88 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await page.GetByText("Mask 1 possible ID").WaitForAsync();
     }
 
+    private const string PhenoPanel = """
+        LWC/1 pheno
+        albumin 44 g/L
+        creatinine 78 µmol/L
+        glucose 5.1 mmol/L
+        crp 0.6 mg/L
+        wbc 6 10⁹/L
+        lymphocyte 35 %
+        mcv 90 fL
+        rdw 13 %
+        alp 70 U/L
+        """;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImportIgnoresAnEarlierFileAfterAnotherSelectionOrPaste(bool paste)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/pheno-age#paste-results");
+        var box = page.Locator(".result-import");
+        await page.EvaluateAsync("""
+            () => {
+                const read = File.prototype.text;
+                window.reads = [];
+                File.prototype.text = function () {
+                    const control = {};
+                    reads.push(control);
+                    return control.done = new Promise(resolve => control.finish = () => resolve(read.call(this)));
+                };
+            }
+            """);
+        async Task ChooseAsync(string panel)
+        {
+            var chooser = await page.RunAndWaitForFileChooserAsync(() => box.GetByText("Open file").ClickAsync());
+            await chooser.SetFilesAsync(new FilePayload { Name = "results.txt", MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(panel) });
+        }
+
+        await ChooseAsync(PhenoPanel);
+        var replacement = PhenoPanel.Replace("albumin 44", "albumin 45");
+        if (paste)
+            await box.Locator("textarea").FillAsync("LWC/1 pheno\nalbumin 45 g/L");
+        else
+            await ChooseAsync(replacement);
+
+        await page.EvaluateAsync("() => { reads[0].finish(); return reads[0].done; }");
+        Assert.Empty(await page.Locator("#albumin").InputValueAsync());
+        if (paste)
+        {
+            await Assertions.Expect(box.GetByRole(AriaRole.Alert)).ToBeVisibleAsync();
+            await box.Locator("textarea").FillAsync(replacement);
+        }
+        else
+            await page.EvaluateAsync("() => { reads[1].finish(); return reads[1].done; }");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("45");
+    }
+
+    [Fact]
+    public async Task ImportDoesNotEraseADrawDateEditedWhileTheFileWasOpening()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/pheno-age#import-results");
+        await page.EvaluateAsync("""
+            () => {
+                const read = File.prototype.text;
+                File.prototype.text = function () {
+                    return window.pendingRead = new Promise(resolve => window.finishRead = () => resolve(read.call(this)));
+                };
+            }
+            """);
+        var picker = await page.RunAndWaitForFileChooserAsync(() => page.Locator(".result-import").GetByText("Open file").ClickAsync());
+        await picker.SetFilesAsync(new FilePayload { Name = "panel.txt", MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(PhenoPanel) });
+        var date = page.Locator("#blood-draw-date");
+        await date.FillAsync("2026-02-12");
+        await page.EvaluateAsync("() => { window.finishRead(); return window.pendingRead; }");
+        Assert.Equal("2026-02-12", await date.InputValueAsync());
+        Assert.Empty(await page.Locator("#albumin").InputValueAsync());
+        await Assertions.Expect(date).ToBeFocusedAsync();
+    }
+
     [Fact]
     public async Task ImportDoesNotMergeOrSilentlyOverwriteABrowserDraft()
     {
@@ -442,30 +688,18 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         var box = page.Locator(".result-import");
         await box.GetByText("Paste", new() { Exact = true }).ClickAsync();
         var paste = box.Locator("textarea");
-        const string block = """
-            LWC/1 pheno
-            albumin 44 g/L
-            creatinine 78 µmol/L
-            glucose 5.1 mmol/L
-            crp 0.6 mg/L
-            wbc 6 10⁹/L
-            lymphocyte 35 %
-            mcv 90 fL
-            rdw 13 %
-            alp 70 U/L
-            """;
         var confirmations = 0;
         page.Dialog += async (_, dialog) =>
         {
             if (++confirmations == 1) await dialog.DismissAsync();
             else await dialog.AcceptAsync();
         };
-        await paste.FillAsync(block);
+        await paste.FillAsync(PhenoPanel);
         Assert.Equal(1, confirmations);
         Assert.Equal("4.2", await page.Locator("#wbc").InputValueAsync());
         Assert.Equal("2025-05-05", await page.Locator("#blood-draw-date").InputValueAsync());
         Assert.Empty(await page.Locator("#albumin").InputValueAsync());
-        await paste.FillAsync(block);
+        await paste.FillAsync(PhenoPanel);
         Assert.Equal(2, confirmations);
         Assert.Equal("44", await page.Locator("#albumin").InputValueAsync());
 
@@ -476,7 +710,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await Assertions.Expect(box).ToHaveCountAsync(0);
         await page.GoForwardAsync();
         await box.GetByText("Paste", new() { Exact = true }).ClickAsync();
-        await paste.FillAsync(block.Replace("albumin 44", "albumin 45"));
+        await paste.FillAsync(PhenoPanel.Replace("albumin 44", "albumin 45"));
         Assert.Equal(3, confirmations);
         Assert.Single(await page.Locator(".result-import.is-loaded").AllAsync());
         await page.ReloadAsync();

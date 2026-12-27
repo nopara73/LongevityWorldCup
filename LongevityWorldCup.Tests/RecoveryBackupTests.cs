@@ -13,6 +13,45 @@ namespace LongevityWorldCup.Tests;
 
 public sealed class RecoveryBackupTests
 {
+    [Theory]
+    [InlineData("missing roster")]
+    [InlineData("unmatched proof")]
+    [InlineData("empty database")]
+    [InlineData("invalid profile")]
+    public async Task IncompleteCompetitionDataCannotReplaceAVerifiedDailyCopy(string problem)
+    {
+        using var fixture = new Fixture();
+        var original = await fixture.Service.CreateVerifiedAsync();
+        var athlete = Path.Combine(fixture.Site, "wwwroot/athletes/example/athlete.json");
+        switch (problem)
+        {
+            case "missing roster":
+                File.Delete(athlete); // The directory and proofs still exist.
+                break;
+            case "unmatched proof":
+                var added = Directory.CreateDirectory(Path.Combine(fixture.Site, "wwwroot/athletes/partial"));
+                await File.WriteAllTextAsync(Path.Combine(added.FullName, "proof_1.webp"), "other proof");
+                break;
+            case "invalid profile":
+                await File.WriteAllTextAsync(athlete, "null");
+                break;
+            case "empty database":
+                fixture.Db.Run(database =>
+                {
+                    using var drop = database.CreateCommand();
+                    drop.CommandText = "DROP TABLE Results";
+                    drop.ExecuteNonQuery();
+                });
+                break;
+        }
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.CreateVerifiedAsync());
+        Assert.Equal(original.Sha256, await RecoveryBundle.HashAsync(original.Path, CancellationToken.None));
+        var restored = await RecoveryBundle.ExtractVerifiedAsync(original.Path, Path.Combine(fixture.Root, "last-good"));
+        Assert.Equal(1, restored.TableRows["Results"]);
+        Assert.Empty(Directory.GetDirectories(fixture.Service.BackupDirectory, ".pending-*"));
+    }
+
     [Fact]
     public async Task ShutdownDuringBackup_RecordsTheVerifiedArchiveWithoutClaimingAnActiveSchedule()
     {
@@ -70,6 +109,8 @@ public sealed class RecoveryBackupTests
             command.CommandText = "INSERT INTO Results VALUES ('athlete-two', -17.3);";
             command.ExecuteNonQuery();
         });
+        // A reviewer can be between copying a profile and atomically publishing it.
+        await File.WriteAllTextAsync(Path.Combine(fixture.Site, "wwwroot/athletes/example/.athlete.json.pending.tmp"), "partial");
         var result = await fixture.Service.CreateVerifiedAsync();
         var destination = Path.Combine(fixture.Root, "restored");
         var verified = await RecoveryBundle.ExtractVerifiedAsync(result.Path, destination);

@@ -1,4 +1,5 @@
 let bitcoinDonationAddress = '';
+let bitcoinCopyAttempt = 0;
 let bitcoinCopyTimer = null;
 let cancelBitcoinCopyExit = null;
 let newsletterSubmitting = false;
@@ -17,9 +18,11 @@ const bitcoinCopyHelp = document.getElementById('bitcoinCopyHelp');
 bitcoinAddressFallback.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
+    bitcoinCopyAttempt++;
     bitcoinAddressFallback.hidden = true;
     bitcoinCopyHelp.hidden = true;
     bitcoinAddressLink.style.display = '';
+    adjustBitcoinAddressDisplay();
     bitcoinCopyButton.focus({ preventScroll: true });
 });
 bitcoinAddressFallback.addEventListener('focus', () => bitcoinAddressFallback.select());
@@ -76,6 +79,10 @@ let homepageHighlightsRequested = false;
 function stabilizeHomepageFragmentTarget(initialContentReady) {
     const requestedHash = window.location.hash;
     if (!requestedHash || requestedHash === '#') return;
+    // Back already has a reading position. Replaying the original fragment
+    // would pull the reader away from the link they just followed.
+    if (history.state?.lwcHomepageFaq?.focus
+        && performance.getEntriesByType('navigation')[0]?.type === 'back_forward') return;
 
     let targetId;
     try {
@@ -385,9 +392,10 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function scrollToSlide(index, behavior) {
+        const left = slideScrollLeft(index);
         pendingIndex = index;
-        track.scrollTo({ left: slideScrollLeft(index), behavior });
-        if (Math.abs(track.scrollLeft - slideScrollLeft(index)) <= 1) pendingIndex = null;
+        track.scrollTo({ left, behavior });
+        if (Math.abs(track.scrollLeft - left) <= 1) pendingIndex = null;
     }
 
     function slideNearestScroll() {
@@ -403,14 +411,29 @@ document.addEventListener('DOMContentLoaded', function () {
         return nearest;
     }
 
+    function revealProductFocus() {
+        const focused = document.activeElement;
+        if (!grid.contains(focused) && !merchCarousel.contains(focused)) return;
+        if (!focused.matches(':focus-visible')) return;
+        // Move the page without interrupting the strip's horizontal snap.
+        const target = track.contains(focused) ? track : focused;
+        // If the whole card can't fit below the header, keep its name and price visible.
+        const header = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+        const block = target.offsetHeight > window.innerHeight - header ? 'end' : 'nearest';
+        target.scrollIntoView({ block, inline: 'nearest', behavior: 'instant' });
+    }
+
+    function selectProduct(index, focusProduct) {
+        setActiveSlide(index);
+        scrollToSlide(index, reduceMotion.matches ? 'instant' : 'smooth');
+        if (focusProduct) {
+            slides[index].focus({ preventScroll: true });
+            revealProductFocus();
+        }
+    }
+
     dots.forEach((dot, dotIndex) => {
-        dot.addEventListener('click', function (event) {
-            setActiveSlide(dotIndex);
-            scrollToSlide(dotIndex, reduceMotion.matches ? 'instant' : 'smooth');
-            if (event.detail === 0) {
-                slides[activeIndex].focus({ preventScroll: true });
-            }
-        });
+        dot.addEventListener('click', event => selectProduct(dotIndex, event.detail === 0));
     });
 
     let touchScrolling = false;
@@ -472,7 +495,14 @@ document.addEventListener('DOMContentLoaded', function () {
     track.addEventListener('pointerdown', interruptScroll, { passive: true });
     track.addEventListener('wheel', interruptScroll, { passive: true });
     track.addEventListener('keydown', function (event) {
-        if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) interruptScroll();
+        if (!phone.matches || event.defaultPrevented || event.isComposing ||
+            event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.key === 'Home' || event.key === 'End') {
+            event.preventDefault();
+            selectProduct(event.key === 'Home' ? 0 : slides.length - 1, true);
+        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            interruptScroll();
+        }
     });
     slides.forEach((slide, index) => {
         // A visible peek remains a usable product link. Expose it before mouse
@@ -483,10 +513,7 @@ document.addEventListener('DOMContentLoaded', function () {
         slide.addEventListener('focus', function () {
             if (index !== activeIndex) setActiveSlide(index);
         });
-        slide.addEventListener('click', function () {
-            setActiveSlide(index);
-            scrollToSlide(index, reduceMotion.matches ? 'instant' : 'smooth');
-        });
+        slide.addEventListener('click', () => selectProduct(index, false));
     });
 
     function syncLayout() {
@@ -518,7 +545,7 @@ document.addEventListener('DOMContentLoaded', function () {
         } else {
             grid.inert = false;
             if (focusedSlideIndex >= 0 || focusedDotIndex >= 0) {
-                gridLinks[focusedSlideIndex >= 0 ? focusedSlideIndex : activeIndex].focus({ preventScroll: true });
+                gridLinks[focusedSlideIndex >= 0 ? focusedSlideIndex : focusedDotIndex].focus({ preventScroll: true });
             }
             merchCarousel.inert = true;
         }
@@ -530,6 +557,9 @@ document.addEventListener('DOMContentLoaded', function () {
     merchCarousel.querySelector('.lwc-merch-mobile-dots').inert = false;
     syncLayout();
     phone.addEventListener('change', syncLayout);
+    // Height-only resizes don't resize the strip. Wait for any grid/strip
+    // focus transfer before revealing the current keyboard target.
+    window.addEventListener('resize', () => requestAnimationFrame(revealProductFocus));
     let layoutFrame = 0;
     const layoutObserver = new ResizeObserver(function () {
         if (layoutFrame) return;
@@ -690,6 +720,18 @@ async function copyBitcoinAddress() {
         return;
     }
 
+    const attempt = ++bitcoinCopyAttempt;
+    const focus = document.activeElement;
+    let copied = false;
+    try {
+        if (typeof navigator.clipboard?.writeText === 'function') {
+            await navigator.clipboard.writeText(bitcoinDonationAddress);
+            copied = true;
+        }
+    } catch (_) { /* Try the selection-based fallback below. */ }
+    // A late permission response must not replace a newer confirmation or selection.
+    if (attempt !== bitcoinCopyAttempt || document.activeElement !== focus) return;
+
     const addressStub = bitcoinCopyButton.closest('.btc-address');
     const copyIcon = bitcoinCopyButton.querySelector('i');
     addressStub?.classList.remove('is-copied');
@@ -701,13 +743,6 @@ async function copyBitcoinAddress() {
     copiedTextElement.hidden = true;
     copiedTextElement.textContent = '';
     bitcoinCopyHelp.hidden = true;
-    let copied = false;
-    try {
-        if (typeof navigator.clipboard?.writeText === 'function') {
-            await navigator.clipboard.writeText(bitcoinDonationAddress);
-            copied = true;
-        }
-    } catch (_) { /* Try the selection-based fallback below. */ }
 
     if (!copied) {
         // Keep this entry point independent of the shared dialog's load order.
@@ -910,10 +945,7 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
         timer = setTimeout(skip, duration + 1500);
     };
     // A tall meter (enlarged text, short screens) starts once it fills enough of the view.
-    const observer = new IntersectionObserver(entries => {
-        if (entries.some(entry => entry.isIntersecting && (entry.intersectionRatio >= 0.6
-            || entry.intersectionRect.height >= (entry.rootBounds?.height || innerHeight) * 0.4))) run();
-    }, { threshold: [0, 0.25, 0.5, 0.6, 0.75, 1] });
+    const observer = window.lwcObserveVisiblePortion([status], { ratio: 0.6, viewportRatio: 0.4 }, run);
     if (growing) {
         status.dataset.poolPlayed = 'true';
         fill.style.width = fromWidth + '%';
@@ -927,7 +959,6 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
     document.addEventListener('visibilitychange', hidden);
     if (reduced?.addEventListener) reduced.addEventListener('change', skip);
     else reduced?.addListener?.(skip);
-    observer.observe(status);
 }
 
 window.addEventListener('DOMContentLoaded', adjustBitcoinAddressDisplay);
@@ -957,6 +988,7 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
     if (!main) return;
     const root = document.documentElement;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    const motionChanges = window.matchMedia(reduce.media);
     const navigation = performance.getEntriesByType('navigation')[0];
     const query = new URLSearchParams(location.search);
     let cancelled = reduce.matches
@@ -972,7 +1004,7 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
     // These scores have already been on screen. Hydration must never rewind
     // a published result to zero to play a count-up.
     const counted = new WeakSet(main.querySelectorAll(
-        '.podium[data-server-rendered] .podium-score .age-reduction, .server-rendered-leaderboard-row .age-reduction-td .age-reduction'));
+        '.podium[data-server-rendered] .podium-score .age-reduction, tbody[data-server-rendered] .age-reduction-td .age-reduction'));
     const settleAnimations = [];
     const cleanup = [];
     const board = main.querySelector('#athleteLeaderboard');
@@ -1131,8 +1163,8 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
             window.addEventListener(name, finishAll, { capture: true, passive: true });
             cleanup.push(() => window.removeEventListener(name, finishAll, true));
         });
-        reduce.addEventListener('change', finishAll);
-        cleanup.push(() => reduce.removeEventListener('change', finishAll));
+        motionChanges.addEventListener('change', finishAll);
+        cleanup.push(() => motionChanges.removeEventListener('change', finishAll));
     }
 
     // The board carries over to the full leaderboard: it stays on screen and
@@ -1264,4 +1296,107 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
         if (show || podium.classList.contains('podium--leaving')) step(show, items, poses, style);
         return boardMotion.length > 0;
     };
+})();
+
+// A container query swaps the Hall of fame table and cards, including
+// when text is enlarged. Only follow a link blurred by that swap.
+document.getElementById('hall-of-fame')?.addEventListener('focusout', event => {
+    const link = event.target;
+    if (event.relatedTarget || !(link instanceof HTMLAnchorElement) || link.getClientRects().length) return;
+    const archive = event.currentTarget;
+    requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return;
+        const match = [...archive.querySelectorAll('a')].find(a => a.href === link.href && a.getClientRects().length);
+        match?.focus();
+    });
+});
+
+// The Hall of fame keeps its names and scores in the page. The faces join from
+// the athletes the board already loads; without them the metal rings stand.
+(function () {
+    const faces = document.querySelectorAll('.archive-face[data-champion]');
+    if (!faces.length || typeof window.getSharedAthletes !== 'function') return;
+    window.getSharedAthletes().then(athletes => {
+        const bySlug = new Map(athletes.map(athlete => [String(athlete.AthleteSlug || '').replace(/_/g, '-'), athlete]));
+        faces.forEach(face => {
+            const athlete = bySlug.get(face.dataset.champion);
+            const portrait = athlete?.ProfilePicThumb || athlete?.ProfilePicLeaderboardThumb;
+            if (!portrait || face.firstChild) return;
+            const image = new Image(56, 56);
+            image.alt = '';
+            image.loading = 'lazy';
+            image.decoding = 'async';
+            image.dataset.lwcImageRole = 'athlete';
+            image.addEventListener('error', () => image.remove(), { once: true });
+            image.src = portrait;
+            face.append(image);
+        });
+    }).catch(() => { /* The board reports a failed load itself. */ });
+})();
+
+// Phone disclosures share the same answers as the wide ledger. Keep the
+// reader's choices on this history entry, including when Back reloads it.
+(function () {
+    const grid = document.querySelector('.homepage-faq-grid');
+    if (!grid || typeof window.matchMedia !== 'function') return;
+    const phone = window.matchMedia('(max-width: 600px)');
+    const saved = performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
+        ? history.state?.lwcHomepageFaq : null;
+    const expanded = new Set(saved?.open ?? [0]);
+
+    grid.querySelectorAll('.homepage-faq-item').forEach((item, index) => {
+        const question = item.querySelector('h3');
+        const answer = item.querySelector('.homepage-faq-answer');
+        const toggle = document.createElement('button');
+        question.id = `homepage-faq-question-${index + 1}`;
+        question.tabIndex = -1;
+        answer.id = `homepage-faq-answer-${index + 1}`;
+        toggle.type = 'button';
+        toggle.className = 'homepage-faq-toggle';
+        toggle.setAttribute('aria-controls', answer.id);
+        toggle.setAttribute('aria-labelledby', question.id);
+        question.after(toggle);
+
+        const render = (animate = false) => {
+            const open = !phone.matches || expanded.has(index);
+            item.classList.toggle('has-toggled', animate);
+            item.classList.toggle('is-open', open);
+            toggle.hidden = !phone.matches;
+            toggle.setAttribute('aria-expanded', String(open));
+            if (open) answer.removeAttribute('hidden');
+            else answer.setAttribute('hidden', 'until-found');
+        };
+        toggle.addEventListener('click', () => {
+            if (expanded.has(index)) {
+                if (answer.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+                expanded.delete(index);
+            } else expanded.add(index);
+            render(true);
+        });
+        answer.addEventListener('beforematch', () => {
+            expanded.add(index);
+            render();
+        });
+        phone.addEventListener('change', () => {
+            if (!phone.matches && document.activeElement === toggle) question.focus({ preventScroll: true });
+            if (phone.matches && answer.contains(document.activeElement)) expanded.add(index);
+            render();
+            if (phone.matches && document.activeElement === question) toggle.focus({ preventScroll: true });
+        });
+        if (!saved && location.hash === '#' + answer.id) expanded.add(index);
+        if (saved?.focus && [...answer.querySelectorAll('a')].some(a => a.getAttribute('href') === saved.focus)) {
+            expanded.add(index);
+        }
+        render();
+    });
+
+    const links = [...document.querySelectorAll('#hall-of-fame a, #faq a')];
+    window.addEventListener('pagehide', () => {
+        const focus = links.includes(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+        history.replaceState({ ...history.state, lwcHomepageFaq: { open: [...expanded], focus } }, '');
+    });
+    if (saved?.focus) {
+        const link = links.find(a => a.getAttribute('href') === saved.focus && a.getClientRects().length);
+        if (document.activeElement === document.body) link?.focus({ preventScroll: true });
+    }
 })();

@@ -19,6 +19,44 @@ public sealed class InternalToolsDashboardBrowserTests(
     private const string Designer = "/internal/custom-event-designer.html";
 
     [Fact]
+    public async Task Designer_OnlyTheLatestGenerationCanOfferAResultForCopying()
+    {
+        await using var context = await NewContextAsync(390, ColorScheme.Light);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(Designer);
+        await page.EvaluateAsync("""
+            () => {
+                window.jobs = [];
+                window.buildDesignerSecretHash = () => new Promise((resolve, reject) => jobs.push({ resolve, reject }));
+            }
+            """);
+        await page.GetByText("Live test checklist").ClickAsync();
+        var input = page.Locator("#designerSecretInput");
+        var generate = page.Locator("#generateSecretHashBtn");
+        var output = page.Locator("#secretHashOutput");
+        async Task Start(string example)
+        {
+            await input.FillAsync(example);
+            await generate.ClickAsync();
+        }
+        await Start("first");
+        await input.ClearAsync();
+        await page.EvaluateAsync("jobs[0].resolve('discarded')");
+        await Assertions.Expect(output).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#copySecretHashBtn")).ToBeDisabledAsync();
+        await Start("second");
+        await Start("third");
+        await Start("fourth");
+        await page.EvaluateAsync("jobs[1].resolve('old')");
+        await Assertions.Expect(generate).ToBeDisabledAsync();
+        await page.EvaluateAsync("jobs[3].resolve('current')");
+        await page.EvaluateAsync("jobs[2].reject(new Error('earlier failure'))");
+        await Assertions.Expect(output).ToHaveValueAsync("current");
+        await Assertions.Expect(page.Locator("#copySecretHashBtn")).ToBeEnabledAsync();
+        await Assertions.Expect(page.Locator("#secretHashState")).ToHaveTextAsync("Hash generated.");
+    }
+
+    [Fact]
     public async Task Designer_UndoAndRedoLinkKeepTheSurroundingDraftAndPreview()
     {
         await using var context = await NewContextAsync(1440, ColorScheme.Light);
@@ -273,6 +311,77 @@ public sealed class InternalToolsDashboardBrowserTests(
         Assert.True(callout.GetProperty("padding").GetDouble() >= 12);
     }
 
+    [Fact]
+    public async Task Designer_EditingBesidePreviewsRetainsControlsAndFocusAcrossBreakpoints()
+    {
+        await using var context = await NewContextAsync(1440, ColorScheme.Dark);
+        await context.RouteAsync("**/api/**", route => route.FulfillAsync(new() { Status = 503 }));
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(1440, 900);
+        await page.GotoAsync(Designer);
+        var editor = page.Locator("#contentInput");
+        await editor.FillAsync("Results");
+        await page.Locator("#sendMastodon").CheckAsync();
+        await editor.FocusAsync();
+        await editor.PressAsync("End");
+        await page.EvaluateAsync("window.scrollTo(0, document.documentElement.scrollHeight)");
+        await Assertions.Expect(page.Locator("#postEventBtn")).ToBeInViewportAsync(new() { Ratio = 1 });
+        var mastodon = page.Locator(".preview-block").Filter(new() { HasText = "Mastodon Preview" });
+        var copy = await mastodon.Locator("button").ElementHandleAsync();
+        await page.Keyboard.TypeAsync(" today");
+        Assert.True(await copy.EvaluateAsync<bool>("button => button.isConnected"));
+        await Assertions.Expect(mastodon.Locator(".x-text")).ToContainTextAsync("Results today");
+        await editor.PressAsync("Shift+ArrowLeft");
+        await page.SetViewportSizeAsync(390, 844);
+        await Assertions.Expect(editor).ToBeFocusedAsync();
+        await Assertions.Expect(editor).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.True(await editor.EvaluateAsync<bool>("e => e.value.slice(e.selectionStart, e.selectionEnd) === 'y'"));
+        await copy.FocusAsync();
+        await page.SetViewportSizeAsync(1440, 900);
+        await Assertions.Expect(mastodon.Locator("button")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task Designer_MentionChoicesStayReachableInAShortEditor()
+    {
+        await using var context = await NewContextAsync(1200, ColorScheme.Dark);
+        await context.RouteAsync("**/api/custom-event-preview/**", route => route.FulfillAsync(new() { Status = 503 }));
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = JsonSerializer.Serialize(Enumerable.Range(1, 8).Select(i => new { AthleteSlug = $"runner-{i}", Name = $"Runner {i}" }))
+        }));
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(1200, 485);
+        await page.GotoAsync(Designer);
+        var editor = page.Locator("#contentInput");
+        await editor.FillAsync("[mention](runner-");
+        var active = page.Locator(".mention-option.is-active");
+        await Assertions.Expect(active).ToHaveAttributeAsync("data-slug", "runner-1");
+        var first = await active.ElementHandleAsync();
+        await page.Keyboard.PressAsync("ArrowUp");
+        await Assertions.Expect(active).ToHaveAttributeAsync("data-slug", "runner-8");
+        Assert.True(await first.EvaluateAsync<bool>("option => option.isConnected"));
+        Assert.True(await active.EvaluateAsync<bool>("""
+            option => {
+                const r = option.getBoundingClientRect();
+                return option.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }
+            """));
+        await page.SetViewportSizeAsync(1200, 340);
+        await Assertions.Expect(active).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await Assertions.Expect(active).ToHaveAttributeAsync("data-slug", "runner-8");
+        await Assertions.Expect(editor).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(editor).ToHaveValueAsync("[mention](runner-");
+        await page.SetViewportSizeAsync(390, 844);
+        var title = page.Locator("#titleInput");
+        await title.FillAsync("[mention](runner-");
+        await title.PressAsync("ArrowUp");
+        await Assertions.Expect(active).ToHaveAttributeAsync("data-slug", "runner-8");
+        await PhoneKeyboardTapBrowserTests.AssertAboveKeyboardAsync(title, active);
+    }
+
     [Theory]
     [InlineData(1440, ColorScheme.Light)]
     [InlineData(1440, ColorScheme.Dark)]
@@ -330,6 +439,17 @@ public sealed class InternalToolsDashboardBrowserTests(
         foreach (var id in new[] { "sendThreads", "sendFacebook", "sendMastodon", "sendNostr", "sendReddit", "sendBluesky", "sendWebPush", "sendInstagram" })
             await page.Locator("#" + id).CheckAsync();
         await page.Locator("#webPushPreview").WaitForAsync();
+
+        await page.EvaluateAsync("window.scrollTo(0, 0)");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const queue = document.querySelector('#postEventBtn').closest('section');
+                const last = document.querySelector('.check:last-child').getBoundingClientRect();
+                return queue.getBoundingClientRect().top >= last.bottom
+                    && queue.previousElementSibling.contains(document.querySelector('.checks'))
+                    && queue.scrollWidth <= queue.clientWidth;
+            }
+            """), "Direct Queue should follow the last channel without covering any switches.");
 
         var layout = await page.EvaluateAsync<JsonElement>(
             """
@@ -474,6 +594,80 @@ public sealed class InternalToolsDashboardBrowserTests(
         Assert.All(widths, value => Assert.True(double.IsFinite(value) && value >= 0 && value <= 100));
     }
 
+    [Theory]
+    [InlineData(1440)]
+    [InlineData(390)]
+    public async Task Statistics_InvestigationsCompareLossesAndOpenTheFullEvidenceBelowTheStickyBar(int width)
+    {
+        await using var context = await NewContextAsync(width, ColorScheme.Dark);
+        var page = await context.NewPageAsync();
+        var events = new List<object>();
+        void Add(int session, string name, string flow) =>
+            events.Add(Event(name, flow, $"s{session}", "/join", "", "2026-01-10T12:00:00Z", "mobile", "direct"));
+
+        for (var i = 0; i < 5; i++)
+        {
+            Add(i, "onboarding_entry_viewed", "onboarding");
+            if (i < 3) Add(i, "onboarding_clock_selected", "pheno");
+            if (i < 4) Add(i, "calculator_result_generated", "pheno");
+        }
+        Add(0, "proof_flow_opened", "application");
+        Add(0, "calculator_result_generated", "pheno");
+        Add(9, "onboarding_clock_selected", "bortz");
+        await RouteDashboardAsync(page, JsonSerializer.Serialize(new { events }));
+        await page.GotoAsync(Statistics + "?tab=Onboarding+Diagnostics");
+        var join = page.Locator(".investigation-row[data-insight='join-track']");
+        var proof = page.Locator(".investigation-row[data-insight='calculator-proof']");
+        await Assertions.Expect(join.Locator("em")).ToHaveTextAsync("2 of 5 sessions");
+        await Assertions.Expect(proof.Locator("em")).ToHaveTextAsync("3 of 4 sessions");
+        const string share = "meter => meter.firstElementChild.getBoundingClientRect().width / meter.getBoundingClientRect().width";
+        Assert.Equal(2d / 3, await join.Locator(".investigation-meter").EvaluateAsync<double>(share), 3);
+        Assert.Equal(1d, await proof.Locator(".investigation-meter").EvaluateAsync<double>(share), 3);
+
+        await page.Locator(".decision-card[data-insight='join-track']").ClickAsync();
+        await Assertions.Expect(page.Locator("#drilldownTitle")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#eventSamples .sample-row")).ToHaveCountAsync(5);
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const bar = document.querySelector(innerWidth > 900 ? '.stats-header' : '#statsTabs');
+                const top = document.querySelector('#drilldownPanel').getBoundingClientRect().top;
+                return top >= bar.getBoundingClientRect().bottom && top < innerHeight / 2;
+            }
+            """));
+    }
+
+    [Fact]
+    public async Task Statistics_HealthySignupsDoNotRequireFailureAndMissingRatesHaveNoMark()
+    {
+        await using var context = await NewContextAsync(390, ColorScheme.Dark);
+        var page = await context.NewPageAsync();
+        var events = (from i in Enumerable.Range(1, 4)
+                      from name in new[] { "challenge_signup_succeeded", "challenge_practice_checkin_submitted" }
+                      select Event(name, "challenge", $"s{i}", "/", "", "2026-01-10T12:00:00Z", "mobile", "direct"));
+        var previousEvents = new[]
+        {
+            Event("challenge_signup_succeeded", "challenge", "a", "/", "", "2026-01-01T12:00:00Z", "mobile", "direct"),
+            Event("calculator_started", "pheno", "b", "/", "", "2026-01-01T12:00:00Z", "mobile", "direct")
+        };
+        await RouteDashboardAsync(page, JsonSerializer.Serialize(new { events, previousEvents }));
+        await page.GotoAsync(Statistics + "?tab=Onboarding+Diagnostics");
+        await Assertions.Expect(page.Locator(".decision-card.calm")).ToBeVisibleAsync();
+        var practice = page.Locator(".trend-row").Filter(new() { HasText = "Challenge signup to practice" });
+        await Assertions.Expect(practice).ToContainTextAsync("+100 pp");
+        Assert.True(await practice.EvaluateAsync<bool>("""
+            row => {
+                const rail = row.querySelector('.trend-track').getBoundingClientRect();
+                const was = row.querySelector('.trend-was').getBoundingClientRect();
+                const now = row.querySelector('.trend-now').getBoundingClientRect();
+                return was.left >= rail.left && was.left < rail.left + 4 && now.right <= rail.right && now.right > rail.right - 4;
+            }
+            """));
+        var previousOnly = page.Locator(".trend-row").Filter(new() { HasText = "Calculator result conversion" });
+        await Assertions.Expect(previousOnly.Locator(".trend-was")).ToBeVisibleAsync();
+        await Assertions.Expect(previousOnly.Locator(".trend-now")).ToHaveCountAsync(0);
+        await Assertions.Expect(previousOnly).Not.ToContainTextAsync(" pp");
+    }
+
     [Fact]
     public async Task Statistics_IdenticallyTitledDecisionsKeepTheirEvidenceAndFocusOnRefresh()
     {
@@ -500,10 +694,23 @@ public sealed class InternalToolsDashboardBrowserTests(
         await pheno.FocusAsync();
         var pairedInvestigation = page.Locator(".investigation-row.is-paired");
         await Assertions.Expect(page.Locator(".is-paired")).ToHaveCountAsync(2);
-        await pheno.EvaluateAsync("button => window.savedDecision = button");
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await pheno.EvaluateAsync("""
+            button => {
+                window.savedDecision = button;
+                window.rowReads = 0;
+                const measure = button.getBoundingClientRect;
+                button.getBoundingClientRect = function () {
+                    window.rowReads++;
+                    return measure.call(this);
+                };
+            }
+            """);
         await page.Locator("#statsDevice").DispatchEventAsync("change");
         await Assertions.Expect(page.Locator(".stats-page")).ToHaveAttributeAsync("aria-busy", "false");
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.rowReads"));
         Assert.True(await pheno.EvaluateAsync<bool>("button => button === window.savedDecision && document.activeElement === button"));
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         await pairedInvestigation.PressAsync("Enter");
         var samples = page.Locator("#eventSamples .sample-row");
         await Assertions.Expect(samples).ToHaveCountAsync(3);

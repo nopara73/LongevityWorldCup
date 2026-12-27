@@ -17,7 +17,7 @@ public sealed class SubmissionConfirmationStore
     public SubmissionConfirmationStore(DatabaseManager database)
     {
         _database = database;
-        Write(db =>
+        _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
             command.CommandText = """
@@ -33,7 +33,6 @@ public sealed class SubmissionConfirmationStore
                     ON SubmissionConfirmations (State, NextAttemptUtc);
                 """;
             command.ExecuteNonQuery();
-            return 0;
         });
     }
 
@@ -41,11 +40,11 @@ public sealed class SubmissionConfirmationStore
         MimeMessage? message, DateTimeOffset now)
     {
         var key = Key(submissionId);
-        if (message is not null) message.MessageId = $"lwc-submission-{key}@longevityworldcup.com";
+        if (message is not null) message.MessageId = MessageId(key);
         var receipt = new SubmissionConfirmation(key, fingerprint, response,
             now.Add(ApplicationSubmissionRetryStore.CompletedSubmissionLifetime), message?.ToString(),
             message is null ? "Skipped" : "Pending", now);
-        Write(db =>
+        _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
             // Repeated completion cannot change the recipient, response, content or delivery state.
@@ -57,7 +56,7 @@ public sealed class SubmissionConfirmationStore
                 ON CONFLICT(SubmissionKey) DO NOTHING;
                 """;
             Bind(command, receipt);
-            return command.ExecuteNonQuery();
+            command.ExecuteNonQuery();
         });
     }
 
@@ -66,9 +65,9 @@ public sealed class SubmissionConfirmationStore
     internal SubmissionConfirmation? GetByKey(string key) => _database.Run(db =>
     {
         using var command = db.CreateCommand();
-        command.CommandText = "SELECT Data FROM SubmissionConfirmations WHERE SubmissionKey=$key;";
+        command.CommandText = "SELECT State, Data FROM SubmissionConfirmations WHERE SubmissionKey=$key;";
         command.Parameters.AddWithValue("$key", key);
-        return command.ExecuteScalar() is string json ? Deserialize(json) : null;
+        return ReadReceipt(command, key);
     });
 
     internal IReadOnlyList<string> GetDue(DateTimeOffset now) => _database.Run(db =>
@@ -87,7 +86,7 @@ public sealed class SubmissionConfirmationStore
         return (IReadOnlyList<string>)keys;
     });
 
-    internal SubmissionConfirmationLease? TryClaim(string key, DateTimeOffset now) => Write(db =>
+    internal SubmissionConfirmationLease? TryClaim(string key, DateTimeOffset now) => _database.RunDurable(db =>
     {
         using var command = db.CreateCommand();
         var token = Guid.NewGuid().ToString("N");
@@ -95,17 +94,18 @@ public sealed class SubmissionConfirmationStore
             UPDATE SubmissionConfirmations SET LeaseToken=$token, LeaseUntilUtc=$until
             WHERE SubmissionKey=$key AND State IN ('Pending', 'Sending') AND NextAttemptUtc <= $now
                 AND (LeaseUntilUtc IS NULL OR LeaseUntilUtc <= $now)
-            RETURNING Data;
+            RETURNING State, Data;
             """;
         command.Parameters.AddWithValue("$key", key);
         command.Parameters.AddWithValue("$token", token);
         command.Parameters.AddWithValue("$until", now.Add(LeaseDuration).ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
-        return command.ExecuteScalar() is string json ? new SubmissionConfirmationLease(token, Deserialize(json)) : null;
+        var receipt = ReadReceipt(command, key);
+        return receipt is null ? null : new SubmissionConfirmationLease(token, receipt);
     });
 
     internal void Save(SubmissionConfirmationLease lease, SubmissionConfirmation receipt, DateTimeOffset now, bool release = true)
-        => Write(db =>
+        => _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
             command.CommandText = """
@@ -120,23 +120,7 @@ public sealed class SubmissionConfirmationStore
             command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
             if (command.ExecuteNonQuery() != 1)
                 throw new InvalidOperationException("Submission confirmation lease expired or changed.");
-            return 0;
         });
-
-    private T Write<T>(Func<SqliteConnection, T> work) => _database.Run(db =>
-    {
-        using var pragma = db.CreateCommand();
-        pragma.CommandText = "PRAGMA synchronous;";
-        var previous = Convert.ToInt32(pragma.ExecuteScalar());
-        pragma.CommandText = "PRAGMA synchronous=FULL;";
-        pragma.ExecuteNonQuery();
-        try { return work(db); }
-        finally
-        {
-            pragma.CommandText = $"PRAGMA synchronous={previous};";
-            pragma.ExecuteNonQuery();
-        }
-    });
 
     private static void Bind(SqliteCommand command, SubmissionConfirmation receipt)
     {
@@ -146,9 +130,21 @@ public sealed class SubmissionConfirmationStore
         command.Parameters.AddWithValue("$data", JsonSerializer.Serialize(receipt));
     }
 
-    private static string Key(string id) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id))).ToLowerInvariant();
-    private static SubmissionConfirmation Deserialize(string json) => JsonSerializer.Deserialize<SubmissionConfirmation>(json)
-        ?? throw new InvalidDataException("Invalid submission confirmation record.");
+    internal static string Key(string id) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
+
+    internal static string MessageId(string key) => $"lwc-submission-{key}@longevityworldcup.com";
+
+    private static SubmissionConfirmation? ReadReceipt(SqliteCommand command, string key)
+    {
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        var receipt = ApplicationRecordJson.Read<SubmissionConfirmation>(reader["Data"]);
+        // Do not serve a different applicant's response, or replay an ambiguous send
+        // if the saved envelope disagrees with the delivery queue.
+        if (receipt.SubmissionKey != key || !receipt.State.Equals(reader["State"]))
+            throw new InvalidDataException("Inconsistent submission confirmation record.");
+        return receipt;
+    }
 }
 
 internal sealed record SubmissionConfirmation(string SubmissionKey, string RequestFingerprint,

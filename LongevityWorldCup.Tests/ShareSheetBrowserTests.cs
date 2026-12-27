@@ -9,6 +9,75 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData("amateur", 9)]
+    [InlineData("pro", 22)]
+    public async Task JoinLinkOpensOneTrackAndCopiesOnlyItsUrl(string track, int count)
+    {
+        await using var context = await ContextAsync(390, 844);
+        var page = await context.NewPageAsync();
+        var path = "/join?track=" + track;
+        var url = "https://longevityworldcup.com" + path;
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        var list = page.Locator(".play-join-biomarkers details[open]");
+        await Assertions.Expect(list).ToHaveCountAsync(1);
+        var title = $"{count} biomarkers needed";
+        await Assertions.Expect(list.Locator("summary")).ToHaveTextAsync(title);
+        var names = await list.Locator("li").AllTextContentsAsync();
+        Assert.Equal(count, names.Count);
+        var text = title + "\n\n" + string.Join("\n", names);
+        var trigger = page.Locator(".play-join-biomarkers-share:visible");
+        await trigger.TapAsync();
+        var email = page.Locator(".lwc-share__destination[data-network=email]");
+        Assert.Equal(text + "\n\n" + url, await email.EvaluateAsync<string>("a => new URL(a.href).searchParams.get('body')"));
+        await page.Locator(".lwc-share__copy").TapAsync();
+        Assert.Equal([url], await page.EvaluateAsync<string[]>("() => window.__copies"));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(trigger).ToBeFocusedAsync();
+
+        await page.EvaluateAsync("""
+            () => Object.defineProperty(navigator, 'share', { value: async data => { window.__shared = data; } })
+            """);
+        await trigger.TapAsync();
+        Assert.Equal([title, text, url], await page.EvaluateAsync<string[]>("() => [__shared.title, __shared.text, __shared.url]"));
+        await Assertions.Expect(list).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [InlineData(320, 640, 200)]
+    [InlineData(320, 844, 150)]
+    [InlineData(844, 390, 200)]
+    [InlineData(1280, 720, 200)]
+    public async Task JoinShareKeepsEveryDestinationInViewAtEnlargedTextSize(int width, int height, int textSize)
+    {
+        await using var context = await ContextAsync(width, height);
+        var page = await context.NewPageAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/join?track=pro");
+        await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textSize}% !important; }}" });
+        await page.Locator(".play-join-card--pro .play-join-biomarkers-share").ClickAsync();
+        await ExpectPreviewAsync(page);
+        await WaitForFiniteAnimationsAsync(page);
+        await AssertFitAsync(page.Locator(".lwc-share"));
+        Assert.Equal(1, await page.Locator(".lwc-share__destination[data-network=facebook]").EvaluateAsync<int>("""
+            link => {
+                const label = document.createRange();
+                label.selectNodeContents(link.lastChild);
+                return label.getClientRects().length;
+            }
+            """));
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=email]")).ToBeFocusedAsync();
+
+        await page.EvaluateAsync("() => { navigator.clipboard.writeText = async () => { throw new Error('denied'); }; }");
+        await page.Locator(".lwc-share__copy").ClickAsync();
+        var manual = page.Locator(".lwc-share__manual");
+        await Assertions.Expect(manual).ToHaveValueAsync("https://longevityworldcup.com/join?track=pro");
+        await Assertions.Expect(manual).ToBeFocusedAsync();
+        await AssertFitAsync(page.Locator(".lwc-share"));
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=x]")).ToBeFocusedAsync();
+    }
+
+    [Theory]
     [InlineData("bortz")]
     [InlineData("pheno")]
     [InlineData("improvement")]
@@ -109,6 +178,7 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await using var context = await ContextAsync(width, reduced: false);
         await context.AddInitScriptAsync("navigator.clipboard.writeText = value => { window.__copies.push(value); return new Promise(resolve => window.__finishCopy = resolve); }");
         var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
         await OpenPageAsync(page, "/leaderboard");
         var trigger = page.Locator("#leaderboardTitle [data-lwc-share]");
         await trigger.ClickAsync();
@@ -122,6 +192,14 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         Assert.DoesNotContain("is-closing", await page.Locator(".lwc-share-scrim").GetAttributeAsync("class"));
         Assert.Equal("https://longevityworldcup.com/league/bortz", await SharedUrlAsync(page));
         Assert.DoesNotContain("is-copied", await page.Locator(".lwc-share").GetAttributeAsync("class"));
+        // Even within the same sheet, Tab can choose a destination before copy completes.
+        await page.Locator(".lwc-share__copy").PressAsync("Enter");
+        await page.Keyboard.PressAsync("Tab");
+        var destination = page.Locator(".lwc-share__destination").First;
+        await Assertions.Expect(destination).ToBeFocusedAsync();
+        await page.EvaluateAsync("() => window.__finishCopy()");
+        await page.Clock.FastForwardAsync(1500);
+        await Assertions.Expect(destination).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(trigger).ToBeFocusedAsync();
         await Assertions.Expect(trigger).ToHaveAttributeAsync("aria-expanded", "false");
@@ -339,33 +417,30 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     }
 
     [Theory]
-    [InlineData(1440, 900, 16)]
-    [InlineData(390, 844, 16)]
-    [InlineData(320, 844, 16)]
-    [InlineData(768, 1024, 16)]
-    [InlineData(844, 390, 16)]
-    [InlineData(1440, 900, 32)]
-    [InlineData(390, 844, 32)]
-    [InlineData(320, 844, 32)]
-    [InlineData(600, 844, 32)]
-    public async Task OrdinaryShareContent_FitsWithoutInternalScrollbars(int width, int height, int textSize)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OrdinaryShareContent_FitsWithoutInternalScrollbars(bool touch)
     {
+        // Touch support is fixed per context. Resize the same sheet within each input mode.
+        (int Width, int Height, int TextSize)[] layouts = touch
+            ? [(390, 844, 16), (320, 844, 16), (320, 844, 32), (390, 844, 32)]
+            : [(1440, 900, 16), (768, 1024, 16), (844, 390, 16), (600, 844, 32), (1440, 900, 32)];
         await using var nativeBrowser = await Browser.BrowserType.LaunchAsync(new() { Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"] });
-        await using var context = await ContextAsync(width, height, browser: nativeBrowser);
+        await using var context = await ContextAsync(layouts[0].Width, layouts[0].Height, browser: nativeBrowser);
         var page = await context.NewPageAsync();
         await OpenPageAsync(page, "/leaderboard");
-        await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", textSize);
-        // Exercise visible, space-consuming native scrollbars instead of hiding overflow.
         await page.AddStyleTagAsync(new() { Content = "::-webkit-scrollbar { width:15px; height:15px; }" });
-        await page.Locator("#leaderboardTitle [data-lwc-share]").ClickAsync();
-        await ExpectPreviewAsync(page);
-        await AssertFitAsync(page.Locator(".lwc-share"));
-        await page.Keyboard.PressAsync("Shift+Tab");
-        await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=email]")).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("Tab");
-        await Assertions.Expect(page.Locator(".lwc-share__copy")).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("Escape");
-        await Assertions.Expect(page.Locator("#leaderboardTitle [data-lwc-share]")).ToBeFocusedAsync();
+        var opener = page.Locator("#leaderboardTitle [data-lwc-share]");
+        foreach (var (width, height, textSize) in layouts)
+        {
+            await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", textSize);
+            await page.SetViewportSizeAndWaitForLayoutAsync(width, height);
+            await opener.ClickAsync();
+            await ExpectPreviewAsync(page);
+            await AssertFitAsync(page.Locator(".lwc-share"));
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(opener).ToBeFocusedAsync();
+        }
     }
 
     [Theory]

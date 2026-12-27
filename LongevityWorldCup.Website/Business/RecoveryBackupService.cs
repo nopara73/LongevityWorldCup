@@ -38,18 +38,19 @@ public sealed class RecoveryBackupService(DatabaseManager database, string conte
         try
         {
             RecoveryBundle.EnsureNoLinksInParents(Path.Combine(BackupDirectory, "placeholder"));
-            RecoveryBundle.CreatePrivateDirectory(BackupDirectory);
+            PrivateFiles.CreateDirectory(BackupDirectory);
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(BackupDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             var lockOptions = new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None };
             if (!OperatingSystem.IsWindows()) lockOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             using var processLock = new FileStream(Path.Combine(BackupDirectory, ".lock"), lockOptions);
             temporary = Path.Combine(BackupDirectory, ".pending-" + Guid.NewGuid().ToString("N"));
-            RecoveryBundle.CreatePrivateDirectory(temporary);
+            PrivateFiles.CreateDirectory(temporary);
             var missing = new List<string>();
             var sources = EnumerateSources(missing);
+            RecoveryBundle.ValidateRoster(sources.Select(source => source.ArchivePath));
             var captureDirectory = Path.Combine(temporary, "capture");
-            RecoveryBundle.CreatePrivateDirectory(captureDirectory);
+            PrivateFiles.CreateDirectory(captureDirectory);
             // SQLite's online backup API captures committed WAL data; copying the live .db would not.
             var capturedDatabase = await Task.Run(() => database.BackupDatabase(captureDirectory, "snapshot_", 1), ct);
             var dbInfo = new FileInfo(capturedDatabase);
@@ -59,7 +60,8 @@ public sealed class RecoveryBackupService(DatabaseManager database, string conte
 
             // Capture first, then compress only private immutable copies. Live ledgers
             // must not stay unchanged throughout compression and archive verification.
-            var captured = new List<SourceFile>();
+            var buffer = new byte[81920];
+            var captured = new List<SourceFile>(sources.Count);
             foreach (var source in sources)
             {
                 ct.ThrowIfCancellationRequested();
@@ -69,11 +71,17 @@ public sealed class RecoveryBackupService(DatabaseManager database, string conte
                     continue;
                 }
                 var path = Path.Combine(captureDirectory, source.ArchivePath.Replace('/', Path.DirectorySeparatorChar));
-                RecoveryBundle.CreatePrivateDirectory(Path.GetDirectoryName(path)!);
-                await using (var input = new FileStream(source.Path, FileMode.Open, FileAccess.Read,
-                    FileShare.Read | FileShare.Delete, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
-                await using (var target = RecoveryBundle.CreatePrivateFile(path))
-                    await input.CopyToAsync(target, ct);
+                PrivateFiles.CreateDirectory(Path.GetDirectoryName(path)!);
+                try
+                {
+                    await using var input = OpenSource(source.Path);
+                    await using var target = PrivateFiles.CreateNew(path);
+                    await RecoveryBundle.CopyExactAsync(input, target, source.Length, buffer, ct);
+                }
+                catch (InvalidDataException)
+                {
+                    throw new SourceChangedException($"Recovery source '{source.ArchivePath}' changed size during capture.");
+                }
                 var info = new FileInfo(source.Path);
                 if (!info.Exists || info.Length != source.Length || info.LastWriteTimeUtc != source.LastWriteTimeUtc ||
                     new FileInfo(path).Length != source.Length)
@@ -90,18 +98,16 @@ public sealed class RecoveryBackupService(DatabaseManager database, string conte
             var created = clock.GetUtcNow();
             var archivePath = Path.Combine(temporary, "bundle.zip");
             var files = new List<RecoveryFile>();
-            await using (var output = RecoveryBundle.CreatePrivateFile(archivePath))
+            await using (var output = PrivateFiles.CreateNew(archivePath))
             {
                 using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
                 {
                     using var entryHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                    var buffer = new byte[81920];
                     foreach (var source in captured.OrderBy(file => file.ArchivePath, StringComparer.Ordinal))
                     {
                         ct.ThrowIfCancellationRequested();
-                        var entry = archive.CreateEntry(source.ArchivePath, CompressionLevel.Fastest);
-                        await using (var input = new FileStream(source.Path, FileMode.Open, FileAccess.Read,
-                            FileShare.Read | FileShare.Delete, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                        var entry = archive.CreateEntry(source.ArchivePath, CompressionFor(source.ArchivePath));
+                        await using (var input = OpenSource(source.Path))
                         await using (var target = entry.Open())
                             await RecoveryBundle.CopyExactAsync(input, target, source.Length, buffer, ct, entryHash);
                         files.Add(new RecoveryFile(source.ArchivePath, source.Length,
@@ -137,6 +143,17 @@ public sealed class RecoveryBackupService(DatabaseManager database, string conte
             finally { _gate.Release(); }
         }
     }
+
+    // Both passes use the same explicit copy buffer. Already compressed photos
+    // and submission ZIPs otherwise dominate the CPU cost of the nightly backup.
+    private static FileStream OpenSource(string path) => new(path, FileMode.Open, FileAccess.Read,
+        FileShare.Read | FileShare.Delete, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    private static CompressionLevel CompressionFor(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".webp" or ".png" or ".jpg" or ".jpeg" or ".avif" or ".zip" => CompressionLevel.NoCompression,
+        _ => CompressionLevel.Fastest
+    };
 
     private List<SourceFile> EnumerateSources(List<string> missing)
     {
@@ -177,7 +194,9 @@ public sealed class RecoveryBackupService(DatabaseManager database, string conte
             {
                 var relative = archivePath + "/" + Path.GetFileName(entry);
                 if ((File.GetAttributes(entry) & FileAttributes.Directory) != 0) AddDirectory(entry, relative, optional: false, suffix);
-                else if (suffix is null || entry.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) AddFile(entry, relative);
+                else if (!entry.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) &&
+                    (suffix is null || entry.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)))
+                    AddFile(entry, relative);
             }
         }
     }

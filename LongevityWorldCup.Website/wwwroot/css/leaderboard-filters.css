@@ -12,6 +12,10 @@
 
 .sidebar-grab { display: none; }
 
+#athleteLeaderboard .sidebar-heading button {
+    scroll-margin-block: 8px;
+}
+
 /* ===== Groups ===== */
 #athleteLeaderboard .sidebar-filter-list .filter-section {
     /* Its usual number of tiles, so groups on one row divide it fairly. */
@@ -153,6 +157,7 @@
 }
 
 #athleteLeaderboard .sidebar-filter-list .filter-section li > label:has(input:focus-visible) {
+    scroll-margin-block: 4px;
     outline: 2px solid var(--lwc-accent);
     outline-offset: 2px;
 }
@@ -365,8 +370,8 @@
        It shows as many rows as the window leaves room for above the first result. */
     #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list #flag-filter-section ul {
         max-height: clamp(var(--flag-list-min, 4.6rem), 100dvh - 48rem - var(--extra-filter-row, 0px), 11.5rem);
-        margin: -2px;
-        padding: 2px;
+        margin: -4px;
+        padding: 4px;
         overflow-y: auto;
         scrollbar-width: thin;
     }
@@ -394,9 +399,8 @@
 
         /* Its scrollbar stands in the deck's margin, so the flags keep the columns. */
         #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list #flag-filter-section ul {
-            grid-template-columns: repeat(4, calc((100cqi - 2rem - 32px) / 5));
+            grid-template-columns: repeat(4, minmax(0, calc((100cqi - 2rem - 32px) / 5)));
             margin-right: -14px;
-            padding-right: 0;
         }
 
         #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list .filter-section li { max-width: none; }
@@ -504,6 +508,11 @@
     #athleteLeaderboard .sidebar-filter-list .filter-section li > label {
         --emblem: clamp(24px, 1.5rem, 34px);
         padding: 4px 8px 4px 6px;
+    }
+
+    /* Edge tiles have no space for an outer ring in the sheet. */
+    #athleteLeaderboard .sidebar-filter-list .filter-section li > label:has(input:focus-visible) {
+        outline-offset: -2px;
     }
 
     #athleteLeaderboard .sidebar-filter-list .filter-label-copy {

@@ -13,6 +13,7 @@ public sealed class LeagueOgController(LeagueOgImageService leagueOgImages, Asse
     private readonly LeagueOgImageService _leagueOgImages = leagueOgImages;
 
     [HttpGet("{slug}.png")]
+    [HttpHead("{slug}.png")]
     public async Task<IActionResult> GetLeagueOgImage(string slug, CancellationToken ct)
     {
         if (!_leagueOgImages.IsConfigured)
@@ -42,6 +43,7 @@ public sealed class LeagueOgController(LeagueOgImageService leagueOgImages, Asse
     }
 
     [HttpGet("/og/leaderboard.png")]
+    [HttpHead("/og/leaderboard.png")]
     public async Task<IActionResult> GetLeaderboardOgImage(CancellationToken ct)
     {
         if (!TryResolve(out var payload)) return NotFound();
@@ -50,14 +52,7 @@ public sealed class LeagueOgController(LeagueOgImageService leagueOgImages, Asse
 
     private async Task<IActionResult> RenderAsync(LeagueOgImageService.LeagueOgPayload payload, CancellationToken ct)
     {
-
         var path = await _leagueOgImages.EnsureRenderedImageAsync(payload, ct);
-        if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
-            return NotFound();
-
-        Response.Headers.CacheControl = Request.Query["v"] == payload.Signature
-            ? "public, max-age=31536000, immutable"
-            : "public, max-age=0, must-revalidate";
-        return PhysicalFile(path, "image/png");
+        return ShareCardResponse.Png(HttpContext, path, payload.Signature);
     }
 }

@@ -84,14 +84,13 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
     internal IReadOnlyList<PendingSocialDelivery> GetPending(string platform, bool customOnly, DateTimeOffset now) => db.Run(sqlite =>
     {
         using var cmd = sqlite.CreateCommand();
-        cmd.CommandText = """
+        cmd.CommandText = $"""
             SELECT e.Id, e.Type, e.Text, e.OccurredAt, e.Relevance, e.VisibleOnWebsite,
                    COALESCE(d.AttemptCount, 0), d.RecordKey, d.RecordJson, d.FirstAttemptAtUtc,
-                   CASE WHEN e.VisibleOnWebsite = 0 AND
-                     (e.XSkipReason = 'MissingAthlete' OR e.ThreadsSkipReason = 'MissingAthlete' OR e.FacebookSkipReason = 'MissingAthlete')
-                     THEN 1 ELSE 0 END
+                   {EventDataService.HiddenForMissingAthleteSql}
             FROM Events e LEFT JOIN SocialDeliveries d ON d.EventId = e.Id AND d.Platform = @platform
             WHERE (d.Status IS NULL OR d.Status = 'pending')
+              AND {EventDataService.DeliverableEvent}
               AND (d.NextAttemptAtUtc IS NULL OR d.NextAttemptAtUtc <= @now)
             """;
         // A custom announcement needs an explicit Telegram target, even for imported events.
@@ -110,8 +109,7 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
                   )
                 """;
         }
-        if (customOnly || platform == Telegram)
-            cmd.Parameters.AddWithValue("@custom", (int)EventType.CustomEvent);
+        cmd.Parameters.AddWithValue("@custom", (int)EventType.CustomEvent);
         cmd.Parameters.AddWithValue("@platform", platform);
         cmd.Parameters.AddWithValue("@now", Timestamp(now));
         using var reader = cmd.ExecuteReader();
@@ -241,6 +239,7 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
                 FirstAttemptAtUtc = CASE WHEN @clear = 1 THEN NULL ELSE SocialDeliveries.FirstAttemptAtUtc END,
                 UpdatedAtUtc = @now
             WHERE (@status NOT IN ('review', 'pending') OR SocialDeliveries.Status = 'pending')
+              AND (@platform <> 'webpush' OR SocialDeliveries.Status = 'pending')
               AND (@unattempted = 0 OR (SocialDeliveries.Status = 'pending' AND SocialDeliveries.FirstAttemptAtUtc IS NULL));
             """;
         cmd.Parameters.AddWithValue("@id", id);

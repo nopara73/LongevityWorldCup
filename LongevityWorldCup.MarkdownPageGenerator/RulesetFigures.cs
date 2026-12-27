@@ -8,9 +8,11 @@ using System.Text.RegularExpressions;
 internal static partial class RulesetFigures
 {
     public static string Draw(string html) => DiagramImage().Replace(html, image =>
-        Figures.TryGetValue(image.Groups["src"].Value, out var figure)
-            ? $"<figure class=\"ruleset-figure ruleset-figure--{figure.Kind}\" role=\"img\" aria-label=\"{image.Groups["alt"].Value}\">\n<div class=\"rf-drawing\" aria-hidden=\"true\">\n{figure.Html}\n</div>\n</figure>"
-            : image.Value);
+    {
+        if (!Figures.TryGetValue(image.Groups["src"].Value, out var figure)) return image.Value;
+        var drawing = $"<figure class=\"ruleset-figure ruleset-figure--{figure.Kind}\" role=\"img\" aria-label=\"{image.Groups["alt"].Value}\">\n<div class=\"rf-drawing\" aria-hidden=\"true\">\n{figure.Html}\n</div>\n</figure>";
+        return figure.Kind == "steps" ? $"<a class=\"rs-figure-link\" href=\"/play\">{drawing}</a>" : drawing;
+    });
 
     private sealed record Figure(string Kind, string Html);
 

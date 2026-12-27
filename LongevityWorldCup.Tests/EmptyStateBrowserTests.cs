@@ -102,7 +102,9 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         {
             await page.EvaluateAsync(watchArrival, new[] { ".no-results-empty-state", ".no-results-empty-state .show-all-athletes-btn" });
             await search.ClickAsync();
-            await search.PressSequentiallyAsync("zzqx");
+            // One input creates the first miss. Typing its letters across frames
+            // can already trigger a shake before we start counting revisions.
+            await search.FillAsync("zzqx");
             Assert.Equal(new[] { 1, 1, 1, 1 }, await page.EvaluateAsync<int[]>(arrival));
             var host = page.Locator(".no-results-empty-state");
             await host.EvaluateAsync("e => window.reviewEmptyHost = e");
@@ -142,7 +144,7 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         await page.Locator("label[for=group-flags]").ClickAsync();
         await page.EvaluateAsync(watchArrival, new[] { ".flag-empty", ".clear-icon.visible" });
         await search.ClickAsync();
-        await search.PressSequentiallyAsync("zzqx");
+        await search.FillAsync("zzqx");
         Assert.Equal(new[] { 1, 1, 1, 1 }, await page.EvaluateAsync<int[]>(arrival));
         await search.PressSequentiallyAsync("qq");
         await page.WaitForFunctionAsync("() => document.querySelector('.flag-empty .lwc-empty__float').getAnimations().some(a => !(a instanceof CSSAnimation || a instanceof CSSTransition))");

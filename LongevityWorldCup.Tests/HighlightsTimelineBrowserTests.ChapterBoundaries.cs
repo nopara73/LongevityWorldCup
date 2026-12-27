@@ -8,10 +8,11 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class HighlightsTimelineBrowserTests
 {
     [Theory]
-    [InlineData(1440, 900, 100)]
-    [InlineData(390, 844, 100)]
-    [InlineData(320, 640, 200)]
-    public async Task Chapters_KeepKeyboardTargetsClearOfBothStickyBands(int width, int height, int percent)
+    [InlineData(1440, 900, 100, false)]
+    [InlineData(390, 844, 100, false)]
+    [InlineData(320, 640, 200, false)]
+    [InlineData(320, 640, 200, true)]
+    public async Task Chapters_KeepKeyboardTargetsClearOfBothStickyBands(int width, int height, int percent, bool sameFrame)
     {
         var events = Enumerable.Range(0, 72).Select(i => new
         {
@@ -23,8 +24,22 @@ public sealed partial class HighlightsTimelineBrowserTests
         await page.Locator("tr.main-row[data-event-id='focus-71']").WaitForAsync(new() { State = WaitForSelectorState.Attached });
         await page.EvaluateAsync("p => document.documentElement.style.fontSize=`${p}%`", percent);
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-        await page.Locator("tr.main-row[data-event-id='focus-32'] .custom-event-expander").FocusAsync();
-        await page.EvaluateAsync("() => { const row=document.querySelector('tr.main-row[data-event-id=\"focus-32\"]'); scrollTo({top:scrollY+row.getBoundingClientRect().top-140,behavior:'instant'}); }");
+        // An offscreen month may still have its old heading measurement. Start
+        // inside keydown to exercise native Tab before the first resize delivery.
+        if (!sameFrame) await page.Locator("tr.main-row[data-event-id='focus-32'] .custom-event-expander").FocusAsync();
+        await page.EvaluateAsync("""
+            sameFrame => {
+                const row = document.querySelector('tr.main-row[data-event-id="focus-32"]');
+                const position = () => scrollTo({top: scrollY + row.getBoundingClientRect().top - 140, behavior: 'instant'});
+                if (!sameFrame) return position();
+                document.addEventListener('keydown', function start(event) {
+                    if (event.key !== 'Tab') return;
+                    document.removeEventListener('keydown', start);
+                    row.querySelector('.custom-event-expander').focus();
+                    position();
+                });
+            }
+            """, sameFrame);
         for (var i = 0; i < 10; i++)
         {
             await page.Keyboard.PressAsync("Shift+Tab");
@@ -34,10 +49,11 @@ public sealed partial class HighlightsTimelineBrowserTests
                 () => {
                     const button=document.activeElement, box=button.getBoundingClientRect();
                     const hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
-                    return button.matches('.custom-event-expander')&&button.contains(hit);
+                    // Going back past a month's first story reaches the calendar button on its pinned band.
+                    return button.matches('.custom-event-expander, tr.events-month-row.is-pinned .events-month-calendar')&&button.contains(hit);
                 }
                 """);
-            Assert.True(visible, $"{width}px {percent}%: keyboard target {i} is covered by a sticky band.");
+            Assert.True(visible, $"{width}px {percent}% (same frame {sameFrame}): keyboard target {i} is covered by a sticky band.");
         }
     }
 

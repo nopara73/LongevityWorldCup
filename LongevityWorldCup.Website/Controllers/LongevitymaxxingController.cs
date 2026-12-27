@@ -49,6 +49,15 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
         }
     }
 
+    [HttpPost("discussion/search")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public IActionResult SearchDiscussion([FromBody] LongevitymaxxingDiscussionSearchRequest request)
+    {
+        try { return Ok(_challenge.SearchDiscussion(request)); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
     [HttpPost("discussion/thread")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public IActionResult GetPrivateDiscussionThread([FromBody] LongevitymaxxingDiscussionThreadRequest request)

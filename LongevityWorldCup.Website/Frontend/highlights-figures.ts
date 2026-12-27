@@ -59,8 +59,8 @@
         void Promise.allSettled(animations.map(animation => animation.finished)).then(() => running.delete(figure));
     }
 
-    reduced.addEventListener("change", () => {
-        if (reduced.matches) running.forEach(animations => animations.forEach(animation => animation.cancel()));
+    window.matchMedia(reduced.media).addEventListener("change", event => {
+        if (event.matches) running.forEach(animations => animations.forEach(animation => animation.cancel()));
     });
 
     function meet(figure: Element): void {

@@ -197,31 +197,24 @@ public sealed class PlayAthleteFlowBrowserTests(
         await Assertions.Expect(page.Locator("#playConfirmAthleteBtn")).ToBeDisabledAsync();
     }
 
-    [Fact]
-    public async Task PlayForwardActions_KeepTheirGreenNavigationCue()
+    [Theory]
+    [InlineData(ColorScheme.Light)]
+    [InlineData(ColorScheme.Dark)]
+    public async Task PlayForwardActions_KeepTheirGreenNavigationCue(ColorScheme theme)
     {
-        var app = App;
-        var browser = Browser;
-        await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
         {
-            BaseURL = app.BaseAddress.ToString(),
-            Locale = "en-US",
-            ViewportSize = new ViewportSize { Width = 1280, Height = 900 }
+            ViewportSize = new() { Width = 1280, Height = 900 },
+            ColorScheme = theme,
+            ReducedMotion = ReducedMotion.Reduce
         });
-        await BrowserTestApp.RouteExternalResourcesAsync(context);
-
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/play", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.WaitForFunctionAsync(
-            "() => !document.getElementById('newGameBtn').disabled && getComputedStyle(document.getElementById('newGameBtn')).backgroundColor === 'rgb(31, 122, 56)'");
-
-        await ExpectGreenPlayActionAsync(page.Locator("#newGameBtn"));
-
-        await page.Locator("#newGameBtn").ClickAsync();
+        await page.GotoAsync("/play", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var start = page.Locator("#newGameBtn");
+        await ExpectGreenPlayActionAsync(start);
+        await start.ClickAsync();
         await page.WaitForDomContentLoadedUrlAsync("**/join");
-        await page.WaitForFunctionAsync(
-            "() => !document.getElementById('joinGoProButton').disabled && getComputedStyle(document.getElementById('joinGoProButton')).backgroundColor === 'rgb(31, 122, 56)'");
-
+        await page.Mouse.MoveAsync(0, 0);
         await ExpectGreenPlayActionAsync(page.Locator("#joinGoProButton"));
     }
 
@@ -1334,13 +1327,12 @@ public sealed class PlayAthleteFlowBrowserTests(
 
     private static async Task ExpectGreenPlayActionAsync(ILocator action)
     {
-        Assert.Contains("green", (await action.GetAttributeAsync("class"))?.Split(' ') ?? []);
-        Assert.Equal(
-            "rgb(31, 122, 56)",
-            await action.EvaluateAsync<string>("element => getComputedStyle(element).backgroundColor"));
-        Assert.Equal(
-            "rgb(255, 255, 255)",
-            await action.EvaluateAsync<string>("element => getComputedStyle(element).color"));
+        await Assertions.Expect(action).ToBeEnabledAsync();
+        await Assertions.Expect(action).ToHaveCSSAsync("background-color", "rgb(31, 122, 56)");
+        await Assertions.Expect(action).ToHaveCSSAsync("color", "rgb(255, 255, 255)");
+        await action.HoverAsync();
+        await Assertions.Expect(action).ToHaveCSSAsync("background-color", "rgb(23, 97, 45)");
+        await Assertions.Expect(action).ToHaveCSSAsync("color", "rgb(255, 255, 255)");
     }
 
     private static async Task ExpectNoPlayPanelTransitionAsync(IPage page)

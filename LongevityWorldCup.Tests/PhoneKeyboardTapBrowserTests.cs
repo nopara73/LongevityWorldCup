@@ -17,6 +17,78 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
     });
 
     [Fact]
+    public async Task AthleteFinder_ResizeFollowsOnlyTheKeyboardSelection()
+    {
+        await using var context = await PhoneAsync();
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/athlete/michael-lustgarten");
+        var opener = page.Locator(".modal-content > .athlete-steps .athlete-find");
+        await opener.PressAsync("Enter");
+        var input = page.Locator("#athleteFinderSearch");
+        await Assertions.Expect(input).ToBeFocusedAsync();
+        for (var i = 0; i < 15; i++) await page.Keyboard.PressAsync("ArrowDown");
+        await AssertSuggestionSurvivesResizeAsync(input, page.Locator("#athleteFinderList"));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(opener).ToBeFocusedAsync();
+    }
+
+    internal static async Task AssertSuggestionSurvivesResizeAsync(ILocator input, ILocator list)
+    {
+        var page = input.Page;
+        var id = await input.GetAttributeAsync("aria-activedescendant");
+        Assert.False(string.IsNullOrEmpty(id));
+        var active = list.Locator($"[id='{id}']");
+        await Assertions.Expect(active).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await AssertAboveKeyboardAsync(input, active);
+        await page.SetViewportSizeAsync(390, 390);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(input).ToBeFocusedAsync();
+        await Assertions.Expect(input).ToHaveAttributeAsync("aria-activedescendant", id!);
+        await Assertions.Expect(active).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await Assertions.Expect(input).ToBeInViewportAsync(new() { Ratio = 0.99f });
+
+        // The field still owns focus while the reader browses other results.
+        Assert.True(await list.EvaluateAsync<bool>("e => e.scrollTop > 0"));
+        await list.EvaluateAsync("e => e.scrollTop = 0");
+        await page.SetViewportSizeAsync(390, 350);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.Equal(0, await list.EvaluateAsync<double>("e => e.scrollTop"));
+        await Assertions.Expect(input).ToHaveAttributeAsync("aria-activedescendant", id!);
+        await page.Keyboard.PressAsync("ArrowDown");
+        var next = await input.GetAttributeAsync("aria-activedescendant");
+        Assert.NotEqual(id, next);
+        await Assertions.Expect(list.Locator($"[id='{next}']")).ToBeInViewportAsync(new() { Ratio = 0.99f });
+    }
+
+    internal static async Task AssertAboveKeyboardAsync(ILocator input, ILocator option)
+    {
+        // A soft keyboard can leave both the layout viewport and vh unchanged.
+        var page = input.Page;
+        await SetKeyboardViewportAsync(page, 310);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(input).ToBeFocusedAsync();
+        foreach (var item in new[] { input, option })
+        {
+            await Assertions.Expect(item).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            Assert.True(await item.EvaluateAsync<bool>("""
+                el => {
+                    const r = el.getBoundingClientRect();
+                    const hit = y => el.contains(document.elementFromPoint(r.x + r.width / 2, y));
+                    return r.bottom <= visualViewport.height + 1 && hit(r.top + 3) && hit(r.bottom - 3);
+                }
+                """), $"Keyboard or header covers {item}");
+        }
+        await page.EvaluateAsync("""
+            () => {
+                delete visualViewport.height;
+                delete visualViewport.offsetTop;
+                visualViewport.dispatchEvent(new Event('resize'));
+            }
+            """);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+    }
+
+    [Fact]
     public async Task SingleMatch_ClosingKeyboardDoesNotTurnRankTapIntoSort()
     {
         await using var context = await PhoneAsync();

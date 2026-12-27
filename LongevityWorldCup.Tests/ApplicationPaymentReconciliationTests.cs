@@ -129,6 +129,87 @@ public sealed class ApplicationPaymentReconciliationTests
         Assert.Equal(1, fixture.Provider.CreateCalls);
     }
 
+    [Theory]
+    [InlineData("invalid-json")]
+    [InlineData("wrong-order")]
+    [InlineData("different-invoice")]
+    [InlineData("ambiguous-send")]
+    [InlineData("unpaid-evidence")]
+    public async Task InconsistentPayment_CannotNotifyOrPreventASeparateOrderFromSettling(string fault)
+    {
+        using var f = new Fixture();
+        f.Register();
+        f.Database.Run(db =>
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = fault switch
+            {
+                "invalid-json" => "UPDATE ApplicationPayments SET Data='{';",
+                "wrong-order" => "UPDATE ApplicationPayments SET Data=json_set(Data,'$.OrderId','other');",
+                "different-invoice" => "UPDATE ApplicationPayments SET Data=json_set(Data,'$.InvoiceId','other');",
+                "ambiguous-send" => "UPDATE ApplicationPayments SET State='Sending';",
+                _ => "UPDATE ApplicationPayments SET Data=json_set(Data,'$.PaidInvoice',json($unpaid));"
+            };
+            if (fault == "unpaid-evidence")
+                command.Parameters.AddWithValue("$unpaid", System.Text.Json.JsonSerializer.Serialize(Paid with { IsPaid = false }));
+            command.ExecuteNonQuery();
+        });
+        f.Store.Register(f.Config, Request("order-2"), f.Clock.GetUtcNow().AddMinutes(-1));
+        f.Store.AttachInvoice("order-2", "invoice-2");
+
+        await f.Reconciler().RunOnceAsync();
+
+        Assert.Equal("invoice-2", Assert.Single(f.Mail.Sent).InvoiceId);
+        Assert.Equal(1, f.Provider.LookupCalls);
+        Assert.Equal("Sent", f.Store.GetByOrder("order-2")!.State);
+        Assert.Throws<InvalidDataException>(() => f.Store.GetByInvoice("invoice-1"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConflictingRecoveryDoesNotRebindInvoicesOrBlockTheNextOrder(bool attachmentWon)
+    {
+        using var fixture = new Fixture();
+        fixture.Store.Register(fixture.Config, Request("conflict"), fixture.Clock.GetUtcNow().AddMinutes(-3));
+        fixture.Register();
+        fixture.Provider.Recovery = order =>
+        {
+            if (attachmentWon) fixture.Store.AttachInvoice(order, "direct");
+            return new(true, attachmentWon ? "inconsistent" : "invoice-1", null);
+        };
+
+        await fixture.Reconciler().RunOnceAsync();
+
+        Assert.Equal("order-1", Assert.Single(fixture.Mail.Sent).OrderId);
+        var disputed = fixture.Store.GetByOrder("conflict")!;
+        Assert.Equal(attachmentWon ? "direct" : null, disputed.InvoiceId);
+        Assert.Equal(1, disputed.Failures);
+        Assert.Null(disputed.PaidInvoice);
+        Assert.Equal("Pending", disputed.State);
+
+        fixture.Restart();
+        fixture.Provider.Recovery = _ => new(true, "corrected", null);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        await fixture.Reconciler().RunOnceAsync();
+        Assert.Equal(attachmentWon ? "direct" : "corrected", fixture.Mail.Sent.Last().InvoiceId);
+        Assert.Equal(2, fixture.Mail.Sent.Count);
+    }
+
+    [Fact]
+    public async Task LegacyNotificationMarkersMatchTheExactProviderInvoice()
+    {
+        using var fixture = new Fixture();
+        fixture.Register();
+        var folder = Directory.CreateDirectory(Path.Combine(fixture.Environment.ContentRootPath, "AppData"));
+        await File.WriteAllTextAsync(Path.Combine(folder.FullName, "paid-invoice-email-sent.txt"), "Invoice-1\n");
+
+        await fixture.Reconciler().RunOnceAsync();
+
+        Assert.Equal("invoice-1", Assert.Single(fixture.Mail.Sent).InvoiceId);
+        Assert.Equal("Sent", fixture.Store.GetByInvoice("invoice-1")!.State);
+    }
+
     [Fact]
     public void InvoiceAttachmentRacingRecovery_IsPreservedAndCannotBeRebound()
     {
@@ -164,7 +245,7 @@ public sealed class ApplicationPaymentReconciliationTests
     {
         using var fixture = new Fixture();
         fixture.Register();
-        fixture.Provider.Lookup = _ => BtcpayInvoiceLookupResult.Failure("provider temporarily unavailable");
+        fixture.Provider.Lookup = _ => BtcpayInvoiceLookupResult.Failure("provider temporarily unavailable for private@example.test");
         await fixture.Reconciler().RunOnceAsync();
         Assert.Empty(fixture.Mail.Sent);
         Assert.Equal(1, fixture.Store.GetByInvoice("invoice-1")!.Failures);
@@ -174,8 +255,10 @@ public sealed class ApplicationPaymentReconciliationTests
         fixture.Restart();
         fixture.Clock.Advance(TimeSpan.FromMinutes(2));
         fixture.Provider.Lookup = _ => Paid;
-        fixture.Mail.Deliver = (_, _, _) => throw new IOException("SMTP connection unavailable, before transmission.");
+        fixture.Mail.Deliver = (_, _, _) => throw new IOException("SMTP connection unavailable for private@example.test.");
         await fixture.Reconciler().RunOnceAsync();
+        Assert.Contains(fixture.Log.Messages, entry => entry.Contains(nameof(IOException), StringComparison.Ordinal));
+        Assert.DoesNotContain(fixture.Log.Messages, entry => entry.Contains("private@example.test", StringComparison.Ordinal));
         Assert.NotNull(fixture.Store.GetByInvoice("invoice-1")!.PaidInvoice);
         Assert.Equal("Pending", fixture.Store.GetByInvoice("invoice-1")!.State);
 
@@ -343,6 +426,33 @@ public sealed class ApplicationPaymentReconciliationTests
     }
 
     [Fact]
+    public async Task PaymentStatus_ReportsProviderConfirmationEvenWithUnreadableNotificationData()
+    {
+        await using var factory = new TestWebApplicationFactory(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IBtcpayInvoiceClient>();
+            services.AddSingleton<IBtcpayInvoiceClient>(new FakeProvider());
+        }));
+        using var client = factory.CreateClient();
+        var store = factory.Services.GetRequiredService<ApplicationPaymentStore>();
+        store.Register(new FixtureConfig(), Request("order-1"), DateTimeOffset.UtcNow);
+        store.AttachInvoice("order-1", "invoice-1");
+        factory.Services.GetRequiredService<DatabaseManager>().Run(db =>
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = "UPDATE ApplicationPayments SET Data='{' WHERE OrderId='order-1';";
+            command.ExecuteNonQuery();
+        });
+
+        using var response = await client.PostAsJsonAsync("/api/application/payment-status",
+            new PaymentStatusRequest { InvoiceId = "invoice-1" });
+        response.EnsureSuccessStatusCode();
+        var status = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(status.GetProperty("isPaid").GetBoolean());
+        Assert.False(status.GetProperty("alreadyNotified").GetBoolean());
+    }
+
+    [Fact]
     public async Task RepeatedConcurrentBrowserCallbacks_CannotSendOrQueueHistoricalMailOrSpoofIdentity()
     {
         var provider = new FakeProvider();
@@ -400,6 +510,7 @@ public sealed class ApplicationPaymentReconciliationTests
         public ApplicationPaymentStore Store { get; private set; }
         public FakeProvider Provider { get; } = new();
         public FakeMail Mail { get; } = new();
+        public EmailTestLogger<ApplicationPaymentReconciler> Log { get; } = new();
         public ManualClock Clock { get; } = new();
         public Config Config { get; } = new FixtureConfig();
         public TestEnvironment Environment { get; }
@@ -425,7 +536,7 @@ public sealed class ApplicationPaymentReconciliationTests
         }
 
         public ApplicationPaymentReconciler Reconciler(ApplicationPaymentStore? store = null) => new(store ?? Store, Provider, Mail, Config,
-            Environment, NullLogger<ApplicationPaymentReconciler>.Instance, Clock);
+            Environment, Log, Clock);
 
         public async Task<(bool Success, string? CheckoutLink, string? InvoiceId, string? Error)> CreateThroughController(bool result = false)
         {

@@ -92,6 +92,51 @@ public sealed class SiteStatisticsServiceTests
     }
 
     [Fact]
+    public async Task DashboardReadsCommittedEventsWhileAWriteIsInProgress()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
+        await using var cleanup = new TempDatabaseCleanup(dbPath);
+        using var database = new DatabaseManager(dbPath: dbPath);
+        var service = new SiteStatisticsService(database, NullLogger<SiteStatisticsService>.Instance);
+        var query = new SiteStatisticsDashboardQuery();
+        await service.GetDashboardAsync(query);
+
+        var now = DateTimeOffset.UtcNow.AddMinutes(-1);
+        InsertDashboardEvent(database, now, "first", "committed", "site");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writer = database.RunAsync(async sqlite =>
+        {
+            using var transaction = sqlite.BeginTransaction();
+            InsertDashboardEvent(database, now, "second", "pending", "site");
+            await release.Task;
+            transaction.Commit();
+        });
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var dashboard = await service.GetDashboardAsync(query, timeout.Token);
+            Assert.Equal("committed", Assert.Single(dashboard.Events).EventName);
+            Assert.Equal(1, dashboard.TrafficSummary.Totals.Events);
+            var page = await service.GetDashboardEventsPageAsync(new()
+            {
+                FromUtc = now.AddMinutes(-1),
+                ToUtc = now.AddMinutes(1)
+            }, timeout.Token);
+            Assert.Equal("committed", Assert.Single(page.Events).EventName);
+        }
+        finally
+        {
+            release.SetResult();
+            await writer;
+        }
+
+        var updated = await service.GetDashboardAsync(query);
+        Assert.Equal(2, updated.TrafficSummary.Totals.Events);
+        Assert.Contains(updated.Events, e => e.EventName == "pending");
+    }
+
+    [Fact]
     public async Task CancelledDashboardRead_PreservesUncommittedEventsForTheNextFlush()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
@@ -241,6 +286,60 @@ public sealed class SiteStatisticsServiceTests
         });
         var legacy = Assert.Single((await service.GetDashboardAsync(query)).Events).Metadata;
         Assert.Equal(current.ToArray(), legacy.ToArray());
+    }
+
+    [Fact]
+    public async Task AnalyticsDiscardsPrivateLabelsAndUrlFragmentsBeforeStoringEventsOrFirstTouch()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
+        await using var cleanup = new TempDatabaseCleanup(dbPath);
+        using var database = new DatabaseManager(dbPath: dbPath);
+        var service = new SiteStatisticsService(database, NullLogger<SiteStatisticsService>.Instance);
+        const string address = "privacyprobe@example.test";
+        var context = new DefaultHttpContext();
+        await service.RecordClientEventAsync(new SiteStatisticsEventRequest
+        {
+            EventName = address, SessionId = "invalid-name"
+        }, context);
+        await service.RecordClientEventAsync(new SiteStatisticsEventRequest
+        {
+            EventName = "site_page_viewed",
+            SessionId = "private-fields",
+            Route = "/athlete#privacyprobe?utm_source=privacyprobe",
+            LandingRoute = "/join?campaign=spring&privacyprobe@example.test=1#more&utm_medium=privacyprobe",
+            Source = address,
+            Component = address,
+            Step = address,
+            ErrorCode = address,
+            Metadata = new Dictionary<string, JsonElement>
+            {
+                [address] = JsonSerializer.SerializeToElement("included"),
+                ["bucket"] = JsonSerializer.SerializeToElement("public")
+            }
+        }, context);
+
+        var dashboard = await service.GetDashboardAsync(new());
+        var ev = Assert.Single(dashboard.Events);
+        Assert.Equal("/athlete", ev.Route);
+        Assert.Equal("/join?campaign=redacted", ev.LandingRoute);
+        Assert.Equal("spring", ev.FirstCampaign);
+        Assert.Null(ev.FirstUtmMedium);
+        Assert.Equal("public", Assert.Single(ev.Metadata).Value);
+        Assert.DoesNotContain("privacyprobe", JsonSerializer.Serialize(dashboard), StringComparison.OrdinalIgnoreCase);
+
+        database.Run(sqlite =>
+        {
+            foreach (var table in new[] { "SiteStatisticEvents", "SiteStatisticSessions" })
+            {
+                using var cmd = sqlite.CreateCommand();
+                cmd.CommandText = $"SELECT * FROM {table}";
+                using var reader = cmd.ExecuteReader();
+                Assert.True(reader.Read());
+                for (var i = 0; i < reader.FieldCount; i++)
+                    Assert.DoesNotContain("privacyprobe", reader.GetValue(i).ToString()!, StringComparison.OrdinalIgnoreCase);
+                Assert.False(reader.Read());
+            }
+        });
     }
 
     [Fact]

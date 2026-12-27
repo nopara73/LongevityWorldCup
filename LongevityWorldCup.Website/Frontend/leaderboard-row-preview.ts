@@ -24,6 +24,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     document.body.append(peekRegion);
     let peekTimer = 0;
     let peekRow: HTMLTableRowElement | null = null;
+    let openedByTouch = false;
     let pendingPeekRow: HTMLTableRowElement | null = null;
     let peekContentKey = "";
     let refreshing = false;
@@ -223,6 +224,9 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         const topEdge = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(row) ?? 0) + 8;
         const bottomEdge = (window.lwcPopupBottom?.(row) ?? window.innerHeight) - 8;
         if (rowBox.bottom <= topEdge || rowBox.top >= bottomEdge) { hidePeek(); return; }
+        // The full-height measurement can clamp the reader's position before
+        // we know how much room remains on the chosen side of the row.
+        const scrollTop = peek.scrollTop;
         peek.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
         peek.style.maxWidth = "";
         const preferred = peek.offsetWidth;
@@ -250,6 +254,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             }
         }
         const top = placeBelow ? rowBox.bottom + 8 : rowBox.top - height - 8;
+        if (scrollTop) peek.scrollTop = scrollTop;
         peekRegion.classList.toggle("to-right", right);
         peekRegion.classList.toggle("below", placeBelow);
         peekRegion.style.left = left + "px";
@@ -272,6 +277,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (peek.contains(document.activeElement) && link?.isConnected) link.focus({ preventScroll: true });
         link?.removeAttribute("aria-details");
         peekRow = null;
+        openedByTouch = false;
         peek.classList.remove("is-open");
         peek.hidden = true;
         peek.replaceChildren();
@@ -292,7 +298,8 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (peekRow && !rowAvailable(peekRow)) closeCard();
     }
 
-    function showPeek(row: HTMLTableRowElement, clientX?: number): void {
+    function showPeek(row: HTMLTableRowElement, source: "mouse" | "touch" | "keyboard"): void {
+        const clientX = source === "mouse" ? pointerX : undefined;
         cancelPeekTimer();
         if (!rowAvailable(row) || (clientX !== undefined && !row.matches(":hover")) || !fillPeek(row)) {
             hidePeek();
@@ -303,6 +310,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (peekRow !== row) peek.scrollTop = 0;
         peek.classList.add("is-open");
         peekRow = row;
+        openedByTouch = source === "touch";
         rememberPeekScroll();
         row.querySelector(".athlete-name")?.setAttribute("aria-details", peek.id);
         placePeek(row, clientX);
@@ -327,7 +335,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         rememberPeekScroll();
         peekTimer = window.setTimeout(() => {
             pendingPeekRow = null;
-            showPeek(row, pointerX);
+            showPeek(row, "mouse");
         }, peek.hidden ? 420 : 160);
     }, { passive: true });
     function schedulePeekDismiss(event: PointerEvent): void {
@@ -342,25 +350,40 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     peekRegion.addEventListener("pointerleave", schedulePeekDismiss);
     // A finger can inspect the rank or score directly. The name, portrait and
     // remaining row area retain their usual one-tap profile action.
+    const previewCells = ".rank-td, .age-reduction-td";
+    let touchRelease: Element | null = null;
+    table.addEventListener("pointerup", event => {
+        // WebKit can label the click following a finger release as a mouse
+        // click. Only match that release within its original rank or score.
+        touchRelease = event.pointerType === "touch" && event.target instanceof Element
+            ? event.target.closest(previewCells) : null;
+    }, true);
     table.addEventListener("click", event => {
-        if (document.documentElement.dataset["lwcInput"] !== "touch" || !(event.target instanceof Element)
-            || event.target.closest("a, button") || !event.target.closest(".rank-td, .age-reduction-td")) return;
-        const row = event.target.closest<HTMLTableRowElement>(rowSelector);
+        const released = touchRelease;
+        touchRelease = null;
+        if (!(event.target instanceof Element) || event.target.closest("a, button")) return;
+        const cell = event.target.closest(previewCells);
+        if (!cell) return;
+        const input = event instanceof PointerEvent && event.pointerType
+            ? event.pointerType : document.documentElement.dataset["lwcInput"];
+        if (input !== "touch" && !(input === "mouse" && event.detail > 0 && cell === released)) return;
+        const row = cell.closest<HTMLTableRowElement>(rowSelector);
         if (!row) return;
         event.stopPropagation();
-        showPeek(row);
+        showPeek(row, "touch");
     }, true);
-    // Returning focus after closing a full profile isn't a request to
-    // open a second overlay. Normal Tab navigation still shows previews.
+    // Restoring focus after a profile or unfolding ranks should leave the
+    // board readable. Normal Tab navigation still shows previews.
     const profile = document.getElementById("detailsModal");
     let returningToBoard = false;
     profile?.addEventListener("athlete-dialog-closing", () => { returningToBoard = true; });
     profile?.addEventListener("athlete-dialog-closed", () => { returningToBoard = false; });
     table.addEventListener("focusin", event => {
+        if (event.relatedTarget instanceof Element && event.relatedTarget.closest(".leaderboard-fold[hidden]")) return;
         if (returningToBoard || !(event.target instanceof Element) || !event.target.matches(".athlete-name:focus-visible")
             || document.documentElement.dataset["lwcInput"] === "touch") return;
         const row = event.target.closest<HTMLTableRowElement>(rowSelector);
-        if (row && row !== peekRow) showPeek(row);
+        if (row && row !== peekRow) showPeek(row, "keyboard");
     });
     table.addEventListener("focusout", event => { if (!peekRegion.contains(event.relatedTarget as Node | null)) hidePeek(); });
     peekRegion.addEventListener("focusout", event => {
@@ -369,7 +392,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     document.addEventListener("pointerdown", event => { if (!peekRegion.contains(event.target as Node | null)) hidePeek(); }, true);
     function refitTouchPeek(): void {
         if (!peekRow && !pendingPeekRow) return;
-        if (peekRow && document.documentElement.dataset["lwcInput"] === "touch") placePeek(peekRow, placedAtX);
+        if (peekRow && openedByTouch) placePeek(peekRow, placedAtX);
         else hidePeek();
     }
     window.addEventListener("resize", refitTouchPeek);
@@ -377,15 +400,15 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     window.visualViewport?.addEventListener("scroll", refitTouchPeek);
     window.addEventListener("lwc:sticky-header-change", () => { if (peekRow) placePeek(peekRow, placedAtX); });
     window.addEventListener("pagehide", hidePeek);
-    finePointer.addEventListener("change", hidePeek);
+    window.matchMedia(finePointer.media).addEventListener("change", hidePeek);
     document.addEventListener("lwc:standings-ready", event => {
         if ((event as CustomEvent<{ selectionChanged: boolean }>).detail?.selectionChanged) { hidePeek(); return; }
         // A pull refresh replaces the rows. Keep a touch preview attached to
         // the same athlete, even when someone else now occupies that rank.
-        if (peekRow && !peekRow.isConnected && document.documentElement.dataset["lwcInput"] === "touch") {
+        if (peekRow && !peekRow.isConnected && openedByTouch) {
             const name = peekRow.dataset["athleteName"];
             const replacement = name && table.querySelector<HTMLTableRowElement>(`tr[data-athlete-name="${CSS.escape(name)}"]`);
-            if (replacement) showPeek(replacement);
+            if (replacement) showPeek(replacement, "touch");
             else hidePeek();
             return;
         }
@@ -403,7 +426,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             if (!peekRow || pendingPeekRow) return;
             if (!peekRow.getClientRects().length) { hidePeek(); return; }
             if (peekRegion.matches(":hover, :focus-within")) return;
-            if (peekRow.matches(":focus-within") || document.documentElement.dataset["lwcInput"] === "touch") placePeek(peekRow);
+            if (peekRow.matches(":focus-within") || openedByTouch) placePeek(peekRow);
             else if (peekRow.matches(":hover")) placePeek(peekRow, pointerX);
             else hidePeek();
         }).observe(table);

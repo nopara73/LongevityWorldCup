@@ -6,32 +6,25 @@ namespace LongevityWorldCup.Website.Business;
 public sealed partial class SiteStatisticsService
 {
     private static SiteStatisticsAiReport ReadAiReferrals(SqliteConnection sqlite, DateTimeOffset from,
-        DateTimeOffset to, SiteStatisticsDashboardQuery query)
+        DateTimeOffset to)
     {
         using var cmd = sqlite.CreateCommand();
-        cmd.CommandText = $$"""
-            SELECT {{EffectiveAiProviderSql}}, s.LandingRoute, {{EffectiveReferrerSql}}, s.FirstUtmSource,
+        cmd.CommandText = """
+            SELECT e.AiProvider, s.LandingRoute, e.Referrer, s.FirstUtmSource,
                    COUNT(*),
-                   SUM(CASE WHEN e.EventName IN ({{PageViewEventNamesSql}}) THEN 1 ELSE 0 END),
+                   SUM(e.PageView),
                    MAX(CASE WHEN e.EventName = 'calculator_used' THEN 1 ELSE 0 END),
                    MAX(CASE WHEN e.EventName = 'calculator_result_generated' THEN 1 ELSE 0 END),
                    MAX(CASE WHEN e.EventName = 'application_started' THEN 1 ELSE 0 END),
+                   MAX(CASE WHEN e.SubmissionKind = 'full-application' THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN e.SubmissionKind = 'full-application' THEN 1 ELSE 0 END),
                    MAX(CASE WHEN e.EventName = 'application_submit_succeeded'
-                             AND json_extract(CASE WHEN json_valid(e.MetadataJson) THEN e.MetadataJson ELSE '{}' END, '$.submissionKind') = 'full-application' THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN e.EventName = 'application_submit_succeeded'
-                             AND json_extract(CASE WHEN json_valid(e.MetadataJson) THEN e.MetadataJson ELSE '{}' END, '$.submissionKind') = 'full-application' THEN 1 ELSE 0 END),
-                   MAX(CASE WHEN e.EventName = 'application_submit_succeeded'
-                             AND coalesce(json_extract(CASE WHEN json_valid(e.MetadataJson) THEN e.MetadataJson ELSE '{}' END, '$.submissionKind'), 'unknown') = 'unknown' THEN 1 ELSE 0 END)
-            FROM SiteStatisticEvents e
+                             AND coalesce(e.SubmissionKind, 'unknown') = 'unknown' THEN 1 ELSE 0 END)
+            FROM DashboardTraffic e
             LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-            WHERE e.OccurredAtUtc >= @from AND e.OccurredAtUtc < @to
-              AND (@flow = '' OR e.Flow = @flow)
-              AND (@device = '' OR e.DeviceClass = @device)
-              AND {{SourceFilterSql}}
-              AND {{EffectiveAiProviderSql}} IS NOT NULL
+            WHERE e.AiProvider IS NOT NULL
             GROUP BY e.SessionHash;
             """;
-        AddTrafficFilterParameters(cmd, from, to, query);
         var sessions = new List<AiSession>();
         using (var reader = cmd.ExecuteReader())
         {

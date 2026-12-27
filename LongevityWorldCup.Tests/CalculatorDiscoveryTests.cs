@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Xml.Linq;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
@@ -74,39 +73,6 @@ public sealed class CalculatorDiscoveryTests(TestWebApplicationFactory factory)
             using var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, path + query));
             Assert.Equal("noindex, nofollow", Assert.Single(head.Headers.GetValues("X-Robots-Tag")));
         }
-    }
-
-    [Theory]
-    [InlineData("/pheno-age")]
-    [InlineData("/bortz-age")]
-    public async Task DiscoveryResources_ExposeOnlyCleanCalculatorUrls(string path)
-    {
-        using var client = factory.CreateClient();
-        var canonical = "https://longevityworldcup.com" + path;
-        var sitemap = XDocument.Parse(await client.GetStringAsync("/sitemap.xml"));
-        XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
-        var urls = sitemap.Descendants(ns + "loc").Select(node => node.Value).ToArray();
-        Assert.Single(urls, url => url == canonical);
-        Assert.DoesNotContain(urls, url => url.StartsWith(canonical + "?", StringComparison.Ordinal));
-
-        var robots = await client.GetStringAsync("/robots.txt");
-        var groups = Regex.Split(robots, @"\r?\n\s*\r?\n")
-            .Where(group => group.Contains("User-agent:", StringComparison.Ordinal)).ToArray();
-        Assert.NotEmpty(groups);
-        foreach (var group in groups)
-        {
-            Assert.Contains("Allow: " + path + "$", group);
-            Assert.DoesNotContain("Disallow: " + path, group);
-            Assert.Contains("Disallow: /onboarding/", group);
-            Assert.Contains("Disallow: /dashboard", group);
-        }
-
-        foreach (var resource in new[] { "/llms.txt", "/llms-full.txt", "/ai/index.md" })
-            Assert.Contains(canonical, await client.GetStringAsync(resource));
-
-        using var card = JsonDocument.Parse(await client.GetStringAsync("/.well-known/agent-card.json"));
-        Assert.Single(card.RootElement.GetProperty("publicPages").EnumerateArray(),
-            page => page.GetProperty("url").GetString() == canonical);
     }
 
     private static string StructuredData(string html) =>

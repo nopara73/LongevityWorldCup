@@ -633,6 +633,7 @@ interface Window {
         const root = sheet;
         const open = current;
         if (!root || !open || pendingCopy) return;
+        const focus = document.activeElement;
         window.clearTimeout(feedbackTimer);
         pendingCopy = true;
         const copy = root.querySelector<HTMLButtonElement>(".lwc-share__copy");
@@ -649,10 +650,12 @@ interface Window {
             // The check holds long enough to be read, then the sheet steps away.
             feedbackTimer = window.setTimeout(() => {
                 if (status) status.textContent = "";
-                if (current?.version === open.version) close(root.contains(document.activeElement));
+                if (current?.version !== open.version) return;
+                if (document.activeElement === focus) close(root.contains(focus));
+                else root.classList.remove("is-copied");
             }, feedbackMs);
         } catch {
-            if (current?.version !== open.version) return;
+            if (current?.version !== open.version || document.activeElement !== focus) return;
             const manual = root.querySelector<HTMLInputElement>(".lwc-share__manual");
             if (!manual) return;
             manual.value = open.payload.url;
@@ -866,8 +869,8 @@ interface Window {
 
     window.addEventListener("popstate", () => close(false));
     window.addEventListener("pagehide", () => close(false, true));
-    reduced.addEventListener("change", () => {
-        if (reduced.matches && sheet?.classList.contains("is-closing")) {
+    window.matchMedia(reduced.media).addEventListener("change", event => {
+        if (event.matches && sheet?.classList.contains("is-closing")) {
             window.clearTimeout(closeTimer);
             sheet.hidden = true;
             sheet.classList.remove("is-closing");

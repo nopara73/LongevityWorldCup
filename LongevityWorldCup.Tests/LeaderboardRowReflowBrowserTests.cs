@@ -12,16 +12,18 @@ public sealed class LeaderboardRowReflowBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
-    [InlineData(320, 16, false)]
-    [InlineData(390, 16, true)]
-    [InlineData(320, 32, true)]
-    [InlineData(390, 32, false)]
-    [InlineData(480, 32, true)]
-    public async Task LongNamesAndEnlargedText_KeepEveryRankingReadable(int width, int rootFontSize, bool dark)
+    [InlineData("/", false)]
+    [InlineData("/leaderboard", true)]
+    [InlineData("/league/pheno", false)]
+    [InlineData("/league/bortz", true)]
+    [InlineData("/league/improvement", true)]
+    [InlineData("/league/bortz-improvement", false)]
+    [InlineData("/league/crowd", true)]
+    public async Task LongNamesAndEnlargedText_KeepEveryRankingReadable(string path, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 844 },
+            ViewportSize = new() { Width = 320, Height = 844 },
             ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
             ReducedMotion = ReducedMotion.Reduce
         });
@@ -46,19 +48,17 @@ public sealed class LeaderboardRowReflowBrowserTests(
         });
 
         var page = await context.NewPageAsync();
-        foreach (var path in new[]
+        // The intercepted fixture fetches and rewrites the full directory.
+        // Start the client-render assertion after that response body arrives.
+        var athleteResponse = page.WaitForResponseAsync(response =>
+            response.Url.EndsWith("/api/data/athletes", StringComparison.Ordinal));
+        await NavigateAndSettleAsync(page, path);
+        await (await athleteResponse).FinishedAsync();
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+
+        foreach (var (width, rootFontSize) in new[] { (320, 16), (320, 32), (480, 32) })
         {
-            "/", "/leaderboard", "/league/pheno", "/league/bortz",
-            "/league/improvement", "/league/bortz-improvement", "/league/crowd"
-        })
-        {
-            // The intercepted fixture fetches and rewrites the full directory.
-            // Start the client-render assertion after that response body arrives.
-            var athleteResponse = page.WaitForResponseAsync(response =>
-                response.Url.EndsWith("/api/data/athletes", StringComparison.Ordinal));
-            await NavigateAndSettleAsync(page, path);
-            await (await athleteResponse).FinishedAsync();
-            await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+            await page.SetViewportSizeAndWaitForLayoutAsync(width, 844);
             await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", rootFontSize);
             await page.WaitForFunctionAsync(
                 "size => Math.abs(parseFloat(getComputedStyle(document.documentElement).fontSize) - size) < .1",

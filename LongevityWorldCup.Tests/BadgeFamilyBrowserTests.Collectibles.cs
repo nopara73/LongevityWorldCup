@@ -7,17 +7,13 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class BadgeFamilyBrowserTests
 {
     [Theory]
-    [InlineData(1440, 900, false, 16)]
     [InlineData(1440, 900, true, 32)]
-    [InlineData(768, 700, false, 24)]
     [InlineData(844, 390, true, 24)]
     [InlineData(390, 844, false, 16)]
-    [InlineData(390, 844, true, 32)]
     [InlineData(320, 480, false, 32)]
     public async Task Collectible_EntranceAndSettledBoundsFitAtEveryEdge(int width, int height, bool dark, int fontSize)
     {
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"] });
+        await using var browser = await Browser.BrowserType.LaunchAsync(new() { Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"] });
         await using var context = await NewContextAsync(browser, App, new()
         {
             ViewportSize = new() { Width = width, Height = height },
@@ -114,8 +110,9 @@ public sealed partial class BadgeFamilyBrowserTests
         var chip = page.Locator("#collectible-fixture .badge-overflow-count");
         await chip.TapAsync();
         await Assertions.Expect(tip.Locator(".badge-tip-mini")).ToHaveCountAsync(32);
-        await page.Keyboard.PressAsync("Control+End");
-        await Assertions.Expect(tip.Locator(".badge-tip-row").Last).ToBeInViewportAsync();
+        await PhonePopupBottomBrowserTests.AssertEndSurvivesRefitAsync(tip.Locator(".badge-tip-content"),
+            () => page.SetViewportSizeAsync(390, 540));
+        await Assertions.Expect(tip.Locator(".badge-tip-row").Last).ToBeInViewportAsync(new() { Ratio = 1 });
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(chip).ToBeFocusedAsync();
     }

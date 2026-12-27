@@ -3,11 +3,37 @@ using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
-public sealed class DatabaseManager : IDisposable
+public sealed class DatabaseManager : IDisposable, IAsyncDisposable
 {
     private readonly SqliteConnection _sqlite;
+    private readonly Lock _lifetime = new();
+    private TaskCompletionSource? _drained;
+    private int _admitted;
+    private readonly Lazy<Task> _shutdown;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly AsyncLocal<int> _reentrancy = new();
+    // Nested calls share the connection only for the lifetime of their outer call.
+    // A continuation can inherit its execution context and resume after it ends.
+    private sealed class Operation(DatabaseManager database) : IDisposable
+    {
+        private DatabaseManager? _owner = database;
+        public bool Finished => Volatile.Read(ref _owner) is null;
+
+        public void Dispose()
+        {
+            var owner = Interlocked.Exchange(ref _owner, null);
+            if (owner is null) return;
+            // A cancelled caller can leave the queue before acquiring the gate.
+            if (owner._operation.Value == this)
+            {
+                owner._operation.Value = null;
+                owner._gate.Release();
+            }
+            lock (owner._lifetime)
+                if (--owner._admitted == 0) owner._drained?.TrySetResult();
+        }
+    }
+
+    private readonly AsyncLocal<Operation?> _operation = new();
 
     private readonly int _maxRetries;
     private readonly int _initialBackoffMs;
@@ -17,7 +43,11 @@ public sealed class DatabaseManager : IDisposable
 
     public string DbPath { get; }
 
-    public event Action? DatabaseChanged;
+    public event Action? DatabaseChanged
+    {
+        add => _watcher.DatabaseChanged += value;
+        remove => _watcher.DatabaseChanged -= value;
+    }
 
     public DatabaseManager(
         int busyTimeoutMs = 15000,
@@ -26,7 +56,9 @@ public sealed class DatabaseManager : IDisposable
         int initialBackoffMs = 50,
         int maxBackoffMs = 500,
         int watchPollIntervalMs = 1000,
-        string? dbPath = null)
+        string? dbPath = null,
+        ILogger<DatabaseManager>? logger = null,
+        bool createIfMissing = true)
     {
         DbPath = string.IsNullOrWhiteSpace(dbPath)
             ? Path.Combine(EnvironmentHelpers.GetDataDir(), "LongevityWorldCup.db")
@@ -37,7 +69,7 @@ public sealed class DatabaseManager : IDisposable
         _maxBackoffMs = maxBackoffMs;
 
         var dbDirectory = Path.GetDirectoryName(DbPath);
-        if (!string.IsNullOrWhiteSpace(dbDirectory))
+        if (createIfMissing && !string.IsNullOrWhiteSpace(dbDirectory))
         {
             Directory.CreateDirectory(dbDirectory);
         }
@@ -45,88 +77,97 @@ public sealed class DatabaseManager : IDisposable
         var csb = new SqliteConnectionStringBuilder
         {
             DataSource = DbPath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
+            Mode = createIfMissing ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWrite,
             Cache = SqliteCacheMode.Shared,
             DefaultTimeout = defaultTimeoutSeconds,
             Pooling = false
         };
 
         _sqlite = new SqliteConnection(csb.ToString());
-        _sqlite.Open();
-
-        ApplyPragmas(busyTimeoutMs);
-
-        _watcher = new DatabaseFileWatcher(DbPath, TimeSpan.FromMilliseconds(watchPollIntervalMs));
-        _watcher.DatabaseChanged += () =>
+        try
         {
-            try
-            {
-                DatabaseChanged?.Invoke();
-            }
-            catch
-            {
-            }
-        };
+            _sqlite.Open();
+            ApplyPragmas(busyTimeoutMs);
+            _watcher = new DatabaseFileWatcher(DbPath, TimeSpan.FromMilliseconds(watchPollIntervalMs), logger);
+            _shutdown = new(CloseAsync);
+        }
+        catch
+        {
+            _sqlite.Dispose();
+            _gate.Dispose();
+            throw;
+        }
     }
 
     public T Run<T>(Func<SqliteConnection, T> work)
     {
-        Enter();
-        try
+        using var operation = Admit();
+        if (operation is not null)
         {
-            return ExecuteWithRetry(() => work(_sqlite));
+            _gate.Wait();
+            _operation.Value = operation;
         }
-        finally
-        {
-            Exit();
-        }
+        return ExecuteWithRetry(work);
     }
 
-    public void Run(Action<SqliteConnection> work)
+    public void Run(Action<SqliteConnection> work) => Run(sqlite =>
     {
-        Enter();
-        try
-        {
-            ExecuteWithRetry(() =>
-            {
-                work(_sqlite);
-                return 0;
-            });
-        }
+        work(sqlite);
+        return 0;
+    });
+
+    // NORMAL WAL commits can disappear on power loss. Persist checkout and
+    // dispatch state before contacting another system, then restore the shared policy.
+    internal T RunDurable<T>(Func<SqliteConnection, T> work) => Run(db =>
+    {
+        using var pragma = db.CreateCommand();
+        pragma.CommandText = "PRAGMA synchronous;";
+        var previous = Convert.ToInt32(pragma.ExecuteScalar());
+        if (previous >= 2) return work(db); // Already FULL or EXTRA.
+        pragma.CommandText = "PRAGMA synchronous=FULL;";
+        pragma.ExecuteNonQuery();
+        try { return work(db); }
         finally
         {
-            Exit();
+            pragma.CommandText = $"PRAGMA synchronous={previous};";
+            pragma.ExecuteNonQuery();
         }
-    }
+    });
+
+    internal void RunDurable(Action<SqliteConnection> work) => RunDurable(db =>
+    {
+        work(db);
+        return 0;
+    });
 
     public async Task<T> RunAsync<T>(Func<SqliteConnection, Task<T>> work, CancellationToken ct = default)
     {
-        await EnterAsync(ct).ConfigureAwait(false);
-        try
+        using var operation = Admit();
+        if (operation is not null)
         {
-            return await ExecuteWithRetryAsync(() => work(_sqlite), ct).ConfigureAwait(false);
+            await _gate.WaitAsync(ct).ConfigureAwait(false);
+            // Set the context here so nested work can reenter across awaits.
+            _operation.Value = operation;
         }
-        finally
-        {
-            Exit();
-        }
+        return await ExecuteWithRetryAsync(work, ct).ConfigureAwait(false);
     }
 
-    public async Task RunAsync(Func<SqliteConnection, Task> work, CancellationToken ct = default)
+    public Task RunAsync(Func<SqliteConnection, Task> work, CancellationToken ct = default) =>
+        RunAsync(async sqlite =>
+        {
+            await work(sqlite).ConfigureAwait(false);
+            return 0;
+        }, ct);
+
+    private Operation? Admit()
     {
-        await EnterAsync(ct).ConfigureAwait(false);
-        try
+        if (_operation.Value is { Finished: false }) return null;
+        lock (_lifetime)
         {
-            await ExecuteWithRetryAsync(async () =>
-            {
-                await work(_sqlite).ConfigureAwait(false);
-                return 0;
-            }, ct).ConfigureAwait(false);
+            ObjectDisposedException.ThrowIf(_drained is not null, this);
+            _admitted++;
         }
-        finally
-        {
-            Exit();
-        }
+        return new(this);
     }
 
     public string BackupDatabase(string backupDir, string filePrefix = "LongevityWC_", int maxBackupFiles = 5)
@@ -185,33 +226,28 @@ public sealed class DatabaseManager : IDisposable
             && id[9..15].IndexOfAnyExceptInRange('0', '9') < 0;
     }
 
-    public void Dispose()
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+    public ValueTask DisposeAsync()
     {
-        try
-        {
-            _watcher.Dispose();
-        }
-        catch
-        {
-        }
+        if (_operation.Value is { Finished: false })
+            throw new InvalidOperationException("A database operation cannot wait for its own shutdown.");
+        return new(_shutdown.Value);
+    }
 
-        var gateTaken = false;
-        try
+    private async Task CloseAsync()
+    {
+        // Stop new work before detaching the watcher. Dispose the semaphore only
+        // after both its current owner and callers already waiting for it finish.
+        lock (_lifetime)
         {
-            _gate.Wait();
-            gateTaken = true;
-            _sqlite.Dispose();
+            _drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (_admitted == 0) _drained.SetResult();
         }
-        catch
-        {
-        }
-        finally
-        {
-            if (gateTaken)
-                _gate.Release();
-
-            _gate.Dispose();
-        }
+        _watcher.Dispose();
+        await _drained.Task.ConfigureAwait(false);
+        _sqlite.Dispose();
+        _gate.Dispose();
     }
 
     private void ApplyPragmas(int busyTimeoutMs)
@@ -253,46 +289,7 @@ public sealed class DatabaseManager : IDisposable
         }
     }
 
-    private void Enter()
-    {
-        var v = _reentrancy.Value;
-        if (v > 0)
-        {
-            _reentrancy.Value = v + 1;
-            return;
-        }
-
-        _gate.Wait();
-        _reentrancy.Value = 1;
-    }
-
-    private async Task EnterAsync(CancellationToken ct)
-    {
-        var v = _reentrancy.Value;
-        if (v > 0)
-        {
-            _reentrancy.Value = v + 1;
-            return;
-        }
-
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        _reentrancy.Value = 1;
-    }
-
-    private void Exit()
-    {
-        var v = _reentrancy.Value;
-        if (v <= 1)
-        {
-            _reentrancy.Value = 0;
-            _gate.Release();
-            return;
-        }
-
-        _reentrancy.Value = v - 1;
-    }
-
-    private T ExecuteWithRetry<T>(Func<T> op)
+    private T ExecuteWithRetry<T>(Func<SqliteConnection, T> work)
     {
         var attempt = 0;
         var delay = _initialBackoffMs;
@@ -301,7 +298,7 @@ public sealed class DatabaseManager : IDisposable
         {
             try
             {
-                return op();
+                return work(_sqlite);
             }
             catch (SqliteException ex) when (IsBusyOrLocked(ex) && attempt < _maxRetries)
             {
@@ -312,7 +309,7 @@ public sealed class DatabaseManager : IDisposable
         }
     }
 
-    private async Task<T> ExecuteWithRetryAsync<T>(Func<Task<T>> op, CancellationToken ct)
+    private async Task<T> ExecuteWithRetryAsync<T>(Func<SqliteConnection, Task<T>> work, CancellationToken ct)
     {
         var attempt = 0;
         var delay = _initialBackoffMs;
@@ -323,7 +320,7 @@ public sealed class DatabaseManager : IDisposable
 
             try
             {
-                return await op().ConfigureAwait(false);
+                return await work(_sqlite).ConfigureAwait(false);
             }
             catch (SqliteException ex) when (IsBusyOrLocked(ex) && attempt < _maxRetries)
             {

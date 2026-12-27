@@ -126,25 +126,78 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(ColorScheme.Light)]
-    [InlineData(ColorScheme.Dark)]
-    public async Task Threads_FocusedTimestampKeepsItsTooltipWhenTheViewportChanges(ColorScheme theme)
+    [InlineData(ColorScheme.Light, false)]
+    [InlineData(ColorScheme.Dark, false)]
+    [InlineData(ColorScheme.Light, true)]
+    [InlineData(ColorScheme.Dark, true)]
+    public async Task Threads_FocusedTimestampKeepsItsTooltipWhenTheViewportChanges(ColorScheme theme, bool longHistory)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 1440, Height = 900 }, ColorScheme = theme, ReducedMotion = ReducedMotion.Reduce
         });
-        var page = await OpenDiscussionPolishAsync(context);
+        var state = DiscussionWorkspaceState();
+        if (longHistory)
+        {
+            // Active rows wrap the entire history until the phone's 14-day window renders.
+            state["public"]!["days"] = LongLeaderboardState(resting: false)["days"]!.DeepClone();
+            var rows = state["public"]!["leaderboard"]!.AsArray();
+            for (var i = 0; i < 5; i++)
+            {
+                var active = rows[0]!.DeepClone();
+                active["participantId"] = $"active{i}";
+                rows.Add(active);
+            }
+        }
+        var page = await OpenDiscussionPolishAsync(context, state);
         var timestamp = DiscussionThread(page, "p7", 5).Locator(".lmx-discussion-post-author .lmx-discussion-permalink");
         await timestamp.FocusAsync();
         var tooltip = page.Locator("#lmxDiscussionTimeTooltip");
         await Assertions.Expect(tooltip).ToBeVisibleAsync();
+        if (longHistory)
+        {
+            // Deliver the focus scroll after resize, before the browser changes the board.
+            await page.EvaluateAsync("""
+                () => window.addEventListener('resize', () => window.dispatchEvent(new Event('scroll')), { once: true })
+                """);
+        }
         await page.SetViewportSizeAsync(390, 844);
-        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        await AssertFitsAsync();
+
+        // A font can finish loading after the last viewport event.
+        await tooltip.EvaluateAsync("e => e.style.fontSize = '1.25rem'");
+        await AssertFitsAsync();
+
+        // Resizing after a deliberate scroll away must not pull the reader back.
+        await page.EvaluateAsync("""
+            () => {
+                window.scrollTo({ top: 0, behavior: 'instant' });
+                window.dispatchEvent(new Event('resize'));
+            }
+            """);
+        await Assertions.Expect(timestamp).Not.ToBeInViewportAsync();
+        await page.SetViewportSizeAndWaitForLayoutAsync(420, 844);
+        Assert.Equal(0, await page.EvaluateAsync<int>("scrollY"));
         await Assertions.Expect(timestamp).ToBeFocusedAsync();
-        await Assertions.Expect(tooltip).ToBeVisibleAsync();
-        await Assertions.Expect(timestamp).ToHaveAttributeAsync("aria-describedby", "lmxDiscussionTimeTooltip");
-        Assert.True(await tooltip.EvaluateAsync<bool>("e => { const r=e.getBoundingClientRect(); return r.left>=0 && r.right<=innerWidth && e.scrollWidth<=e.clientWidth && e.scrollHeight<=e.clientHeight; }"));
+
+        async Task AssertFitsAsync()
+        {
+            await page.WaitForFunctionAsync("""
+                () => {
+                    const e = document.getElementById('lmxDiscussionTimeTooltip');
+                    const r = e.getBoundingClientRect();
+                    const date = document.activeElement.getBoundingClientRect();
+                    return innerWidth === 390 && r.left >= 12 && r.right <= innerWidth - 12
+                        && (r.bottom <= date.top - 4 || r.top >= date.bottom + 4)
+                        && r.top >= 0 && r.bottom <= innerHeight
+                        && e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight;
+                }
+                """);
+            await Assertions.Expect(timestamp).ToBeFocusedAsync();
+            await Assertions.Expect(timestamp).ToBeInViewportAsync(new() { Ratio = 1 });
+            await Assertions.Expect(tooltip).ToBeVisibleAsync();
+            await Assertions.Expect(timestamp).ToHaveAttributeAsync("aria-describedby", "lmxDiscussionTimeTooltip");
+        }
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(tooltip).ToBeHiddenAsync();
     }

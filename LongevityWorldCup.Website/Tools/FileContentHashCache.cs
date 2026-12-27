@@ -15,14 +15,19 @@ internal sealed class FileContentHashCache(StringComparer pathComparer)
             _files.TryRemove(path, out _);
             return null;
         }
-        if (_files.TryGetValue(path, out var entry) && entry.LastWriteUtc == file.LastWriteTimeUtc && entry.Length == file.Length)
+        // An atomic replacement can preserve both size and timestamp. Renaming
+        // a new file into the directory also updates the directory entry.
+        var directoryWriteUtc = Directory.GetLastWriteTimeUtc(file.DirectoryName!);
+        if (_files.TryGetValue(path, out var entry) && entry.LastWriteUtc == file.LastWriteTimeUtc
+            && entry.Length == file.Length && entry.DirectoryWriteUtc == directoryWriteUtc)
             return entry.Hash;
 
         Entry replacement;
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            replacement = new(File.GetLastWriteTimeUtc(stream.SafeFileHandle), stream.Length, Convert.ToHexStringLower(SHA256.HashData(stream)));
+            replacement = new(File.GetLastWriteTimeUtc(stream.SafeFileHandle), stream.Length,
+                directoryWriteUtc, Convert.ToHexStringLower(SHA256.HashData(stream)));
         }
         catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -36,5 +41,5 @@ internal sealed class FileContentHashCache(StringComparer pathComparer)
         return replacement.Hash;
     }
 
-    private sealed record Entry(DateTime LastWriteUtc, long Length, string Hash);
+    private sealed record Entry(DateTime LastWriteUtc, long Length, DateTime DirectoryWriteUtc, string Hash);
 }

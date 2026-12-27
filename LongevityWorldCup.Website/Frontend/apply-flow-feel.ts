@@ -31,8 +31,8 @@ declare const applicationProfilePending: boolean;
     const running = new WeakMap<Element, Animation>();
     const animations = new Set<Animation>();
     const stageAnimations = new Set<Animation>();
-    reduced.addEventListener('change', () => {
-        if (reduced.matches) for (const animation of animations) animation.cancel();
+    window.matchMedia(reduced.media).addEventListener('change', event => {
+        if (event.matches) for (const animation of animations) animation.cancel();
     });
 
     function play(element: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions): Animation | null {

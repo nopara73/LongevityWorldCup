@@ -130,6 +130,63 @@ public sealed class SiteStatisticsTrackingBrowserTests(
         Assert.All(payloads, body => Assert.Equal(session, JsonDocument.Parse(body).RootElement.GetProperty("sessionId").GetString()));
     }
 
+    [Theory]
+    [InlineData("/pheno-age?AlbGL=privacyprobe", "/pheno-age?Year=present", "chatgpt", 390)]
+    [InlineData("https://[invalid", "/join", "claude", 1280)]
+    public async Task Tracker_RestrictsRestoredFirstTouchToPublicFieldsAndRecoversMalformedStorage(
+        string storedRoute, string expectedRoute, string expectedSource, int width)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ViewportSize = new() { Width = width, Height = 844 }
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.AddInitScriptAsync($$"""
+            sessionStorage.setItem("lwcSiteStatsSessionId", "privacyprobe@example.test");
+            sessionStorage.setItem("lwcSiteStatsFirstTouch", JSON.stringify({
+                landingRoute: {{JsonSerializer.Serialize(storedRoute)}},
+                firstReferrerDomain: "https://example.test/username/privacyprobe",
+                firstSource: "campaign",
+                firstUtmSource: "chatgpt",
+                firstUtmTerm: "privacyprobe@example.test",
+                firstUtmContent: { nested: "privacyprobe" },
+                accountEmail: "privacyprobe@example.test"
+            }));
+            """);
+        var page = await context.NewPageAsync();
+        string? touch = null;
+        string? session = null;
+        await page.RouteAsync("**/api/first-touch-probe", async route =>
+        {
+            touch = await route.Request.HeaderValueAsync("X-LWC-Stats-First-Touch");
+            session = await route.Request.HeaderValueAsync("X-LWC-Stats-Session");
+            await route.FulfillAsync(new() { Status = 204 });
+        });
+        await page.GotoAsync("/join?utm_source=claude");
+        await page.WaitForFunctionAsync("() => !!window.LwcSiteStats");
+        await page.EvaluateAsync("async () => { await fetch('/api/first-touch-probe'); }");
+
+        Assert.False(string.IsNullOrWhiteSpace(session));
+        Assert.DoesNotContain("privacyprobe", session);
+        Assert.False(string.IsNullOrWhiteSpace(touch));
+        var decoded = Uri.UnescapeDataString(touch);
+        Assert.DoesNotContain("privacyprobe", decoded);
+        using var header = JsonDocument.Parse(decoded);
+        Assert.Equal(expectedRoute, header.RootElement.GetProperty("landingRoute").GetString());
+        Assert.Equal(expectedSource, header.RootElement.GetProperty("firstUtmSource").GetString());
+
+        var recorded = page.WaitForRequestAsync(request => request.Url.EndsWith("/api/site-statistics/event", StringComparison.Ordinal)
+            && request.PostData?.Contains("\"eventName\":\"restored_visit\"", StringComparison.Ordinal) == true);
+        await page.EvaluateAsync("window.LwcSiteStats.track('restored_visit')");
+        var body = (await recorded).PostData!;
+        Assert.DoesNotContain("privacyprobe", body);
+        using var payload = JsonDocument.Parse(body);
+        Assert.Equal(session, payload.RootElement.GetProperty("sessionId").GetString());
+        Assert.Equal(expectedRoute, payload.RootElement.GetProperty("landingRoute").GetString());
+        Assert.Equal(expectedSource, payload.RootElement.GetProperty("firstUtmSource").GetString());
+    }
+
     [Fact]
     public async Task Tracker_KeepsCurrentDocumentAttributionWhenStorageAndBeaconAreUnavailable()
     {

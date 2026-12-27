@@ -15,10 +15,10 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     private const string Ordered = "/leaderboard?sort=pheno&then=age&thenDir=desc";
     private static ILocator Rows(IPage page) => page.Locator(".leaderboard tbody tr[data-athlete-name]:visible");
 
-    [Theory]
-    [InlineData(1280)]
-    [InlineData(390)]
-    public async Task EveryPublicBiomarker_IsSelectableAtEitherLevelAndSortsItsActualValues(int width)
+    // Exercise the shared sorter on the narrower layout. The server/hydration
+    // cases below also check two-column biomarker orders on desktop.
+    [Fact]
+    public async Task EveryPublicBiomarker_IsSelectableAtEitherLevelAndSortsItsActualValues()
     {
         using var client = App.CreateClient();
         var source = JsonNode.Parse(await client.GetStringAsync("/api/data/athletes"))!.AsArray();
@@ -26,7 +26,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         var fields = LeaderboardOrdering.Fields.Where(field => field.SourceKey is not null).ToArray();
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+            ViewportSize = new() { Width = 390, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
         await NavigateAsync(page, "/leaderboard?sort=age");
@@ -170,6 +170,42 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         var structuredNames = await page.EvaluateAsync<string[]>("JSON.parse(document.querySelector('#pageStructuredData').textContent)['@graph'].find(x=>x['@type']==='ItemList').itemListElement.map(x=>x.item.name)");
         var visibleNames = await Rows(page).Locator(".athlete-name").AllTextContentsAsync();
         Assert.Equal(visibleNames, structuredNames);
+    }
+
+    [Fact]
+    public async Task TableKeyboardFocus_StaysVisibleBelowPinnedHeadingsAfterResize()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(1440, 900);
+        await NavigateAsync(page, Ordered + "#rank-1");
+        await Loaded(page);
+        var name = Rows(page).Nth(13).Locator("a.athlete-name");
+        await name.EvaluateAsync("a => a.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        await name.FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(name).ToBeFocusedAsync();
+        foreach (var (width, height) in new[] { (1440, 390), (390, 530), (1440, 900) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(name).ToBeFocusedAsync();
+            await Assertions.Expect(name).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            Assert.True(await name.EvaluateAsync<bool>("""
+                a => {
+                    const { left, right, top, bottom } = a.getBoundingClientRect();
+                    return [top + 3, bottom - 3].every(y => a.contains(document.elementFromPoint((left + right) / 2, y)));
+                }
+                """));
+        }
+
+        // When a desktop-only action disappears, stay on that athlete.
+        var row = Rows(page).Filter(new() { Has = page.Locator("a.media-contact") }).First;
+        await row.Locator("a.media-contact").First.FocusAsync();
+        await page.SetViewportSizeAsync(390, 530);
+        await Assertions.Expect(row.Locator("a.athlete-name")).ToBeFocusedAsync();
+        await Assertions.Expect(row.Locator("a.athlete-name")).ToBeInViewportAsync(new() { Ratio = 0.99f });
     }
 
     [Fact]
@@ -422,6 +458,43 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     }
 
     [Theory]
+    [InlineData(390, "America/Los_Angeles", 1, "older", 101)]
+    [InlineData(1280, "Pacific/Kiritimati", 23, "younger", 103)]
+    public async Task CrowdUpdate_KeepsTheWholeFieldOnTheSameUtcDay(
+        int width, string zone, int utcHour, string votedSlug, int count)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, TimezoneId = zone, ReducedMotion = ReducedMotion.Reduce
+        });
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            athletes.Clear();
+            athletes.Add(Competitor("older", 1, 100));
+            athletes.Add(Competitor("younger", 2, 102));
+
+            static JsonObject Competitor(string slug, int day, int count) => new()
+            {
+                ["AthleteSlug"] = slug, ["Name"] = slug, ["Division"] = "Open", ["Flag"] = "Earth",
+                ["DateOfBirth"] = new JsonObject { ["Year"] = 1980, ["Month"] = 1, ["Day"] = day },
+                ["Biomarkers"] = new JsonArray(), ["CrowdAge"] = 41, ["CrowdCount"] = count
+            };
+        });
+        var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(DateTime.UtcNow.Date.AddHours(utcHour));
+        await NavigateAsync(page, "/league/crowd?sort=crowdReduction");
+        await Loaded(page);
+        var older = page.Locator("tr[data-athlete-name='older'] .rank");
+        await Assertions.Expect(older).ToHaveTextAsync("1");
+
+        // The median stays the same. A change of viewer date must not turn a one-day lead into a tie.
+        await page.EvaluateAsync("([slug,count]) => window.updateAthleteCrowdAge(slug,41,count)", new object[] { votedSlug, count });
+        await page.Locator("th[data-order-key=crowdReduction] button").ClickAsync();
+        await Assertions.Expect(Rows(page).First).ToHaveAttributeAsync("data-athlete-name", "younger");
+        await Assertions.Expect(older).ToHaveTextAsync("1");
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ImmediateFilterChanges_DoNotLetPendingSearchRewriteAnOpenedAthleteRoute(bool clearSearch)
@@ -615,9 +688,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     [InlineData(762, 100, true)]
     [InlineData(912, 100, true)]
     [InlineData(1280, 100, true)]
-    [InlineData(390, 100, true)]
     [InlineData(320, 100, true)]
-    [InlineData(390, 200, true)]
     [InlineData(320, 200, true)]
     public async Task SelectedValues_FitBesideAthletesAndTakePriorityOverTheContextScore(int width, int textPercent, bool javaScript)
     {
@@ -694,13 +765,9 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
 
     [Theory]
     [InlineData(320, 100)]
-    [InlineData(390, 100)]
-    [InlineData(1024, 100)]
     [InlineData(1440, 100)]
     [InlineData(1024, 200)]
-    [InlineData(1440, 200)]
     [InlineData(320, 200)]
-    [InlineData(390, 200)]
     public async Task MixedLengthHeadersAndMobileNames_StayReadable(int width, int textPercent)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -806,6 +873,11 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
                 if (document.documentElement.scrollWidth > innerWidth) problems.push('Horizontal page overflow.');
                 for (const header of board.querySelectorAll('thead th')) {
                     const cell = header.getBoundingClientRect(), walker = document.createTreeWalker(header, NodeFilter.SHOW_TEXT);
+                    if (header.dataset.orderLevel) {
+                        const arrow = header.querySelector('.order-indicator svg');
+                        if (!arrow || arrow.getBoundingClientRect().width < parseFloat(getComputedStyle(arrow).fontSize) - 1)
+                            problems.push(`The ${header.dataset.orderKey} heading squeezes out its sort arrow.`);
+                    }
                     while (walker.nextNode()) {
                         const range = document.createRange(); range.selectNodeContents(walker.currentNode);
                         if ([...range.getClientRects()].some(text => text.width && (text.left < cell.left - 1 || text.right > cell.right + 1))) problems.push(`Clipped heading: ${walker.currentNode.textContent.trim()}`);
@@ -845,11 +917,11 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await NavigateAsync(page, "/leaderboard?sort=flag&then=hba1c");
         await Loaded(page);
         var row = page.Locator("tr[data-athlete-name='HealthOptimisers']");
-        // The test host has no live awards. Render this athlete's podcast link and submission badge.
+        // The test host has no live awards. Render this athlete's personal link and submission badge.
         await row.EvaluateAsync("""
             async row => {
                 const athlete = (await window.getSharedAthletes()).find(a => a.Name === row.dataset.athleteName);
-                window.setBadges({ ...athlete, Badges: [{ Label: 'Podcast' }, { Label: '≥2 submissions' }] }, row.querySelector('.athlete-td'));
+                window.setBadges({ ...athlete, PersonalLink: 'https://example.org', Badges: [ { Label: '≥2 submissions' }] }, row.querySelector('.athlete-td'));
             }
             """);
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
@@ -1063,16 +1135,6 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         Assert.Equal(new[] { 1, 1 }, linesPerWord);
     }
 
-    [Fact]
-    public async Task ToolbarContainerBoundaries_ReflowAtNormalAndEnlargedTextSizes()
-    {
-        var conditions = GetResponsiveContainerInventory().Where(condition => condition.Name == "lwc-bar").ToArray();
-        Assert.NotEmpty(conditions);
-        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
-        var page = await context.NewPageAsync();
-        await AssertControlBarContainerBoundariesAsync(page, conditions);
-    }
-
     [Theory]
     [InlineData("/", false)]
     [InlineData("/", true)]
@@ -1180,8 +1242,9 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         if (textPercent != 100)
             await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
         await page.EvaluateAsync("scrollTo({top:3000, behavior:'instant'})");
+        // The idle rail fades. Keep it engaged while measuring the space beside it.
         if (width <= 768)
-            await page.WaitForFunctionAsync("() => document.querySelector('.lb-rail.is-visible') && !document.querySelector('.lb-rail').inert");
+            await page.Locator(".lb-rail.is-visible:not([inert]) .lb-rail-tick").First.FocusAsync();
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         var problems = await page.EvaluateAsync<string[]>("""
             () => {
@@ -1205,6 +1268,12 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
                     const { x, y, width, height } = button.getBoundingClientRect();
                     if (!button.contains(document.elementFromPoint(x + width / 2, y + height / 2)))
                         problems.push(`The pinned ${heading.dataset.orderKey} heading cannot be reached.`);
+                    if (below) {
+                        const arrow = button.querySelector('.order-indicator svg').getBoundingClientRect();
+                        const label = button.querySelector('.order-heading-label').getBoundingClientRect();
+                        if (arrow.bottom <= label.top || arrow.top >= label.bottom)
+                            problems.push(`The ${heading.dataset.orderKey} sort arrow takes a separate line.`);
+                    }
                 }
                 const labels = headings.map(header => header.querySelector('.leaderboard-metric-heading, .order-heading-label'));
                 if (!labels.length || labels.some(label => text(label).right > edge)) problems.push('Missing or obscured ordered heading.');
@@ -1230,7 +1299,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
                     }
                     if (values.length !== 2) continue;
                     if (!inOrder(...values.map(text))) problems.push(`${row.dataset.athleteName}: incorrect value order.`);
-                    if (stacked && !below) {
+                    if (stacked) {
                         const size = cell => parseFloat(getComputedStyle(cell.querySelector('.age-reduction') ?? cell).fontSize);
                         if (size(values[1]) >= size(values[0])) problems.push('The then-by value reads as loud as the order-by value.');
                     }

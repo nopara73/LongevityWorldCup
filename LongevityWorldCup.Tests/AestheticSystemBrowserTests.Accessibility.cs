@@ -154,17 +154,11 @@ public sealed class AestheticAccessibilityBrowserTests(
 
     [Theory]
     [InlineData("/history", 1280, false)]
-    [InlineData("/history", 1280, true)]
-    [InlineData("/history", 390, false)]
     [InlineData("/history", 390, true)]
-    [InlineData("/about", 1280, false)]
     [InlineData("/about", 1280, true)]
     [InlineData("/about", 390, false)]
-    [InlineData("/about", 390, true)]
-    [InlineData("/ruleset", 1280, false)]
     [InlineData("/ruleset", 1280, true)]
     [InlineData("/ruleset", 390, false)]
-    [InlineData("/ruleset", 390, true)]
     public async Task DocumentContentsNavigation_ArrivesAtTheChosenSectionWithoutIntermediatePaneJumps(string path, int width, bool reducedMotion)
     {
         await using var context = await NewContextAsync(

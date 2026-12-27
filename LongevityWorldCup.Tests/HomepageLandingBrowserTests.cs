@@ -37,7 +37,7 @@ public sealed class HomepageLandingBrowserTests(
                 const band = document.querySelector('main.homepage-main > .game-description');
                 const cap = band.getBoundingClientRect();
                 const label = document.createRange();
-                label.selectNodeContents(band.querySelector('a'));
+                label.selectNodeContents(band.querySelector('#homeStandings').firstChild);
                 const cards = [...podium.querySelectorAll('.podium-item:not(.podium-skeleton-item)')];
                 const rect = rank => cards.find(card => card.classList.contains(rank)).getBoundingClientRect();
                 const steps = [...podium.querySelectorAll('.podium-item-lower')].map(step => step.getBoundingClientRect());

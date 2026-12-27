@@ -362,11 +362,15 @@ interface Window {
             const visibleTop = Math.max(view?.offsetTop ?? 0, header?.getBoundingClientRect().bottom ?? 0);
             const safe = parseFloat(getComputedStyle(tip).getPropertyValue("--lwc-chart-safe-bottom")) || 0;
             const visibleBottom = Math.min(window.innerHeight - safe, view ? view.offsetTop + view.height : window.innerHeight);
-            host!.style.setProperty("--lwc-guide-x", screen.x - hostBox.left + host!.scrollLeft + "px");
-            host!.style.setProperty("--lwc-guide-y", screen.y - hostBox.top + host!.scrollTop + "px");
-            host!.style.setProperty("--lwc-guide-top", box.top - hostBox.top + host!.scrollTop + "px");
-            host!.style.setProperty("--lwc-guide-height", box.height + "px");
             const content = JSON.stringify([point.title, point.lines]);
+            // Keep the last line in view when the viewport or sticky header changes the available height.
+            const atEnd = document.activeElement === tip && lastText === content && tip.scrollTop > 0
+                && tip.scrollTop + tip.clientHeight >= tip.scrollHeight - 1;
+            const { scrollLeft, scrollTop } = host!;
+            host!.style.setProperty("--lwc-guide-x", screen.x - hostBox.left + scrollLeft + "px");
+            host!.style.setProperty("--lwc-guide-y", screen.y - hostBox.top + scrollTop + "px");
+            host!.style.setProperty("--lwc-guide-top", box.top - hostBox.top + scrollTop + "px");
+            host!.style.setProperty("--lwc-guide-height", box.height + "px");
             if (lastText !== content) {
                 lastText = content;
                 const title = document.createElement("strong");
@@ -391,10 +395,12 @@ interface Window {
             tip.style.maxHeight = Math.max(1, visibleBottom - visibleTop - margin * 2) + "px";
             const width = tip.offsetWidth;
             const height = tip.offsetHeight;
+            const overflow = tip.scrollHeight - tip.clientHeight;
             const x = screen.x + width + 14 <= window.innerWidth - margin ? screen.x + 14 : screen.x - width - 14;
+            if (atEnd && tip.scrollTop < overflow) tip.scrollTop = overflow;
             tip.style.left = Math.max(margin, Math.min(x, window.innerWidth - width - margin)) + "px";
             tip.style.top = Math.max(visibleTop + margin, Math.min(screen.y - height / 2, visibleBottom - height - margin)) + "px";
-            tip.tabIndex = tip.scrollHeight > tip.clientHeight ? 0 : -1;
+            tip.tabIndex = overflow > 0 ? 0 : -1;
             host!.dataset["lwcReading"] = "";
         }
 
@@ -422,10 +428,17 @@ interface Window {
         const focus = (): void => show(Math.max(0, selected));
         const blur = (event: FocusEvent): void => { if (!(event.relatedTarget instanceof Node && host!.contains(event.relatedTarget))) hide(); };
         const key = (event: KeyboardEvent): void => {
-            if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-            const count = options.points().length;
+            if (event.defaultPrevented || event.isComposing || event.altKey || event.metaKey || event.shiftKey) return;
+            // Native keyboard scrolling animates towards a stale offset if the popup refits mid-jump.
+            if (event.target === tip && (event.key === "Home" || event.key === "End") && tip.scrollHeight > tip.clientHeight) {
+                event.preventDefault();
+                tip.scrollTop = event.key === "End" ? tip.scrollHeight : 0;
+                return;
+            }
+            if (event.ctrlKey) return;
             if (event.key === "Escape") { hide(); event.preventDefault(); return; }
             if (tip.contains(event.target as Node)) return;
+            const count = options.points().length;
             if (!count) return;
             if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
                 event.preventDefault();
@@ -437,6 +450,10 @@ interface Window {
             }
         };
         const refit = (): void => { if (selected >= 0) show(selected); };
+        const onScroll = (event: Event): void => {
+            // Only scrolling the document or a chart ancestor can move the SVG.
+            if (!(event.target instanceof Element) || event.target.contains(svg)) refit();
+        };
         const resize = new ResizeObserver(refit);
         resize.observe(svg);
         svg.addEventListener("pointermove", move);
@@ -447,7 +464,7 @@ interface Window {
         host.addEventListener("keydown", key);
         window.addEventListener("resize", refit);
         window.visualViewport?.addEventListener("resize", refit);
-        window.addEventListener("scroll", refit, true);
+        window.addEventListener("scroll", onScroll, true);
         const dispose = (): void => {
             if (disposed) return;
             disposed = true;
@@ -460,7 +477,7 @@ interface Window {
             host.removeEventListener("keydown", key);
             window.removeEventListener("resize", refit);
             window.visualViewport?.removeEventListener("resize", refit);
-            window.removeEventListener("scroll", refit, true);
+            window.removeEventListener("scroll", onScroll, true);
             oldTab === null ? svg.removeAttribute("tabindex") : svg.setAttribute("tabindex", oldTab);
             oldDescription === null ? svg.removeAttribute("aria-describedby") : svg.setAttribute("aria-describedby", oldDescription);
             guide.remove(); dot.remove(); tip.remove(); hide();

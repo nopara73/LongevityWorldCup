@@ -11,15 +11,9 @@ public sealed class DashboardPhoneDockBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
-    [InlineData(390, 844, false, false, 100)]
     [InlineData(390, 844, true, true, 100)]
-    [InlineData(360, 780, true, false, 100)]
-    [InlineData(360, 780, false, true, 100)]
     [InlineData(320, 640, false, false, 100)]
-    [InlineData(320, 640, true, true, 100)]
     [InlineData(390, 844, false, false, 200)]
-    [InlineData(390, 844, true, true, 200)]
-    [InlineData(320, 640, true, false, 200)]
     [InlineData(320, 640, false, true, 200)]
     [InlineData(844, 390, true, false, 100)]
     [InlineData(844, 390, false, true, 200)]

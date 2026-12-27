@@ -32,8 +32,8 @@ public sealed class ImageViewerBrowserTests(
         await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => !!window.LwcImageViewer");
         var image = page.Locator(".documentation-document img[data-lwc-viewable]:visible").First;
-        await image.ScrollIntoViewIfNeededAsync();
-        await image.EvaluateAsync("async img => { await document.fonts.ready; await img.decode(); img.scrollIntoView({block:'center',behavior:'instant'}); }");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await ScrollToAndDecodeImageAsync(image);
         return page;
     }
 
@@ -71,6 +71,17 @@ public sealed class ImageViewerBrowserTests(
         var reader = page.Locator("dialog.lwc-viewer");
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(reader).ToHaveAttributeAsync("data-state", "open");
+        // Browser shortcuts must leave the original print selected.
+        var consumed = await reader.EvaluateAsync<string[]>("""
+            dialog => [
+                {key: 'ArrowRight', altKey: true}, {key: 'End', ctrlKey: true},
+                {key: '=', ctrlKey: true}, {key: '0', metaKey: true}
+            ].filter(keys => !dialog.dispatchEvent(new KeyboardEvent('keydown', {
+                ...keys, bubbles: true, cancelable: true
+            }))).map(keys => keys.key)
+            """);
+        Assert.Empty(consumed);
+        await Assertions.Expect(reader.Locator(".lwc-viewer-picture")).ToHaveAttributeAsync("alt", (await opening.GetAttributeAsync("alt"))!);
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(reader).ToBeHiddenAsync();
         await Assertions.Expect(opening).ToBeFocusedAsync();
@@ -91,6 +102,76 @@ public sealed class ImageViewerBrowserTests(
                     && r.right <= Math.min(innerWidth, strip.right) + 1;
             }
             """));
+    }
+
+    [Fact]
+    public async Task HistoryReader_KeepsTheFocusedPrintInViewAfterPinchZoom()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), IsMobile = true, HasTouch = true,
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await OpenDocumentAsync(context);
+        var prints = page.Locator(".history-evidence[data-count='2']").First.Locator("img");
+        var session = await context.NewCDPSessionAsync(page);
+        await prints.Last.FocusAsync();
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+
+        // A print can be wider than the magnified view. Show as much as fits.
+        Task FocusInViewAsync() => page.WaitForFunctionAsync("""
+            () => {
+                const r = document.activeElement.getBoundingClientRect(), v = visualViewport;
+                const width = Math.min(r.right, v.offsetLeft + v.width) - Math.max(r.left, v.offsetLeft);
+                const height = Math.min(r.bottom, v.offsetTop + v.height) - Math.max(r.top, v.offsetTop);
+                return v.scale >= 1.9 && r.width && r.height && width >= Math.min(r.width, v.width) - 1
+                    && height >= Math.min(r.height, v.height) - 1;
+            }
+            """);
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(prints.First).ToBeFocusedAsync();
+        await FocusInViewAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(prints.Last).ToBeFocusedAsync();
+        await FocusInViewAsync();
+
+        await page.Keyboard.PressAsync("Enter");
+        var reader = page.Locator("dialog.lwc-viewer");
+        await Assertions.Expect(reader).ToHaveAttributeAsync("data-state", "open");
+        await Assertions.Expect(reader.Locator(".lwc-viewer-close")).ToBeFocusedAsync();
+        Assert.True(await reader.EvaluateAsync<bool>("""
+            e => {
+                const v = visualViewport;
+                return [...e.querySelectorAll('.lwc-viewer-picture, .lwc-viewer-button')].every(el => {
+                    const r = el.getBoundingClientRect();
+                    return r.width >= 44 && r.height >= 44 && r.left >= v.offsetLeft && r.top >= v.offsetTop
+                        && r.right <= v.offsetLeft + v.width && r.bottom <= v.offsetTop + v.height;
+                });
+            }
+            """));
+
+        // Tap in the visible window, without locator auto-scrolling the page.
+        var point = await reader.Locator(".lwc-viewer-prev").EvaluateAsync<float[]>("""
+            e => {
+                const r = e.getBoundingClientRect(), v = visualViewport;
+                return [r.left + r.width / 2 - v.offsetLeft, r.top + r.height / 2 - v.offsetTop];
+            }
+            """);
+        await page.Touchscreen.TapAsync(point[0], point[1]);
+        await Assertions.Expect(reader.Locator(".lwc-viewer-picture")).ToHaveAttributeAsync("alt", (await prints.First.GetAttributeAsync("alt"))!);
+
+        // Zooming again turns the toolbar into a scrollable row without a focus change.
+        await reader.Locator(".lwc-viewer-stage").FocusAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        var next = reader.Locator(".lwc-viewer-next");
+        await Assertions.Expect(next).ToBeFocusedAsync();
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 3 });
+        await page.WaitForFunctionAsync("() => visualViewport.scale > 2.9");
+        await FocusInViewAsync();
+        await Assertions.Expect(next).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(prints.First).ToBeFocusedAsync();
+        await FocusInViewAsync();
     }
 
     [Fact]
@@ -559,7 +640,8 @@ public sealed class ImageViewerBrowserTests(
         foreach (var kind in new[] { "portrait", "proof" })
         {
             var source = page.Locator(kind == "portrait" ? "#modalProfilePic" : "#proofsGallery img").Nth(kind == "proof" ? 1 : 0);
-            await source.EvaluateAsync("async e=>{await document.fonts.ready; await e.decode(); e.scrollIntoView({block:'center',behavior:'instant'});}");
+            await page.EvaluateAsync("() => document.fonts.ready");
+            await ScrollToAndDecodeImageAsync(source);
             await source.ClickAsync();
             var viewer = page.Locator(baseline is null ? "dialog.lwc-viewer" : "#athleteImageViewer");
             await Assertions.Expect(viewer).ToHaveAttributeAsync("data-image-state", "ready");
@@ -624,7 +706,8 @@ public sealed class ImageViewerBrowserTests(
         await page.GotoAsync("/athlete/christopher-yamba", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content')?.dataset.athleteSlug === 'christopher-yamba' && !document.querySelector('#detailsModal .modal-content').classList.contains('is-loading')");
         var portrait = page.Locator("#modalProfilePic");
-        await portrait.EvaluateAsync("async e=>{await document.fonts.ready; await e.decode(); e.scrollIntoView({block:'center',behavior:'instant'});}");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await ScrollToAndDecodeImageAsync(portrait);
         var frame = await portrait.EvaluateAsync<double[]>("""
             e => {
                 const s = getComputedStyle(e), r = e.getBoundingClientRect();
@@ -658,6 +741,33 @@ public sealed class ImageViewerBrowserTests(
             for (var edge = 0; edge < 4; edge++) Assert.InRange(shape[edge], frame[edge] - 1, frame[edge] + 1);
             Assert.True(shape[4] >= (frame[2] - frame[0]) / 2 - 1, $"The flight's corner is {shape[4]}px, not round.");
         }
+    }
+
+    [Fact]
+    public async Task HistoryEvidence_ResizeKeepsTheFocusedPrintInsideTheStripAndPage()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 1440, Height = 900 },
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await OpenDocumentAsync(context);
+        var prints = page.Locator(".history-evidence[data-count='2']").First.Locator("img");
+        await prints.First.PressAsync("Tab");
+        var second = prints.Nth(1);
+        await Assertions.Expect(second).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(1440, 390);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(second).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await page.SetViewportSizeAsync(390, 530);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(second).ToBeFocusedAsync();
+        await Assertions.Expect(second).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        Assert.True(await second.EvaluateAsync<bool>("el => el.parentElement.getBoundingClientRect().bottom <= innerHeight - 3"),
+            "The focus ring around the print must remain visible.");
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(prints.First).ToBeFocusedAsync();
+        await Assertions.Expect(prints.First).ToBeInViewportAsync(new() { Ratio = 0.99f });
     }
 
     private static Task DecodeViewerImageAsync(ILocator viewer) =>

@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
 namespace LongevityWorldCup.Website.Tools;
 
@@ -20,6 +21,15 @@ internal static class ContentHash
         {
             if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
         }
+    }
+
+    // Stream large, ordered public records without a second full copy of the JSON.
+    internal static string Sha256Json<T>(T value)
+    {
+        using var hash = SHA256.Create();
+        using (var stream = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write))
+            JsonSerializer.Serialize(stream, value);
+        return Convert.ToHexStringLower(hash.Hash!);
     }
 
     internal static string Sha256Hex(ReadOnlySpan<byte> content)

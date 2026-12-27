@@ -36,7 +36,7 @@ public sealed class BtcpayInvoiceClient(IHttpClientFactory httpClientFactory) : 
 
         var baseUrl = config.BTCPayBaseUrl!.TrimEnd('/');
         var endpoint = $"{baseUrl}/api/v1/stores/{Uri.EscapeDataString(config.BTCPayStoreId!)}/invoices";
-        var client = _httpClientFactory.CreateClient(nameof(BtcpayInvoiceClient));
+        using var client = _httpClientFactory.CreateClient(nameof(BtcpayInvoiceClient));
         var payload = BuildCreateInvoicePayload(request);
 
         using var message = new HttpRequestMessage(HttpMethod.Post, endpoint);
@@ -114,7 +114,7 @@ public sealed class BtcpayInvoiceClient(IHttpClientFactory httpClientFactory) : 
 
         var baseUrl = config.BTCPayBaseUrl!.TrimEnd('/');
         var endpoint = $"{baseUrl}/api/v1/stores/{Uri.EscapeDataString(config.BTCPayStoreId!)}/invoices/{Uri.EscapeDataString(invoiceId.Trim())}";
-        var client = _httpClientFactory.CreateClient(nameof(BtcpayInvoiceClient));
+        using var client = _httpClientFactory.CreateClient(nameof(BtcpayInvoiceClient));
 
         using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("token", config.BTCPayGreenfieldApiKey);
@@ -138,7 +138,7 @@ public sealed class BtcpayInvoiceClient(IHttpClientFactory httpClientFactory) : 
 
         var endpoint = $"{config.BTCPayBaseUrl.TrimEnd('/')}/api/v1/stores/{Uri.EscapeDataString(config.BTCPayStoreId)}/invoices"
             + $"?orderId={Uri.EscapeDataString(orderId)}&take=2";
-        var client = _httpClientFactory.CreateClient(nameof(BtcpayInvoiceClient));
+        using var client = _httpClientFactory.CreateClient(nameof(BtcpayInvoiceClient));
         using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("token", config.BTCPayGreenfieldApiKey);
         using var response = await client.SendAsync(request, ct);

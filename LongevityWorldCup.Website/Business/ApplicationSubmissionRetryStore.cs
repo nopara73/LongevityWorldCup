@@ -1,9 +1,8 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using LongevityWorldCup.Website.Tools;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using MimeKit;
@@ -15,7 +14,11 @@ public sealed record ApplicationSubmissionResponse(
     bool PaymentRequired,
     string? CheckoutLink,
     string? InvoiceId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? PaymentUnavailable = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? PaymentUnavailable = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProfileImageId = null);
+
+internal sealed class SubmissionRecoveryException(Exception cause)
+    : IOException("The saved submission response could not be verified.", cause);
 
 public sealed class ApplicationSubmissionRetryStore
 {
@@ -28,6 +31,8 @@ public sealed class ApplicationSubmissionRetryStore
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ApplicationSubmissionRetryStore> _logger;
     private readonly SubmissionConfirmationStore? _confirmations;
+    private readonly Lock _fileChanges = new();
+    private DateTimeOffset? _lastCleanup;
     private readonly ConcurrentDictionary<string, SubmissionLock> _locks = new(StringComparer.Ordinal);
 
     public ApplicationSubmissionRetryStore(
@@ -76,16 +81,7 @@ public sealed class ApplicationSubmissionRetryStore
         ArgumentException.ThrowIfNullOrWhiteSpace(submissionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(requestFingerprint);
 
-        var state = AcquireState(submissionId);
-        try
-        {
-            await state.Gate.WaitAsync(ct).ConfigureAwait(false);
-        }
-        catch
-        {
-            ReleaseReference(submissionId, state);
-            throw;
-        }
+        var state = await EnterAsync(submissionId, ct).ConfigureAwait(false);
 
         try
         {
@@ -113,16 +109,7 @@ public sealed class ApplicationSubmissionRetryStore
         CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(submissionId);
-        var state = AcquireState(submissionId);
-        try
-        {
-            await state.Gate.WaitAsync(ct).ConfigureAwait(false);
-        }
-        catch
-        {
-            ReleaseReference(submissionId, state);
-            throw;
-        }
+        var state = await EnterAsync(submissionId, ct).ConfigureAwait(false);
 
         try
         {
@@ -148,6 +135,21 @@ public sealed class ApplicationSubmissionRetryStore
         return response;
     }
 
+    private async ValueTask<SubmissionLock> EnterAsync(string submissionId, CancellationToken ct)
+    {
+        var state = AcquireState(submissionId);
+        try
+        {
+            await state.Gate.WaitAsync(ct).ConfigureAwait(false);
+            return state;
+        }
+        catch
+        {
+            ReleaseReference(submissionId, state);
+            throw;
+        }
+    }
+
     private SubmissionLock AcquireState(string submissionId)
     {
         while (true)
@@ -167,77 +169,91 @@ public sealed class ApplicationSubmissionRetryStore
     }
 
     private async ValueTask<CompletedSubmission?> GetCompletedSubmissionAsync(
-        string submissionId,
-        CancellationToken ct)
+        string submissionId, CancellationToken ct)
     {
         var cacheKey = CacheKeyPrefix + submissionId;
-        if (_cache.TryGetValue<CompletedSubmission>(cacheKey, out var cachedSubmission))
+        if (_cache.TryGetValue<CompletedSubmission>(cacheKey, out var cached) && cached is not null)
         {
-            if (cachedSubmission!.ExpiresAtUtc > _timeProvider.GetUtcNow())
-            {
-                return cachedSubmission;
-            }
-
+            if (cached.ExpiresAtUtc > _timeProvider.GetUtcNow()) return cached;
             _cache.Remove(cacheKey);
         }
 
-        // New completions and receipts share one durable record. Old response files remain
-        // readable, but are never turned into receipts (no historical backfill).
-        var durable = _confirmations?.Get(submissionId);
-        if (durable is not null && durable.ExpiresAtUtc > _timeProvider.GetUtcNow())
+        // A valid copy in either store can recover an accepted submission.
+        // Never treat an unreadable copy as permission to create another invoice.
+        CompletedSubmission? completed = null;
+        Exception? failure = null;
+        try
         {
-            var completed = new CompletedSubmission(durable.RequestFingerprint, durable.Response, durable.ExpiresAtUtc);
-            _cache.Set(cacheKey, completed, completed.ExpiresAtUtc);
-            return completed;
+            var receipt = _confirmations?.Get(submissionId);
+            if (receipt is not null && receipt.ExpiresAtUtc > _timeProvider.GetUtcNow())
+                completed = new(receipt.RequestFingerprint, receipt.Response, receipt.ExpiresAtUtc);
+        }
+        catch (Exception ex) when (ex is SqliteException or InvalidDataException)
+        {
+            failure = ex;
+            _logger.LogWarning("Could not read a submission confirmation. ExceptionType={ExceptionType}", ex.GetType().Name);
         }
 
-        var path = GetStoragePath(submissionId);
-        if (!File.Exists(path))
+        if (completed is null)
         {
-            return null;
+            try
+            {
+                completed = await ReadResponseFileAsync(GetStoragePath(submissionId), ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                failure = ex;
+                _logger.LogWarning("Could not read a saved submission response. ExceptionType={ExceptionType}", ex.GetType().Name);
+            }
         }
 
+        if (completed is not null) Remember(cacheKey, completed);
+        else if (failure is not null) throw new SubmissionRecoveryException(failure);
+        return completed;
+    }
+
+    private async ValueTask<CompletedSubmission?> ReadResponseFileAsync(string path, CancellationToken ct)
+    {
+        // Includes historical responses. Reading one must never create a new receipt.
+        CompletedSubmission completed;
         try
         {
             await using var stream = new FileStream(
-                path,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 4096,
-                useAsync: true);
-            var completedSubmission = await JsonSerializer
-                .DeserializeAsync<CompletedSubmission>(stream, cancellationToken: ct)
-                .ConfigureAwait(false);
-
-            if (completedSubmission is null || completedSubmission.ExpiresAtUtc <= _timeProvider.GetUtcNow())
-            {
-                TryDeleteExpiredSubmission(path);
-                return null;
-            }
-
-            _cache.Set(cacheKey, completedSubmission, completedSubmission.ExpiresAtUtc);
-            return completedSubmission;
+                path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true);
+            completed = await JsonSerializer.DeserializeAsync<CompletedSubmission>(stream, ApplicationRecordJson.Options, ct)
+                .ConfigureAwait(false) ?? throw new JsonException("Missing application response.");
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Failed to read a persisted application submission response. SubmissionId={SubmissionId}",
-                submissionId);
             return null;
+        }
+
+        if (!completed.BelongsTo(path)) throw new JsonException("Mismatched submission response.");
+        if (completed.ExpiresAtUtc > _timeProvider.GetUtcNow()) return completed;
+        TryDeleteExpiredSubmission(path);
+        return null;
+    }
+
+    private void Remember(string cacheKey, CompletedSubmission completed)
+    {
+        try
+        {
+            _cache.Set(cacheKey, completed, completed.ExpiresAtUtc);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // A cache with a size limit can refuse a new entry. The response
+            // must still reach the applicant and the fallback file.
+            _logger.LogWarning("Could not cache a submission response. ExceptionType={ExceptionType}", ex.GetType().Name);
         }
     }
 
     private void Complete(string submissionId, string requestFingerprint, ApplicationSubmissionResponse response, MimeMessage? confirmation)
     {
+        var now = _timeProvider.GetUtcNow();
         try
         {
-            _confirmations?.Complete(submissionId, requestFingerprint, response, confirmation, _timeProvider.GetUtcNow());
+            _confirmations?.Complete(submissionId, requestFingerprint, response, confirmation, now);
         }
         catch (Exception ex)
         {
@@ -245,14 +261,8 @@ public sealed class ApplicationSubmissionRetryStore
             // duplicate its invoice. Preserve the existing response-file/memory fallback.
             _logger.LogError("Could not persist submission confirmation. ExceptionType={ExceptionType}", ex.GetType().Name);
         }
-        var completedSubmission = new CompletedSubmission(
-            requestFingerprint,
-            response,
-            _timeProvider.GetUtcNow().Add(CompletedSubmissionLifetime));
-        _cache.Set(
-            CacheKeyPrefix + submissionId,
-            completedSubmission,
-            completedSubmission.ExpiresAtUtc);
+        var completedSubmission = new CompletedSubmission(requestFingerprint, response, now.Add(CompletedSubmissionLifetime));
+        Remember(CacheKeyPrefix + submissionId, completedSubmission);
 
         try
         {
@@ -263,24 +273,30 @@ public sealed class ApplicationSubmissionRetryStore
             // Persistence must not turn an already accepted application and invoice
             // into a client-visible submission failure. Memory recovery still works.
             _logger.LogWarning(
-                ex,
-                "Failed to persist an application submission response. SubmissionId={SubmissionId}",
-                submissionId);
+                "Failed to persist an application submission response. ExceptionType={ExceptionType}",
+                ex.GetType().Name);
         }
     }
 
     private void PersistCompletedSubmission(string submissionId, CompletedSubmission completedSubmission)
     {
-        Directory.CreateDirectory(_storageDirectory);
-        TryDeleteExpiredSubmissions();
+        PrivateFiles.CreateDirectory(_storageDirectory);
         var destinationPath = GetStoragePath(submissionId);
         var temporaryPath = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
 
         try
         {
-            var json = JsonSerializer.SerializeToUtf8Bytes(completedSubmission);
-            File.WriteAllBytes(temporaryPath, json);
-            File.Move(temporaryPath, destinationPath, overwrite: true);
+            using (var output = PrivateFiles.CreateNew(temporaryPath))
+            {
+                JsonSerializer.Serialize(output, completedSubmission with { SubmissionKey = Path.GetFileNameWithoutExtension(destinationPath) });
+                output.Flush(flushToDisk: true);
+            }
+            lock (_fileChanges)
+            {
+                // An expiry scan must not delete a replacement published by another request.
+                File.Move(temporaryPath, destinationPath, overwrite: true);
+                TryDeleteExpiredSubmissions();
+            }
         }
         finally
         {
@@ -291,11 +307,8 @@ public sealed class ApplicationSubmissionRetryStore
         }
     }
 
-    private string GetStoragePath(string submissionId)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(submissionId));
-        return Path.Combine(_storageDirectory, Convert.ToHexString(hash).ToLowerInvariant() + ".json");
-    }
+    private string GetStoragePath(string submissionId) =>
+        Path.Combine(_storageDirectory, SubmissionConfirmationStore.Key(submissionId) + ".json");
 
     private void TryDeleteExpiredSubmission(string path)
     {
@@ -305,7 +318,7 @@ public sealed class ApplicationSubmissionRetryStore
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Failed to delete an expired application submission response at {Path}", path);
+            _logger.LogDebug("Failed to delete an expired application submission response. ExceptionType={ExceptionType}", ex.GetType().Name);
         }
     }
 
@@ -313,19 +326,26 @@ public sealed class ApplicationSubmissionRetryStore
     {
         try
         {
-            var oldestRetainedWriteTime = _timeProvider.GetUtcNow().Subtract(CompletedSubmissionLifetime).UtcDateTime;
+            var now = _timeProvider.GetUtcNow();
+            // Individual reads always enforce expiry. A submission need not walk
+            // the full 24-day directory if another request has just pruned it.
+            if (_lastCleanup is { } last && now >= last && now - last < TimeSpan.FromHours(1)) return;
+            _lastCleanup = now;
+            var oldestRetainedWriteTime = now.Subtract(CompletedSubmissionLifetime).UtcDateTime;
             foreach (var path in Directory.EnumerateFiles(_storageDirectory, "*.json", SearchOption.TopDirectoryOnly))
             {
                 try
                 {
-                    if (File.GetLastWriteTimeUtc(path) <= oldestRetainedWriteTime)
-                    {
+                    // A restored file can have an older timestamp than its contents.
+                    // Use mtime only to skip recent files, never to authorize deletion.
+                    if (File.GetLastWriteTimeUtc(path) > oldestRetainedWriteTime) continue;
+                    var saved = JsonSerializer.Deserialize<CompletedSubmission>(File.ReadAllBytes(path), ApplicationRecordJson.Options);
+                    if (saved is not null && saved.BelongsTo(path) && saved.ExpiresAtUtc <= now)
                         File.Delete(path);
-                    }
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex, "Failed to inspect or delete an expired application submission response at {Path}", path);
+                    _logger.LogDebug("Could not prune a submission response. ExceptionType={ExceptionType}", ex.GetType().Name);
                 }
             }
         }
@@ -359,7 +379,14 @@ public sealed class ApplicationSubmissionRetryStore
     private sealed record CompletedSubmission(
         string RequestFingerprint,
         ApplicationSubmissionResponse Response,
-        DateTimeOffset ExpiresAtUtc);
+        DateTimeOffset ExpiresAtUtc,
+        string? SubmissionKey = null)
+    {
+        // Historical files did not include the key. New files must stay bound
+        // to the same submission even when restored to a different directory.
+        public bool BelongsTo(string path) => SubmissionKey is null ||
+            string.Equals(SubmissionKey, Path.GetFileNameWithoutExtension(path), StringComparison.Ordinal);
+    }
 
     internal sealed class SubmissionLock
     {
@@ -375,7 +402,9 @@ public sealed class ApplicationSubmissionRetryStore
         private readonly string _submissionId;
         private readonly string _requestFingerprint;
         private readonly SubmissionLock _state;
-        private int _disposed;
+        private readonly Lock _lifetime = new();
+        private bool _disposed;
+        private volatile bool _canComplete;
 
         internal Lease(
             ApplicationSubmissionRetryStore owner,
@@ -391,29 +420,36 @@ public sealed class ApplicationSubmissionRetryStore
             _state = state;
             CachedResponse = cachedResponse;
             HasFingerprintConflict = hasFingerprintConflict;
+            _canComplete = cachedResponse is null && !hasFingerprintConflict;
         }
 
         public ApplicationSubmissionResponse? CachedResponse { get; }
         public bool HasFingerprintConflict { get; }
-        public bool ShouldProcess => CachedResponse is null && !HasFingerprintConflict;
+        public bool ShouldProcess => _canComplete;
 
         public void Complete(ApplicationSubmissionResponse response, MimeMessage? confirmation = null)
         {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            if (!ShouldProcess)
+            lock (_lifetime)
             {
-                throw new InvalidOperationException("Only a new application submission can be completed.");
-            }
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (!ShouldProcess)
+                    throw new InvalidOperationException("Only a new application submission can be completed.");
 
-            _owner.Complete(_submissionId, _requestFingerprint, response, confirmation);
+                ArgumentNullException.ThrowIfNull(response);
+                _owner.Complete(_submissionId, _requestFingerprint, response, confirmation);
+                _canComplete = false;
+            }
         }
 
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            lock (_lifetime)
             {
-                _owner.Release(_submissionId, _state);
+                if (_disposed) return;
+                _disposed = true;
+                _canComplete = false;
             }
+            _owner.Release(_submissionId, _state);
         }
 
         public ValueTask DisposeAsync()

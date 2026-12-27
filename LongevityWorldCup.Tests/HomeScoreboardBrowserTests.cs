@@ -34,7 +34,7 @@ public sealed class HomeScoreboardBrowserTests(
                 history.replaceState(null, '', '/' + (mode === 'hash' ? '#faq' : mode === 'shared' ? '?search=one' : ''));
                 if (mode === 'server') {
                     document.querySelector('.podium').dataset.serverRendered = 'true';
-                    document.querySelectorAll('tbody tr').forEach(row => row.classList.add('server-rendered-leaderboard-row'));
+                    document.querySelector('tbody').dataset.serverRendered = 'true';
                 }
                 window.frames = new Map(); let next = 0;
                 window.requestAnimationFrame = fn => { frames.set(++next, fn); return next; };
@@ -66,7 +66,7 @@ public sealed class HomeScoreboardBrowserTests(
         var page = await ScoreboardAsync(context, "server");
         await page.EvaluateAsync("""
             delete document.querySelector('.podium').dataset.serverRendered;
-            document.querySelectorAll('tbody tr').forEach(row => row.classList.remove('server-rendered-leaderboard-row'));
+            delete document.querySelector('tbody').dataset.serverRendered;
             document.querySelector('#leaderboardStatus').textContent = 'Leaderboard loaded.';
             enter(); paint(0); paint(180);
             """);

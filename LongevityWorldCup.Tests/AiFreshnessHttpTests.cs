@@ -100,7 +100,9 @@ public sealed class AiFreshnessHttpTests
         var freshness = factory.Services.GetRequiredService<PublicContentFreshness>();
         freshness.Refresh();
         using var client = factory.CreateClient();
-        var beforeSitemap = Dates(await client.GetStringAsync("/sitemap.xml"));
+        using var initialXml = await client.GetAsync("/sitemap.xml");
+        var beforeSitemap = Dates(await initialXml.Content.ReadAsStringAsync());
+        Assert.NotNull(initialXml.Headers.ETag);
         Assert.Null(beforeSitemap["/"]);
         Assert.Null(Modified(await client.GetStringAsync("/")));
         using var before = await client.GetAsync("/ai/leaderboard.md");
@@ -111,7 +113,12 @@ public sealed class AiFreshnessHttpTests
         athlete["CrowdAge"] = 30d;
         athlete["CrowdCount"] = 101;
         freshness.Refresh();
-        var afterSitemap = Dates(await client.GetStringAsync("/sitemap.xml"));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/sitemap.xml");
+        request.Headers.IfNoneMatch.Add(initialXml.Headers.ETag);
+        using var revisedXml = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, revisedXml.StatusCode);
+        Assert.NotEqual(initialXml.Headers.ETag, revisedXml.Headers.ETag);
+        var afterSitemap = Dates(await revisedXml.Content.ReadAsStringAsync());
         var expected = clock.GetUtcNow().ToString("yyyy-MM-ddTHH:mm:ss'Z'");
         Assert.Equal(expected, afterSitemap["/"]);
         Assert.Equal(expected, afterSitemap["/leaderboard"]);

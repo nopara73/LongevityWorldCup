@@ -313,7 +313,7 @@ public sealed class HomepageLoadingBrowserTests(
         await context.AddInitScriptAsync("""
             document.addEventListener('DOMContentLoaded', () => {
                 window.originalChampion = document.querySelector('.podium-item.first img');
-                window.originalRow = document.querySelector('tr.server-rendered-leaderboard-row:has(img.portrait)');
+                window.originalRow = document.querySelector('tbody[data-server-rendered] tr[data-athlete-name]:has(img.portrait)');
             }, { capture: true, once: true });
             """);
         var page = await context.NewPageAsync();
@@ -352,7 +352,7 @@ public sealed class HomepageLoadingBrowserTests(
         try
         {
             await page.GotoAsync($"/?view={view}", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-            var preview = page.Locator(".leaderboard tr.server-rendered-leaderboard-row:visible");
+            var preview = page.Locator(".leaderboard tbody[data-server-rendered] tr[data-athlete-name]:visible");
             await Assertions.Expect(preview.First).ToBeVisibleAsync();
             await preview.EvaluateAllAsync<object?>("""
                 rows => {
