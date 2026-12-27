@@ -1071,8 +1071,10 @@
  @media (prefers-reduced-motion: no-preference){
      .modal-sticky-header{
          transition:opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
-                    visibility var(--lwc-duration-fast, 140ms);
+                    visibility 0s var(--lwc-duration-fast, 140ms);
      }
+     /* The incoming controls can receive focus on the frame they appear. */
+     .modal-sticky-header.visible{ transition-delay:0s; }
  }
  .modal-sticky-header .sticky-header-left{
      display:flex; align-items:center; gap:0.5rem; min-width:0; flex:1;
@@ -5905,8 +5907,14 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .sticky-header-left:has(> .athlete-return:not([hidden])) .sticky-athlete-portrait{ position:relative; pointer-events:none; }
 /* The pinned name opens the list. Its mark follows the name and is the first to go when room is short. */
 #detailsModal .sticky-header-left:has(> [aria-haspopup]){ align-self:stretch; min-height:44px; cursor:pointer; }
-#detailsModal .sticky-athlete-name[aria-haspopup]{ white-space:normal; overflow-wrap:anywhere; }
-#detailsModal .sticky-athlete-name[aria-haspopup]:focus-visible{ outline:2px solid var(--athlete-modal-accent); outline-offset:2px; }
+#detailsModal .sticky-athlete-name[aria-haspopup]{ white-space:normal; overflow-wrap:anywhere; border-radius:var(--lwc-radius-sm); }
+#detailsModal #closeAthleteDetailsModal:focus-visible,
+#detailsModal .modal-sticky-header .sticky-close-btn:focus-visible,
+#detailsModal :is(.athlete-find, .athlete-return, .athlete-finder-back, .athlete-finder-clear, .athlete-step):focus-visible,
+#detailsModal .sticky-athlete-name[aria-haspopup]:focus-visible{
+    outline:2px solid var(--athlete-modal-accent);
+    outline-offset:2px;
+}
 #detailsModal .sticky-athlete-name[aria-haspopup]::after{
     content:"\f002";
     content:"\f002" / "";
@@ -5916,7 +5924,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     font-weight:900;
     opacity:.64;
 }
-#detailsModal .sticky-header-left:hover .sticky-athlete-name[aria-haspopup]::after{ opacity:1; }
+#detailsModal .sticky-header-left:hover:not(:has(> .athlete-return:hover)) .sticky-athlete-name[aria-haspopup]::after,
+#detailsModal .sticky-athlete-name[aria-haspopup]:focus-visible::after{ opacity:1; color:var(--athlete-modal-accent); }
 
 /* The list the visitor came from, laid over the top of the card. */
 #detailsModal .athlete-finder{

@@ -409,6 +409,55 @@ public sealed class UiInteractionBrowserTests(
     }
 
     [Theory]
+    [InlineData(390, false)]
+    [InlineData(1440, true)]
+    public async Task Profile_HeaderActionsKeepFocusWhenTheNamePinsAndUnpins(int width, bool reduced)
+    {
+        await using var context = await NewContextAsync(width, 844, reduced);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/michael-lustgarten", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var content = page.Locator("#detailsModal .modal-content[data-athlete-slug]:not(.is-loading)");
+        var close = content.Locator("#closeAthleteDetailsModal");
+        var find = content.Locator(":scope > .athlete-steps .athlete-find");
+        var pinnedFind = page.Locator("#stickyAthleteName");
+        await close.FocusAsync();
+        await content.Locator("#athlete-proofs").EvaluateAsync("el => el.scrollIntoView({ block: 'end', behavior: 'instant' })");
+        await Assertions.Expect(page.Locator("#stickyCloseBtn")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(pinnedFind).ToBeFocusedAsync();
+        Assert.True(await content.EvaluateAsync<bool>("""
+            card => card.scrollTop > 0 && [...card.querySelectorAll(':scope > .athlete-steps button, #closeAthleteDetailsModal')]
+                .every(action => action.tabIndex < 0)
+            """));
+
+        await content.EvaluateAsync("card => card.scrollTo({ top: 0, behavior: 'instant' })");
+        await Assertions.Expect(page.Locator("#modalStickyHeader")).ToBeHiddenAsync();
+        await Assertions.Expect(find).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(close).ToBeFocusedAsync();
+        await WaitForVisibleFocusAsync(page);
+
+        // The profile can move behind the open search. Escape should return
+        // to the same action in the header the reader can see now.
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#athleteFinderSearch")).ToBeFocusedAsync();
+        await content.EvaluateAsync("card => card.scrollTo({ top: 900, behavior: 'instant' })");
+        await Assertions.Expect(page.Locator("#modalStickyHeader")).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(pinnedFind).ToBeFocusedAsync();
+        await WaitForVisibleFocusAsync(page);
+
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#athleteFinderSearch")).ToBeFocusedAsync();
+        await content.EvaluateAsync("card => card.scrollTo({ top: 0, behavior: 'instant' })");
+        await Assertions.Expect(page.Locator("#modalStickyHeader")).ToBeHiddenAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(find).ToBeFocusedAsync();
+        await WaitForVisibleFocusAsync(page);
+    }
+
+    [Theory]
     [InlineData(1440)]
     [InlineData(390)]
     public async Task Profile_ReverseTabKeepsFocusInPlaceWhenTheStoryArrives(int width)

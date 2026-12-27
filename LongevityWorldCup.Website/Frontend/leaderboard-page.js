@@ -2718,10 +2718,7 @@ function resetModalForLoading(athleteSlug, allowPaging = false) {
     hideAthleteLoadError();
     runtimeRoot.querySelectorAll('#detailsModal .pro-badge, #stickyProBadge').forEach(badge => setProfileProBadge(badge, false));
 
-    const stickyHeader = getRuntimeElementById('modalStickyHeader');
-    if (stickyHeader) {
-        stickyHeader.classList.remove('visible');
-    }
+    setAthleteHeaderPinned(getRuntimeElementById('modalStickyHeader'), false);
 
     const profile = getRuntimeElementById('athlete-profile');
     if (profile) delete profile.dataset.athlete;
@@ -2855,6 +2852,33 @@ function stopScrollProgress(content) {
     content._scrollProgressListener = null;
 }
 
+function setAthleteHeaderPinned(header, pinned) {
+    if (!header || header.classList.contains('visible') === pinned) return false;
+    // The fading header is still visible to the browser. Retire its Tab
+    // stops immediately, before a reverse Tab can enter a disappearing button.
+    const active = document.activeElement;
+    header.classList.toggle('visible', pinned);
+    header.inert = !pinned;
+
+    // Keep one set of controls in the tab order and carry a focused action
+    // across the threshold without scrolling back to the previous header.
+    const steps = modal.querySelector('.modal-content > .athlete-steps');
+    function pair(original, inHeader) {
+        if (!original || !inHeader) return;
+        if (pinned) original.tabIndex = -1;
+        else original.removeAttribute('tabindex');
+        if (active === (pinned ? original : inHeader) && modal.style.display === 'block') {
+            (pinned ? inHeader : original).focus({ preventScroll: true });
+        }
+    }
+    pair(closeBtn, header.querySelector('.sticky-close-btn'));
+    pair(steps?.querySelector('.athlete-find'), header.querySelector('#stickyAthleteName[role="button"]'));
+    pair(steps?.querySelector('.athlete-return'), header.querySelector('.athlete-return'));
+    steps?.querySelectorAll('.athlete-step').forEach(button =>
+        pair(button, header.querySelector(`.athlete-step[data-step="${button.dataset.step}"]`)));
+    return true;
+}
+
 // A profile can grow without a scroll, for example when its proofs expand,
 // a history frame finishes loading, or a wider name wraps onto another line.
 function initializeScrollProgress(modalContent) {
@@ -2889,8 +2913,7 @@ function initializeScrollProgress(modalContent) {
         if (modalContent.style.getPropertyValue('--athlete-header-clearance') !== inset) {
             modalContent.style.setProperty('--athlete-header-clearance', inset);
         }
-        if (stickyHeader && stickyHeader.classList.contains('visible') !== visible) {
-            stickyHeader.classList.toggle('visible', visible);
+        if (setAthleteHeaderPinned(stickyHeader, visible)) {
             window.dispatchEvent(new Event('lwc:sticky-header-change'));
         }
     };
@@ -3419,6 +3442,14 @@ if (athleteFinder) {
             finderField = [];
             finderPeople = [];
             athleteFinderList.replaceChildren();
+            // A scroll or resize can hide the opener. The browser may then
+            // leave focus inside the closing popover until the next paint.
+            const visibleOpener = name.closest('.modal-sticky-header.visible') ? name : find;
+            const active = document.activeElement;
+            if (active !== visibleOpener && (active === document.body || athleteFinder.contains(active) || openers.includes(active))
+                && canLeaveAthleteProfile(modal.querySelector('.modal-content'))) {
+                visibleOpener.focus({ preventScroll: true });
+            }
         }
     });
     athleteFinderSearch.addEventListener('input', event => { if (!event.isComposing) renderAthleteFinder(); });
@@ -3562,7 +3593,7 @@ function closeModal(options) {
             modalContent.classList.remove('guess-mode', 'gma-fast', 'gma-result-ready');
         }
         resetAthleteShareState();
-        getRuntimeElementById('modalStickyHeader')?.classList.remove('visible');
+        setAthleteHeaderPinned(getRuntimeElementById('modalStickyHeader'), false);
         stopScrollProgress(modalContent);
         disposeBiomarkerHistory();
         if (typeof window.destroyAgeRadarChart === 'function') window.destroyAgeRadarChart();
