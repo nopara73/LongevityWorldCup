@@ -197,9 +197,16 @@ public sealed class AthletePublicationTests
 
         var first = reads[0].Athletes.First(a => a.Stats.ChronoAge.HasValue);
         Assert.Same(reads[0], source.GetPublicLeaderboard());
+        var midnight = day.AddDays(1);
+        Assert.Equal(midnight, source.GetPublicLeaderboard(midnight).AsOf);
+
+        // An outstanding startup write can reach the watcher after the fake clock
+        // jumps. Complete that refresh before comparing references on the new day.
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
         clock.Now = clock.Now.AddSeconds(1);
+        athletes.OnDatabaseChanged();
         var tomorrow = source.GetPublicLeaderboard();
-        Assert.Equal(day.AddDays(1), tomorrow.AsOf);
+        Assert.Equal(midnight, tomorrow.AsOf);
         var (tag, published) = source.GetLeaderboardIfChanged(tomorrow.AsOf, null);
         Assert.Same(tomorrow, published);
         Assert.Null(source.GetLeaderboardIfChanged(tomorrow.AsOf, tag).Board);
@@ -212,7 +219,6 @@ public sealed class AthletePublicationTests
         var images = factory.Services.GetRequiredService<AthleteOgImageService>();
         Assert.True(images.TryGetCurrentPayload(tomorrow, next.Row.Slug, null, out var originalCard));
 
-        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
         Assert.Same(directory, athletes.GetAthletesForX());
         athletes.UpdateAthletesJsonInPlace(row =>
         {
