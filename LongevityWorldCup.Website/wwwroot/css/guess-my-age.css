@@ -2198,11 +2198,13 @@
 }
 
 /* Use the empty action slot without contributing any height to the game. */
-#detailsModal .gma-payoff-region:has(> .gma-miss-scene) {
+#detailsModal .gma-card:has(> .gma-miss-scene) {
     position: relative;
 }
 #detailsModal .gma-miss-scene {
     position: absolute;
+    grid-area: dock;
+    place-self: center;
     width: 100%;
     height: calc(var(--gma-miss-room, var(--gma-dock-height)) + min(1.5 * var(--gma-slider-gap), 28px));
     object-fit: contain;

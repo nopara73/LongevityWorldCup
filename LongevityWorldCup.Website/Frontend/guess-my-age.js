@@ -916,6 +916,7 @@ function makeGmaMiss(guess, actual, hasBanner) {
 
     const scene = document.createElement('canvas');
     scene.className = 'gma-miss-scene';
+    scene.setAttribute('aria-hidden', 'true');
     scene.width = 1080;
     scene.height = 300;
     const image = new Image();
@@ -951,7 +952,7 @@ function makeGmaMiss(guess, actual, hasBanner) {
             const tiles = sheet.getContext('2d');
             if (!tiles) return;
             tiles.drawImage(image, 0, 0);
-            gmaPayoffRegion.appendChild(scene);
+            gmaCard.appendChild(scene);
             if (!stopped && !hasBanner) gmaCard.addEventListener('pointerdown', finish);
             draw(performance.now());
         }
