@@ -12,8 +12,8 @@ internal sealed class ScoredRoster
     public IReadOnlyList<CompetitionRankCandidate> Order { get; }
     public IReadOnlyDictionary<string, int> Ranks { get; }
 
-    private readonly Lazy<IReadOnlyList<AthleteForX>> _socialDirectory;
-    public IReadOnlyList<AthleteForX> SocialDirectory => _socialDirectory.Value;
+    private readonly Lazy<SocialAthleteDirectory> _socialDirectory;
+    public SocialAthleteDirectory SocialDirectory => _socialDirectory.Value;
     public int ProCount { get; }
 
     public ScoredRoster(JsonArray athletes, DateTime asOfUtc)
@@ -35,7 +35,7 @@ internal sealed class ScoredRoster
         .ToDictionary(candidate => candidate.Slug, candidate => Math.Round(candidate.EffectiveReduction, 2),
             StringComparer.OrdinalIgnoreCase);
 
-    private IReadOnlyList<AthleteForX> BuildAthletesForX()
+    private SocialAthleteDirectory BuildAthletesForX()
     {
         var directory = new AthleteForX[Order.Count];
         foreach (var athlete in Athletes.OfType<JsonObject>())
@@ -56,7 +56,7 @@ internal sealed class ScoredRoster
                 AthleteSocialProfiles.ResolveMention(athlete, SocialPlatform.Threads),
                 AthleteSocialProfiles.ResolveMention(athlete, SocialPlatform.Instagram));
         }
-        return Array.AsReadOnly(directory);
+        return new(directory);
 
         static string? Trimmed(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }

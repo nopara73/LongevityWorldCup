@@ -14,12 +14,14 @@ public partial class AthleteDataService
         return CompetitionRanking.PreviewInOrder(field.Standings.Order, difference, dobUtc, hasBortz);
     }
 
-    public IReadOnlyList<AthleteForX> GetAthletesForX() =>
+    public IReadOnlyList<AthleteForX> GetAthletesForX() => GetSocialDirectory().Athletes;
+
+    internal SocialAthleteDirectory GetSocialDirectory() =>
         GetPublicLeaderboard().Standings.SocialDirectory;
 
     private void PushAthleteDirectoryToEvents(ScoredRoster standings)
     {
-        _eventDataService.SetAthletesForX(standings.SocialDirectory);
+        _eventDataService.SetSocialDirectory(standings.SocialDirectory);
         // At startup and on file reload the public JSON has not yet been
         // enriched by the Badge service. The standings already have the ages.
         _eventDataService.SetAthleteBio(standings.Scores.Values.Select(score =>

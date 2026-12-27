@@ -692,8 +692,11 @@ public sealed partial class EventDataService : BackgroundService
     }
 
     public void SetAthletesForX(IReadOnlyList<AthleteForX> items)
+        => SetSocialDirectory(new(items));
+
+    internal void SetSocialDirectory(SocialAthleteDirectory directory)
     {
-        var directory = new SocialAthleteDirectory(items);
+        var items = directory.Athletes;
         _xEvents.SetDirectory(directory);
         _threadsEvents.SetDirectory(directory);
         _facebookEvents.SetDirectory(directory);

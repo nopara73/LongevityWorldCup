@@ -13,10 +13,13 @@ internal sealed class SocialAthleteDirectory
     private readonly XPostSampleSize _bortz;
     private readonly XPostSampleSize _combined;
 
+    public IReadOnlyList<AthleteForX> Athletes { get; }
+
     public SocialAthleteDirectory(IReadOnlyList<AthleteForX> items)
     {
-        _bySlug = new(items.Count, StringComparer.OrdinalIgnoreCase);
-        foreach (var athlete in items)
+        Athletes = Array.AsReadOnly(items.ToArray());
+        _bySlug = new(Athletes.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var athlete in Athletes)
             if (!string.IsNullOrWhiteSpace(athlete.Slug))
                 _bySlug[athlete.Slug] = athlete;
 
