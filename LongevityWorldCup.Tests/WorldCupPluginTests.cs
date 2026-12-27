@@ -456,6 +456,9 @@ public sealed class WorldCupPluginTests
             Assert.Equal(2025, calendar["year"]!.GetValue<int>());
             Assert.DoesNotContain("macleod", calendar.ToString(), StringComparison.OrdinalIgnoreCase);
         }
+
+        // A year-specific tool request must not remove panels from the live leaderboard.
+        Assert.True(JsonNode.DeepEquals(field.Source, provider.GetPublicLeaderboard(field.AsOf).Source));
     }
 
     [Fact]

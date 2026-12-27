@@ -63,21 +63,6 @@ public sealed class AthleteDataCorrections
         return reverted;
     }
 
-    internal static void EnsureTrackingTable(SqliteConnection sqlite, SqliteTransaction transaction)
-    {
-        using var command = sqlite.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            CREATE TABLE IF NOT EXISTS AthleteCorrectionBaselines (
-                AthleteSlug TEXT NOT NULL,
-                CorrectedSignature TEXT NOT NULL,
-                BadgeBaselinePending INTEGER NOT NULL DEFAULT 1,
-                PRIMARY KEY (AthleteSlug, CorrectedSignature)
-            );
-            """;
-        command.ExecuteNonQuery();
-    }
-
     internal static void RememberPending(SqliteConnection sqlite, SqliteTransaction transaction, string slug, string signature)
     {
         using var command = sqlite.CreateCommand();

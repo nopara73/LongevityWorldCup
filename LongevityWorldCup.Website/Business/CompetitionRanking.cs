@@ -55,6 +55,11 @@ public sealed record HypotheticalRankNeighbor(
 
 public static class CompetitionRanking
 {
+    internal const int CrowdMinimumGuesses = 100;
+
+    internal static bool QualifiesForCrowdAge(Tools.PhenoStatsCalculator.Result result) =>
+        result.CrowdCount >= CrowdMinimumGuesses && result.CrowdAge is { } age && double.IsFinite(age);
+
     // The API, website and rank previews all enter Ultimate with the same
     // full-precision score. A missing pheno result retains the site's zero fallback.
     internal static CompetitionRankCandidate UltimateCandidate(string slug, Tools.PhenoStatsCalculator.Result result)

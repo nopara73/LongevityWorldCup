@@ -24,7 +24,6 @@ public sealed class SeasonAwardTests : IDisposable
         }
 
         _factory = new(builder => builder.UseWebRoot(_root.FullName));
-        _factory.Services.GetRequiredService<SeasonFinalizerService>(); // Creates the real finish table.
         _db = _factory.Services.GetRequiredService<DatabaseManager>();
         _badges = _factory.Services.GetRequiredService<BadgeDataService>();
     }

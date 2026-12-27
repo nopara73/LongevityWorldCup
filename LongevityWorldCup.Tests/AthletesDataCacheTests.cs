@@ -1,19 +1,25 @@
 using System.Net;
-using Microsoft.AspNetCore.Mvc.Testing;
+using System.Text.Json.Nodes;
+using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Tools;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
 
-
 [Collection(HttpTestCollections.ReadOnly)]
 public sealed class AthletesDataCacheTests(TestWebApplicationFactory sharedFactory)
 {
-    [Fact]
-    public async Task AthletesEndpoint_ReturnsETagAndHonorsConditionalGet()
+    [Theory]
+    [InlineData("/api/data/athletes")]
+    [InlineData("/api/data/archived-athletes")]
+    public async Task AthletesEndpoint_ReturnsETagAndHonorsConditionalGet(string path)
     {
         using var client = sharedFactory.CreateClient();
 
-        using var firstResponse = await client.GetAsync("/api/data/athletes");
+        using var firstResponse = await client.GetAsync(path);
 
         Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
         Assert.NotNull(firstResponse.Headers.ETag);
@@ -22,10 +28,12 @@ public sealed class AthletesDataCacheTests(TestWebApplicationFactory sharedFacto
         Assert.Equal(TimeSpan.FromSeconds(60), firstResponse.Headers.CacheControl?.MaxAge);
         Assert.True(firstResponse.Headers.CacheControl?.MustRevalidate);
 
-        var firstBody = await firstResponse.Content.ReadAsStringAsync();
-        Assert.NotEmpty(firstBody);
+        var firstBody = await firstResponse.Content.ReadAsByteArrayAsync();
+        Assert.Equal("application/json", firstResponse.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(PublicGetCacheHeaders.BuildWeakContentETag(firstBody), firstResponse.Headers.ETag.ToString());
+        Assert.IsType<JsonArray>(JsonNode.Parse(firstBody));
 
-        using var conditionalRequest = new HttpRequestMessage(HttpMethod.Get, "/api/data/athletes");
+        using var conditionalRequest = new HttpRequestMessage(HttpMethod.Get, path);
         conditionalRequest.Headers.IfNoneMatch.Add(firstResponse.Headers.ETag);
 
         using var secondResponse = await client.SendAsync(conditionalRequest);
@@ -35,5 +43,171 @@ public sealed class AthletesDataCacheTests(TestWebApplicationFactory sharedFacto
         Assert.Equal(firstResponse.Headers.ETag.Tag, secondResponse.Headers.ETag!.Tag);
         Assert.Equal(firstResponse.Headers.ETag.IsWeak, secondResponse.Headers.ETag.IsWeak);
         Assert.Equal("", await secondResponse.Content.ReadAsStringAsync());
+    }
+}
+
+public sealed class AthletePublicationTests
+{
+    [Fact]
+    public void UnrelatedAndRolledBackWritesLeaveThePublishedLeaderboardIntact()
+    {
+        using var factory = new TestWebApplicationFactory();
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var database = factory.Services.GetRequiredService<DatabaseManager>();
+        var today = DateTime.UtcNow.Date;
+        athletes.OnDatabaseChanged();
+        var field = athletes.GetPublicLeaderboard(today);
+        var body = athletes.GetAthletesJson();
+
+        database.Run(connection =>
+        {
+            using var write = connection.CreateCommand();
+            write.CommandText = """
+                CREATE TABLE Visits AS SELECT 1 AS Count;
+                BEGIN;
+                UPDATE Athletes SET Placements='[7]';
+                ROLLBACK;
+                """;
+            write.ExecuteNonQuery();
+        });
+
+        athletes.OnDatabaseChanged();
+        Assert.Same(field, athletes.GetPublicLeaderboard(today));
+        Assert.Same(body, athletes.GetAthletesJson());
+
+        // A second connection must be able to change the field, including by
+        // deleting the last row of a table without a WHERE clause.
+        var slug = field.Athletes[0].Row.Slug;
+        using var writer = new SqliteConnection($"Data Source={database.DbPath};Pooling=False");
+        writer.Open();
+        using var command = writer.CreateCommand();
+        command.Parameters.AddWithValue("@slug", slug);
+        command.CommandText = """
+            INSERT INTO BadgeAwards(BadgeLabel, LeagueCategory, AthleteSlug, UpdatedAt)
+            VALUES ('Age reduction', 'Global', @slug, datetime('now'));
+            """;
+        command.ExecuteNonQuery();
+        athletes.OnDatabaseChanged();
+        Assert.Single(athletes.GetAthleteSnapshot(slug)!["Badges"]!.AsArray());
+
+        command.CommandText = "DELETE FROM BadgeAwards;";
+        command.ExecuteNonQuery();
+        athletes.OnDatabaseChanged();
+        Assert.Empty(athletes.GetAthleteSnapshot(slug)!["Badges"]!.AsArray());
+        Assert.Equal(body.ETag, athletes.GetAthletesJson().ETag);
+    }
+
+    [Fact]
+    public void CrowdAgeAnnouncementsHaveTheCurrentAgeBeforeTheFirstBadgeRefresh()
+    {
+        var clock = new RosterClock();
+        using var factory = FactoryAt(clock);
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var slack = factory.Services.GetRequiredService<SlackEventService>();
+        var athlete = athletes.GetPublicLeaderboard(clock.Now.UtcDateTime).Athletes.First(a => a.Stats.ChronoAge.HasValue);
+        var raw = FormattableString.Invariant(
+            $"slug[{athlete.Row.Slug}] place[1] crowdAge[{athlete.Stats.ChronoAge:0.00}] crowdCount[100]");
+
+        var message = slack.BuildMessage(EventType.CrowdAgeTop10Change, raw);
+
+        Assert.EndsWith("(same as actual age).", message);
+    }
+
+    [Fact]
+    public void NewcomersExpireWithinTheDayEvenWithoutAnotherCompetitionWrite()
+    {
+        var clock = new RosterClock();
+        using var factory = FactoryAt(clock);
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var database = factory.Services.GetRequiredService<DatabaseManager>();
+        var slug = athletes.GetActiveAthleteSlugs().First();
+        database.Run(connection =>
+        {
+            using var update = connection.CreateCommand();
+            update.CommandText = "UPDATE Athletes SET JoinedAt=@joined WHERE Key=@slug;";
+            update.Parameters.AddWithValue("@joined", clock.Now.AddDays(-30).UtcDateTime.ToString("O"));
+            update.Parameters.AddWithValue("@slug", slug);
+            update.ExecuteNonQuery();
+        });
+
+        athletes.OnDatabaseChanged();
+        Assert.True(athletes.GetAthleteSnapshot(slug)!["IsNew"]!.GetValue<bool>());
+        clock.Now = clock.Now.AddSeconds(1);
+        athletes.OnDatabaseChanged();
+        Assert.False(athletes.GetAthleteSnapshot(slug)!["IsNew"]!.GetValue<bool>());
+        var field = athletes.GetPublicLeaderboard(clock.Now.UtcDateTime);
+
+        clock.Now = clock.Now.AddDays(1);
+        athletes.OnDatabaseChanged();
+        Assert.NotSame(field, athletes.GetPublicLeaderboard(field.AsOf));
+    }
+
+    private static TestWebApplicationFactory FactoryAt(TimeProvider clock) =>
+        new(builder => builder.ConfigureTestServices(services => services.AddSingleton(clock)));
+
+    private sealed class RosterClock : TimeProvider
+    {
+        internal DateTimeOffset Now { get; set; } = new(2026, 8, 1, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public async Task ConcurrentReadersShareTheFieldUntilTheUtcDateOrRosterChanges()
+    {
+        using var factory = new TestWebApplicationFactory();
+        var source = factory.Services.GetRequiredService<IAthleteSnapshotProvider>();
+        var day = new DateTime(2026, 12, 31, 0, 0, 0, DateTimeKind.Utc);
+        var reads = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(hour => Task.Run(() => source.GetPublicLeaderboard(day.AddHours(hour)))));
+        Assert.All(reads, field => Assert.Same(reads[0], field));
+
+        var first = reads[0].Athletes.First(a => a.Stats.ChronoAge.HasValue);
+        var tomorrow = source.GetPublicLeaderboard(day.AddDays(1));
+        var next = tomorrow.Athletes.Single(a => a.Row.Slug == first.Row.Slug);
+        Assert.True(next.Stats.ChronoAge > first.Stats.ChronoAge);
+        var images = factory.Services.GetRequiredService<AthleteOgImageService>();
+        Assert.True(images.TryGetCurrentPayload(tomorrow, next.Row.Slug, null, out var originalCard));
+
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        athletes.UpdateAthletesJsonInPlace(row =>
+        {
+            if (row["AthleteSlug"]?.GetValue<string>() == first.Row.Slug) row["DisplayName"] = "Updated name";
+        });
+        var revised = source.GetPublicLeaderboard(day.AddDays(1));
+        Assert.Equal("Updated name", revised.Athletes.Single(a => a.Row.Slug == first.Row.Slug).Row.DisplayName);
+        Assert.NotEqual("Updated name", next.Source["DisplayName"]?.GetValue<string>());
+        Assert.True(images.TryGetCurrentPayload(revised, next.Row.Slug, null, out var updatedCard));
+        Assert.Equal("Updated name", updatedCard.Name);
+        Assert.NotEqual(originalCard.Signature, updatedCard.Signature);
+        Assert.True(images.TryGetCurrentPayload(tomorrow, next.Row.Slug, null, out var earlierCard));
+        Assert.Equal(originalCard, earlierCard);
+    }
+
+    [Fact]
+    public async Task MonthlyPlacementsRefreshTheApiAndStandingsWithoutChangingEarlierReads()
+    {
+        using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var standings = factory.Services.GetRequiredService<PublicStandingsService>();
+        var previous = standings.Get();
+        Assert.All(previous.Rows, row => Assert.Null(row.LastMonthRank));
+        using var initial = await client.GetAsync("/api/data/athletes");
+        var original = await initial.Content.ReadAsByteArrayAsync();
+
+        await athletes.RecordPlacementsAsync(PlacementPeriod.Monthly, CancellationToken.None);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/data/athletes");
+        request.Headers.IfNoneMatch.Add(initial.Headers.ETag!);
+        using var updated = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        Assert.NotEqual(initial.Headers.ETag, updated.Headers.ETag);
+        var rows = JsonNode.Parse(await updated.Content.ReadAsByteArrayAsync())!.AsArray();
+        Assert.All(rows.OfType<JsonObject>(), row =>
+            Assert.Equal(row["CurrentPlacement"]?.GetValue<int>(), row["Placements"]![(int)PlacementPeriod.Monthly]?.GetValue<int>()));
+
+        var current = standings.Get();
+        Assert.All(current.Rows, row => Assert.Equal(row.Rank, row.LastMonthRank));
+        Assert.All(previous.Rows, row => Assert.Null(row.LastMonthRank));
+        Assert.Equal(PublicGetCacheHeaders.BuildWeakContentETag(original), initial.Headers.ETag!.ToString());
     }
 }

@@ -19,17 +19,24 @@ public sealed class PublicLeaderboardSnapshot
     };
 
     public IReadOnlyList<PublicAthlete> Athletes { get; }
+    private readonly Dictionary<string, Lazy<IReadOnlyList<PublicAthlete>>> _leagueOrders;
+    private readonly JsonArray _archivedProfiles;
+    internal IEnumerable<PhenoStatsCalculator.Result> Scores { get; }
     internal IReadOnlyList<ArchivedProfile> Archives { get; }
     internal JsonArray Source { get; }
+    internal DateTime AsOf { get; }
 
     public PublicLeaderboardSnapshot(JsonArray athletes, DateTime asOf, JsonArray? archivedProfiles = null)
     {
         Source = athletes;
-        Archives = archivedProfiles?.OfType<JsonObject>()
+        AsOf = asOf;
+        _archivedProfiles = archivedProfiles ?? [];
+        Archives = _archivedProfiles.OfType<JsonObject>()
             .Where(profile => profile["Disqualification"] is JsonObject)
             .Select(profile => LeaderboardSnapshotBuilder.BuildArchivedProfile(profile, asOf))
-            .OrderBy(profile => profile.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
+            .OrderBy(profile => profile.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray();
         var stats = PhenoStatsCalculator.BuildAll(athletes, asOf);
+        Scores = stats.Values;
         var order = CompetitionRanking.RankUltimate(stats.Values);
         // Reuse the public snapshot's asset URLs, name selection and contact privacy policy.
         var rankedJson = new JsonArray(order.Select(candidate => (JsonNode)new JsonObject
@@ -47,7 +54,17 @@ public sealed class PublicLeaderboardSnapshot
         {
             var athlete = new PublicAthlete(row, stats[row.Slug], source[row.Slug]);
             return athlete with { Row = row with { OrderValues = LeaderboardOrdering.Values(athlete) } };
-        }).ToList();
+        }).ToList().AsReadOnly();
+
+        // Keep just the catalog's fixed fields. User filters, search and column
+        // sorting belong to each selection and never become cache keys.
+        var bySlug = Athletes.ToDictionary(a => a.Row.Slug, StringComparer.OrdinalIgnoreCase);
+        _leagueOrders = LeaderboardViewCatalog.Views.Where(view => view.Slug != "ultimate").ToDictionary(
+            view => view.Slug,
+            view => new Lazy<IReadOnlyList<PublicAthlete>>(() =>
+                LeaderboardViewCatalog.SelectRows(view.HtmlPath, rows, stats)
+                    .Select(row => bySlug[row.Slug]).ToList().AsReadOnly()),
+            StringComparer.OrdinalIgnoreCase);
     }
 
     public PublicLeaderboardSelection Select(string path, IQueryCollection query)
@@ -151,33 +168,50 @@ public sealed class PublicLeaderboardSnapshot
         };
     }
 
-    public IReadOnlyList<PublicAthlete> Order(string view)
+    public IReadOnlyList<PublicAthlete> Order(string view) =>
+        _leagueOrders.TryGetValue(view, out var order) ? order.Value : Athletes;
+
+    // The profile renderer attaches its copy to a new JSON array.
+    internal JsonObject? GetArchivedProfile(string slug) =>
+        (JsonObject?)AthleteDataService.FindAthleteBySlug(_archivedProfiles, slug)?.DeepClone();
+
+    internal (PublicAthlete Athlete, int Rank)? Standing(string slug, string view)
     {
-        // The snapshot already holds the full-precision Ultimate standings.
-        if (view == "ultimate") return Athletes.ToList();
+        var normalized = AthleteSlug.Normalize(slug);
+        var field = Order(view);
+        for (var i = 0; i < field.Count; i++)
+            if (AthleteSlug.Normalize(field[i].Row.Slug) == normalized)
+                return (field[i], i + 1);
+        return null;
+    }
 
-        if (view is "improvement" or "bortz-improvement")
-        {
-            var improvementAthletes = Athletes.ToDictionary(a => a.Row.Slug, StringComparer.OrdinalIgnoreCase);
-            return AgeImprovementRanking.Rank(Athletes.Select(a => a.Stats), view == "improvement" ? "pheno" : "bortz")
-                .Select(row => improvementAthletes[row.Slug]).ToList();
-        }
+    internal CrowdAgeLeaderboardEntry? CrowdEntry(string slug)
+    {
+        if (Standing(slug, "crowd") is not { } standing) return null;
+        var athlete = standing.Athlete;
+        return new(AthleteSlug.Normalize(slug), athlete.Source["DisplayName"]?.GetValue<string>() ?? athlete.Stats.Name,
+            standing.Rank, athlete.Stats.CrowdAge!.Value, athlete.Metric("crowd")!.Value, athlete.Stats.CrowdCount);
+    }
 
-        var candidates = Athletes.Where(a => view switch
-        {
-            "bortz" => a.IsPro,
-            "crowd" => a.Stats.CrowdCount >= 100 && IsFinite(a.Metric("crowd")),
-            _ => true
-        }).ToList();
-        IEnumerable<string> order = view switch
-        {
-            "crowd" => CompetitionRanking.SortByCrowdAgeRules(candidates.Select(a => new CrowdAgeRankCandidate(
-                a.Row.Slug, a.Stats.Name, a.Stats.CrowdAge!.Value, a.Metric(view)!.Value, a.Stats.CrowdCount, a.Stats.DobUtc!.Value))).Select(a => a.Slug),
-            _ => CompetitionRanking.SortByCompetitionRules(candidates.Select(a => new CompetitionRankCandidate(
-                a.Row.Slug, a.Stats.Name, view != "pheno" && a.IsPro, a.Metric(view) ?? 0, a.Stats.DobUtc!.Value))).Select(a => a.Slug)
-        };
-        var bySlug = candidates.ToDictionary(a => a.Row.Slug, StringComparer.OrdinalIgnoreCase);
-        return order.Select(slug => bySlug[slug]).ToList();
+    internal AgeImprovementLeaderboardEntry? ImprovementEntry(string slug, string clock)
+    {
+        if (!string.Equals(clock, "pheno", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(clock, "bortz", StringComparison.OrdinalIgnoreCase)) return null;
+        var normalized = AthleteSlug.Normalize(slug);
+        var row = AgeImprovementRanking.Rank(Scores, clock)
+            .FirstOrDefault(candidate => AthleteSlug.Normalize(candidate.Slug) == normalized);
+        return row is null ? null : row with { Slug = normalized };
+    }
+
+    // A card showing a biological age needs an actual test result. The Pheno
+    // League also ranks athletes who only have the fallback score.
+    internal IReadOnlyList<BiologicalAgeLeaderboardEntry> BiologicalAges(string clock) =>
+        AthleteDataService.BuildBiologicalAgeLeaderboard(clock, Scores);
+
+    internal BiologicalAgeLeaderboardEntry? BiologicalAgeEntry(string slug, string clock)
+    {
+        var normalized = AthleteSlug.Normalize(slug);
+        return BiologicalAges(clock).FirstOrDefault(row => row.Slug == normalized);
     }
 
     private HashSet<string> MatchValues(string[] filters, Func<PublicAthlete, string> getValue, string[] namedValues)
@@ -219,7 +253,6 @@ public sealed class PublicLeaderboardSnapshot
             "men's|women's" => "Mixed", "men's|open" => "Inclusive Men's", "open|women's" => "Inclusive Women's", _ => "Multi-division"
         }
     };
-    private static bool IsFinite(double? value) => value.HasValue && double.IsFinite(value.Value);
     internal static string DecodeFilter(string value)
     {
         for (var i = 0; i < 2; i++) value = Uri.UnescapeDataString(value);

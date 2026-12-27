@@ -9,17 +9,17 @@ public sealed class PublicStandingsService(IAthleteSnapshotProvider athletes, Ti
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private readonly object _gate = new();
-    private string? _sourceKey;
+    private DateTime _sourceDay;
+    private string? _sourceETag;
     private PublicStandings? _cached;
 
     public PublicStandings Get()
     {
         lock (_gate)
         {
-            var source = athletes.GetAthletesSnapshot();
             var day = _clock.GetUtcNow().UtcDateTime.Date;
-            var key = day.ToString("O") + PublicGetCacheHeaders.BuildWeakJsonETag(source);
-            if (key == _sourceKey) return _cached!;
+            var (tag, source) = athletes.GetAthletesIfChanged(_sourceDay == day ? _sourceETag : null);
+            if (source is null) return _cached!;
 
             var board = new PublicLeaderboardSnapshot(source, day);
             var bySlug = board.Athletes.ToDictionary(a => a.Row.Slug);
@@ -31,7 +31,8 @@ public sealed class PublicStandingsService(IAthleteSnapshotProvider athletes, Ti
                     PreviousPlacement(bySlug[row.Slug].Source, PlacementPeriod.Monthly))).ToArray();
             _cached = new PublicStandings(Array.AsReadOnly(rows),
                 PublicGetCacheHeaders.BuildWeakJsonETag(rows));
-            _sourceKey = key;
+            _sourceDay = day;
+            _sourceETag = tag;
             return _cached;
         }
     }
