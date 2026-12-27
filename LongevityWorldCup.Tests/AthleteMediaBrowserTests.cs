@@ -87,12 +87,14 @@ public sealed class AthleteMediaBrowserTests(
         {
             Json = titles.Select(title => new
             {
+                id = title.ToLowerInvariant(),
                 title,
                 source = "Test",
                 format = "article",
                 kind = "read",
                 credits = new { martin_helstab = "by" },
-                url = $"https://example.org/{title}"
+                // Changing the original link must not make the story new again.
+                url = $"https://example.org/edition-{titles.Length}/{title}"
             }).ToArray()
         }));
 

@@ -5,6 +5,7 @@ type Filter = Kind | 'all' | 'recent' | 'by' | 'combat';
 interface RecordEntry {
     id: string;
     formerIds?: string[];
+    alternates?: string[];
     title: string;
     source: string;
     url: string;
@@ -245,54 +246,73 @@ function detail(story: Story, index: number, list: Story[]) {
 // across profiles when several athletes appear in the same piece.
 const opened = new Set<string>();
 const storageKey = 'lwc.athlete-media.v1';
-function readHistory() {
+const storyKey = (story: Story) => story.id || story.url;
+
+function saveHistory(key: string, entries: Set<string>) {
     try {
-        const seen: unknown = JSON.parse(localStorage.getItem(storageKey) || '[]');
-        if (Array.isArray(seen)) for (const url of seen) if (typeof url === 'string') opened.add(url);
-    } catch { /* Browsing still works without local storage. */ }
+        localStorage.setItem(key, JSON.stringify([...entries]));
+    } catch { /* Session only. */ }
 }
+
+// Earlier versions saved source URLs. Carry both opened and archived stories
+// over to the stable ID while the catalog still recognizes the old link.
+function readHistory(items: Story[], entries = opened, key = storageKey) {
+    let saved: unknown;
+    try {
+        saved = JSON.parse(localStorage.getItem(key) || 'null');
+    } catch { return false; }
+    if (!Array.isArray(saved)) return false;
+    for (const value of saved) if (typeof value === 'string') entries.add(value);
+
+    const before = entries.size;
+    for (const item of items) {
+        if (!item.id || entries.has(item.id)) continue;
+        if (entries.has(item.url) || item.alternates?.some(url => entries.has(url))
+            || item.formerIds?.some(id => entries.has(id))) entries.add(item.id);
+    }
+    if (entries.size > before) saveHistory(key, entries);
+    return true;
+}
+
 function remember(story: Story, catalog: Story[]) {
-    readHistory();
-    if (opened.has(story.url)) return;
-    opened.add(story.url);
+    readHistory(catalog);
+    if (opened.has(storyKey(story))) return;
+    opened.add(storyKey(story));
     // A story opened via a shared link counts on each guest's first visit, too.
     for (const { slug } of story.people) initialArchive(slug, catalog.filter(s => slug in s.credits));
-    try {
-        localStorage.setItem(storageKey, JSON.stringify([...opened]));
-    } catch { /* Session only. */ }
+    saveHistory(storageKey, opened);
 }
 
 function initialArchive(slug: string, items: Story[]): Set<string> {
     const key = storageKey + '.' + slug;
-    const older = items.slice(2).map(s => s.url);
-    try {
-        const saved: unknown = JSON.parse(localStorage.getItem(key) || 'null');
-        if (Array.isArray(saved)) return new Set(saved);
-        localStorage.setItem(key, JSON.stringify(older));
-    } catch { /* The ring still works for this visit. */ }
-    return new Set(older);
+    const archive = new Set<string>();
+    if (!readHistory(items, archive, key)) {
+        for (const story of items.slice(2)) archive.add(storyKey(story));
+        saveHistory(key, archive);
+    }
+    return archive;
 }
 
 type IsNew = (story: Story) => boolean;
 
 function prepareCollection(slug: string, items: Story[]) {
-    readHistory();
+    readHistory(items);
     const archive = initialArchive(slug,items);
-    const isNew = (s: Story) => !opened.has(s.url) && !archive.has(s.url);
+    const isNew = (s: Story) => !opened.has(storyKey(s)) && !archive.has(storyKey(s));
     // Only order on entry. A story stays in its original row while reading.
     items.sort((a,b) => Number(isNew(b)) - Number(isNew(a)));
     return isNew;
 }
 
 function progress(items: Story[], isNew: IsNew) {
-    const viewed = items.filter(s => opened.has(s.url)).length;
+    const viewed = items.filter(s => opened.has(storyKey(s))).length;
     const count = items.filter(isNew).length;
     const total = viewed ? `${viewed} of ${items.length} viewed` : storiesLabel(items.length);
     return count ? `${total} · <b>${count} new</b>` : total;
 }
 
 function markStory(button: HTMLElement, story: Story, isNew?: IsNew) {
-    const viewed = opened.has(story.url);
+    const viewed = opened.has(storyKey(story));
     const fresh = !!isNew?.(story);
     if (button.hasAttribute('data-viewed') === viewed && button.hasAttribute('data-new') === fresh) return;
     button.toggleAttribute('data-viewed', viewed);
@@ -560,7 +580,7 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     function refresh() {
         const n = items.filter(isNew).length;
         button.classList.toggle('am-caught', !n);
-        const viewed = items.filter(s => opened.has(s.url)).length;
+        const viewed = items.filter(s => opened.has(storyKey(s))).length;
         button.setAttribute('aria-label', `Open ${storiesLabel(items.length)}, ${viewed} viewed, ${n ? n + ' new' : 'no new stories'}`);
         const segments = Math.min(items.length, Math.max(2, n), 12);
         const arc = 360 / segments;
@@ -576,7 +596,7 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     button.onclick = () => view.open(items.length === 1 ? items[0] : undefined);
     function sync(event: Event) {
         if (event instanceof StorageEvent && event.key !== storageKey) return;
-        readHistory();
+        readHistory(stories);
         refresh();
         view.sync();
     }
@@ -660,7 +680,7 @@ function browse(root: HTMLElement, stories: Story[]) {
     </button>`;
     function syncViewed(event?: Event) {
         if (event instanceof StorageEvent && event.key !== storageKey) return;
-        readHistory();
+        readHistory(stories);
         for (const button of results.querySelectorAll<HTMLElement>('.am-card')) {
             const story = matches[Number(button.dataset.index)];
             if (story) markStory(button, story, isNew);
