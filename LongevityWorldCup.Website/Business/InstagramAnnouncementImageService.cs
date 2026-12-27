@@ -167,27 +167,54 @@ public sealed class InstagramAnnouncementImageService(
 
     private (Font Font, string Text, float Height) Fit(string text, FontFamily family, float start, float min, float maxHeight, bool truncate)
     {
-        // Do not silently clip or shrink the announcement to unreadable type.
-        text = WithoutMissingDecorations(text, family.CreateFont(start));
-        var rendered = text;
-        for (var size = start; size >= min; size -= 2)
+        var style = truncate ? FontStyle.Regular : FontStyle.Bold;
+        text = WithoutMissingDecorations(text, family.CreateFont(start, style));
+        var fallback = family.CreateFont(min, style);
+        var options = Options(fallback, 0);
+        const int excerptLimit = 400;
+
+        // Very long captions are expensive to shape. A prefix that already
+        // overflows at the smallest size rules out the entire paragraph.
+        var checkPrefix = truncate && text.Length > 2 * excerptLimit;
+        var tooTall = checkPrefix && TextMeasurer.MeasureSize(InstagramPost.Truncate(text, excerptLimit)[..^1], options).Height > maxHeight;
+        if (!tooTall)
         {
-            var font = family.CreateFont(size, truncate ? FontStyle.Regular : FontStyle.Bold);
-            var height = TextMeasurer.MeasureSize(rendered, Options(font, 0)).Height;
-            if (height <= maxHeight) return (font, rendered, height);
+            for (var size = start; size >= min; size -= 2)
+            {
+                var font = family.CreateFont(size, style);
+                var height = TextMeasurer.MeasureSize(text, Options(font, 0)).Height;
+                if (height <= maxHeight) return (font, text, height);
+            }
         }
-        var fallback = family.CreateFont(min, truncate ? FontStyle.Regular : FontStyle.Bold);
+
         if (!truncate)
             throw new InvalidOperationException("The Instagram headline needs a shorter visual summary.");
-        var limit = Math.Min(text.Length, 400);
-        do
+
+        // Search the same ten-character steps, keeping complete text elements.
+        var limit = Math.Min(text.Length, excerptLimit);
+        if (!tooTall && text.Length > limit)
         {
-            rendered = InstagramPost.Truncate(text, limit);
-            if (TextMeasurer.MeasureSize(rendered, Options(fallback, 0)).Height <= maxHeight)
-                return (fallback, rendered, TextMeasurer.MeasureSize(rendered, Options(fallback, 0)).Height);
-            limit -= 10;
-        } while (limit > 0);
-        return (fallback, "", 0);
+            var excerpt = InstagramPost.Truncate(text, limit);
+            var height = TextMeasurer.MeasureSize(excerpt, options).Height;
+            if (height <= maxHeight) return (fallback, excerpt, height);
+        }
+
+        var low = 1;
+        var high = (limit - 1) / 10;
+        var best = (fallback, "", 0f);
+        while (low <= high)
+        {
+            var step = low + (high - low) / 2;
+            var excerpt = InstagramPost.Truncate(text, limit - step * 10);
+            var height = TextMeasurer.MeasureSize(excerpt, options).Height;
+            if (height <= maxHeight)
+            {
+                best = (fallback, excerpt, height);
+                high = step - 1;
+            }
+            else low = step + 1;
+        }
+        return best;
     }
 
     private string WithoutMissingDecorations(string text, Font font)
