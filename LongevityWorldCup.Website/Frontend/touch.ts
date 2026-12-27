@@ -542,16 +542,33 @@ interface Window {
         // Collapsed proof piles and inert backgrounds cannot receive a tap.
         // Use the same rectangle for collision checks and hit-area sizing.
         const measured: Array<{ element: HTMLElement; rect: DOMRect }> = [];
-        for (const element of scope.querySelectorAll(`${tappable}, ${smallControls}`)) {
-            if (!(element instanceof HTMLElement) || apiDocs?.contains(element) || element.closest("[hidden], [inert]")) continue;
+        function measure(element: Element): void {
+            if (!(element instanceof HTMLElement) || apiDocs?.contains(element) || element.closest("[hidden], [inert]")) return;
             // Measuring links inside a skipped row forces the browser to lay
             // out that athlete and its controls immediately after every sort.
-            if (orderedRows?.contains(element) && element.checkVisibility?.({ contentVisibilityAuto: true }) === false) continue;
+            if (orderedRows?.contains(element) && element.checkVisibility?.({ contentVisibilityAuto: true }) === false) return;
             const month = skippedMonths.size ? element.closest("tbody") : null;
-            if (month && skippedMonths.has(month)) continue;
+            if (month && skippedMonths.has(month)) return;
             const rect = element.getBoundingClientRect();
             if (rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden")
                 measured.push({ element, rect });
+        }
+
+        const controls = new Set(scope.querySelectorAll(smallControls));
+        controls.forEach(measure);
+        const candidates = measured.filter(({ rect }) => rect.width < minTarget || rect.height < minTarget);
+        if (!candidates.length) return;
+
+        // A full-height sort button grows sideways within its pinned band.
+        // The rows sliding behind it cannot compete for those taps.
+        const head = scope.querySelector('main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead');
+        const pinned = new Set(candidates.filter(({ element, rect }) =>
+            head?.contains(element) && rect.height >= minTarget && element.matches(".leaderboard-column-order"))
+            .map(({ element }) => element));
+        const inRows = (element: Element) => !!head && element.closest("tbody")?.parentElement === head.parentElement;
+        const onlyHead = pinned.size === candidates.length;
+        for (const element of scope.querySelectorAll(tappable)) {
+            if (!controls.has(element) && !(onlyHead && inRows(element))) measure(element);
         }
         // Only boxes within vertical reach can collide. Long feeds hold thousands
         // of controls, so every control is checked against its neighbours only.
@@ -567,14 +584,13 @@ interface Window {
             return low;
         };
         const extensions: Array<{ element: HTMLElement; slot: string; anchor: boolean }> = [];
-        for (const { element, rect } of measured) {
-            if (rect.width >= minTarget && rect.height >= minTarget) continue;
-            if (!element.matches(smallControls)) continue;
+        for (const { element, rect } of candidates) {
             const padX = Math.min(10, Math.max(0, (minTarget - rect.width) / 2));
             const padY = Math.min(10, Math.max(0, (minTarget - rect.height) / 2));
             const near = boxes.slice(firstFrom(rect.top - padY - 10 - tallest), firstFrom(rect.bottom + padY + 10));
             if (near.some(({ element: other, rect: box }) => {
                 if (other === element || other.contains(element) || element.contains(other)) return false;
+                if (pinned.has(element) && inRows(other)) return false;
                 const x = Math.min(10, Math.max(0, (minTarget - box.width) / 2));
                 const y = Math.min(10, Math.max(0, (minTarget - box.height) / 2));
                 return rect.left - padX < box.right + x && rect.right + padX > box.left - x
