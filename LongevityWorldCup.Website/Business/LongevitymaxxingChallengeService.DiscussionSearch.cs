@@ -21,7 +21,7 @@ public sealed partial class LongevitymaxxingChallengeService
 
             // Use the same eligibility, public cutoff, identities and published stories as the feed.
             // Only the selected conversation will need its full images, reply pages and read context.
-            var openings = ReadDiscussionPostRows(viewer is null).Select(row => new SearchOpening(
+            var openings = ReadDiscussionPostRows(viewer is null, forSearch: true).Select(row => new SearchOpening(
                     new(row.ParticipantId, row.ChallengeDay), PublicDisplayName(row.DisplayName),
                     row.AdviceStory == "" ? "Advice request withdrawn." : row.AdviceStory ?? row.Note ?? "",
                     row.AdviceStory is null ? null : row.Note,

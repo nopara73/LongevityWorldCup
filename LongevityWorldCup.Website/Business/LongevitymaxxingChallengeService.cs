@@ -2651,7 +2651,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     }
 
     private IReadOnlyList<DiscussionThreadRow> ReadDiscussionPostRows(
-        bool publicOnly, string? postParticipantId = null, int challengeDay = 0)
+        bool publicOnly, string? postParticipantId = null, int challengeDay = 0, bool forSearch = false)
     {
         return _db.Run(sqlite =>
         {
@@ -2668,14 +2668,14 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                     SELECT ParticipantId, ChallengeDay FROM LongevitymaxxingAdviceRequests
                     WHERE Status IN ('published', 'withdrawn')
                 )
-                SELECT p.Id, p.DisplayName, c.ChallengeDay, c.ChallengeDate, c.Note,
+                SELECT p.Id, p.DisplayName, c.ChallengeDay, c.ChallengeDate, CASE WHEN @forSearch THEN c.Note END,
                        COALESCE(c.DiscussionUpdatedAtUtc, c.UpdatedAtUtc),
                        (SELECT COUNT(*) FROM LongevitymaxxingDiscussionReplies r
                         WHERE r.PostParticipantId = c.ParticipantId AND r.PostChallengeDay = c.ChallengeDay),
                        (SELECT MAX(r.CreatedAtUtc) FROM LongevitymaxxingDiscussionReplies r
                         WHERE r.PostParticipantId = c.ParticipantId AND r.PostChallengeDay = c.ChallengeDay),
                        a.Status IS 'published' AND a.ActiveAdviceReplyId IS NULL,
-                       CASE a.Status WHEN 'published' THEN a.Story WHEN 'withdrawn' THEN '' END,
+                       CASE WHEN @forSearch THEN CASE a.Status WHEN 'published' THEN a.Story WHEN 'withdrawn' THEN '' END END,
                        a.Status IS 'published' OR a.Status IS 'withdrawn',
                        c.CheckedInAtUtc >= @publicNotesStart
                 FROM Openings o
@@ -2693,6 +2693,9 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                 Add(cmd, "@postParticipantId", postParticipantId);
                 Add(cmd, "@challengeDay", challengeDay);
             }
+            // Only search needs the text of every discussion. The feed loads the
+            // selected notes with their photos after ranking the openings.
+            Add(cmd, "@forSearch", forSearch ? 1 : 0);
             Add(cmd, "@publicNotesStart", PublicParticipantNotesStartAtUtc);
             var rows = new List<DiscussionThreadRow>();
             using var reader = cmd.ExecuteReader();
@@ -2728,23 +2731,24 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private IReadOnlyList<LongevitymaxxingDiscussionThread> LoadDiscussionThreads(
         SqliteConnection sqlite, IReadOnlyList<DiscussionThreadRow> notes, IReadOnlyList<SystemDiscussionPostRow> posts)
     {
-        var images = GetCheckInImages(sqlite, notes.Select(row => (row.ParticipantId, row.ChallengeDay)).ToArray());
+        using var content = CreateCheckInContentQuery(sqlite);
         var replies = GetInitialDiscussionReplies(sqlite,
             notes.Where(row => row.ReplyCount > 0).Select(row => new LongevitymaxxingDiscussionThreadKey(row.ParticipantId, row.ChallengeDay))
                 .Concat(posts.Where(row => row.ReplyCount > 0).Select(row => new LongevitymaxxingDiscussionThreadKey(row.ParticipantId, 0, row.Id))));
         var result = new List<LongevitymaxxingDiscussionThread>(notes.Count + posts.Count);
         foreach (var row in notes)
         {
+            var day = ReadCheckInContent(content, row.ParticipantId, row.ChallengeDay);
             var note = new LongevitymaxxingParticipantNote(
                 row.ParticipantId,
                 PublicDisplayName(row.DisplayName),
                 row.ChallengeDay,
                 row.Date,
-                row.Note,
+                day.Note,
                 row.UpdatedAtUtc,
                 row.LastActivityAtUtc.ToString("o"),
                 row.ReplyCount,
-                images.GetValueOrDefault((row.ParticipantId, row.ChallengeDay)) ?? [],
+                day.Images,
                 replies.GetValueOrDefault(new(row.ParticipantId, row.ChallengeDay)) ?? [])
             { Advice = row.HasAdvice ? GetAdviceThread(sqlite, row.ParticipantId, row.ChallengeDay) : null };
             result.Add(new(note, null));
@@ -2884,50 +2888,44 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         return ranges.ToDictionary(range => range.Thread, range => replies.GetRange(range.Start, range.Count));
     }
 
-    private Dictionary<(string ParticipantId, int ChallengeDay), List<LongevitymaxxingCheckInImage>> GetCheckInImages(
-        SqliteConnection sqlite,
-        IReadOnlyList<(string ParticipantId, int ChallengeDay)> days)
+    private static SqliteCommand CreateCheckInContentQuery(SqliteConnection sqlite)
     {
-        var result = new Dictionary<(string ParticipantId, int ChallengeDay), List<LongevitymaxxingCheckInImage>>();
-        if (days.Count == 0)
-            return result;
-
-        using var cmd = sqlite.CreateCommand();
-        var selectedValues = days.Select((_, i) => $"(@participant{i}, @day{i})");
-        cmd.CommandText =
-            $"""
-            WITH SelectedDays(ParticipantId, ChallengeDay) AS (
-                VALUES {string.Join(", ", selectedValues)}
-            )
-            SELECT i.ParticipantId, i.ChallengeDay, i.FileName, i.Width, i.Height
-            FROM LongevitymaxxingCheckInImages i
-            JOIN SelectedDays selected
-              ON selected.ParticipantId = i.ParticipantId
-             AND selected.ChallengeDay = i.ChallengeDay
-            ORDER BY i.ParticipantId, i.ChallengeDay, i.ImageIndex;
+        // Reuse the participant/day key for the selected threads and for drafts.
+        var cmd = sqlite.CreateCommand();
+        cmd.CommandText = """
+            SELECT c.Note, i.FileName, i.Width, i.Height
+            FROM LongevitymaxxingCheckIns c
+            LEFT JOIN LongevitymaxxingCheckInImages i
+              ON i.ParticipantId = c.ParticipantId AND i.ChallengeDay = c.ChallengeDay
+            WHERE c.ParticipantId = @participant AND c.ChallengeDay = @day
+            ORDER BY i.ImageIndex;
             """;
-        for (var index = 0; index < days.Count; index++)
-        {
-            Add(cmd, $"@participant{index}", days[index].ParticipantId);
-            Add(cmd, $"@day{index}", days[index].ChallengeDay);
-        }
+        cmd.Parameters.Add("@participant", SqliteType.Text);
+        cmd.Parameters.Add("@day", SqliteType.Integer);
+        return cmd;
+    }
 
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
+    private (string? Note, IReadOnlyList<LongevitymaxxingCheckInImage> Images) ReadCheckInContent(
+        SqliteCommand query, string participantId, int challengeDay)
+    {
+        query.Parameters["@participant"].Value = participantId;
+        query.Parameters["@day"].Value = challengeDay;
+        using var reader = query.ExecuteReader();
+        if (!reader.Read()) return (null, []);
+
+        var note = reader.IsDBNull(0) ? null : reader.GetString(0);
+        if (reader.IsDBNull(1)) return (note, []);
+
+        var images = new List<LongevitymaxxingCheckInImage>();
+        do
         {
-            var path = GetCheckInPhotoPath(reader.GetString(2));
+            var path = GetCheckInPhotoPath(reader.GetString(1));
             if (!File.Exists(path)) continue;
-
-            var key = (reader.GetString(0), reader.GetInt32(1));
-            if (!result.TryGetValue(key, out var images))
-            {
-                images = [];
-                result.Add(key, images);
-            }
             images.Add(new LongevitymaxxingCheckInImage(BuildGeneratedCheckInPhotoUrl(path),
-                reader.GetInt32(3), reader.GetInt32(4)));
+                reader.GetInt32(2), reader.GetInt32(3)));
         }
-        return result;
+        while (reader.Read());
+        return (note, images);
     }
 
     internal static double CalculateDiscussionHotScore(
@@ -2961,18 +2959,10 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private LongevitymaxxingCheckInDraft ReadDraft(string participantId, CheckInRecord checkIn)
         => _db.Run(sqlite =>
         {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = """
-                SELECT Note FROM LongevitymaxxingCheckIns
-                WHERE ParticipantId = @participant AND ChallengeDay = @day;
-                """;
-            Add(cmd, "@participant", participantId);
-            Add(cmd, "@day", checkIn.ChallengeDay);
-            var note = cmd.ExecuteScalar() as string;
-            var key = (participantId, checkIn.ChallengeDay);
-            var images = GetCheckInImages(sqlite, [key]);
+            using var query = CreateCheckInContentQuery(sqlite);
+            var content = ReadCheckInContent(query, participantId, checkIn.ChallengeDay);
             return new LongevitymaxxingCheckInDraft(checkIn.Sleep, checkIn.Exercise, checkIn.Nutrition, checkIn.Vices,
-                note, images.GetValueOrDefault(key) ?? []);
+                content.Note, content.Images);
         });
 
     private ParticipantRecord RequireParticipantByAccessToken(string accessToken)
