@@ -340,24 +340,26 @@
             message === "ResizeObserver loop limit exceeded";
     }
 
+    // Messages and custom error names can contain form values or private URLs.
+    const reportedErrorNames = new Set([
+        "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError", "AggregateError",
+        "AbortError", "TimeoutError", "NetworkError", "InvalidStateError", "SecurityError", "NotAllowedError",
+        "NotSupportedError", "QuotaExceededError", "DataCloneError"
+    ]);
+
     function errorName(error: unknown, fallback: string): string {
         if (typeof error !== "object" || error === null || !("name" in error)) return fallback;
-        return typeof error.name === "string" && error.name ? error.name : fallback;
+        const name = error.name;
+        return typeof name === "string" && reportedErrorNames.has(name) ? name : fallback;
     }
 
-    function isSameOriginFetch(input: RequestInfo | URL): boolean {
-        const raw = safe(() => input instanceof Request ? input.url : input) || "";
-        const parsed = safe(() => new URL(String(raw), window.location.href));
-        return !!parsed && parsed.origin === window.location.origin && parsed.pathname.indexOf("/api/") === 0;
+    function localApiPath(input: RequestInfo | URL): string | null {
+        const url = new URL(input instanceof Request ? input.url : input, document.baseURI);
+        if (url.origin !== window.location.origin || !url.pathname.startsWith("/api/")) return null;
+        return url.pathname.replace(/\/$/, "");
     }
 
-    function withStatsSessionHeader(args: IArguments): IArguments | FetchArguments {
-        const input = args[0] as RequestInfo | URL;
-        const suppliedInit = args[1] as RequestInit | undefined;
-        if (!args.length || typeof Headers === "undefined" || !isSameOriginFetch(input)) {
-            return args;
-        }
-
+    function withStatsSessionHeader([input, suppliedInit]: FetchArguments): FetchArguments {
         const init: RequestInit = suppliedInit ? Object.assign({}, suppliedInit) : {};
         const headers = new Headers(init.headers || (typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined));
         if (!headers.has(sessionHeader)) headers.set(sessionHeader, getSessionId());
@@ -1051,60 +1053,48 @@
     function setupFetchTracking(): void {
         if (!originalFetch) return;
 
-        window.fetch = function () {
-            const args = safe(() => withStatsSessionHeader(arguments)) || arguments;
-            const url = safe(() => String(args[0] instanceof Request ? args[0].url : args[0] || "")) || "";
+        window.fetch = function (...args: FetchArguments) {
+            const path = args.length ? safe(() => localApiPath(args[0])) : null;
+            if (!path) return originalFetch(...args);
+
+            const tagged = safe(() => withStatsSessionHeader(args)) ?? args;
+            const observed = safe(() => classifyFetch(path));
+            if (!observed) return originalFetch(...tagged);
+
             const started = now();
-            const observed = safe(() => classifyFetch(url));
+            const fail = (error: unknown, fallback: string): never => {
+                safe(() => track(observed.failureEvent, {
+                    component: observed.component,
+                    step: observed.step,
+                    outcome: "failed",
+                    errorCode: errorName(error, fallback),
+                    durationMs: Math.round(now() - started)
+                }));
+                throw error;
+            };
+
             let request;
             try {
-                request = originalFetch.apply(this, args as unknown as Parameters<typeof originalFetch>);
+                request = originalFetch(...tagged);
             } catch (error) {
-                safe(() => {
-                    if (observed) {
-                        track(observed.failureEvent, {
-                            component: observed.component,
-                            step: observed.step,
-                            outcome: "failed",
-                            errorCode: errorName(error, "fetch_failed"),
-                            durationMs: Math.round(now() - started)
-                        });
-                    }
-                });
-                throw error;
+                return fail(error, "fetch_failed");
             }
 
             return Promise.resolve(request).then(response => {
-                safe(() => {
-                    if (!observed) return;
-                    track(observed.successEvent(response), {
-                        component: observed.component,
-                        step: observed.step,
-                        outcome: response.ok ? "succeeded" : "failed",
-                        errorCode: response.ok ? null : `http_${response.status}`,
-                        durationMs: Math.round(now() - started)
-                    });
-                });
+                safe(() => track(observed.successEvent(response), {
+                    component: observed.component,
+                    step: observed.step,
+                    outcome: response.ok ? "succeeded" : "failed",
+                    errorCode: response.ok ? null : `http_${response.status}`,
+                    durationMs: Math.round(now() - started)
+                }));
                 return response;
-            }, error => {
-                safe(() => {
-                    if (!observed) return;
-                    track(observed.failureEvent, {
-                        component: observed.component,
-                        step: observed.step,
-                        outcome: "failed",
-                        errorCode: errorName(error, "network_failed"),
-                        durationMs: Math.round(now() - started)
-                    });
-                });
-                throw error;
-            });
+            }, error => fail(error, "network_failed"));
         };
     }
 
-    function classifyFetch(url: string): ObservedFetch | null {
-        if (!url || url.includes("/api/site-statistics/event")) return null;
-        if (url.includes("/api/data/hypothetical-rank")) {
+    function classifyFetch(path: string): ObservedFetch | null {
+        if (path === "/api/data/hypothetical-rank") {
             track("rank_preview_requested", { component: "rank_preview", outcome: "requested" });
             return {
                 component: "rank_preview",
@@ -1113,7 +1103,7 @@
                 failureEvent: "rank_preview_failed"
             };
         }
-        if (url.includes("/api/application/application")) {
+        if (path === "/api/application/application") {
             return {
                 component: "application",
                 step: "submit",
@@ -1121,7 +1111,7 @@
                 failureEvent: "api_request_failed"
             };
         }
-        if (url.includes("/api/application/payment-status")) {
+        if (path === "/api/application/payment-status") {
             return {
                 component: "application_review",
                 step: "payment_status",
@@ -1129,7 +1119,7 @@
                 failureEvent: "payment_status_failed"
             };
         }
-        if (url.includes("/api/longevitymaxxing/state")) {
+        if (path === "/api/longevitymaxxing/state") {
             return {
                 component: "challenge",
                 step: "public_state",
@@ -1137,7 +1127,7 @@
                 failureEvent: "api_request_failed"
             };
         }
-        if (url.includes("/api/longevitymaxxing/signup")) {
+        if (path === "/api/longevitymaxxing/signup") {
             return {
                 component: "signup",
                 step: "submit",
@@ -1145,7 +1135,7 @@
                 failureEvent: "api_request_failed"
             };
         }
-        if (url.includes("/api/longevitymaxxing/participant")) {
+        if (path === "/api/longevitymaxxing/participant") {
             return {
                 component: "challenge",
                 step: "participant_state",
@@ -1153,7 +1143,7 @@
                 failureEvent: "challenge_participant_state_failed"
             };
         }
-        if (url.includes("/api/longevitymaxxing/check-in")) {
+        if (path === "/api/longevitymaxxing/check-in") {
             return {
                 component: "checkin",
                 step: "submit",
@@ -1194,7 +1184,7 @@
         track("client_error_observed", {
             component: "client",
             outcome: "failed",
-            errorCode: message ? message.slice(0, 80) : "error"
+            errorCode: errorName(event.error, "error")
         });
     });
 })();
