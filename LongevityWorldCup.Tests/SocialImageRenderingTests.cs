@@ -84,7 +84,8 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     {
         var images = sharedFactory.Services.GetRequiredService<CustomEventImageService>();
         var id = Guid.NewGuid().ToString("N");
-        const string announcement = "Season update\n[mention](test_athlete) made the podium.";
+        // The headline must stay visible even when only an excerpt of the caption fits.
+        var announcement = "[mention](test_athlete)\n\n" + string.Join("\n", Enumerable.Repeat("A new result on the leaderboard.", 23));
         var first = await images.RenderAsync(id, announcement, _ => "Sample Athlete");
         Assert.NotNull(first);
         var original = await File.ReadAllBytesAsync(first.Value.FullPath);

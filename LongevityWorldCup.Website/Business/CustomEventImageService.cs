@@ -196,21 +196,44 @@ public sealed class CustomEventImageService
 
     private LayoutResult FindBestLayout(IReadOnlyList<CustomEventSegment> segments, CancellationToken ct)
     {
-        LayoutResult? fallback = null;
-        for (var fontSize = FontMax; fontSize >= FontMin; fontSize -= 1f)
+        for (var fontSize = FontMax; ; fontSize -= 1f)
         {
             var layouts = BuildLayouts(segments, fontSize, ct);
-            fallback ??= layouts.OrderByDescending(ScoreLayout).FirstOrDefault();
-
-            var bestFit = layouts
-                .Where(x => x.Fits)
-                .OrderByDescending(ScoreLayout)
-                .FirstOrDefault();
+            var bestFit = layouts.Where(x => x.Fits).MaxBy(ScoreLayout);
             if (bestFit is not null)
                 return bestFit;
-        }
 
-        return fallback ?? BuildLayouts(segments, FontMin, ct).OrderByDescending(ScoreLayout).First();
+            // The whole announcement cannot fit. Keep the headline on the
+            // widest card at the smallest font, without changing the caption.
+            if (fontSize <= FontMin)
+                return LimitToCard(layouts[^1]);
+        }
+    }
+
+    private static LayoutResult LimitToCard(LayoutResult layout)
+    {
+        var lineHeight = LineHeightFor(layout.FontSize);
+        var maxLines = (int)((layout.CardHeight - VerticalPadding * 2 + 0.5f) / lineHeight);
+        var lines = layout.Lines.Take(maxLines).ToArray();
+        var last = lines[^1].Runs.ToList();
+        var maxWidth = layout.CardWidth - (HorizontalPadding + HorizontalTextSafetyInset) * 2;
+        var marker = new WrappedRun("…", CustomEventTextStyle.Regular,
+            TextMeasurer.MeasureSize("…", new RichTextOptions(layout.RegularFont)).Width);
+        var width = last.Sum(run => run.Width);
+        while (last.Count > 0 && (last[^1].IsWhitespace || width + marker.Width > maxWidth))
+        {
+            width -= last[^1].Width;
+            last.RemoveAt(last.Count - 1);
+        }
+        last.Add(marker);
+        lines[^1] = new WrappedLine(last, width + marker.Width);
+        return layout with
+        {
+            Lines = lines,
+            TextBlockHeight = lines.Length * lineHeight,
+            TextBlockWidth = lines.Max(line => line.Width),
+            Fits = true
+        };
     }
 
     private IReadOnlyList<LayoutResult> BuildLayouts(IReadOnlyList<CustomEventSegment> segments, float fontSize, CancellationToken ct)
@@ -262,9 +285,6 @@ public sealed class CustomEventImageService
         score -= Math.Abs(verticalFill - PreferredVerticalFill) * 180d;
         score -= Math.Abs(horizontalFill - PreferredHorizontalFill) * 140d;
         score -= Math.Max(0f, widthUsage - 0.2f) * 110d;
-
-        if (!layout.Fits)
-            score -= Math.Max(0f, layout.TextBlockHeight - availableTextHeight) * 100d;
 
         return score;
     }
@@ -359,6 +379,7 @@ public sealed class CustomEventImageService
     {
         var lines = new List<WrappedLine>();
         var currentSegments = new List<WrappedRun>();
+        var maxLines = (int)((CardMaxHeight - VerticalPadding * 2 + 0.5f) / measurements.LineHeight);
         var currentWidth = 0f;
         var maxLineWidth = 0f;
 
@@ -377,6 +398,7 @@ public sealed class CustomEventImageService
 
         foreach (var token in tokens)
         {
+            if (lines.Count > maxLines) break;
             if (token.Text == "\n")
             {
                 FlushLine(true);
@@ -405,6 +427,7 @@ public sealed class CustomEventImageService
 
             foreach (var fragment in measurements.SplitLongWord(token, maxWidth))
             {
+                if (lines.Count > maxLines) break;
                 if (currentWidth > 0f && currentWidth + fragment.Width > maxWidth)
                     FlushLine(false);
 
