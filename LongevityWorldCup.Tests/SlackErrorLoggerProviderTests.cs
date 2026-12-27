@@ -60,8 +60,8 @@ public sealed class SlackErrorLoggerProviderTests
         for (var i = 1; i <= 500; i++) logger.LogError(new EventId(i), "Another failure");
 
         Assert.Equal(1, webhook.Calls);
-        provider.Dispose();
-        await webhook.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(webhook.RequestToken.IsCancellationRequested);
         Assert.False(logger.IsEnabled(LogLevel.Error));
         Assert.Equal(1, webhook.Calls);
     }
@@ -80,19 +80,16 @@ public sealed class SlackErrorLoggerProviderTests
         private readonly Channel<string> _messages = Channel.CreateUnbounded<string>();
         private int _calls;
         public int Calls => Volatile.Read(ref _calls);
-        public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public CancellationToken RequestToken { get; private set; }
         public Task<string> NextAsync() => _messages.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _calls);
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            RequestToken = cancellationToken;
             _messages.Writer.TryWrite(body.RootElement.GetProperty("text").GetString()!);
-            if (hold)
-            {
-                using var registration = cancellationToken.Register(() => Cancelled.TrySetResult());
-                await Task.Delay(Timeout.Infinite, cancellationToken);
-            }
+            if (hold) await Task.Delay(Timeout.Infinite, cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
     }
