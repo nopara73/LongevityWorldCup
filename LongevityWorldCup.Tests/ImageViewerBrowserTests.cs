@@ -32,8 +32,8 @@ public sealed class ImageViewerBrowserTests(
         await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => !!window.LwcImageViewer");
         var image = page.Locator(".documentation-document img[data-lwc-viewable]:visible").First;
-        await image.ScrollIntoViewIfNeededAsync();
-        await image.EvaluateAsync("async img => { await document.fonts.ready; await img.decode(); img.scrollIntoView({block:'center',behavior:'instant'}); }");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await ScrollToAndDecodeImageAsync(image);
         return page;
     }
 
@@ -629,7 +629,8 @@ public sealed class ImageViewerBrowserTests(
         foreach (var kind in new[] { "portrait", "proof" })
         {
             var source = page.Locator(kind == "portrait" ? "#modalProfilePic" : "#proofsGallery img").Nth(kind == "proof" ? 1 : 0);
-            await source.EvaluateAsync("async e=>{await document.fonts.ready; await e.decode(); e.scrollIntoView({block:'center',behavior:'instant'});}");
+            await page.EvaluateAsync("() => document.fonts.ready");
+            await ScrollToAndDecodeImageAsync(source);
             await source.ClickAsync();
             var viewer = page.Locator(baseline is null ? "dialog.lwc-viewer" : "#athleteImageViewer");
             await Assertions.Expect(viewer).ToHaveAttributeAsync("data-image-state", "ready");
@@ -694,7 +695,8 @@ public sealed class ImageViewerBrowserTests(
         await page.GotoAsync("/athlete/christopher-yamba", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content')?.dataset.athleteSlug === 'christopher-yamba' && !document.querySelector('#detailsModal .modal-content').classList.contains('is-loading')");
         var portrait = page.Locator("#modalProfilePic");
-        await portrait.EvaluateAsync("async e=>{await document.fonts.ready; await e.decode(); e.scrollIntoView({block:'center',behavior:'instant'});}");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await ScrollToAndDecodeImageAsync(portrait);
         var frame = await portrait.EvaluateAsync<double[]>("""
             e => {
                 const s = getComputedStyle(e), r = e.getBoundingClientRect();
