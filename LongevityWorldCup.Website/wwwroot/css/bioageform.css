@@ -669,8 +669,10 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
     padding: 0.8rem var(--bioage-pad-x) 0;
     background: transparent;
     color: var(--lwc-ink, #17212b);
-    cursor: default !important;
-    pointer-events: none !important;
+    display: flex;
+    margin: 0;
+    cursor: text;
+    letter-spacing: inherit;
     font-size: 0.95rem;
     font-weight: 600;
     line-height: 1.4;
@@ -1082,7 +1084,8 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
 @container bioage-form (max-width: 15rem) {
     /* Keep enlarged names and their status marks inside a narrow card. */
-    .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-header {
+    .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-header,
+    .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card.active .biomarker-card-header {
         display: block;
         padding-inline: 8px;
         overflow-wrap: anywhere;
