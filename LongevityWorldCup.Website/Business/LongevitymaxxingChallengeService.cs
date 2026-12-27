@@ -2649,7 +2649,8 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     }
 
     private IReadOnlyList<DiscussionThreadRow> ReadDiscussionPostRows(
-        bool publicOnly, string? postParticipantId = null, int challengeDay = 0, bool forSearch = false)
+        bool publicOnly, string? postParticipantId = null, int challengeDay = 0,
+        bool includeStories = false, bool includeNotes = false)
     {
         return _db.Run(sqlite =>
         {
@@ -2666,14 +2667,14 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                     SELECT ParticipantId, ChallengeDay FROM LongevitymaxxingAdviceRequests
                     WHERE Status IN ('published', 'withdrawn')
                 )
-                SELECT p.Id, p.DisplayName, c.ChallengeDay, c.ChallengeDate, CASE WHEN @forSearch THEN c.Note END,
+                SELECT p.Id, p.DisplayName, c.ChallengeDay, c.ChallengeDate, CASE WHEN @includeNotes THEN c.Note END,
                        COALESCE(c.DiscussionUpdatedAtUtc, c.UpdatedAtUtc),
                        (SELECT COUNT(*) FROM LongevitymaxxingDiscussionReplies r
                         WHERE r.PostParticipantId = c.ParticipantId AND r.PostChallengeDay = c.ChallengeDay),
                        (SELECT MAX(r.CreatedAtUtc) FROM LongevitymaxxingDiscussionReplies r
                         WHERE r.PostParticipantId = c.ParticipantId AND r.PostChallengeDay = c.ChallengeDay),
                        a.Status IS 'published' AND a.ActiveAdviceReplyId IS NULL,
-                       CASE WHEN @forSearch THEN CASE a.Status WHEN 'published' THEN a.Story WHEN 'withdrawn' THEN '' END END,
+                       CASE WHEN @includeStories THEN CASE a.Status WHEN 'published' THEN a.Story WHEN 'withdrawn' THEN '' END END,
                        a.Status IS 'published' OR a.Status IS 'withdrawn',
                        c.CheckedInAtUtc >= @publicNotesStart
                 FROM Openings o
@@ -2691,9 +2692,9 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                 Add(cmd, "@postParticipantId", postParticipantId);
                 Add(cmd, "@challengeDay", challengeDay);
             }
-            // Only search needs the text of every discussion. The feed loads the
-            // selected notes with their photos after ranking the openings.
-            Add(cmd, "@forSearch", forSearch ? 1 : 0);
+            // Only a text query needs every note. Feed and filter pages load selected notes after ranking.
+            Add(cmd, "@includeNotes", includeNotes ? 1 : 0);
+            Add(cmd, "@includeStories", includeStories ? 1 : 0);
             Add(cmd, "@publicNotesStart", PublicParticipantNotesStartAtUtc);
             var rows = new List<DiscussionThreadRow>();
             using var reader = cmd.ExecuteReader();

@@ -1,10 +1,11 @@
 using System.Globalization;
+using Microsoft.Data.Sqlite;
 
 namespace LongevityWorldCup.Website.Business;
 
 public sealed partial class LongevitymaxxingChallengeService
 {
-    private sealed record SearchOpening(LongevitymaxxingDiscussionThreadKey Key, string Name, string Text,
+    private sealed record SearchOpening(LongevitymaxxingDiscussionThreadKey Key, string Name, string? Text,
         string? Remarks, int ReplyCount, DateTimeOffset LastActivity, bool NeedsAdvice, bool Announcement = false);
 
     public LongevitymaxxingDiscussionSearchPage SearchDiscussion(LongevitymaxxingDiscussionSearchRequest request)
@@ -21,9 +22,10 @@ public sealed partial class LongevitymaxxingChallengeService
 
             // Use the same eligibility, public cutoff, identities and published stories as the feed.
             // Only the selected conversation will need its full images, reply pages and read context.
-            var openings = ReadDiscussionPostRows(viewer is null, forSearch: true).Select(row => new SearchOpening(
+            var openings = ReadDiscussionPostRows(viewer is null, includeStories: true, includeNotes: terms.Length > 0)
+                .Select(row => new SearchOpening(
                     new(row.ParticipantId, row.ChallengeDay), PublicDisplayName(row.DisplayName),
-                    row.AdviceStory == "" ? "Advice request withdrawn." : row.AdviceStory ?? row.Note ?? "",
+                    row.AdviceStory == "" ? "Advice request withdrawn." : row.AdviceStory ?? row.Note,
                     row.AdviceStory is null ? null : row.Note,
                     row.ReplyCount, row.LastActivityAtUtc, row.NeedsAdvice))
                 .Concat(ReadSystemPostRows().Select(row => new SearchOpening(
@@ -69,11 +71,11 @@ public sealed partial class LongevitymaxxingChallengeService
                 }
             }
 
-            var matches = new List<(SearchOpening Post, string Body, string? ReplyId, string? Author, bool Remarks)>();
+            var matches = new List<(SearchOpening Post, string? Body, string? ReplyId, string? Author, bool Remarks)>();
             foreach (var post in openings.Values)
             {
                 if (request.Filter == "mine" && (post.Announcement || post.Key.ParticipantId != viewer) && !joined.Contains(post.Key)) continue;
-                bool opening = Matches(post.Name, post.Text);
+                bool opening = Matches(post.Name, post.Text ?? "");
                 bool remarks = !opening && post.Remarks is not null && Matches(post.Name, post.Remarks);
                 var body = remarks ? post.Remarks! : post.Text;
                 string? replyId = null, replyAuthor = null;
@@ -85,14 +87,26 @@ public sealed partial class LongevitymaxxingChallengeService
                 matches.Add((post, body, replyId, replyAuthor, remarks));
             }
 
-            // Count every match, but scan for an excerpt only on the requested page.
+            // Filtering by itself only needs the note for the selected excerpts.
+            using var note = sqlite.CreateCommand();
+            note.CommandText = "SELECT Note FROM LongevitymaxxingCheckIns WHERE ParticipantId = @id AND ChallengeDay = @day;";
+            var participant = note.Parameters.Add("@id", SqliteType.Text);
+            var day = note.Parameters.Add("@day", SqliteType.Integer);
+            string ReadNote(LongevitymaxxingDiscussionThreadKey key)
+            {
+                participant.Value = key.ParticipantId;
+                day.Value = key.ChallengeDay;
+                return note.ExecuteScalar() as string ?? "";
+            }
+
             var hits = matches.OrderByDescending(hit => hit.Post.LastActivity)
                 .ThenBy(hit => hit.Post.Key.ParticipantId, StringComparer.Ordinal)
                 .ThenByDescending(hit => hit.Post.Key.ChallengeDay)
                 .ThenBy(hit => hit.Post.Key.SystemPostId, StringComparer.Ordinal)
                 .Skip(request.Offset).Take(20)
                 .Select(hit => new LongevitymaxxingDiscussionSearchHit(
-                    hit.Post.Key, hit.Post.Name, Excerpt(hit.Body), hit.ReplyId, hit.Author, hit.Post.ReplyCount,
+                    hit.Post.Key, hit.Post.Name, Excerpt(hit.Body ?? ReadNote(hit.Post.Key)), hit.ReplyId, hit.Author,
+                    hit.Post.ReplyCount,
                     hit.Post.LastActivity, hit.Post.NeedsAdvice, unread.ContainsKey(hit.Post.Key), hit.Remarks, hit.Post.Announcement))
                 .ToList();
             return new LongevitymaxxingDiscussionSearchPage(hits, matches.Count);
