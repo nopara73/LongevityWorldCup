@@ -1206,69 +1206,48 @@ window.removeAllHighlights = function (root = document) {
     });
 }
 
-window.highlightText = function (element, searchTerms) {
-    const originalText = element.textContent ?? '';
-    const normalizedText = normalizeString(originalText);
-
-    // Build a mapping from positions in normalizedText to positions in originalText
-    const mapping: number[] = [];
-    let originalIndex = 0;
-    let normalizedIndex = 0;
-
-    while (originalIndex < originalText.length) {
-        const originalChar = originalText.charAt(originalIndex);
-        const normalizedChar = normalizeString(originalChar);
-
-        for (let i = 0; i < normalizedChar.length; i++) {
-            mapping[normalizedIndex] = originalIndex;
-            normalizedIndex++;
+function findHighlightRanges(text: string, terms: readonly string[]) {
+    if (!terms.length || !text) return [];
+    const folded = normalizeString(text);
+    const spans: { start: number; end: number }[] = [];
+    // Folding can expand a ligature, remove an accent or turn a supplementary
+    // character into a single letter. Preserve the whole character in the name.
+    if (/[^\x00-\x7f]/.test(text)) {
+        let offset = 0;
+        for (const character of text) {
+            const span = { start: offset, end: offset + character.length };
+            const length = normalizeString(character).length;
+            if (length) {
+                for (let i = 0; i < length; i++) spans.push(span);
+            } else {
+                const previous = spans.at(-1);
+                if (previous) previous.end = span.end;
+            }
+            offset = span.end;
         }
-
-        originalIndex++;
     }
 
-    // Now search for matches in normalizedText
-    const matchIndices: Array<{ start: number; end: number }> = [];
-
-    searchTerms.forEach(term => {
-        let startIndex = 0;
-        const termLength = term.length;
-
-        while (startIndex <= normalizedText.length - termLength) {
-            if (normalizedText.substr(startIndex, termLength) === term) {
-                // Map the normalized indices back to original indices
-                const originalStart = mapping[startIndex];
-                const mappedEnd = mapping[startIndex + termLength - 1];
-                if (originalStart === undefined || mappedEnd === undefined) {
-                    startIndex += termLength;
-                    continue;
-                }
-                const originalEnd = mappedEnd + 1;
-                matchIndices.push({ start: originalStart, end: originalEnd });
-                startIndex += termLength;
-            } else {
-                startIndex++;
-            }
+    const matches: { start: number; end: number }[] = [];
+    for (const term of terms) {
+        if (!term) continue;
+        for (let i = folded.indexOf(term); i >= 0; i = folded.indexOf(term, i + term.length)) {
+            matches.push({ start: spans[i]?.start ?? i, end: spans[i + term.length - 1]?.end ?? i + term.length });
         }
-    });
+    }
 
-    // Merge overlapping matches
-    matchIndices.sort((a, b) => a.start - b.start);
-    const mergedIndices: Array<{ start: number; end: number }> = [];
-    matchIndices.forEach(match => {
-        if (mergedIndices.length === 0) {
-            mergedIndices.push(match);
-        } else {
-            const last = mergedIndices[mergedIndices.length - 1];
-            if (last && match.start <= last.end) {
-                last.end = Math.max(last.end, match.end);
-            } else {
-                mergedIndices.push(match);
-            }
-        }
-    });
+    const merged: { start: number; end: number }[] = [];
+    for (const match of matches.sort((a, b) => a.start - b.start)) {
+        const last = merged.at(-1);
+        if (last && match.start <= last.end) last.end = Math.max(last.end, match.end);
+        else merged.push(match);
+    }
+    return merged;
+}
+window.findHighlightRanges = findHighlightRanges;
 
-    setAthleteNameHighlights(element, originalText, mergedIndices);
+window.highlightText = function (element, searchTerms) {
+    const text = element.textContent ?? '';
+    setAthleteNameHighlights(element, text, findHighlightRanges(text, searchTerms));
 }
 
 window.goBackOrHome = function () {

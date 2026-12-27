@@ -522,6 +522,7 @@ interface Window {
     calculateAgeAtDate(birthDate: Date, atDate: Date): number;
     calculateCompletedYearsAtDate(birthDate: Date, atDate: Date): number;
     removeAllHighlights(root?: ParentNode): void;
+    findHighlightRanges?(text: string, terms: readonly string[]): { start: number; end: number }[];
     highlightText(element: HTMLElement, searchTerms: readonly string[]): void;
     goBackOrHome(): void;
     navigateToFlowDestination(destination: unknown): void;

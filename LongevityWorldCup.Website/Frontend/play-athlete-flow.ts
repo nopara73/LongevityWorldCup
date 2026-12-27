@@ -461,45 +461,16 @@ function resetAthletePreview({ titleElement, frameElement, defaultTitle }: Athle
     transitionAthletePicture(frameElement, createDefaultAthleteImage(), getDefaultHeadshotJpeg());
 }
 
-function appendHighlightedText(container: HTMLElement, text: string, terms: string[]): void {
-    const searchText = normalizeAthleteSearch(text);
-    const sourceSpans: { start: number; end: number }[] = [];
+function appendHighlightedText(container: HTMLElement, text: string, terms: readonly string[]): void {
     let offset = 0;
-    // Folding can remove accents or expand a ligature. Keep highlights on the original text.
-    for (const character of text) {
-        const span = { start: offset, end: offset + character.length };
-        const foldedLength = normalizeAthleteSearch(character).length;
-        if (foldedLength) {
-            for (let index = 0; index < foldedLength; index++) sourceSpans.push(span);
-        } else {
-            const previous = sourceSpans.at(-1);
-            if (previous) previous.end = span.end;
-        }
-        offset = span.end;
+    for (const { start, end } of window.findHighlightRanges?.(text, terms) ?? []) {
+        if (start > offset) container.append(text.slice(offset, start));
+        const strong = document.createElement("strong");
+        strong.textContent = text.slice(start, end);
+        container.append(strong);
+        offset = end;
     }
-
-    const highlighted = new Array<boolean>(text.length).fill(false);
-    for (const term of terms) {
-        for (let match = searchText.indexOf(term); match >= 0; match = searchText.indexOf(term, match + term.length)) {
-            const start = sourceSpans[match]?.start;
-            const end = sourceSpans[match + term.length - 1]?.end;
-            if (start !== undefined && end !== undefined) highlighted.fill(true, start, end);
-        }
-    }
-
-    for (let start = 0; start < text.length;) {
-        let end = start + 1;
-        while (end < text.length && highlighted[end] === highlighted[start]) end++;
-        const content = text.slice(start, end);
-        if (highlighted[start]) {
-            const strong = document.createElement("strong");
-            strong.textContent = content;
-            container.append(strong);
-        } else {
-            container.append(document.createTextNode(content));
-        }
-        start = end;
-    }
+    if (offset < text.length) container.append(text.slice(offset));
 }
 
 const divisionIcons = new Map([
@@ -938,7 +909,7 @@ function createAthleteSelectionController(
             const key = highlights.join(" ");
             if (name && name.dataset.highlights !== key) {
                 name.replaceChildren();
-                appendHighlightedText(name, getAthleteDisplayName(athlete), [...highlights]);
+                appendHighlightedText(name, getAthleteDisplayName(athlete), highlights);
                 name.dataset.highlights = key;
             }
             return item;
