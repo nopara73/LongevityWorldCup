@@ -116,6 +116,44 @@ public sealed class ShareCardLayoutTests(TestWebApplicationFactory factory)
         Assert.True(pinkLeft - whiteRight >= 28, $"Wordmark ends at {whiteRight}, context begins at {pinkLeft}.");
     }
 
+    [Fact]
+    public async Task ConcurrentRequestsRepairAnEmptyCardWithoutLeavingPartialFiles()
+    {
+        using var workspace = CreateLeagueWorkspace();
+        var images = new PageOgImageService(new ImageEnvironment(workspace.Root), NullLogger<PageOgImageService>.Instance);
+        Assert.True(images.TryGetCurrentPayload("about", out var payload));
+        var path = (await images.EnsureRenderedImageAsync(payload))!;
+        var original = await File.ReadAllBytesAsync(path);
+        Assert.NotEmpty(original);
+        await File.WriteAllBytesAsync(path, []);
+
+        var paths = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => images.EnsureRenderedImageAsync(payload)));
+
+        Assert.All(paths, result => Assert.Equal(path, result));
+        Assert.Equal(original, await File.ReadAllBytesAsync(path));
+        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task RefreshingBortzKeepsTheSeparateBortzImprovementCard()
+    {
+        using var workspace = CreateLeagueWorkspace();
+        var images = new LeagueOgImageService(new ImageEnvironment(workspace.Root),
+            factory.Services.GetRequiredService<AthleteDataService>(), NullLogger<LeagueOgImageService>.Instance);
+        Assert.True(images.TryGetCurrentPayload("bortz-improvement", out var improvement));
+        Assert.True(images.TryGetCurrentPayload("bortz", out var bortz));
+
+        var sibling = (await images.EnsureRenderedImageAsync(improvement))!;
+        var original = await File.ReadAllBytesAsync(sibling);
+        var stale = (await images.EnsureRenderedImageAsync(bortz with { Signature = "0123456789ab" }))!;
+        var current = await images.EnsureRenderedImageAsync(bortz);
+
+        Assert.True(File.Exists(current));
+        Assert.False(File.Exists(stale));
+        Assert.True(File.Exists(sibling));
+        Assert.Equal(original, await File.ReadAllBytesAsync(sibling));
+    }
+
     [Theory]
     [InlineData("league")]
     [InlineData("social")]
