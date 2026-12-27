@@ -747,7 +747,7 @@
                             <input type="date" id="blood-draw-date" name="blood-draw-date" required aria-required="true" aria-label="Blood draw date" max="" onchange="calculateResultIfResultAlreadyCalculated()" autocomplete="off">
                             <span class="blood-draw-relative-label" aria-hidden="true" hidden></span>
                         </div>
-                        <span class="bioage-cal is-empty" aria-hidden="true"></span>
+                        <label class="bioage-cal is-empty" for="blood-draw-date" aria-hidden="true"></label>
                     </fieldset>
                     <div id="lwcStepOneActions" class="lwc-step-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body:not(.bioage-result-ready)">
                         <button type="button" id="lwcToStep2Btn" class="option-button green flow-action" aria-label="Continue to biomarkers">
