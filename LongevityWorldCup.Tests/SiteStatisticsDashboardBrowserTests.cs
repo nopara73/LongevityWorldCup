@@ -43,7 +43,7 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await Assertions.Expect(status).ToHaveTextAsync("Copied dashboard link.");
         await copy.ClickAsync();
         await page.Locator("#statsRange").SelectOptionAsync("30d");
-        await Assertions.Expect(status).ToContainTextAsync("30 days");
+        await Assertions.Expect(status).ToContainTextAsync("30 days diagnostic windows loaded");
         var report = await status.InnerTextAsync();
         await page.EvaluateAsync("copies[2].resolve()");
         Assert.Equal(report, await status.InnerTextAsync());
