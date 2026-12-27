@@ -46,6 +46,8 @@ public sealed partial class EventDataService
             command.ExecuteNonQuery();
         }
         AddColumn("VisibleOnWebsite", "INTEGER NOT NULL DEFAULT 1");
+        // Null is an older Event whose visibility reason was stored only in channel history.
+        AddColumn("HiddenForMissingAthlete", "INTEGER");
         AddColumn("Restorations", "TEXT");
         foreach (var column in new[] { "XSkipReason", "ThreadsSkipReason", "FacebookSkipReason" })
             AddColumn(column, "TEXT");
