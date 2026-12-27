@@ -204,7 +204,9 @@ interface Window {
         const centre = rect.left + rect.width / 2;
         const left = Math.min(Math.max(margin, centre - width / 2), viewportWidth - width - margin);
         const above = bounds.top - gap - height;
-        const fitsAbove = above >= topEdge;
+        // Keep the year buttons above the calendar free for the next click.
+        const railGrid = owner.closest(".event-pulse-rail .event-pulse-grid");
+        const fitsAbove = above >= Math.max(topEdge, railGrid?.getBoundingClientRect().top ?? 0);
         const fitsBelow = bounds.bottom + gap + height <= bottomEdge;
         const placeBelow = !fitsAbove && fitsBelow;
         const top = Math.max(topEdge, Math.min(placeBelow ? bounds.bottom + gap : above, bottomEdge - height));

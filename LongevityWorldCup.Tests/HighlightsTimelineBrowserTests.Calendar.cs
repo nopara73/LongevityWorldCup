@@ -278,17 +278,32 @@ public sealed partial class HighlightsTimelineBrowserTests
         {
             ContentType = "application/json",
             Body = """
-                [{"Id":"thursday","Type":6,"Text":"Thursday","OccurredAt":"2026-12-31T12:00:00Z"},
+                [{"Id":"january","Type":6,"Text":"First day","OccurredAt":"2026-01-01T12:00:00Z"},
+                 {"Id":"thursday","Type":6,"Text":"Thursday","OccurredAt":"2026-12-31T12:00:00Z"},
                  {"Id":"friday","Type":6,"Text":"Friday","OccurredAt":"2027-01-01T12:00:00Z"}]
                 """
         }));
         var page = await context.NewPageAsync();
         await page.Clock.SetFixedTimeAsync(new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc));
-        await page.GotoAsync("/events");
+        await NavigateAndSettleAsync(page, "/events");
         var calendar = page.GetByRole(AriaRole.Navigation, new() { Name = "Highlights by day" });
-        await calendar.GetByRole(AriaRole.Button, new() { Name = "2026", Exact = true }).ClickAsync();
+        // Switching from one week to a full year keeps the year controls
+        // in place and exposes the first day with Highlights.
+        var previous = calendar.GetByRole(AriaRole.Button, new() { Name = "2026", Exact = true });
+        var top = await previous.EvaluateAsync<double>("b => b.getBoundingClientRect().top");
+        await previous.ClickAsync();
+        var first = calendar.Locator("[data-day='2026-1-1']");
+        await Assertions.Expect(first).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.InRange(Math.Abs(await previous.EvaluateAsync<double>("b => b.getBoundingClientRect().top") - top), 0, 1);
+
+        // The rail puts both years before the grid. The compact card puts them after it.
+        if (width >= 1280) await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync(width >= 1280 ? "Tab" : "Shift+Tab");
+        await Assertions.Expect(first).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("End");
         var thursday = calendar.Locator("[data-day='2026-12-31']");
-        await thursday.PressAsync(nextDay);
+        await Assertions.Expect(thursday).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync(nextDay);
         var friday = calendar.Locator("[data-day='2027-1-1']");
         await Assertions.Expect(friday).ToBeFocusedAsync();
         await Assertions.Expect(calendar.GetByRole(AriaRole.Button, new() { Name = "2027", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");

@@ -1569,13 +1569,13 @@ main.event-board-page { position: relative; }
         --pulse-mark: 16px;
         position: sticky;
         top: var(--calendar-top);
-        max-height: var(--calendar-height);
         padding: 3px 1px;
         box-shadow: var(--lwc-shadow-sm);
     }
     .event-pulse-rail[data-waiting]::before { height: var(--calendar-height); padding: 6px; }
     .event-pulse-grid {
         width: 100%;
+        min-height: calc(var(--pulse-step) + 4px);
         margin: 0;
         padding: 2px 0;
         align-items: flex-start;
@@ -1587,7 +1587,12 @@ main.event-board-page { position: relative; }
     .event-pulse-week { flex-direction: row; }
     .event-pulse-cell.is-month-week::after { border-width: 0 0 1px; }
     .event-pulse-cell.is-month-start:not(:first-child)::after { border-width: 0 0 1px 1px; }
-    .event-pulse-years { justify-content: center; padding-top: 3px; border-top: 1px solid var(--lwc-border); }
+    .event-pulse-years {
+        justify-content: center;
+        margin: 3px 3px 0;
+        padding-bottom: 3px;
+        border-bottom: 1px solid var(--lwc-border);
+    }
     .event-pulse .event-pulse-year-button { padding-inline: 5px; }
 }
 

@@ -155,7 +155,15 @@
         // The title card keeps its height while the calendar is out, so the page never shifts.
         if (calendar.parentElement === slot && parent === drop) slot.style.minHeight = `${slot.offsetHeight}px`;
         if (parent !== drop) slot.style.removeProperty('min-height');
+        // The rail grows with the year. Keep its year buttons at the top,
+        // in visual and keyboard order, even with only one week of dates.
+        if (parent === rail) calendar.prepend(years);
+        else if (calendar.parentElement === rail) {
+            calendar.append(years);
+            grid.style.removeProperty('max-height');
+        }
         parent.appendChild(calendar);
+        fitRail();
         focus?.focus({ preventScroll: true });
         if (parent !== drop) bringIntoView(tabStop);
     }
@@ -208,7 +216,20 @@
         }
     }
 
+    // Keep the year controls and the selected day together as the
+    // header or footer comes into view. Size just the scrollable weeks
+    // so the rest of the calendar doesn't need restyling on every scroll.
+    function fitRail() {
+        if (!wide.matches || calendar.hidden) return;
+        const { top, bottom } = rail.getBoundingClientRect();
+        const start = Math.max(top, parseFloat(getComputedStyle(calendar).top));
+        const frame = calendar.offsetHeight - grid.offsetHeight;
+        const room = Math.floor(Math.min(bottom, innerHeight) - start) - frame;
+        grid.style.maxHeight = `calc(${room}px - .75rem)`;
+    }
+
     function setReadingDay(key, inFeed = true) {
+        fitRail();
         const entry = entries.get(key);
         const cell = entry?.cell || null;
         if (cell === currentCell && inFeed === readingInFeed) return;
@@ -422,6 +443,7 @@
         slot.toggleAttribute('hidden', !next.size);
         slot.removeAttribute('data-waiting');
         rail.removeAttribute('data-waiting');
+        fitRail();
         if (!shown && next.size) openYear(blocks.get(yearOf(last)));
         if (!tabStop?.isConnected) setTabStop(shown?.latest?.cell || null);
         if (focus && !focus.isConnected) (tabStop || shown?.button)?.focus({ preventScroll: true });
