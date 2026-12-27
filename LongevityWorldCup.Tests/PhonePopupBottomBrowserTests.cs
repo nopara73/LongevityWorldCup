@@ -9,13 +9,14 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
-    [InlineData("/leaderboard", "#sample", ".lwc-tip.is-open")]
-    [InlineData("/events", ".event-message a[data-athlete-slug]", "#eventAthletePreview")]
-    public async Task ReadingPopup_EndSurvivesKeyboardResize(string path, string trigger, string selector)
+    [InlineData("/leaderboard", "#sample", ".lwc-tip.is-open", 390)]
+    // Keep the athlete card scrollable even with the compact landscape header and no badges.
+    [InlineData("/events", ".event-message a[data-athlete-slug]", "#eventAthletePreview", 320)]
+    public async Task ReadingPopup_EndSurvivesKeyboardResize(string path, string trigger, string selector, int height)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = 844, Height = 390 }, ReducedMotion = ReducedMotion.Reduce
+            ViewportSize = new() { Width = 844, Height = height }, ReducedMotion = ReducedMotion.Reduce
         });
         await MockBadgeAwardAsync(context);
         var page = await context.NewPageAsync();
@@ -42,9 +43,9 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         var panel = page.Locator(selector);
         await Assertions.Expect(panel).ToBeVisibleAsync();
         await owner.PressAsync("Tab");
-        await AssertEndSurvivesRefitAsync(panel, () => SetKeyboardViewportAsync(page, 326));
+        await AssertEndSurvivesRefitAsync(panel, () => SetKeyboardViewportAsync(page, height - 64));
         await page.Keyboard.PressAsync("Control+Home");
-        await SetKeyboardViewportAsync(page, 300);
+        await SetKeyboardViewportAsync(page, height - 90);
         Assert.Equal(0, await panel.EvaluateAsync<double>("e => e.scrollTop"));
         if (selector == "#eventAthletePreview") await StickyHeaderPopupBrowserTests.AssertMidpointSurvivesRefitAsync(panel);
         await page.Keyboard.PressAsync("Escape");
