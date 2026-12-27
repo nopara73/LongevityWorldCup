@@ -49,10 +49,21 @@ interface Window {
     }
     function placeAnchor(): HTMLElement | null {
         const active = document.activeElement;
-        if (active instanceof HTMLElement && active.id && active.closest('.initial-view-main')) return active;
-        let element = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
-        while (element && !(element instanceof HTMLElement && element.id)) element = element.parentElement;
-        return element instanceof HTMLElement && element.closest('.initial-view-main') ? element : null;
+        const onScreen = (element: Element): boolean => {
+            const rect = element.getBoundingClientRect();
+            return rect.bottom > 0 && rect.top < window.innerHeight;
+        };
+        if (active instanceof HTMLElement && active.id && active.closest('.initial-view-main') && onScreen(active)) return active;
+        // Otherwise the named element nearest mid-screen, not a whole section.
+        let nearest: HTMLElement | null = null;
+        let distance = Infinity;
+        for (const element of document.querySelectorAll<HTMLElement>('.initial-view-main [id]')) {
+            const rect = element.getBoundingClientRect();
+            if (!rect.height || rect.height > window.innerHeight || !onScreen(element)) continue;
+            const offCentre = Math.abs(rect.top + rect.height / 2 - window.innerHeight / 2);
+            if (offCentre < distance) [nearest, distance] = [element, offCentre];
+        }
+        return nearest;
     }
     function savePlace(): void {
         const anchor = window.scrollY > 0 ? placeAnchor() : null;
@@ -65,18 +76,34 @@ interface Window {
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') savePlace();
     });
-    for (const type of ['wheel', 'touchmove', 'keydown']) {
-        window.addEventListener(type, () => { returnTo = null; }, { capture: true, once: true, passive: true });
+    let placeFrame = 0;
+    function releasePlace(): void {
+        returnTo = null;
+        window.cancelAnimationFrame(placeFrame);
+        placeFrame = 0;
+    }
+    for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+        window.addEventListener(type, releasePlace, { capture: true, once: true, passive: true });
     }
     function restorePlace(): void {
         const place = returnTo;
         returnTo = null;
         const anchor = place ? document.getElementById(place.id) : null;
         if (!place || !anchor?.getClientRects().length) return;
-        // The hidden task keeps its layout, so it opens in place.
-        const top = Math.max(0, window.scrollY + anchor.getBoundingClientRect().top - place.offset);
-        keptPlace = top > 0;
-        window.scrollTo({ top, left: 0, behavior: 'auto' });
+        keptPlace = true;
+        // The docked bar's room and late icon glyphs still move the field after
+        // the reveal. Hold it at its height until they settle, or until the
+        // visitor takes over.
+        const start = performance.now();
+        let fontsReady = false;
+        document.fonts?.ready.then(() => { fontsReady = true; }, () => { fontsReady = true; });
+        const keep = (): void => {
+            const drift = anchor.getBoundingClientRect().top - place.offset;
+            if (Math.abs(drift) >= 1) window.scrollBy({ top: drift, left: 0, behavior: 'instant' });
+            const elapsed = performance.now() - start;
+            placeFrame = elapsed < 1000 || (!fontsReady && elapsed < 4000) ? window.requestAnimationFrame(keep) : 0;
+        };
+        keep();
     }
 
     function hold(): void {
@@ -125,7 +152,6 @@ interface Window {
 
     function complete({ animate = true }: { animate?: boolean } = {}): void {
         hold();
-        restorePlace();
         if (animate && documentRoot.dataset.initialView === 'pending') reveal();
         delete documentRoot.dataset.initialView;
         document.querySelectorAll<HTMLElement>('.initial-view-main').forEach(view => {
@@ -133,6 +159,8 @@ interface Window {
             view.querySelector('.initial-view-recovery')?.remove();
         });
         window.LwcFlowActionDock?.refreshNow?.();
+        // After the dock has taken its place, before anything is painted.
+        restorePlace();
     }
 
     function reload(): void {
