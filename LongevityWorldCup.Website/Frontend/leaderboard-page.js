@@ -1364,8 +1364,10 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
     const viewingArchive = getRuntimeElementById('athleteRuling')?.hidden === false;
     let archiveRequest = [];
     if (viewingArchive) archiveRequest = window.getSharedArchivedAthletes();
-    else if (isAthleteDialogOnlyRuntime) archiveRequest = window.getSharedArchivedAthletes().catch(() => []);
-    const currentLoadPromise = Promise.all([window.getSharedAthletes(), archiveRequest])
+    else if (isAthleteDialogOnlyRuntime && !document.getElementById('athleteDashboardProfile')) {
+        archiveRequest = window.getSharedArchivedAthletes().catch(() => []);
+    }
+    const currentLoadPromise = Promise.all([window.getSharedAthletes(refresh && isAthleteDialogOnlyRuntime), archiveRequest])
         .then(async ([athletes, archive]) => {
             // A prefetched response can resolve inside DOMContentLoaded. Give the
             // already-visible links an input turn before enhancing the board.
@@ -6323,17 +6325,18 @@ function findAthleteDataBySlug(athleteSlug) {
     return athleteResults.find(matches) || archivedProfiles.find(matches) || null;
 }
 
-function ensureAthleteResultsReady() {
+function ensureAthleteResultsReady(refresh = false) {
     return Promise.all([
         Promise.resolve(window.modulesReady),
         Promise.resolve(window.athleteDialogModulesReady)
     ])
         .then(() => {
-            if (athleteResultsReady) return athleteResults;
-            if (!athleteResultsLoadPromise) {
+            if (athleteResultsReady && !refresh) return athleteResults;
+            if (!athleteResultsLoadPromise || refresh) {
                 LoadLeaderboard(
                     isAthleteDialogOnlyRuntime ? false : includePodiumGlobal,
-                    isAthleteDialogOnlyRuntime ? 0 : maxAthletesGlobal);
+                    isAthleteDialogOnlyRuntime ? 0 : maxAthletesGlobal,
+                    refresh);
             }
             return athleteResultsLoadPromise;
         })
@@ -10134,7 +10137,7 @@ window.getLeaderboardStanding = name => {
 };
 // PLAY's dashboard reads its athlete's rank from this index, so it always
 // matches the profile's. The profile link is the one the board uses.
-window.loadLeaderboardStanding = name => ensureAthleteResultsReady().then(() => {
+window.loadLeaderboardStanding = (name, refresh) => ensureAthleteResultsReady(refresh).then(() => {
     const athlete = athletesByName.get(name);
     if (!athlete) return null;
     return Object.freeze({

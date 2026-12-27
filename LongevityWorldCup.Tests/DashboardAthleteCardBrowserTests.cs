@@ -10,6 +10,86 @@ public sealed class DashboardAthleteCardBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Fact]
+    public async Task Dashboard_OpensItsOwnProfileAndKeepsTheRankAndReviewSeparate()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 844, Height = 390 },
+            ReducedMotion = ReducedMotion.Reduce,
+            ForcedColors = ForcedColors.Active
+        });
+        await context.AddInitScriptAsync("""
+            localStorage.setItem('selectedAthleteName', 'Michael Lustgarten');
+            sessionStorage.setItem('reviewSubmission', JSON.stringify({kind:'result', id:'mine'}));
+            """);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/play");
+        await page.WaitForSelectorAsync(".play-crest-portrait[data-athlete]");
+        Assert.False(await page.EvaluateAsync<bool>("""
+            () => performance.getEntriesByType('resource').some(r =>
+                /\/js\/(leaderboard-page|age-visualization)\.js|\/css\/athlete-dialog\//.test(r.name))
+            """));
+        await page.Locator("#continueGameBtn").ClickAsync();
+        var profile = page.Locator("#athleteDashboardProfile");
+        var rank = page.Locator(".play-dashboard-rank");
+        await Assertions.Expect(profile).ToHaveAttributeAsync("href", "/athlete/michael-lustgarten");
+        await Assertions.Expect(rank).ToBeVisibleAsync();
+        var number = (await rank.GetAttributeAsync("data-rank"))!.TrimStart('#');
+        await Assertions.Expect(rank).ToHaveAttributeAsync("href", $"/leaderboard#rank-{number}");
+        Assert.Equal(1, await page.EvaluateAsync<int>("""
+            () => performance.getEntriesByType('resource').filter(r => new URL(r.name).pathname === '/api/data/athletes').length
+            """));
+        Assert.True(await rank.EvaluateAsync<bool>("""
+            link => {
+                const b = link.getBoundingClientRect();
+                return b.height >= 44 && b.width >= 44 && document.elementFromPoint(b.left + b.width/2, b.top + b.height/2) === link;
+            }
+            """));
+        await rank.FocusAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(profile).ToBeFocusedAsync();
+        Assert.True(await profile.EvaluateAsync<bool>("""
+            link => {
+                const ring = getComputedStyle(link.parentElement, '::after');
+                return link.matches(':focus-visible') && ring.outlineStyle === 'solid' && parseFloat(ring.outlineOffset) < 0;
+            }
+            """));
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#detailsModal .modal-content:not(.is-loading) #athleteName")).ToContainTextAsync("Michael Lustgarten");
+        Assert.Equal("/athlete/michael-lustgarten", new Uri(page.Url).AbsolutePath);
+        Assert.True(await page.EvaluateAsync<bool>("""
+            rank => document.querySelector('#athleteName .modal-rank-text')?.textContent.includes('(#' + rank + ')')
+                || document.querySelector('#athleteRankings [data-competition="ultimate"]')?.getAttribute('href') === '/leaderboard#rank-' + rank
+            """, number));
+        await page.Locator("#closeAthleteDetailsModal").ClickAsync();
+        await Assertions.Expect(profile).ToBeFocusedAsync();
+        Assert.Equal("/dashboard", new Uri(page.Url).AbsolutePath);
+
+        await page.SetViewportSizeAsync(320, 640);
+        await page.EvaluateAsync("""
+            () => {
+                document.documentElement.style.fontSize = '200%';
+                const selected = JSON.parse(sessionStorage.selectedAthlete);
+                window.LwcResultWait.remember(selected, ['pheno'], [{ Date:'2026-01-01', AlbGL:42 }], 'mine');
+            }
+            """);
+        var review = page.Locator(".play-dashboard-card a.result-wait-mark");
+        await Assertions.Expect(review).ToHaveAttributeAsync("href", "/review?from=proof-upload");
+        Assert.True(await review.EvaluateAsync<bool>("""
+            mark => {
+                const b = mark.getBoundingClientRect();
+                const card = mark.parentElement.getBoundingClientRect();
+                return b.left >= card.left && b.right <= card.right && mark.scrollWidth <= mark.clientWidth
+                    && b.bottom <= document.getElementById('athleteDashboardTitle').getBoundingClientRect().top;
+            }
+            """));
+        await review.PressAsync("Enter");
+        await page.WaitForURLAsync("**/review?from=proof-upload");
+        await page.GoBackAsync();
+        await Assertions.Expect(review).ToBeFocusedAsync();
+    }
+
     [Theory]
     [InlineData(1440, 900, true, 1)]
     [InlineData(1440, 900, false, 1)]

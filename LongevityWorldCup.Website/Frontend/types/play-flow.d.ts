@@ -137,7 +137,9 @@ interface Window {
     persistSelectedAthlete(athlete: PlayAthlete | null, source?: 'apply' | 'play'): boolean;
     modulesReady?: Promise<unknown[]>;
     playAthleteFlow: PlayAthleteFlowApi;
-    loadLeaderboardStanding?: (name: string) => Promise<{ readonly rank: number | null; readonly profileHref: string } | null>;
+    __sharedAthletesRequest?: Promise<PlayAthlete[]>;
+    athleteDialogModulesReady?: Promise<unknown[]>;
+    loadLeaderboardStanding?: (name: string, refresh: boolean) => Promise<{ readonly rank: number | null; readonly profileHref: string } | null>;
     addActiveDiscountMetadataToPaymentOffer?: (offer: PendingPaymentOffer) => unknown;
     applyPaymentAdjustmentsToPaymentOffer?: (offer: unknown) => unknown;
     applyFreePassToPaymentOffer?: (offer: unknown) => unknown;
