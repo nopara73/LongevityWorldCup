@@ -58,8 +58,11 @@ public sealed class ApplicationPaymentReconciler(
                     ScheduleNextCheck();
                     return;
                 }
-                payment = payment with { InvoiceId = recovered.InvoiceId };
-                store.Save(lease, payment, timeProvider.GetUtcNow(), release: false);
+                // A delayed checkout response may already own a different link.
+                // Keep retries on the original record until the store accepts this ID.
+                var linked = payment with { InvoiceId = recovered.InvoiceId };
+                store.Save(lease, linked, timeProvider.GetUtcNow(), release: false);
+                payment = linked;
             }
 
             if (payment.PaidInvoice is null)

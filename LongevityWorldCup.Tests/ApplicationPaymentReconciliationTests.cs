@@ -165,6 +165,51 @@ public sealed class ApplicationPaymentReconciliationTests
         Assert.Throws<InvalidDataException>(() => f.Store.GetByInvoice("invoice-1"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConflictingRecoveryDoesNotRebindInvoicesOrBlockTheNextOrder(bool attachmentWon)
+    {
+        using var fixture = new Fixture();
+        fixture.Store.Register(fixture.Config, Request("conflict"), fixture.Clock.GetUtcNow().AddMinutes(-3));
+        fixture.Register();
+        fixture.Provider.Recovery = order =>
+        {
+            if (attachmentWon) fixture.Store.AttachInvoice(order, "direct");
+            return new(true, attachmentWon ? "inconsistent" : "invoice-1", null);
+        };
+
+        await fixture.Reconciler().RunOnceAsync();
+
+        Assert.Equal("order-1", Assert.Single(fixture.Mail.Sent).OrderId);
+        var disputed = fixture.Store.GetByOrder("conflict")!;
+        Assert.Equal(attachmentWon ? "direct" : null, disputed.InvoiceId);
+        Assert.Equal(1, disputed.Failures);
+        Assert.Null(disputed.PaidInvoice);
+        Assert.Equal("Pending", disputed.State);
+
+        fixture.Restart();
+        fixture.Provider.Recovery = _ => new(true, "corrected", null);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        await fixture.Reconciler().RunOnceAsync();
+        Assert.Equal(attachmentWon ? "direct" : "corrected", fixture.Mail.Sent.Last().InvoiceId);
+        Assert.Equal(2, fixture.Mail.Sent.Count);
+    }
+
+    [Fact]
+    public async Task LegacyNotificationMarkersMatchTheExactProviderInvoice()
+    {
+        using var fixture = new Fixture();
+        fixture.Register();
+        var folder = Directory.CreateDirectory(Path.Combine(fixture.Environment.ContentRootPath, "AppData"));
+        await File.WriteAllTextAsync(Path.Combine(folder.FullName, "paid-invoice-email-sent.txt"), "Invoice-1\n");
+
+        await fixture.Reconciler().RunOnceAsync();
+
+        Assert.Equal("invoice-1", Assert.Single(fixture.Mail.Sent).InvoiceId);
+        Assert.Equal("Sent", fixture.Store.GetByInvoice("invoice-1")!.State);
+    }
+
     [Fact]
     public void InvoiceAttachmentRacingRecovery_IsPreservedAndCannotBeRebound()
     {

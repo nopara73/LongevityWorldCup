@@ -107,8 +107,16 @@ public sealed class ApplicationPaymentStore
     internal static async Task<bool> WasLegacyNotificationSentAsync(string contentRoot, string invoiceId, CancellationToken ct)
     {
         var path = Path.Combine(contentRoot, "AppData", "paid-invoice-email-sent.txt");
-        return File.Exists(path) && (await File.ReadAllLinesAsync(path, ct))
-            .Any(id => string.Equals(id.Trim(), invoiceId, StringComparison.OrdinalIgnoreCase));
+        try
+        {
+            await foreach (var id in File.ReadLinesAsync(path, ct))
+                if (string.Equals(id.Trim(), invoiceId, StringComparison.Ordinal)) return true;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Installations that never sent legacy notifications have no ledger.
+        }
+        return false;
     }
 
     private ApplicationPayment? Read(string column, string value) => _database.Run(db =>
