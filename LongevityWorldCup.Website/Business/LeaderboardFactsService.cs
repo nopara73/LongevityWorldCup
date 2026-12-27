@@ -12,7 +12,7 @@ public sealed class LeaderboardFactsService(
     private const string SiteBaseUrl = SitemapService.SiteBaseUrl;
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private readonly object _gate = new();
-    private string? _snapshotKey;
+    private string? _sourceETag;
     private FactsSnapshot? _snapshot;
 
     public LeaderboardSnapshot GetLeaderboardSnapshot() => Locked(() => GetSnapshot().Leaderboard);
@@ -71,15 +71,13 @@ public sealed class LeaderboardFactsService(
     {
         // One captured dataset drives both the order and its displayed facts. Rebuild on
         // actual data changes or a UTC date boundary, never on an arbitrary cache timeout.
-        var source = athletes.GetAthletesSnapshot();
         var day = asOf?.Date ?? _clock.GetUtcNow().UtcDateTime.Date;
-        var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ":" +
-            PublicGetCacheHeaders.BuildWeakJsonETag(source);
-        if (_snapshotKey == key) return _snapshot!;
+        var (tag, source) = athletes.GetAthletesIfChanged(_snapshot?.AsOf == day ? _sourceETag : null);
+        if (source is null) return _snapshot!;
         var stats = PhenoStatsCalculator.BuildAll(source, day);
         var leaderboard = LeaderboardSnapshotBuilder.Build(AthleteDataService.BuildRankingsOrder(stats), source, SiteBaseUrl);
         _snapshot = new FactsSnapshot(source, leaderboard, stats, day);
-        _snapshotKey = key;
+        _sourceETag = tag;
         return _snapshot;
     }
 
