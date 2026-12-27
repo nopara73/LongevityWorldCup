@@ -6,14 +6,17 @@ using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
-public sealed class SlackEventService : IDisposable
+public sealed class SlackEventService : IDisposable, IAsyncDisposable
 {
     private readonly SlackWebhookClient _slack;
     private readonly ILogger<SlackEventService> _log;
     private readonly object _lockObj = new();
-    private readonly List<(EventType Type, string Raw)> _buffer = new();
+    private List<(EventType Type, string Raw)> _buffer = [];
     private Timer? _timer;
-    private readonly TimeSpan _window = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Window = TimeSpan.FromSeconds(5);
+    private readonly CancellationTokenSource _stop = new();
+    private Task _pending = Task.CompletedTask;
+    private Task? _shutdown;
     private Dictionary<string, (string Name, int? Rank)> _athDir = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, (double? ChronoAge, double? LowestPhenoAge, double? LowestBortzAge)> _bio = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, string> _podcastBySlug = new(StringComparer.OrdinalIgnoreCase);
@@ -52,17 +55,19 @@ public sealed class SlackEventService : IDisposable
         lock (_lockObj) _podcastBySlug = map;
     }
 
-    public async Task SendImmediateAsync(EventType type, string rawText)
+    public Task SendImmediateAsync(EventType type, string rawText)
     {
-        try
+        lock (_lockObj)
         {
-            var text = BuildMessage(type, rawText);
-            var artwork = type == EventType.CustomEvent ? CustomEventArtwork.ForLinkedPage(rawText) : null;
-            if (!string.IsNullOrWhiteSpace(text)) await _slack.SendAsync(text, artwork?.PublicUrl(_versions), artwork?.AltText);
-        }
-        catch (Exception ex)
-        {
-            _log.LogError(ex, "Slack immediate send failed for event type {EventType}.", type);
+            ObjectDisposedException.ThrowIf(_shutdown is not null, this);
+            return EnqueueLocked(async ct =>
+            {
+                var text = BuildMessage(type, rawText);
+                if (string.IsNullOrWhiteSpace(text)) return;
+
+                var artwork = type == EventType.CustomEvent ? CustomEventArtwork.ForLinkedPage(rawText) : null;
+                await _slack.SendAsync(text, artwork?.PublicUrl(_versions), artwork?.AltText, ct);
+            });
         }
     }
 
@@ -70,43 +75,60 @@ public sealed class SlackEventService : IDisposable
     {
         lock (_lockObj)
         {
+            ObjectDisposedException.ThrowIf(_shutdown is not null, this);
             _buffer.Add((type, rawText));
             if (_timer is null)
-            {
-                _timer = new Timer(OnTimer, null, _window, Timeout.InfiniteTimeSpan);
-            }
+                _timer = new Timer(OnTimer, _buffer, Window, Timeout.InfiniteTimeSpan);
             else
-            {
-                _timer.Change(_window, Timeout.InfiniteTimeSpan);
-            }
+                _timer.Change(Window, Timeout.InfiniteTimeSpan);
         }
 
         return Task.CompletedTask;
     }
 
-    private void OnTimer(object? _)
+    private void OnTimer(object? state)
     {
-        _ = FlushInternalAsync();
-    }
-
-    private async Task FlushInternalAsync()
-    {
-        List<(EventType Type, string Raw)> toSend;
         lock (_lockObj)
         {
-            if (_buffer.Count == 0)
-            {
-                _timer?.Dispose();
-                _timer = null;
-                return;
-            }
-
-            toSend = new List<(EventType Type, string Raw)>(_buffer);
-            _buffer.Clear();
-            _timer?.Dispose();
-            _timer = null;
+            if (ReferenceEquals(state, _buffer)) FlushLocked();
         }
+    }
 
+    private void FlushLocked()
+    {
+        _timer?.Dispose();
+        _timer = null;
+        if (_buffer.Count == 0) return;
+        var batch = _buffer;
+        _buffer = [];
+        EnqueueLocked(ct => SendBatchAsync(batch, ct));
+    }
+
+    private Task EnqueueLocked(Func<CancellationToken, Task> send)
+    {
+        var previous = _pending;
+        return _pending = SendInOrderAsync();
+
+        async Task SendInOrderAsync()
+        {
+            // Even a synchronously completing handler must run outside the buffer lock.
+            await previous.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            if (_stop.IsCancellationRequested) return;
+
+            try
+            {
+                await send(_stop.Token);
+            }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "Slack Event delivery failed.");
+            }
+        }
+    }
+
+    private async Task SendBatchAsync(List<(EventType Type, string Raw)> toSend, CancellationToken ct)
+    {
         var groups = new Dictionary<string, List<(EventType Type, string Raw)>>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in toSend)
         {
@@ -136,6 +158,7 @@ public sealed class SlackEventService : IDisposable
 
         foreach (var kv in groups)
         {
+            ct.ThrowIfCancellationRequested();
             var list = kv.Value;
             if (list.Count == 0) continue;
 
@@ -153,8 +176,9 @@ public sealed class SlackEventService : IDisposable
             if (string.IsNullOrWhiteSpace(message)) continue;
             try
             {
-                await _slack.SendAsync(message);
+                await _slack.SendAsync(message, cancellationToken: ct);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception ex)
             {
                 _log.LogError(ex, "Slack buffered send failed for slug {Slug} with {EventCount} event(s).", kv.Key, list.Count);
@@ -194,15 +218,31 @@ public sealed class SlackEventService : IDisposable
         return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(spaced);
     }
 
-    public void Dispose()
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+    public ValueTask DisposeAsync()
     {
         lock (_lockObj)
         {
-            _timer?.Dispose();
-            _timer = null;
-            _buffer.Clear();
-        }
+            if (_shutdown is not null) return new(_shutdown);
 
-        GC.SuppressFinalize(this);
+            // SlackProcessed was committed before these Events entered the buffer.
+            // Give the last group a chance to reach Slack during a graceful restart.
+            FlushLocked();
+            _stop.CancelAfter(Window);
+            return new(_shutdown = FinishAsync());
+        }
+    }
+
+    private async Task FinishAsync()
+    {
+        try
+        {
+            await _pending.ConfigureAwait(false);
+        }
+        finally
+        {
+            _stop.Dispose();
+        }
     }
 }
