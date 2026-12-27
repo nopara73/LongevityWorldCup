@@ -180,14 +180,11 @@ public partial class AthleteDataService
 
     private void PublishPlacements(IReadOnlyDictionary<string, int?[]> stored)
     {
-        lock (_athletesJsonLock)
+        UpdateAthletesJsonInPlace(athlete =>
         {
-            foreach (var athlete in _athletes.OfType<JsonObject>())
-            {
-                var slug = athlete["AthleteSlug"]!.GetValue<string>();
-                var history = stored.GetValueOrDefault(slug) ?? new int?[PlacementPeriodCount];
-                athlete["Placements"] = JsonSerializer.SerializeToNode(history);
-            }
-        }
+            var slug = athlete["AthleteSlug"]!.GetValue<string>();
+            var history = stored.GetValueOrDefault(slug) ?? new int?[PlacementPeriodCount];
+            athlete["Placements"] = JsonSerializer.SerializeToNode(history);
+        });
     }
 }

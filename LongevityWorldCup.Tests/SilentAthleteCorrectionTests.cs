@@ -153,6 +153,34 @@ public sealed class SilentAthleteCorrectionTests
     }
 
     [Fact]
+    public void UnreadableAwardHistoryCannotConsumeACorrectionOrARealBadgeChange()
+    {
+        using var workspace = new Workspace();
+        using (var baseline = workspace.Factory()) Assert.Equal(0, Pending(baseline));
+        workspace.WriteCorrected();
+        workspace.WritePeerResult();
+        using var factory = workspace.Factory(refreshBadges: false);
+        var original = EventIds(factory);
+
+        // Shadow the persisted awards with an unreadable row for one attempt.
+        Execute(factory, """
+            CREATE TEMP TABLE BadgeAwards AS SELECT * FROM main.BadgeAwards;
+            UPDATE temp.BadgeAwards SET AthleteSlug=NULL WHERE rowid=1;
+            """);
+        Assert.Throws<InvalidOperationException>(() => factory.Services.GetRequiredService<BadgeDataService>());
+        Assert.Equal(1, Pending(factory));
+        Assert.True(original.SetEquals(EventIds(factory)));
+
+        Execute(factory, "DROP TABLE temp.BadgeAwards;");
+        factory.Services.GetRequiredService<BadgeDataService>();
+        Assert.Equal(0, Pending(factory));
+        var added = factory.Services.GetRequiredService<EventDataService>().GetEvents(EventType.BadgeAward)
+            .Where(item => !original.Contains(item.Id)).ToArray();
+        Assert.Single(added, item => item.Text.StartsWith("slug[peer] badge[≥2 submissions]", StringComparison.Ordinal));
+        Assert.DoesNotContain(added, item => item.Text.StartsWith("slug[correction_target]", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void FailedBadgeEventPreservesTheAwardAndCorrectionBaselinesForRestart()
     {
         using var workspace = new Workspace();
