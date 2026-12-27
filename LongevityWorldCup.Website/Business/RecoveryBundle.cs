@@ -28,7 +28,7 @@ public static class RecoveryBundle
         EnsureNoLinksInParents(destination);
         // Verify in a private sibling so other restores can only see a complete result.
         var staging = Path.Combine(Path.GetDirectoryName(destination)!, ".restore-" + Guid.NewGuid().ToString("N"));
-        CreatePrivateDirectory(staging);
+        PrivateFiles.CreateDirectory(staging);
         try
         {
             using var archive = ZipFile.OpenRead(archivePath);
@@ -47,7 +47,7 @@ public static class RecoveryBundle
             var buffer = new byte[81920];
             var manifestPath = Path.Combine(staging, ManifestPath);
             await using (var stream = manifestEntry.Open())
-            await using (var target = CreatePrivateFile(manifestPath))
+            await using (var target = PrivateFiles.CreateNew(manifestPath))
                 await CopyExactAsync(stream, target, manifestEntry.Length, buffer, ct);
             RecoveryManifest manifest;
             await using (var file = File.OpenRead(manifestPath))
@@ -78,9 +78,9 @@ public static class RecoveryBundle
             {
                 ct.ThrowIfCancellationRequested();
                 var output = Path.Combine(staging, file.Path.Replace('/', Path.DirectorySeparatorChar));
-                CreatePrivateDirectory(Path.GetDirectoryName(output)!);
+                PrivateFiles.CreateDirectory(Path.GetDirectoryName(output)!);
                 await using (var input = entries[file.Path].Open())
-                await using (var target = CreatePrivateFile(output))
+                await using (var target = PrivateFiles.CreateNew(output))
                 {
                     await CopyExactAsync(input, target, file.Bytes, buffer, ct);
                     await target.FlushAsync(ct);
@@ -171,23 +171,6 @@ public static class RecoveryBundle
             copied += read;
         }
         if (copied != expected) throw new InvalidDataException("Archive entry is truncated.");
-    }
-
-    internal static void CreatePrivateDirectory(string path)
-    {
-        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(path);
-        else Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-    }
-
-    internal static FileStream CreatePrivateFile(string path)
-    {
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None,
-            Options = FileOptions.Asynchronous | FileOptions.SequentialScan
-        };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        return new FileStream(path, options);
     }
 
     internal static void EnsureNoLinksInParents(string path)

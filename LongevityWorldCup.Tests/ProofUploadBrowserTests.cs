@@ -475,10 +475,13 @@ public sealed class ProofUploadBrowserTests(
                 const report = window.buildApplicationSubmissionReport(
                     applicantData,
                     'submission-test',
-                    'started',
+                    'failed',
                     'result-upload',
-                    null);
+                    { type: 'HTTP 413', message: 'private@example.test' });
+                const unexpected = window.buildApplicationSubmissionReport(
+                    applicantData, 'submission-test', 'failed', 'result-upload', { type: 'private@example.test' });
                 return {
+                    report, unexpected,
                     ids: [
                         firstId,
                         window.createApplicationSubmissionId(firstPayload),
@@ -495,6 +498,9 @@ public sealed class ProofUploadBrowserTests(
         var ids = result.GetProperty("ids").EnumerateArray().Select(value => value.GetString()).ToList();
         Assert.Equal(ids[0], ids[1]);
         Assert.NotEqual(ids[0], ids[2]);
+        Assert.Equal("HTTP 413", result.GetProperty("report").GetProperty("errorType").GetString());
+        Assert.False(result.GetProperty("report").TryGetProperty("errorMessage", out _));
+        Assert.Equal("Error", result.GetProperty("unexpected").GetProperty("errorType").GetString());
         Assert.True(result.GetProperty("firstKeyLength").GetInt32() < 256);
         Assert.True(result.GetProperty("retainedKeyLength").GetInt32() < 256);
         Assert.Equal(

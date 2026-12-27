@@ -273,22 +273,24 @@ public sealed class ApplicationSubmissionRetryStore
             // Persistence must not turn an already accepted application and invoice
             // into a client-visible submission failure. Memory recovery still works.
             _logger.LogWarning(
-                ex,
-                "Failed to persist an application submission response. SubmissionId={SubmissionId}",
-                submissionId);
+                "Failed to persist an application submission response. ExceptionType={ExceptionType}",
+                ex.GetType().Name);
         }
     }
 
     private void PersistCompletedSubmission(string submissionId, CompletedSubmission completedSubmission)
     {
-        Directory.CreateDirectory(_storageDirectory);
+        PrivateFiles.CreateDirectory(_storageDirectory);
         var destinationPath = GetStoragePath(submissionId);
         var temporaryPath = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
 
         try
         {
-            var json = JsonSerializer.SerializeToUtf8Bytes(completedSubmission);
-            File.WriteAllBytes(temporaryPath, json);
+            using (var output = PrivateFiles.CreateNew(temporaryPath))
+            {
+                JsonSerializer.Serialize(output, completedSubmission);
+                output.Flush(flushToDisk: true);
+            }
             lock (_fileChanges)
             {
                 // An expiry scan must not delete a replacement published by another request.
@@ -319,7 +321,7 @@ public sealed class ApplicationSubmissionRetryStore
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Failed to delete an expired application submission response at {Path}", path);
+            _logger.LogDebug("Failed to delete an expired application submission response. ExceptionType={ExceptionType}", ex.GetType().Name);
         }
     }
 

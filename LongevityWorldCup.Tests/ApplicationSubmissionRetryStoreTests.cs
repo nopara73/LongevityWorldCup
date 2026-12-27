@@ -42,6 +42,8 @@ public sealed class ApplicationSubmissionRetryStoreTests
             Assert.Throws<InvalidOperationException>(() => first.Complete(response with { InvoiceId = "invoice-2" }));
         }
 
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(fixture.ResponseFile));
         await using var retry = await store.AcquireAsync("submission-1", "fingerprint-1", CancellationToken.None);
 
         Assert.False(retry.ShouldProcess);
