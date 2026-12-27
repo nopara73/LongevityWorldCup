@@ -3006,9 +3006,9 @@ public sealed partial class LongevitymaxxingChallengeService
 
     private static bool IsForgivableSlip(CheckInRecord checkIn)
     {
-        var values = new[] { checkIn.Sleep, checkIn.Exercise, checkIn.Nutrition, checkIn.Vices };
-        var noCount = values.Count(value => value == 0);
-        var somewhatCount = values.Count(value => value == 1);
+        ReadOnlySpan<int> values = [checkIn.Sleep, checkIn.Exercise, checkIn.Nutrition, checkIn.Vices];
+        var noCount = values.Count(0);
+        var somewhatCount = values.Count(1);
 
         return noCount == 1 && somewhatCount == 0
             || noCount == 0 && somewhatCount is 1 or 2;
