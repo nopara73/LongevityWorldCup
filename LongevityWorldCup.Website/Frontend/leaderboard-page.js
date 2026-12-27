@@ -4799,26 +4799,13 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
             : athlete.ageReduction;
     };
 
-    const getMetricDecimalsForView = (athletes, index, view) => {
-        const value = getMetricValueForView(athletes[index], view);
-        if (!Number.isFinite(value)) return 1;
+    const formatMetric = (value, rounded, index) => {
+        const score = rounded[index];
+        if (score == null) return '';
 
-        const rounded = value.toFixed(1);
-        const previousValue = index > 0 ? getMetricValueForView(athletes[index - 1], view) : null;
-        const nextValue = index < athletes.length - 1 ? getMetricValueForView(athletes[index + 1], view) : null;
-        const previousRounded = Number.isFinite(previousValue) ? previousValue.toFixed(1) : null;
-        const nextRounded = Number.isFinite(nextValue) ? nextValue.toFixed(1) : null;
-
-        return rounded === previousRounded || rounded === nextRounded ? 2 : 1;
-    };
-
-    const formatMetricForView = (athletes, athlete, index, view) => {
-        const value = getMetricValueForView(athlete, view);
-        if (!Number.isFinite(value)) return '';
-
-        const decimals = getMetricDecimalsForView(athletes, index, view);
+        const tied = score === rounded[index - 1] || score === rounded[index + 1];
         const prefix = value > 0 ? '+' : '';
-        return `${prefix}${value.toFixed(decimals)} years`;
+        return `${prefix}${tied ? value.toFixed(2) : score} years`;
     };
 
     const metricHeader = getRuntimeElementById('leaderboardMetricHeader');
@@ -4895,11 +4882,13 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
 
         // Fix rank and displayed precision before search or the display limit.
         // Keep these on entries so sidebar previews cannot mutate the table's athletes.
+        const values = cohort.map(athlete => getMetricValueForView(athlete, state.view));
+        const rounded = values.map(value => Number.isFinite(value) ? value.toFixed(1) : null);
         const entries = cohort.map((athlete, index) => ({
             athlete,
             rank: filtersUsed ? index + 1 : athlete.rank,
-            metricValue: getMetricValueForView(athlete, state.view),
-            metric: formatMetricForView(cohort, athlete, index, state.view)
+            metricValue: values[index],
+            metric: formatMetric(values[index], rounded, index)
         }));
         const archives = archiveEntries.filter(({ athlete }) => matches(athlete)
             && (state.view !== 'bortz' || athlete.track === 'Professional'));
