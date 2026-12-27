@@ -2937,25 +2937,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         return Math.Log2(Math.Max(0, replyCount) + 1d) - (4d * ageInDays);
     }
 
-    private static IReadOnlyList<ParticipantRecord> GetConfirmedParticipants(
-        SqliteConnection sqlite,
-        SqliteTransaction? transaction, string? participantId = null)
-    {
-        using var cmd = sqlite.CreateCommand();
-        cmd.Transaction = transaction;
-        cmd.CommandText =
-            $"""
-            SELECT Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken,
-                   ConfirmedAtUtc, StoppedEmailsAtUtc,
-                   ChallengeInactiveAtUtc, ChallengeInactiveReason, CreatedAtUtc, UpdatedAtUtc
-            FROM LongevitymaxxingParticipants
-            WHERE ConfirmedAtUtc IS NOT NULL {(participantId is null ? "" : "AND Id = @id")};
-            """;
-        if (participantId is not null)
-            Add(cmd, "@id", participantId);
-        return ReadParticipants(cmd);
-    }
-
     private LongevitymaxxingCheckInDraft ReadDraft(string participantId, CheckInRecord checkIn)
         => _db.Run(sqlite =>
         {
