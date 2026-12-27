@@ -397,10 +397,13 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
             replierAccess,
             post.Participant.Id,
             1,
-            "One durable reply for @Mention Mia.",
+            "Hi @Mention Mia @Late 1 @Late 2 @Late 3 @Late 4 @Late 5",
             replyId);
 
         fixture.Service.SubmitDiscussionReply(request, postedAt.AddMinutes(1));
+        // Names that became mentions later must not invalidate the accepted reply or notify new people.
+        for (var i = 1; i <= 5; i++)
+            fixture.InsertConfirmedParticipant($"late-{i}@example.com", $"Late {i}");
         var replay = fixture.Service.SubmitDiscussionReply(request, postedAt.AddHours(1));
         var thread = Assert.Single(replay.Notes);
         Assert.Equal(1, thread.ReplyCount);
@@ -1750,6 +1753,40 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         Assert.Contains(fixture.Http.Requests, uri => uri.AbsoluteUri == "https://gravatar.com/molnard.json");
         Assert.Contains(fixture.Http.Requests, uri => uri.AbsoluteUri == "https://0.gravatar.com/avatar/profile-hash?s=512&r=pg");
         Assert.All(fixture.Http.UserAgents, userAgent => Assert.Contains("LongevityWorldCup/1.0", userAgent));
+    }
+
+    [Fact]
+    public async Task InvalidGravatarDoesNotRestartTheDownloadOnEveryLeaderboardRefresh()
+    {
+        using var fixture = TestChallengeFixture.Create(gravatarResponse: [1, 2, 3]);
+        fixture.InsertConfirmedParticipant("broken@example.com", "Broken Bea");
+        var now = DateTimeOffset.Parse("2026-06-09T09:00:00Z");
+        fixture.Service.GetPublicState(now);
+
+        Assert.True(await WaitUntilAsync(() =>
+            Directory.EnumerateFiles(fixture.ContentRoot, "*.missing", SearchOption.AllDirectories).Any(),
+            TimeSpan.FromSeconds(5)));
+        Assert.Null(Assert.Single(fixture.Service.GetPublicState(now).Leaderboard).ProfileImageUrl);
+        Assert.Single(fixture.Http.Requests);
+    }
+
+    [Fact]
+    public async Task GravatarFallbackSkipsAnUnrelatedThumbnailProvider()
+    {
+        using var picture = CreatePngStream();
+        using var fixture = TestChallengeFixture.Create(
+            profileJson: """{"entry":[{"thumbnailUrl":"https://images.example.test/avatar/profile-hash"}]}""",
+            profileImageResponse: picture.ToArray());
+        fixture.InsertConfirmedParticipant("profile@example.com", "person");
+        var now = DateTimeOffset.Parse("2026-06-09T09:00:00Z");
+        fixture.Service.GetPublicState(now);
+
+        Assert.True(await WaitUntilAsync(() =>
+            Directory.EnumerateFiles(fixture.ContentRoot, "*.missing", SearchOption.AllDirectories).Any()
+                || fixture.Http.Requests.Count > 2,
+            TimeSpan.FromSeconds(5)));
+        Assert.Equal(2, fixture.Http.Requests.Count);
+        Assert.Null(Assert.Single(fixture.Service.GetPublicState(now).Leaderboard).ProfileImageUrl);
     }
 
     [Fact]
@@ -3203,6 +3240,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
 
         public void Dispose()
         {
+            Service.Dispose();
             Db.Dispose();
             try { Directory.Delete(ContentRoot, recursive: true); } catch { }
         }
@@ -3277,16 +3315,16 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         ManualResetEventSlim? gravatarGate) : HttpMessageHandler
     {
         protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
-            => BuildResponse(request);
+            => BuildResponse(request, cancellationToken);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(BuildResponse(request));
+            => Task.FromResult(BuildResponse(request, cancellationToken));
 
-        private HttpResponseMessage BuildResponse(HttpRequestMessage request)
+        private HttpResponseMessage BuildResponse(HttpRequestMessage request, CancellationToken ct)
         {
             requests.Enqueue(request.RequestUri!);
             userAgents.Enqueue(request.Headers.UserAgent.ToString());
-            gravatarGate?.Wait();
+            gravatarGate?.Wait(ct);
             if (string.IsNullOrWhiteSpace(request.Headers.UserAgent.ToString()))
                 return new HttpResponseMessage(HttpStatusCode.Forbidden);
 

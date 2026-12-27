@@ -268,8 +268,7 @@ public sealed class InstagramAnnouncementImageService(
             deadline.CancelAfter(TimeSpan.FromSeconds(8));
             using var response = await http.CreateClient().GetAsync($"https://i.ytimg.com/vi/{Uri.EscapeDataString(videoId)}/hqdefault.jpg", HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode) return false;
-            await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
-            using var thumbnail = await ImageInput.LoadAsync<Rgba32>(stream, deadline.Token);
+            using var thumbnail = await ImageInput.LoadRemoteThumbnailAsync(response.Content, deadline.Token);
             thumbnail.Mutate(x => x.Resize(new ResizeOptions { Size = new Size(760, 390), Mode = ResizeMode.Max }));
             image.Mutate(x => x.DrawImage(thumbnail, new Point((Width - thumbnail.Width) / 2, 230), 1f));
             return true;
