@@ -70,6 +70,9 @@ public sealed class AthletePublicationTests
         Assert.Contains(rendered, await client.GetStringAsync(route));
         var flags = await client.GetStringAsync(route + "?group=flags");
         Assert.Contains("data-athlete-name=\"Alex {{REQUEST_COUNTRY_CODE}} {{ASSET_MOTION_JS}} &amp; Co\"", flags);
+        var profile = await client.GetStringAsync("/athlete/" + slug.Replace('_', '-'));
+        Assert.Contains(">Alex {{REQUEST_COUNTRY_CODE}} {{ASSET_MOTION_JS}} &amp; Co</", profile);
+        Assert.DoesNotContain("Alex {{REQUEST_COUNTRY_CODE}} /js/motion.js", profile);
         Assert.DoesNotContain(rendered, await client.GetStringAsync(route + "?search=Alex"));
         Assert.Contains(rendered, await client.GetStringAsync(route));
 

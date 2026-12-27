@@ -17,7 +17,7 @@ public static class FlagLeaderboardHtmlRenderer
 
     // Render the actual return link with the first athlete row. Its rank comes
     // from the same competition without the country filter, even on mixed URLs.
-    internal static string RenderStanding(PublicLeaderboardSelection selection, IQueryCollection query)
+    internal static string RenderStanding(PublicLeaderboardSelection selection, IQueryCollection query, string fallbackPortrait)
     {
         var teams = FlagLeaderboard.Build(selection.FlagField, selection.View);
         var team = teams.FirstOrDefault(candidate => candidate.Flag.Slug == selection.Flag!.Slug);
@@ -36,7 +36,7 @@ public static class FlagLeaderboardHtmlRenderer
         var label = team.Rank.HasValue ? "years total" : "to qualify";
         var url = path + QueryString.Create(parameters) + "#flag-team-" + team.Flag.Slug;
         var unit = Unit(teams.Where(other => other.View == team.View).Max(Extent));
-        var portraits = string.Concat(team.Athletes.Select(a => $"<img src=\"{Portrait(a)}\" alt=\"\" loading=\"lazy\">"));
+        var portraits = string.Concat(team.Athletes.Select(a => $"<img src=\"{Portrait(a, fallbackPortrait)}\" alt=\"\" loading=\"lazy\">"));
         var pieces = new StringBuilder();
         var gains = 0d;
         var debt = Extent(team);
@@ -100,7 +100,7 @@ public static class FlagLeaderboardHtmlRenderer
     private static string Icon(string name) => FlagIconCatalog.GetCode(name) is { } code
         ? $"<span class=\"fi fi-{code}\"></span>" : "<i class=\"fas fa-flag\"></i>";
 
-    private static string Portrait(LeaderboardSnapshotRow athlete, string fallback = DefaultPortrait) => string.IsNullOrWhiteSpace(athlete.LeaderboardThumbnailUrl)
+    private static string Portrait(LeaderboardSnapshotRow athlete, string fallback) => string.IsNullOrWhiteSpace(athlete.LeaderboardThumbnailUrl)
         ? fallback : Encode(athlete.LeaderboardThumbnailUrl);
 
     private static string Encode(string? value) => WebUtility.HtmlEncode(value ?? "");

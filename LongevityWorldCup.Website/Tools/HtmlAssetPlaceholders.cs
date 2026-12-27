@@ -7,8 +7,10 @@ namespace LongevityWorldCup.Website.Tools;
 /// Resolves only the asset placeholders present in the assembled page.
 /// Versions are reused within a render and checked again on the next request.
 /// </summary>
-public static partial class HtmlAssetPlaceholders
+public sealed partial class HtmlAssetPlaceholders(Func<string, string> appendVersion)
 {
+    private readonly Dictionary<string, string> _versions = new(StringComparer.Ordinal);
+
     private static readonly FrozenDictionary<string, string> Paths = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["{{ASSET_EMPTY_STATE_CSS}}"] = "/css/empty-state.css",
@@ -178,23 +180,24 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_ATHLETE_DIALOG_HIGHLIGHTS_CSS}}"] = "/css/athlete-dialog/athlete-highlights.css",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
-    public static string Replace(string html, Func<string, string> appendVersion)
+    public static string Replace(string html, Func<string, string> appendVersion) =>
+        new HtmlAssetPlaceholders(appendVersion).Replace(html);
+
+    public string Replace(string template) => AssetReference().Replace(template, Resolve);
+
+    private string Resolve(Match match)
     {
-        var versions = new Dictionary<string, string>(StringComparer.Ordinal);
-        return AssetReference().Replace(html, match =>
+        var path = match.Value;
+        if (path[0] != '/' && !Paths.TryGetValue(match.Value, out path))
+            return match.Value;
+
+        if (!_versions.TryGetValue(path, out var versionedPath))
         {
-            var path = match.Value;
-            if (path[0] != '/' && !Paths.TryGetValue(match.Value, out path))
-                return match.Value;
+            versionedPath = appendVersion(path);
+            _versions.Add(path, versionedPath);
+        }
 
-            if (!versions.TryGetValue(path, out var versionedPath))
-            {
-                versionedPath = appendVersion(path);
-                versions.Add(path, versionedPath);
-            }
-
-            return versionedPath;
-        });
+        return versionedPath;
     }
 
     // Markdown pages emit local image paths directly so the source still renders on GitHub.

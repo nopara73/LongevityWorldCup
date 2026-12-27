@@ -25,7 +25,7 @@ internal static partial class HomepagePodiumAssets
         "/css/leaderboard-filters.css", "/css/dark-system.css"
     };
 
-    public static string PrepareHead(string head, string? portrait, string preview)
+    public static string PrepareHead(string head, string? portrait, string preview, HtmlAssetPlaceholders assets)
     {
         // The populated homepage can paint its title with the metric-adjusted fallback
         // while Roboto loads on demand. Prioritize the full styles while the inline layout paints.
@@ -63,7 +63,7 @@ internal static partial class HomepagePodiumAssets
               })();
               </script>
               """;
-        return head.Replace("<!--FIRST-SCREEN-PRELOADS-->", preloads, StringComparison.Ordinal)
+        return head.Replace("<!--FIRST-SCREEN-PRELOADS-->", assets.Replace(preloads), StringComparison.Ordinal)
             .Replace("{{ICON_SCRIPT_LOADING}}", portrait is null ? "" : " defer", StringComparison.Ordinal);
     }
 
