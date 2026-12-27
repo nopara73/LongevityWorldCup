@@ -33,7 +33,7 @@ namespace LongevityWorldCup.Website
         private const string SiteCorsPolicy = "AllowSpecificOrigin";
         private const string PublicApiPathPrefix = "/api/data";
 
-        public static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
             if (RecoveryBackupCommand.TryRun(args)) return;
             InitializeDefaultConfig(); // Ensure default config file is created
@@ -393,7 +393,9 @@ namespace LongevityWorldCup.Website
                     });
             });
 
-            var app = builder.Build();
+            // Roster and event initialization can fail before the host starts.
+            // Own the app here so those failures also release watchers and SQLite.
+            await using var app = builder.Build();
 
             var athleteDataService = app.Services.GetRequiredService<AthleteDataService>();
             var events = app.Services.GetRequiredService<EventDataService>();
@@ -589,7 +591,8 @@ namespace LongevityWorldCup.Website
                 }).ExcludeFromDescription();
             }
 
-            app.Run();
+            await app.StartAsync();
+            await app.WaitForShutdownAsync();
         }
 
         private static Task WriteHealthCheckResponse(HttpContext context, HealthReport report)
