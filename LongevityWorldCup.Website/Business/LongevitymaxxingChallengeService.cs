@@ -2648,9 +2648,11 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             .ToList();
     }
 
+    private const string NeedsAdviceSql = "a.Status IS 'published' AND a.ActiveAdviceReplyId IS NULL";
+
     private IReadOnlyList<DiscussionThreadRow> ReadDiscussionPostRows(
         bool publicOnly, string? postParticipantId = null, int challengeDay = 0,
-        bool includeStories = false, bool includeNotes = false)
+        bool includeStories = false, bool includeNotes = false, DiscussionSearchScope? search = null)
     {
         return _db.Run(sqlite =>
         {
@@ -2673,7 +2675,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                         WHERE r.PostParticipantId = c.ParticipantId AND r.PostChallengeDay = c.ChallengeDay),
                        (SELECT MAX(r.CreatedAtUtc) FROM LongevitymaxxingDiscussionReplies r
                         WHERE r.PostParticipantId = c.ParticipantId AND r.PostChallengeDay = c.ChallengeDay),
-                       a.Status IS 'published' AND a.ActiveAdviceReplyId IS NULL,
+                       {NeedsAdviceSql},
                        CASE WHEN @includeStories THEN CASE a.Status WHEN 'published' THEN a.Story WHEN 'withdrawn' THEN '' END END,
                        a.Status IS 'published' OR a.Status IS 'withdrawn',
                        c.CheckedInAtUtc >= @publicNotesStart
@@ -2685,7 +2687,8 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                   ON a.ParticipantId = c.ParticipantId AND a.ChallengeDay = c.ChallengeDay
                 WHERE p.ConfirmedAtUtc IS NOT NULL
                   {(postParticipantId is null ? "" : "AND o.ParticipantId = @postParticipantId AND o.ChallengeDay = @challengeDay")}
-                  {(publicOnly ? "AND c.CheckedInAtUtc >= @publicNotesStart" : "")};
+                  {(publicOnly ? "AND c.CheckedInAtUtc >= @publicNotesStart" : "")}
+                  {search?.OpeningCondition(cmd, systemPost: false)};
                 """;
             if (postParticipantId is not null)
             {
@@ -2770,7 +2773,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         return result;
     }
 
-    private IReadOnlyList<SystemDiscussionPostRow> ReadSystemPostRows(string? postId = null)
+    private IReadOnlyList<SystemDiscussionPostRow> ReadSystemPostRows(string? postId = null, DiscussionSearchScope? search = null)
     {
         return _db.Run(sqlite =>
         {
@@ -2784,7 +2787,8 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                 FROM LongevitymaxxingDiscussionSystemPosts post
                 JOIN LongevitymaxxingParticipants participant ON participant.Id = post.ParticipantId
                 WHERE participant.ConfirmedAtUtc IS NOT NULL
-                  {(postId is null ? "" : "AND post.Id = @postId")};
+                  {(postId is null ? "" : "AND post.Id = @postId")}
+                  {search?.OpeningCondition(cmd, systemPost: true)};
                 """;
             if (postId is not null)
                 Add(cmd, "@postId", postId);

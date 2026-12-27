@@ -8,6 +8,93 @@ public sealed partial class LongevitymaxxingChallengeService
     private sealed record SearchOpening(LongevitymaxxingDiscussionThreadKey Key, string Name, string? Text,
         string? Remarks, int ReplyCount, DateTimeOffset LastActivity, bool NeedsAdvice, bool Announcement = false);
 
+    // The viewer has already been confirmed. Restrict the candidate openings before
+    // loading notes or counting replies. Notification visibility is still checked below.
+    private sealed record DiscussionSearchScope(string Filter, string? Viewer)
+    {
+        public string OpeningCondition(SqliteCommand command, bool systemPost)
+        {
+            if (Filter is "mine" or "unread")
+                Add(command, "@viewer", Viewer);
+
+            return (Filter, systemPost) switch
+            {
+                ("mine", false) => """
+                    AND (o.ParticipantId = @viewer OR (o.ParticipantId, o.ChallengeDay) IN (
+                        SELECT PostParticipantId, PostChallengeDay FROM LongevitymaxxingDiscussionReplies
+                        WHERE AuthorParticipantId = @viewer AND AdviceDeleted = 0))
+                    """,
+                ("mine", true) => """
+                    AND ((post.Kind <> 'announcement' AND post.ParticipantId = @viewer) OR post.Id IN (
+                        SELECT PostId FROM LongevitymaxxingDiscussionSystemPostReplies WHERE AuthorParticipantId = @viewer))
+                    """,
+                ("unread", false) => """
+                    AND (o.ParticipantId, o.ChallengeDay) IN (
+                        SELECT PostParticipantId, PostChallengeDay FROM LongevitymaxxingDiscussionNotifications
+                        WHERE RecipientParticipantId = @viewer AND ReadRevision IS NULL)
+                    """,
+                ("unread", true) => """
+                    AND post.Id IN (
+                        SELECT PostId FROM LongevitymaxxingDiscussionSystemPostNotifications
+                        WHERE RecipientParticipantId = @viewer AND ReadRevision IS NULL)
+                    """,
+                ("advice", false) => "AND " + NeedsAdviceSql,
+                _ => ""
+            };
+        }
+    }
+
+    private readonly record struct SearchMatch(SearchOpening Post, string? Body, string? ReplyId = null,
+        string? Author = null, bool Remarks = false);
+
+    // Share the feed's visibility rules and published stories. Only the discussion
+    // selected by the reader needs its images, reply pages and read context.
+    private IEnumerable<SearchOpening> ReadSearchOpenings(DiscussionSearchScope search, bool includeNotes)
+    {
+        foreach (var row in ReadDiscussionPostRows(search.Viewer is null, includeStories: true, includeNotes: includeNotes, search: search))
+            yield return new SearchOpening(
+                new(row.ParticipantId, row.ChallengeDay), PublicDisplayName(row.DisplayName),
+                row.AdviceStory == "" ? "Advice request withdrawn." : row.AdviceStory ?? row.Note,
+                row.AdviceStory is null ? null : row.Note,
+                row.ReplyCount, row.LastActivityAtUtc, row.NeedsAdvice);
+
+        if (search.Filter == "advice") yield break;
+        foreach (var row in ReadSystemPostRows(search: search))
+            yield return new SearchOpening(
+                new(row.ParticipantId, 0, row.Id), row.Announcement?.Title ?? PublicDisplayName(row.DisplayName),
+                row.Announcement?.Content ?? "Joined the Longevitymaxxing Challenge.", null,
+                row.ReplyCount, row.LastActivityAtUtc, false, row.Kind == "announcement");
+    }
+
+    private static SqliteCommand CreateSearchReplyQuery(SqliteConnection sqlite, string? unreadBy)
+    {
+        var command = sqlite.CreateCommand();
+        if (unreadBy is not null) Add(command, "@viewer", unreadBy);
+        string OnlyUnread(string table) => unreadBy is not null
+            ? $"AND r.Id IN (SELECT SourceReplyId FROM {table} WHERE RecipientParticipantId = @viewer AND ReadRevision IS NULL)"
+            : "";
+
+        // Each thread needs its newest matching reply. Walk the two post
+        // indexes backwards instead of sorting every reply body together.
+        command.CommandText = $"""
+            SELECT r.PostParticipantId, r.PostChallengeDay, NULL, r.Id, p.DisplayName, r.Body
+            FROM LongevitymaxxingDiscussionReplies r
+            JOIN LongevitymaxxingParticipants p ON p.Id = r.AuthorParticipantId
+            WHERE p.ConfirmedAtUtc IS NOT NULL AND r.AdviceDeleted = 0
+              {OnlyUnread("LongevitymaxxingDiscussionNotifications")}
+            ORDER BY r.PostParticipantId DESC, r.PostChallengeDay DESC, r.CreatedAtUtc DESC, r.Id DESC;
+
+            SELECT s.ParticipantId, 0, r.PostId, r.Id, p.DisplayName, r.Body
+            FROM LongevitymaxxingDiscussionSystemPostReplies r
+            JOIN LongevitymaxxingDiscussionSystemPosts s ON s.Id = r.PostId
+            JOIN LongevitymaxxingParticipants p ON p.Id = r.AuthorParticipantId
+            WHERE p.ConfirmedAtUtc IS NOT NULL
+              {OnlyUnread("LongevitymaxxingDiscussionSystemPostNotifications")}
+            ORDER BY r.PostId DESC, r.CreatedAtUtc DESC, r.Id DESC;
+            """;
+        return command;
+    }
+
     public LongevitymaxxingDiscussionSearchPage SearchDiscussion(LongevitymaxxingDiscussionSearchRequest request)
     {
         if (request.Filter is not ("all" or "mine" or "unread" or "advice") || request.Offset < 0 || request.Query?.Length > 100)
@@ -20,71 +107,48 @@ public sealed partial class LongevitymaxxingChallengeService
             var unread = viewer is null ? [] : ReadDiscussionNotifications(sqlite, viewer)
                 .GroupBy(ThreadKey).ToDictionary(group => group.Key, group => group.First().ReplyId);
 
-            // Use the same eligibility, public cutoff, identities and published stories as the feed.
-            // Only the selected conversation will need its full images, reply pages and read context.
-            var openings = ReadDiscussionPostRows(viewer is null, includeStories: true, includeNotes: terms.Length > 0)
-                .Select(row => new SearchOpening(
-                    new(row.ParticipantId, row.ChallengeDay), PublicDisplayName(row.DisplayName),
-                    row.AdviceStory == "" ? "Advice request withdrawn." : row.AdviceStory ?? row.Note,
-                    row.AdviceStory is null ? null : row.Note,
-                    row.ReplyCount, row.LastActivityAtUtc, row.NeedsAdvice))
-                .Concat(ReadSystemPostRows().Select(row => new SearchOpening(
-                    new(row.ParticipantId, 0, row.Id), row.Announcement?.Title ?? PublicDisplayName(row.DisplayName),
-                    row.Announcement?.Content ?? "Joined the Longevitymaxxing Challenge.", null,
-                    row.ReplyCount, row.LastActivityAtUtc, false, row.Kind == "announcement")))
-                .Where(post => request.Filter != "advice" || post.NeedsAdvice)
-                .Where(post => request.Filter != "unread" || unread.ContainsKey(post.Key))
-                .ToDictionary(post => post.Key);
+            if (request.Filter == "unread" && unread.Count == 0) return new LongevitymaxxingDiscussionSearchPage([], 0);
+            var search = new DiscussionSearchScope(request.Filter, viewer);
 
-            var joined = new HashSet<LongevitymaxxingDiscussionThreadKey>();
-            var replies = new Dictionary<LongevitymaxxingDiscussionThreadKey, (string Id, string Name, string Body)>();
-            if (openings.Count > 0 && (terms.Length > 0 || request.Filter is "mine" or "unread"))
+            var matches = new List<SearchMatch>();
+            var pending = new Dictionary<LongevitymaxxingDiscussionThreadKey, SearchOpening>();
+            bool showUnread = request.Filter == "unread" && terms.Length == 0;
+            foreach (var post in ReadSearchOpenings(search, includeNotes: terms.Length > 0))
             {
-                using var command = sqlite.CreateCommand();
-                command.CommandText = """
-                    SELECT r.PostParticipantId, r.PostChallengeDay, NULL, r.Id AS ReplyId, r.AuthorParticipantId,
-                           p.DisplayName, r.Body, r.CreatedAtUtc AS Posted
-                    FROM LongevitymaxxingDiscussionReplies r
-                    JOIN LongevitymaxxingParticipants p ON p.Id = r.AuthorParticipantId
-                    WHERE p.ConfirmedAtUtc IS NOT NULL AND r.AdviceDeleted = 0
-                    UNION ALL
-                    SELECT s.ParticipantId, 0, s.Id, r.Id, r.AuthorParticipantId, p.DisplayName, r.Body, r.CreatedAtUtc
-                    FROM LongevitymaxxingDiscussionSystemPostReplies r
-                    JOIN LongevitymaxxingDiscussionSystemPosts s ON s.Id = r.PostId
-                    JOIN LongevitymaxxingParticipants p ON p.Id = r.AuthorParticipantId
-                    WHERE p.ConfirmedAtUtc IS NOT NULL
-                    ORDER BY Posted DESC, ReplyId DESC;
-                    """;
-                using var reader = command.ExecuteReader();
-                while (reader.Read())
-                {
-                    var key = new LongevitymaxxingDiscussionThreadKey(reader.GetString(0), reader.GetInt32(1),
-                        reader.IsDBNull(2) ? null : reader.GetString(2));
-                    if (!openings.TryGetValue(key, out var post)) continue;
-                    if (reader.GetString(4) == viewer) joined.Add(key);
-                    if (replies.ContainsKey(key)) continue;
-                    var id = reader.GetString(3);
-                    if (terms.Length == 0 && (request.Filter != "unread" || unread[key] != id)) continue;
-                    var name = PublicDisplayName(reader.GetString(5));
-                    var body = reader.GetString(6);
-                    if (Matches(post.Name + " " + name, body)) replies[key] = (id, name, body);
-                }
+                if (request.Filter == "unread" && !unread.ContainsKey(post.Key)) continue;
+                if (showUnread && unread[post.Key] is not null)
+                    pending.Add(post.Key, post);
+                else if (Matches(post.Name, post.Text ?? ""))
+                    matches.Add(new(post, post.Text));
+                else if (post.Remarks is not null && Matches(post.Name, post.Remarks))
+                    matches.Add(new(post, post.Remarks, Remarks: true));
+                else if (post.ReplyCount > 0)
+                    pending.Add(post.Key, post);
             }
 
-            var matches = new List<(SearchOpening Post, string? Body, string? ReplyId, string? Author, bool Remarks)>();
-            foreach (var post in openings.Values)
+            if (pending.Count > 0)
             {
-                if (request.Filter == "mine" && (post.Announcement || post.Key.ParticipantId != viewer) && !joined.Contains(post.Key)) continue;
-                bool opening = Matches(post.Name, post.Text ?? "");
-                bool remarks = !opening && post.Remarks is not null && Matches(post.Name, post.Remarks);
-                var body = remarks ? post.Remarks! : post.Text;
-                string? replyId = null, replyAuthor = null;
-                if ((!opening && !remarks) || (terms.Length == 0 && request.Filter == "unread"))
+                using var command = CreateSearchReplyQuery(sqlite, showUnread ? viewer : null);
+                using var reader = command.ExecuteReader();
+                do
                 {
-                    if (replies.TryGetValue(post.Key, out var reply)) (replyId, replyAuthor, body) = reply;
-                    else if (!opening) continue;
-                }
-                matches.Add((post, body, replyId, replyAuthor, remarks));
+                    while (pending.Count > 0 && reader.Read())
+                    {
+                        var key = new LongevitymaxxingDiscussionThreadKey(reader.GetString(0), reader.GetInt32(1),
+                            reader.IsDBNull(2) ? null : reader.GetString(2));
+                        if (!pending.TryGetValue(key, out var post)) continue;
+                        if (showUnread && unread[key] != reader.GetString(3)) continue;
+                        var name = PublicDisplayName(reader.GetString(4));
+                        var body = reader.GetString(5);
+                        if (!showUnread && !Matches(post.Name + " " + name, body)) continue;
+                        matches.Add(new(post, body, reader.GetString(3), name));
+                        pending.Remove(key);
+                    }
+                } while (pending.Count > 0 && reader.NextResult());
+
+                if (showUnread)
+                    foreach (var post in pending.Values)
+                        matches.Add(new(post, post.Text));
             }
 
             // Filtering by itself only needs the note for the selected excerpts.
