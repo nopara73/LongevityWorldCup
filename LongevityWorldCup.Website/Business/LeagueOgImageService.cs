@@ -175,7 +175,7 @@ public sealed class LeagueOgImageService
     }
 
     private PublicLeaderboardSnapshot CurrentSnapshot() =>
-        _athletes.GetPublicLeaderboard(DateTime.UtcNow);
+        _athletes.GetPublicLeaderboard();
 
     public bool TryGetLeaderboardPayload(string path, IQueryCollection query, out LeagueOgPayload payload)
         => TryGetLeaderboardPayload(CurrentSnapshot(), path, query, out payload);

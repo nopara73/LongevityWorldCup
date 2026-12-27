@@ -77,7 +77,7 @@ public partial class AthleteDataService
                 closest = oldRank;
                 displaced = other;
             }
-            if (displaced is not null || rank >= _current.Order.Length) return displaced;
+            if (displaced is not null || rank >= _current.Order.Count) return displaced;
 
             // Otherwise use the next row. Two newcomers cannot displace one another.
             var next = _current.Order[rank].Slug;
@@ -116,7 +116,7 @@ public partial class AthleteDataService
         await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var standings = new ScoredRoster(GetAthletesSnapshot(), DateTime.UtcNow);
+            var standings = new ScoredRoster(GetAthletesSnapshot(), _clock.GetUtcNow().UtcDateTime);
             var ranks = standings.Ranks;
             if (ranks.Count == 0) return 0;
 
