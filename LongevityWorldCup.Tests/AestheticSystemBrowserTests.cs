@@ -1235,7 +1235,7 @@ public sealed class AestheticSystemBrowserTests(
             switch (source.Key)
             {
                 case "css/longevitymaxxing.css":
-                    await AssertChallengeContainerBoundariesAsync(page,
+                    await AssertChallengeContainerBoundariesAsync(page, app,
                         source.Where(condition => condition.Name != "lmx-board").ToArray());
                     await LongevitymaxxingChallengeBrowserTests.AssertBoardContainerBoundariesAsync(page,
                         source.Where(condition => condition.Name == "lmx-board").ToArray());
@@ -2905,6 +2905,7 @@ public sealed class AestheticSystemBrowserTests(
 
     private static async Task AssertChallengeContainerBoundariesAsync(
         IPage page,
+        BrowserTestApp app,
         ResponsiveContainerCondition[] conditions)
     {
         Assert.All(
@@ -2952,6 +2953,11 @@ public sealed class AestheticSystemBrowserTests(
                         $"Signup timezone overflowed by {diagnostics.HorizontalOverflow}px at {inlineSize}px.");
                 }
                 await page.Locator("[data-select-id='lmxSignupTimeZone']").EvaluateAsync("e => e.removeAttribute('style')");
+                continue;
+            }
+            if (condition.Name is null && condition.Unit == "rem" && condition.Value == 16)
+            {
+                await LongevitymaxxingChallengeBrowserTests.AssertQuoteContainerBoundaryAsync(page.Context.Browser!, app, condition);
                 continue;
             }
             if (condition.Name is null && (condition.Unit == "px" && condition.Value is 280 or 420

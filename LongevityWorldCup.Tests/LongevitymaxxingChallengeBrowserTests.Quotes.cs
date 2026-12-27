@@ -77,6 +77,62 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(page.Locator("#lmxHomeTab")).ToBeFocusedAsync();
     }
 
+    internal static async Task AssertQuoteContainerBoundaryAsync(
+        IBrowser browser, BrowserTestApp app, ResponsiveContainerCondition condition)
+    {
+        await using var context = await NewContextAsync(browser, app, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        var page = await OpenNutritionQuoteAsync(context);
+        var dialog = page.Locator("#lmxQuoteDialog");
+        foreach (var fontSize in new[] { 16, 22 })
+        {
+            await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
+            var threshold = condition.Value * fontSize;
+            foreach (var delta in condition.BoundaryOffsets)
+            {
+                var width = threshold + delta;
+                var layout = await dialog.EvaluateAsync<ContainerQueryDiagnostics>("""
+                    async (dialog, width) => {
+                        dialog.style.inlineSize = width + 'px';
+                        await document.fonts.ready;
+                        const source = dialog.querySelector('.lmx-quote-source');
+                        const actions = dialog.querySelector('.lmx-quote-dialog-actions');
+                        return {
+                            ContainerWidth: parseFloat(getComputedStyle(dialog).width),
+                            IsCompact: getComputedStyle(source).flexDirection === 'column',
+                            HorizontalOverflow: Math.max(...[dialog, source, actions].map(el => el.scrollWidth - el.clientWidth))
+                        };
+                    }
+                    """, width);
+                Assert.Equal(width, layout.ContainerWidth, 1);
+                Assert.Equal(width <= threshold, layout.IsCompact);
+                Assert.True(layout.HorizontalOverflow <= 1,
+                    $"Quote dialog overflowed by {layout.HorizontalOverflow}px at {width}px with {fontSize}px text.");
+            }
+        }
+    }
+
+    private static async Task<IPage> OpenNutritionQuoteAsync(IBrowserContext context)
+    {
+        var state = JsonSerializer.SerializeToNode(BuildParticipantState())!.AsObject();
+        var page = await OpenCheckInWorkspaceAsync(context, state, direct: true);
+        await page.RouteAsync("**/api/longevitymaxxing/check-in", async route =>
+        {
+            var saved = SavedCheckIn("", 2);
+            saved["nutrition"] = 1;
+            state["eligibleDays"]![0]!["existing"] = saved;
+            await FulfillJsonAsync(route, state.ToJsonString());
+        });
+        var form = page.Locator(".lmx-checkin-card");
+        await AnswerAllHabitsAsync(form);
+        await AnswerHabitAsync(form, "nutrition", "somewhat");
+        await form.Locator("button[type='submit']").ClickAsync();
+        await Assertions.Expect(page.Locator("#lmxQuoteDialogLink")).ToBeVisibleAsync();
+        return page;
+    }
+
     [Fact]
     public async Task Quote_AthleteLinkKeepsFocusWhenRankArrives()
     {
@@ -90,23 +146,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 new { AthleteSlug = slug, Name = "Athlete", DateOfBirth = new { Year = 1980, Month = 1, Day = 1 } }
             }));
         });
-        var state = JsonSerializer.SerializeToNode(BuildParticipantState())!.AsObject();
-        var page = await OpenCheckInWorkspaceAsync(context, state, direct: true);
-        await page.RouteAsync("**/api/longevitymaxxing/check-in", async route =>
-        {
-            var saved = SavedCheckIn("", 2);
-            saved["nutrition"] = 1;
-            state["eligibleDays"]![0]!["existing"] = saved;
-            await FulfillJsonAsync(route, state.ToJsonString());
-        });
-        var link = page.Locator("#lmxQuoteDialogAthlete");
+        IPage page;
+        ILocator link;
         try
         {
-            var form = page.Locator(".lmx-checkin-card");
-            await AnswerAllHabitsAsync(form);
-            await AnswerHabitAsync(form, "nutrition", "somewhat");
-            await form.Locator("button[type='submit']").ClickAsync();
-            await Assertions.Expect(page.Locator("#lmxQuoteDialogLink")).ToBeVisibleAsync();
+            page = await OpenNutritionQuoteAsync(context);
+            link = page.Locator("#lmxQuoteDialogAthlete");
             await page.Keyboard.PressAsync("Tab");
             await Assertions.Expect(link).ToBeFocusedAsync();
             athlete.SetResult((await link.GetAttributeAsync("href"))!.Split('/').Last());
