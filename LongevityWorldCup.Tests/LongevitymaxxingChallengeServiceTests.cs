@@ -1660,6 +1660,8 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         Assert.DoesNotContain(publicState.Notes, note => note.Note == "legacy note");
 
         var participantState = fixture.Service.GetParticipantState(newAccess, afterCutoff.AddMinutes(1));
+        Assert.Equal("public note", Assert.Single(participantState.Public.Notes).Note);
+        Assert.Equal(publicState.DiscussionSnapshot!.Keys, participantState.Public.DiscussionSnapshot!.Keys);
         Assert.Contains(participantState.Notes, note => note.Note == "legacy note" && note.DisplayName == "Old Note");
         Assert.Contains(participantState.Notes, note => note.Note == "public note" && note.DisplayName == "New Note");
     }

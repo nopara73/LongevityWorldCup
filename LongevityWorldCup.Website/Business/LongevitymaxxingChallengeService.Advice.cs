@@ -224,7 +224,7 @@ public sealed partial class LongevitymaxxingChallengeService
         var state = GetParticipantState(token, now);
         var advice = _db.Run(sqlite => ReadAdviceRequest(sqlite, participantId: participantId, day: day));
         return advice?.Status is "published" or "withdrawn"
-            ? state with { UpdatedDiscussionThread = GetParticipantNotes(publicOnly: false, now, participantId, day).SingleOrDefault() }
+            ? state with { UpdatedDiscussionThread = GetParticipantNote(publicOnly: false, participantId, day) }
             : state;
     }
 
