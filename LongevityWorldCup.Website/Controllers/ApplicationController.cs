@@ -1245,46 +1245,36 @@ namespace LongevityWorldCup.Website.Controllers
                 return BadRequest("Report is required.");
             }
 
-            var submissionId = NormalizeSubmissionId(report.SubmissionId);
-            var phase = TrimForLog(report.Phase, 40);
-            var pagePath = TrimForLog(report.PagePath, 160);
-            var submissionKind = TrimForLog(report.SubmissionKind, 80);
-            var errorType = TrimForLog(report.ErrorType, 120);
-            var errorMessage = TrimForLog(report.ErrorMessage, 500);
+            // Older clients include free-form server responses. Log only known labels
+            // and upload sizes so a report cannot copy form data into diagnostics.
+            var failed = string.Equals(report.Phase, "failed", StringComparison.OrdinalIgnoreCase);
+            var phase = report.Phase is "started" or "payment-unavailable" ? report.Phase : "unknown";
+            var page = report.PagePath is "/apply" or "/proofs" or "/edit-profile" ? report.PagePath : "unknown";
+            var kind = report.SubmissionKind is "full-application" or "result-upload" or "edit-request"
+                ? report.SubmissionKind : "unknown";
             var proofLengths = report.ProofDataUrlLengths is null
                 ? ""
-                : string.Join(",", report.ProofDataUrlLengths);
+                : string.Join(",", report.ProofDataUrlLengths.Take(MaxProofImages));
 
-            if (string.Equals(phase, "failed", StringComparison.OrdinalIgnoreCase))
-            {
-                _logger.LogWarning(
-                    "Application submission client report failed. SubmissionId={SubmissionId} PagePath={PagePath} SubmissionKind={SubmissionKind} ProofCount={ProofCount} ProofDataUrlLengths={ProofDataUrlLengths} ProfilePicDataUrlLength={ProfilePicDataUrlLength} JsonBodyLength={JsonBodyLength} ErrorType={ErrorType} ErrorMessage={ErrorMessage}",
-                    submissionId,
-                    pagePath,
-                    submissionKind,
-                    report.ProofCount,
-                    proofLengths,
-                    report.ProfilePicDataUrlLength,
-                    report.JsonBodyLength,
-                    errorType,
-                    errorMessage);
-            }
-            else
-            {
-                _logger.LogInformation(
-                    "Application submission client report received. SubmissionId={SubmissionId} Phase={Phase} PagePath={PagePath} SubmissionKind={SubmissionKind} ProofCount={ProofCount} ProofDataUrlLengths={ProofDataUrlLengths} ProfilePicDataUrlLength={ProfilePicDataUrlLength} JsonBodyLength={JsonBodyLength}",
-                    submissionId,
-                    phase,
-                    pagePath,
-                    submissionKind,
-                    report.ProofCount,
-                    proofLengths,
-                    report.ProfilePicDataUrlLength,
-                    report.JsonBodyLength);
-            }
+            _logger.Log(failed ? LogLevel.Warning : LogLevel.Information,
+                "Application submission client report {Result}. SubmissionId={SubmissionId} Phase={Phase} PagePath={PagePath} SubmissionKind={SubmissionKind} ProofCount={ProofCount} ProofDataUrlLengths={ProofDataUrlLengths} ProfilePicDataUrlLength={ProfilePicDataUrlLength} JsonBodyLength={JsonBodyLength} ErrorType={ErrorType}",
+                failed ? "failed" : "received",
+                DiagnosticSubmissionId(report.SubmissionId),
+                failed ? "failed" : phase, page, kind, report.ProofCount, proofLengths, report.ProfilePicDataUrlLength, report.JsonBodyLength,
+                report.ErrorType is { } type && ReportErrorType().IsMatch(type) ? type : null);
 
             return Ok(new { success = true });
         }
+
+        [GeneratedRegex(@"\A(?:HTTP [1-5][0-9]{2}|(?:Abort|Network|Syntax|Timeout|Type)?Error)\z")]
+        private static partial Regex ReportErrorType();
+
+        [GeneratedRegex(@"\Asubmission-[a-z0-9]{6,12}-[a-z0-9]{1,8}\z")]
+        private static partial Regex LegacySubmissionId();
+
+        private static string? DiagnosticSubmissionId(string? value)
+            => Guid.TryParse(value, out var id) ? id.ToString("D")
+                : value is not null && LegacySubmissionId().IsMatch(value) ? value : null;
 
         internal MimeMessage? BuildSubmissionConfirmationMessage(
             Config config,

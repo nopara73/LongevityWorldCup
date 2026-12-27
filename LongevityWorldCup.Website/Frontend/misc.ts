@@ -1445,9 +1445,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function getErrorMessage(error: unknown): string | null {
-    if (!isRecord(error) || typeof error.message !== 'string' || !error.message) return null;
-    return error.message.slice(0, 500);
+// Keep free-form response text in the browser. It can contain an applicant's details.
+function submissionErrorType(error: unknown): string | null {
+    const type = isRecord(error) ? error.type : null;
+    if (typeof type !== 'string') return null;
+    return /^(?:HTTP [1-5][0-9]{2}|(?:Abort|Network|Syntax|Timeout|Type)?Error)$/.test(type) ? type : 'Error';
 }
 
 function compactApplicationDataString(value: string): string {
@@ -2165,8 +2167,7 @@ window.buildApplicationSubmissionReport = function (applicantData, submissionId,
         proofDataUrlLengths: proofs.map(value => typeof value === 'string' ? value.length : 0),
         profilePicDataUrlLength: profilePic ? profilePic.length : null,
         jsonBodyLength,
-        errorType: isRecord(error) ? error.type || null : null,
-        errorMessage: getErrorMessage(error)
+        errorType: submissionErrorType(error)
     };
 };
 

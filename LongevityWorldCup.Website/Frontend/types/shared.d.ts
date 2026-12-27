@@ -165,8 +165,7 @@ interface ApplicationSubmissionReport {
     readonly proofDataUrlLengths: number[];
     readonly profilePicDataUrlLength: number | null;
     readonly jsonBodyLength: number | null;
-    readonly errorType: unknown;
-    readonly errorMessage: string | null;
+    readonly errorType: string | null;
 }
 
 interface PendingApplicationSubmission {

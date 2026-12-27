@@ -26,21 +26,44 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         var logger = new RecordingLogger<ApplicationController>();
         var controller = CreateController(factory, logger: logger);
 
-        var result = controller.SubmissionReport(new SubmissionReportData
-        {
-            SubmissionId = "test-submission",
-            Phase = "failed",
-            PagePath = "/apply",
-            SubmissionKind = "full-application",
-            ErrorType = "Error",
-            ErrorMessage = "Request timed out"
-        });
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<SubmissionReportData>("""
+            {
+                "SubmissionId": "a0a2aabd-1cb2-4040-a6f2-01d75442c472",
+                "Phase": "failed", "PagePath": "/apply", "SubmissionKind": "full-application",
+                "ErrorType": "HTTP 413", "ErrorMessage": "private@example.test",
+                "ProofDataUrlLengths": [184, 503]
+            }
+            """);
+
+        var result = controller.SubmissionReport(legacy!);
 
         Assert.IsType<OkObjectResult>(result);
         var warning = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.Contains("Application submission client report failed.", warning.Message);
+        Assert.Contains("HTTP 413", warning.Message);
+        Assert.Contains("184,503", warning.Message);
+        Assert.Contains(legacy!.SubmissionId!, warning.Message);
+        Assert.DoesNotContain("private@example.test", warning.Message);
         Assert.DoesNotContain(logger.Entries, entry => entry.Level >= LogLevel.Error);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("private")]
+    public void SubmissionReport_DoesNotLogUnrecognizedClientLabels(string phase)
+    {
+        var logger = new RecordingLogger<ApplicationController>();
+        var controller = CreateController(sharedFactory, logger: logger);
+        const string text = "private@example.test";
+
+        controller.SubmissionReport(new SubmissionReportData
+        {
+            SubmissionId = text, Phase = phase, PagePath = "/apply/" + text,
+            SubmissionKind = text, ErrorType = "HTTP 413 " + text
+        });
+
+        Assert.DoesNotContain("private", Assert.Single(logger.Entries).Message);
     }
 
     [Fact]
