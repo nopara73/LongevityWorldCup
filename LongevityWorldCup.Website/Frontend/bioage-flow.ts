@@ -624,15 +624,21 @@ interface Window {
             file.type = 'file';
             file.accept = '.txt,text/plain';
             open.onclick = () => file.click();
+            // The latest selection or paste owns both the results and any error.
+            let importAttempt = 0;
             file.onchange = async () => {
                 const selected = file.files?.[0];
                 file.value = '';
                 if (!selected) return;
+                const attempt = ++importAttempt;
                 if (selected.size > 2048) return invalid();
+                const current = () => open.isConnected && attempt === importAttempt;
                 try {
                     const text = await selected.text();
-                    if (open.isConnected) load(text);
-                } catch { invalid(); }
+                    if (current()) load(text);
+                } catch {
+                    if (current()) invalid();
+                }
             };
             paste.onclick = () => {
                 input.hidden = !input.hidden;
@@ -642,7 +648,9 @@ interface Window {
             input.oninput = () => {
                 const text = input.value;
                 input.value = '';
-                if (text.trim()) load(text);
+                if (!text.trim()) return;
+                ++importAttempt;
+                load(text);
             };
         };
         syncImport();

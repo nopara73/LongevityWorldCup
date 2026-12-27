@@ -584,6 +584,64 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await page.GetByText("Mask 1 possible ID").WaitForAsync();
     }
 
+    private const string PhenoPanel = """
+        LWC/1 pheno
+        albumin 44 g/L
+        creatinine 78 µmol/L
+        glucose 5.1 mmol/L
+        crp 0.6 mg/L
+        wbc 6 10⁹/L
+        lymphocyte 35 %
+        mcv 90 fL
+        rdw 13 %
+        alp 70 U/L
+        """;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImportIgnoresAnEarlierFileAfterAnotherSelectionOrPaste(bool paste)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/pheno-age#paste-results");
+        var box = page.Locator(".result-import");
+        await page.EvaluateAsync("""
+            () => {
+                const read = File.prototype.text;
+                window.reads = [];
+                File.prototype.text = function () {
+                    const control = {};
+                    reads.push(control);
+                    return control.done = new Promise(resolve => control.finish = () => resolve(read.call(this)));
+                };
+            }
+            """);
+        async Task ChooseAsync(string panel)
+        {
+            var chooser = await page.RunAndWaitForFileChooserAsync(() => box.GetByText("Open file").ClickAsync());
+            await chooser.SetFilesAsync(new FilePayload { Name = "results.txt", MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(panel) });
+        }
+
+        await ChooseAsync(PhenoPanel);
+        var replacement = PhenoPanel.Replace("albumin 44", "albumin 45");
+        if (paste)
+            await box.Locator("textarea").FillAsync("LWC/1 pheno\nalbumin 45 g/L");
+        else
+            await ChooseAsync(replacement);
+
+        await page.EvaluateAsync("() => { reads[0].finish(); return reads[0].done; }");
+        Assert.Empty(await page.Locator("#albumin").InputValueAsync());
+        if (paste)
+        {
+            await Assertions.Expect(box.GetByRole(AriaRole.Alert)).ToBeVisibleAsync();
+            await box.Locator("textarea").FillAsync(replacement);
+        }
+        else
+            await page.EvaluateAsync("() => { reads[1].finish(); return reads[1].done; }");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("45");
+    }
+
     [Fact]
     public async Task ImportDoesNotMergeOrSilentlyOverwriteABrowserDraft()
     {
@@ -600,30 +658,18 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         var box = page.Locator(".result-import");
         await box.GetByText("Paste", new() { Exact = true }).ClickAsync();
         var paste = box.Locator("textarea");
-        const string block = """
-            LWC/1 pheno
-            albumin 44 g/L
-            creatinine 78 µmol/L
-            glucose 5.1 mmol/L
-            crp 0.6 mg/L
-            wbc 6 10⁹/L
-            lymphocyte 35 %
-            mcv 90 fL
-            rdw 13 %
-            alp 70 U/L
-            """;
         var confirmations = 0;
         page.Dialog += async (_, dialog) =>
         {
             if (++confirmations == 1) await dialog.DismissAsync();
             else await dialog.AcceptAsync();
         };
-        await paste.FillAsync(block);
+        await paste.FillAsync(PhenoPanel);
         Assert.Equal(1, confirmations);
         Assert.Equal("4.2", await page.Locator("#wbc").InputValueAsync());
         Assert.Equal("2025-05-05", await page.Locator("#blood-draw-date").InputValueAsync());
         Assert.Empty(await page.Locator("#albumin").InputValueAsync());
-        await paste.FillAsync(block);
+        await paste.FillAsync(PhenoPanel);
         Assert.Equal(2, confirmations);
         Assert.Equal("44", await page.Locator("#albumin").InputValueAsync());
 
@@ -634,7 +680,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await Assertions.Expect(box).ToHaveCountAsync(0);
         await page.GoForwardAsync();
         await box.GetByText("Paste", new() { Exact = true }).ClickAsync();
-        await paste.FillAsync(block.Replace("albumin 44", "albumin 45"));
+        await paste.FillAsync(PhenoPanel.Replace("albumin 44", "albumin 45"));
         Assert.Equal(3, confirmations);
         Assert.Single(await page.Locator(".result-import.is-loaded").AllAsync());
         await page.ReloadAsync();
