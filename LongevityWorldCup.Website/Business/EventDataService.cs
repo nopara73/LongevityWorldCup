@@ -309,7 +309,7 @@ public sealed partial class EventDataService : BackgroundService
     {
         var freshCutoffUtc = _clock.GetUtcNow().UtcDateTime.AddDays(-7);
 
-        var notify = _db.Run(sqlite =>
+        var notify = _db.RunDurable(sqlite =>
         {
             var claimed = new List<(EventType Type, string RawText)>();
             using var tx = sqlite.BeginTransaction();
@@ -453,10 +453,10 @@ public sealed partial class EventDataService : BackgroundService
         return ids;
     });
 
-    // Claim just before sending. If a worker stops during a request, later
-    // announcements stay pending and the in-flight one cannot be sent twice.
+    // Persist one claim before calling the provider. A crash must not return an
+    // in-flight request to the queue, and later announcements stay pending.
     private (string Text, bool VisibleOnWebsite)? ClaimCustomEvent(string id, string processedColumn) =>
-        _db.Run<(string, bool)?>(sqlite =>
+        _db.RunDurable<(string, bool)?>(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
             cmd.CommandText = $"""
@@ -518,7 +518,7 @@ public sealed partial class EventDataService : BackgroundService
 
     private void FinalizeClaimedCustomEvent(string processedColumn, string id, bool succeeded)
     {
-        _db.Run(sqlite =>
+        _db.RunDurable(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
             var skipReasonColumn = GetSkipReasonColumn(processedColumn);
@@ -630,7 +630,7 @@ public sealed partial class EventDataService : BackgroundService
         var idList = ids.ToList();
         if (idList.Count == 0) return;
 
-        _db.Run(sqlite =>
+        _db.RunDurable(sqlite =>
         {
             using var tx = sqlite.BeginTransaction();
             using var cmd = sqlite.CreateCommand();
