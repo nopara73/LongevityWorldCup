@@ -2390,8 +2390,7 @@
                 return;
             }
 
-            if (!await copyOrSelect(secretHashOutput.value)) return;
-            setSecretHashStatus("Hash copied.", "success");
+            await copyOrSelect(() => secretHashOutput.value, () => setSecretHashStatus("Hash copied.", "success"));
         }
 
         function buildEventPayload() {
@@ -2644,6 +2643,7 @@
             } else {
                 commandOutput.value = "";
             }
+            refreshCopyState();
         }
 
         async function postEvent() {
@@ -2704,36 +2704,6 @@
                 postingEvent = false;
                 update();
             }
-        }
-
-        const manualCopyDialog = document.getElementById("manualCopyDialog");
-        const manualCopyText = document.getElementById("manualCopyText");
-        manualCopyDialog.addEventListener("close", () => { manualCopyText.value = ""; });
-
-        async function copyOrSelect(value) {
-            try {
-                await navigator.clipboard.writeText(value);
-                return true;
-            } catch {
-                // The rendered preview can differ from the platform's actual copy text.
-                manualCopyText.value = value;
-                manualCopyDialog.showModal();
-                manualCopyText.select();
-                manualCopyText.scrollTop = 0;
-                return false;
-            }
-        }
-
-        async function copyPreviewText(button, value) {
-            if (!await copyOrSelect(value)) return;
-            const original = button.dataset.copyLabel || button.textContent || "Copy Text";
-            button.dataset.copyLabel = original;
-            button.textContent = "Copied";
-            button.classList.add("is-copied");
-            setTimeout(() => {
-                button.textContent = original;
-                button.classList.remove("is-copied");
-            }, 1400);
         }
 
         [titleInput, contentInput].forEach(el => {
@@ -2810,7 +2780,7 @@
                 return;
             }
 
-            copyPreviewText(button, previewCopyPayloads.get(copyKey) || "");
+            copyPreviewText(button, copyKey);
         });
 
         window.LwcFieldValidation.bind(titleInput, {
@@ -2853,16 +2823,15 @@
             if (!commandOutput.value) {
                 return;
             }
-            if (!await copyOrSelect(commandOutput.value)) return;
-            copyState.textContent = "Command copied.";
-            setTimeout(() => { copyState.textContent = ""; }, 2000);
+            await copyOrSelect(() => commandOutput.value, () => {
+                copyState.textContent = "Command copied.";
+            }, () => { copyState.textContent = ""; }, 2000);
         });
         copyCleanupCommandBtn.addEventListener("click", async () => {
             if (!cleanupCommandOutput.value) {
                 return;
             }
-            if (!await copyOrSelect(cleanupCommandOutput.value)) return;
-            setDirectPostStatus("Cleanup SQL copied.", "success");
+            await copyOrSelect(() => cleanupCommandOutput.value, () => setDirectPostStatus("Cleanup SQL copied.", "success"));
         });
         generateSecretHashBtn.addEventListener("click", generateSecretHash);
         copySecretHashBtn.addEventListener("click", copySecretHash);

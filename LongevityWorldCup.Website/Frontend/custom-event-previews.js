@@ -166,3 +166,61 @@ function updateSocialPreviews(title, content) {
         setPreviewMarkup(element.querySelector(".push-preview-body"), escapeHtml(pushPreviewText(content, 200, 1400)));
     }
 }
+
+const manualCopyDialog = document.getElementById("manualCopyDialog");
+const manualCopyText = document.getElementById("manualCopyText");
+manualCopyDialog.addEventListener("close", () => {
+    if (!manualCopyDialog.open) manualCopyText.value = "";
+});
+
+// A clipboard prompt can outlive the draft or a newer copy. Only the
+// current text may claim success or take focus for manual selection.
+let activeCopy = null;
+
+function resetCopy() {
+    if (!activeCopy) return;
+    clearTimeout(activeCopy.timer);
+    activeCopy.clear?.();
+    activeCopy = null;
+}
+
+function refreshCopyState() {
+    if (activeCopy && activeCopy.read() !== activeCopy.value) resetCopy();
+}
+
+async function copyOrSelect(read, confirm, clear, duration) {
+    resetCopy();
+    const value = read();
+    if (value == null) return;
+    const request = { read, value };
+    activeCopy = request;
+    let copied = false;
+    try {
+        await navigator.clipboard.writeText(value);
+        copied = true;
+    } catch { /* Offer manual selection below. */ }
+    if (activeCopy !== request) return;
+    activeCopy = null;
+    if (read() !== value) return;
+    if (!copied) {
+        manualCopyText.value = value;
+        manualCopyDialog.showModal();
+        manualCopyText.select();
+        manualCopyText.scrollTop = 0;
+        return;
+    }
+    confirm();
+    if (clear) activeCopy = { read, value, clear, timer: setTimeout(resetCopy, duration) };
+}
+
+function copyPreviewText(button, key) {
+    const read = () => button.isConnected && (key !== "webpage" || sendWebpage.checked)
+        ? previewCopyPayloads.get(key) : undefined;
+    copyOrSelect(read, () => {
+        button.textContent = "Copied";
+        button.classList.add("is-copied");
+    }, () => {
+        button.textContent = "Copy Text";
+        button.classList.remove("is-copied");
+    }, 1400);
+}

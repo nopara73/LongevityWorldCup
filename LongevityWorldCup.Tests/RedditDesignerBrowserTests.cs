@@ -46,6 +46,45 @@ public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserF
         await Assertions.Expect(manual).ToBeHiddenAsync();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CopyPreview_LateReplyCannotConfirmOrSelectAnEarlierDraft(bool retry)
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/**", route => route.FulfillAsync(new() { Status = 503 }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/custom-event-designer.html");
+        await page.EvaluateAsync("""
+            () => Object.defineProperty(navigator, 'clipboard', { value: {
+                writeText(text) {
+                    if (window.firstCopy) { window.copied = text; return Promise.resolve(); }
+                    return new Promise((resolve, reject) => { window.firstCopy = { resolve, reject }; });
+                }
+            }})
+            """);
+        var content = page.Locator("#contentInput");
+        var copy = page.Locator("[data-copy-key=slack]");
+        await content.FillAsync("Meet at 11");
+        await copy.ClickAsync();
+        await content.FillAsync("Meet at 12");
+        if (retry)
+        {
+            await copy.ClickAsync();
+            await Assertions.Expect(copy).ToHaveTextAsync("Copied");
+            Assert.Contains("Meet at 12", await page.EvaluateAsync<string>("window.copied"));
+            await page.EvaluateAsync("window.firstCopy.reject()");
+            await Assertions.Expect(page.Locator("#manualCopyDialog")).ToBeHiddenAsync();
+            await content.FillAsync("Meet at 13");
+        }
+        else
+        {
+            await page.EvaluateAsync("window.firstCopy.resolve()");
+        }
+        Assert.Equal("Copy Text", await copy.TextContentAsync());
+    }
+
     [Fact]
     public async Task Queue_LostResponseKeepsTheSameKeyOnlyForTheSameEvent()
     {
