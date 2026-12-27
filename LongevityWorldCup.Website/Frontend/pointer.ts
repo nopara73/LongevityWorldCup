@@ -706,7 +706,10 @@ interface Window {
         };
         const observer = new ResizeObserver(() => follow(false));
         // A brief expansion can clamp scrollTop without changing the final box.
-        window.addEventListener("resize", () => follow(true), { signal: listeners.signal });
+        // A keyboard can also refit the popup without resizing the window.
+        const refit = () => follow(true);
+        window.addEventListener("resize", refit, { signal: listeners.signal });
+        window.visualViewport?.addEventListener("resize", refit, { signal: listeners.signal });
         observer.observe(panel);
         if (deferredContent) observer.observe(deferredContent);
         // A profile can hand focus from Close to its pinned counterpart mid-scroll.
