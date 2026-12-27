@@ -518,7 +518,8 @@ public sealed class PlayAthleteFlowBrowserTests(
             await route.FulfillAsync(new()
             {
                 ContentType = "application/json",
-                Body = """[{"Name":"Unconfirmed Preview"}]"""
+                // The dashboard reads its rank from the board's index, which needs whole records.
+                Body = """[{"Name":"Unconfirmed Preview","DateOfBirth":{"Year":1980,"Month":5,"Day":20},"Biomarkers":[]}]"""
             });
         });
 

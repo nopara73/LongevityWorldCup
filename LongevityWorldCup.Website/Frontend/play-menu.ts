@@ -43,6 +43,9 @@
     const PICKER_PREVIEW_TIMEOUT_MS = 1000;
     const DASHBOARD_DEALT_KEY = 'lwc:play-dashboard-dealt';
     let dashboardWasShown = false;
+    let dashboardStandingRun = 0;
+    let dashboardRankAwaitsFocus = false;
+    let dashboardDialog: Promise<void> | null = null;
     let flow: PlayAthleteFlowApi | null = null;
     let athleteSelection: AthleteSelectionController | null = null;
     let refreshPlayStart: () => void;
@@ -627,7 +630,12 @@
             commitPanel();
             if (panelName === 'start') startPlayStartIntro({ restart: hasRenderedPlayPanel });
             completePlayPanelTransition(panelName, transitionRunId);
-            if (returningToDashboard && !isInFlowMove) landPlayPanelFocus(getReturningDashboardCommand());
+            if (returningToDashboard && !isInFlowMove) {
+                // The rank arrives with the athlete index, after this landing.
+                const command = getReturningDashboardCommand();
+                dashboardRankAwaitsFocus = !command && window.history.state?.dashboardCommand === '/leaderboard';
+                landPlayPanelFocus(command);
+            }
             return;
         }
 
@@ -688,6 +696,7 @@
         const resolved = resolveRequestedPlayPanel(requested);
         if (resolved.isRedirecting) return;
         const panelName = resolved.panelName;
+        dashboardRankAwaitsFocus = false;
         const historyMode = requested === panelName ? options.historyMode : (options.historyMode || 'replace');
         const panelOptions: PlayPanelOptions = options.restoreScroll ? { restoreScroll: true } : {};
 
@@ -732,14 +741,12 @@
             const dashboardPicture = document.getElementById('athleteDashboardPicture');
             const dynamicActions = document.getElementById('athleteDashboardDynamicActions');
             if (!athlete || !dashboardTitle || !dashboardPicture || !dynamicActions) return;
-            if (window.LwcResultWait?.read().length) {
-                void athleteSelection.loadAthletes({ preload: true, savedSelectionTransition: false }).catch(() => {});
-            }
             const headerReady = flow.renderAthleteDashboardHeader(athlete, {
                 titleElement: dashboardTitle,
                 frameElement: dashboardPicture,
                 deferPortrait: true
             });
+            renderDashboardStanding(athlete, dashboardTitle);
             const actionsReady = flow.renderDashboardActions(athlete, {
                 dynamicActionsElement: dynamicActions,
                 discountElement: document.getElementById('athleteDashboardDiscounts')
@@ -759,6 +766,8 @@
     }
 
     function showPanelForCurrentUrl(): void {
+        // The dialog owns its own history entries, including Forward after Close.
+        if (window.history.state?.modal) return;
         showPlayPanel(getPlayPanelNameForPath(), { historyMode: null, restoreScroll: hasRenderedPlayPanel });
     }
 
@@ -767,8 +776,122 @@
         const destination = window.history.state?.dashboardCommand
             || (referrer?.origin === location.origin ? referrer.pathname : null);
         if (!destination) return null;
-        return Array.from(document.querySelectorAll<HTMLElement>('#athleteDashboardActions [data-dashboard-destination]'))
+        return Array.from(document.querySelectorAll<HTMLElement>(':is(.play-dashboard-card, #athleteDashboardActions) [data-dashboard-destination]'))
             .find(command => command.dataset.dashboardDestination === destination) ?? null;
+    }
+
+    async function installDashboardDialog(): Promise<void> {
+        const template = document.getElementById('playAthleteDialog');
+        if (!(template instanceof HTMLTemplateElement)) return;
+        // The picker may already have the complete roster or a request in flight.
+        // The dialog's index and its full profile must read the same snapshot.
+        const roster = requireAthleteSelection().loadAthletes({ preload: true, savedSelectionTransition: false });
+        window.__sharedAthletesRequest = roster;
+        roster.catch(() => {
+            if (window.__sharedAthletesRequest === roster) delete window.__sharedAthletesRequest;
+        });
+        const fragment = document.importNode(template.content, true);
+        const assets = Array.from(fragment.querySelectorAll('script[src], link[rel="stylesheet"]'), asset => {
+            // Keep the classic scripts in source order while fetching in parallel.
+            if (asset instanceof HTMLScriptElement) asset.async = false;
+            return new Promise<void>((resolve, reject) => {
+                asset.addEventListener('load', () => resolve(), { once: true });
+                asset.addEventListener('error', reject, { once: true });
+            });
+        });
+        template.replaceWith(fragment);
+        await Promise.all([...assets, window.athleteDialogModulesReady]);
+    }
+
+    // A press can beat the dialog's scripts. Leave modified clicks native and
+    // replay one plain activation only if this card is still the destination.
+    function waitForDashboardDialog(event: MouseEvent): void {
+        const link = event.currentTarget;
+        if (!(link instanceof HTMLAnchorElement) || !dashboardDialog || event.defaultPrevented
+            || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        if (link.hasAttribute('aria-busy')) return;
+        link.setAttribute('aria-busy', 'true');
+        const run = playPanelPreparationRunId;
+        const cancel = (key: KeyboardEvent): void => {
+            if (key.key === 'Escape') link.removeAttribute('aria-busy');
+        };
+        window.addEventListener('keydown', cancel);
+        void dashboardDialog.catch(() => {}).then(() => {
+            window.removeEventListener('keydown', cancel);
+            const pending = link.hasAttribute('aria-busy');
+            link.removeAttribute('aria-busy');
+            if (pending && run === playPanelPreparationRunId && location.pathname === '/dashboard') link.click();
+        });
+    }
+
+    function refreshDashboardStanding(): void {
+        if (location.pathname !== '/dashboard') return;
+        const athlete = requireAthleteSelection().getCurrentAthlete();
+        const title = document.getElementById('athleteDashboardTitle');
+        if (athlete && title) renderDashboardStanding(athlete, title, true);
+    }
+
+    // The card opens the athlete's own profile in place. The rank by the name
+    // is the profile's own, from the same index, and leads to their row.
+    function renderDashboardStanding(athlete: PlayAthlete, title: HTMLElement, refresh = false): void {
+        const profile = document.getElementById('athleteDashboardProfile');
+        if (!(profile instanceof HTMLAnchorElement)) return;
+        const run = ++dashboardStandingRun;
+        const setProfile = (href: string): void => {
+            profile.href = href;
+            profile.dataset.dashboardDestination = new URL(profile.href).pathname;
+        };
+        setProfile(`/athlete/${encodeURIComponent(window.slugifyName(String(athlete.AthleteSlug || athlete.Name).replace(/_/g, '-'), true))}`);
+        profile.setAttribute('aria-label', `View stats of ${athlete.DisplayName?.trim() || athlete.Name}`);
+        let open = title.querySelector<HTMLElement>(':scope > .play-dashboard-open');
+        if (!open) {
+            open = document.createElement('i');
+            open.className = 'fas fa-chevron-right play-dashboard-open';
+            open.setAttribute('aria-hidden', 'true');
+            title.append(open);
+        }
+        // Reserve the rank's space before the first paint. Never leave the
+        // previous athlete's link live when two athletes share a display name.
+        let link = title.querySelector<HTMLAnchorElement>(':scope > .play-dashboard-rank');
+        if (!link || link.dataset.athlete !== athlete.Name) {
+            link?.remove();
+            link = document.createElement('a');
+            link.className = 'play-dashboard-rank';
+            link.dataset.athlete = athlete.Name;
+            title.insertBefore(link, open);
+        }
+        const dropRank = (): void => {
+            if (document.activeElement === link || (dashboardRankAwaitsFocus && document.activeElement === document.body)) {
+                landPlayPanelFocus(profile);
+            }
+            dashboardRankAwaitsFocus = false;
+            link.remove();
+        };
+        if (!dashboardDialog) {
+            profile.addEventListener('click', waitForDashboardDialog);
+            dashboardDialog = installDashboardDialog().finally(() => profile.removeEventListener('click', waitForDashboardDialog));
+        }
+        dashboardDialog.then(() => window.loadLeaderboardStanding?.(athlete.Name, refresh)).then(standing => {
+            if (run !== dashboardStandingRun || !link.isConnected) return;
+            if (standing?.profileHref) setProfile(standing.profileHref);
+            const rank = standing?.rank;
+            if (!rank) {
+                dropRank();
+                return;
+            }
+            // The figure is drawn from data-rank, so the heading's text stays the name.
+            if (link.dataset.rank !== `#${rank}`) {
+                link.href = `/leaderboard#rank-${rank}`;
+                link.dataset.rank = `#${rank}`;
+                link.dataset.dashboardDestination = '/leaderboard';
+                link.setAttribute('aria-label', `Ultimate League rank ${rank}`);
+            }
+            if (dashboardRankAwaitsFocus && (document.activeElement === document.body || !document.activeElement)) landPlayPanelFocus(link);
+            dashboardRankAwaitsFocus = false;
+        }, () => {
+            if (run === dashboardStandingRun) dropRank();
+        });
     }
 
     function initializePlayHistory(): void {
@@ -1225,6 +1348,8 @@
                     const confirmed = flow.getStoredSelectedAthlete();
                     if (!confirmed || confirmed.Name !== requireAthleteSelection().getCurrentAthlete()?.Name) {
                         showPanelForCurrentUrl();
+                    } else {
+                        refreshDashboardStanding();
                     }
                 }
             });
@@ -1261,17 +1386,22 @@
             joinMobileGoProButton.addEventListener('click', () => startProApplication(joinMobileGoProButton));
             selectionBackButton.addEventListener('click', navigateToStartPanel);
             dashboardBackButton.addEventListener('click', navigateToSelectionPanel);
-            document.getElementById('athleteDashboardActions')?.addEventListener('click', event => {
+            // Docking moves the commands out of the panel and into the body.
+            const rememberDashboardCommand = (event: Event): void => {
                 const command = event.target instanceof Element
                     ? event.target.closest<HTMLElement>('[data-dashboard-destination]') : null;
                 if (command) window.history.replaceState({ ...window.history.state, dashboardCommand: command.dataset.dashboardDestination }, '');
-            });
+            };
+            document.getElementById('athleteDashboardActions')?.addEventListener('click', rememberDashboardCommand);
+            document.querySelector('.play-dashboard-card')?.addEventListener('click', rememberDashboardCommand);
             const dashboard = document.getElementById('athleteDashboardPanel');
+            window.addEventListener('lwc:refresh', refreshDashboardStanding);
             dashboard?.addEventListener('animationend', event => {
                 if (event.animationName === 'play-dashboard-name') dashboard.removeAttribute('data-dashboard-deal');
             });
             window.addEventListener('pagehide', event => {
                 flow.removeSessionItem('bioageForPlay');
+                document.getElementById('athleteDashboardProfile')?.removeAttribute('aria-busy');
                 if (!event.persisted || activePlayPanelName !== 'dashboard') return;
                 dashboard?.removeAttribute('data-dashboard-deal');
                 cancelPlayPanelMotion();

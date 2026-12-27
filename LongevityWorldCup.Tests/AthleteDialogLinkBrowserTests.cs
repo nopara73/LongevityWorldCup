@@ -161,6 +161,7 @@ public sealed class AthleteDialogLinkBrowserTests(
     [InlineData("/longevitymaxxing")]
     [InlineData("/pheno-age")]
     [InlineData("/bortz-age")]
+    [InlineData("/dashboard")]
     public async Task PublicAthleteLinkSurfaces_InstallOneScopedDialogRuntime(string path)
     {
         using var client = App.CreateClient();

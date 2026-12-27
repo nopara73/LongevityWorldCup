@@ -1273,9 +1273,9 @@ public sealed class AestheticSystemBrowserTests(
                     break;
                 case "css/play-menu.css":
                     await AssertJoinContainerBoundariesAsync(page,
-                        source.Where(condition => condition.Name != "play-player-card").ToArray());
+                        source.Where(condition => condition.Name is not ("play-player-card" or "play-portrait")).ToArray());
                     await AssertPlayerCardContainerBoundariesAsync(page,
-                        source.Where(condition => condition.Name == "play-player-card").ToArray());
+                        source.Where(condition => condition.Name is "play-player-card" or "play-portrait").ToArray());
                     break;
                 case "css/homepage.css":
                     await AssertNewsletterContainerBoundariesAsync(page, source.ToArray());
@@ -2042,13 +2042,14 @@ public sealed class AestheticSystemBrowserTests(
             "() => [sessionStorage.getItem('selectedAthlete'), localStorage.getItem('selectedAthleteName')]");
         foreach (var condition in conditions)
         {
-            Assert.Equal("play-player-card", condition.Name);
+            var portrait = condition.Name == "play-portrait";
+            if (!portrait) Assert.Equal("play-player-card", condition.Name);
             Assert.Equal("max", condition.Bound);
-            Assert.Equal(20, condition.Value);
+            Assert.Equal(portrait ? 14 : 20, condition.Value);
             Assert.Equal("em", condition.Unit);
-            foreach (var route in new[] { "/select-athlete", "/dashboard" })
+            foreach (var route in portrait ? new[] { "/dashboard" } : new[] { "/select-athlete", "/dashboard" })
             {
-                await page.SetViewportSizeAsync(1280, 900);
+                await page.SetViewportSizeAsync(portrait ? 390 : 1280, portrait ? 844 : 900);
                 await NavigateAndSettleAsync(page, "/select-athlete");
                 await page.EvaluateAsync("""
                     () => sessionStorage.setItem('selectedAthlete', JSON.stringify({
@@ -2074,20 +2075,22 @@ public sealed class AestheticSystemBrowserTests(
                 {
                     var width = threshold + delta;
                     var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
-                        async width => {
+                        async ([width, portrait]) => {
                             const card = document.querySelector('[data-player-card-boundary-probe]');
                             Object.assign(card.style, { boxSizing: 'content-box', inlineSize: `${width}px`,
                                 width: `${width}px`, maxWidth: 'none', maxInlineSize: 'none' });
                             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                             const frame = card.querySelector('.athlete-picture-frame').getBoundingClientRect();
-                            const caption = card.querySelector('h1').getBoundingClientRect();
+                            const caption = card.querySelector('h1');
                             return {
                                 ContainerWidth: parseFloat(getComputedStyle(card).width),
-                                IsCompact: caption.top >= frame.bottom - 1,
+                                IsCompact: portrait
+                                    ? Math.abs(parseFloat(getComputedStyle(caption).marginTop) - width * 0.8) <= 1
+                                    : caption.getBoundingClientRect().top >= frame.bottom - 1,
                                 HorizontalOverflow: Math.max(0, card.scrollWidth - card.clientWidth)
                             };
                         }
-                        """, width);
+                        """, new object[] { width, portrait });
                     Assert.Equal(width, diagnostics.ContainerWidth, 1);
                     Assert.Equal(width <= threshold, diagnostics.IsCompact);
                     Assert.True(diagnostics.HorizontalOverflow <= 1, $"{route} player card overflowed at {width}px.");

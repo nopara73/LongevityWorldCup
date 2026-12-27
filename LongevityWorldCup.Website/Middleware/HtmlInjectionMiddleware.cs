@@ -296,7 +296,15 @@ namespace LongevityWorldCup.Website.Middleware
                         if (TryBuildAthleteDialogRuntime(leaderboardContent, out var athleteDialogRuntime))
                         {
                             // The dialog picks its own stylesheets before versioning.
-                            bodyContent = InjectBeforeClosingBody(bodyContent, AddArchivedIdentities(assets.Replace(athleteDialogRuntime)));
+                            var runtime = AddArchivedIdentities(assets.Replace(athleteDialogRuntime));
+                            if (path is not null && IsPlayMenu(path))
+                            {
+                                // All four PLAY panels share one document. Keep the dialog inert
+                                // until the first dashboard, including its module imports.
+                                var bootstrap = BuildAthleteDialogModules(GetHeadAssetConfig(path), startDuringParsing: true);
+                                runtime = $"<template id=\"playAthleteDialog\">{bootstrap}{runtime}</template>";
+                            }
+                            bodyContent = InjectBeforeClosingBody(bodyContent, runtime);
                         }
                         else
                         {
@@ -430,15 +438,9 @@ namespace LongevityWorldCup.Website.Middleware
             var pageDataPrefetch = BuildPageDataPrefetch(path);
             var usesSharedPageData = pageDataPrefetch.Length > 0;
             var modulesBootstrap = BuildModulesBootstrap(config.ModulePaths, "modulesReady", usesSharedPageData);
-            if (ShouldInjectAthleteDialogRuntime(path))
+            if (ShouldInjectAthleteDialogRuntime(path) && !IsPlayMenu(path))
             {
-                var athleteDialogModules = AthleteDialogModulePaths
-                    .Except(config.ModulePaths, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-                var athleteDialogModulesBootstrap = BuildModulesBootstrap(
-                    athleteDialogModules,
-                    "athleteDialogModulesReady",
-                    usesSharedPageData);
+                var athleteDialogModulesBootstrap = BuildAthleteDialogModules(config, usesSharedPageData);
                 modulesBootstrap = string.Join(
                     Environment.NewLine,
                     new[] { modulesBootstrap, athleteDialogModulesBootstrap }
@@ -496,6 +498,14 @@ namespace LongevityWorldCup.Website.Middleware
                 : string.Empty;
         }
 
+        private static bool IsPlayMenu(string path) => path.Equals("/play/menu.html", StringComparison.OrdinalIgnoreCase);
+
+        private string BuildAthleteDialogModules(HeadAssetConfig config, bool startDuringParsing) =>
+            BuildModulesBootstrap(
+                AthleteDialogModulePaths.Except(config.ModulePaths, StringComparer.OrdinalIgnoreCase).ToArray(),
+                "athleteDialogModulesReady",
+                startDuringParsing);
+
         private static bool ShouldInjectAthleteDialogRuntime(string? path)
         {
             return path?.ToLowerInvariant() switch
@@ -511,7 +521,8 @@ namespace LongevityWorldCup.Website.Middleware
                 "/pheno-age" or
                 "/onboarding/pheno-age.html" or
                 "/bortz-age" or
-                "/onboarding/bortz-age.html" => true,
+                "/onboarding/bortz-age.html" or
+                "/play/menu.html" => true,
                 _ => false
             };
         }

@@ -2502,7 +2502,10 @@ function setResultMark(host: Element | null, place: string, wait?: ResultWait,
     mark.dataset.place = place;
     mark.dataset.date = wait.date;
     const date = resultWaitDateFormat.format(new Date(wait.date));
-    if (mark instanceof HTMLAnchorElement) mark.href = '/review?from=proof-upload';
+    if (mark instanceof HTMLAnchorElement) {
+        mark.href = '/review?from=proof-upload';
+        if (place === 'dashboard') mark.dataset.dashboardDestination = '/review';
+    }
     else mark.setAttribute('role', 'img');
     mark.setAttribute('aria-label', 'Result review · ' + date);
     mark.innerHTML = '<i class="fas fa-hourglass-half" aria-hidden="true"></i>'
