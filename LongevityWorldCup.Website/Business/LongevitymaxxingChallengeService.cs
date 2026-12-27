@@ -23,14 +23,12 @@ public sealed partial class LongevitymaxxingChallengeService
     private const string ChallengeName = "Longevitymaxxing Challenge";
     private const int RawDailyMaxScore = 8;
     private const int PracticeCheckInDay = 1;
-    private const int MaxConsecutiveMissedScoredDaysForDailyReminders = 3;
     private const int LeaderboardScoringWindowDays = 14;
     private const int MaxMentionsPerCheckIn = 5;
     private const int MaxDiscussionThreads = 100;
     private const int InitialDiscussionReplyCount = 3;
     private const int DiscussionReplyPageSize = 20;
     private const string ParticipantJoinedDiscussionPostKind = "participant-joined";
-    private const string ChallengeInactiveReasonMissedScoredDays = "missed-scored-days";
     private const string PublicParticipantNotesStartAtUtc = "2026-06-19T12:50:40.4598757+00:00";
     private const double FinalDayScoreMultiplier = 1.4d;
     public const int MaxProfilePictureUploadBytes = 32 * 1024 * 1024;
@@ -78,16 +76,18 @@ public sealed partial class LongevitymaxxingChallengeService
     }
 
     public LongevitymaxxingPublicState GetPublicState(DateTimeOffset? nowUtc = null)
+        => BuildPublicState(BuildSettings(), EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow), out _);
+
+    private LongevitymaxxingPublicState BuildPublicState(ChallengeSettings settings, DateTimeOffset now,
+        out IReadOnlyDictionary<string, Dictionary<int, CheckInRecord>> checkIns, DiscussionFeedRows? sharedRows = null)
     {
-        var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        var settings = BuildSettings();
         var participants = GetConfirmedParticipants();
         QueueProfilePictureWarmups(participants);
-        var checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToHashSet(StringComparer.Ordinal));
-        var visibleDayCount = GetVisibleDayCount(settings, checkIns, now);
         var window = GetLeaderboardScoringWindow(settings, now);
+        checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToArray(), window.EndDay);
+        var visibleDayCount = GetVisibleDayCount(settings, checkIns, now);
         var leaderboard = BuildLeaderboard(settings, participants, checkIns, visibleDayCount, window.EndDay);
-        var discussion = BuildDiscussionFeedWindow(null, now, MaxDiscussionThreads);
+        var discussion = BuildDiscussionFeedWindow(null, now, MaxDiscussionThreads, sharedRows: sharedRows);
 
         return new LongevitymaxxingPublicState(
             ChallengeName,
@@ -123,7 +123,7 @@ public sealed partial class LongevitymaxxingChallengeService
             return [];
 
         var participantById = participants.ToDictionary(p => p.Id, StringComparer.Ordinal);
-        var checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToHashSet(StringComparer.Ordinal));
+        var checkIns = GetCheckInsFor(participantById.Keys, settings.DurationDays, throughDay: settings.DurationDays);
         var leaderboard = BuildLeaderboard(settings, participants, checkIns, settings.DurationDays, settings.DurationDays);
         var occurredAtUtc = finalResultsAvailableAtUtc.UtcDateTime;
 
@@ -394,19 +394,14 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var participant = RequireParticipantByAccessToken(accessToken);
-        QueueProfilePictureWarmups([participant]);
-        var publicState = GetPublicState(now);
-        var checkIns = GetCheckInsFor(new HashSet<string>(StringComparer.Ordinal) { participant.Id });
-        checkIns.TryGetValue(participant.Id, out var byDay);
-        byDay ??= [];
         var settings = BuildSettings();
-        var eligibleDays = BuildEligibleDays(settings, participant, checkIns, now);
-        var participantSummary = ToParticipantSummary(
-            settings,
-            participant,
-            byDay,
-            now);
-        var discussion = BuildDiscussionFeedWindow(participant.Id, now, MaxDiscussionThreads);
+        var rows = ReadDiscussionFeedRows(publicOnly: false);
+        var publicState = BuildPublicState(settings, now, out var checkIns, rows);
+        var byDay = checkIns.GetValueOrDefault(participant.Id) ?? [];
+        var eligibleDays = BuildEligibleDays(settings, participant, byDay, now);
+        var row = publicState.Leaderboard.Single(entry => entry.ParticipantId == participant.Id);
+        var participantSummary = ToParticipantSummary(participant, row, now);
+        var discussion = BuildDiscussionFeedWindow(participant.Id, now, MaxDiscussionThreads, sharedRows: rows);
 
         return new LongevitymaxxingParticipantState(
             publicState,
@@ -1028,18 +1023,17 @@ public sealed partial class LongevitymaxxingChallengeService
     private LongevitymaxxingDiscussionThread GetDiscussionThreadCore(string? postParticipantId, int challengeDay, string? systemPostId, bool publicOnly)
     {
         const string unavailable = "That discussion post is no longer available.";
-        var now = DateTimeOffset.UtcNow;
         if (!string.IsNullOrWhiteSpace(systemPostId))
         {
             var id = NormalizeOptionalSystemDiscussionPostId(systemPostId);
-            var post = GetSystemDiscussionPosts(now, id).SingleOrDefault()
+            var post = _db.Run(sqlite => LoadDiscussionThreads(sqlite, [], ReadSystemPostRows(id)).SingleOrDefault())
                 ?? throw new InvalidOperationException(unavailable);
-            return new LongevitymaxxingDiscussionThread(null, post);
+            return post;
         }
 
         if (!Guid.TryParse(postParticipantId, out var participantId) || challengeDay < 1)
             throw new InvalidOperationException(unavailable);
-        var note = GetParticipantNotes(publicOnly, now, participantId.ToString("N"), challengeDay).SingleOrDefault()
+        var note = GetParticipantNote(publicOnly, participantId.ToString("N"), challengeDay)
             ?? throw new InvalidOperationException(unavailable);
         return new LongevitymaxxingDiscussionThread(note, null);
     }
@@ -1093,57 +1087,11 @@ public sealed partial class LongevitymaxxingChallengeService
 
             var totalCount = GetDiscussionReplyCount(sqlite, postParticipantId, request.ChallengeDay, systemPostId);
             var latestReplyIds = GetLatestDiscussionReplyIds(sqlite, postParticipantId, request.ChallengeDay, systemPostId);
-            var replyTable = systemPostId is null
-                ? "LongevitymaxxingDiscussionReplies"
-                : "LongevitymaxxingDiscussionSystemPostReplies";
-            var targetPredicate = systemPostId is null
-                ? "r.PostParticipantId = @postParticipantId AND r.PostChallengeDay = @day"
-                : "r.PostId = @systemPostId";
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                $"""
-                SELECT r.Id, r.AuthorParticipantId, author.DisplayName, r.Body, r.CreatedAtUtc, r.EditedAtUtc, r.ReplyToId
-                FROM {replyTable} r
-                JOIN LongevitymaxxingParticipants author ON author.Id = r.AuthorParticipantId
-                WHERE {targetPredicate}
-                  AND author.ConfirmedAtUtc IS NOT NULL
-                  {(beforeCreatedAtUtc is null ? "" : "AND (r.CreatedAtUtc < @beforeCreated OR (r.CreatedAtUtc = @beforeCreated AND r.Id < @beforeReplyId))")}
-                ORDER BY r.CreatedAtUtc DESC, r.Id DESC
-                LIMIT @limit;
-                """;
-            if (systemPostId is null)
-            {
-                Add(cmd, "@postParticipantId", postParticipantId);
-                Add(cmd, "@day", request.ChallengeDay);
-            }
-            else
-            {
-                Add(cmd, "@systemPostId", systemPostId);
-            }
-            Add(cmd, "@limit", DiscussionReplyPageSize);
-            if (beforeCreatedAtUtc is not null)
-            {
-                Add(cmd, "@beforeCreated", beforeCreatedAtUtc);
-                Add(cmd, "@beforeReplyId", beforeReplyId);
-            }
-
+            using var cmd = CreateDiscussionReplyQuery(sqlite, systemPostId is not null, DiscussionReplyPageSize,
+                beforeCreatedAtUtc, beforeReplyId);
             var replies = new List<LongevitymaxxingDiscussionReply>();
-            using (var reader = cmd.ExecuteReader())
-            {
-                while (reader.Read())
-                {
-                    replies.Add(new LongevitymaxxingDiscussionReply(
-                        reader.GetString(0),
-                        reader.GetString(1),
-                        reader.GetString(2),
-                        reader.GetString(3),
-                        reader.GetString(4),
-                        reader.IsDBNull(5) ? null : reader.GetString(5),
-                        reader.IsDBNull(6) ? null : reader.GetString(6)));
-                }
-            }
+            ReadDiscussionReplies(cmd, new(postParticipantId, request.ChallengeDay, systemPostId), replies);
             PopulateDiscussionReplyContexts(sqlite, replies);
-            replies.Reverse();
 
             var earliest = replies.FirstOrDefault();
             var remainingEarlier = earliest is null
@@ -1672,16 +1620,16 @@ public sealed partial class LongevitymaxxingChallengeService
         var settings = BuildSettings();
         var participant = RequireParticipantByAccessToken(request.AccessToken);
         var values = ValidateAnswers(request.Sleep, request.Exercise, request.Nutrition, request.Vices);
-        var checkIns = GetCheckInsFor(new HashSet<string>(StringComparer.Ordinal) { participant.Id });
+        var checkIns = GetCheckInsFor([participant.Id]);
         checkIns.TryGetValue(participant.Id, out var byDay);
         byDay ??= [];
 
-        var eligible = BuildEligibleDays(settings, participant, checkIns, now).FirstOrDefault(x => x.ChallengeDay == request.ChallengeDay);
+        var eligible = BuildEligibleDays(settings, participant, byDay, now).FirstOrDefault(x => x.ChallengeDay == request.ChallengeDay);
         if (eligible is null)
             throw new InvalidOperationException("That challenge day is not open for check-in.");
 
         var characterLimit = GetCharacterAllowance(settings, participant, byDay, now).Limit;
-        var existingLength = DiscussionText(byDay.GetValueOrDefault(request.ChallengeDay)?.Note).Length;
+        var existingLength = DiscussionText(eligible.Existing?.Note).Length;
         var note = NormalizeNote(request.Note, Math.Max(characterLimit, existingLength));
         var confirmedParticipants = GetConfirmedParticipants();
         var mentionedParticipants = ResolveMentionedParticipants(note, participant.Id, confirmedParticipants);
@@ -1889,7 +1837,7 @@ public sealed partial class LongevitymaxxingChallengeService
             foreach (var file in removedFiles) TryDeleteFile(GetCheckInPhotoPath(file));
         });
         return GetParticipantState(request.AccessToken, now) with {
-            UpdatedDiscussionThread = GetParticipantNotes(publicOnly: false, now, author.Id, request.ChallengeDay).SingleOrDefault()
+            UpdatedDiscussionThread = GetParticipantNote(publicOnly: false, author.Id, request.ChallengeDay)
         };
     }
 
@@ -2351,364 +2299,6 @@ public sealed partial class LongevitymaxxingChallengeService
         return update.ExecuteNonQuery() > 0;
     }
 
-    private void MarkParticipantInactive(string participantId, DateTimeOffset now, string reason)
-        => _db.Run(sqlite => MarkParticipantInactive(sqlite, participantId, now, reason));
-
-    private static void MarkParticipantInactive(SqliteConnection sqlite, string participantId, DateTimeOffset now, string reason)
-    {
-        using var update = sqlite.CreateCommand();
-        update.CommandText =
-            """
-            UPDATE LongevitymaxxingParticipants
-            SET ChallengeInactiveAtUtc = COALESCE(ChallengeInactiveAtUtc, @inactive),
-                ChallengeInactiveReason = COALESCE(ChallengeInactiveReason, @reason),
-                UpdatedAtUtc = @updated
-            WHERE Id = @participantId;
-            """;
-        Add(update, "@inactive", now.ToString("o"));
-        Add(update, "@reason", reason);
-        Add(update, "@updated", now.ToString("o"));
-        Add(update, "@participantId", participantId);
-        update.ExecuteNonQuery();
-    }
-
-    private static void ReactivateParticipantChallenge(SqliteConnection sqlite, string participantId, DateTimeOffset now)
-    {
-        using var update = sqlite.CreateCommand();
-        update.CommandText =
-            """
-            UPDATE LongevitymaxxingParticipants
-            SET ChallengeInactiveAtUtc = NULL,
-                ChallengeInactiveReason = NULL,
-                UpdatedAtUtc = @updated
-            WHERE Id = @participantId;
-            """;
-        Add(update, "@updated", now.ToString("o"));
-        Add(update, "@participantId", participantId);
-        update.ExecuteNonQuery();
-    }
-
-    public IReadOnlyList<LongevitymaxxingReminderCandidate> GetDailyReminderCandidates(DateTimeOffset? nowUtc = null)
-    {
-        var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        var settings = BuildSettings();
-        var participants = GetConfirmedParticipants()
-            .Where(p => p.StoppedEmailsAtUtc is null)
-            .Where(p => p.ChallengeInactiveAtUtc is null)
-            .ToList();
-        var checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToHashSet(StringComparer.Ordinal));
-        var candidates = new List<LongevitymaxxingReminderCandidate>();
-
-        foreach (var participant in participants)
-        {
-            var tz = ResolveTimeZone(participant.TimeZoneId);
-            var localNow = TimeZoneInfo.ConvertTime(now, tz);
-            if (localNow.Hour < settings.DailyReminderHourLocal)
-                continue;
-
-            var targetDate = DateOnly.FromDateTime(localNow.DateTime).AddDays(-1);
-            if (targetDate < GetJoinedLocalDate(participant))
-                continue;
-
-            var challengeDay = DayFromDate(settings, targetDate);
-            if (challengeDay is null)
-                continue;
-
-            if (checkIns.TryGetValue(participant.Id, out var byDay) && byDay.ContainsKey(challengeDay.Value))
-                continue;
-            byDay ??= [];
-
-            if (HasMissedScoredDayInactiveThreshold(settings, participant, byDay, targetDate))
-                continue;
-
-            if (WasReminderSent(participant.Id, challengeDay.Value, "daily"))
-                continue;
-
-            candidates.Add(new LongevitymaxxingReminderCandidate(
-                participant.Id,
-                participant.Email,
-                participant.DisplayName,
-                participant.TimeZoneId,
-                participant.AccessToken,
-                participant.StopToken,
-                challengeDay.Value,
-                targetDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                CountsForScore(settings, participant, byDay, challengeDay.Value),
-                GetPendingDiscussionDigest(participant.Id)));
-        }
-
-        return candidates;
-    }
-
-    private LongevitymaxxingDiscussionDigest GetPendingDiscussionDigest(string participantId)
-    {
-        return _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                """
-                SELECT activity.Id, activity.PostParticipantId, activity.ChallengeDay, activity.DiscussionDate,
-                       activity.PostDisplayName, activity.ActorDisplayName, activity.Kind,
-                       activity.CreatedAtUtc, activity.SystemPostKind
-                FROM (
-                    SELECT notification.Id, notification.PostParticipantId, checkIn.ChallengeDay,
-                           checkIn.ChallengeDate AS DiscussionDate, postAuthor.DisplayName AS PostDisplayName,
-                           actor.DisplayName AS ActorDisplayName, notification.Kind,
-                           notification.CreatedAtUtc, NULL AS SystemPostKind
-                    FROM LongevitymaxxingDiscussionNotifications notification
-                    JOIN LongevitymaxxingCheckIns checkIn
-                      ON checkIn.ParticipantId = notification.PostParticipantId
-                     AND checkIn.ChallengeDay = notification.PostChallengeDay
-                    JOIN LongevitymaxxingParticipants postAuthor ON postAuthor.Id = notification.PostParticipantId
-                    JOIN LongevitymaxxingParticipants actor ON actor.Id = notification.ActorParticipantId
-                    WHERE notification.RecipientParticipantId = @participantId
-                      AND notification.NotifiedAtUtc IS NULL
-                      AND notification.InAppOnly = 0
-
-                    UNION ALL
-
-                    SELECT notification.Id, post.ParticipantId, 0,
-                           post.OccurredDate, postAuthor.DisplayName,
-                           actor.DisplayName, notification.Kind,
-                           notification.CreatedAtUtc, post.Kind
-                    FROM LongevitymaxxingDiscussionSystemPostNotifications notification
-                    JOIN LongevitymaxxingDiscussionSystemPosts post ON post.Id = notification.PostId
-                    JOIN LongevitymaxxingParticipants postAuthor ON postAuthor.Id = post.ParticipantId
-                    JOIN LongevitymaxxingParticipants actor ON actor.Id = notification.ActorParticipantId
-                    WHERE notification.RecipientParticipantId = @participantId
-                      AND notification.NotifiedAtUtc IS NULL
-                      AND notification.InAppOnly = 0
-                ) activity
-                ORDER BY activity.CreatedAtUtc, activity.Id;
-                """;
-            Add(cmd, "@participantId", participantId);
-
-            var rows = new List<DiscussionNotificationRow>();
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
-            {
-                rows.Add(new DiscussionNotificationRow(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.GetInt32(2),
-                    reader.GetString(3),
-                    reader.GetString(4),
-                    reader.GetString(5),
-                    ParseDiscussionActivityKind(reader.GetString(6)),
-                    reader.GetString(7),
-                    reader.IsDBNull(8) ? null : reader.GetString(8)));
-            }
-
-            if (rows.Count == 0)
-                return LongevitymaxxingDiscussionDigest.Empty;
-
-            var items = rows
-                .GroupBy(row => (
-                    row.PostParticipantId,
-                    row.ChallengeDay,
-                    row.Date,
-                    row.Kind,
-                    row.SystemPostKind,
-                    row.PostDisplayName))
-                .OrderByDescending(group => group.Max(row => ParseDateTimeOffset(row.CreatedAtUtc, DateTimeOffset.UnixEpoch)))
-                .Select(group => new LongevitymaxxingDiscussionDigestItem(
-                    group.Key.Kind,
-                    group.Key.ChallengeDay,
-                    group.Key.Date,
-                    group.Count(),
-                    group.Select(row => row.ActorDisplayName)
-                        .Distinct(StringComparer.Ordinal)
-                        .ToList(),
-                    group.Key.SystemPostKind,
-                    group.Key.PostDisplayName))
-                .ToList();
-
-            return new LongevitymaxxingDiscussionDigest(
-                rows.Count(row => row.Kind == LongevitymaxxingDiscussionActivityKind.Mention),
-                rows.Count(row => row.Kind == LongevitymaxxingDiscussionActivityKind.Reply),
-                items,
-                rows.Select(row => row.NotificationId).ToList());
-        });
-    }
-
-    private static LongevitymaxxingDiscussionActivityKind ParseDiscussionActivityKind(string value)
-        => value switch
-        {
-            "mention" => LongevitymaxxingDiscussionActivityKind.Mention,
-            "reply" => LongevitymaxxingDiscussionActivityKind.Reply,
-            _ => throw new InvalidOperationException($"Unknown discussion activity kind '{value}'.")
-        };
-
-    public void ApplyDailyReminderStopRules(DateTimeOffset? nowUtc = null)
-    {
-        var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        var settings = BuildSettings();
-        ReactivateMissedDayInactiveParticipantsIfCaughtUp(settings, now);
-        var participants = GetConfirmedParticipants()
-            .Where(p => p.ChallengeInactiveAtUtc is null)
-            .ToList();
-        var checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToHashSet(StringComparer.Ordinal));
-
-        foreach (var participant in participants)
-        {
-            var tz = ResolveTimeZone(participant.TimeZoneId);
-            var localNow = TimeZoneInfo.ConvertTime(now, tz);
-            if (localNow.Hour < settings.DailyReminderHourLocal)
-                continue;
-
-            var targetDate = DateOnly.FromDateTime(localNow.DateTime).AddDays(-1);
-            if (targetDate < GetJoinedLocalDate(participant))
-                continue;
-
-            var challengeDay = DayFromDate(settings, targetDate);
-            if (challengeDay is null)
-                continue;
-
-            checkIns.TryGetValue(participant.Id, out var byDay);
-            byDay ??= [];
-
-            if (byDay.ContainsKey(challengeDay.Value))
-                continue;
-
-            if (HasMissedScoredDayInactiveThreshold(settings, participant, byDay, targetDate))
-                MarkParticipantInactive(participant.Id, now, ChallengeInactiveReasonMissedScoredDays);
-        }
-    }
-
-    private void ReactivateMissedDayInactiveParticipantIfCaughtUp(ParticipantRecord participant, DateTimeOffset now)
-    {
-        if (participant.ChallengeInactiveAtUtc is null)
-            return;
-
-        var settings = BuildSettings();
-        var checkIns = GetCheckInsFor(new HashSet<string>(StringComparer.Ordinal) { participant.Id });
-        checkIns.TryGetValue(participant.Id, out var byDay);
-        byDay ??= [];
-        if (HasMissedScoredDayInactiveThreshold(settings, participant, byDay, now))
-            return;
-
-        _db.Run(sqlite => ReactivateParticipantChallenge(sqlite, participant.Id, now));
-    }
-
-    private void ReactivateMissedDayInactiveParticipantsIfCaughtUp(ChallengeSettings settings, DateTimeOffset now)
-    {
-        var inactiveParticipants = GetConfirmedParticipants()
-            .Where(p => p.ChallengeInactiveAtUtc is not null)
-            .ToList();
-        if (inactiveParticipants.Count == 0)
-            return;
-
-        var checkIns = GetCheckInsFor(inactiveParticipants.Select(p => p.Id).ToHashSet(StringComparer.Ordinal));
-        var caughtUpIds = inactiveParticipants
-            .Where(participant =>
-            {
-                checkIns.TryGetValue(participant.Id, out var byDay);
-                byDay ??= [];
-                return !HasMissedScoredDayInactiveThreshold(settings, participant, byDay, now);
-            })
-            .Select(participant => participant.Id)
-            .ToList();
-        if (caughtUpIds.Count == 0)
-            return;
-
-        _db.Run(sqlite =>
-        {
-            foreach (var participantId in caughtUpIds)
-                ReactivateParticipantChallenge(sqlite, participantId, now);
-        });
-    }
-
-    public void MarkDailyReminderSent(LongevitymaxxingReminderCandidate reminder, DateTimeOffset? nowUtc = null)
-    {
-        var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        _db.Run(sqlite =>
-        {
-            using var transaction = sqlite.BeginTransaction();
-            using (var insert = sqlite.CreateCommand())
-            {
-                insert.Transaction = transaction;
-                insert.CommandText =
-                    """
-                    INSERT OR IGNORE INTO LongevitymaxxingReminderLog
-                    (ParticipantId, ChallengeDay, Kind, SentAtUtc)
-                    VALUES (@participantId, @day, 'daily', @sent);
-                    """;
-                Add(insert, "@participantId", reminder.ParticipantId);
-                Add(insert, "@day", reminder.ChallengeDay);
-                Add(insert, "@sent", now.ToString("o"));
-                insert.ExecuteNonQuery();
-            }
-
-            foreach (var notificationId in reminder.DiscussionDigest.NotificationIds.Distinct(StringComparer.Ordinal))
-            {
-                using var update = sqlite.CreateCommand();
-                update.Transaction = transaction;
-                update.CommandText =
-                    """
-                    UPDATE LongevitymaxxingDiscussionNotifications
-                    SET NotifiedAtUtc = @notified
-                    WHERE Id = @notificationId
-                      AND RecipientParticipantId = @participantId
-                      AND NotifiedAtUtc IS NULL;
-
-                    UPDATE LongevitymaxxingDiscussionSystemPostNotifications
-                    SET NotifiedAtUtc = @notified
-                    WHERE Id = @notificationId
-                      AND RecipientParticipantId = @participantId
-                      AND NotifiedAtUtc IS NULL;
-                    """;
-                Add(update, "@notified", now.ToString("o"));
-                Add(update, "@notificationId", notificationId);
-                Add(update, "@participantId", reminder.ParticipantId);
-                update.ExecuteNonQuery();
-            }
-
-            transaction.Commit();
-        });
-    }
-
-    public IReadOnlyList<LongevitymaxxingChallengeStartCandidate> GetChallengeStartCandidates(DateTimeOffset? nowUtc = null)
-    {
-        var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        var settings = BuildSettings();
-        var challengeStartsAtUtc = new DateTimeOffset(settings.StartDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        if (now < challengeStartsAtUtc)
-            return [];
-
-
-
-        return GetConfirmedParticipants()
-            .Where(participant => participant.StoppedEmailsAtUtc is null)
-            .Where(participant => participant.ChallengeInactiveAtUtc is null)
-            .Where(participant => !WasChallengeStartEmailSent(participant.Id))
-            .Select(participant => new LongevitymaxxingChallengeStartCandidate(
-                participant.Id,
-                participant.Email,
-                participant.DisplayName,
-                participant.TimeZoneId,
-                participant.AccessToken,
-                participant.StopToken))
-            .ToList();
-    }
-
-    public void MarkChallengeStartSent(string participantId, DateTimeOffset? nowUtc = null)
-    {
-        var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        _db.Run(sqlite =>
-        {
-            using var insert = sqlite.CreateCommand();
-            insert.CommandText =
-                """
-                INSERT OR IGNORE INTO LongevitymaxxingChallengeStartEmailLog
-                (ParticipantId, SentAtUtc)
-                VALUES (@participantId, @sent);
-                """;
-            Add(insert, "@participantId", participantId);
-            Add(insert, "@sent", now.ToString("o"));
-            insert.ExecuteNonQuery();
-        });
-    }
-
     private void EnsureTables()
     {
         _db.Run(sqlite =>
@@ -2751,6 +2341,10 @@ public sealed partial class LongevitymaxxingChallengeService
                     UpdatedAtUtc TEXT NOT NULL,
                     PRIMARY KEY (ParticipantId, ChallengeDay)
                 );
+
+                CREATE INDEX IF NOT EXISTS IX_LongevitymaxxingCheckIns_DiscussionNotes
+                    ON LongevitymaxxingCheckIns (ParticipantId, ChallengeDay)
+                    WHERE Note IS NOT NULL AND TRIM(Note) <> '';
 
                 CREATE TABLE IF NOT EXISTS LongevitymaxxingCheckInImages (
                     ParticipantId TEXT NOT NULL,
@@ -3052,7 +2646,7 @@ public sealed partial class LongevitymaxxingChallengeService
         var best = new CategoryTotals(
             scores.Values.Max(s => s.Sleep), scores.Values.Max(s => s.Exercise),
             scores.Values.Max(s => s.Nutrition), scores.Values.Max(s => s.Vices));
-        var athleteTieBreaks = BuildAthleteTieBreaks();
+        var athleteTieBreaks = GetAthleteTieBreaks();
         var rows = participants.Select(p =>
         {
             var score = scores[p.Id];
@@ -3147,7 +2741,7 @@ public sealed partial class LongevitymaxxingChallengeService
             _history = history;
             var start = GetParticipationStart(settings, participant, history);
             _practiceDay = start.PracticeDay;
-            ChallengeInactive = HasMissedScoredDayInactiveThreshold(history, start.FirstScoredDay, endDay);
+            int? lastCheckInDay = null;
             for (var day = startDay; day <= endDay; day++)
             {
                 if (!history.TryGetValue(day, out var checkIn))
@@ -3156,6 +2750,7 @@ public sealed partial class LongevitymaxxingChallengeService
                     continue;
                 }
 
+                lastCheckInDay = day;
                 CheckedInDays++;
                 CurrentStreak++;
                 if (day != _practiceDay)
@@ -3172,6 +2767,7 @@ public sealed partial class LongevitymaxxingChallengeService
                 if (start.FirstCheckInDay < day && !history.ContainsKey(day - 1))
                     HasComeback = true;
             }
+            ChallengeInactive = HasMissedScoredDayInactiveThreshold(start.FirstScoredDay, endDay, lastCheckInDay);
         }
 
         private int PointsFor(CheckInRecord checkIn) =>
@@ -3198,60 +2794,43 @@ public sealed partial class LongevitymaxxingChallengeService
         }
     }
 
-    private bool IsParticipantInactive(
-        ChallengeSettings settings,
-        ParticipantRecord participant,
-        IReadOnlyDictionary<int, CheckInRecord> byDay,
-        DateTimeOffset now)
-        => HasMissedScoredDayInactiveThreshold(settings, participant, byDay,
-            settings.StartDate.AddDays(GetLeaderboardScoringWindow(settings, now).EndDay - 1));
+    private readonly Lock _athleteTieBreakLock = new();
+    private string? _athleteTieBreakETag;
+    private IReadOnlyDictionary<string, AthleteTieBreak> _athleteTieBreaks =
+        new Dictionary<string, AthleteTieBreak>(StringComparer.OrdinalIgnoreCase);
 
-    private bool HasMissedScoredDayInactiveThreshold(
-        ChallengeSettings settings,
-        ParticipantRecord participant,
-        IReadOnlyDictionary<int, CheckInRecord> byDay,
-        DateTimeOffset now)
+    private IReadOnlyDictionary<string, AthleteTieBreak> GetAthleteTieBreaks()
     {
-        var tz = ResolveTimeZone(participant.TimeZoneId);
-        var localNow = TimeZoneInfo.ConvertTime(now, tz);
-        var targetDate = DateOnly.FromDateTime(localNow.DateTime).AddDays(-1);
-        return HasMissedScoredDayInactiveThreshold(settings, participant, byDay, targetDate);
+        if (_athletes is null) return _athleteTieBreaks;
+        lock (_athleteTieBreakLock)
+        {
+            var (tag, snapshot) = _athletes.GetAthletesIfChanged(_athleteTieBreakETag);
+            if (snapshot is not null)
+            {
+                _athleteTieBreaks = BuildAthleteTieBreaks(snapshot);
+                _athleteTieBreakETag = tag;
+            }
+            return _athleteTieBreaks;
+        }
     }
 
-    private static bool HasMissedScoredDayInactiveThreshold(
-        ChallengeSettings settings,
-        ParticipantRecord participant,
-        IReadOnlyDictionary<int, CheckInRecord> byDay,
-        DateOnly targetDate)
-    {
-        var start = GetParticipationStart(settings, participant, byDay);
-        return HasMissedScoredDayInactiveThreshold(byDay, start.FirstScoredDay, DayFromDate(settings, targetDate) ?? 0);
-    }
-
-    private static bool HasMissedScoredDayInactiveThreshold(
-        IReadOnlyDictionary<int, CheckInRecord> byDay, int firstScoredDay, int lastDay)
-    {
-        var firstDay = lastDay - MaxConsecutiveMissedScoredDaysForDailyReminders + 1;
-        if (firstDay < firstScoredDay)
-            return false;
-
-        for (var day = firstDay; day <= lastDay; day++)
-            if (byDay.ContainsKey(day)) return false;
-        return true;
-    }
-
-    private Dictionary<string, AthleteTieBreak> BuildAthleteTieBreaks()
+    private static Dictionary<string, AthleteTieBreak> BuildAthleteTieBreaks(JsonArray snapshot)
     {
         var result = new Dictionary<string, AthleteTieBreak>(StringComparer.OrdinalIgnoreCase);
-        var snapshot = _athletes?.GetAthletesSnapshot();
-        if (snapshot is null)
-            return result;
-
         var placements = snapshot.OfType<JsonObject>()
             .Where(athlete => !string.IsNullOrWhiteSpace(athlete["AthleteSlug"]?.GetValue<string>()))
             .Select(TryReadCurrentPlacement)
             .OfType<int>()
-            .ToArray();
+            .OrderDescending();
+        // The first occurrence of a rank excludes everyone tied at that rank.
+        var athletesBehind = new Dictionary<int, int>();
+        var count = 0;
+        foreach (var placement in placements)
+        {
+            athletesBehind.TryAdd(placement, count);
+            count++;
+        }
+
         foreach (var athlete in snapshot.OfType<JsonObject>())
         {
             var slug = athlete["AthleteSlug"]?.GetValue<string>();
@@ -3264,7 +2843,7 @@ public sealed partial class LongevitymaxxingChallengeService
                 placement,
                 AthleteBirthDate.ReadUtc(athlete))
             {
-                AthletesBehind = placement is { } rank ? placements.Count(otherRank => otherRank > rank) : 0
+                AthletesBehind = placement is { } rank ? athletesBehind[rank] : 0
             };
             foreach (var key in BuildAthleteTieBreakKeys(slug))
                 result[key] = tieBreak;
@@ -3310,17 +2889,15 @@ public sealed partial class LongevitymaxxingChallengeService
                 : null;
     }
 
-    private static IReadOnlyList<LongevitymaxxingEligibleDay> BuildEligibleDays(
+    private IReadOnlyList<LongevitymaxxingEligibleDay> BuildEligibleDays(
         ChallengeSettings settings,
         ParticipantRecord participant,
-        IReadOnlyDictionary<string, Dictionary<int, CheckInRecord>> checkIns,
+        IReadOnlyDictionary<int, CheckInRecord> byDay,
         DateTimeOffset now)
     {
         var tz = ResolveTimeZone(participant.TimeZoneId);
         var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, tz).DateTime);
         var joinedLocalDate = GetJoinedLocalDate(participant);
-        checkIns.TryGetValue(participant.Id, out var byDay);
-        byDay ??= [];
 
         var eligibleDates = new HashSet<DateOnly>(
             new[] { localDate.AddDays(-1), localDate.AddDays(-2) }
@@ -3355,9 +2932,7 @@ public sealed partial class LongevitymaxxingChallengeService
                     x.day.Value,
                     x.date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     CountsForScore(settings, participant, byDay, x.day.Value),
-                    existing is null
-                        ? null
-                        : new LongevitymaxxingCheckInDraft(existing.Sleep, existing.Exercise, existing.Nutrition, existing.Vices, existing.Note, existing.Images));
+                    existing is null ? null : ReadDraft(participant.Id, existing));
             })
             .ToList();
     }
@@ -3382,6 +2957,12 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         var signupDay = DayFromDate(settings, GetJoinedLocalDate(participant)) ?? PracticeCheckInDay;
         var firstCheckIn = byDay.Keys.Where(day => day > 0).Min(day => (int?)day);
+        return GetParticipationStart(signupDay, firstCheckIn);
+    }
+
+    private static (int PracticeDay, int? FirstCheckInDay, int FirstScoredDay) GetParticipationStart(
+        int signupDay, int? firstCheckIn)
+    {
         // Editing the time zone can move signup past an existing practice check-in.
         var practiceDay = Math.Min(signupDay, firstCheckIn ?? signupDay);
         return (practiceDay, firstCheckIn, Math.Max(signupDay, practiceDay + 1));
@@ -3444,41 +3025,44 @@ public sealed partial class LongevitymaxxingChallengeService
         return _db.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                $"""
+            // Start at the much smaller set of discussion openings. SQLite keeps
+            // this join order even on a new database without index statistics.
+            cmd.CommandText = $"""
+                WITH Openings AS (
+                    SELECT ParticipantId, ChallengeDay FROM LongevitymaxxingCheckIns
+                    WHERE Note IS NOT NULL AND TRIM(Note) <> ''
+                    UNION
+                    SELECT ParticipantId, ChallengeDay FROM LongevitymaxxingCheckInImages
+                    UNION
+                    SELECT ParticipantId, ChallengeDay FROM LongevitymaxxingAdviceRequests
+                    WHERE Status IN ('published', 'withdrawn')
+                )
                 SELECT p.Id, p.DisplayName, c.ChallengeDay, c.ChallengeDate, c.Note,
                        COALESCE(c.DiscussionUpdatedAtUtc, c.UpdatedAtUtc),
-                       COUNT(r.Id),
-                       MAX(r.CreatedAtUtc),
+                       (SELECT COUNT(*) FROM LongevitymaxxingDiscussionReplies r
+                        WHERE r.PostParticipantId = c.ParticipantId AND r.PostChallengeDay = c.ChallengeDay),
+                       (SELECT MAX(r.CreatedAtUtc) FROM LongevitymaxxingDiscussionReplies r
+                        WHERE r.PostParticipantId = c.ParticipantId AND r.PostChallengeDay = c.ChallengeDay),
                        a.Status IS 'published' AND a.ActiveAdviceReplyId IS NULL,
-                       CASE a.Status WHEN 'published' THEN a.Story WHEN 'withdrawn' THEN '' END
-                FROM LongevitymaxxingCheckIns c
-                JOIN LongevitymaxxingParticipants p ON p.Id = c.ParticipantId
+                       CASE a.Status WHEN 'published' THEN a.Story WHEN 'withdrawn' THEN '' END,
+                       a.Status IS 'published' OR a.Status IS 'withdrawn',
+                       c.CheckedInAtUtc >= @publicNotesStart
+                FROM Openings o
+                CROSS JOIN LongevitymaxxingCheckIns c
+                  ON c.ParticipantId = o.ParticipantId AND c.ChallengeDay = o.ChallengeDay
+                CROSS JOIN LongevitymaxxingParticipants p ON p.Id = c.ParticipantId
                 LEFT JOIN LongevitymaxxingAdviceRequests a
                   ON a.ParticipantId = c.ParticipantId AND a.ChallengeDay = c.ChallengeDay
-                LEFT JOIN LongevitymaxxingDiscussionReplies r
-                  ON r.PostParticipantId = c.ParticipantId
-                 AND r.PostChallengeDay = c.ChallengeDay
                 WHERE p.ConfirmedAtUtc IS NOT NULL
-                  AND (@postParticipantId IS NULL OR (c.ParticipantId = @postParticipantId AND c.ChallengeDay = @challengeDay))
-                  {(publicOnly ? "AND c.CheckedInAtUtc >= @publicNotesStart" : "")}
-                  AND (
-                    (c.Note IS NOT NULL AND TRIM(c.Note) <> '')
-                    OR EXISTS (
-                        SELECT 1
-                        FROM LongevitymaxxingCheckInImages i
-                        WHERE i.ParticipantId = c.ParticipantId
-                          AND i.ChallengeDay = c.ChallengeDay
-                    )
-                    OR a.Status IN ('published', 'withdrawn')
-                  )
-                GROUP BY p.Id, p.DisplayName, c.ChallengeDay, c.ChallengeDate, c.Note,
-                         COALESCE(c.DiscussionUpdatedAtUtc, c.UpdatedAtUtc);
+                  {(postParticipantId is null ? "" : "AND o.ParticipantId = @postParticipantId AND o.ChallengeDay = @challengeDay")}
+                  {(publicOnly ? "AND c.CheckedInAtUtc >= @publicNotesStart" : "")};
                 """;
-            Add(cmd, "@postParticipantId", postParticipantId);
-            Add(cmd, "@challengeDay", challengeDay);
-            if (publicOnly)
-                Add(cmd, "@publicNotesStart", PublicParticipantNotesStartAtUtc);
+            if (postParticipantId is not null)
+            {
+                Add(cmd, "@postParticipantId", postParticipantId);
+                Add(cmd, "@challengeDay", challengeDay);
+            }
+            Add(cmd, "@publicNotesStart", PublicParticipantNotesStartAtUtc);
             var rows = new List<DiscussionThreadRow>();
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
@@ -3498,54 +3082,58 @@ public sealed partial class LongevitymaxxingChallengeService
                     reader.GetInt32(6),
                     latestReplyAt is null || latestReplyAt <= postUpdatedAt ? postUpdatedAt : latestReplyAt.Value,
                     reader.GetBoolean(8),
-                    reader.IsDBNull(9) ? null : reader.GetString(9)));
+                    reader.IsDBNull(9) ? null : reader.GetString(9),
+                    reader.GetBoolean(10),
+                    reader.GetBoolean(11)));
             }
             return rows;
         });
     }
 
-    private IReadOnlyList<LongevitymaxxingParticipantNote> GetParticipantNotes(
-        bool publicOnly, DateTimeOffset now, string? postParticipantId = null, int challengeDay = 0,
-        int limit = MaxDiscussionThreads, LongevitymaxxingDiscussionFeedCursor? before = null,
-        IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, long>? unread = null)
-    {
-        return _db.Run(sqlite =>
-        {
-            var rows = ReadDiscussionPostRows(publicOnly, postParticipantId, challengeDay);
-            var selectedRows = rows
-                .Select(row => (Row: row, Position: DiscussionFeedPosition(
-                    now, row.ReplyCount, row.LastActivityAtUtc, row.ChallengeDay, row.ParticipantId, needsAdvice: row.NeedsAdvice,
-                    personalUnreadAt: PersonalUnreadAt(unread, row.ParticipantId, row.ChallengeDay))))
-                .Where(item => before is null || CompareDiscussionFeedPositions(item.Position, before) > 0)
-                .OrderBy(item => item.Position, DiscussionFeedOrder)
-                .Take(limit)
-                .Select(item => item.Row)
-                .ToList();
+    private LongevitymaxxingParticipantNote? GetParticipantNote(bool publicOnly, string participantId, int challengeDay)
+        => _db.Run(sqlite => LoadDiscussionThreads(sqlite, ReadDiscussionPostRows(publicOnly, participantId, challengeDay), [])
+            .SingleOrDefault()?.Note);
 
-            var imagesByCheckIn = GetCheckInImagesForDiscussionThreads(sqlite, selectedRows);
-            var repliesByPost = GetInitialDiscussionReplies(sqlite, selectedRows);
-            return selectedRows
-                .Select(row =>
-                {
-                    var key = (row.ParticipantId, row.ChallengeDay);
-                    var replies = repliesByPost.TryGetValue(key, out var foundReplies)
-                        ? (IReadOnlyList<LongevitymaxxingDiscussionReply>)foundReplies
-                        : [];
-                    return new LongevitymaxxingParticipantNote(
-                        row.ParticipantId,
-                        PublicDisplayName(row.DisplayName),
-                        row.ChallengeDay,
-                        row.Date,
-                        row.Note,
-                        row.UpdatedAtUtc,
-                        row.LastActivityAtUtc.ToString("o"),
-                        row.ReplyCount,
-                        BuildCheckInImages(imagesByCheckIn, row.ParticipantId, row.ChallengeDay),
-                        replies)
-                    { Advice = GetAdviceThread(sqlite, row.ParticipantId, row.ChallengeDay) };
-                })
-                .ToList();
-        });
+    private IReadOnlyList<LongevitymaxxingDiscussionThread> LoadDiscussionThreads(
+        SqliteConnection sqlite, IReadOnlyList<DiscussionThreadRow> notes, IReadOnlyList<SystemDiscussionPostRow> posts)
+    {
+        var images = GetCheckInImages(sqlite, notes.Select(row => (row.ParticipantId, row.ChallengeDay)).ToArray());
+        var replies = GetInitialDiscussionReplies(sqlite,
+            notes.Where(row => row.ReplyCount > 0).Select(row => new LongevitymaxxingDiscussionThreadKey(row.ParticipantId, row.ChallengeDay))
+                .Concat(posts.Where(row => row.ReplyCount > 0).Select(row => new LongevitymaxxingDiscussionThreadKey(row.ParticipantId, 0, row.Id))));
+        var result = new List<LongevitymaxxingDiscussionThread>(notes.Count + posts.Count);
+        foreach (var row in notes)
+        {
+            var note = new LongevitymaxxingParticipantNote(
+                row.ParticipantId,
+                PublicDisplayName(row.DisplayName),
+                row.ChallengeDay,
+                row.Date,
+                row.Note,
+                row.UpdatedAtUtc,
+                row.LastActivityAtUtc.ToString("o"),
+                row.ReplyCount,
+                images.GetValueOrDefault((row.ParticipantId, row.ChallengeDay)) ?? [],
+                replies.GetValueOrDefault(new(row.ParticipantId, row.ChallengeDay)) ?? [])
+            { Advice = row.HasAdvice ? GetAdviceThread(sqlite, row.ParticipantId, row.ChallengeDay) : null };
+            result.Add(new(note, null));
+        }
+        foreach (var row in posts)
+        {
+            var post = new LongevitymaxxingDiscussionSystemPost(
+                row.Id,
+                row.Kind,
+                row.ParticipantId,
+                PublicDisplayName(row.DisplayName),
+                row.Date,
+                row.OccurredAtUtc,
+                row.LastActivityAtUtc.ToString("o"),
+                row.ReplyCount,
+                replies.GetValueOrDefault(new(row.ParticipantId, 0, row.Id)) ?? [])
+            { Announcement = row.Announcement };
+            result.Add(new(null, post));
+        }
+        return result;
     }
 
     private IReadOnlyList<SystemDiscussionPostRow> ReadSystemPostRows(string? postId = null)
@@ -3553,20 +3141,19 @@ public sealed partial class LongevitymaxxingChallengeService
         return _db.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                """
+            cmd.CommandText = $"""
                 SELECT post.Id, post.Kind, post.ParticipantId, participant.DisplayName,
-                       post.OccurredDate, post.OccurredAtUtc, COUNT(reply.Id), MAX(reply.CreatedAtUtc),
+                       post.OccurredDate, post.OccurredAtUtc,
+                       (SELECT COUNT(*) FROM LongevitymaxxingDiscussionSystemPostReplies reply WHERE reply.PostId = post.Id),
+                       (SELECT MAX(reply.CreatedAtUtc) FROM LongevitymaxxingDiscussionSystemPostReplies reply WHERE reply.PostId = post.Id),
                        post.SourceEventId, post.AnnouncementText
                 FROM LongevitymaxxingDiscussionSystemPosts post
                 JOIN LongevitymaxxingParticipants participant ON participant.Id = post.ParticipantId
-                LEFT JOIN LongevitymaxxingDiscussionSystemPostReplies reply ON reply.PostId = post.Id
                 WHERE participant.ConfirmedAtUtc IS NOT NULL
-                  AND (@postId IS NULL OR post.Id = @postId)
-                GROUP BY post.Id, post.Kind, post.ParticipantId, participant.DisplayName,
-                         post.OccurredDate, post.OccurredAtUtc, post.SourceEventId, post.AnnouncementText;
+                  {(postId is null ? "" : "AND post.Id = @postId")};
                 """;
-            Add(cmd, "@postId", postId);
+            if (postId is not null)
+                Add(cmd, "@postId", postId);
             var rows = new List<SystemDiscussionPostRow>();
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
@@ -3590,182 +3177,125 @@ public sealed partial class LongevitymaxxingChallengeService
         });
     }
 
-    private IReadOnlyList<LongevitymaxxingDiscussionSystemPost> GetSystemDiscussionPosts(DateTimeOffset now, string? postId = null,
-        int limit = MaxDiscussionThreads, LongevitymaxxingDiscussionFeedCursor? before = null,
-        IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, long>? unread = null)
+    private static SqliteCommand CreateDiscussionReplyQuery(
+        SqliteConnection sqlite, bool systemPost, int limit,
+        string? beforeCreatedAtUtc = null, string? beforeReplyId = null)
     {
-        return _db.Run(sqlite =>
+        var table = systemPost ? "LongevitymaxxingDiscussionSystemPostReplies" : "LongevitymaxxingDiscussionReplies";
+        var target = systemPost
+            ? "r.PostId = @post"
+            : "r.PostParticipantId = @post AND r.PostChallengeDay = @day";
+        var cmd = sqlite.CreateCommand();
+        cmd.CommandText = $"""
+            SELECT r.Id, r.AuthorParticipantId, author.DisplayName, r.Body, r.CreatedAtUtc, r.EditedAtUtc, r.ReplyToId
+            FROM {table} r
+            JOIN LongevitymaxxingParticipants author ON author.Id = r.AuthorParticipantId
+            WHERE {target}
+              AND author.ConfirmedAtUtc IS NOT NULL
+              {(beforeCreatedAtUtc is null ? "" : "AND (r.CreatedAtUtc < @beforeCreated OR (r.CreatedAtUtc = @beforeCreated AND r.Id < @beforeReplyId))")}
+            ORDER BY r.CreatedAtUtc DESC, r.Id DESC
+            LIMIT @limit;
+            """;
+        cmd.Parameters.Add("@post", SqliteType.Text);
+        if (!systemPost)
+            cmd.Parameters.Add("@day", SqliteType.Integer);
+        Add(cmd, "@limit", limit);
+        if (beforeCreatedAtUtc is not null)
         {
-            var rows = ReadSystemPostRows(postId);
-            var selectedRows = rows
-                .Select(row => (Row: row, Position: DiscussionFeedPosition(
-                    now, row.ReplyCount, row.LastActivityAtUtc, 0, row.ParticipantId, row.Id,
-                    personalUnreadAt: PersonalUnreadAt(unread, row.ParticipantId, 0, row.Id))))
-                .Where(item => before is null || CompareDiscussionFeedPositions(item.Position, before) > 0)
-                .OrderBy(item => item.Position, DiscussionFeedOrder)
-                .Take(limit)
-                .Select(item => item.Row)
-                .ToList();
-            var repliesByPost = GetInitialSystemDiscussionPostReplies(sqlite, selectedRows);
-            return selectedRows
-                .Select(row => new LongevitymaxxingDiscussionSystemPost(
-                    row.Id,
-                    row.Kind,
-                    row.ParticipantId,
-                    PublicDisplayName(row.DisplayName),
-                    row.Date,
-                    row.OccurredAtUtc,
-                    row.LastActivityAtUtc.ToString("o"),
-                    row.ReplyCount,
-                    repliesByPost.TryGetValue(row.Id, out var replies)
-                        ? replies
-                        : []) { Announcement = row.Announcement })
-                .ToList();
-        });
+            Add(cmd, "@beforeCreated", beforeCreatedAtUtc);
+            Add(cmd, "@beforeReplyId", beforeReplyId);
+        }
+        return cmd;
     }
 
-    private Dictionary<string, IReadOnlyList<LongevitymaxxingDiscussionReply>> GetInitialSystemDiscussionPostReplies(
-        SqliteConnection sqlite,
-        IReadOnlyList<SystemDiscussionPostRow> selectedRows)
+    private static void ReadDiscussionReplies(
+        SqliteCommand cmd, LongevitymaxxingDiscussionThreadKey thread, List<LongevitymaxxingDiscussionReply> replies)
     {
-        var result = new Dictionary<string, IReadOnlyList<LongevitymaxxingDiscussionReply>>(StringComparer.Ordinal);
-        foreach (var row in selectedRows.Where(row => row.ReplyCount > 0))
+        cmd.Parameters["@post"].Value = thread.SystemPostId ?? thread.ParticipantId;
+        if (thread.SystemPostId is null)
+            cmd.Parameters["@day"].Value = thread.ChallengeDay;
+
+        var first = replies.Count;
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
         {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                """
-                SELECT recent.Id, recent.AuthorParticipantId, recent.DisplayName, recent.Body,
-                       recent.CreatedAtUtc, recent.EditedAtUtc, recent.ReplyToId
-                FROM (
-                    SELECT reply.Id, reply.AuthorParticipantId, author.DisplayName, reply.Body,
-                           reply.CreatedAtUtc, reply.EditedAtUtc, reply.ReplyToId
-                    FROM LongevitymaxxingDiscussionSystemPostReplies reply
-                    JOIN LongevitymaxxingParticipants author ON author.Id = reply.AuthorParticipantId
-                    WHERE reply.PostId = @postId
-                      AND author.ConfirmedAtUtc IS NOT NULL
-                    ORDER BY reply.CreatedAtUtc DESC, reply.Id DESC
-                    LIMIT @limit
-                ) recent
-                ORDER BY recent.CreatedAtUtc, recent.Id;
-                """;
-            Add(cmd, "@postId", row.Id);
-            Add(cmd, "@limit", InitialDiscussionReplyCount);
-            var replies = new List<LongevitymaxxingDiscussionReply>();
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
+            replies.Add(new LongevitymaxxingDiscussionReply(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6)));
+        }
+        // Read the newest replies via the thread index but present them chronologically.
+        replies.Reverse(first, replies.Count - first);
+    }
+
+    private Dictionary<LongevitymaxxingDiscussionThreadKey, List<LongevitymaxxingDiscussionReply>> GetInitialDiscussionReplies(
+        SqliteConnection sqlite, IEnumerable<LongevitymaxxingDiscussionThreadKey> threads)
+    {
+        var replies = new List<LongevitymaxxingDiscussionReply>();
+        var ranges = new List<(LongevitymaxxingDiscussionThreadKey Thread, int Start, int Count)>();
+        foreach (var source in threads.GroupBy(thread => thread.SystemPostId is not null))
+        {
+            using var cmd = CreateDiscussionReplyQuery(sqlite, systemPost: source.Key, InitialDiscussionReplyCount);
+            foreach (var thread in source)
             {
-                replies.Add(new LongevitymaxxingDiscussionReply(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.GetString(2),
-                    reader.GetString(3),
-                    reader.GetString(4),
-                    reader.IsDBNull(5) ? null : reader.GetString(5),
-                    reader.IsDBNull(6) ? null : reader.GetString(6)));
+                var start = replies.Count;
+                ReadDiscussionReplies(cmd, thread, replies);
+                ranges.Add((thread, start, replies.Count - start));
             }
-            reader.Close();
-            result[row.Id] = PopulateDiscussionReplyContexts(sqlite, replies);
         }
 
-        return result;
+        // Resolve photos, advice and quoted replies together across the visible threads.
+        PopulateDiscussionReplyContexts(sqlite, replies);
+        return ranges.ToDictionary(range => range.Thread, range => replies.GetRange(range.Start, range.Count));
     }
 
-    private Dictionary<(string ParticipantId, int ChallengeDay), List<LongevitymaxxingDiscussionReply>> GetInitialDiscussionReplies(
+    private Dictionary<(string ParticipantId, int ChallengeDay), List<LongevitymaxxingCheckInImage>> GetCheckInImages(
         SqliteConnection sqlite,
-        IReadOnlyList<DiscussionThreadRow> selectedRows)
+        IReadOnlyList<(string ParticipantId, int ChallengeDay)> days)
     {
-        var result = new Dictionary<(string ParticipantId, int ChallengeDay), List<LongevitymaxxingDiscussionReply>>();
-        foreach (var row in selectedRows.Where(row => row.ReplyCount > 0))
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                """
-                SELECT recent.Id, recent.AuthorParticipantId, recent.DisplayName, recent.Body, recent.CreatedAtUtc, recent.EditedAtUtc, recent.ReplyToId
-                FROM (
-                    SELECT r.Id, r.AuthorParticipantId, author.DisplayName, r.Body, r.CreatedAtUtc, r.EditedAtUtc, r.ReplyToId
-                    FROM LongevitymaxxingDiscussionReplies r
-                    JOIN LongevitymaxxingParticipants author ON author.Id = r.AuthorParticipantId
-                    WHERE r.PostParticipantId = @postParticipantId
-                      AND r.PostChallengeDay = @day
-                      AND author.ConfirmedAtUtc IS NOT NULL
-                    ORDER BY r.CreatedAtUtc DESC, r.Id DESC
-                    LIMIT @limit
-                ) recent
-                ORDER BY recent.CreatedAtUtc, recent.Id;
-                """;
-            Add(cmd, "@postParticipantId", row.ParticipantId);
-            Add(cmd, "@day", row.ChallengeDay);
-            Add(cmd, "@limit", InitialDiscussionReplyCount);
-            var replies = new List<LongevitymaxxingDiscussionReply>();
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
-            {
-                replies.Add(new LongevitymaxxingDiscussionReply(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.GetString(2),
-                    reader.GetString(3),
-                    reader.GetString(4),
-                    reader.IsDBNull(5) ? null : reader.GetString(5),
-                    reader.IsDBNull(6) ? null : reader.GetString(6)));
-            }
-            reader.Close();
-            result[(row.ParticipantId, row.ChallengeDay)] = PopulateDiscussionReplyContexts(sqlite, replies);
-        }
-
-        return result;
-    }
-
-    private static Dictionary<(string ParticipantId, int ChallengeDay), List<CheckInImageRecord>> GetCheckInImagesForDiscussionThreads(
-        SqliteConnection sqlite,
-        IReadOnlyList<DiscussionThreadRow> selectedRows)
-    {
-        var result = new Dictionary<(string ParticipantId, int ChallengeDay), List<CheckInImageRecord>>();
-        if (selectedRows.Count == 0)
+        var result = new Dictionary<(string ParticipantId, int ChallengeDay), List<LongevitymaxxingCheckInImage>>();
+        if (days.Count == 0)
             return result;
 
         using var cmd = sqlite.CreateCommand();
-        var selectedValues = selectedRows
-            .Select((_, index) => $"(@participant{index}, @day{index})")
-            .ToList();
+        var selectedValues = days.Select((_, i) => $"(@participant{i}, @day{i})");
         cmd.CommandText =
             $"""
-            WITH SelectedThreads(ParticipantId, ChallengeDay) AS (
+            WITH SelectedDays(ParticipantId, ChallengeDay) AS (
                 VALUES {string.Join(", ", selectedValues)}
             )
-            SELECT i.ParticipantId, i.ChallengeDay, i.ImageIndex, i.FileName, i.Width, i.Height, i.CreatedAtUtc
+            SELECT i.ParticipantId, i.ChallengeDay, i.FileName, i.Width, i.Height
             FROM LongevitymaxxingCheckInImages i
-            JOIN SelectedThreads selected
+            JOIN SelectedDays selected
               ON selected.ParticipantId = i.ParticipantId
              AND selected.ChallengeDay = i.ChallengeDay
             ORDER BY i.ParticipantId, i.ChallengeDay, i.ImageIndex;
             """;
-        for (var index = 0; index < selectedRows.Count; index++)
+        for (var index = 0; index < days.Count; index++)
         {
-            Add(cmd, $"@participant{index}", selectedRows[index].ParticipantId);
-            Add(cmd, $"@day{index}", selectedRows[index].ChallengeDay);
+            Add(cmd, $"@participant{index}", days[index].ParticipantId);
+            Add(cmd, $"@day{index}", days[index].ChallengeDay);
         }
 
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
-            var image = new CheckInImageRecord(
-                reader.GetString(0),
-                reader.GetInt32(1),
-                reader.GetInt32(2),
-                reader.GetString(3),
-                reader.GetInt32(4),
-                reader.GetInt32(5),
-                reader.GetString(6));
-            var key = (image.ParticipantId, image.ChallengeDay);
+            var path = GetCheckInPhotoPath(reader.GetString(2));
+            if (!File.Exists(path)) continue;
+
+            var key = (reader.GetString(0), reader.GetInt32(1));
             if (!result.TryGetValue(key, out var images))
             {
                 images = [];
-                result[key] = images;
+                result.Add(key, images);
             }
-            images.Add(image);
+            images.Add(new LongevitymaxxingCheckInImage(BuildGeneratedCheckInPhotoUrl(path),
+                reader.GetInt32(3), reader.GetInt32(4)));
         }
-
         return result;
     }
 
@@ -3818,151 +3348,81 @@ public sealed partial class LongevitymaxxingChallengeService
 
     private static IReadOnlyList<ParticipantRecord> GetConfirmedParticipants(
         SqliteConnection sqlite,
-        SqliteTransaction? transaction)
+        SqliteTransaction? transaction, string? participantId = null)
     {
         using var cmd = sqlite.CreateCommand();
         cmd.Transaction = transaction;
         cmd.CommandText =
-            """
+            $"""
             SELECT Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken,
                    ConfirmedAtUtc, StoppedEmailsAtUtc,
                    ChallengeInactiveAtUtc, ChallengeInactiveReason, CreatedAtUtc, UpdatedAtUtc
             FROM LongevitymaxxingParticipants
-            WHERE ConfirmedAtUtc IS NOT NULL;
+            WHERE ConfirmedAtUtc IS NOT NULL {(participantId is null ? "" : "AND Id = @id")};
             """;
+        if (participantId is not null)
+            Add(cmd, "@id", participantId);
         return ReadParticipants(cmd);
     }
 
-    private IReadOnlyDictionary<string, Dictionary<int, CheckInRecord>> GetCheckInsFor(IReadOnlySet<string> participantIds)
+    // Keep the lifetime scores for the garden and the day cells. Notes and photos
+    // belong only to editable drafts and visible discussion posts.
+    private IReadOnlyDictionary<string, Dictionary<int, CheckInRecord>> GetCheckInsFor(
+        IReadOnlyCollection<string> participantIds, int lastScoredDay = 0, int throughDay = int.MaxValue)
     {
+        var result = new Dictionary<string, Dictionary<int, CheckInRecord>>(StringComparer.Ordinal);
         if (participantIds.Count == 0)
-            return new Dictionary<string, Dictionary<int, CheckInRecord>>(StringComparer.Ordinal);
+            return result;
 
-        return _db.Run(sqlite =>
+        var firstScoredDay = GetLeaderboardWindowStartDay(lastScoredDay);
+        _db.Run(sqlite =>
         {
-            var imagesByCheckIn = GetCheckInImagesFor(sqlite, participantIds);
+            // Reuse the primary-key lookup without materializing a participant ID for every day.
             using var cmd = sqlite.CreateCommand();
-            var placeholders = participantIds.Select((_, i) => $"@id{i}").ToList();
-            cmd.CommandText =
-                $"""
-                SELECT ParticipantId, ChallengeDay, ChallengeDate, Sleep, Exercise, Nutrition, Vices, Note, CheckedInAtUtc, UpdatedAtUtc
+            cmd.CommandText = """
+                SELECT ChallengeDay, Sleep, Exercise, Nutrition, Vices, CheckedInAtUtc
                 FROM LongevitymaxxingCheckIns
-                WHERE ParticipantId IN ({string.Join(",", placeholders)});
+                WHERE ParticipantId = @id AND ChallengeDay <= @throughDay;
                 """;
-            var index = 0;
-            foreach (var id in participantIds)
-                Add(cmd, $"@id{index++}", id);
-
-            var result = new Dictionary<string, Dictionary<int, CheckInRecord>>(StringComparer.Ordinal);
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
+            var id = cmd.Parameters.Add("@id", SqliteType.Text);
+            Add(cmd, "@throughDay", throughDay);
+            foreach (var participantId in participantIds)
             {
-                var record = new CheckInRecord(
-                    reader.GetString(0),
-                    reader.GetInt32(1),
-                    reader.GetString(2),
-                    reader.GetInt32(3),
-                    reader.GetInt32(4),
-                    reader.GetInt32(5),
-                    reader.GetInt32(6),
-                    reader.IsDBNull(7) ? null : reader.GetString(7),
-                    ParseNullableDateTimeOffset(reader.GetString(8)),
-                    ParseNullableDateTimeOffset(reader.GetString(9)),
-                    BuildCheckInImages(imagesByCheckIn, reader.GetString(0), reader.GetInt32(1)));
-
-                if (!result.TryGetValue(record.ParticipantId, out var byDay))
+                id.Value = participantId;
+                using var reader = cmd.ExecuteReader();
+                Dictionary<int, CheckInRecord>? byDay = null;
+                while (reader.Read())
                 {
-                    byDay = [];
-                    result[record.ParticipantId] = byDay;
+                    var day = reader.GetInt32(0);
+                    byDay ??= [];
+                    // Only the scored window uses timestamps to order tied rows.
+                    byDay[day] = new CheckInRecord(day,
+                        reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4),
+                        day >= firstScoredDay && day <= lastScoredDay ? ParseNullableDateTimeOffset(reader.GetString(5)) : null);
                 }
-
-                byDay[record.ChallengeDay] = record;
+                if (byDay is not null)
+                    result.Add(participantId, byDay);
             }
-
-            return result;
         });
-    }
-
-    private IReadOnlyList<CheckInImageRecord> GetCheckInImagesFor(string participantId, int challengeDay)
-    {
-        return _db.Run(sqlite =>
-        {
-            var imagesByCheckIn = GetCheckInImagesFor(sqlite, new HashSet<string>(StringComparer.Ordinal) { participantId });
-            return imagesByCheckIn.TryGetValue((participantId, challengeDay), out var images)
-                ? images
-                : [];
-        });
-    }
-
-    private static Dictionary<(string ParticipantId, int ChallengeDay), List<CheckInImageRecord>> GetCheckInImagesFor(
-        SqliteConnection sqlite,
-        IReadOnlySet<string> participantIds)
-    {
-        var result = new Dictionary<(string ParticipantId, int ChallengeDay), List<CheckInImageRecord>>();
-        if (participantIds.Count == 0)
-            return result;
-
-        using var cmd = sqlite.CreateCommand();
-        var placeholders = participantIds.Select((_, i) => $"@imageParticipantId{i}").ToList();
-        cmd.CommandText =
-            $"""
-            SELECT ParticipantId, ChallengeDay, ImageIndex, FileName, Width, Height, CreatedAtUtc
-            FROM LongevitymaxxingCheckInImages
-            WHERE ParticipantId IN ({string.Join(",", placeholders)})
-            ORDER BY ParticipantId, ChallengeDay, ImageIndex;
-            """;
-
-        var index = 0;
-        foreach (var id in participantIds)
-            Add(cmd, $"@imageParticipantId{index++}", id);
-
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            var record = new CheckInImageRecord(
-                reader.GetString(0),
-                reader.GetInt32(1),
-                reader.GetInt32(2),
-                reader.GetString(3),
-                reader.GetInt32(4),
-                reader.GetInt32(5),
-                reader.GetString(6));
-            var key = (record.ParticipantId, record.ChallengeDay);
-            if (!result.TryGetValue(key, out var images))
-            {
-                images = [];
-                result[key] = images;
-            }
-
-            images.Add(record);
-        }
-
         return result;
     }
 
-    private IReadOnlyList<LongevitymaxxingCheckInImage> BuildCheckInImages(
-        IReadOnlyDictionary<(string ParticipantId, int ChallengeDay), List<CheckInImageRecord>> imagesByCheckIn,
-        string participantId,
-        int challengeDay)
-    {
-        if (!imagesByCheckIn.TryGetValue((participantId, challengeDay), out var images))
-            return [];
-
-        return images
-            .Select(ToCheckInImage)
-            .Where(image => image is not null)
-            .Cast<LongevitymaxxingCheckInImage>()
-            .ToList();
-    }
-
-    private LongevitymaxxingCheckInImage? ToCheckInImage(CheckInImageRecord image)
-    {
-        var path = GetCheckInPhotoPath(image.FileName);
-        if (!File.Exists(path))
-            return null;
-
-        return new LongevitymaxxingCheckInImage(BuildGeneratedCheckInPhotoUrl(path), image.Width, image.Height);
-    }
+    private LongevitymaxxingCheckInDraft ReadDraft(string participantId, CheckInRecord checkIn)
+        => _db.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = """
+                SELECT Note FROM LongevitymaxxingCheckIns
+                WHERE ParticipantId = @participant AND ChallengeDay = @day;
+                """;
+            Add(cmd, "@participant", participantId);
+            Add(cmd, "@day", checkIn.ChallengeDay);
+            var note = cmd.ExecuteScalar() as string;
+            var key = (participantId, checkIn.ChallengeDay);
+            var images = GetCheckInImages(sqlite, [key]);
+            return new LongevitymaxxingCheckInDraft(checkIn.Sleep, checkIn.Exercise, checkIn.Nutrition, checkIn.Vices,
+                note, images.GetValueOrDefault(key) ?? []);
+        });
 
     private ParticipantRecord RequireParticipantByAccessToken(string accessToken)
     {
@@ -4049,60 +3509,6 @@ public sealed partial class LongevitymaxxingChallengeService
         }
 
         return rows;
-    }
-
-    private bool WasReminderSent(string participantId, int challengeDay, string kind)
-    {
-        return _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                """
-                SELECT 1 FROM LongevitymaxxingReminderLog
-                WHERE ParticipantId = @participantId AND ChallengeDay = @day AND Kind = @kind
-                LIMIT 1;
-                """;
-            Add(cmd, "@participantId", participantId);
-            Add(cmd, "@day", challengeDay);
-            Add(cmd, "@kind", kind);
-            return cmd.ExecuteScalar() is not null;
-        });
-    }
-
-    private bool WasChallengeStartEmailSent(string participantId)
-    {
-        return _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                """
-                SELECT 1 FROM LongevitymaxxingChallengeStartEmailLog
-                WHERE ParticipantId = @participantId
-                LIMIT 1;
-                """;
-            Add(cmd, "@participantId", participantId);
-            return cmd.ExecuteScalar() is not null;
-        });
-    }
-
-    private void MarkReminderSent(string participantId, int challengeDay, string kind, DateTimeOffset? nowUtc)
-    {
-        var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        _db.Run(sqlite =>
-        {
-            using var insert = sqlite.CreateCommand();
-            insert.CommandText =
-                """
-                INSERT OR IGNORE INTO LongevitymaxxingReminderLog
-                (ParticipantId, ChallengeDay, Kind, SentAtUtc)
-                VALUES (@participantId, @day, @kind, @sent);
-                """;
-            Add(insert, "@participantId", participantId);
-            Add(insert, "@day", challengeDay);
-            Add(insert, "@kind", kind);
-            Add(insert, "@sent", now.ToString("o"));
-            insert.ExecuteNonQuery();
-        });
     }
 
     private static (int Sleep, int Exercise, int Nutrition, int Vices) ValidateAnswers(int sleep, int exercise, int nutrition, int vices)
@@ -4767,15 +4173,13 @@ public sealed partial class LongevitymaxxingChallengeService
         }
     }
 
-    private LongevitymaxxingParticipantSummary ToParticipantSummary(
-        ChallengeSettings settings,
+    private static LongevitymaxxingParticipantSummary ToParticipantSummary(
         ParticipantRecord participant,
-        IReadOnlyDictionary<int, CheckInRecord> byDay,
+        LongevitymaxxingLeaderboardRow row,
         DateTimeOffset now)
     {
         var localToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, ResolveTimeZone(participant.TimeZoneId)).DateTime);
         var daysIn = Math.Max(0, localToday.DayNumber - GetJoinedLocalDate(participant).DayNumber);
-        var challengeInactive = IsParticipantInactive(settings, participant, byDay, now);
 
         return new LongevitymaxxingParticipantSummary(
             participant.Id,
@@ -4783,10 +4187,10 @@ public sealed partial class LongevitymaxxingChallengeService
             participant.DisplayName,
             participant.TimeZoneId,
             participant.AthleteSlug,
-            BuildAthleteUrl(participant.AthleteSlug),
-            BuildCachedProfilePictureUrl(participant),
-            participant.StoppedEmailsAtUtc is not null,
-            challengeInactive,
+            row.AthleteUrl,
+            row.ProfileImageUrl,
+            row.ChallengeEmailsStopped,
+            row.ChallengeInactive,
             daysIn);
     }
 
@@ -4896,17 +4300,6 @@ public sealed partial class LongevitymaxxingChallengeService
         DateTimeOffset CreatedAtUtc,
         DateTimeOffset UpdatedAtUtc);
 
-    private sealed record DiscussionNotificationRow(
-        string NotificationId,
-        string PostParticipantId,
-        int ChallengeDay,
-        string Date,
-        string PostDisplayName,
-        string ActorDisplayName,
-        LongevitymaxxingDiscussionActivityKind Kind,
-        string CreatedAtUtc,
-        string? SystemPostKind);
-
     private sealed record DiscussionReplyRecord(
         string Id,
         string PostParticipantId,
@@ -4928,8 +4321,10 @@ public sealed partial class LongevitymaxxingChallengeService
         string UpdatedAtUtc,
         int ReplyCount,
         DateTimeOffset LastActivityAtUtc,
-        bool NeedsAdvice = false,
-        string? AdviceStory = null);
+        bool NeedsAdvice,
+        string? AdviceStory,
+        bool HasAdvice,
+        bool IsPublic);
 
     private sealed record SystemDiscussionPostRow(
         string Id,
@@ -4974,27 +4369,13 @@ public sealed partial class LongevitymaxxingChallengeService
         public bool Committed { get; set; }
     }
 
-    private sealed record CheckInImageRecord(
-        string ParticipantId,
-        int ChallengeDay,
-        int ImageIndex,
-        string FileName,
-        int Width,
-        int Height,
-        string CreatedAtUtc);
-
     private sealed record CheckInRecord(
-        string ParticipantId,
         int ChallengeDay,
-        string ChallengeDate,
         int Sleep,
         int Exercise,
         int Nutrition,
         int Vices,
-        string? Note,
-        DateTimeOffset? CheckedInAtUtc,
-        DateTimeOffset? UpdatedAtUtc,
-        IReadOnlyList<LongevitymaxxingCheckInImage> Images)
+        DateTimeOffset? CheckedInAtUtc)
     {
         public int Score => Sleep + Exercise + Nutrition + Vices;
     }
