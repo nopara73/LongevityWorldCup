@@ -35,6 +35,11 @@ public sealed partial class LeaderboardFeelBrowserTests
         var name = row.Locator(".athlete-name");
         var displayName = (await name.InnerTextAsync()).Trim();
         var preview = page.Locator("#leaderboard-peek");
+        // A mouse move on a hybrid device can land between finger release and click.
+        await page.EvaluateAsync("""
+            () => document.addEventListener('touchend', () =>
+                document.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse' })), { once: true })
+            """);
         foreach (var selector in new[] { ".rank-td", ".age-reduction-td" })
         {
             var cell = row.Locator(selector);

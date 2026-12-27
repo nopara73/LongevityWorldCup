@@ -77,7 +77,12 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
             }
             """);
         var chart = page.Locator("#chart");
+        // Focusing an off-screen SVG starts its own scroll. Start native key
+        // navigation with the whole chart in view and no focus scroll in flight.
+        await chart.ScrollIntoViewIfNeededAsync();
+        await Expect(chart).ToBeInViewportAsync(new() { Ratio = 1 });
         await chart.FocusAsync();
+        await Expect(chart).ToBeFocusedAsync();
         // Rounded offsets can reach the bottom before Chromium finishes the native
         // scroll. Wait for that scrollend before sending the opposite navigation key.
         await page.EvaluateAsync("""
@@ -91,7 +96,7 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
                 document.addEventListener('scrollend', finished);
             }
             """);
-        await chart.PressAsync("Control+End");
+        await page.Keyboard.PressAsync("Control+End");
         await page.WaitForFunctionAsync("() => scrollY + innerHeight >= document.documentElement.scrollHeight - 2");
         await page.WaitForFunctionAsync("() => window.chartScrollEnded");
         await Expect(page.Locator(".lwc-chart-tip")).ToContainTextAsync("First");

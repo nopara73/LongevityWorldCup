@@ -2,6 +2,7 @@ using Microsoft.Playwright;
 using Xunit;
 using Xunit.Abstractions;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
+using static LongevityWorldCup.Tests.BioageBrowserActions;
 using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 
 namespace LongevityWorldCup.Tests;
@@ -99,10 +100,12 @@ public sealed class BioageBiomarkerGroupsBrowserTests(
         // Exercise every actual label/error, including long Bortz names. Empty
         // geometry alone cannot detect a clipped error or a lost completion mark.
         var inputs = page.Locator("#lwc-step-2 .biomarker-card input[type=text]");
-        for (var index = 0; index < total; index++)
+        var ids = await inputs.EvaluateAllAsync<string[]>("fields => fields.map(field => field.id)");
+        Assert.Equal(total, ids.Length);
+        Assert.Distinct(ids);
+        foreach (var id in ids)
         {
-            var input = inputs.Nth(index);
-            var id = await input.GetAttributeAsync("id");
+            var input = page.Locator($"#{id}");
             var value = await input.InputValueAsync();
             var fontSize = await input.EvaluateAsync<double>("input => parseFloat(getComputedStyle(input).fontSize)");
             Assert.InRange(fontSize, 16 * textPercent / 100d - 0.5, double.MaxValue);
@@ -154,17 +157,16 @@ public sealed class BioageBiomarkerGroupsBrowserTests(
         Assert.Empty(errors);
     }
 
-    private async Task FillAndBlurBiomarkerAsync(IPage page, ILocator input, string? id, string value, string phase)
+    private async Task FillAndBlurBiomarkerAsync(IPage page, ILocator input, string id, string value, string phase)
     {
         var operation = $"Fill {phase} {id}";
         try
         {
-            await input.FillAsync(value);
+            await EditBiomarkerAsync(page, input, value);
             operation = $"Tab after {phase} {id}";
             await Assertions.Expect(input).ToBeFocusedAsync();
-            // Fill already focused the field. Send Tab without waiting for navigation
-            // after an edit that stays on the biomarker form.
             await page.Keyboard.PressAsync("Tab").WaitAsync(TimeSpan.FromSeconds(30));
+            await Assertions.Expect(input).Not.ToBeFocusedAsync();
         }
         catch (Exception error) when (error is TimeoutException or PlaywrightException)
         {

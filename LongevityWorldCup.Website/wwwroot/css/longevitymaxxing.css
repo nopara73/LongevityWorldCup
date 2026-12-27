@@ -2794,10 +2794,15 @@ a.lmx-discussion-author-identity:focus-visible {
     outline-offset: 3px;
 }
 
+[data-discussion-exact-time] { scroll-margin-block: 8px; }
+
 .lmx-discussion-time-tooltip {
     position: fixed;
     z-index: 12000;
+    box-sizing: border-box;
+    width: max-content;
     max-width: min(20rem, calc(100vw - 24px));
+    overflow-wrap: anywhere;
     padding: 0.5rem 0.65rem;
     border: 1px solid var(--lmx-border);
     border-radius: var(--lwc-radius-sm);

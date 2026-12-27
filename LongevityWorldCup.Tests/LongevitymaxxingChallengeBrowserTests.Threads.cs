@@ -140,11 +140,30 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var tooltip = page.Locator("#lmxDiscussionTimeTooltip");
         await Assertions.Expect(tooltip).ToBeVisibleAsync();
         await page.SetViewportSizeAsync(390, 844);
-        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-        await Assertions.Expect(timestamp).ToBeFocusedAsync();
-        await Assertions.Expect(tooltip).ToBeVisibleAsync();
-        await Assertions.Expect(timestamp).ToHaveAttributeAsync("aria-describedby", "lmxDiscussionTimeTooltip");
-        Assert.True(await tooltip.EvaluateAsync<bool>("e => { const r=e.getBoundingClientRect(); return r.left>=0 && r.right<=innerWidth && e.scrollWidth<=e.clientWidth && e.scrollHeight<=e.clientHeight; }"));
+        await AssertFitsAsync();
+
+        // A font can finish loading after the last viewport event.
+        await tooltip.EvaluateAsync("e => e.style.fontSize = '1.25rem'");
+        await AssertFitsAsync();
+
+        async Task AssertFitsAsync()
+        {
+            await page.WaitForFunctionAsync("""
+                () => {
+                    const e = document.getElementById('lmxDiscussionTimeTooltip');
+                    const r = e.getBoundingClientRect();
+                    const date = document.activeElement.getBoundingClientRect();
+                    return innerWidth === 390 && r.left >= 12 && r.right <= innerWidth - 12
+                        && (r.bottom <= date.top - 4 || r.top >= date.bottom + 4)
+                        && r.top >= 0 && r.bottom <= innerHeight
+                        && e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight;
+                }
+                """);
+            await Assertions.Expect(timestamp).ToBeFocusedAsync();
+            await Assertions.Expect(timestamp).ToBeInViewportAsync(new() { Ratio = 1 });
+            await Assertions.Expect(tooltip).ToBeVisibleAsync();
+            await Assertions.Expect(timestamp).ToHaveAttributeAsync("aria-describedby", "lmxDiscussionTimeTooltip");
+        }
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(tooltip).ToBeHiddenAsync();
     }

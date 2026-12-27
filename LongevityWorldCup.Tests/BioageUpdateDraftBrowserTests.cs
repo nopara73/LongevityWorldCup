@@ -2,6 +2,7 @@ using Microsoft.Playwright;
 using System.Text.Json;
 using Xunit;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
+using static LongevityWorldCup.Tests.BioageBrowserActions;
 
 namespace LongevityWorldCup.Tests;
 
@@ -1372,13 +1373,6 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     private static Task WaitForEntryAsync(IPage page) => page.WaitForFunctionAsync("() => !document.documentElement.hasAttribute('data-initial-view') && document.querySelector('.bioageform')?.classList.contains('bioage-biomarker-entry-ready')");
-
-    private static async Task ContinueToProofsAsync(IPage page)
-    {
-        // Next must already be reachable from the result on both phone and desktop.
-        await page.Locator("#continueButton").ClickAsync(new() { Scroll = ScrollMode.None });
-        await page.WaitForDocumentLoadedAsync("/proofs");
-    }
 
     private static async Task RunCachedReturnAsync(IPage page, Func<Task> returnToCachedPage)
     {

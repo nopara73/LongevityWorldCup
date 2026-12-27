@@ -4709,7 +4709,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         tooltip.hidden = true;
         document.body.append(tooltip);
         let tooltipOwner: HTMLElement | null = null;
+        let ownerInView = false;
         const hideTooltip = () => {
+            tooltipResize.disconnect();
             tooltip.hidden = true;
             tooltipOwner?.removeAttribute("aria-describedby");
             tooltipOwner = null;
@@ -4719,20 +4721,26 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const bounds = tooltipOwner.getBoundingClientRect();
             const topEdge = (window.lwcPageHeaderInset?.(tooltipOwner) ?? 0) + 8;
             const bottomEdge = (window.lwcPopupBottom?.(tooltipOwner) ?? window.innerHeight) - 8;
-            const height = tooltip.offsetHeight;
+            const { width, height } = tooltip.getBoundingClientRect();
             const above = bounds.top - height - 8;
             const preferred = above >= topEdge ? above : bounds.bottom + 8;
-            tooltip.style.left = `${Math.max(12, Math.min(bounds.left, document.documentElement.clientWidth - tooltip.offsetWidth - 12))}px`;
+            tooltip.style.left = `${Math.max(12, Math.min(bounds.left, document.documentElement.clientWidth - width - 12))}px`;
             tooltip.style.top = `${Math.max(topEdge, Math.min(preferred, bottomEdge - height))}px`;
         };
+        // A font swap can resize the tooltip or move its anchor as the rest of
+        // the page reflows after the viewport event.
+        const tooltipResize = new ResizeObserver(placeTooltip);
         const showTooltip = (target: EventTarget | null) => {
             const owner = target instanceof Element ? target.closest<HTMLElement>("[data-discussion-exact-time]") : null;
             if (!owner) return;
             hideTooltip();
             tooltipOwner = owner;
+            ownerInView = true;
             tooltip.textContent = owner.dataset.discussionExactTime || "";
             owner.setAttribute("aria-describedby", tooltip.id);
             tooltip.hidden = false;
+            tooltipResize.observe(tooltip);
+            tooltipResize.observe(document.body);
             placeTooltip();
         };
         document.addEventListener("mouseover", event => showTooltip(event.target));
@@ -4744,9 +4752,20 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         });
         document.addEventListener("focusout", hideTooltip);
         document.addEventListener("keydown", event => { if (event.key === "Escape") hideTooltip(); });
-        const repositionTooltip = () => {
-            if (tooltipOwner && document.activeElement === tooltipOwner) placeTooltip();
-            else hideTooltip();
+        const repositionTooltip = (event: Event) => {
+            if (!tooltipOwner || document.activeElement !== tooltipOwner) {
+                hideTooltip();
+                return;
+            }
+            // Resize sees the new layout, where the date may already be off screen.
+            // Preserve a visible date without undoing a deliberate scroll away.
+            if (event.type === "scroll") {
+                const bounds = tooltipOwner.getBoundingClientRect();
+                ownerInView = bounds.top < innerHeight && bounds.bottom > 0;
+            } else if (ownerInView) {
+                tooltipOwner.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+            }
+            placeTooltip();
         };
         window.addEventListener("scroll", repositionTooltip, true);
         window.addEventListener("resize", repositionTooltip);
