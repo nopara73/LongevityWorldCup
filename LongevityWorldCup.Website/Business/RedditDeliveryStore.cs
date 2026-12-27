@@ -108,7 +108,7 @@ public sealed class RedditDeliveryStore(DatabaseManager db, ILogger<RedditDelive
         return skipped;
     });
 
-    internal RedditBeginResult Begin(string key, DateTimeOffset now, string[]? confirmedBans = null) => db.Run(sqlite =>
+    internal RedditBeginResult Begin(string key, DateTimeOffset now, string[]? confirmedBans = null) => db.RunDurable(sqlite =>
     {
         using var tx = sqlite.BeginTransaction();
         using var cmd = sqlite.CreateCommand();
@@ -234,7 +234,7 @@ public sealed class RedditDeliveryStore(DatabaseManager db, ILogger<RedditDelive
     });
 
     internal bool ConfirmIfttt(string plainFingerprint, string htmlFingerprint, string postId,
-        DateTimeOffset postedAt, DateTimeOffset now) => db.Run(sqlite =>
+        DateTimeOffset postedAt, DateTimeOffset now) => db.RunDurable(sqlite =>
     {
         using var tx = sqlite.BeginTransaction();
         using var cmd = sqlite.CreateCommand();

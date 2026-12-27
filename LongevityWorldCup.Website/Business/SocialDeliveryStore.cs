@@ -151,7 +151,7 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
         return (reader.GetString(0), reader.GetString(1));
     });
 
-    internal bool BeginAttempt(string platform, string id, DateTimeOffset now, bool onlyIfUnattempted = false) => db.Run(sqlite =>
+    internal bool BeginAttempt(string platform, string id, DateTimeOffset now, bool onlyIfUnattempted = false) => db.RunDurable(sqlite =>
     {
         using var cmd = sqlite.CreateCommand();
         cmd.CommandText = """
@@ -227,34 +227,42 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
     }
 
     private void Update(string platform, string id, string status, string? reason, SocialPostReceipt? receipt, DateTimeOffset? retryAt,
-        bool clearFirstAttempt, DateTimeOffset now, bool onlyIfUnattempted = false) => db.Run(sqlite =>
+        bool clearFirstAttempt, DateTimeOffset now, bool onlyIfUnattempted = false)
     {
-        using var cmd = sqlite.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO SocialDeliveries (EventId, Platform, Status, LastErrorCode, RemoteUri, RemoteCid, NextAttemptAtUtc, AttemptCount, UpdatedAtUtc)
-            VALUES (@id, @platform, @status, @reason, @uri, @remoteId, @retry, @failed, @now)
-            ON CONFLICT(EventId, Platform) DO UPDATE SET
-                Status = @status, LastErrorCode = @reason, RemoteUri = @uri, RemoteCid = @remoteId,
-                NextAttemptAtUtc = @retry, AttemptCount = SocialDeliveries.AttemptCount + @failed,
-                FirstAttemptAtUtc = CASE WHEN @clear = 1 THEN NULL ELSE SocialDeliveries.FirstAttemptAtUtc END,
-                UpdatedAtUtc = @now
-            WHERE (@status NOT IN ('review', 'pending') OR SocialDeliveries.Status = 'pending')
-              AND (@platform <> 'webpush' OR SocialDeliveries.Status = 'pending')
-              AND (@unattempted = 0 OR (SocialDeliveries.Status = 'pending' AND SocialDeliveries.FirstAttemptAtUtc IS NULL));
-            """;
-        cmd.Parameters.AddWithValue("@id", id);
-        cmd.Parameters.AddWithValue("@platform", platform);
-        cmd.Parameters.AddWithValue("@status", status);
-        cmd.Parameters.AddWithValue("@reason", (object?)reason ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@uri", (object?)receipt?.Url ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@remoteId", (object?)receipt?.Id ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@retry", (object?)retryAt?.UtcDateTime.ToString("o") ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@failed", retryAt.HasValue ? 1 : 0);
-        cmd.Parameters.AddWithValue("@unattempted", onlyIfUnattempted ? 1 : 0);
-        cmd.Parameters.AddWithValue("@clear", clearFirstAttempt ? 1 : 0);
-        cmd.Parameters.AddWithValue("@now", Timestamp(now));
-        cmd.ExecuteNonQuery();
-    });
+        // Persist a provider receipt before acknowledging the send. Routine
+        // filtering and retry scheduling keep the shared WAL policy.
+        if (receipt is null) db.Run(Write);
+        else db.RunDurable(Write);
+
+        void Write(SqliteConnection sqlite)
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO SocialDeliveries (EventId, Platform, Status, LastErrorCode, RemoteUri, RemoteCid, NextAttemptAtUtc, AttemptCount, UpdatedAtUtc)
+                VALUES (@id, @platform, @status, @reason, @uri, @remoteId, @retry, @failed, @now)
+                ON CONFLICT(EventId, Platform) DO UPDATE SET
+                    Status = @status, LastErrorCode = @reason, RemoteUri = @uri, RemoteCid = @remoteId,
+                    NextAttemptAtUtc = @retry, AttemptCount = SocialDeliveries.AttemptCount + @failed,
+                    FirstAttemptAtUtc = CASE WHEN @clear = 1 THEN NULL ELSE SocialDeliveries.FirstAttemptAtUtc END,
+                    UpdatedAtUtc = @now
+                WHERE (@status NOT IN ('review', 'pending') OR SocialDeliveries.Status = 'pending')
+                  AND (@platform <> 'webpush' OR SocialDeliveries.Status = 'pending')
+                  AND (@unattempted = 0 OR (SocialDeliveries.Status = 'pending' AND SocialDeliveries.FirstAttemptAtUtc IS NULL));
+                """;
+            cmd.Parameters.AddWithValue("@id", id);
+            cmd.Parameters.AddWithValue("@platform", platform);
+            cmd.Parameters.AddWithValue("@status", status);
+            cmd.Parameters.AddWithValue("@reason", (object?)reason ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@uri", (object?)receipt?.Url ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@remoteId", (object?)receipt?.Id ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@retry", (object?)retryAt?.UtcDateTime.ToString("o") ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@failed", retryAt.HasValue ? 1 : 0);
+            cmd.Parameters.AddWithValue("@unattempted", onlyIfUnattempted ? 1 : 0);
+            cmd.Parameters.AddWithValue("@clear", clearFirstAttempt ? 1 : 0);
+            cmd.Parameters.AddWithValue("@now", Timestamp(now));
+            cmd.ExecuteNonQuery();
+        }
+    }
 
     internal bool TelegramOnCooldown(DateTimeOffset since) => db.Run(sqlite =>
     {
