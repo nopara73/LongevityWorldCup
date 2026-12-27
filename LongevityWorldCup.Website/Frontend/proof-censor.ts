@@ -1,5 +1,5 @@
 // The frontend build versions this import and the two PDF.js URLs below.
-import { newProofEditPage, paintProofAreas, ProofRedaction, wrapProofDialogTab } from './proof-helpers.js';
+import { disposePdf, newProofEditPage, paintProofAreas, ProofRedaction, renderPdfPage, waitForPdfWorker, wrapProofDialogTab } from './proof-helpers.js';
 import type { PdfDocument, PdfJsLibrary, ProofEditPage } from './proof-helpers.js';
 
 // This page has no draft, analytics, upload or application lifecycle. Only the
@@ -61,7 +61,7 @@ function reset(): void {
     editor = page = undefined;
     image?.close();
     image = undefined;
-    void pdf?.destroy?.();
+    if (pdf) void disposePdf(pdf);
     pdf = undefined;
     marks.clear();
     suggestions = [];
@@ -148,13 +148,13 @@ async function findIds(sheet: Awaited<ReturnType<PdfDocument['getPage']>>, bound
 async function raster(number: number, cropMode: boolean, bounds?: Area): Promise<{ canvas: HTMLCanvasElement; suggestions: Area[] }> {
     let suggestions: Area[] = [];
     if (pdf) {
-        const sheet = await pdf.getPage(number);
+        const sheet = await waitForPdfWorker(pdf.getPage(number));
         const viewport = sheet.getViewport({ scale: 3 });
         const context = canvasFor(Math.ceil(viewport.width), Math.ceil(viewport.height));
-        await sheet.render({ canvasContext: context, viewport }).promise;
-        if (!cropMode) suggestions = await findIds(sheet, bounds ?? {
+        await renderPdfPage(sheet, context, viewport);
+        if (!cropMode) suggestions = await waitForPdfWorker(findIds(sheet, bounds ?? {
             x: 0, y: 0, width: context.canvas.width, height: context.canvas.height
-        }).catch(() => []);
+        })).catch(() => []);
         if (!bounds) return { canvas: context.canvas, suggestions };
         const cropped = canvasFor(bounds.width, bounds.height);
         cropped.drawImage(context.canvas, -bounds.x, -bounds.y);
@@ -206,17 +206,17 @@ async function open(file: File, signal: AbortSignal): Promise<void> {
     if (file.size > 64 * 1024 * 1024) throw new Error('Unsupported size');
     if (file.type === 'application/pdf') {
         const modulePath = './pdf.min.js';
-        const library: PdfJsLibrary = await import(modulePath);
+        const library: PdfJsLibrary = await waitForPdfWorker(import(modulePath));
         library.GlobalWorkerOptions!.workerSrc = new URL('./pdf.worker.min.js', import.meta.url).href;
         const options = { data: await file.arrayBuffer(), useWorkerFetch: false, useWasm: false,
             isEvalSupported: false, enableXfa: false, stopAtErrors: true };
         signal.throwIfAborted();
         const task = library.getDocument(options);
         try {
-            const loaded = await task.promise;
+            const loaded = await waitForPdfWorker(task.promise);
             signal.throwIfAborted();
             pdf = loaded;
-        } catch { await task.destroy(); throw new Error('Cannot read PDF'); }
+        } catch { void disposePdf(task); throw new Error('Cannot read PDF'); }
     } else {
         if (!['image/jpeg','image/png','image/webp'].includes(file.type)) throw new Error('Unsupported format');
         const bitmap = await createImageBitmap(file);
