@@ -152,8 +152,8 @@ public sealed class RedditIntegrationTests
     [Fact]
     public async Task CustomEventRetryAcknowledgesOneQueueEntryAndStillRequiresAuthorization()
     {
-        using var fixture = Fixture.Create();
         var clock = new Clock(DateTimeOffset.UtcNow);
+        using var fixture = Fixture.Create(clock: clock);
         var config = IftttConfig();
         config.CustomEventDesignerSecretHash = TestHash();
         await Service(fixture, clock, config).ClaimNextIftttAsync();

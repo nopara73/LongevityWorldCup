@@ -220,6 +220,11 @@ public sealed partial class EventDataService : IDisposable
     {
         if (!_dispatchConfigured) return;
         _enableEventDispatch = true;
+        DispatchPendingEvents();
+    }
+
+    internal void DispatchPendingEvents()
+    {
         ProcessPendingSlackEvents();
         ProcessPendingImmediateCustomEvents();
     }
@@ -229,10 +234,7 @@ public sealed partial class EventDataService : IDisposable
         try
         {
             if (_enableEventDispatch)
-            {
-                ProcessPendingSlackEvents();
-                ProcessPendingImmediateCustomEvents();
-            }
+                DispatchPendingEvents();
             RefreshPublicEvents();
         }
         catch (Exception ex)
@@ -241,10 +243,22 @@ public sealed partial class EventDataService : IDisposable
         }
     }
 
+    // Website announcements must be readable before they can be delivered.
+    // Social-only messages and competition results have no article to wait for.
+    private const string ArticleAvailable = "(VisibleOnWebsite = 0 OR OccurredAt <= @now)";
+    private const string DeliverableCustomEvent = $"Type = @custom AND {ArticleAvailable}";
+    internal const string DeliverableEvent = $"(Type <> @custom OR {ArticleAvailable})";
+
+    private void BindPublicationCutoff(SqliteCommand cmd)
+    {
+        cmd.Parameters.AddWithValue("@custom", (int)EventType.CustomEvent);
+        cmd.Parameters.AddWithValue("@now", _clock.GetUtcNow().UtcDateTime.ToString("o"));
+    }
+
     private void ProcessPendingSlackEvents()
     {
         var notify = new List<(EventType Type, string RawText)>();
-        var freshCutoffUtc = DateTime.UtcNow.AddDays(-7);
+        var freshCutoffUtc = _clock.GetUtcNow().UtcDateTime.AddDays(-7);
 
         _db.Run(sqlite =>
         {
@@ -254,8 +268,9 @@ public sealed partial class EventDataService : IDisposable
             selectCmd.Transaction = tx;
             selectCmd.CommandText =
                 "SELECT Id, Type, Text, OccurredAt FROM Events " +
-                "WHERE SlackProcessed = 0 " +
+                $"WHERE SlackProcessed = 0 AND {DeliverableEvent} " +
                 "ORDER BY OccurredAt ASC;";
+            BindPublicationCutoff(selectCmd);
 
             using var r = selectCmd.ExecuteReader();
             var pending = new List<(string Id, int TypeInt, string Text, DateTime OccurredAtUtc)>();
@@ -414,8 +429,8 @@ public sealed partial class EventDataService : IDisposable
             using var selectCmd = sqlite.CreateCommand();
             selectCmd.Transaction = tx;
             selectCmd.CommandText =
-                $"SELECT Id, Text, VisibleOnWebsite FROM Events WHERE Type = @type AND {processedColumn} = 0 ORDER BY OccurredAt ASC;";
-            selectCmd.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
+                $"SELECT Id, Text, VisibleOnWebsite FROM Events WHERE {DeliverableCustomEvent} AND {processedColumn} = 0 ORDER BY OccurredAt ASC;";
+            BindPublicationCutoff(selectCmd);
 
             var claimed = new List<(string Id, string Text, bool VisibleOnWebsite)>();
             using var reader = selectCmd.ExecuteReader();
@@ -452,9 +467,9 @@ public sealed partial class EventDataService : IDisposable
         return _db.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = $"UPDATE Events SET {processedColumn} = 2 WHERE Id = @id AND Type = @type AND {processedColumn} = 0;";
+            cmd.CommandText = $"UPDATE Events SET {processedColumn} = 2 WHERE Id = @id AND {DeliverableCustomEvent} AND {processedColumn} = 0;";
             cmd.Parameters.AddWithValue("@id", id);
-            cmd.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
+            BindPublicationCutoff(cmd);
             return cmd.ExecuteNonQuery() == 1;
         });
     }
@@ -524,8 +539,8 @@ public sealed partial class EventDataService : IDisposable
             using var cmd = sqlite.CreateCommand();
             var skipReasonColumn = GetSkipReasonColumn(processedColumn);
             var skipReasonUpdate = skipReasonColumn is null ? "" : $", {skipReasonColumn} = @skipReason";
-            cmd.CommandText = $"UPDATE Events SET {processedColumn} = 1{skipReasonUpdate} WHERE Type = @type AND {processedColumn} = 0;";
-            cmd.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
+            cmd.CommandText = $"UPDATE Events SET {processedColumn} = 1{skipReasonUpdate} WHERE {DeliverableCustomEvent} AND {processedColumn} = 0;";
+            BindPublicationCutoff(cmd);
             if (skipReasonColumn is not null)
                 cmd.Parameters.AddWithValue("@skipReason", SocialEventSkipReason.PlatformNotConfigured.ToString());
             cmd.ExecuteNonQuery();
@@ -567,26 +582,20 @@ public sealed partial class EventDataService : IDisposable
     {
         var list = _db.Run(sqlite =>
         {
-            var filters = new List<string> { processedColumn + " = 0" };
-            var parameters = new List<SqliteParameter>();
-
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite FROM Events " +
+                $"WHERE {processedColumn} = 0 AND {DeliverableEvent}";
+            BindPublicationCutoff(cmd);
             if (fromUtc.HasValue)
             {
-                filters.Add("OccurredAt >= @from");
-                parameters.Add(new SqliteParameter("@from", EnsureUtc(fromUtc.Value).ToString("o")));
+                cmd.CommandText += " AND OccurredAt >= @from";
+                cmd.Parameters.AddWithValue("@from", EnsureUtc(fromUtc.Value).ToString("o"));
             }
             if (toUtc.HasValue)
             {
-                filters.Add("OccurredAt <= @to");
-                parameters.Add(new SqliteParameter("@to", EnsureUtc(toUtc.Value).ToString("o")));
+                cmd.CommandText += " AND OccurredAt <= @to";
+                cmd.Parameters.AddWithValue("@to", EnsureUtc(toUtc.Value).ToString("o"));
             }
-
-            var sql = "SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite FROM Events WHERE " +
-                string.Join(" AND ", filters);
-
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = sql;
-            foreach (var p in parameters) cmd.Parameters.Add(p);
 
             var result = new List<(string Id, EventType Type, string Text, DateTime OccurredAtUtc, double Relevance, bool VisibleOnWebsite)>();
             using var r = cmd.ExecuteReader();
@@ -1421,7 +1430,7 @@ public sealed partial class EventDataService : IDisposable
 
         var combinedRaw = titleRaw + "\n\n" + contentRaw;
         var submission = FormSubmission.Create("custom-event", submissionId, new { titleRaw, contentRaw, deliveryTargets });
-        var occurredAt = EnsureUtc(occurredAtUtc ?? DateTime.UtcNow).ToString("o");
+        var occurredAt = EnsureUtc(occurredAtUtc ?? _clock.GetUtcNow().UtcDateTime).ToString("o");
         var eventId = (permanentEventId ?? Guid.NewGuid()).ToString("N");
         var storageFlags = deliveryTargets?.ToStorageFlags()
             ?? CustomEventStorageFlags.ForDefaultCustomEvent(
@@ -1451,10 +1460,7 @@ public sealed partial class EventDataService : IDisposable
         {
             ReloadIntoCache();
             if (_enableEventDispatch)
-            {
-                ProcessPendingSlackEvents();
-                ProcessPendingImmediateCustomEvents();
-            }
+                DispatchPendingEvents();
         }
 
         return eventId;
