@@ -14,7 +14,7 @@
 |2018|Pheno Age|blood|Morgan E. Levine|any lab, [Longevity World Cup pheno age calculator](https://www.longevityworldcup.com/pheno-age)|global|
 |2018|AgeMeter Functional Age Test|functional biomarkers|Elliott Small|[AgeMeter](https://agemeter.com/)|global|
 |2019|Elysium Index|methylation (saliva)||[Elysium Health](https://www.elysiumhealth.com/products/index)|US|
-|2019|GrimAge|methylation|Lu AT, Quach A, Wilson JG, Reiner AP, Aviv A, Raj K, et al.|[Clock Foundation](https://clockfoundation.org/product/grimage-epigenetic-age-test-promo/)|United States, UK and Europe|
+|2019|GrimAge|methylation|Lu AT, Quach A, Wilson JG, Reiner AP, Aviv A, Raj K, et al.|[Clock Foundation](https://myagingtests.com/grimage/)|United States, UK and Europe|
 |2019|Chronomics|methylation (saliva)||[Amazon](https://www.amazon.com/Chronomics-Epigenetic-Biological-Age-Test/dp/B0CSHHKZJP),[OneADay](https://shop.oneaday.com/products/biological-age)|UK|
 |2020|AnthropoAge|anthropometrics|Enrique F. Velázquez-Palacio, Omar Yaxmehen Bello-Chavolla|[BelloLab AnthropoAge Calculator](https://bellolab.shinyapps.io/anthropoage/)|global (online)|
 |2020|ProHealth Biological Age Test|methylation (saliva)||[ProHealth](https://www.prohealth.com/collections/testing/products/prohealth-biological-age-test-tst101), [Ubuy](https://www.ubuy.fr/en/product/MC3YCU42G-at-home-biological-age-test-most-advanced-test-to-reveal-your-true-age-telomere-length-rate-of-aging-clinically-researched-epigenetic-markers)|USA|
@@ -34,10 +34,10 @@
 |2024|BioAge DNA Test (DNA Labs India)|methylation (saliva)||[DNA Labs India](https://dnalabsindia.com/test/longevity-biological-age-bioage-dna-test)|India, international shipping|
 |2024|WHOOP Age|wearable||[WHOOP](https://www.whoop.com/)|global|
 |2025|LinAge2|blood, BP, pulse rate, BMI, smoking status, medical history|[Sheng Fong et al.](https://www.nature.com/articles/s41514-025-00221-4)|any lab|global|
-|2025|Muhdo|methylation (saliva)|Chris Collins et al.|[muhdohub](https://muhdohub.com/products/dna-epigenetic-kit), [shop.muhdo](https://shop.muhdo.com/)|global|
+|2025|Muhdo|methylation (saliva)|Chris Collins et al.|[muhdohub](https://muhdohub.com/products/dna-epigenetic-kit), [shop.muhdo](https://muhdohub.com/collections/shop)|global|
 |2025|Aeternum DNA Biological Age Test|methylation (saliva)|Oliver Foster|[Aeternum](https://aeternum.site/products/aeternum-biological-age-test-kit), [Aeternum EU](https://eu.aeternum.site/product/aeternum-biological-age-test-kit/)|global (domestic stock in USA, Canada, UK, Australia, Singapore, Hong Kong, & Europe)|
 |2025|SYMPHONYAge|methylation||[TruDiagnostic](https://shop.trudiagnostic.com/products/truage-complete-epigenetic-collection), [Life Extension](https://www.lifeextension.com/lab-testing/itemlc900003/truage-complete-epigenetic-age-profile-finger-stick-test)|all US territories and most countries|
-|2025|Medipredict Biological Age Test|methylation||[Medipredict](https://medipredict.com/en/products/biologiai-eletkor)|Hungary, EU|
+|2025|Medipredict Biological Age Test|methylation||[Medipredict](https://medipredict.com/products/biological-age)|Hungary, EU|
 |2025|AgeRate|methylation (blood)|Cole Kirschner, Guillaume Paré, Kevin Peters, Nathan Cawte|[AgeRate](https://agerate.com/), [Jinfinity](https://www.jinfiniti.com/product/biological-age-agerate-epigenetic-age/)|USA, Canada|
 |2025|SRW DNA Age Test|methylation (saliva)||[NetPharmacy](https://www.netpharmacy.co.nz/products/srw-laboratories-dna-age-biological-age-test)|New Zealand, Australia|
 |2025|The Clock|methylation (saliva)|Dr. Jan Gruber & Dr. Vincenzo Sorrentino|[ForYouth](https://foryouth.co/products/the-clock-biological-age-test)|global|
