@@ -583,7 +583,8 @@ namespace LongevityWorldCup.Website
                     return Results.Json(new
                     {
                         moduleVersionId = typeof(Program).Assembly.ManifestModule.ModuleVersionId,
-                        contentRoot = Path.GetFullPath(app.Environment.ContentRootPath)
+                        contentRoot = Path.GetFullPath(app.Environment.ContentRootPath),
+                        athleteRevision = athleteDataService.GetPreviewRevision(context.Request.Query["athlete"].ToString())
                     });
                 }).ExcludeFromDescription();
             }

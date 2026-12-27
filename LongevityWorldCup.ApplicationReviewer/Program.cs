@@ -3,11 +3,7 @@ using Newtonsoft.Json.Linq;
 using System;
 using System.Diagnostics;
 using System.IO.Compression;
-using System.Net;
-using System.Net.Http.Headers;
 using System.Reflection;
-using System.Security.Cryptography;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.ApplicationReviewer;
@@ -15,8 +11,6 @@ namespace LongevityWorldCup.ApplicationReviewer;
 internal class Program
 {
     private static readonly TimeSpan AthleteReloadTimeout = TimeSpan.FromSeconds(15);
-    private static readonly HashSet<string> ProfileImageExtensions =
-        new([".webp", ".png", ".jpg", ".jpeg"], StringComparer.OrdinalIgnoreCase);
 
     private static async Task Main(string[] args)
     {
@@ -27,10 +21,10 @@ internal class Program
         // now point at the Website's wwwroot/athletes folder
 
         // -- ensure the Website is up --
-        var serverUrl = "https://localhost:7080";
+        var serverUrl = new Uri("https://localhost:7080");
         var configuration = typeof(Program).Assembly
             .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Debug";
-        await WebsitePreview.EnsureReadyAsync(solutionRoot, new Uri(serverUrl), configuration);
+        await WebsitePreview.EnsureReadyAsync(solutionRoot, serverUrl, configuration);
         if (args.Length != 0) return;
 
         // -- now proceed to unzip & open URLs as before --
@@ -49,6 +43,7 @@ internal class Program
         }
         else
         {
+            using var client = new HttpClient { BaseAddress = serverUrl };
             foreach (var zip in zipFiles)
             {
                 Console.WriteLine(zip);
@@ -59,7 +54,7 @@ internal class Program
 
                 // build URL (underscores → dashes) and open in default browser
                 var key = folderName.Replace('_', '-');
-                var url = $"https://localhost:7080/athlete/{key}";
+                var url = new Uri(serverUrl, $"/athlete/{Uri.EscapeDataString(key)}");
 
                 if (!TryApplyApplication(solutionRoot, zip, athleteFolder, out var reason))
                 {
@@ -69,12 +64,7 @@ internal class Program
                     continue;
                 }
 
-                var expectedProfileImageId = GetActiveProfileImageId(athleteFolder);
-                WaitForAthleteVisible(
-                    serverUrl,
-                    folderName,
-                    expectedProfileImageId,
-                    AthleteReloadTimeout);
+                await WebsitePreview.WaitForAthleteAsync(client, athleteFolder, AthleteReloadTimeout);
 
                 // open in Chrome incognito to ensure no browser caching bs messes things up
                 Process.Start(new ProcessStartInfo
@@ -263,7 +253,7 @@ internal class Program
             PublishFileAtomically(file, destination, overwrite: true);
 
             if (string.Equals(Path.GetFileNameWithoutExtension(file), athleteFolderName, StringComparison.OrdinalIgnoreCase)
-                && ProfileImageExtensions.Contains(Path.GetExtension(file)))
+                && AthleteFiles.IsProfileImage(file))
                 DeleteObsoleteProfileImages(athleteFolder, athleteFolderName, destination);
         }
     }
@@ -298,7 +288,7 @@ internal class Program
                      SearchOption.TopDirectoryOnly))
         {
             if (string.Equals(candidate, activeProfilePath, StringComparison.OrdinalIgnoreCase) ||
-                !ProfileImageExtensions.Contains(Path.GetExtension(candidate)))
+                !AthleteFiles.IsProfileImage(candidate))
             {
                 continue;
             }
@@ -327,36 +317,6 @@ internal class Program
         }
     }
 
-    private static string? GetActiveProfileImageId(string athleteFolder)
-    {
-        var folderName = Path.GetFileName(athleteFolder);
-        var profilePath = Directory
-            .EnumerateFiles(athleteFolder, $"{folderName}.*", SearchOption.TopDirectoryOnly)
-            .Where(path => ProfileImageExtensions.Contains(Path.GetExtension(path)))
-            .OrderByDescending(File.GetLastWriteTimeUtc)
-            .ThenBy(path => GetProfileImageExtensionPriority(Path.GetExtension(path)))
-            .FirstOrDefault();
-        if (profilePath is null)
-            return null;
-
-        using var stream = new FileStream(
-            profilePath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read | FileShare.Delete);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
-
-    private static int GetProfileImageExtensionPriority(string extension)
-        => extension.ToLowerInvariant() switch
-        {
-            ".webp" => 0,
-            ".png" => 1,
-            ".jpg" => 2,
-            ".jpeg" => 3,
-            _ => int.MaxValue
-        };
-
     private static string CreateTempDirectory(string solutionRoot)
     {
         // Stage outside wwwroot on the checkout volume so new athlete directories
@@ -365,75 +325,5 @@ internal class Program
         if (OperatingSystem.IsWindows()) Directory.CreateDirectory(path);
         else Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return path;
-    }
-
-    private static void WaitForAthleteVisible(
-        string serverUrl,
-        string folderName,
-        string? expectedProfileImageId,
-        TimeSpan timeout)
-    {
-        var athleteSlug = folderName.Replace('-', '_');
-        var deadline = DateTime.UtcNow + timeout;
-        Exception? lastError = null;
-
-        while (DateTime.UtcNow < deadline)
-        {
-            try
-            {
-                if (IsAthleteVisible(serverUrl, athleteSlug, expectedProfileImageId))
-                    return;
-            }
-            catch (Exception ex)
-            {
-                lastError = ex;
-            }
-
-            Thread.Sleep(250);
-        }
-
-        var expectedDetail = expectedProfileImageId is null
-            ? ""
-            : $" with profile image {expectedProfileImageId}";
-        var detail = lastError is null ? "" : $" Last error: {lastError.Message}";
-        throw new TimeoutException(
-            $"{athleteSlug} was not published{expectedDetail} through /api/data/athletes within {timeout.TotalSeconds:0} seconds.{detail}");
-    }
-
-    private static bool IsAthleteVisible(
-        string serverUrl,
-        string athleteSlug,
-        string? expectedProfileImageId)
-    {
-        using var httpClient = new HttpClient();
-        using var request = new HttpRequestMessage(
-            HttpMethod.Get,
-            $"{serverUrl.TrimEnd('/')}/api/data/athletes?review={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
-        request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-        request.Headers.Pragma.ParseAdd("no-cache");
-
-        using var response = httpClient.Send(request);
-        if (!response.IsSuccessStatusCode)
-            return false;
-
-        var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-        if (JsonNode.Parse(body) is not JsonArray athletes)
-            return false;
-
-        var athlete = athletes
-            .OfType<JsonObject>()
-            .FirstOrDefault(candidate =>
-                string.Equals(
-                    candidate["AthleteSlug"]?.GetValue<string>(),
-                    athleteSlug,
-                    StringComparison.OrdinalIgnoreCase));
-        if (athlete is null)
-            return false;
-
-        return expectedProfileImageId is null ||
-               string.Equals(
-                   athlete["ProfileImageId"]?.GetValue<string>(),
-                   expectedProfileImageId,
-                   StringComparison.Ordinal);
     }
 }

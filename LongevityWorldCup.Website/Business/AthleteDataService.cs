@@ -64,8 +64,6 @@ public sealed record BiologicalAgeLeaderboardEntry(
 public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 {
     private static readonly Regex IsoDateLike = new(@"^\d{4}-\d{1,2}-\d{1,2}$", RegexOptions.Compiled);
-    private static readonly HashSet<string> ProfileImageExtensions =
-        new([".webp", ".png", ".jpg", ".jpeg"], StringComparer.OrdinalIgnoreCase);
     internal static readonly IReadOnlyList<int> AthleteCountMilestoneThresholds =
     [
         10,
@@ -212,15 +210,28 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         _reloadWorkerTask = ProcessReloadRequestsAsync(failedThumbnails, _reloadWorkerCts.Token);
     }
 
+    private sealed record LoadedRoster(JsonArray Active, JsonArray Archived, Dictionary<string, string>? PreviewRevisions);
+    private Dictionary<string, string>? _previewRevisions;
+
+    internal string? GetPreviewRevision(string slug)
+    {
+        lock (_athletesJsonLock)
+            return _previewRevisions?.GetValueOrDefault(slug);
+    }
+
     // The caller holds _reloadLock. Readers must see the previous roster or the
     // fully hydrated replacement, including its placements and competition Events.
-    private void PublishRoster((JsonArray Active, JsonArray Archived) roster, DateTime publishedAtUtc, bool migrateLegacyGuesses)
+    private void PublishRoster(LoadedRoster roster, DateTime publishedAtUtc, bool migrateLegacyGuesses)
     {
         if (roster.Active.Count == 0 && roster.Archived.Count == 0)
         {
             // Reflect the missing files in public profiles and /health. An empty
             // source is not a new set of standings to compare against on recovery.
-            ReplaceRoster(roster);
+            lock (_athletesJsonLock)
+            {
+                ReplaceRoster((roster.Active, roster.Archived));
+                _previewRevisions = roster.PreviewRevisions;
+            }
             PushAthleteDirectoryToEvents(new ScoredRoster([], publishedAtUtc));
             _logger?.LogError("No athlete files found. Preserving saved competition results until the next reload.");
             return;
@@ -233,7 +244,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             _eventDataService.SyncAcceptedResultEvents(roster.Active, publishedAtUtc);
 
             var previous = (_athletes, _archivedProfiles);
-            ReplaceRoster(roster);
+            ReplaceRoster((roster.Active, roster.Archived));
             try
             {
                 // Only startup can assign legacy guesses to a matching portrait.
@@ -245,6 +256,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 pendingJoins.IntersectWith(standings.Scores.Keys);
                 SyncCompetitionEvents(standings, pendingJoins, joinDates, publishedAtUtc);
                 DetectAndEmitAthleteCountMilestones(joinDates);
+                _previewRevisions = roster.PreviewRevisions;
             }
             catch
             {
@@ -412,7 +424,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         });
     }
 
-    private async Task<(JsonArray Active, JsonArray Archived)> LoadInitialAthletesAsync(List<FailedThumbnail> failedThumbnails)
+    private async Task<LoadedRoster> LoadInitialAthletesAsync(List<FailedThumbnail> failedThumbnails)
     {
         try
         {
@@ -465,7 +477,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return result;
     }
 
-    private async Task<(JsonArray Active, JsonArray Archived)> LoadAthletesAsync(
+    private async Task<LoadedRoster> LoadAthletesAsync(
         List<FailedThumbnail> failedThumbnails, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -473,6 +485,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         // Build up a JsonArray by reading every athlete.json under wwwroot/athletes
         var athletesRoot = new JsonArray();
         var archived = new JsonArray();
+        var previewRevisions = _env.IsDevelopment() ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : null;
         var portraitTime = new Stopwatch();
         // Each image is published before the next athlete reuses this scan's buffer.
         using var portraitBuffer = new MemoryStream();
@@ -515,7 +528,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             var folderName = Path.GetFileName(folder); // e.g. "michelle_franz-montan"
 
             // so we can look up this JsonObject later by slug
-            athlete["AthleteSlug"] = folderName.Replace('-', '_'); // e.g. "michelle_franz_montan"
+            var slug = folderName.Replace('-', '_'); // e.g. "michelle_franz_montan"
+            athlete["AthleteSlug"] = slug;
 
             // Both values come only from the editorial catalog. A story count
             // alone never entitles an athlete to a discount.
@@ -528,13 +542,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             }
 
             portraitTime.Start();
-            // PROFILE PIC: look for "{key}.*" in that same folder
-            var pic = Directory
-                .EnumerateFiles(folder, $"{folderName}.*", SearchOption.TopDirectoryOnly)
-                .Where(path => ProfileImageExtensions.Contains(Path.GetExtension(path)))
-                .OrderByDescending(File.GetLastWriteTimeUtc)
-                .ThenBy(path => GetProfileImageExtensionPriority(Path.GetExtension(path)))
-                .FirstOrDefault();
+            var pic = AthleteFiles.ProfileImage(folder);
             var publishedProfile = pic is null
                 ? null
                 : await PublishProfileImageSnapshotAsync(pic, folderName, portraitBuffer, cancellationToken).ConfigureAwait(false);
@@ -560,24 +568,22 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             }
             portraitTime.Stop();
 
-            // PROOFS: look for proof_*.ext
             var proofs = new JsonArray();
-            var proofFiles = Directory
-                .EnumerateFiles(folder, "proof_*.*", SearchOption.TopDirectoryOnly)
-                .Where(path => ProofPreviewService.IsProofFile(Path.GetFileName(path)))
-                .OrderBy(f => ExtractNumber(Path.GetFileNameWithoutExtension(f)));
-            foreach (var p in proofFiles)
-                proofs.Add(BuildVersionedAthleteAssetUrl(
-                    folderName,
-                    Path.GetFileName(p),
-                    File.GetLastWriteTimeUtc(p).Ticks.ToString(CultureInfo.InvariantCulture)));
+            foreach (var url in AthleteFiles.ProofUrls(folder)) proofs.Add(url);
             athlete["Proofs"] = proofs;
 
             CanonicalizeIsoDatesInPlace(athlete);
             // Resolve eligibility once, before rankings, awards, guesses, season results and events.
             athlete.Remove("Disqualification");
             if (_rulings.Any(ruling => ruling.Archive(athlete))) archived.Add(athlete);
-            else athletesRoot.Add(athlete);
+            else
+            {
+                athletesRoot.Add(athlete);
+                // Use the bytes represented in this scan. The files may already
+                // have changed again by the time the reviewer polls the website.
+                if (previewRevisions is not null)
+                    previewRevisions[slug] = AthleteFiles.PreviewRevision(text, publishedProfile?.ImageId, proofs.GetValues<string>());
+            }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -586,21 +592,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         portraitTime.Stop();
         _logger?.LogInformation("Checked portraits for {AthleteCount} athletes in {PortraitElapsedMs} ms.",
             athletesRoot.Count, portraitTime.ElapsedMilliseconds);
-        return (athletesRoot, archived);
+        return new(athletesRoot, archived, previewRevisions);
     }
-
-    private static string BuildVersionedAthleteAssetUrl(string folderName, string fileName, string version)
-        => $"/athletes/{folderName}/{fileName}?v={version}";
-
-    private static int GetProfileImageExtensionPriority(string extension)
-        => extension.ToLowerInvariant() switch
-        {
-            ".webp" => 0,
-            ".png" => 1,
-            ".jpg" => 2,
-            ".jpeg" => 3,
-            _ => int.MaxValue
-        };
 
     private async Task<PublishedProfileImage> PublishProfileImageSnapshotAsync(
         string sourcePath,
@@ -1066,14 +1059,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             // The watcher may have lost events. Reconcile from source after rearming.
             DebounceReload();
         }
-    }
-
-    private static int ExtractNumber(string fileNameWithoutExtension)
-    {
-        var parts = fileNameWithoutExtension.Split('_');
-        if (int.TryParse(parts.Last(), out var number))
-            return number;
-        return int.MaxValue;
     }
 
     public bool TryGetAgeImprovementLeaderboardEntry(string athleteSlug, string clock, out AgeImprovementLeaderboardEntry entry)

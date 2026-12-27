@@ -19,11 +19,7 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
     private readonly Lock _cacheMaintenance = new();
     private DateTime _nextPruneUtc;
 
-    public static bool IsProofFile(string filename) =>
-        filename.StartsWith("proof_", StringComparison.OrdinalIgnoreCase)
-        && filename.Length <= 100
-        && filename.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.')
-        && Path.GetExtension(filename).ToLowerInvariant() is ".webp" or ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif";
+    public static bool IsProofFile(string filename) => AthleteFiles.IsProofFile(filename);
 
     public async Task<ProofPreview?> GetAsync(string athlete, string filename, CancellationToken ct)
     {
