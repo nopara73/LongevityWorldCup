@@ -98,11 +98,26 @@ public sealed class AthletePublicationTests
     }
 
     [Fact]
+    public void CrowdAgeAnnouncementsHaveTheCurrentAgeBeforeTheFirstBadgeRefresh()
+    {
+        var clock = new RosterClock();
+        using var factory = FactoryAt(clock);
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var slack = factory.Services.GetRequiredService<SlackEventService>();
+        var athlete = athletes.GetPublicLeaderboard(clock.Now.UtcDateTime).Athletes.First(a => a.Stats.ChronoAge.HasValue);
+        var raw = FormattableString.Invariant(
+            $"slug[{athlete.Row.Slug}] place[1] crowdAge[{athlete.Stats.ChronoAge:0.00}] crowdCount[100]");
+
+        var message = slack.BuildMessage(EventType.CrowdAgeTop10Change, raw);
+
+        Assert.EndsWith("(same as actual age).", message);
+    }
+
+    [Fact]
     public void NewcomersExpireWithinTheDayEvenWithoutAnotherCompetitionWrite()
     {
         var clock = new RosterClock();
-        using var factory = new TestWebApplicationFactory(builder => builder.ConfigureTestServices(
-            services => services.AddSingleton<TimeProvider>(clock)));
+        using var factory = FactoryAt(clock);
         var athletes = factory.Services.GetRequiredService<AthleteDataService>();
         var database = factory.Services.GetRequiredService<DatabaseManager>();
         var slug = athletes.GetActiveAthleteSlugs().First();
@@ -126,6 +141,9 @@ public sealed class AthletePublicationTests
         athletes.OnDatabaseChanged();
         Assert.NotSame(field, athletes.GetPublicLeaderboard(field.AsOf));
     }
+
+    private static TestWebApplicationFactory FactoryAt(TimeProvider clock) =>
+        new(builder => builder.ConfigureTestServices(services => services.AddSingleton(clock)));
 
     private sealed class RosterClock : TimeProvider
     {
