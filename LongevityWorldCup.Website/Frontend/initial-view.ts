@@ -38,7 +38,7 @@ interface Window {
     // have already moved on. A different step opens at its top, as before.
     interface Place { readonly id: string; readonly offset: number }
     const placeKey = 'lwc-initial-view-place:' + location.pathname + location.search;
-    const arrival = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
+    const arrival = (performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
     let returnTo: Place | null = arrival === 'reload' || arrival === 'back_forward' ? readPlace() : null;
     let keptPlace = false;
     function readPlace(): Place | null {
