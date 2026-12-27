@@ -200,7 +200,7 @@ public sealed class ApplicationPaymentReconciliationTests
     {
         using var fixture = new Fixture();
         fixture.Register();
-        fixture.Provider.Lookup = _ => BtcpayInvoiceLookupResult.Failure("provider temporarily unavailable");
+        fixture.Provider.Lookup = _ => BtcpayInvoiceLookupResult.Failure("provider temporarily unavailable for private@example.test");
         await fixture.Reconciler().RunOnceAsync();
         Assert.Empty(fixture.Mail.Sent);
         Assert.Equal(1, fixture.Store.GetByInvoice("invoice-1")!.Failures);
@@ -210,8 +210,10 @@ public sealed class ApplicationPaymentReconciliationTests
         fixture.Restart();
         fixture.Clock.Advance(TimeSpan.FromMinutes(2));
         fixture.Provider.Lookup = _ => Paid;
-        fixture.Mail.Deliver = (_, _, _) => throw new IOException("SMTP connection unavailable, before transmission.");
+        fixture.Mail.Deliver = (_, _, _) => throw new IOException("SMTP connection unavailable for private@example.test.");
         await fixture.Reconciler().RunOnceAsync();
+        Assert.Contains(fixture.Log.Messages, entry => entry.Contains(nameof(IOException), StringComparison.Ordinal));
+        Assert.DoesNotContain(fixture.Log.Messages, entry => entry.Contains("private@example.test", StringComparison.Ordinal));
         Assert.NotNull(fixture.Store.GetByInvoice("invoice-1")!.PaidInvoice);
         Assert.Equal("Pending", fixture.Store.GetByInvoice("invoice-1")!.State);
 
@@ -463,6 +465,7 @@ public sealed class ApplicationPaymentReconciliationTests
         public ApplicationPaymentStore Store { get; private set; }
         public FakeProvider Provider { get; } = new();
         public FakeMail Mail { get; } = new();
+        public EmailTestLogger<ApplicationPaymentReconciler> Log { get; } = new();
         public ManualClock Clock { get; } = new();
         public Config Config { get; } = new FixtureConfig();
         public TestEnvironment Environment { get; }
@@ -488,7 +491,7 @@ public sealed class ApplicationPaymentReconciliationTests
         }
 
         public ApplicationPaymentReconciler Reconciler(ApplicationPaymentStore? store = null) => new(store ?? Store, Provider, Mail, Config,
-            Environment, NullLogger<ApplicationPaymentReconciler>.Instance, Clock);
+            Environment, Log, Clock);
 
         public async Task<(bool Success, string? CheckoutLink, string? InvoiceId, string? Error)> CreateThroughController(bool result = false)
         {
