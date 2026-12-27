@@ -20,6 +20,8 @@ public sealed class PublicLeaderboardSnapshot
 
     public IReadOnlyList<PublicAthlete> Athletes { get; }
     private readonly Dictionary<string, Lazy<IReadOnlyList<PublicAthlete>>> _leagueOrders;
+    private readonly Lazy<IReadOnlyList<LeaderboardSnapshotRow>> _ultimateRows;
+    internal IReadOnlyList<LeaderboardSnapshotRow> UltimateRows => _ultimateRows.Value;
     private readonly JsonArray _archivedProfiles;
     internal ScoredRoster Standings { get; }
     internal IEnumerable<PhenoStatsCalculator.Result> Scores => Standings.Scores.Values;
@@ -56,6 +58,10 @@ public sealed class PublicLeaderboardSnapshot
             var athlete = new PublicAthlete(row, stats[row.Slug], source[row.Slug]);
             return athlete with { Row = row with { OrderValues = LeaderboardOrdering.Values(athlete) } };
         }).ToList().AsReadOnly();
+
+        // Precision depends on both neighbors, including the athlete immediately
+        // outside a preview or podium. Compute it on the complete field once.
+        _ultimateRows = new(() => RankedRows(Athletes, "ultimate").AsReadOnly());
 
         // Keep just the catalog's fixed fields. User filters, search and column
         // sorting belong to each selection and never become cache keys.
@@ -105,8 +111,15 @@ public sealed class PublicLeaderboardSnapshot
         // archived profiles even when it has no remaining competitors.
         var showArchives = !byFlag && (generations.Count > 0 || flagNames is not null)
             && string.IsNullOrWhiteSpace(query["search"]) && view is "ultimate" or "pheno" or "bortz";
-        var rows = RankedRows(cohort, view!);
-        if (!byFlag) LeaderboardOrdering.Sort(rows, ordering);
+        IReadOnlyList<LeaderboardSnapshotRow> rows;
+        if (view == "ultimate" && cohort.Count == Athletes.Count && !ordering.IsCustom)
+            rows = UltimateRows;
+        else
+        {
+            var selection = RankedRows(cohort, view!);
+            if (!byFlag) LeaderboardOrdering.Sort(selection, ordering);
+            rows = selection;
+        }
         var railTitle = view switch
         {
             "bortz" => "Bortz Age League", "pheno" => "Pheno Age League",
@@ -171,6 +184,14 @@ public sealed class PublicLeaderboardSnapshot
 
     public IReadOnlyList<PublicAthlete> Order(string view) =>
         _leagueOrders.TryGetValue(view, out var order) ? order.Value : Athletes;
+
+    // Card artwork can reference a profile without a current placement.
+    internal JsonObject? FindProfile(string? slug)
+    {
+        var normalized = AthleteSlug.Normalize(slug);
+        return Source.OfType<JsonObject>().FirstOrDefault(profile =>
+            AthleteSlug.Normalize(profile["AthleteSlug"]?.GetValue<string>()) == normalized);
+    }
 
     // The profile renderer attaches its copy to a new JSON array.
     internal JsonObject? GetArchivedProfile(string slug) =>
@@ -260,7 +281,7 @@ public sealed class PublicLeaderboardSnapshot
         return value.Trim();
     }
 
-    private static List<LeaderboardSnapshotRow> RankedRows(List<PublicAthlete> cohort, string view)
+    private static List<LeaderboardSnapshotRow> RankedRows(IReadOnlyList<PublicAthlete> cohort, string view)
     {
         var rows = new List<LeaderboardSnapshotRow>(cohort.Count);
         if (cohort.Count == 0) return rows;

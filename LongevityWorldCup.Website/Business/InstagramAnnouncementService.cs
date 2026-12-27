@@ -129,7 +129,7 @@ public sealed class InstagramAnnouncementService(
         var history = events.GetEvents(EventType.NewRank)
             .Concat(events.GetEvents(EventType.SeasonFinalResult))
             .Concat(events.GetEvents(EventType.TestResultAccepted, fromUtc: now.UtcDateTime.AddDays(-7))).ToArray();
-        var board = new PublicLeaderboardSnapshot(athletes.GetAthletesSnapshot(), now.UtcDateTime.Date);
+        var board = athletes.GetPublicLeaderboard(now.UtcDateTime);
         return (pending, InstagramSpotlight.Select(possible, history, board, now));
     }
 

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging;
@@ -132,13 +131,13 @@ public class XImageService
         if (string.IsNullOrWhiteSpace(winnerSlug) || string.IsNullOrWhiteSpace(prevSlug))
             return null;
 
-        var snapshot = _athletes.GetAthletesSnapshot();
-        var winner = FindPortrait(snapshot, winnerSlug);
-        var previous = FindPortrait(snapshot, prevSlug);
+        var field = _athletes.GetPublicLeaderboard(DateTime.UtcNow);
+        var winner = FindPortrait(field, winnerSlug);
+        var previous = FindPortrait(field, prevSlug);
         if (winner is null || previous is null)
             return null;
 
-        var (rank, _) = FindStanding(snapshot, winner.Slug);
+        var rank = field.Standing(winner.Slug, "ultimate")?.Rank ?? 0;
         using var image = CreateCanvas(GreenAccent);
         var fonts = GetFontFamilies();
         await DrawBrandAsync(image, fonts.Bold);
@@ -172,14 +171,16 @@ public class XImageService
         if (string.IsNullOrWhiteSpace(slug))
             return null;
 
-        var snapshot = _athletes.GetAthletesSnapshot();
-        var athlete = FindPortrait(snapshot, slug);
+        var field = _athletes.GetPublicLeaderboard(DateTime.UtcNow);
+        var athlete = FindPortrait(field, slug);
         if (athlete is null)
             return null;
 
-        var (rank, ageReduction) = FindStanding(snapshot, athlete.Slug);
-        var rankValue = rank > 0 ? $"#{rank}" : "Ranked";
-        var reductionValue = ageReduction.HasValue ? FormatReduction(ageReduction.Value) : "-";
+        var standing = field.Standing(athlete.Slug, "ultimate");
+        var rankValue = standing is { } placed ? $"#{placed.Rank}" : "Ranked";
+        var reduction = standing?.Athlete.Row.EffectiveAgeReductionYears;
+        var reductionValue = reduction is { } years && double.IsFinite(years)
+            ? FormatReduction(Math.Round(years, 2)) : "-";
         using var image = CreateCanvas(PinkAccent);
         var fonts = GetFontFamilies();
         await DrawBrandAsync(image, fonts.Bold);
@@ -763,14 +764,14 @@ public class XImageService
             return [];
 
         var portraits = new List<AthletePortrait>();
-        JsonArray? snapshot = null;
+        PublicLeaderboardSnapshot? field = null;
         foreach (var slug in slugs)
         {
             if (string.IsNullOrWhiteSpace(slug))
                 continue;
 
-            snapshot ??= _athletes.GetAthletesSnapshot();
-            if (FindPortrait(snapshot, slug) is { } portrait)
+            field ??= _athletes.GetPublicLeaderboard(DateTime.UtcNow);
+            if (FindPortrait(field, slug) is { } portrait)
             {
                 portraits.Add(portrait);
                 if (portraits.Count == limit)
@@ -781,11 +782,10 @@ public class XImageService
         return portraits;
     }
 
-    private AthletePortrait? FindPortrait(JsonArray snapshot, string slug)
+    private AthletePortrait? FindPortrait(PublicLeaderboardSnapshot field, string slug)
     {
         var normalized = AthleteSlug.Normalize(slug);
-        var athlete = snapshot.OfType<JsonObject>().FirstOrDefault(row =>
-            AthleteSlug.Normalize(row["AthleteSlug"]?.GetValue<string>()) == normalized);
+        var athlete = field.FindProfile(normalized);
         var path = FindProfilePath(normalized, athlete?["ProfilePic"]?.GetValue<string>());
         if (path is null)
             return null;
@@ -793,24 +793,6 @@ public class XImageService
         var name = athlete?["DisplayName"]?.GetValue<string>() ?? athlete?["Name"]?.GetValue<string>();
         name = string.IsNullOrWhiteSpace(name) ? AthleteSlug.ToDisplayName(normalized) : name.Trim();
         return new AthletePortrait(normalized, name, path);
-    }
-
-    private static (int Rank, double? AgeReduction) FindStanding(JsonArray snapshot, string normalizedSlug)
-    {
-        var rankings = AthleteDataService.BuildRankingsOrder(snapshot, DateTime.UtcNow);
-        var position = 0;
-        foreach (var row in rankings.OfType<JsonObject>())
-        {
-            var rowSlug = AthleteSlug.Normalize(row["AthleteSlug"]?.GetValue<string>());
-            if (string.IsNullOrWhiteSpace(rowSlug))
-                continue;
-
-            position++;
-            if (rowSlug == normalizedSlug)
-                return (position, GetDouble(row, "AgeDifference"));
-        }
-
-        return (0, null);
     }
 
     private string? FindProfilePath(string normalizedSlug, string? url)
@@ -958,14 +940,6 @@ public class XImageService
         if (units > 0)
             units -= glyphSpacing;
         return units * pixelSize;
-    }
-
-    private static double? GetDouble(JsonObject obj, string key)
-    {
-        if (obj[key] is JsonValue value && value.TryGetValue<double>(out var d) && double.IsFinite(d))
-            return d;
-
-        return null;
     }
 
     private static void DrawTextShadow(

@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
@@ -37,34 +36,32 @@ internal sealed record InstagramAthleteCard(
 
     // Use one public snapshot for names, photos, tie precision and complete ranked
     // panels. Today's age and the lowest age ever may come from different dates.
-    internal static InstagramAthleteCard? Create(JsonArray snapshot, DateTime asOf, string? slug,
+    internal static InstagramAthleteCard? Create(PublicLeaderboardSnapshot board, string? slug,
         InstagramPlacement? placement, string? eventName = null)
     {
-        var board = new PublicLeaderboardSnapshot(snapshot, asOf.Date);
         var normalized = AthleteSlug.Normalize(slug);
         if (placement is null)
         {
             var athlete = board.Athletes.FirstOrDefault(a => AthleteSlug.Normalize(a.Row.Slug) == normalized);
-            return athlete is null ? null : Individual(athlete, asOf.Year);
+            return athlete is null ? null : Individual(athlete, board.AsOf.Year);
         }
-        var rows = board.Select("/leaderboard", QueryCollection.Empty).Snapshot.Rows;
+        var rows = board.UltimateRows;
         var overall = placement.Leaderboard == InstagramPlacement.Overall;
         var league = overall ? "Ultimate League" : placement.Leaderboard;
         var row = slug is null
-            ? rows.FirstOrDefault(r => r.Rank == placement?.Place)
+            ? rows.FirstOrDefault(r => r.Rank == placement.Place)
             : rows.FirstOrDefault(r => AthleteSlug.Normalize(r.Slug) == normalized);
 
         if (row is null)
         {
             if (eventName is null) return null;
-            var source = snapshot.OfType<JsonObject>().FirstOrDefault(a =>
-                AthleteSlug.Normalize(a["AthleteSlug"]?.GetValue<string>()) == normalized);
+            var source = board.FindProfile(slug);
             return new(new(placement.Place, eventName, source?["Flag"]?.GetValue<string>() ?? "",
-                source?["ProfilePic"]?.GetValue<string>(), null, "", 1), league, asOf.Year, []);
+                source?["ProfilePic"]?.GetValue<string>(), null, "", 1), league, board.AsOf.Year, []);
         }
 
         InstagramCardAthlete Athlete(LeaderboardSnapshotRow entry) =>
-            Competitor(board.Athletes.First(a => a.Row.Slug == entry.Slug), entry, league);
+            Competitor(board.Athletes[entry.Rank - 1], entry, league);
 
         var featured = Athlete(row);
 
@@ -73,8 +70,8 @@ internal sealed record InstagramAthleteCard(
         {
             var podium = rows.Take(3).Select(Athlete).ToArray();
             if (podium.All(a => a.Result is not null))
-                return new(featured, league, asOf.Year, podium);
+                return new(featured, league, board.AsOf.Year, podium);
         }
-        return slug is null ? null : new(featured with { Rank = placement.Place }, league, asOf.Year, []);
+        return slug is null ? null : new(featured with { Rank = placement.Place }, league, board.AsOf.Year, []);
     }
 }
