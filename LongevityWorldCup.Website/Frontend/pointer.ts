@@ -724,7 +724,8 @@ interface Window {
     // Focus can move while the viewport is briefly taller. Only the active
     // list needs a correction if it returns to its old size before paint.
     window.addEventListener("resize", () => {
-        const panel = document.activeElement?.closest<HTMLElement>(`${actionLists}, ${actionMenus}`);
+        // The leaderboard fits its own filter tiles in both drawer and desktop layouts.
+        const panel = document.activeElement?.closest<HTMLElement>(`.am-items, ${actionMenus}`);
         if (panel) window.lwcKeepPanelFocusVisible?.(panel);
     });
 

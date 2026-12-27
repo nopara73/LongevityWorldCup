@@ -769,6 +769,10 @@ function setDocumentationNavOpen(documentationNav, open) {
         adaptContents(document.activeElement);
         updateGeometry(true);
         revealActiveLink();
+        // Near the top of the article the sticky pane can extend below the window.
+        if (!compactContents.matches) {
+            documentationNav?.querySelector("a:focus-visible")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+        }
         if (linksContainer && documentationNav.classList.contains("is-open")) window.lwcKeepPanelFocusVisible?.(linksContainer);
         placeInk(false);
     });

@@ -84,6 +84,10 @@ internal static class ReadingFeel
             position: relative;
         }
 
+        .documentation-nav-links a:focus-visible {
+            scroll-margin-block: 8px;
+        }
+
         .documentation-nav.has-ink a[href^="#"]:has(~ a.is-active),
         .documentation-nav.has-ink a[href^="#"].is-active {
             border-left-color: var(--lwc-accent);

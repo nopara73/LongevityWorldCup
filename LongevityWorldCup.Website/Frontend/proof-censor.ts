@@ -19,6 +19,12 @@ const tools = document.getElementById('tools')!, caption = document.getElementBy
 const pickerFoot = document.getElementById('picker-foot')!;
 const dialog = document.querySelector('dialog')!, preview = dialog.querySelector('img')!;
 dialog.addEventListener('keydown', wrapProofDialogTab);
+window.addEventListener('resize', () => {
+    const active = document.activeElement;
+    if (active?.matches('aside summary:focus-visible') && active.getBoundingClientRect().bottom > innerHeight) {
+        active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    }
+});
 const viewport = preview.parentElement!;
 const download = document.querySelector<HTMLAnchorElement>('#download')!;
 let image: ImageBitmap | undefined, pdf: PdfDocument | undefined;

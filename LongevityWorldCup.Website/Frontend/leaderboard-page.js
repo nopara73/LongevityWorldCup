@@ -5758,7 +5758,8 @@ getRuntimeElementById('clearLeaderboardSelection')?.addEventListener('click', ev
     showAllAthletes();
     getRuntimeElementById('athleteSearch')?.focus({ preventScroll: event.detail !== 0 });
 });
-getRuntimeElementById('showLeaderboardResults')?.addEventListener('click', event => closeSidebar({ restoreFocus: true, focusVisible: event.detail === 0 }));
+const sidebarResults = getRuntimeElementById('showLeaderboardResults');
+sidebarResults?.addEventListener('click', event => closeSidebar({ restoreFocus: true, focusVisible: event.detail === 0 }));
 clearSidebarFiltersButton?.addEventListener('click', function (event) {
     event.preventDefault();
     event.stopPropagation();
@@ -9134,12 +9135,16 @@ function syncLeaderboardTableHeight() {
     }
 }
 
-function installLeaderboardTableHeightObserver() {
+function installLeaderboardTableHeightObserver(onPanelResize) {
     const table = runtimeRoot.querySelector('.leaderboard > table');
     if (!table) return;
 
     if ('ResizeObserver' in window) {
-        leaderboardTableResizeObserver = new ResizeObserver(scheduleLeaderboardTableHeightSync);
+        leaderboardTableResizeObserver = new ResizeObserver(entries => {
+            scheduleLeaderboardTableHeightSync();
+            // The dock can wrap and shorten the panel after the window resize.
+            if (entries.some(entry => entry.target === sidebarPanel)) onPanelResize();
+        });
         leaderboardTableResizeObserver.observe(table);
         if (table.tHead) leaderboardTableResizeObserver.observe(table.tHead);
         const flags = getRuntimeElementById('flagLeaderboard');
@@ -9197,11 +9202,9 @@ document.addEventListener('keydown', (event) => {
     const isMobileDrawer = isMobileDrawerViewport();
     if (!isMobileDrawer || !sidebar.classList.contains('expanded')) return;
 
-    const focusableDrawerControls = getSidebarFocusableControls();
-    if (focusableDrawerControls.length === 0) return;
-
-    const firstControl = focusableDrawerControls[0];
-    const lastControl = focusableDrawerControls[focusableDrawerControls.length - 1];
+    // The header and footer bound the tab order, regardless of how many filters are visible.
+    const firstControl = clearSidebarFiltersButton?.tabIndex === 0 ? clearSidebarFiltersButton : sidebarClose;
+    const lastControl = sidebarResults;
     const activeElement = document.activeElement;
 
     if (!sidebar.contains(activeElement)) {
@@ -9264,20 +9267,6 @@ function syncSidebarDrawerBackdrop() {
     if (isOpenMobileDrawer) sidebarPanel.setAttribute('aria-modal', 'true');
     else sidebarPanel.removeAttribute('aria-modal');
     syncSidebarPanelInteractivity();
-}
-
-function getSidebarFocusableControls() {
-    if (!hasLeaderboardSidebar) return [];
-    return Array.from(sidebar.querySelectorAll('a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])'))
-        .filter(element => {
-            if (element.disabled || element.getAttribute('aria-hidden') === 'true') return false;
-
-            const style = window.getComputedStyle(element);
-            if (style.display === 'none' || style.visibility === 'hidden') return false;
-
-            const rect = element.getBoundingClientRect();
-            return rect.width > 0 && rect.height > 0;
-        });
 }
 
 function focusSidebarControl(element, focusVisible = true) {
@@ -9823,12 +9812,58 @@ function closeSidebar(options = {}) {
 
 if (hasLeaderboardSidebar) {
     syncSidebarDrawerBackdrop();
+    const list = sidebarPanel.querySelector('.sidebar-filter-list');
+    let revealedFilter;
+    let revealFrame = 0;
+    const revealFilter = () => {
+        revealFrame = 0;
+        const active = document.activeElement;
+        if (!sidebarPanel.contains(active) || !active.matches(':focus-visible, .is-keyboard-focus')) return;
+        // The outline belongs to the tile. Desktop flags have their own scroller
+        // inside the deck, while the phone sheet must leave the page in place.
+        const tile = active.closest('label') || active;
+        if (isMobileDrawerViewport()) {
+            if (!list.contains(active)) return;
+            // A larger viewport can clamp the old position. Respect deliberate scrolling.
+            if (active === revealedFilter?.active && list.scrollTop !== Math.min(revealedFilter.top, list.scrollHeight - list.clientHeight)) return;
+            window.lwcKeepPanelFocusVisible(list, tile);
+            revealedFilter = { active, top: list.scrollTop };
+        } else {
+            revealedFilter = null;
+            tile.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
+    };
+    const scheduleFilterReveal = () => {
+        if (!revealFrame && sidebarPanel.contains(document.activeElement)) revealFrame = requestAnimationFrame(revealFilter);
+    };
+    list.addEventListener('focusin', () => {
+        revealedFilter = null;
+        scheduleFilterReveal();
+    });
+    // CSS can hide the old control before the resize listener runs.
+    const transferHiddenFocus = control => {
+        if (control === sidebarResults && !isMobileDrawerViewport() && sidebar.classList.contains('expanded')) {
+            focusSidebarControl(sidebarClose);
+            scheduleFilterReveal();
+        } else if (control === sidebarRail && isMobileDrawerViewport() && !sidebar.classList.contains('expanded')) {
+            focusSidebarControl(sidebarToggle);
+            sidebarToggle.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
+    };
+    for (const control of [sidebarResults, sidebarRail]) {
+        control?.addEventListener('blur', event => {
+            if (!event.relatedTarget) transferHiddenFocus(control);
+        });
+    }
     const refitFilterSheet = () => {
         if (sidebar.classList.contains('expanded') && isMobileDrawerViewport()) window.lwcFitSheetViewport?.(sidebar);
     };
     window.visualViewport?.addEventListener('resize', refitFilterSheet);
+    window.visualViewport?.addEventListener('resize', scheduleFilterReveal);
     window.visualViewport?.addEventListener('scroll', refitFilterSheet);
-    installLeaderboardTableHeightObserver();
+    installLeaderboardTableHeightObserver(() => {
+        if (!isMobileDrawerViewport() && list.contains(document.activeElement)) scheduleFilterReveal();
+    });
     sidebar.addEventListener('mouseenter', () => {
         syncSidebarPanelInteractivity();
         scheduleLeaderboardTableHeightSync();
@@ -9840,7 +9875,9 @@ if (hasLeaderboardSidebar) {
         }
     });
     window.addEventListener('resize', () => {
+        transferHiddenFocus(document.activeElement);
         syncSidebarDrawerBackdrop();
+        scheduleFilterReveal();
         scheduleLeaderboardTableHeightSync();
     });
     if (typeof mobileDrawerMediaQuery.addEventListener === 'function') {

@@ -138,7 +138,11 @@ aside { margin-top: 16px; overflow: hidden; }
 aside details + details { border-top: 1px solid var(--lwc-border); }
 aside summary { min-height: 52px; padding: 12px 18px; border-radius: 0; font-weight: 700; }
 aside summary::-webkit-details-marker { display: none; }
-aside summary:focus-visible { outline-offset: -4px; }
+/* The shared disclosure outline would be clipped by the rounded aside. */
+aside summary:focus-visible {
+    outline-offset: -4px !important;
+    scroll-margin-block: 8px;
+}
 aside details[open] > summary { background: var(--lwc-surface-muted); }
 aside ul { max-width: 72ch; margin: 4px 18px 16px 30px; padding: 0 0 0 .9rem; list-style: none; }
 aside li { position: relative; padding-left: 1.5rem; }

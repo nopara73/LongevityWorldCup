@@ -6,6 +6,26 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
+    [Fact]
+    public async Task ActionSidebarResize_KeepsTheFocusedFieldWhenTheFormStopsSticking()
+    {
+        await using var context = await NewTimeZoneContextAsync(1440);
+        var (page, id) = await PrepareTimeZonePickerAsync(context, profile: false);
+        var button = page.Locator("#" + id + "Button");
+        await button.FocusAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(button).ToBeFocusedAsync();
+        foreach (var width in new[] { 1440, 620 })
+        {
+            await page.SetViewportSizeAsync(width, 390);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(button).ToBeFocusedAsync();
+            await Assertions.Expect(button).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        }
+        await Assertions.Expect(page.Locator("#lmxSignupName")).ToHaveValueAsync("Timezone Tester");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

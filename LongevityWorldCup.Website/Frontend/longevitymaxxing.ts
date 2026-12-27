@@ -954,7 +954,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         observer.observe(card);
         const header = document.getElementById("site-sticky-header");
         if (header) observer.observe(header);
-        window.addEventListener("resize", fit);
+        window.addEventListener("resize", () => {
+            fit();
+            // The card can leave its sticky column. Open pickers reveal their own selected option.
+            const active = document.activeElement;
+            if (!active || !card.contains(active) || !active.matches(":focus-visible")) return;
+            if (active.closest("[data-timezone-picker].open") || active.hasAttribute("aria-activedescendant")) return;
+            active.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+        });
         fit();
     }
 

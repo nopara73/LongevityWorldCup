@@ -733,6 +733,10 @@
     gap: 0.85rem;
 }
 
+.lmx-action-card :focus-visible {
+    scroll-margin-block: 8px;
+}
+
 .lmx-card-head {
     min-width: 0;
     display: grid;
