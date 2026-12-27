@@ -406,9 +406,18 @@ namespace LongevityWorldCup.Website.Controllers
             }
 
             var requestFingerprint = CreateApplicationSubmissionFingerprint(applicantData);
-            await using var submissionLease = await _applicationSubmissionRetries
-                .AcquireAsync(submissionId, requestFingerprint, ct)
-                .ConfigureAwait(false);
+            ApplicationSubmissionRetryStore.Lease lease;
+            try
+            {
+                lease = await _applicationSubmissionRetries.AcquireAsync(submissionId, requestFingerprint, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (SubmissionRecoveryException)
+            {
+                Response.Headers.CacheControl = "no-store";
+                return StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+            await using var submissionLease = lease;
 
             if (submissionLease.HasFingerprintConflict)
             {
@@ -1101,13 +1110,20 @@ namespace LongevityWorldCup.Website.Controllers
                 return BadRequest("A valid application submission ID is required.");
             }
 
-            var completedResponse = await _applicationSubmissionRetries
-                .GetCompletedResponseAsync(submissionId, ct)
-                .ConfigureAwait(false);
+            try
+            {
+                var completedResponse = await _applicationSubmissionRetries
+                    .GetCompletedResponseAsync(submissionId, ct)
+                    .ConfigureAwait(false);
 
-            return completedResponse is null
-                ? NotFound(new { status = "pending" })
-                : Ok(completedResponse);
+                return completedResponse is null
+                    ? NotFound(new { status = "pending" })
+                    : Ok(completedResponse);
+            }
+            catch (SubmissionRecoveryException)
+            {
+                return StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
         }
 
         [HttpGet("/api/payments/stripe/checkout/{orderId}")]
