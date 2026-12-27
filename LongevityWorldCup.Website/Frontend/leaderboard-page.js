@@ -45,8 +45,6 @@ const leaderboardSearchFields = new Map();
 const flagTeamsByField = new WeakMap();
 const flagSearchRows = new Map();
 let filterCountSections;
-let athletesOrderedByPace;
-let athletesOrderedByBortzPace;
 const isAthleteDialogOnlyRuntime = runtimeRoot.dataset.athleteDialogOnly === 'true';
 let athleteResultsReady = false;
 let athleteResultsLoadPromise = null;
@@ -62,30 +60,6 @@ const currentSeasonStartDate = new Date(new Date().getFullYear(), 0, 1);
 // Capture this before opening a modal mutates the route. The skip itself is
 // deferred until the athlete snapshot supplies the portrait content ID.
 let initialAthleteSlugToSkipForGuessMyAge = getAthleteSlugToSkipFromURL();
-
-function orderByNumberDesc(items, selector) {
-    return [...items].sort((a, b) => {
-        const aValue = selector(a);
-        const bValue = selector(b);
-        const aRank = Number.isFinite(aValue) ? aValue : Number.NEGATIVE_INFINITY;
-        const bRank = Number.isFinite(bValue) ? bValue : Number.NEGATIVE_INFINITY;
-        return bRank - aRank;
-    });
-}
-
-function orderByNumberAsc(items, selector) {
-    return [...items].sort((a, b) => {
-        const aValue = selector(a);
-        const bValue = selector(b);
-        const aRank = Number.isFinite(aValue) ? aValue : Number.POSITIVE_INFINITY;
-        const bRank = Number.isFinite(bValue) ? bValue : Number.POSITIVE_INFINITY;
-        return aRank - bRank;
-    });
-}
-
-function findAthleteIndexByName(items, name) {
-    return items.findIndex(item => item && item.name === name);
-}
 
 function normalizeFlagKey(flag) {
     return window.LwcFlags.normalizeFlagKey(flag);
@@ -312,9 +286,8 @@ function assignBestRankCandidates(athletes) {
     );
 
     assignRankedBestCandidates(
-        orderByNumberDesc(
-            rows.filter(athlete => Number.isFinite(athlete.phenoPaceOfAging)),
-            athlete => -athlete.phenoPaceOfAging),
+        rows.filter(athlete => Number.isFinite(athlete.phenoPaceOfAging))
+            .sort((a, b) => a.phenoPaceOfAging - b.phenoPaceOfAging),
         {
             leagueName: 'Pheno pace of aging',
             leagueLabel: 'Pheno pace of aging ranking',
@@ -323,13 +296,11 @@ function assignBestRankCandidates(athletes) {
         }
     );
 
+    const bortzPace = athlete => athlete.lowestBortzAge != null && athlete.chronoAtLowestBortzAge > 0
+        ? athlete.lowestBortzAge / athlete.chronoAtLowestBortzAge : null;
     assignRankedBestCandidates(
-        orderByNumberAsc(
-            rows.filter(athlete =>
-                athlete.lowestBortzAge != null &&
-                athlete.chronoAtLowestBortzAge != null &&
-                Number.isFinite(athlete.lowestBortzAge / athlete.chronoAtLowestBortzAge)),
-            athlete => athlete.lowestBortzAge / athlete.chronoAtLowestBortzAge),
+        rows.filter(athlete => Number.isFinite(bortzPace(athlete)))
+            .sort((a, b) => bortzPace(a) - bortzPace(b)),
         {
             leagueName: 'Bortz pace of aging',
             leagueLabel: 'Bortz pace of aging ranking',
@@ -1647,11 +1618,6 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     Number.isFinite(a.lastMonthRank) && a.rank < a.lastMonthRank;
             });
 
-            athletesOrderedByPace = orderByNumberAsc(athleteResults, a => a.phenoPaceOfAging);
-            athletesOrderedByBortzPace = orderByNumberAsc(
-                athleteResults.filter(a => a.lowestBortzAge != null && a.chronoAtLowestBortzAge != null && Number.isFinite(a.lowestBortzAge / a.chronoAtLowestBortzAge)),
-                a => a.lowestBortzAge / a.chronoAtLowestBortzAge
-            );
             assignBestRankCandidates(athleteResults);
             athleteResultsReady = true;
 
@@ -7353,14 +7319,13 @@ function getCompletedChronologicalAge(fullAthleteData, athleteData) {
     return Math.floor(athleteData.chronologicalAge);
 }
 
-function populateProfilePace(id, lowestAge, chronologicalAge, orderedAthletes, name) {
+function populateProfilePace(id, lowestAge, chronologicalAge, rank) {
     const pace = Number.isFinite(lowestAge) && Number.isFinite(chronologicalAge) && chronologicalAge > 0
         ? lowestAge / chronologicalAge : null;
     const available = Number.isFinite(pace);
     getRuntimeElementById(id + 'Container').hidden = !available;
     getRuntimeElementById(id).textContent = available ? pace.toFixed(2) : '';
-    const rank = available ? findAthleteIndexByName(orderedAthletes || [], name) + 1 : 0;
-    getRuntimeElementById(id + 'Rank').textContent = rank > 0 ? '#' + rank : '';
+    getRuntimeElementById(id + 'Rank').textContent = available && rank > 0 ? '#' + rank : '';
 }
 
 let profileEditTarget = null;
@@ -7497,8 +7462,9 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     getRuntimeElementById('ageReductionContainer').hidden = !Number.isFinite(athleteData.ageReduction);
     getRuntimeElementById('ageReductionPercent').textContent = Number.isFinite(athleteData.ageReductionPercent) ? athleteData.ageReductionPercent.toFixed(1) : '';
     getRuntimeElementById('ageReductionPercent').parentElement.hidden = !Number.isFinite(athleteData.ageReductionPercent);
-    populateProfilePace('bortzPaceOfAging', athleteData.lowestBortzAge, athleteData.chronoAtLowestBortzAge, athletesOrderedByBortzPace, athleteData.name);
-    populateProfilePace('paceOfAging', athleteData.lowestPhenoAge, athleteData.chronoAtLowestPhenoAge, athletesOrderedByPace, athleteData.name);
+    const paceRank = type => athleteData.bestRankCandidates?.find(candidate => candidate.leagueType === type)?.rank;
+    populateProfilePace('bortzPaceOfAging', athleteData.lowestBortzAge, athleteData.chronoAtLowestBortzAge, paceRank('bortz-pace'));
+    populateProfilePace('paceOfAging', athleteData.lowestPhenoAge, athleteData.chronoAtLowestPhenoAge, paceRank('pheno-pace'));
     renderAgeLanes({
         now: athleteData.chronologicalAge,
         bortz: ageLane(athleteData.lowestBortzAge, athleteData.bortzRankResult, athleteData.chronoAtLowestBortzAge),
