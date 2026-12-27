@@ -150,11 +150,11 @@ internal sealed partial class PluginQueries
     internal static RankPreview PreviewRank(PublicLeaderboardSnapshot field, string clock, double difference)
     {
         var pro = clock == "bortz";
-        var candidates = field.Athletes.Select(a => CompetitionRanking.UltimateCandidate(a.Row.Slug, a.Stats)).ToArray();
+        var candidates = field.Standings.Order;
         // Bracket every possible birthday using the website's own ordering.
-        var preview = CompetitionRanking.CalculateHypotheticalDifference(candidates, difference, DateTime.MinValue, pro);
+        var preview = CompetitionRanking.PreviewInOrder(candidates, difference, DateTime.MinValue, pro);
         var first = preview.Rank;
-        var last = CompetitionRanking.CalculateHypotheticalDifference(candidates, difference, DateTime.MaxValue, pro).Rank;
+        var last = CompetitionRanking.PreviewInOrder(candidates, difference, DateTime.MaxValue, pro).Rank;
         // Only a unique place has a single projected field. Prefer the website's
         // display names over the underlying names used to break ties.
         var projection = first != last ? null : preview with
@@ -164,12 +164,12 @@ internal sealed partial class PluginQueries
                 Name = PluginPrivacy.ForDisplay(field.Athletes[r.Rank < first ? r.Rank - 1 : r.Rank - 2].Row.DisplayName) ?? ""
             }).ToArray()
         };
-        var proCount = candidates.Count(c => c.HasBortz);
+        var proCount = field.Standings.ProCount;
         var preceding = pro ? 0 : proCount;
         var ahead = first > preceding + 1 ? ScoredRow(field.Athletes[first - 2].Row, "ultimate") : null;
         return new("rank", "Hypothetical Ultimate rank", Board, clock, difference,
             first, last, field.Athletes.Count + 1, pro ? "Pro" : "Amateur",
-            first - preceding, last - preceding, (pro ? proCount : candidates.Length - proCount) + 1,
+            first - preceding, last - preceding, (pro ? proCount : candidates.Count - proCount) + 1,
             ahead, difference - ahead?.Score,
             "Pro precedes Amateur. Equal differences are ordered by age, then name.",
             pro ? PluginEntry.Pro : PluginEntry.Amateur,

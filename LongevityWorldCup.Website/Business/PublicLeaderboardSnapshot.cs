@@ -21,7 +21,8 @@ public sealed class PublicLeaderboardSnapshot
     public IReadOnlyList<PublicAthlete> Athletes { get; }
     private readonly Dictionary<string, Lazy<IReadOnlyList<PublicAthlete>>> _leagueOrders;
     private readonly JsonArray _archivedProfiles;
-    internal IEnumerable<PhenoStatsCalculator.Result> Scores { get; }
+    internal ScoredRoster Standings { get; }
+    internal IEnumerable<PhenoStatsCalculator.Result> Scores => Standings.Scores.Values;
     internal IReadOnlyList<ArchivedProfile> Archives { get; }
     internal JsonArray Source { get; }
     internal DateTime AsOf { get; }
@@ -35,9 +36,9 @@ public sealed class PublicLeaderboardSnapshot
             .Where(profile => profile["Disqualification"] is JsonObject)
             .Select(profile => LeaderboardSnapshotBuilder.BuildArchivedProfile(profile, asOf))
             .OrderBy(profile => profile.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray();
-        var stats = PhenoStatsCalculator.BuildAll(athletes, asOf);
-        Scores = stats.Values;
-        var order = CompetitionRanking.RankUltimate(stats.Values);
+        Standings = new ScoredRoster(athletes, asOf);
+        var stats = Standings.Scores;
+        var order = Standings.Order;
         // Reuse the public snapshot's asset URLs, name selection and contact privacy policy.
         var rankedJson = new JsonArray(order.Select(candidate => (JsonNode)new JsonObject
         {

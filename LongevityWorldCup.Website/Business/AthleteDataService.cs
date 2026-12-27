@@ -2411,7 +2411,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     }
 
     private static void SaveCurrentPlacements(SqliteConnection sqlite, SqliteTransaction transaction,
-        Dictionary<string, int> current, Dictionary<string, double> currentAgeDiffs)
+        IReadOnlyDictionary<string, int> current, IReadOnlyDictionary<string, double> currentAgeDiffs)
     {
         using var command = sqlite.CreateCommand();
         command.Transaction = transaction;

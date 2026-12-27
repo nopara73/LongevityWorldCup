@@ -77,7 +77,7 @@ public partial class AthleteDataService
                 closest = oldRank;
                 displaced = other;
             }
-            if (displaced is not null || rank >= _current.Order.Length) return displaced;
+            if (displaced is not null || rank >= _current.Order.Count) return displaced;
 
             // Otherwise use the next row. Two newcomers cannot displace one another.
             var next = _current.Order[rank].Slug;

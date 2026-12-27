@@ -165,6 +165,10 @@ public sealed class AthletePublicationTests
         var tomorrow = source.GetPublicLeaderboard(day.AddDays(1));
         var next = tomorrow.Athletes.Single(a => a.Row.Slug == first.Row.Slug);
         Assert.True(next.Stats.ChronoAge > first.Stats.ChronoAge);
+        var directory = tomorrow.Standings.SocialDirectory;
+        var social = directory.Single(row => row.Slug == first.Row.Slug);
+        Assert.Equal(next.Row.Rank, social.CurrentRank);
+        Assert.Equal(Math.Round(next.Stats.ChronoAge!.Value, 2), social.ChronoAge);
         var images = factory.Services.GetRequiredService<AthleteOgImageService>();
         Assert.True(images.TryGetCurrentPayload(tomorrow, next.Row.Slug, null, out var originalCard));
 
@@ -176,6 +180,8 @@ public sealed class AthletePublicationTests
         var revised = source.GetPublicLeaderboard(day.AddDays(1));
         Assert.Equal("Updated name", revised.Athletes.Single(a => a.Row.Slug == first.Row.Slug).Row.DisplayName);
         Assert.NotEqual("Updated name", next.Source["DisplayName"]?.GetValue<string>());
+        Assert.Equal("Updated name", revised.Standings.SocialDirectory.Single(row => row.Slug == first.Row.Slug).Name);
+        Assert.NotEqual("Updated name", social.Name);
         Assert.True(images.TryGetCurrentPayload(revised, next.Row.Slug, null, out var updatedCard));
         Assert.Equal("Updated name", updatedCard.Name);
         Assert.NotEqual(originalCard.Signature, updatedCard.Signature);
