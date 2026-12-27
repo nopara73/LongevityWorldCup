@@ -1750,7 +1750,7 @@ const eventsPageAssets = document.currentScript.dataset;
             }, { once: true });
         }
 
-        function place(link){
+        function place(link, scrollTop = 0){
             const r = link.getBoundingClientRect();
             const vw = document.documentElement.clientWidth;
             const view = window.lwcVisibleFrame?.() || { top: 0, bottom: window.innerHeight };
@@ -1774,6 +1774,8 @@ const eventsPageAssets = document.currentScript.dataset;
             const useFullHeight = beside !== null || (bottomEdge < view.bottom && height > slot && card.classList.contains('is-compact'));
             card.style.maxHeight = `${Math.max(0, useFullHeight ? room : Math.min(room, Math.max(48, slot)))}px`;
             const cw = card.offsetWidth, ch = card.offsetHeight;
+            // Measuring the unconstrained card temporarily clears its scroll range.
+            card.scrollTop = scrollTop;
             const left = beside ?? Math.min(Math.max(8, r.left + Math.min(r.width, 160) / 2 - cw / 2), vw - cw - 8);
             const preferredTop = beside !== null ? r.top + (r.height - ch) / 2 : below ? r.bottom + 10 : r.top - 10 - ch;
             const top = Math.max(topEdge + 8, Math.min(preferredTop, bottomEdge - ch - 8));
@@ -1932,7 +1934,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 resetAfterViewportChange();
         }, { passive: true });
         window.addEventListener('resize', resetAfterViewportChange, { passive: true });
-        const refitOpenPreview = () => { if (anchor && !card.hidden) place(anchor); };
+        const refitOpenPreview = () => { if (anchor && !card.hidden) place(anchor, card.scrollTop); };
         window.addEventListener('lwc:sticky-header-change', refitOpenPreview);
         window.visualViewport?.addEventListener('resize', refitOpenPreview);
         document.addEventListener('visibilitychange', () => { if (document.hidden) { hide(true); suppressClickFor = null; } });
