@@ -2342,6 +2342,10 @@ public sealed partial class LongevitymaxxingChallengeService
                     PRIMARY KEY (ParticipantId, ChallengeDay)
                 );
 
+                CREATE INDEX IF NOT EXISTS IX_LongevitymaxxingCheckIns_DiscussionNotes
+                    ON LongevitymaxxingCheckIns (ParticipantId, ChallengeDay)
+                    WHERE Note IS NOT NULL AND TRIM(Note) <> '';
+
                 CREATE TABLE IF NOT EXISTS LongevitymaxxingCheckInImages (
                     ParticipantId TEXT NOT NULL,
                     ChallengeDay INTEGER NOT NULL,
@@ -3021,38 +3025,37 @@ public sealed partial class LongevitymaxxingChallengeService
         return _db.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                $"""
+            // Start at the much smaller set of discussion openings. SQLite keeps
+            // this join order even on a new database without index statistics.
+            cmd.CommandText = $"""
+                WITH Openings AS (
+                    SELECT ParticipantId, ChallengeDay FROM LongevitymaxxingCheckIns
+                    WHERE Note IS NOT NULL AND TRIM(Note) <> ''
+                    UNION
+                    SELECT ParticipantId, ChallengeDay FROM LongevitymaxxingCheckInImages
+                    UNION
+                    SELECT ParticipantId, ChallengeDay FROM LongevitymaxxingAdviceRequests
+                    WHERE Status IN ('published', 'withdrawn')
+                )
                 SELECT p.Id, p.DisplayName, c.ChallengeDay, c.ChallengeDate, c.Note,
                        COALESCE(c.DiscussionUpdatedAtUtc, c.UpdatedAtUtc),
-                       COUNT(r.Id),
-                       MAX(r.CreatedAtUtc),
+                       (SELECT COUNT(*) FROM LongevitymaxxingDiscussionReplies r
+                        WHERE r.PostParticipantId = c.ParticipantId AND r.PostChallengeDay = c.ChallengeDay),
+                       (SELECT MAX(r.CreatedAtUtc) FROM LongevitymaxxingDiscussionReplies r
+                        WHERE r.PostParticipantId = c.ParticipantId AND r.PostChallengeDay = c.ChallengeDay),
                        a.Status IS 'published' AND a.ActiveAdviceReplyId IS NULL,
                        CASE a.Status WHEN 'published' THEN a.Story WHEN 'withdrawn' THEN '' END,
                        a.Status IS 'published' OR a.Status IS 'withdrawn',
                        c.CheckedInAtUtc >= @publicNotesStart
-                FROM LongevitymaxxingCheckIns c
-                JOIN LongevitymaxxingParticipants p ON p.Id = c.ParticipantId
+                FROM Openings o
+                CROSS JOIN LongevitymaxxingCheckIns c
+                  ON c.ParticipantId = o.ParticipantId AND c.ChallengeDay = o.ChallengeDay
+                CROSS JOIN LongevitymaxxingParticipants p ON p.Id = c.ParticipantId
                 LEFT JOIN LongevitymaxxingAdviceRequests a
                   ON a.ParticipantId = c.ParticipantId AND a.ChallengeDay = c.ChallengeDay
-                LEFT JOIN LongevitymaxxingDiscussionReplies r
-                  ON r.PostParticipantId = c.ParticipantId
-                 AND r.PostChallengeDay = c.ChallengeDay
                 WHERE p.ConfirmedAtUtc IS NOT NULL
-                  {(postParticipantId is null ? "" : "AND c.ParticipantId = @postParticipantId AND c.ChallengeDay = @challengeDay")}
-                  {(publicOnly ? "AND c.CheckedInAtUtc >= @publicNotesStart" : "")}
-                  AND (
-                    (c.Note IS NOT NULL AND TRIM(c.Note) <> '')
-                    OR EXISTS (
-                        SELECT 1
-                        FROM LongevitymaxxingCheckInImages i
-                        WHERE i.ParticipantId = c.ParticipantId
-                          AND i.ChallengeDay = c.ChallengeDay
-                    )
-                    OR a.Status IN ('published', 'withdrawn')
-                  )
-                GROUP BY p.Id, p.DisplayName, c.ChallengeDay, c.ChallengeDate, c.Note,
-                         COALESCE(c.DiscussionUpdatedAtUtc, c.UpdatedAtUtc);
+                  {(postParticipantId is null ? "" : "AND o.ParticipantId = @postParticipantId AND o.ChallengeDay = @challengeDay")}
+                  {(publicOnly ? "AND c.CheckedInAtUtc >= @publicNotesStart" : "")};
                 """;
             if (postParticipantId is not null)
             {
@@ -3138,18 +3141,16 @@ public sealed partial class LongevitymaxxingChallengeService
         return _db.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                $"""
+            cmd.CommandText = $"""
                 SELECT post.Id, post.Kind, post.ParticipantId, participant.DisplayName,
-                       post.OccurredDate, post.OccurredAtUtc, COUNT(reply.Id), MAX(reply.CreatedAtUtc),
+                       post.OccurredDate, post.OccurredAtUtc,
+                       (SELECT COUNT(*) FROM LongevitymaxxingDiscussionSystemPostReplies reply WHERE reply.PostId = post.Id),
+                       (SELECT MAX(reply.CreatedAtUtc) FROM LongevitymaxxingDiscussionSystemPostReplies reply WHERE reply.PostId = post.Id),
                        post.SourceEventId, post.AnnouncementText
                 FROM LongevitymaxxingDiscussionSystemPosts post
                 JOIN LongevitymaxxingParticipants participant ON participant.Id = post.ParticipantId
-                LEFT JOIN LongevitymaxxingDiscussionSystemPostReplies reply ON reply.PostId = post.Id
                 WHERE participant.ConfirmedAtUtc IS NOT NULL
-                  {(postId is null ? "" : "AND post.Id = @postId")}
-                GROUP BY post.Id, post.Kind, post.ParticipantId, participant.DisplayName,
-                         post.OccurredDate, post.OccurredAtUtc, post.SourceEventId, post.AnnouncementText;
+                  {(postId is null ? "" : "AND post.Id = @postId")};
                 """;
             if (postId is not null)
                 Add(cmd, "@postId", postId);
