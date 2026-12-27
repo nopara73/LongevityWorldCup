@@ -1224,6 +1224,8 @@ public sealed class AestheticSystemBrowserTests(
             "misc-pages/about.html" or "misc-pages/ruleset.html" or "privacy-policy.html"
                 => condition with { Source = "misc-pages/history.html" },
             "css/homepage-first-screen.css" => condition with { Source = "css/leaderboard-podium.css" },
+            // The final standings restyle the same narrow history table at the reading boundaries.
+            "css/history-timeline.css" => condition with { Source = "css/documentation-reading.css" },
             "css/lmx-discussion.css" => condition with { Source = "css/longevitymaxxing.css" },
             _ => condition
         });

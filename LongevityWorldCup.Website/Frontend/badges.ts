@@ -338,11 +338,27 @@ function pickBackgroundForServerBadge(b: ServerBadge): string {
     return LEGACY_BG.default;
 }
 
+// The final tables published on /history, by season: how many places each lists.
+// A season leads to its table only once that table is there; until then its badge
+// and highlight keep explaining themselves.
+const FINAL_STANDINGS: Readonly<Record<number, number>> = { 2025: 20 };
+
+function finalStandingsUrl(season: unknown, place: unknown): string | null {
+    const year = Number(season);
+    const rank = Number(place);
+    const listed = FINAL_STANDINGS[year];
+    if (!listed || !Number.isInteger(rank) || rank < 1 || rank > listed) return null;
+    return `/history#season-${year}-rank-${rank}`;
+}
+
 // Optional link target (when clicking a medal/badge)
 function pickClickUrl(b: ServerBadge, athlete?: BadgeAthlete | null): string | null {
     const label = getLabel(b);
     const cat = (getCat(b) || '').toLowerCase();
     const val = getVal(b);
+
+    const season = getSeasonBadgeYear(label);
+    if (season !== null) return finalStandingsUrl(season, getPlace(b));
 
     if (label === 'Age reduction') {
         if (cat === 'global') return '/';
@@ -759,7 +775,7 @@ function describeServerBadge(b: ServerBadge, athlete: BadgeAthlete): RenderedBad
     }
     const tooltip = makeTooltipFromServerBadge(b, athlete);
     const url = pickClickUrl(b, athlete);
-    const ariaLabel = url ? tooltip + '. Open league' : tooltip;
+    const ariaLabel = url ? tooltip + (year !== null ? '. Open final standings' : '. Open league') : tooltip;
     return {
         order: computeOrder(b),
         searchText: tooltip,
@@ -1667,11 +1683,77 @@ if (!window.LwcBadges) {
     window.addEventListener('pagehide', clearBadgeMotion);
 }
 
+/* =========================
+   Back from the final standings
+   =========================
+   A season badge or result leads away to its final table. Back should land on
+   what was pressed. A page restored whole keeps that focus; one rebuilt on Back
+   (the profile reopens, the highlights render again) is told which link it was
+   by its own history entry, and focuses it once it has been drawn again. */
+const STANDINGS_RETURN = 'lwcStandingsReturn';
+const isStandingsHref = (href: string | null): href is string => !!href && /^\/history#season-\d{4}-rank-[1-9]\d*$/.test(href);
+
+function topHistory(): History | null {
+    try { return window.top?.history ?? null; } catch { return null; }
+}
+
+if (!window.__lwcStandingsReturnBound) {
+    window.__lwcStandingsReturnBound = true;
+    document.addEventListener('click', event => {
+        const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+        const history = link ? topHistory() : null;
+        if (!link || !history) return;
+        const href = link.getAttribute('href');
+        const remembered = (history.state as Record<string, unknown> | null)?.[STANDINGS_RETURN];
+        if (isStandingsHref(href) ? remembered === href : !remembered) return;
+        history.replaceState({ ...(history.state as object | null), [STANDINGS_RETURN]: isStandingsHref(href) ? href : null }, '');
+    }, true);
+
+    const returning = (() => {
+        try {
+            const top = window.top!;
+            const entry = top.performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+            const href = (top.history.state as Record<string, unknown> | null)?.[STANDINGS_RETURN];
+            return entry?.type === 'back_forward' && typeof href === 'string' && isStandingsHref(href) ? href : null;
+        } catch { return null; }
+    })();
+    if (returning) {
+        const shown = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest('[hidden], [inert], [aria-hidden="true"]');
+        const find = () => Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]'))
+            .find(a => a.getAttribute('href') === returning && shown(a));
+        const land = (link: HTMLAnchorElement) => {
+            watcher.disconnect();
+            window.clearTimeout(giveUp);
+            // Let the reopened profile or list take its own first focus, then return to the link.
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                if (!link.isConnected || !shown(link)) return;
+                link.focus({ preventScroll: true });
+                link.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+                const history = topHistory();
+                if (history) history.replaceState({ ...(history.state as object | null), [STANDINGS_RETURN]: null }, '');
+            }));
+        };
+        const watcher = new MutationObserver(() => { const link = find(); if (link) land(link); });
+        const giveUp = window.setTimeout(() => watcher.disconnect(), 10000);
+        const ready = () => {
+            const link = find();
+            if (link) land(link);
+            else watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'inert', 'style', 'class'] });
+        };
+        if (document.body) ready(); else document.addEventListener('DOMContentLoaded', ready, { once: true });
+        // Interacting first means the reader has moved on.
+        for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
+            window.addEventListener(type, () => { watcher.disconnect(); window.clearTimeout(giveUp); }, { once: true, passive: true });
+        }
+    }
+}
+
 window.computeBadges = window.computeBadges || function () {};
 window.pickIconForServerBadge = pickIconForServerBadge;
 window.pickBackgroundForServerBadge = pickBackgroundForServerBadge;
 window.makeTooltipFromServerBadge = makeTooltipFromServerBadge;
 window.pickClickUrl = pickClickUrl;
+window.finalStandingsUrl = finalStandingsUrl;
 window.getBadgeFamilyClass = getBadgeFamilyClass;
 window.getBadgeRarity = getBadgeRarity;
 window.styleWithBadgeVars = styleWithBadgeVars;

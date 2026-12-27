@@ -276,6 +276,56 @@ interface Window {
         window.LwcHistoryTimeline = { refresh: schedule };
     }
 
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
-    else start();
+    // A season badge or result leads to /history#season-2025-rank-3: that athlete's
+    // row in the season's final table. As #rank-N does on the board, the row is
+    // marked and arrives with context above it: the season's own heading when the
+    // table fits that far, otherwise as much of the table as ends on screen, and at
+    // least the athlete just ahead.
+    let markedStanding: HTMLElement | null = null;
+    function landOnStanding(arriving: boolean, pulse = true): void {
+        let id = "";
+        try { id = decodeURIComponent(window.location.hash.slice(1)); } catch { /* not a standing */ }
+        const row = /^season-\d{4}-rank-[1-9]\d*$/.test(id) ? document.getElementById(id) : null;
+        if (row !== markedStanding) {
+            markedStanding?.removeAttribute("aria-current");
+            markedStanding?.classList.remove("is-landing");
+            row?.setAttribute("aria-current", "location");
+            markedStanding = row;
+        }
+        if (!row || !arriving || !row.getClientRects().length) return;
+        row.style.scrollMarginTop = "";
+        const inset = parseFloat(getComputedStyle(row).scrollMarginTop) || 0;
+        const padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+        const box = row.getBoundingClientRect();
+        const room = document.documentElement.clientHeight - padding - inset - box.height;
+        const heading = row.closest(".documentation-timeline-entry")?.querySelector("h3");
+        const above = row.previousElementSibling;
+        const toHeading = heading ? box.top - heading.getBoundingClientRect().top : Infinity;
+        const sheet = row.closest(".documentation-table")?.getBoundingClientRect();
+        const toAbove = above ? box.top - above.getBoundingClientRect().top : 0;
+        const toFill = sheet ? room + box.height - (sheet.bottom - box.top) - 16 : 0;
+        const context = toHeading <= room * 0.8 ? toHeading : Math.min(Math.max(toAbove, toFill), Math.max(0, room));
+        row.style.scrollMarginTop = `${inset + context}px`;
+        row.scrollIntoView({ block: "start", inline: "nearest", behavior: "instant" });
+        if (!pulse) return;
+        row.classList.remove("is-landing");
+        if (!reduced.matches) {
+            void row.offsetWidth;
+            row.classList.add("is-landing");
+        }
+    }
+    function startStandings(): void {
+        landOnStanding(true);
+        // Prints and fonts above can still change the page's height as it loads.
+        let moved = false;
+        const stay = (): void => { moved = true; };
+        for (const type of ["wheel", "touchstart", "keydown", "pointerdown"]) window.addEventListener(type, stay, { once: true, passive: true });
+        window.addEventListener("load", () => { if (!moved) landOnStanding(true, false); }, { once: true });
+        window.addEventListener("hashchange", () => landOnStanding(true));
+        window.addEventListener("pageshow", () => landOnStanding(false));
+    }
+
+    const begin = (): void => { start(); startStandings(); };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", begin, { once: true });
+    else begin();
 })();

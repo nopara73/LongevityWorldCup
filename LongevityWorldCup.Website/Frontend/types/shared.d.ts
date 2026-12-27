@@ -610,9 +610,11 @@ interface Window {
         options?: unknown
     ): string;
     pickClickUrl?(badge: ServerBadge, athlete?: BadgeAthlete | null): string | null;
+    finalStandingsUrl?(season: unknown, place: unknown): string | null;
     getBadgeFamilyClass?(badge: ServerBadge): string;
     styleWithBadgeVars?(style: string): string;
     __lwcBadgeTipBound?: boolean;
+    __lwcStandingsReturnBound?: boolean;
     __lwcBadgeLightBound?: boolean;
     getBadgeRarity?(badge: ServerBadge): 'legendary' | 'rare' | '';
     lwcVisibleFrame: () => { top: number; bottom: number };
