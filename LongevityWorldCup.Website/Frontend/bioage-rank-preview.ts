@@ -360,20 +360,25 @@ declare global {
         gap: number;
     }
 
+    function isUpdatingAthlete(row: RankRow, owner: BioageRankPreviewOptions['updating']): boolean {
+        if (!owner) return false;
+        const slug = typeof owner.AthleteSlug === 'string' && owner.AthleteSlug.trim();
+        return slug
+            ? slug.toLowerCase().replace(/-/g, '_') === row.slug?.trim().toLowerCase().replace(/-/g, '_')
+            : owner.Name === row.name;
+    }
+
     function closestBloodwork(rows: RankRow[], clock: BioageRankClock, options: BioageRankPreviewOptions) {
         const measurements = options.measurements;
         const keys = clock === 'pheno' ? phenoKeys : bortzKeys;
         if (!measurements || !hasFiniteProperties(measurements, keys)) return null;
 
         // Use published places, before inserting You. An update must never match its owner.
-        const owner = options.updating;
-        const field = rows.filter(row => !row.isYou).slice(0, 100);
+        const field = rows.slice(0, 100);
         const candidates = field.flatMap((row, index) => {
             const draw: Partial<BortzBiomarkerSet> | undefined = clock === 'pheno' ? row.phenoDraw : row.bortzDraw;
             if (!row.slug || !row.displayName || !draw?.Date) return [];
-            if (owner && (typeof owner.AthleteSlug === 'string' && owner.AthleteSlug
-                ? owner.AthleteSlug.replace(/_/g, '-') === row.slug.replace(/_/g, '-')
-                : owner.Name === row.name)) return [];
+            if (isUpdatingAthlete(row, options.updating)) return [];
             return [{ row, draw, rank: index + 1 }];
         });
         if (candidates.length < 2) return null;
@@ -825,22 +830,29 @@ declare global {
                 var summaries = athletes.map(mapAthlete).filter(function (athlete): athlete is RankRow {
                     return athlete !== null;
                 });
-                var field = summaries.filter(function (athlete: RankRow) {
+                const compare = compareByClock(clock);
+                const published = summaries.filter(function (athlete: RankRow) {
                     var value = clock === 'bortz' ? athlete.bortzAgeReduction : athlete.ageReduction;
                     return Number.isFinite(value);
-                });
+                }).sort(compare);
 
-                var you: RankRow = {
-                    name: 'You',
+                // A new result replaces the entrant's own place in the preview.
+                // Keep the published order intact for the bloodwork comparison.
+                const matches = options.updating ? published.filter(row => isUpdatingAthlete(row, options.updating)) : [];
+                // A legacy selection without a slug can have more than one namesake.
+                const prior = matches.length === 1 ? matches[0] : undefined;
+                const you: RankRow = {
+                    name: prior?.name ?? 'You',
                     displayName: 'You',
                     dateOfBirth: options.dateOfBirth,
                     ageReduction: clock === 'pheno' ? ageReduction : null,
                     bortzAgeReduction: clock === 'bortz' ? ageReduction : null,
                     isYou: true
                 };
-                var rows = field.concat([you]).sort(compareByClock(clock));
-                var youIndex = rows.indexOf(you);
-                if (youIndex < 0) throw new Error('Unable to place rank preview row.');
+                const rows = published.filter(row => row !== prior);
+                const next = rows.findIndex(row => compare(you, row) < 0);
+                const youIndex = next < 0 ? rows.length : next;
+                rows.splice(youIndex, 0, you);
 
                 var rank = youIndex + 1;
                 var rankedFieldSize = rows.length;
@@ -848,7 +860,7 @@ declare global {
                 const team = flagImpact(projectFlag(summaries, you, clock, invitedFlag()));
                 target.innerHTML = (team ? '<div class="flag-impact">' + team + '</div>' : '')
                     + buildHtml(clock, rank, rankedFieldSize, topPercent, rows, youIndex)
-                    + bloodworkHtml(rows, clock, options);
+                    + bloodworkHtml(published, clock, options);
                 installAvatarFallbacks(target);
                 target.setAttribute('aria-busy', 'false');
                 playRankReveal(target, renderToken);

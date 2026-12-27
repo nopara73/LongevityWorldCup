@@ -52,6 +52,25 @@ public sealed class BioageRankPreviewBrowserTests(
         var markers = match.Locator("tbody th");
         await Assertions.Expect(markers.First).ToContainTextAsync(closest);
         await Assertions.Expect(markers.Last).ToContainTextAsync(widest);
+
+        // A returning athlete gets one preview position. Their published panel
+        // still belongs to the comparison field, but cannot be their own match.
+        await page.EvaluateAsync("""
+            async clock => {
+                const {values} = window.LwcBioageFlow.readMeasuredPanel(clock, 60);
+                const field = await window.getSharedAthletes();
+                const current = { ...field[0], Name: 'Returning', AthleteSlug: 'current_athlete',
+                    Biomarkers: [{ ...values, Date: '2026-02-02' }] };
+                window.getSharedAthletes = async () => [current, ...field];
+                await window.LwcBioAgeRankPreview.render(clock + 'AgeRankPreview', {
+                    clock, measurements: values, ageReduction: 1000, dateOfBirth: new Date(1966, 1, 2),
+                    updating: { Name: 'Previous name', AthleteSlug: 'Current-Athlete' }
+                });
+            }
+            """, clock);
+        await Assertions.Expect(page.Locator(".bioage-rank-meta")).ToContainTextAsync("4 of 4");
+        await Assertions.Expect(match.Locator("a")).ToHaveAttributeAsync("href", $"/athlete/{expected}");
+        await Assertions.Expect(match.Locator("details")).ToContainTextAsync("all 4");
     }
 
     [Theory]
