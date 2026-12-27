@@ -28,7 +28,9 @@ public sealed partial class SiteStatisticsService : IHostedService
     private const string EffectiveReferrerSql = "CASE WHEN s.SessionHash IS NULL THEN e.ReferrerDomain ELSE s.FirstReferrerDomain END";
     private const string EffectiveSourceSql = "stats_source(coalesce(s.FirstSource, e.Source), " + EffectiveReferrerSql + ", s.FirstUtmSource)";
     private const string EffectiveAiProviderSql = "stats_ai_provider(" + EffectiveReferrerSql + ", s.FirstUtmSource)";
-    private const string SourceFilterSql = "(@source = '' OR (" + EffectiveSourceSql + ") = @source OR 'ai:' || (" + EffectiveAiProviderSql + ") = @source)";
+    private const string SourceFilterSql =
+        "(@source = '' OR @source = CASE WHEN substr(@source, 1, 3) = 'ai:' " +
+        "THEN 'ai:' || " + EffectiveAiProviderSql + " ELSE " + EffectiveSourceSql + " END)";
     private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(1);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan DefaultDashboardRange = TimeSpan.FromDays(30);
@@ -189,8 +191,10 @@ public sealed partial class SiteStatisticsService : IHostedService
 
             var events = ReadDashboardEvents(sqlite, from, now, query, limit);
             var previousEvents = ReadDashboardEvents(sqlite, previousFrom, from, query, limit);
-            var trafficSummary = ReadTrafficSummary(sqlite, from, now, previousFrom, from, query);
-            var aiReferrals = ReadAiReferrals(sqlite, from, now, query);
+            var previousTotals = ReadTrafficTotals(sqlite, previousFrom, from, query);
+            PrepareTrafficWindow(sqlite, from, now, query);
+            var trafficSummary = ReadTrafficSummary(sqlite, previousTotals);
+            var aiReferrals = ReadAiReferrals(sqlite, from, now);
 
             var filters = new SiteStatisticsDashboardFilters(
                 Range: string.IsNullOrWhiteSpace(query.Range) ? "30d" : query.Range!,
@@ -258,8 +262,7 @@ public sealed partial class SiteStatisticsService : IHostedService
             };
             using var sqlite = new SqliteConnection(options.ToString());
             sqlite.Open();
-            sqlite.CreateFunction<string?, string?, string?, string>("stats_source", NormalizeSource, isDeterministic: true);
-            sqlite.CreateFunction<string?, string?, string?>("stats_ai_provider", (host, tag) => AiReferralPolicy.Classify(host, tag)?.Provider, isDeterministic: true);
+            RegisterDashboardSources(sqlite);
 
             // Microsoft.Data.Sqlite executes queries synchronously. Stop even a long
             // aggregation when its requester disconnects, leaving other connections alone.
@@ -279,6 +282,31 @@ public sealed partial class SiteStatisticsService : IHostedService
         {
             _dashboardGate.Release();
         }
+    }
+
+    private static void RegisterDashboardSources(SqliteConnection sqlite)
+    {
+        // Keep repeated acquisition values local to this read and cap the number
+        // of distinct keys supplied by clients.
+        const int limit = 256;
+        var sources = new Dictionary<(string?, string?, string?), string>();
+        var providers = new Dictionary<(string?, string?), string?>();
+        sqlite.CreateFunction<string?, string?, string?, string>("stats_source", (source, host, tag) =>
+        {
+            var key = (source, host, tag);
+            if (sources.TryGetValue(key, out var value)) return value;
+            value = NormalizeSource(source, host, tag);
+            if (sources.Count < limit) sources.Add(key, value);
+            return value;
+        }, isDeterministic: true);
+        sqlite.CreateFunction<string?, string?, string?>("stats_ai_provider", (host, tag) =>
+        {
+            var key = (host, tag);
+            if (providers.TryGetValue(key, out var value)) return value;
+            value = AiReferralPolicy.Classify(host, tag)?.Provider;
+            if (providers.Count < limit) providers.Add(key, value);
+            return value;
+        }, isDeterministic: true);
     }
 
     private static DashboardEventPageResult ReadDashboardEvents(
@@ -378,64 +406,66 @@ public sealed partial class SiteStatisticsService : IHostedService
             events, new SiteStatisticsDashboardEventPage(HasMore: nextCursor is not null, NextCursor: nextCursor));
     }
 
-    private static SiteStatisticsTrafficSummary ReadTrafficSummary(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        DateTimeOffset previousFrom,
-        DateTimeOffset previousTo,
-        SiteStatisticsDashboardQuery query)
+    private static SiteStatisticsTrafficSummary ReadTrafficSummary(SqliteConnection sqlite, SiteStatisticsTrafficTotals previousTotals)
     {
-        var sessionStats = ReadTrafficSessionStats(sqlite, from, to, query);
-
+        var (totals, clean, quality) = ReadTrafficSessionStats(sqlite);
         return new SiteStatisticsTrafficSummary(
-            Totals: ReadTrafficTotals(sqlite, from, to, query),
-            PreviousTotals: ReadTrafficTotals(sqlite, previousFrom, previousTo, query),
-            CleanTotals: BuildCleanTrafficTotals(sessionStats),
-            Quality: BuildTrafficQuality(sessionStats),
-            Daily: ReadDailyTraffic(sqlite, from, to, query),
-            TopPages: ReadTopPages(sqlite, from, to, query),
-            Sources: ReadTrafficBreakdown(sqlite, from, to, query, EffectiveSourceSql),
-            Referrers: ReadTrafficBreakdown(
-                sqlite,
-                from,
-                to,
-                query,
-                "coalesce(nullif(s.FirstReferrerDomain, ''), nullif(e.ReferrerDomain, ''), 'direct')"),
-            Devices: ReadTrafficBreakdown(sqlite, from, to, query, "coalesce(nullif(e.DeviceClass, ''), 'unknown')"),
-            Browsers: ReadTrafficBreakdown(sqlite, from, to, query, "coalesce(nullif(e.BrowserFamily, ''), 'unknown')"),
-            Outcomes: ReadTrafficOutcomes(sqlite, from, to, query));
+            Totals: totals,
+            PreviousTotals: previousTotals,
+            CleanTotals: clean,
+            Quality: quality,
+            Daily: ReadDailyTraffic(sqlite),
+            TopPages: ReadTopPages(sqlite),
+            Sources: ReadTrafficBreakdown(sqlite, "Source"),
+            Referrers: ReadTrafficBreakdown(sqlite, "Referrer"),
+            Devices: ReadTrafficBreakdown(sqlite, "Device"),
+            Browsers: ReadTrafficBreakdown(sqlite, "Browser"),
+            Outcomes: ReadTrafficOutcomes(sqlite));
     }
 
-    private static SiteStatisticsTrafficOutcomes ReadTrafficOutcomes(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
+    // The connection lives for a single report. Filter and classify its current
+    // window once, and keep raw metadata and actor identifiers out of the projection.
+    private static void PrepareTrafficWindow(SqliteConnection sqlite, DateTimeOffset from, DateTimeOffset to,
         SiteStatisticsDashboardQuery query)
     {
         using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            $$"""
-            SELECT COUNT(*),
-                   COUNT(DISTINCT e.SessionHash),
-                   COALESCE(SUM(CASE WHEN e.EventName = 'calculator_result_generated' THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN e.EventName = 'challenge_signup_succeeded' THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN e.EventName = 'application_submit_succeeded' AND
-                       json_extract(CASE WHEN json_valid(e.MetadataJson) THEN e.MetadataJson ELSE '{}' END, '$.submissionKind') = 'full-application' THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN e.EventName = 'application_submit_succeeded' AND
-                       json_extract(CASE WHEN json_valid(e.MetadataJson) THEN e.MetadataJson ELSE '{}' END, '$.submissionKind') = 'result-upload' THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN e.EventName = 'application_submit_succeeded' AND
-                       json_extract(CASE WHEN json_valid(e.MetadataJson) THEN e.MetadataJson ELSE '{}' END, '$.submissionKind') = 'edit-request' THEN 1 ELSE 0 END), 0)
+        cmd.CommandText = $$"""
+            CREATE TEMP TABLE DashboardTraffic AS
+            SELECT e.SessionHash, substr(e.OccurredAtUtc, 1, 10) AS Day, e.EventName, e.Route,
+                   e.EventName IN ({{PageViewEventNamesSql}}) AS PageView,
+                   e.EventName IN ({{SuccessActionEventNamesSql}}) AS SuccessAction,
+                   CASE WHEN e.EventName = 'application_submit_succeeded' AND json_valid(e.MetadataJson)
+                        THEN json_extract(e.MetadataJson, '$.submissionKind') END AS SubmissionKind,
+                   {{EffectiveSourceSql}} AS Source,
+                   {{EffectiveAiProviderSql}} AS AiProvider,
+                   coalesce(nullif(s.FirstReferrerDomain, ''), nullif(e.ReferrerDomain, ''), 'direct') AS Referrer,
+                   coalesce(nullif(e.DeviceClass, ''), 'unknown') AS Device,
+                   coalesce(nullif(e.BrowserFamily, ''), 'unknown') AS Browser
             FROM SiteStatisticEvents e
             LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
             WHERE e.OccurredAtUtc >= @from
               AND e.OccurredAtUtc < @to
               AND (@flow = '' OR e.Flow = @flow)
               AND (@device = '' OR e.DeviceClass = @device)
-              AND {{SourceFilterSql}}
-              AND e.EventName IN ({{SuccessActionEventNamesSql}});
+              AND {{SourceFilterSql}};
             """;
         AddTrafficFilterParameters(cmd, from, to, query);
+        cmd.ExecuteNonQuery();
+    }
+
+    private static SiteStatisticsTrafficOutcomes ReadTrafficOutcomes(SqliteConnection sqlite)
+    {
+        using var cmd = sqlite.CreateCommand();
+        cmd.CommandText = """
+            SELECT COUNT(*), COUNT(DISTINCT SessionHash),
+                   COUNT(*) FILTER (WHERE EventName = 'calculator_result_generated'),
+                   COUNT(*) FILTER (WHERE EventName = 'challenge_signup_succeeded'),
+                   COUNT(*) FILTER (WHERE SubmissionKind = 'full-application'),
+                   COUNT(*) FILTER (WHERE SubmissionKind = 'result-upload'),
+                   COUNT(*) FILTER (WHERE SubmissionKind = 'edit-request')
+            FROM DashboardTraffic
+            WHERE SuccessAction;
+            """;
 
         using var reader = cmd.ExecuteReader();
         reader.Read();
@@ -485,32 +515,16 @@ public sealed partial class SiteStatisticsService : IHostedService
             : new SiteStatisticsTrafficTotals(0, 0, 0);
     }
 
-    private static IReadOnlyList<SiteStatisticsTrafficDailyPoint> ReadDailyTraffic(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query)
+    private static IReadOnlyList<SiteStatisticsTrafficDailyPoint> ReadDailyTraffic(SqliteConnection sqlite)
     {
         using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            $$"""
-            SELECT substr(e.OccurredAtUtc, 1, 10) AS Day,
-                   COUNT(DISTINCT e.SessionHash) AS Sessions,
-                   COALESCE(SUM(CASE WHEN e.EventName IN ({{PageViewEventNamesSql}}) THEN 1 ELSE 0 END), 0) AS PageViews,
-                   COUNT(*) AS Events,
-                   COUNT(DISTINCT CASE WHEN e.EventName IN ({{SuccessActionEventNamesSql}}) THEN e.SessionHash END) AS SuccessSessions,
-                   COALESCE(SUM(CASE WHEN e.EventName IN ({{SuccessActionEventNamesSql}}) THEN 1 ELSE 0 END), 0) AS SuccessActions
-            FROM SiteStatisticEvents e
-            LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-            WHERE e.OccurredAtUtc >= @from
-              AND e.OccurredAtUtc < @to
-              AND (@flow = '' OR e.Flow = @flow)
-              AND (@device = '' OR e.DeviceClass = @device)
-              AND {{SourceFilterSql}}
+        cmd.CommandText = """
+            SELECT Day, COUNT(DISTINCT SessionHash), SUM(PageView), COUNT(*),
+                   COUNT(DISTINCT SessionHash) FILTER (WHERE SuccessAction), SUM(SuccessAction)
+            FROM DashboardTraffic
             GROUP BY Day
             ORDER BY Day ASC;
             """;
-        AddTrafficFilterParameters(cmd, from, to, query);
 
         var points = new List<SiteStatisticsTrafficDailyPoint>();
         using var reader = cmd.ExecuteReader();
@@ -528,29 +542,15 @@ public sealed partial class SiteStatisticsService : IHostedService
         return points;
     }
 
-    private static IReadOnlyList<SiteStatisticsTrafficPage> ReadTopPages(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query)
+    private static IReadOnlyList<SiteStatisticsTrafficPage> ReadTopPages(SqliteConnection sqlite)
     {
         using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            $$"""
-            SELECT e.Route,
-                   e.SessionHash,
-                   COUNT(*) AS PageViews
-            FROM SiteStatisticEvents e
-            LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-            WHERE e.OccurredAtUtc >= @from
-              AND e.OccurredAtUtc < @to
-              AND e.EventName IN ({{PageViewEventNamesSql}})
-              AND (@flow = '' OR e.Flow = @flow)
-              AND (@device = '' OR e.DeviceClass = @device)
-              AND {{SourceFilterSql}}
-            GROUP BY e.Route, e.SessionHash;
+        cmd.CommandText = """
+            SELECT Route, SessionHash, COUNT(*)
+            FROM DashboardTraffic
+            WHERE PageView
+            GROUP BY Route, SessionHash;
             """;
-        AddTrafficFilterParameters(cmd, from, to, query);
 
         var pages = new Dictionary<string, MutableTrafficPage>(StringComparer.OrdinalIgnoreCase);
         using var reader = cmd.ExecuteReader();
@@ -576,32 +576,16 @@ public sealed partial class SiteStatisticsService : IHostedService
             .ToList();
     }
 
-    private static IReadOnlyList<SiteStatisticsTrafficBreakdown> ReadTrafficBreakdown(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query,
-        string labelSql)
+    private static IReadOnlyList<SiteStatisticsTrafficBreakdown> ReadTrafficBreakdown(SqliteConnection sqlite, string column)
     {
         using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            $$"""
-            SELECT {{labelSql}} AS Label,
-                   COUNT(DISTINCT e.SessionHash) AS Sessions,
-                   COALESCE(SUM(CASE WHEN e.EventName IN ({{PageViewEventNamesSql}}) THEN 1 ELSE 0 END), 0) AS PageViews,
-                   COUNT(*) AS Events
-            FROM SiteStatisticEvents e
-            LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-            WHERE e.OccurredAtUtc >= @from
-              AND e.OccurredAtUtc < @to
-              AND (@flow = '' OR e.Flow = @flow)
-              AND (@device = '' OR e.DeviceClass = @device)
-              AND {{SourceFilterSql}}
+        cmd.CommandText = $"""
+            SELECT {column} AS Label, COUNT(DISTINCT SessionHash) AS Sessions, SUM(PageView) AS PageViews, COUNT(*) AS Events
+            FROM DashboardTraffic
             GROUP BY Label
             ORDER BY Sessions DESC, PageViews DESC, Events DESC, Label ASC
             LIMIT 12;
             """;
-        AddTrafficFilterParameters(cmd, from, to, query);
 
         var rows = new List<SiteStatisticsTrafficBreakdown>();
         using var reader = cmd.ExecuteReader();
@@ -617,111 +601,59 @@ public sealed partial class SiteStatisticsService : IHostedService
         return rows;
     }
 
-    private static IReadOnlyList<TrafficSessionAggregate> ReadTrafficSessionStats(
-        SqliteConnection sqlite,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        SiteStatisticsDashboardQuery query)
+    private static (SiteStatisticsTrafficTotals Totals, SiteStatisticsTrafficTotals Clean, SiteStatisticsTrafficQuality Quality)
+        ReadTrafficSessionStats(SqliteConnection sqlite)
     {
         using var cmd = sqlite.CreateCommand();
-        cmd.CommandText =
-            $$"""
-            WITH filtered AS (
-                SELECT e.SessionHash,
-                       e.EventName,
-                       coalesce(nullif(e.Route, ''), 'unknown') AS Route
-                FROM SiteStatisticEvents e
-                LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-                WHERE e.OccurredAtUtc >= @from
-                  AND e.OccurredAtUtc < @to
-                  AND (@flow = '' OR e.Flow = @flow)
-                  AND (@device = '' OR e.DeviceClass = @device)
-                  AND {{SourceFilterSql}}
-            ),
-            session_totals AS (
-                SELECT SessionHash,
-                       COUNT(*) AS Events,
-                       COALESCE(SUM(CASE WHEN EventName IN ({{PageViewEventNamesSql}}) THEN 1 ELSE 0 END), 0) AS PageViews
-                FROM filtered
-                GROUP BY SessionHash
-            ),
-            route_pageviews AS (
-                SELECT SessionHash,
-                       Route,
-                       COUNT(*) AS PageViews
-                FROM filtered
-                WHERE EventName IN ({{PageViewEventNamesSql}})
-                GROUP BY SessionHash, Route
-            ),
-            session_routes AS (
-                SELECT SessionHash,
-                       COALESCE(MAX(PageViews), 0) AS LargestRepeatedPageViews
-                FROM route_pageviews
-                GROUP BY SessionHash
+        cmd.CommandText = """
+            WITH route_totals AS (
+                SELECT SessionHash, COUNT(*) AS Events, SUM(PageView) AS PageViews
+                FROM DashboardTraffic
+                GROUP BY SessionHash, coalesce(nullif(Route, ''), 'unknown')
             )
-            SELECT t.SessionHash,
-                   t.Events,
-                   t.PageViews,
-                   COALESCE(r.LargestRepeatedPageViews, 0) AS LargestRepeatedPageViews
-            FROM session_totals t
-            LEFT JOIN session_routes r ON r.SessionHash = t.SessionHash;
+            SELECT SUM(Events), SUM(PageViews), MAX(PageViews)
+            FROM route_totals
+            GROUP BY SessionHash;
             """;
-        AddTrafficFilterParameters(cmd, from, to, query);
 
-        var rows = new List<TrafficSessionAggregate>();
+        long sessions = 0, events = 0, pageViews = 0, topSessionEvents = 0;
+        long noisySessions = 0, noisyEvents = 0, noisyPageViews = 0;
+        long repeatedSessions = 0, pageViewDominantSessions = 0;
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
-            rows.Add(new TrafficSessionAggregate(
-                SessionHash: ReadString(reader, 0),
-                Events: reader.GetInt64(1),
-                PageViews: reader.GetInt64(2),
-                LargestRepeatedPageViews: reader.GetInt64(3)));
+            var count = reader.GetInt64(0);
+            var views = reader.GetInt64(1);
+            var repeated = reader.GetInt64(2) >= 20;
+            var pageViewDominant = views >= 20 && views / (double)count >= 0.6;
+
+            sessions++;
+            events += count;
+            pageViews += views;
+            topSessionEvents = Math.Max(topSessionEvents, count);
+            if (repeated) repeatedSessions++;
+            if (pageViewDominant) pageViewDominantSessions++;
+            if (repeated || pageViewDominant)
+            {
+                noisySessions++;
+                noisyEvents += count;
+                noisyPageViews += views;
+            }
         }
 
-        return rows;
-    }
-
-    private static SiteStatisticsTrafficTotals BuildCleanTrafficTotals(IReadOnlyList<TrafficSessionAggregate> sessionStats)
-    {
-        var clean = sessionStats.Where(static row => !IsNoisyTrafficSession(row)).ToList();
-        return new SiteStatisticsTrafficTotals(
-            Sessions: clean.Count,
-            PageViews: clean.Sum(static row => row.PageViews),
-            Events: clean.Sum(static row => row.Events));
-    }
-
-    private static SiteStatisticsTrafficQuality BuildTrafficQuality(IReadOnlyList<TrafficSessionAggregate> sessionStats)
-    {
-        var totalEvents = sessionStats.Sum(static row => row.Events);
-        var totalPageViews = sessionStats.Sum(static row => row.PageViews);
-        var topSessionEvents = sessionStats.Count == 0 ? 0 : sessionStats.Max(static row => row.Events);
-        var noisy = sessionStats.Where(static row => IsNoisyTrafficSession(row)).ToList();
-        var repeatedPageViewSessions = sessionStats.Count(static row => row.LargestRepeatedPageViews >= 20);
-        var pageViewDominantSessions = sessionStats.Count(static row =>
-            row.PageViews >= 20 && row.Events > 0 && row.PageViews / (double)row.Events >= 0.6);
-        var noisyPageViews = noisy.Sum(static row => row.PageViews);
-
-        return new SiteStatisticsTrafficQuality(
-            RawSessions: sessionStats.Count,
-            CleanSessions: Math.Max(0, sessionStats.Count - noisy.Count),
-            NoisySessions: noisy.Count,
+        var totals = new SiteStatisticsTrafficTotals(sessions, pageViews, events);
+        var clean = new SiteStatisticsTrafficTotals(sessions - noisySessions, pageViews - noisyPageViews, events - noisyEvents);
+        var quality = new SiteStatisticsTrafficQuality(
+            RawSessions: sessions,
+            CleanSessions: clean.Sessions,
+            NoisySessions: noisySessions,
             TopSessionEvents: topSessionEvents,
-            TopSessionShare: totalEvents == 0 ? 0 : topSessionEvents / (double)totalEvents,
-            RepeatedPageViewSessions: repeatedPageViewSessions,
+            TopSessionShare: events == 0 ? 0 : topSessionEvents / (double)events,
+            RepeatedPageViewSessions: repeatedSessions,
             PageViewDominantSessions: pageViewDominantSessions,
             NoisyPageViews: noisyPageViews,
-            NoisyPageViewShare: totalPageViews == 0 ? 0 : noisyPageViews / (double)totalPageViews);
-    }
-
-    private static bool IsNoisyTrafficSession(TrafficSessionAggregate row)
-    {
-        if (row.Events < 20)
-            return false;
-
-        return row.LargestRepeatedPageViews >= 20 ||
-               (row.Events >= 40 && row.Events > 0 && row.LargestRepeatedPageViews / (double)row.Events >= 0.6) ||
-               (row.PageViews >= 20 && row.Events > 0 && row.PageViews / (double)row.Events >= 0.6);
+            NoisyPageViewShare: pageViews == 0 ? 0 : noisyPageViews / (double)pageViews);
+        return (totals, clean, quality);
     }
 
     private async Task RecordEventAsync(SiteStatisticsEventRequest request, HttpContext? context, string? actorId, CancellationToken ct)
@@ -1696,12 +1628,6 @@ public sealed partial class SiteStatisticsService : IHostedService
         public HashSet<string> Sessions { get; } = new(StringComparer.Ordinal);
         public long PageViews { get; set; }
     }
-
-    private sealed record TrafficSessionAggregate(
-        string SessionHash,
-        long Events,
-        long PageViews,
-        long LargestRepeatedPageViews);
 
     private sealed record DashboardEventCursor(
         string OccurredAtUtc,
