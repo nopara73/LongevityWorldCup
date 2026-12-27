@@ -921,10 +921,7 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
         timer = setTimeout(skip, duration + 1500);
     };
     // A tall meter (enlarged text, short screens) starts once it fills enough of the view.
-    const observer = new IntersectionObserver(entries => {
-        if (entries.some(entry => entry.isIntersecting && (entry.intersectionRatio >= 0.6
-            || entry.intersectionRect.height >= (entry.rootBounds?.height || innerHeight) * 0.4))) run();
-    }, { threshold: [0, 0.25, 0.5, 0.6, 0.75, 1] });
+    const observer = window.lwcObserveVisiblePortion([status], { ratio: 0.6, viewportRatio: 0.4 }, run);
     if (growing) {
         status.dataset.poolPlayed = 'true';
         fill.style.width = fromWidth + '%';
@@ -938,7 +935,6 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
     document.addEventListener('visibilitychange', hidden);
     if (reduced?.addEventListener) reduced.addEventListener('change', skip);
     else reduced?.addListener?.(skip);
-    observer.observe(status);
 }
 
 window.addEventListener('DOMContentLoaded', adjustBitcoinAddressDisplay);

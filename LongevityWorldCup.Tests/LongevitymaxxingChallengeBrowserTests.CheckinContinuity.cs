@@ -9,6 +9,34 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
+    [Fact]
+    public async Task PendingCheckIn_KeepsItsProgressWhenReturningToTheTab()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await OpenDiscussionFeedAsync(context, LargeDiscussionFeedState(9));
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/longevitymaxxing/check-in", async route =>
+        {
+            await release.Task;
+            await route.FulfillAsync(new() { Status = 503, ContentType = "application/json", Body = "{}" });
+        });
+        var form = page.Locator("#lmxCheckinList .lmx-checkin-card").First;
+        var submit = form.Locator("button[type=submit]");
+        await form.Locator("textarea").First.FillAsync("An edited note.");
+        try
+        {
+            await submit.ClickAsync();
+            await submit.Locator(".lwc-wait-fill").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+            await submit.EvaluateAsync("e => window.checkInIndicator = e.querySelector('.lwc-wait-fill')");
+            await page.Locator("#lmxProfileTab").ClickAsync();
+            await page.Locator("#lmxCheckinTab").ClickAsync();
+            await Assertions.Expect(submit).ToHaveAttributeAsync("aria-busy", "true");
+            Assert.True(await submit.EvaluateAsync<bool>("e => e.querySelector('.lwc-wait-fill') === window.checkInIndicator"));
+        }
+        finally { release.TrySetResult(); }
+        await Assertions.Expect(submit.Locator(".lwc-wait-fill")).ToHaveCountAsync(0);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

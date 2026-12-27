@@ -619,6 +619,8 @@ interface Window {
     lwcPageHeaderInset?: (owner: Element) => number;
     lwcPopupBottom?: (owner: Element) => number;
     lwcFitSheetViewport?: (sheet: HTMLElement) => void;
+    lwcObserveVisiblePortion: (targets: Element[], options: { ratio: number; viewportRatio: number; header?: Element | null },
+        onVisible: (target: Element) => void) => { disconnect(): void };
     lwcVisibleOption?: (list: HTMLElement, option?: HTMLElement | null) => HTMLElement | null;
     lwcKeepPanelFocusVisible?: (panel: HTMLElement, active?: Element | null) => void;
     lwcKeepPanelWheel?: (event: WheelEvent) => void;

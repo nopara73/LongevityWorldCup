@@ -82,6 +82,46 @@ window.lwcKeepPanelWheel = event => {
     const limit = panel.scrollHeight - panel.clientHeight;
     if (event.deltaY < 0 ? panel.scrollTop <= 0 : panel.scrollTop >= limit - .5) event.preventDefault();
 };
+// IntersectionObserver reports crossings of element area ratios. For tall
+// content, also register the exact ratio that fills the required viewport
+// height. A fixed list of percentages can miss that crossing on scroll.
+window.lwcObserveVisiblePortion = (targets, { ratio, viewportRatio, header }, onVisible) => {
+    const heights = new Map();
+    let observer;
+    const observe = () => {
+        const required = innerHeight * viewportRatio;
+        const thresholds = new Set([ratio]);
+        for (const target of targets) {
+            const height = heights.get(target);
+            if (height * ratio > required) thresholds.add(required / height);
+        }
+        observer?.disconnect();
+        observer = new IntersectionObserver((entries, source) => {
+            for (const entry of entries) {
+                if (source !== observer) return;
+                if (entry.isIntersecting && (entry.intersectionRatio >= ratio ||
+                    entry.intersectionRect.height >= innerHeight * viewportRatio)) onVisible(entry.target);
+            }
+        }, { threshold: [...thresholds], rootMargin: `-${heights.get(header) || 0}px 0px 0px` });
+        for (const target of targets) observer.observe(target);
+    };
+    const sizes = new ResizeObserver(entries => {
+        for (const entry of entries) heights.set(entry.target, entry.borderBoxSize[0].blockSize);
+        observe();
+    });
+    if (header) sizes.observe(header, { box: 'border-box' });
+    for (const target of targets) sizes.observe(target, { box: 'border-box' });
+    window.addEventListener('resize', observe);
+    return {
+        disconnect() {
+            window.removeEventListener('resize', observe);
+            sizes.disconnect();
+            observer?.disconnect();
+            observer = null;
+        }
+    };
+};
+
 // Viewport units can shrink a list before its resize handler runs. Retain
 // the last revealed option while the reader hasn't scrolled away from it.
 const revealedOptions = new WeakMap();

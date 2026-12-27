@@ -825,7 +825,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     let discussionFeedGeneration = 0;
     let discussionFeedAcceptedGeneration = -1;
     let discussionFeedRefreshing = false;
-    let discussionFeedObserver: IntersectionObserver | null = null;
+    let watchDiscussionFeedEnd: ((enabled: boolean) => void) | undefined;
     let discussionFeedRestoredAnchor: { key: string; top: number } | null = null;
     let linkedDiscussionThread: ParticipantNote | null = null;
     let discussionNavigationGeneration = 0;
@@ -1432,12 +1432,23 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         requiredButton("lmxFeedNew").addEventListener("click", showNewDiscussionPosts);
         const sentinel = document.getElementById("lmxFeedSentinel");
         if (sentinel && typeof IntersectionObserver === "function") {
-            discussionFeedObserver = new IntersectionObserver(entries => {
-                if (entries.some(entry => entry.isIntersecting) && discussionFeedAutoBatches < DISCUSSION_AUTO_BATCHES &&
-                    !discussionFeedLoading && !discussionFeedError &&
-                    !Array.from(document.querySelectorAll("[aria-modal='true']")).some(dialog => dialog.getClientRects().length))
-                    void loadDiscussionFeed(false);
+            // Closing a modal need not move the sentinel. Ask for a fresh
+            // intersection so scrolling away during the alert cancels the load.
+            const resume = new MutationObserver(() => watchDiscussionFeedEnd?.(true));
+            const end = new IntersectionObserver(entries => {
+                resume.disconnect();
+                if (!entries.at(-1)?.isIntersecting || discussionFeedAutoBatches >= DISCUSSION_AUTO_BATCHES ||
+                    discussionFeedLoading || discussionFeedError) return;
+                const modal = Array.from(document.querySelectorAll("[aria-modal='true']")).find(dialog => dialog.getClientRects().length);
+                if (modal) resume.observe(modal, { attributeFilter: ["hidden", "open", "aria-modal", "class", "style"] });
+                else void loadDiscussionFeed(false);
             }, { rootMargin: "0px 0px 200px 0px" });
+            watchDiscussionFeedEnd = enabled => {
+                resume.disconnect();
+                end.disconnect();
+                end.takeRecords();
+                if (enabled) end.observe(sentinel);
+            };
         }
         window.addEventListener("pagehide", saveDiscussionFeedPosition);
         window.setInterval(() => {
@@ -1854,10 +1865,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const fresh = requiredButton("lmxFeedNew");
         fresh.hidden = !discussionFeedPending.size;
         fresh.querySelector("span")!.textContent = `New posts${discussionFeedPending.size ? ` · ${discussionFeedPending.size}` : ""}`;
-        const sentinel = document.getElementById("lmxFeedSentinel");
-        discussionFeedObserver?.disconnect();
-        if (sentinel && remaining && !discussionFeedLoading && !discussionFeedError && discussionFeedAutoBatches < DISCUSSION_AUTO_BATCHES)
-            discussionFeedObserver?.observe(sentinel);
+        watchDiscussionFeedEnd?.(remaining && !discussionFeedLoading && !discussionFeedError && discussionFeedAutoBatches < DISCUSSION_AUTO_BATCHES);
     }
 
     function discussionFeedAnchor(): { key: string; top: number } | null {
@@ -2375,7 +2383,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (typeof IntersectionObserver !== "function") return;
         const feed = document.getElementById("lmxNotes")!;
         let hover: {
-            article: HTMLElement; owner: string; started: number; observer: IntersectionObserver;
+            article: HTMLElement; owner: string; started: number; observer: { disconnect(): void };
             revision: number; seen: Set<string | null>;
         } | null = null;
         const cancel = () => {
@@ -2392,19 +2400,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (!article) return;
             // Remember which messages came into view, even in a thread taller than the screen.
             const seen = new Set<string | null>();
-            const header = document.getElementById("site-sticky-header")?.offsetHeight || 0;
-            const observer = new IntersectionObserver(entries => {
-                for (const entry of entries) {
-                    if (entry.isIntersecting && (entry.intersectionRatio >= .5 || entry.intersectionRect.height >= innerHeight / 2))
-                        seen.add((entry.target as HTMLElement).dataset.discussionReplyId ?? null);
-                }
-            }, { threshold: [.25, .5], rootMargin: `-${header}px 0px 0px` });
-            hover = { article, owner: participantState.participant.id, started: performance.now(), observer, revision: discussionReadRevision, seen };
-            article.querySelectorAll(".lmx-unread-message").forEach(reply => observer.observe(reply));
+            const targets = Array.from(article.querySelectorAll(".lmx-unread-message"));
             if (discussionUnread.get(article.dataset.feedKey!)?.hasOpeningMention) {
                 const opening = article.querySelector(".lmx-advice-context > p") ?? article.querySelector(":scope > p, .lmx-advice-story > p");
-                if (opening) observer.observe(opening);
+                if (opening) targets.push(opening);
             }
+            if (!targets.length) return;
+            const observer = window.lwcObserveVisiblePortion(targets, {
+                ratio: .5, viewportRatio: .5, header: document.getElementById("site-sticky-header")
+            }, target => seen.add((target as HTMLElement).dataset.discussionReplyId ?? null));
+            hover = { article, owner: participantState.participant.id, started: performance.now(), observer, revision: discussionReadRevision, seen };
         });
         // Only crossing the outer thread boundary counts. Keep clicks and drags separate.
         feed.addEventListener("pointerleave", event => {
@@ -4281,6 +4286,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const row = publicState?.leaderboard.find(candidate => candidate.participantId === participantState?.participant.id);
         const limit = row?.characterAllowance?.limit ?? 146 + Math.min(154, Math.max(0, row?.totalPoints || 0));
         return Math.max(limit, originalBody.length);
+    }
+
+    // The wait indicator belongs to the current request. Keep both the
+    // busy state and its child nodes intact when the same button refreshes.
+    function updateButtonBusy(button: HTMLButtonElement, busy: boolean): void {
+        const value = busy ? "true" : null;
+        if (button.ariaBusy !== value) button.ariaBusy = value;
     }
 
     function updateControlText(element: HTMLElement, value: string): void {
@@ -7166,15 +7178,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         updatePhotoPickerControls(form, savingThisDay);
         if (button) {
             button.disabled = !!checkInSaving || !complete || (!changed && !checkInErrors.has(key)) || noteLength > characterLimit;
-            button.toggleAttribute("aria-busy", savingThisDay);
-            if (savingThisDay) button.setAttribute("aria-busy", "true");
+            updateButtonBusy(button, savingThisDay);
             // Optimistic: while the submitted answers are in flight the button already reads Saved;
             // aria-busy stays on and the progress announcement waits for the server.
-            const label = savingThisDay
-                ? `<i class="fas fa-check" aria-hidden="true"></i>Saved`
-                : saved ? `<i class="fas fa-check" aria-hidden="true"></i>Saved`
-                    : checkInErrors.has(key) ? "Retry" : "Save";
-            if (button.innerHTML !== label) button.innerHTML = label;
+            if (savingThisDay || saved) {
+                if (button.textContent !== "Saved") button.innerHTML = `<i class="fas fa-check" aria-hidden="true"></i>Saved`;
+            } else updateControlText(button, checkInErrors.has(key) ? "Retry" : "Save");
             if (savingThisDay) button.setAttribute("aria-label", "Saving…");
             else button.removeAttribute("aria-label");
         }
@@ -7230,9 +7239,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const changed = hasProfileTimeZoneChanges();
         // Keep focus on the action as its request completes; guard submission below.
         button.setAttribute("aria-disabled", String(draft.saving || !changed));
-        button.toggleAttribute("aria-busy", draft.saving);
-        if (draft.saving) button.setAttribute("aria-busy", "true");
-        button.textContent = draft.saving ? "Saving…" : draft.error && changed ? "Retry" : "Save";
+        updateButtonBusy(button, draft.saving);
+        updateControlText(button, draft.saving ? "Saving…" : draft.error && changed ? "Retry" : "Save");
         setStatus("lmxEditStatus", changed ? draft.error : "", changed && !!draft.error);
         renderTimeZoneSuggestion();
     }
@@ -9093,10 +9101,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (hint) hint.textContent = pending ? (draft.editReplyId ? "Saving your edit…" : "Posting your reply…")
             : draft.photos?.length ? "Photos kept while this page is open" : discussionDraftStorageFailed ? "" : "Draft saved in this tab";
         const submit = composer.querySelector<HTMLButtonElement>("[data-reply-action='submit']")!;
-        submit.textContent = pending ? (draft.editReplyId ? "Saving…" : "Posting…")
-            : draft.errorKind === "auth" ? "Sign in" : draft.error ? "Retry" : draft.editReplyId ? "Save reply" : draft.isAdvice ? "Post advice" : "Post reply";
-        if (pending) submit.setAttribute("aria-busy", "true");
-        else submit.removeAttribute("aria-busy");
+        updateControlText(submit, pending ? (draft.editReplyId ? "Saving…" : "Posting…")
+            : draft.errorKind === "auth" ? "Sign in" : draft.error ? "Retry" : draft.editReplyId ? "Save reply" : draft.isAdvice ? "Post advice" : "Post reply");
+        updateButtonBusy(submit, pending);
         const kept = keptReplyPhotos(draft).length;
         const full = kept + (draft.photos?.length || 0) >= MAX_NOTE_PHOTOS;
         composer.querySelectorAll<HTMLButtonElement>("[data-remove-reply-photo], [data-toggle-photo]").forEach(control => { control.disabled = pending; });
