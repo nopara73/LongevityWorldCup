@@ -1269,7 +1269,7 @@ namespace LongevityWorldCup.Website.Controllers
             CancellationToken ct)
         {
             var archiveRoot = Path.Combine(EnvironmentHelpers.GetDataDir(), "ApplicationSubmissions");
-            Directory.CreateDirectory(archiveRoot);
+            PrivateFiles.CreateDirectory(archiveRoot);
 
             var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
             var safeSubmissionId = SanitizeArchiveFilePart(submissionId, "submission");
@@ -1277,15 +1277,7 @@ namespace LongevityWorldCup.Website.Controllers
             var archivePath = Path.Combine(archiveRoot, $"{timestamp}_{safeSubmissionId}_{safeFolderKey}.zip");
 
             await using var source = System.IO.File.OpenRead(zipPath);
-            await using var destination = new FileStream(
-                archivePath,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 81920,
-                useAsync: true);
-            await source.CopyToAsync(destination, ct);
-
+            await PrivateFiles.CopyNewAsync(source, archivePath, ct);
             return archivePath;
         }
 

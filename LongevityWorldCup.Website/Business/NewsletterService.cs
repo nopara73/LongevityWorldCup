@@ -54,32 +54,18 @@ public static class NewsletterService
         if (source == Stream.Null)
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
-        // Publish only a complete sibling file. An open backup keeps reading the previous list.
-        var pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        var output = RecoveryBundle.CreatePrivateFile(pending);
-        try
+        // An open backup keeps reading the previous list until it closes the file.
+        await PrivateFiles.WriteAtomicAsync(path, overwrite: true, async (output, token) =>
         {
-            await using (output)
-            {
-                if (subscribe)
-                    await AppendAsync(reader, output, email, ct);
-                else
-                    await CopyWithoutAsync(reader, output, email, ct);
+            if (subscribe)
+                await AppendAsync(reader, output, email, token);
+            else
+                await CopyWithoutAsync(reader, output, email, token);
 
-                if (!OperatingSystem.IsWindows() && source is FileStream file)
-                    File.SetUnixFileMode(output.SafeFileHandle, File.GetUnixFileMode(file.SafeFileHandle));
-                output.Flush(flushToDisk: true);
-            }
-
-            ct.ThrowIfCancellationRequested();
-            File.Move(pending, path, overwrite: true);
-            return null;
-        }
-        finally
-        {
-            if (File.Exists(pending))
-                File.Delete(pending);
-        }
+            if (!OperatingSystem.IsWindows() && source is FileStream file)
+                File.SetUnixFileMode(output.SafeFileHandle, File.GetUnixFileMode(file.SafeFileHandle));
+        }, ct);
+        return null;
     }
 
     private static Stream OpenList(string path)

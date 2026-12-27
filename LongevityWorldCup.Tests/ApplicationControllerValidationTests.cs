@@ -1312,7 +1312,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
 
         Assert.Contains("EnvironmentHelpers.GetDataDir()", methodBody);
         Assert.Contains("\"ApplicationSubmissions\"", methodBody);
-        Assert.Contains("FileMode.CreateNew", methodBody);
+        Assert.Contains("PrivateFiles.CopyNewAsync(source, archivePath, ct)", methodBody);
     }
 
     [Theory]

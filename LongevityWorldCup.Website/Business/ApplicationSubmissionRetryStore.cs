@@ -281,14 +281,17 @@ public sealed class ApplicationSubmissionRetryStore
 
     private void PersistCompletedSubmission(string submissionId, CompletedSubmission completedSubmission)
     {
-        Directory.CreateDirectory(_storageDirectory);
+        PrivateFiles.CreateDirectory(_storageDirectory);
         var destinationPath = GetStoragePath(submissionId);
         var temporaryPath = destinationPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
 
         try
         {
-            var json = JsonSerializer.SerializeToUtf8Bytes(completedSubmission);
-            File.WriteAllBytes(temporaryPath, json);
+            using (var output = PrivateFiles.CreateNew(temporaryPath))
+            {
+                JsonSerializer.Serialize(output, completedSubmission);
+                output.Flush(flushToDisk: true);
+            }
             lock (_fileChanges)
             {
                 // An expiry scan must not delete a replacement published by another request.
