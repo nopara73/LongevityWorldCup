@@ -69,6 +69,29 @@ public sealed class CrowdAgeProfileImageTests
     }
 
     [Fact]
+    public void ReplacedDatabasePortraitRejectsVotesAndReplaysFromAnOlderRoster()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.WriteProfileImage(CreateProfileImage(new Rgba32(35, 120, 210)));
+        using var factory = CreateFactory(workspace);
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        Assert.True(athletes.TryGetProfileImageId(AthleteSlug, out var original));
+        var id = Guid.NewGuid();
+        Assert.Equal(AthleteDataService.GuessOutcome.Recorded,
+            athletes.SubmitAgeGuess(AthleteSlug, original, 40, id, null, out _));
+
+        // A second process has already published a new portrait to SQLite.
+        // This process still has the old profile in memory.
+        Execute(factory, "UPDATE Athletes SET CrowdAgeProfileImageId='replacement';");
+        Assert.False(athletes.TryAddAgeGuess(AthleteSlug, original, 42));
+
+        var controller = ActivatorUtilities.CreateInstance<GuessController>(factory.Services);
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        Assert.IsType<ConflictObjectResult>(controller.PostAthleteAgeGuess(AthleteSlug, 40, original, id));
+        Assert.Single(ReadStoredGuesses(factory));
+    }
+
+    [Fact]
     public void GuessRetryAfterRestartKeepsTheOriginalComparisonWithoutCountingAgain()
     {
         using var workspace = new TestWorkspace();

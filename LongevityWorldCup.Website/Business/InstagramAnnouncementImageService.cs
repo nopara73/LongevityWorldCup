@@ -1,7 +1,6 @@
 using System.Numerics;
 using System.Globalization;
 using System.Text;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using LongevityWorldCup.Website.Tools;
@@ -145,9 +144,11 @@ public sealed class InstagramAnnouncementImageService(
         finally { _gate.Release(); }
     }
 
+    private PublicLeaderboardSnapshot CurrentField() =>
+        athletes.GetPublicLeaderboard((clock ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+
     private InstagramAthleteCard? AthleteCard(string? slug, InstagramPlacement? placement, string? name = null) =>
-        InstagramAthleteCard.Create(athletes.GetAthletesSnapshot(), (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime,
-            slug, placement, name);
+        InstagramAthleteCard.Create(CurrentField(), slug, placement, name);
 
     private async Task<MemoryStream> RenderCardAsync(InstagramAthleteCard card, CancellationToken ct)
     {
@@ -240,9 +241,9 @@ public sealed class InstagramAnnouncementImageService(
 
     private async Task<bool> DrawAthletesAsync(Image<Rgba32> image, IReadOnlyList<string> slugs, CancellationToken ct)
     {
-        var snapshot = athletes.GetAthletesSnapshot().OfType<JsonObject>().ToArray();
+        var field = CurrentField();
         var portraits = slugs.Distinct(StringComparer.OrdinalIgnoreCase).Take(2)
-            .Select(slug => FindAthlete(snapshot, slug))
+            .Select(field.FindProfile)
             .Select(x => new { Path = ProfilePath(x?["ProfilePic"]?.GetValue<string>()),
                 Name = new[] { x?["DisplayName"]?.GetValue<string>(), x?["Name"]?.GetValue<string>() }.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "" })
             .Where(x => x.Path is not null).ToArray();
@@ -257,12 +258,6 @@ public sealed class InstagramAnnouncementImageService(
             image.Mutate(ctx => ctx.DrawText(label, labelFont, Muted, new PointF(x, 605)));
         }
         return portraits.Length > 0;
-    }
-
-    private static JsonObject? FindAthlete(IEnumerable<JsonObject> snapshot, string slug)
-    {
-        var normalized = AthleteSlug.Normalize(slug);
-        return snapshot.FirstOrDefault(x => AthleteSlug.Normalize(x["AthleteSlug"]?.GetValue<string>()) == normalized);
     }
 
     private string? ProfilePath(string? url)

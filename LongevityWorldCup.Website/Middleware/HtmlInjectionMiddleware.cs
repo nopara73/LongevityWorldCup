@@ -692,7 +692,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         {
             const string key = "Lwc.PublicLeaderboardSnapshot";
             if (context.Items[key] is PublicLeaderboardSnapshot snapshot) return snapshot;
-            snapshot = athleteSnapshots.GetPublicLeaderboard(DateTime.UtcNow);
+            snapshot = athleteSnapshots.GetPublicLeaderboard();
             context.Items[key] = snapshot;
             return snapshot;
         }

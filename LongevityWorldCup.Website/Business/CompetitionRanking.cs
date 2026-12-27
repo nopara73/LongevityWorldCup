@@ -78,14 +78,17 @@ public static class CompetitionRanking
     public const string HypotheticalSlug = "__hypothetical__";
     public const string HypotheticalName = "Your result";
 
-    public static IOrderedEnumerable<CompetitionRankCandidate> SortByCompetitionRules(IEnumerable<CompetitionRankCandidate> rows)
-    {
-        return rows
-            .OrderByDescending(t => t.HasBortz)
-            .ThenBy(t => t.EffectiveReduction)
-            .ThenBy(t => t.DobUtc)
-            .ThenBy(t => t.Name, StringComparer.Ordinal);
-    }
+    private static readonly IComparer<CompetitionRankCandidate> CompetitionOrder =
+        Comparer<CompetitionRankCandidate>.Create((a, b) =>
+        {
+            var result = b.HasBortz.CompareTo(a.HasBortz);
+            if (result == 0) result = a.EffectiveReduction.CompareTo(b.EffectiveReduction);
+            if (result == 0) result = a.DobUtc.CompareTo(b.DobUtc);
+            return result == 0 ? string.CompareOrdinal(a.Name, b.Name) : result;
+        });
+
+    public static IOrderedEnumerable<CompetitionRankCandidate> SortByCompetitionRules(IEnumerable<CompetitionRankCandidate> rows) =>
+        rows.Order(CompetitionOrder);
 
     public static IOrderedEnumerable<CrowdAgeRankCandidate> SortByCrowdAgeRules(IEnumerable<CrowdAgeRankCandidate> rows)
     {
@@ -103,45 +106,54 @@ public static class CompetitionRanking
         DateTime dobUtc,
         bool hasBortz)
     {
+        var difference = AgeDifference(chronologicalAge, biologicalAge);
+        return PreviewInOrder(SortByCompetitionRules(currentField).ToArray(), difference, dobUtc, hasBortz);
+    }
+
+    internal static double AgeDifference(double chronologicalAge, double biologicalAge)
+    {
         if (!double.IsFinite(chronologicalAge))
             throw new ArgumentOutOfRangeException(nameof(chronologicalAge));
         if (!double.IsFinite(biologicalAge))
             throw new ArgumentOutOfRangeException(nameof(biologicalAge));
 
-        return CalculateHypotheticalDifference(currentField, biologicalAge - chronologicalAge, dobUtc, hasBortz);
+        return biologicalAge - chronologicalAge;
     }
 
-    internal static HypotheticalRankResult CalculateHypotheticalDifference(
-        IEnumerable<CompetitionRankCandidate> currentField, double difference, DateTime dobUtc, bool hasBortz)
+    internal static HypotheticalRankResult PreviewInOrder(
+        IReadOnlyList<CompetitionRankCandidate> ordered, double difference, DateTime dobUtc, bool hasBortz)
     {
         var hypothetical = new CompetitionRankCandidate(
-            HypotheticalSlug,
-            HypotheticalName,
-            hasBortz,
-            difference,
-            dobUtc.Date);
+            HypotheticalSlug, HypotheticalName, hasBortz, difference, dobUtc.Date);
 
-        var sorted = SortByCompetitionRules(currentField.Append(hypothetical)).ToArray();
-        var index = Array.FindIndex(sorted, row => ReferenceEquals(row, hypothetical));
-        if (index < 0)
-            throw new InvalidOperationException("Hypothetical result was not found in the ranked field.");
+        // An appended result follows every exact tie, including one with the
+        // same name. Find that boundary without reordering the published field.
+        var index = 0;
+        var end = ordered.Count;
+        while (index < end)
+        {
+            var middle = index + (end - index) / 2;
+            if (CompetitionOrder.Compare(ordered[middle], hypothetical) <= 0) index = middle + 1;
+            else end = middle;
+        }
 
+        var fieldSize = ordered.Count + 1;
         var start = Math.Max(0, index - 2);
-        var nearby = new HypotheticalRankNeighbor[Math.Min(sorted.Length - start, 5)];
+        var nearby = new HypotheticalRankNeighbor[Math.Min(fieldSize - start, 5)];
         for (var i = 0; i < nearby.Length; i++)
         {
             var position = start + i;
-            var row = sorted[position];
+            var row = position == index ? hypothetical : ordered[position < index ? position : position - 1];
             nearby[i] = new(position + 1, row.Name, row.HasBortz ? "Pro" : "Amateur", row.EffectiveReduction, position == index);
         }
 
         return new HypotheticalRankResult(
             index + 1,
-            sorted.Length,
-            sorted.Length - 1,
+            fieldSize,
+            ordered.Count,
             "Ultimate League",
             hasBortz ? "Pro" : "Amateur",
-            hypothetical.EffectiveReduction,
+            difference,
             nearby);
     }
 }
