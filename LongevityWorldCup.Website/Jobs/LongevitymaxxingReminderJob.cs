@@ -49,7 +49,7 @@ public sealed class LongevitymaxxingReminderJob(
 
         _challenge.ApplyDailyReminderStopRules(now);
 
-        foreach (var queued in _challenge.GetDailyReminderCandidates(now))
+        foreach (var queued in _challenge.GetDailyReminderQueue(now))
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
