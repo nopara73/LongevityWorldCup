@@ -3556,6 +3556,13 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     transition-delay: 0s, 0s, var(--lwc-motion-fast, 140ms);
 }
 
+/* Leave room for the longest word and the chevron as text grows. */
+.play-hub-main .play-join-card .play-join-biomarkers details:not([open]) summary {
+    padding-inline: min(0.9rem, 16px) min(0.6rem, 10px);
+    gap: min(0.75rem, 12px);
+    overflow-wrap: anywhere;
+}
+
 /* With large text, whole words can wrap below the controls. */
 .play-join-biomarkers details[open] summary {
     display: block;

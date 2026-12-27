@@ -939,6 +939,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     document.addEventListener("DOMContentLoaded", init);
 
+    function revealActionCardFocus(card: HTMLElement): void {
+        // Open pickers reveal their own selected option.
+        const active = document.activeElement;
+        if (!active || !card.contains(active) || !active.matches(":focus-visible")) return;
+        if (active.closest("[data-timezone-picker].open") || active.hasAttribute("aria-activedescendant")) return;
+        active.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    }
+
     function fitActionCard(): void {
         const card = document.querySelector<HTMLElement>(".lmx-action-card");
         if (!card) return;
@@ -956,11 +964,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (header) observer.observe(header);
         window.addEventListener("resize", () => {
             fit();
-            // The card can leave its sticky column. Open pickers reveal their own selected option.
-            const active = document.activeElement;
-            if (!active || !card.contains(active) || !active.matches(":focus-visible")) return;
-            if (active.closest("[data-timezone-picker].open") || active.hasAttribute("aria-activedescendant")) return;
-            active.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+            revealActionCardFocus(card);
         });
         fit();
     }
@@ -1967,9 +1971,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             || document.documentElement.dataset.lwcMotion === "off") return;
         const after = card.getBoundingClientRect().height;
         if (Math.abs(after - before) > 1) {
-            accessCardAnimations.push(card.animate(
+            const height = card.animate(
                 [{ height: `${before}px`, overflow: "hidden" }, { height: `${after}px`, overflow: "hidden" }],
-                { duration: 280, easing: "cubic-bezier(0.2, 0, 0, 1)" }));
+                { duration: 280, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+            // The taller panel can push focus above the viewport after native
+            // scrolling. The user may already have tabbed into the new form.
+            height.onfinish = () => revealActionCardFocus(card);
+            accessCardAnimations.push(height);
         }
         const panel = document.getElementById(tab === "signin" ? "lmxResendPanel" : "lmxSignupPanel");
         const from = tab === "signin" ? 18 : -18;
@@ -3117,7 +3125,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         toggle("lmxCheckinPanel", hasParticipant && activeParticipantTab === "checkin");
         toggle("lmxEditForm", hasParticipant && activeParticipantTab === "profile");
         toggle("lmxHomePanel", hasParticipant && activeParticipantTab === "home");
-        toggle("lmxParticipantTools", hasParticipant && activeParticipantTab === "home");
         renderParticipantTabs();
         if (!hasParticipant) {
             participantActiveTab = null;
@@ -3390,11 +3397,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         });
     }
 
-    function handleAccessTabKeydown(event: KeyboardEvent, button: HTMLButtonElement): void {
-        const tabs: readonly AccessTab[] = ["signup", "signin"];
-        const requestedTab = button.dataset.lmxAccessTab;
-        if (requestedTab !== "signup" && requestedTab !== "signin") return;
-        const currentIndex = tabs.indexOf(requestedTab);
+    function tabForKey<T extends string>(event: KeyboardEvent, tabs: readonly T[], current: T): T | undefined {
+        if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const currentIndex = tabs.indexOf(current);
         if (currentIndex < 0) return;
 
         let nextIndex = currentIndex;
@@ -3411,7 +3416,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         }
 
         event.preventDefault();
-        const nextTab = tabs[nextIndex];
+        return tabs[nextIndex];
+    }
+
+    function handleAccessTabKeydown(event: KeyboardEvent, button: HTMLButtonElement): void {
+        const requestedTab = button.dataset.lmxAccessTab;
+        if (requestedTab !== "signup" && requestedTab !== "signin") return;
+        const nextTab = tabForKey(event, ["signup", "signin"], requestedTab);
         if (!nextTab) return;
         setAccessTab(nextTab);
         document.querySelector<HTMLElement>(`[data-lmx-access-tab="${accessTab}"]`)?.focus();
@@ -3422,8 +3433,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (isParticipantTabLocked(tab, participantState)) return;
         participantActiveTab = tab;
         participantTabManual = !!manual;
-        renderPanels(participantState.public);
-        renderParticipant(participantState);
+        // Changing panels doesn't change the check-in draft or discussion.
+        renderParticipantTabs();
         if (tab === "checkin") scrollParticipantPanelIntoView();
     }
 
@@ -3436,8 +3447,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     function renderParticipantTabs() {
         const currentParticipantState = participantState;
+        const activeTab = currentParticipantState && ensureParticipantTab(currentParticipantState);
+        toggle("lmxParticipantTools", activeTab === "home");
         if (!currentParticipantState) return;
-        const activeTab = ensureParticipantTab(currentParticipantState);
         PARTICIPANT_TABS.forEach(tab => {
             const button = document.querySelector<HTMLButtonElement>(`[data-lmx-tab="${tab}"]`);
             const panel = getParticipantTabPanel(tab);
@@ -3472,24 +3484,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const availableTabs = PARTICIPANT_TABS.filter(tab => !isParticipantTabLocked(tab, currentParticipantState));
         const requestedTab = button.dataset.lmxTab;
         if (!isParticipantTab(requestedTab)) return;
-        const currentIndex = availableTabs.indexOf(requestedTab);
-        if (currentIndex < 0) return;
-
-        let nextIndex = currentIndex;
-        if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-            nextIndex = (currentIndex + 1) % availableTabs.length;
-        } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-            nextIndex = (currentIndex - 1 + availableTabs.length) % availableTabs.length;
-        } else if (event.key === "Home") {
-            nextIndex = 0;
-        } else if (event.key === "End") {
-            nextIndex = availableTabs.length - 1;
-        } else {
-            return;
-        }
-
-        event.preventDefault();
-        const nextTab = availableTabs[nextIndex];
+        const nextTab = tabForKey(event, availableTabs, requestedTab);
         if (!nextTab) return;
         setParticipantTab(nextTab, true);
         document.querySelector<HTMLElement>(`[data-lmx-tab="${nextTab}"]`)?.focus();
@@ -7301,6 +7296,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             profileTimeZoneDraft.timeZoneId = suggestion.deviceZone;
             profileTimeZoneDraft.error = "";
             setParticipantTab("profile", true);
+            renderProfileTimeZoneControls();
             requiredButton("lmxEditTimeZoneButton").focus();
         } else {
             safeStorageSet(suggestion.storageKey, suggestion.choice);
