@@ -69,23 +69,21 @@ namespace LongevityWorldCup.Website.Controllers
         [HttpGet("athletes")]
         [ProducesResponseType(typeof(IReadOnlyList<PublicAthleteApiDocument>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status304NotModified)]
-        public IActionResult GetAthletes() => AthleteSnapshot(_svc.GetAthletesSnapshot());
+        public IActionResult GetAthletes() => AthleteSnapshot(_svc.GetAthletesJson());
 
         // Kept separate so callers that consume the competition field never rank archived results.
         [HttpGet("archived-athletes")]
         [ApiExplorerSettings(IgnoreApi = true)]
-        public IActionResult GetArchivedAthletes() => AthleteSnapshot(_svc.GetArchivedProfiles());
+        public IActionResult GetArchivedAthletes() => AthleteSnapshot(_svc.GetAthletesJson(archived: true));
 
-        private IActionResult AthleteSnapshot(System.Text.Json.Nodes.JsonArray snapshot)
+        private IActionResult AthleteSnapshot(AthleteDataService.AthleteJson snapshot)
         {
-            var eTag = PublicGetCacheHeaders.BuildWeakJsonETag(snapshot);
+            PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.AthleteSnapshotCacheControl, PublicGetCacheHeaders.AthleteSnapshotMaxAgeSeconds, snapshot.ETag);
 
-            PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.AthleteSnapshotCacheControl, PublicGetCacheHeaders.AthleteSnapshotMaxAgeSeconds, eTag);
-
-            if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, eTag))
+            if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, snapshot.ETag))
                 return StatusCode(StatusCodes.Status304NotModified);
 
-            return Ok(snapshot);
+            return File(snapshot.Content, "application/json; charset=utf-8");
         }
 
         /// <summary>

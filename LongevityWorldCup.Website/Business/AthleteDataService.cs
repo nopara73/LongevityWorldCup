@@ -197,8 +197,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
             // Reflect the missing files in public profiles and /health. An empty
             // source is not a new set of standings to compare against on recovery.
-            lock (_athletesJsonLock)
-                (_athletes, _archivedProfiles) = roster;
+            ReplaceRoster(roster);
             PushAthleteDirectoryToEvents(new ScoredRoster([], publishedAtUtc));
             _logger?.LogError("No athlete files found. Preserving saved competition results until the next reload.");
             return;
@@ -211,7 +210,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             _eventDataService.SyncAcceptedResultEvents(roster.Active, publishedAtUtc);
 
             var previous = (_athletes, _archivedProfiles);
-            (_athletes, _archivedProfiles) = roster;
+            ReplaceRoster(roster);
             try
             {
                 // Only startup can assign legacy guesses to a matching portrait.
@@ -227,7 +226,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             {
                 // SQLite operations have their own transactions. Never serve a
                 // partially hydrated in-memory roster when any of them fails.
-                (_athletes, _archivedProfiles) = previous;
+                ReplaceRoster(previous);
                 throw;
             }
         }
@@ -887,14 +886,14 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             if (url is null)
                 continue;
 
-            lock (_athletesJsonLock)
+            ChangeRoster(() =>
             {
                 if (ReferenceEquals(failure.Athlete.Parent, _athletes))
                 {
                     failure.Athlete[failure.Thumbnail.Property] = url;
                     recovered++;
                 }
-            }
+            });
         }
         _logger?.LogInformation("Recovered {RecoveredCount} of {FailedCount} portrait thumbnails in {ElapsedMs} ms.",
             recovered, failures.Count, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
@@ -1098,12 +1097,12 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             previousCrowdAge = result.PreviousMedian;
             if (result.Outcome != GuessOutcome.Recorded) return result.Outcome;
 
-            lock (_athletesJsonLock)
+            ChangeRoster(() =>
             {
                 var athlete = FindAthleteBySlugLocked(canonicalAthleteSlug)!;
                 athlete["CrowdCount"] = result.Count;
                 athlete["CrowdAge"] = result.Median;
-            }
+            });
 
             if (result.Queued)
             {
@@ -1193,7 +1192,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         });
         var stats = histories.ToDictionary(row => row.Slug, row => CalculateCrowdStats(row.Guesses, row.ImageId));
 
-        lock (_athletesJsonLock)
+        ChangeRoster(() =>
         {
             foreach (var athleteJson in _athletes.Concat(_archivedProfiles).OfType<JsonObject>())
             {
@@ -1202,7 +1201,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 athleteJson["CrowdAge"] = median;
                 athleteJson["CrowdCount"] = count;
             }
-        }
+        });
     }
 
     /// <summary>
@@ -1965,18 +1964,15 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     private void HydrateStandingsIntoAthletesJson(ScoredRoster standings, IReadOnlyDictionary<string, DateTime> joinDates)
     {
         var cutoffUtc = DateTime.UtcNow - NewAthleteWindow;
-        lock (_athletesJsonLock)
+        UpdateAthletesJsonInPlace(athlete =>
         {
-            foreach (var athlete in _athletes.OfType<JsonObject>())
-            {
-                var slug = athlete["AthleteSlug"]!.GetValue<string>();
-                standings.Scores.TryGetValue(slug, out var stats);
-                SetImprovement(athlete, "PhenoAgeImprovementFromWorst", stats?.PhenoAgeImprovementFromWorst);
-                SetImprovement(athlete, "BortzAgeImprovementFromWorst", stats?.BortzAgeImprovementFromWorst);
-                athlete["IsNew"] = joinDates.TryGetValue(slug, out var joinedAt) && joinedAt >= cutoffUtc;
-                athlete["CurrentPlacement"] = standings.Ranks.TryGetValue(slug, out var rank) ? rank : null;
-            }
-        }
+            var slug = athlete["AthleteSlug"]!.GetValue<string>();
+            standings.Scores.TryGetValue(slug, out var stats);
+            SetImprovement(athlete, "PhenoAgeImprovementFromWorst", stats?.PhenoAgeImprovementFromWorst);
+            SetImprovement(athlete, "BortzAgeImprovementFromWorst", stats?.BortzAgeImprovementFromWorst);
+            athlete["IsNew"] = joinDates.TryGetValue(slug, out var joinedAt) && joinedAt >= cutoffUtc;
+            athlete["CurrentPlacement"] = standings.Ranks.TryGetValue(slug, out var rank) ? rank : null;
+        });
 
         static void SetImprovement(JsonObject athlete, string key, double? improvement)
         {
@@ -2044,34 +2040,23 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             // If BadgeAwards doesn't exist yet, we leave badges empty.
         }
 
-        lock (_athletesJsonLock)
+        UpdateAthletesJsonInPlace(athlete =>
         {
-            foreach (var athleteJson in _athletes.OfType<JsonObject>())
-            {
-                var slug = athleteJson["AthleteSlug"]?.GetValue<string>();
-                if (string.IsNullOrWhiteSpace(slug))
-                {
-                    athleteJson["Badges"] = new JsonArray();
-                    continue;
-                }
-
-                if (byAthlete.TryGetValue(slug, out var arr))
-                    athleteJson["Badges"] = arr;
-                else
-                    athleteJson["Badges"] = new JsonArray();
-            }
-        }
+            var slug = athlete["AthleteSlug"]?.GetValue<string>();
+            athlete["Badges"] = !string.IsNullOrWhiteSpace(slug) && byAthlete.TryGetValue(slug, out var badges)
+                ? badges : new JsonArray();
+        });
     }
 
     public void UpdateAthletesJsonInPlace(Action<JsonObject> mutator)
     {
         if (mutator is null) throw new ArgumentNullException(nameof(mutator));
 
-        lock (_athletesJsonLock)
+        ChangeRoster(() =>
         {
             foreach (var o in _athletes.OfType<JsonObject>())
                 mutator(o);
-        }
+        });
     }
 
     // Rank and badge events are written in separate transactions during reload.
