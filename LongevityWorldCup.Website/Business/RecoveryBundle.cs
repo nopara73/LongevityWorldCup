@@ -61,6 +61,7 @@ public static class RecoveryBundle
             long total = 0;
             foreach (var file in manifest.Files)
             {
+                if (file is null) throw new InvalidDataException("Missing file description in the recovery manifest.");
                 ValidatePath(file.Path);
                 if (!paths.Add(file.Path) || file.Bytes < 0 || file.Bytes > MaximumBytes ||
                     file.Sha256 is null || file.Sha256.Length != 64 || !file.Sha256.All(Uri.IsHexDigit) ||
@@ -73,6 +74,7 @@ public static class RecoveryBundle
             }
             if (!paths.Contains(DatabasePath) || entries.Count != paths.Count + 1)
                 throw new InvalidDataException("Recovery archive is incomplete or contains unlisted files.");
+            ValidateRoster(paths);
 
             foreach (var file in manifest.Files)
             {
@@ -91,6 +93,8 @@ public static class RecoveryBundle
                 {
                     await using var json = File.OpenRead(output);
                     using var document = await JsonDocument.ParseAsync(json, cancellationToken: ct);
+                    if (IsAthleteProfile(file.Path) && document.RootElement.ValueKind != JsonValueKind.Object)
+                        throw new InvalidDataException("Restored athlete profiles must be JSON objects.");
                 }
                 File.SetLastWriteTimeUtc(output, file.LastWriteTimeUtc);
             }
@@ -127,6 +131,8 @@ public static class RecoveryBundle
             using var reader = query.ExecuteReader();
             while (reader.Read()) tables.Add(reader.GetString(0));
         }
+        // SQLite also reports "ok" for an uninitialized database.
+        if (tables.Count == 0) throw new InvalidDataException("Restored SQLite database has no application tables.");
         var rows = new SortedDictionary<string, long>(StringComparer.Ordinal);
         foreach (var table in tables)
         {
@@ -136,6 +142,28 @@ public static class RecoveryBundle
         }
         return rows;
     }
+
+    // A directory can survive a failed deployment with just photos and proofs.
+    // Only the corresponding athlete.json makes that evidence visible on restore.
+    internal static void ValidateRoster(IEnumerable<string> paths)
+    {
+        var profiles = new HashSet<string>(StringComparer.Ordinal);
+        var media = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in paths)
+        {
+            if (!path.StartsWith("site/wwwroot/athletes/", StringComparison.Ordinal)) continue;
+            var folder = path[..path.LastIndexOf('/')];
+            if (IsAthleteProfile(path)) profiles.Add(folder);
+            else if (AthleteFiles.IsProofFile(Path.GetFileName(path)) ||
+                (AthleteFiles.IsProfileImage(path) && Path.GetFileNameWithoutExtension(path) == Path.GetFileName(folder)))
+                media.Add(folder);
+        }
+        if (profiles.Count == 0 || !media.IsSubsetOf(profiles))
+            throw new InvalidDataException("The recovery data is missing athlete profiles.");
+    }
+
+    private static bool IsAthleteProfile(string path) =>
+        path.StartsWith("site/wwwroot/athletes/", StringComparison.Ordinal) && path.EndsWith("/athlete.json", StringComparison.Ordinal);
 
     internal static void ValidatePath(string path, bool allowManifest = false)
     {
@@ -154,7 +182,7 @@ public static class RecoveryBundle
     internal static async Task<string> HashAsync(string path, CancellationToken ct)
     {
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-            81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
     }
 
