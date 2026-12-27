@@ -11,6 +11,7 @@ public sealed class DatabaseFileWatcher : IDisposable
     private const int MaximumDebounceMs = 1000;
 
     private readonly string _dbPath;
+    private readonly ILogger? _logger;
     private readonly string _walPath;
     private readonly string _shmPath;
     private readonly string _journalPath;
@@ -50,9 +51,10 @@ public sealed class DatabaseFileWatcher : IDisposable
 
     public event Action? DatabaseChanged;
 
-    public DatabaseFileWatcher(string dbPath, TimeSpan pollInterval)
+    public DatabaseFileWatcher(string dbPath, TimeSpan pollInterval, ILogger? logger = null)
     {
         _dbPath = dbPath ?? throw new ArgumentNullException(nameof(dbPath));
+        _logger = logger;
         _pollInterval = pollInterval <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) : pollInterval;
 
         _dirPath = Path.GetDirectoryName(_dbPath) ?? ".";
@@ -148,12 +150,18 @@ public sealed class DatabaseFileWatcher : IDisposable
             (_lastShmWriteUtc, _lastShmLength) = SafeGetWriteAndLength(_shmPath);
             (_lastJournalWriteUtc, _lastJournalLength) = SafeGetWriteAndLength(_journalPath);
 
-            try
+            // Subscribers refresh independent views. One failed read must not
+            // cost the remaining services their only notification for a write.
+            foreach (var refresh in Delegate.EnumerateInvocationList(DatabaseChanged))
             {
-                DatabaseChanged?.Invoke();
-            }
-            catch
-            {
+                try
+                {
+                    refresh();
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex, "Database change handler {Handler} failed.", refresh.Method.Name);
+                }
             }
         }
         finally

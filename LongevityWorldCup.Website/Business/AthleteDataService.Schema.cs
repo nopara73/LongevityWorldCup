@@ -6,7 +6,8 @@ public partial class AthleteDataService
 {
     private static void InitializeAthleteSchema(SqliteConnection sqlite)
     {
-        // Serialize the schema check and the upgrades across concurrent application starts.
+        // The first roster reads Badge ownership before the award and season
+        // services start. Create their tables in the same schema transaction.
         using var transaction = sqlite.BeginTransaction();
         using var command = sqlite.CreateCommand();
         command.Transaction = transaction;
@@ -15,6 +16,34 @@ public partial class AthleteDataService
                 Key TEXT PRIMARY KEY,
                 AgeGuesses TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS BadgeAwards (
+                BadgeLabel TEXT NOT NULL,
+                LeagueCategory TEXT NOT NULL,
+                LeagueValue TEXT,
+                Place INTEGER,
+                AthleteSlug TEXT NOT NULL,
+                DefinitionHash TEXT,
+                UpdatedAt TEXT NOT NULL,
+                PRIMARY KEY (BadgeLabel, LeagueCategory, LeagueValue, Place, AthleteSlug)
+            );
+            CREATE TABLE IF NOT EXISTS AthleteCorrectionBaselines (
+                AthleteSlug TEXT NOT NULL,
+                CorrectedSignature TEXT NOT NULL,
+                BadgeBaselinePending INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (AthleteSlug, CorrectedSignature)
+            );
+            CREATE TABLE IF NOT EXISTS SeasonFinalResults (
+                SeasonId INTEGER NOT NULL,
+                ClockId TEXT NOT NULL,
+                AthleteSlug TEXT NOT NULL,
+                Place INTEGER NOT NULL,
+                AgeDiff REAL NOT NULL,
+                SeasonClosesAtUtc TEXT NOT NULL,
+                FinalizedAtUtc TEXT NOT NULL,
+                PRIMARY KEY (SeasonId, ClockId, AthleteSlug)
+            );
+            CREATE INDEX IF NOT EXISTS IX_SeasonFinalResults_Season_Clock_Place
+                ON SeasonFinalResults(SeasonId, ClockId, Place);
             CREATE TABLE IF NOT EXISTS ProvisionalSeasonStandings (
                 SeasonId INTEGER PRIMARY KEY,
                 ClosesAtUtc TEXT NOT NULL,
@@ -45,6 +74,34 @@ public partial class AthleteDataService
 
         // Historical athletes may have no surviving join Event. Only new registrations opt in.
         AddColumn("JoinEventPending", "INTEGER NOT NULL DEFAULT 0");
+
+        // A statistics write shares the same WAL as a competition update.
+        // Advance the counter in the writer's transaction, on any connection.
+        command.CommandText = """
+            CREATE TABLE IF NOT EXISTS RosterRevision (
+                Id INTEGER PRIMARY KEY CHECK (Id = 1), Revision INTEGER NOT NULL
+            );
+            INSERT OR IGNORE INTO RosterRevision VALUES (1, 0);
+            """;
+        command.ExecuteNonQuery();
+
+        // Changes to the rank comparison baselines alone need no public refresh.
+        foreach (var table in new[] { "Athletes", "BadgeAwards", "AthleteCorrectionBaselines", "SeasonFinalResults" })
+        {
+            var update = table == "Athletes" ? "UPDATE OF Key, JoinedAt, AgeGuesses, Placements" : "UPDATE";
+            command.CommandText = $"""
+                CREATE TRIGGER IF NOT EXISTS TR_Roster_{table}_Insert AFTER INSERT ON {table} BEGIN
+                    UPDATE RosterRevision SET Revision = Revision + 1 WHERE Id = 1;
+                END;
+                CREATE TRIGGER IF NOT EXISTS TR_Roster_{table}_Delete AFTER DELETE ON {table} BEGIN
+                    UPDATE RosterRevision SET Revision = Revision + 1 WHERE Id = 1;
+                END;
+                CREATE TRIGGER IF NOT EXISTS TR_Roster_{table}_Update AFTER {update} ON {table} BEGIN
+                    UPDATE RosterRevision SET Revision = Revision + 1 WHERE Id = 1;
+                END;
+                """;
+            command.ExecuteNonQuery();
+        }
         transaction.Commit();
 
         void AddColumn(string name, string definition)

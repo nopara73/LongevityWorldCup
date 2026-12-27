@@ -57,7 +57,7 @@ public static class LeaderboardViewCatalog
             "/league/gen-alpha" => rows.Where(row => string.Equals(row.Generation, "Gen Alpha", StringComparison.OrdinalIgnoreCase)),
             "/league/prosperan" => rows.Where(row => string.Equals(row.ExclusiveLeague, "Prosperan", StringComparison.OrdinalIgnoreCase)),
             "/league/bortz" => rows.Where(row => row.Track == "Pro"),
-            "/league/crowd" => rows.Where(row => stats[row.Slug].CrowdCount >= 100 && Finite(stats[row.Slug].CrowdAge)),
+            "/league/crowd" => rows.Where(row => CompetitionRanking.QualifiesForCrowdAge(stats[row.Slug])),
             _ => rows
         };
         PhenoStatsCalculator.Result[] RankCandidates(IEnumerable<LeaderboardSnapshotRow> field) =>
@@ -88,6 +88,4 @@ public static class LeaderboardViewCatalog
         "/league/bortz" => stats.BortzAgeReduction,
         _ => row.EffectiveAgeReductionYears
     };
-
-    private static bool Finite(double? value) => value.HasValue && double.IsFinite(value.Value);
 }
