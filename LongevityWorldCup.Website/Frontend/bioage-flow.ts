@@ -1839,7 +1839,8 @@ interface Window {
                 window.cancelAnimationFrame(sectionBandOffsetFrame);
                 syncSectionBandOffset();
             }
-            const error = input.closest('.biomarker-card')?.querySelector<HTMLElement>('.bioage-biomarker-error:not([hidden])');
+            const card = input.closest('.biomarker-card');
+            const error = card?.querySelector<HTMLElement>('.bioage-biomarker-error:not([hidden])');
             dock?.ensureClear?.(error || input, { margin: 16, behavior: immediate ? 'instant' : 'auto' });
 
             const visualViewport = window.visualViewport;
@@ -1852,16 +1853,19 @@ interface Window {
             const fixedBottom = parseFloat(rootStyle.getPropertyValue('--bioage-band-top')) || 0;
             const clearTop = Math.max(top, fixedBottom) + bandHeight + 16;
             const dockHeight = parseFloat(rootStyle.getPropertyValue('--flow-action-dock-height')) || 0;
-            const clearBottom = bottom - (immediate ? dockHeight : 0) - 16;
+            const clearBottom = bottom - dockHeight - 16;
             const rect = input.getBoundingClientRect();
-            const label = immediate ? input.labels?.item(0) : null;
+            const label = card?.querySelector('.biomarker-card-header') ?? input.labels?.item(0);
             const labelRect = label?.getBoundingClientRect();
-            // Keep the date caption with its control when the pair fits. Very
-            // tall labels stay reachable in the surrounding scroll surface.
-            const includeLabel = labelRect && labelRect.bottom <= rect.top + 1
-                && rect.bottom - labelRect.top <= clearBottom - clearTop;
-            const upperEdge = includeLabel ? Math.min(rect.top, labelRect.top) : rect.top;
-            if (upperEdge < clearTop) {
+            let upperEdge = rect.top;
+            if (labelRect && labelRect.bottom <= rect.top + 1) {
+                // Show as much of a stacked caption as fits without hiding
+                // the focused control or its feedback behind the action bar.
+                const feedbackBottom = error?.getBoundingClientRect().bottom ?? rect.bottom;
+                const availableHeight = clearBottom - clearTop;
+                upperEdge = Math.min(rect.top, Math.max(labelRect.top, feedbackBottom - availableHeight));
+            }
+            if (upperEdge < clearTop - 1) {
                 window.scrollBy({ top: Math.floor(upperEdge - clearTop), behavior: immediate ? 'instant' : 'auto' });
             } else if (rect.bottom > clearBottom) {
                 input.scrollIntoView({
@@ -2016,7 +2020,8 @@ interface Window {
     function focusBiomarkerInput(input: HTMLInputElement): void {
         expandBiomarkerCard(input);
         input.focus();
-        ensureBioageControlVisible(input);
+        // Correct native centering before the first paint on a short screen.
+        ensureBioageControlVisible(input, true);
     }
 
     function getFollowingBiomarkerInput(
@@ -2171,10 +2176,8 @@ interface Window {
                 scheduleBioageDraftSave(controller);
             });
             input.addEventListener('keydown', event => {
-                if (event.isComposing) return;
-                if (!bioageMobileMedia.matches
-                    && !(event.key === 'Enter' && isLiveInstrumentBound() && isLivePanelReady(controller))) return;
-                if (event.key === 'Tab' && !event.shiftKey) {
+                if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+                if (event.key === 'Tab' && !event.shiftKey && bioageMobileMedia.matches) {
                     // Keep the unit and its confirmation in keyboard order on phones too.
                     if (input.parentElement?.querySelector('.bioage-unit-suggestion:not([hidden])')) return;
                     const nextInput = getFollowingBiomarkerInput(controller, input);
@@ -2183,8 +2186,15 @@ interface Window {
                     focusBiomarkerInput(nextInput);
                     return;
                 }
-                if (event.key !== 'Enter') return;
+                if (event.key !== 'Enter' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                if (!bioageMobileMedia.matches) {
+                    // Desktop Tab visits units. Enter follows the remaining readings,
+                    // leaving optional updates and invalid dates to the form.
+                    if (!isLiveInstrumentBound()) return;
+                    if (!controller.nextInput && !isLivePanelReady(controller)) return;
+                }
                 event.preventDefault();
+                if (event.repeat) return;
                 if (controller.isUpdate && input.value.trim() === '') {
                     moveToNextBiomarker(controller, input);
                     return;
@@ -3816,6 +3826,16 @@ interface Window {
             }
         });
     }
+
+    // When the keyboard displaces the action bar after focus settles, the
+    // measurement name can slip behind its section heading.
+    window.addEventListener('lwc:flow-dock-change', () => {
+        if (!document.documentElement.classList.contains('flow-input-keyboard-open')) return;
+        const input = document.activeElement;
+        if (input instanceof HTMLInputElement && input.closest('.biomarker-card')) {
+            ensureBioageControlVisible(input);
+        }
+    });
 
     // This module blocks parsing before the form. Capture date focus from the
     // first interactive frame, independently of the later instrument setup.
