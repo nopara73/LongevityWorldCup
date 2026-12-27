@@ -831,7 +831,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     let discussionNavigationGeneration = 0;
     let dashboardScrollObserver: ResizeObserver | null = null;
     let dashboardScrollObservedElement: Element | null = null;
-    const autoScrollPositions = new WeakMap<Element, number>();
+    const autoScrollPositions = new WeakMap<Element, { left: number; manual: boolean }>();
     let dashboardHistoryExpanded = false;
     let participantActiveTab: ParticipantTab | null = null;
     let participantTabManual = false;
@@ -3212,6 +3212,15 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (panel) window.lwcFitSheetViewport?.(panel);
     }
 
+    // Focus can move during a temporary expansion that the fields observer
+    // never sees. The suggestion picker handles its own highlighted option.
+    function keepCheckInFocusVisible(): void {
+        const active = document.activeElement;
+        if (active?.hasAttribute("aria-activedescendant")) return;
+        const fields = active?.closest<HTMLElement>(".lmx-checkin-fields");
+        if (fields) window.lwcKeepPanelFocusVisible?.(fields);
+    }
+
     function openCheckInDialog(): void {
         const panel = requiredElement("lmxParticipantPanel", HTMLElement);
         if (panel.classList.contains("lmx-checkin-dialog-panel")) return;
@@ -3226,6 +3235,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         document.body.appendChild(panel);
         panel.classList.add("lmx-checkin-dialog-panel");
         fitCheckInViewport();
+        window.addEventListener("resize", keepCheckInFocusVisible);
         window.visualViewport?.addEventListener("resize", fitCheckInViewport);
         window.visualViewport?.addEventListener("scroll", fitCheckInViewport);
         observeCheckInFields(panel);
@@ -3249,6 +3259,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const backdrop = document.getElementById("lmxCheckinDialogBackdrop");
         const wasOpen = !!panel?.classList.contains("lmx-checkin-dialog-panel");
         if (!panel || !wasOpen) return;
+        window.removeEventListener("resize", keepCheckInFocusVisible);
         window.visualViewport?.removeEventListener("resize", fitCheckInViewport);
         window.visualViewport?.removeEventListener("scroll", fitCheckInViewport);
         checkInFieldsResize.disconnect();
@@ -3965,9 +3976,30 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function hasManuallyScrolled(scroller: Element): boolean {
-        const previousAutoScrollLeft = autoScrollPositions.get(scroller);
+        const previousAutoScrollLeft = autoScrollPositions.get(scroller)?.left;
         return previousAutoScrollLeft !== undefined && Math.abs(scroller.scrollLeft - previousAutoScrollLeft) > 1;
     }
+
+    function rememberDayScroll(this: Element): void {
+        const position = autoScrollPositions.get(this);
+        if (position) position.manual = hasManuallyScrolled(this);
+    }
+
+    // Resize runs before the scroll event from a browser clamp. A strip can
+    // widen and narrow again before its ResizeObserver sees any new size.
+    window.addEventListener("resize", () => {
+        for (const strip of [boardScrollObservedElement, dashboardScrollObservedElement]) {
+            if (!strip?.isConnected) continue;
+            const position = autoScrollPositions.get(strip);
+            if (!position || position.manual) continue;
+            const left = strip.scrollLeft;
+            if (Math.abs(left - position.left) <= 1) continue;
+            const width = strip.clientWidth;
+            if (!width) continue;
+            position.left = Math.min(position.left, strip.scrollWidth - width);
+            if (Math.abs(left - position.left) > 1) strip.scrollLeft = position.left;
+        }
+    });
 
     function scrollBoardToLatestDay() {
         const scroller = document.querySelector("#lmxBoardSection .lmx-board-scroll");
@@ -3980,7 +4012,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const followsLatest = () => !hasManuallyScrolled(scroller) || scroller.scrollLeft >= scroller.scrollWidth - scroller.clientWidth - 1;
         const scrollToLatest = () => {
             scroller.scrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
-            autoScrollPositions.set(scroller, scroller.scrollLeft);
+            autoScrollPositions.set(scroller, { left: scroller.scrollLeft, manual: false });
         };
         const scrollRight = () => {
             if (scroller.isConnected && scroller.clientWidth && followsLatest()) scrollToLatest();
@@ -4001,6 +4033,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (window.ResizeObserver && boardScrollObservedElement !== scroller) {
             if (boardScrollObserver) boardScrollObserver.disconnect();
             boardScrollObservedElement = scroller;
+            scroller.addEventListener("scroll", rememberDayScroll, { passive: true });
             const board = document.getElementById("lmxBoard");
             boardScrollObserver = new ResizeObserver(() => {
                 if (!scroller.isConnected || !scroller.clientWidth) return;
@@ -4045,7 +4078,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 centered = dayOffset - Math.floor((visibleColumns - 1) / 2) * (cellWidth + cellGap);
             }
             scroller.scrollLeft = Math.max(0, Math.min(maxScroll, centered));
-            autoScrollPositions.set(scroller, scroller.scrollLeft);
+            autoScrollPositions.set(scroller, { left: scroller.scrollLeft, manual: false });
         };
 
         requestAnimationFrame(() => {
@@ -4060,6 +4093,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (window.ResizeObserver && dashboardScrollObservedElement !== scroller) {
             if (dashboardScrollObserver) dashboardScrollObserver.disconnect();
             dashboardScrollObservedElement = scroller;
+            scroller.addEventListener("scroll", rememberDayScroll, { passive: true });
             dashboardScrollObserver = new ResizeObserver(scrollCurrentDayIntoFocus);
             dashboardScrollObserver.observe(scroller);
             const dashboard = scroller.querySelector(".lmx-dashboard-grid");

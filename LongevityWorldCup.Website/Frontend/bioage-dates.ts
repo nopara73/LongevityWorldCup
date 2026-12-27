@@ -66,9 +66,20 @@ interface Window {
             void glide.offsetWidth;
             glide.style.transition = "";
         }
+        // Focus can arrive mid-resize. Measure the last target at paint time,
+        // even if the fieldset returns to its previous width.
+        let glideFrame = 0;
+        function follow(select: HTMLSelectElement): void {
+            current = select;
+            if (glideFrame) return;
+            glideFrame = requestAnimationFrame(() => {
+                glideFrame = 0;
+                place(current);
+            });
+        }
         selects.forEach(select => {
-            select.addEventListener("focus", () => place(select));
-            select.addEventListener("pointerenter", () => { if (!dob!.contains(document.activeElement)) place(select); });
+            select.addEventListener("focus", () => follow(select));
+            select.addEventListener("pointerenter", () => { if (!dob!.contains(document.activeElement)) follow(select); });
         });
         dob.addEventListener("pointerleave", () => { if (!dob.contains(document.activeElement)) place(null); });
         dob.addEventListener("focusout", () => requestAnimationFrame(() => { if (!dob.contains(document.activeElement)) place(null); }));
