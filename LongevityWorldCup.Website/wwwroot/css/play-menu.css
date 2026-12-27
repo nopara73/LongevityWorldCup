@@ -2138,14 +2138,11 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     pointer-events: none;
 }
 
-.play-dashboard-card .play-dashboard-title:has(> .play-dashboard-open) {
-    padding-inline: 1.4em;
-}
-
 .play-dashboard-title > .play-dashboard-open {
     position: absolute;
     top: 50%;
-    right: 0.5em;
+    /* Inside the caption's own side padding, so the name keeps its width. */
+    right: 0.4rem;
     font-size: 0.56em;
     line-height: 1;
     opacity: 0.8;
