@@ -78,11 +78,14 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
         var stats = PhenoStatsCalculator.BuildAll(snapshot, now.Date);
         if (stats.Count == 0) return;
 
+        // Read every award before replacing the baseline or consuming a correction.
+        // An incomplete read could silently discard an announcement.
+        var previous = ReadCurrentAwardsSnapshot();
+        var medals = ReadSeasonMedals();
         var silentCorrections = AthleteDataCorrections.PendingForSnapshot(_db, snapshot);
         HydrateComputedStatsIntoAthletes(stats);
-        var awards = BuildAwards(stats);
+        var awards = BuildAwards(stats, medals);
 
-        var previous = ReadCurrentAwardsSnapshot();
         if (IsSuspiciousSnapshotDrop(previous, awards, stats.Count))
             return;
 
@@ -97,7 +100,7 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
             // fields identifies which award slots were affected by the correction,
             // including collateral changes to another athlete's placement or tie.
             var uncorrected = _corrections.RevertPendingCorrections(snapshot, silentCorrections);
-            var uncorrectedAwards = BuildAwards(PhenoStatsCalculator.BuildAll(uncorrected, now.Date));
+            var uncorrectedAwards = BuildAwards(PhenoStatsCalculator.BuildAll(uncorrected, now.Date), medals);
             correctedSlots.UnionWith(current.ChangesFrom(new(uncorrectedAwards)));
         }
         // Compare against the same field with the outgoing holders still present. This includes
@@ -114,7 +117,7 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
 
             var beforeRuling = (JsonArray)snapshot.DeepClone();
             foreach (var person in ruling.Disqualified) beforeRuling.Add(archived[person.Slug].DeepClone());
-            var priorAwards = new AwardSnapshot(BuildAwards(PhenoStatsCalculator.BuildAll(beforeRuling, now.Date)));
+            var priorAwards = new AwardSnapshot(BuildAwards(PhenoStatsCalculator.BuildAll(beforeRuling, now.Date), medals));
             var affected = current.ChangesFrom(priorAwards).ToHashSet();
             quietSlots.UnionWith(affected);
             // Record only awards actually passed on. A fresh database has no earlier award
@@ -263,7 +266,7 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
             SocialDeliveryStore.SuppressUnsentEvent(sqlite, tx, id, "ScoringCorrection", DateTimeOffset.UtcNow);
     }
 
-    private List<AwardRow> BuildAwards(Dictionary<string, AthleteStats> stats)
+    private static List<AwardRow> BuildAwards(Dictionary<string, AthleteStats> stats, IReadOnlyList<AwardRow> medals)
     {
         var defs = BuildBadgeDefinitions();
 
@@ -323,7 +326,7 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         AddCrowdAwards(stats, awards);
         AddEditorialAwards(stats, awards);
 
-        AddSeasonFinalResultsAwards(awards);
+        awards.AddRange(medals);
 
         return awards;
     }
@@ -395,37 +398,27 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         });
     }
 
-    private List<AwardRow> ReadCurrentAwardsSnapshot()
+    private List<AwardRow> ReadCurrentAwardsSnapshot() => _db.Run(sqlite =>
     {
-        var list = new List<AwardRow>(1024);
-        try
+        // DatabaseManager can retry the entire callback. Start fresh each time.
+        var rows = new List<AwardRow>();
+        using var cmd = sqlite.CreateCommand();
+        cmd.CommandText = $"SELECT BadgeLabel, LeagueCategory, LeagueValue, Place, AthleteSlug, DefinitionHash FROM {AwardsTable};";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
         {
-            _db.Run(sqlite =>
+            rows.Add(new AwardRow
             {
-                using var cmd = sqlite.CreateCommand();
-                cmd.CommandText = $"SELECT BadgeLabel, LeagueCategory, LeagueValue, Place, AthleteSlug, DefinitionHash FROM {AwardsTable};";
-                using var r = cmd.ExecuteReader();
-                while (r.Read())
-                {
-                    list.Add(new AwardRow
-                    {
-                        BadgeLabel = r.GetString(0),
-                        LeagueCategory = r.GetString(1),
-                        LeagueValue = r.IsDBNull(2) ? null : r.GetString(2),
-                        Place = r.IsDBNull(3) ? (int?)null : r.GetInt32(3),
-                        AthleteSlug = r.GetString(4),
-                        DefinitionHash = r.IsDBNull(5) ? null : r.GetString(5),
-                        OccurredAtUtc = null
-                    });
-                }
+                BadgeLabel = reader.GetString(0),
+                LeagueCategory = reader.GetString(1),
+                LeagueValue = reader.IsDBNull(2) ? null : reader.GetString(2),
+                Place = reader.IsDBNull(3) ? null : reader.GetInt32(3),
+                AthleteSlug = reader.GetString(4),
+                DefinitionHash = reader.IsDBNull(5) ? null : reader.GetString(5)
             });
         }
-        catch
-        {
-        }
-
-        return list;
-    }
+        return rows;
+    });
 
     private static string BuildEditorialRuleHash(string label, string? note = null)
     {
@@ -536,36 +529,35 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         if (missing) _refreshAwards.Invoke();
     }
 
-    private void AddSeasonFinalResultsAwards(List<AwardRow> awards)
+    private List<AwardRow> ReadSeasonMedals() => _db.Run(sqlite =>
     {
-        _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            // Startup can refresh badges before the finalizer first creates its table.
-            cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='SeasonFinalResults';";
-            if (cmd.ExecuteScalar() is null) return;
+        var medals = new List<AwardRow>();
+        using var cmd = sqlite.CreateCommand();
+        // Startup can refresh badges before the finalizer first creates its table.
+        cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='SeasonFinalResults';";
+        if (cmd.ExecuteScalar() is null) return medals;
 
-            cmd.CommandText = SeasonMedals + " ORDER BY SeasonId, Place;";
-            using var reader = cmd.ExecuteReader();
-            var ruleHashes = new Dictionary<int, string>();
-            while (reader.Read())
+        cmd.CommandText = SeasonMedals + " ORDER BY SeasonId, Place;";
+        using var reader = cmd.ExecuteReader();
+        var ruleHashes = new Dictionary<int, string>();
+        while (reader.Read())
+        {
+            var seasonId = reader.GetInt32(0);
+            var label = BuildSeasonLabel(seasonId);
+            if (!ruleHashes.TryGetValue(seasonId, out var hash))
+                ruleHashes[seasonId] = hash = BuildSeasonFinalRuleHash(label, seasonId, topN: reader.GetInt32(4));
+            medals.Add(new AwardRow
             {
-                var seasonId = reader.GetInt32(0);
-                var label = BuildSeasonLabel(seasonId);
-                if (!ruleHashes.TryGetValue(seasonId, out var hash))
-                    ruleHashes[seasonId] = hash = BuildSeasonFinalRuleHash(label, seasonId, topN: reader.GetInt32(4));
-                awards.Add(new AwardRow
-                {
-                    BadgeLabel = label,
-                    LeagueCategory = "Global",
-                    Place = reader.GetInt32(2),
-                    AthleteSlug = reader.GetString(1),
-                    DefinitionHash = hash,
-                    OccurredAtUtc = ParseUtc(reader.GetString(3))
-                });
-            }
-        });
-    }
+                BadgeLabel = label,
+                LeagueCategory = "Global",
+                Place = reader.GetInt32(2),
+                AthleteSlug = reader.GetString(1),
+                DefinitionHash = hash,
+                OccurredAtUtc = ParseUtc(reader.GetString(3))
+            });
+        }
+        return medals;
+    });
 
     private enum BadgeScope
     {
