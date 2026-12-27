@@ -693,9 +693,10 @@ public sealed partial class EventDataService : BackgroundService
 
     public void SetAthletesForX(IReadOnlyList<AthleteForX> items)
     {
-        _xEvents.SetAthletesForX(items);
-        _threadsEvents.SetAthletesForThreads(items);
-        _facebookEvents.SetAthletesForFacebook(items);
+        var directory = new SocialAthleteDirectory(items);
+        _xEvents.SetDirectory(directory);
+        _threadsEvents.SetDirectory(directory);
+        _facebookEvents.SetDirectory(directory);
         _slackEvents.SetAthleteDirectory(items.Select(a => (a.Slug, a.Name, a.CurrentRank)).ToList());
         _slackEvents.SetEpisodeUrls(items.Where(a => !string.IsNullOrWhiteSpace(a.EpisodeUrl)).Select(a => (a.Slug, a.EpisodeUrl!)).ToList());
     }
