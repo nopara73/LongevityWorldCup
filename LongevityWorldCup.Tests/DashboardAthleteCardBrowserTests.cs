@@ -51,8 +51,10 @@ public sealed class DashboardAthleteCardBrowserTests(
         await Assertions.Expect(profile).ToBeFocusedAsync();
         Assert.True(await profile.EvaluateAsync<bool>("""
             link => {
-                const ring = getComputedStyle(link.parentElement, '::after');
-                return link.matches(':focus-visible') && ring.outlineStyle === 'solid' && parseFloat(ring.outlineOffset) < 0;
+                const ring = getComputedStyle(link.parentElement, '::before');
+                return link.matches(':focus-visible') && ring.outlineStyle === 'solid' && parseFloat(ring.outlineOffset) < 0
+                    && ring.display !== 'none' && ring.visibility === 'visible' && ring.opacity === '1'
+                    && parseFloat(ring.width) >= link.clientWidth - 4 && parseFloat(ring.height) >= link.clientHeight - 4;
             }
             """));
         await page.Keyboard.PressAsync("Enter");

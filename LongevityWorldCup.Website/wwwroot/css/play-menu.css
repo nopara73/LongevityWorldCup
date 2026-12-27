@@ -2135,7 +2135,7 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
 
 /* The page-level ring is disabled in forced colours. The link's own
    outline would be clipped by the portrait, so draw above it instead. */
-:root:not([data-lwc-ring]) .play-dashboard-card:has(> .play-dashboard-profile:focus-visible)::after {
+:root:not([data-lwc-ring]) .play-dashboard-card:has(> .play-dashboard-profile:focus-visible)::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -2144,6 +2144,14 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     outline: 3px solid var(--primary-color-bright);
     outline-offset: -4px;
     pointer-events: none;
+}
+
+@media (forced-colors: active) {
+    :root:not([data-lwc-ring]) .play-dashboard-card:has(> .play-dashboard-profile:focus-visible)::before {
+        border: 2px solid Canvas;
+        outline-color: Highlight;
+        outline-offset: -5px;
+    }
 }
 
 .play-dashboard-profile[aria-busy] {
