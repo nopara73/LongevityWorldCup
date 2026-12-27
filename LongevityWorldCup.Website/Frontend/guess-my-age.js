@@ -837,8 +837,11 @@ if (typeof ResizeObserver === 'function') {
     limitObserver.observe(gmaEntryError);
 } else {
     window.addEventListener('resize', () => window.requestAnimationFrame(syncGmaGeometry), { passive: true });
-    window.addEventListener('resize', keepGmaFocusInView);
 }
+
+// If Tab moves focus while the dialog expands and shrinks in one frame,
+// ResizeObserver sees its original size and skips the focus check.
+window.addEventListener('resize', keepGmaFocusInView);
 
 function startGmaResultPrelude(presentation) {
     heading.style.display = 'none';
