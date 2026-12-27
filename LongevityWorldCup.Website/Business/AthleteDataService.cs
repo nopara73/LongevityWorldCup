@@ -522,6 +522,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         var stories = ReadStoryIndex(_env.WebRootPath);
         var athletesDir = Path.Combine(_env.WebRootPath, "athletes");
         var files = Directory.EnumerateFiles(athletesDir, "athlete.json", SearchOption.AllDirectories);
+        var slugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var file in files)
         {
@@ -544,6 +545,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
             // so we can look up this JsonObject later by slug
             var slug = folderName.Replace('-', '_'); // e.g. "michelle_franz_montan"
+            // The directory, database and Events must agree on one identity
+            // before registering anyone or binding votes to a portrait.
+            if (!slugs.Add(slug.Trim()))
+                throw new InvalidDataException($"More than one athlete folder maps to '{slug}'.");
             athlete["AthleteSlug"] = slug;
 
             // Both values come only from the editorial catalog. A story count
