@@ -3563,10 +3563,6 @@ a.lmx-note-mention:focus-visible {
     scroll-margin-top: 4.5rem;
 }
 
-.lmx-week-pager {
-    display: none;
-}
-
 .lmx-board-header {
     display: flex;
     justify-content: space-between;
@@ -3700,6 +3696,11 @@ a.lmx-note-mention:focus-visible {
     scrollbar-width: thin;
     scrollbar-color: var(--lmx-border-strong) var(--lmx-surface-muted);
     -webkit-overflow-scrolling: touch;
+}
+
+.lmx-board-scroll:focus-visible {
+    outline: 2px solid var(--lmx-accent);
+    outline-offset: -2px;
 }
 
 .lmx-board-scroll::-webkit-scrollbar {

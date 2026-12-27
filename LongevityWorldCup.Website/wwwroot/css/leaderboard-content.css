@@ -6906,7 +6906,10 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 .lb-peek-region.below::before{ top:-8px; bottom:auto; --bridge-y:-1; }
 .lb-peek{
     position:relative; width:min(16.5rem, calc(100vw - 24px)); box-sizing:border-box;
-    display:grid; gap:var(--lwc-space-2); padding:var(--lwc-space-3) var(--lwc-space-4);
+    /* Enlarge the text and touch targets without doubling the surrounding space. */
+    display:grid; gap:min(8px, var(--lwc-space-2));
+    padding:min(12px, var(--lwc-space-3)) min(16px, var(--lwc-space-4));
+    scroll-padding-block:6px;
     background:var(--lwc-surface); color:var(--lwc-ink);
     border:1px solid var(--lwc-border); border-radius:var(--lwc-radius-md, 10px);
     box-shadow:var(--lwc-shadow-md);

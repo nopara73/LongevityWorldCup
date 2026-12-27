@@ -1298,6 +1298,19 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
     };
 })();
 
+// A container query swaps the Hall of fame table and cards, including
+// when text is enlarged. Only follow a link blurred by that swap.
+document.getElementById('hall-of-fame')?.addEventListener('focusout', event => {
+    const link = event.target;
+    if (event.relatedTarget || !(link instanceof HTMLAnchorElement) || link.getClientRects().length) return;
+    const archive = event.currentTarget;
+    requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return;
+        const match = [...archive.querySelectorAll('a')].find(a => a.href === link.href && a.getClientRects().length);
+        match?.focus();
+    });
+});
+
 // The Hall of fame keeps its names and scores in the page. The faces join from
 // the athletes the board already loads; without them the metal rings stand.
 (function () {

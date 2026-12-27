@@ -518,6 +518,32 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
     }
 
     [Fact]
+    public async Task ShortRowPreview_FitsAboveTheFocusedNameWithDoubleSizeText()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            HasTouch = true, IsMobile = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var row = page.Locator(Rows + "[data-athlete-name='Max']");
+        var name = row.Locator("a.athlete-name");
+        await name.EvaluateAsync("a => a.scrollIntoView({block:'center', behavior:'instant'})");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await row.Locator("a.portrait-wrapper").FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(name).ToBeFocusedAsync();
+        var peek = page.Locator("#leaderboard-peek");
+        await Assertions.Expect(peek).ToBeVisibleAsync();
+        Assert.True(await peek.EvaluateAsync<bool>("p => p.scrollHeight <= p.clientHeight + 1 && p.scrollWidth <= p.clientWidth + 1"),
+            "A short preview should fit without scrolling at twice the text size.");
+    }
+
+    [Fact]
     public async Task TallRowPreview_KeepsItsProfileLinkTouchableUnderTheStickyHeader()
     {
         // CSS viewport of a 390 × 844 window at 200% browser zoom.

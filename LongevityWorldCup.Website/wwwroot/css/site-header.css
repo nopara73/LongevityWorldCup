@@ -1646,6 +1646,11 @@ html {
     scroll-padding-top: var(--site-sticky-height, 3.25rem);
 }
 
+/* Leave room for the keyboard outline. Tables with pinned headings set their own top margin. */
+:where(table, [role="table"], .archive-mobile-card) :where(:focus-visible) {
+    scroll-margin-block: 8px;
+}
+
 /* Let text, rather than a reserved button width, determine compact rows. */
 @media (max-width: 932px) {
     header[role="banner"] .bannertext {

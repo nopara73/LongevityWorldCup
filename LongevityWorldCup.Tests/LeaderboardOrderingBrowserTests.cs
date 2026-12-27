@@ -173,6 +173,42 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     }
 
     [Fact]
+    public async Task TableKeyboardFocus_StaysVisibleBelowPinnedHeadingsAfterResize()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(1440, 900);
+        await NavigateAsync(page, Ordered + "#rank-1");
+        await Loaded(page);
+        var name = Rows(page).Nth(13).Locator("a.athlete-name");
+        await name.EvaluateAsync("a => a.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        await name.FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(name).ToBeFocusedAsync();
+        foreach (var (width, height) in new[] { (1440, 390), (390, 530), (1440, 900) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(name).ToBeFocusedAsync();
+            await Assertions.Expect(name).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            Assert.True(await name.EvaluateAsync<bool>("""
+                a => {
+                    const { left, right, top, bottom } = a.getBoundingClientRect();
+                    return [top + 3, bottom - 3].every(y => a.contains(document.elementFromPoint((left + right) / 2, y)));
+                }
+                """));
+        }
+
+        // When a desktop-only action disappears, stay on that athlete.
+        var row = Rows(page).Filter(new() { Has = page.Locator("a.media-contact") }).First;
+        await row.Locator("a.media-contact").First.FocusAsync();
+        await page.SetViewportSizeAsync(390, 530);
+        await Assertions.Expect(row.Locator("a.athlete-name")).ToBeFocusedAsync();
+        await Assertions.Expect(row.Locator("a.athlete-name")).ToBeInViewportAsync(new() { Ratio = 0.99f });
+    }
+
+    [Fact]
     public async Task ComposerAndHeaders_KeepIndependentLevelsAndRestoreHistoryAndFocus()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });

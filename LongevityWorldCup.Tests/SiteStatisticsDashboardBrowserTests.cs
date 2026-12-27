@@ -153,6 +153,24 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await Assertions.Expect(page.Locator("#trafficDayDetail")).ToHaveTextAsync("Oct 14 · 5 sessions · 8 page views");
         await page.Locator(".traffic-quality-panel > summary").ClickAsync();
         await Assertions.Expect(page.Locator(".traffic-measurement")).ToContainTextAsync("3 distinct sessions");
+        var tables = page.Locator(".traffic-measurement .table-scroll");
+        await tables.First.FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(tables.Last).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        foreach (var width in new[] { 390, 1440 })
+        {
+            await page.SetViewportSizeAsync(width, 390);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(tables.First).ToBeFocusedAsync();
+            await Assertions.Expect(tables.First).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            Assert.True(await tables.First.EvaluateAsync<bool>("""
+                table => {
+                    const bar = document.querySelector(innerWidth <= 900 ? '#statsTabs' : '.stats-header');
+                    return table.getBoundingClientRect().top >= bar.getBoundingClientRect().bottom;
+                }
+                """));
+        }
         await page.Locator(".traffic-quality-panel > summary").ClickAsync();
 
         var screenshots = Environment.GetEnvironmentVariable("LWC_STATS_SCREENSHOTS");

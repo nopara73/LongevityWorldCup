@@ -1157,8 +1157,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             // The browser restores the wide board's old scroll position, cut to the phone's fortnight; start at the latest day.
             const scroller = document.querySelector("#lmxBoardSection .lmx-board-scroll");
             if (scroller) autoScrollPositions.delete(scroller);
-            const state = participantState?.public || publicState;
-            if (state) renderBoard(state);
+            const focused = document.activeElement;
+            const pager = document.getElementById("lmxWeekPager");
+            const state = displayedState();
+            if (state) renderBoard(state, "resize");
+            if (focused === scroller && pager && !pager.hidden) {
+                pager.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+            } else if (pager?.contains(focused) && scroller instanceof HTMLElement) {
+                scroller.focus({ preventScroll: true });
+                scroller.scrollIntoView({ block: "start", behavior: "instant" });
+            }
         });
     }
 
@@ -3625,7 +3633,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         }
     }
 
-    function renderBoard(state: PublicState, pageDirection?: "older" | "newer"): void {
+    function renderBoard(state: PublicState, dayChange?: "older" | "newer" | "resize"): void {
         // Detached resting rows belong to the previous data and date window.
         restingBoardRows = null;
         const board = requiredElement("lmxBoard", HTMLElement);
@@ -3645,7 +3653,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const dayWindow = leaderboardDayWindow(state);
         updateLeaderboardPager(dayWindow, isPreStartSignup(state) ? undefined : state.scoringWindow?.endDay);
         if (isPreStartSignup(state)) {
-            renderRosterBoard(board, state, dayWindow.days);
+            renderRosterBoard(board, state, dayWindow.days, !!dayChange && !isEmpty);
             return;
         }
 
@@ -3654,8 +3662,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const dayCount = visibleDays.length;
         setBoardDayColumns(board, dayCount, visibleDays.filter(day => isInScoringWindow(day.challengeDay, state) || reportingDayClasses(day.challengeDay, state)).length);
         const dayHeaders = visibleDays.map(day => `<div class="lmx-cell${boardDayClasses(day.challengeDay, state)}" data-column="${escAttr(day.challengeDay)}" title="${escAttr(`Day ${day.challengeDay}${reportingDayTitle(day.challengeDay, state)}`)}">${day.challengeDay}</div>`).join("");
-        if (pageDirection && !isEmpty) {
-            // Paging changes each history strip together. Names, scores and focus stay in place.
+        if (dayChange && !isEmpty) {
+            // Paging and switching layouts only change the day strips. Keep the linked names and focus.
+            const motion = dayChange === "resize" ? "" : ` lmx-page-${dayChange}`;
             const rowsById = new Map(leaderboardRows.visible.map(row => [row.participantId, row]));
             const header = board.querySelector(".lmx-header-days");
             if (header) header.innerHTML = dayHeaders;
@@ -3665,7 +3674,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 if (!participant || !strip) continue;
                 const { cells, quiet } = boardRowDays(participant, visibleDays, state);
                 row.classList.toggle("lmx-board-row--quiet", quiet);
-                strip.outerHTML = `<div class="lmx-cell-strip lmx-page-${pageDirection}" role="cell" aria-label="Daily scores">${cells}</div>`;
+                strip.outerHTML = `<div class="lmx-cell-strip${motion}" role="cell" aria-label="Daily scores">${cells}</div>`;
             }
             return;
         }
@@ -3816,20 +3825,26 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return "lmx-habit-mark missed";
     }
 
-    function renderRosterBoard(board: HTMLElement, state: PublicState, visibleDays: DaySummary[]): void {
+    function renderRosterBoard(board: HTMLElement, state: PublicState, visibleDays: DaySummary[], daysOnly: boolean): void {
         board.className = "lmx-board roster";
         const dayCount = visibleDays.length;
         setBoardDayColumns(board, dayCount, dayCount);
         updateInactiveToggle(state);
         setBoardKeysEnabled(false);
         const dayHeaders = visibleDays.map(day => `<div class="lmx-cell">${day.challengeDay}</div>`).join("");
+        const cells = visibleDays.map(day => `<div class="lmx-cell empty" data-day="${escAttr(day.challengeDay)}" title="Day ${day.challengeDay}"></div>`).join("");
+        if (daysOnly) {
+            for (const strip of board.querySelectorAll(".lmx-cell-strip")) {
+                strip.innerHTML = strip.classList.contains("lmx-header-days") ? dayHeaders : cells;
+            }
+            return;
+        }
         const leaderboardRows = splitLeaderboardRows(state);
         const rows = leaderboardRows.visible.map(row => {
             const name = row.athleteUrl
                 ? `<a href="${escAttr(row.athleteUrl)}">${esc(row.displayName)}</a>`
                 : `<span>${esc(row.displayName)}</span>`;
             const participant = participantNameHtml(row, name, row.challengeInactive ? 0 : leaderboardRank(state, row));
-            const cells = visibleDays.map(day => `<div class="lmx-cell empty" data-day="${escAttr(day.challengeDay)}" title="Day ${day.challengeDay}"></div>`).join("");
             return `<div class="lmx-board-row lmx-roster-row${row.challengeInactive ? " inactive" : ""}" role="row">
                 <div class="lmx-name" role="cell">${participant}</div>
                 <div class="lmx-cell-strip" role="cell" aria-label="Challenge days">${cells}</div>
@@ -4007,7 +4022,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     });
 
     function scrollBoardToLatestDay() {
-        const scroller = document.querySelector("#lmxBoardSection .lmx-board-scroll");
+        const scroller = document.querySelector<HTMLElement>("#lmxBoardSection .lmx-board-scroll");
         if (!scroller) return;
 
         const boardElement = document.getElementById("lmxBoard");
@@ -4015,12 +4030,17 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
         // Narrower days can make the browser pull the position in; at the latest day that is not a manual scroll.
         const followsLatest = () => !hasManuallyScrolled(scroller) || scroller.scrollLeft >= scroller.scrollWidth - scroller.clientWidth - 1;
-        const scrollToLatest = () => {
-            scroller.scrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+        const syncHistory = (follow: boolean) => {
+            const end = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+            // Links in a scroll region can remove its native Tab stop. Phones page instead.
+            const tabIndex = end > 0 && !mobileLeaderboardMedia?.matches ? 0 : -1;
+            if (scroller.tabIndex !== tabIndex) scroller.tabIndex = tabIndex;
+            if (!follow) return;
+            scroller.scrollLeft = end;
             autoScrollPositions.set(scroller, { left: scroller.scrollLeft, manual: false });
         };
         const scrollRight = () => {
-            if (scroller.isConnected && scroller.clientWidth && followsLatest()) scrollToLatest();
+            if (scroller.isConnected && scroller.clientWidth) syncHistory(followsLatest());
         };
 
         requestAnimationFrame(() => {
@@ -4044,7 +4064,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 if (!scroller.isConnected || !scroller.clientWidth) return;
                 const follow = followsLatest();
                 if (board) fitBoardDays(board);
-                if (follow) scrollToLatest();
+                syncHistory(follow);
             });
             boardScrollObserver.observe(scroller);
             if (board) boardScrollObserver.observe(board);

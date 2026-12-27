@@ -15,6 +15,20 @@ function getRuntimeElementById(id) {
     return runtimeRoot.querySelector(`#${CSS.escape(id)}`);
 }
 
+// Compact rows hide badges and contact links. Stay on that athlete, or
+// on a visible column heading if the wider heading lost its action.
+runtimeRoot.querySelector('.leaderboard > table')?.addEventListener('focusout', event => {
+    const link = event.target;
+    if (event.relatedTarget || !(link instanceof HTMLAnchorElement) || link.getClientRects().length) return;
+    const row = link.closest('tr');
+    requestAnimationFrame(() => {
+        if (!row?.isConnected || document.activeElement !== document.body) return;
+        const replacement = row.querySelector('a.athlete-name')
+            || [...row.querySelectorAll('.leaderboard-column-order, .leaderboard-metric-link')].find(item => item.getClientRects().length);
+        replacement?.focus();
+    });
+});
+
 const sidebar = runtimeRoot.querySelector('.sidebar');
 let athleteResults = [];
 let athletesByName = new Map();

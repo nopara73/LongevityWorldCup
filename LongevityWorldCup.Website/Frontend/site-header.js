@@ -232,6 +232,18 @@ for (const element of [mainSiteHeader, stickySiteHeader, mainSiteHeader?.querySe
     if (element) headerResizeObserver.observe(element);
 }
 window.addEventListener('resize', queueHeaderFit);
+// A resize doesn't repeat the browser's focus scroll. Let responsive rows
+// and pinned headings settle, then use their native scroll margins.
+window.addEventListener('resize', () => {
+    const active = document.activeElement;
+    if (!active?.closest('table, [role="table"], .archive-mobile-card') ||
+        active.closest('dialog, [role="dialog"]') || !active.matches(':focus-visible')) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (document.activeElement === active) {
+            active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
+    }));
+});
 window.addEventListener('pageshow', event => {
     if (event.persisted || restoringHeaderScroll || arrivedFromHistory()) {
         restoringHeaderScroll = true;

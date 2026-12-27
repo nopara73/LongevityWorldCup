@@ -208,6 +208,30 @@ public sealed class HomepageChromeRegressionBrowserTests(
         }
     }
 
+    [Fact]
+    public async Task HallOfFame_TransfersFocusToTheSameChampionAcrossLayouts()
+    {
+        await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(1440, 900);
+        await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await SettleLayoutAsync(page);
+        var links = page.Locator("#hall-of-fame a:visible");
+        await links.Nth(1).FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        var champion = links.Nth(2);
+        var href = await champion.GetAttributeAsync("href");
+        Assert.NotNull(href);
+        foreach (var width in new[] { 390, 1440 })
+        {
+            await page.SetViewportSizeAsync(width, 530);
+            await SettleLayoutAsync(page);
+            await Assertions.Expect(champion).ToHaveAttributeAsync("href", href);
+            await Assertions.Expect(champion).ToBeFocusedAsync();
+            await Assertions.Expect(champion).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        }
+    }
+
     // The same medal palette is used by the mobile cards and the desktop table.
     [Theory]
     [InlineData(320, false)]
