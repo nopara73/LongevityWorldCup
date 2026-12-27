@@ -2349,12 +2349,13 @@
                     target = cropButton.disabled ? document.querySelector('#croppingPart [role="dialog"]') : cropButton;
                 }
                 target?.focus({ preventScroll: true });
-                if (target?.id === 'uploadButton' || target?.id === 'uploadProofButton') {
-                    const feedback = document.getElementById(target.getAttribute('aria-describedby'));
-                    if (!feedback.hidden || stage === 4) {
-                        window.LwcFlowActionDock?.ensureClear?.(target, { behavior: 'instant', feedback });
-                    }
-                }
+                if (!target?.closest('main')) return; // The crop dialog has its own scroll area.
+                const feedbackId = stage === 2 ? 'whyCharCounter' : target.getAttribute('aria-describedby');
+                window.LwcFlowActionDock?.ensureClear?.(target, {
+                    behavior: 'instant',
+                    feedback: feedbackId && document.getElementById(feedbackId),
+                    context: document.getElementById(stage === 3 ? 'privacyDetails' : 'applicationStageTitle')
+                });
             }
         }
 
