@@ -30,7 +30,7 @@ interface Window {
     document.addEventListener("keydown", event => {
         // Escape belongs to the input method while choosing a character.
         // A native search field can otherwise clear the committed prefix too.
-        if (event.isComposing && event.key === "Escape" && event.target instanceof HTMLInputElement) {
+        if ((event.isComposing || event.keyCode === 229) && event.key === "Escape" && event.target instanceof HTMLInputElement) {
             if (event.target.type === "search") event.preventDefault();
             event.stopPropagation();
             return;
