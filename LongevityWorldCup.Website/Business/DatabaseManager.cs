@@ -24,7 +24,11 @@ public sealed class DatabaseManager : IDisposable
 
     public string DbPath { get; }
 
-    public event Action? DatabaseChanged;
+    public event Action? DatabaseChanged
+    {
+        add => _watcher.DatabaseChanged += value;
+        remove => _watcher.DatabaseChanged -= value;
+    }
 
     public DatabaseManager(
         int busyTimeoutMs = 15000,
@@ -33,7 +37,8 @@ public sealed class DatabaseManager : IDisposable
         int initialBackoffMs = 50,
         int maxBackoffMs = 500,
         int watchPollIntervalMs = 1000,
-        string? dbPath = null)
+        string? dbPath = null,
+        ILogger<DatabaseManager>? logger = null)
     {
         DbPath = string.IsNullOrWhiteSpace(dbPath)
             ? Path.Combine(EnvironmentHelpers.GetDataDir(), "LongevityWorldCup.db")
@@ -63,17 +68,7 @@ public sealed class DatabaseManager : IDisposable
 
         ApplyPragmas(busyTimeoutMs);
 
-        _watcher = new DatabaseFileWatcher(DbPath, TimeSpan.FromMilliseconds(watchPollIntervalMs));
-        _watcher.DatabaseChanged += () =>
-        {
-            try
-            {
-                DatabaseChanged?.Invoke();
-            }
-            catch
-            {
-            }
-        };
+        _watcher = new DatabaseFileWatcher(DbPath, TimeSpan.FromMilliseconds(watchPollIntervalMs), logger);
     }
 
     public T Run<T>(Func<SqliteConnection, T> work)

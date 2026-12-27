@@ -8,6 +8,24 @@ public sealed class DatabaseManagerTests : IDisposable
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("lwc-db-");
 
     [Fact]
+    public async Task AFailedListenerDoesNotHideTheSameWriteFromOtherServices()
+    {
+        using var db = new DatabaseManager(dbPath: Path.Combine(_root.FullName, "test.db"));
+        var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        db.DatabaseChanged += () => throw new InvalidOperationException("Failed refresh");
+        db.DatabaseChanged += () => observed.TrySetResult();
+
+        db.Run(connection =>
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = "CREATE TABLE Example (Id INTEGER PRIMARY KEY);";
+            command.ExecuteNonQuery();
+        });
+
+        await observed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task NestedWorkAfterAnAwaitUsesTheCallersConnection()
     {
         using var db = new DatabaseManager(dbPath: Path.Combine(_root.FullName, "test.db"));
