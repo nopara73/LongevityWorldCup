@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using LongevityWorldCup.Website.Business;
 using Microsoft.Extensions.Primitives;
@@ -107,23 +108,58 @@ internal sealed partial class PluginDirectory(PublicLeaderboardSnapshot snapshot
 
     private static string FlagKey(string flag) => FlagCanonicalizer.Resolve(flag).Key;
 
+    private sealed record FlagLabel(string Name)
+    {
+        public string Key { get; } = FlagKey(Name);
+        private string Literal { get; } = FlagCanonicalizer.NormalizeKey(Name);
+        public bool Matches(string term) =>
+            Literal.Contains(term, StringComparison.Ordinal) || Key.Contains(term, StringComparison.Ordinal);
+    }
+
+    private static readonly FlagLabel[] SelectableFlags = Flags.Flag.Select(name => new FlagLabel(name)).ToArray();
+
+    // Team tools count current competitors only. The public flag routes
+    // used for browsing also include archived profiles.
+    private sealed class ActiveTeams
+    {
+        public IReadOnlyDictionary<string, int> Counts { get; }
+        public IReadOnlyDictionary<string, FlagRouteInfo> Routes { get; }
+        public FlagLabel[] Names { get; }
+
+        public ActiveTeams(PublicLeaderboardSnapshot field)
+        {
+            var flags = field.Athletes.Select(a => a.Row.Flag).ToArray();
+            Counts = flags.CountBy(FlagKey).ToDictionary();
+            var routes = FlagRouteCatalog.BuildRoutes(flags);
+            Routes = routes.ToDictionary(route => FlagKey(route.Name));
+            Names = routes.Select(route => new FlagLabel(route.Name)).ToArray();
+        }
+    }
+
+    private static readonly ConditionalWeakTable<PublicLeaderboardSnapshot, ActiveTeams> TeamIndex = new();
+    private ActiveTeams Teams => TeamIndex.GetValue(snapshot, static roster => new ActiveTeams(roster));
+
+    internal FlagRouteInfo ResolveTeam(string name) =>
+        Teams.Routes.TryGetValue(FlagKey(Uri.UnescapeDataString(name.Trim())), out var team) ? team
+            : throw new PluginInputException("No active competitors for this flag. Check list_flags with representedOnly.");
+
+    internal int TeamSize(string name) => Teams.Counts.GetValueOrDefault(FlagKey(name));
+
     internal FlagList ListFlags(JsonElement args, int offset)
     {
-        var counts = snapshot.Athletes.CountBy(a => FlagKey(a.Row.Flag)).ToDictionary();
         var represented = args.Flag("representedOnly");
-        var names = represented
-            ? FlagRouteCatalog.BuildRoutes(snapshot.Athletes.Select(a => a.Row.Flag)).Select(f => f.Name)
-            : Flags.Flag;
+        var teams = Teams;
+        var names = represented ? teams.Names : SelectableFlags;
         var search = FlagKey(args.Optional("search") ?? "");
-        var options = names.Where(name => FlagCanonicalizer.NormalizeKey(name).Contains(search, StringComparison.Ordinal) ||
-            FlagKey(name).Contains(search, StringComparison.Ordinal)).ToArray();
-        var rows = options.Skip(offset).Take(Size).Select(name =>
+        if (search.Length > 0)
+            names = names.Where(name => name.Matches(search)).ToArray();
+        var rows = names.Skip(offset).Take(Size).Select(label =>
         {
-            int count = counts.GetValueOrDefault(FlagKey(name));
-            var url = count > 0 && FlagRouteCatalog.TryCreate(name, out var route) ? Site + route.Path : null;
-            return new FlagOption(name, Flags.Flag.Contains(name), count, url);
+            var count = teams.Counts.GetValueOrDefault(label.Key);
+            var url = teams.Routes.TryGetValue(label.Key, out var route) ? Site + route.Path : null;
+            return new FlagOption(label.Name, !represented || Flags.Flag.Contains(label.Name), count, url);
         });
-        return new(Site + "/api/data/flags", offset, options.Length, rows);
+        return new(Site + "/api/data/flags", offset, names.Length, rows);
     }
 
     internal DivisionList ListDivisions() => new(Site + "/api/data/divisions", Divisions.Division.Select(name =>
@@ -144,6 +180,7 @@ internal sealed partial class PluginDirectory(PublicLeaderboardSnapshot snapshot
     private (IReadOnlyList<PublicAthlete> Members, string Url) Cohort(JsonElement args)
     {
         var (group, url) = Select(args, LeaderboardViewCatalog.Find("ultimate")!);
+        if (group.Snapshot.Rows.Count == snapshot.Athletes.Count) return (snapshot.Athletes, url);
         var slugs = group.Snapshot.Rows.Select(r => r.Slug).ToHashSet(StringComparer.Ordinal);
         return (snapshot.Athletes.Where(a => slugs.Contains(a.Row.Slug)).ToArray(), url);
     }
