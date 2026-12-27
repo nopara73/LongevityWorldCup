@@ -207,30 +207,33 @@ internal class Program
         approved["Biomarkers"] = history;
     }
 
+    private static int? ProofNumber(string path)
+    {
+        var match = Regex.Match(Path.GetFileName(path), @"^proof_(\d+)\..+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return match.Success && int.TryParse(match.Groups[1].ValueSpan, out var number) ? number : null;
+    }
+
     private static void PublishStagedUpdate(string tempDir, string athleteFolder)
     {
-        // determine current highest proof index
-        var proofFiles = Directory.GetFiles(athleteFolder, "proof_*.*", SearchOption.TopDirectoryOnly);
-        int currentMaxProof = 0;
-        foreach (var proof in proofFiles)
-        {
-            var m = Regex.Match(Path.GetFileName(proof), @"^proof_(\d+)\.");
-            if (m.Success && int.TryParse(m.Groups[1].Value, out var idx) && idx > currentMaxProof)
-                currentMaxProof = idx;
-        }
+        var currentMaxProof = Directory.EnumerateFiles(athleteFolder).Select(ProofNumber).Max() ?? 0;
+        // The archive and the file system can enumerate pages in different orders.
+        // Preserve the submitted sequence when appending to existing evidence.
+        var files = Directory.EnumerateFiles(tempDir, "*", SearchOption.AllDirectories)
+            .Select(path => (Path: path, Page: ProofNumber(path)))
+            .OrderBy(item => item.Page ?? int.MaxValue)
+            .ThenBy(item => item.Path, StringComparer.Ordinal);
 
-        // merge extracted files
-        foreach (var file in Directory.EnumerateFiles(tempDir, "*", SearchOption.AllDirectories))
+        foreach (var (file, page) in files)
         {
             var relative = Path.GetRelativePath(tempDir, file);
             var destPath = Path.Combine(athleteFolder, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
             var fileName = Path.GetFileName(file);
 
-            if (Regex.IsMatch(fileName, @"^proof_\d+\..+", RegexOptions.IgnoreCase))
+            if (page.HasValue)
             {
                 var ext = Path.GetExtension(fileName);
-                currentMaxProof++;
+                currentMaxProof = checked(currentMaxProof + 1);
                 var newProofName = $"proof_{currentMaxProof}{ext}";
                 File.Copy(file, Path.Combine(athleteFolder, newProofName));
             }

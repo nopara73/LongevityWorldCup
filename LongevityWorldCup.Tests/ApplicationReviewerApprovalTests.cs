@@ -185,6 +185,32 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
         Assert.False(File.Exists(Path.Combine(Folder, "sample.jpg")));
     }
 
+    [Fact]
+    public void ApprovedProofsAppendInPageOrderAcrossTheTenthPage()
+    {
+        Seed();
+        var zip = Package("first");
+        using (var archive = ZipFile.Open(zip, ZipArchiveMode.Update))
+        {
+            foreach (var page in new[] { 10, 3, 8, 12, 5, 4, 11, 6, 7, 2, 9 })
+            {
+                var extension = page % 2 == 0 ? "webp" : "png";
+                using var writer = new StreamWriter(archive.CreateEntry($"proof_{page}.{extension}").Open());
+                writer.Write($"page {page}");
+            }
+        }
+
+        Assert.True(Apply(zip, out var reason), reason);
+
+        Assert.Equal("original", File.ReadAllText(Path.Combine(Folder, "proof_1.png")));
+        Assert.Equal("first", File.ReadAllText(Path.Combine(Folder, "proof_2.png")));
+        for (var page = 2; page <= 12; page++)
+        {
+            var extension = page % 2 == 0 ? "webp" : "png";
+            Assert.Equal($"page {page}", File.ReadAllText(Path.Combine(Folder, $"proof_{page + 1}.{extension}")));
+        }
+    }
+
     private void AssertPending(string zip)
     {
         var pending = File.ReadAllBytes(zip);
