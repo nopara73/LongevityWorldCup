@@ -92,26 +92,35 @@
         return sessionId = id;
     }
 
-    function route(): string {
-        return analyticsRoute(window.location.href);
-    }
+    const calculatorPrefillKeys = new Set([
+        "year", "month", "day", "date", "albgl", "alpul", "creatumoll", "crpmgl", "glummoll", "lympc", "mcvfl", "rdwpc",
+        "wbc1000cellsul", "neutrophilpc", "monocytepc", "rbc10e12l", "mchpg", "altul", "ggtul", "ureammoll",
+        "cystatincmgl", "hba1cmmolmol", "cholesterolmmoll", "apoa1gl", "shbgnmoll", "vitamindnmoll"
+    ]);
 
-    function analyticsRoute(value: string): string {
-        const url = new URL(value, window.location.origin);
-        if (/@|%40/i.test(url.pathname) || url.pathname.length > 160) return "";
+    function analyticsRoute(url: URL): string {
+        const path = url.pathname;
+        if (/@|%40/i.test(path) || path.length > 160) return "";
         // Keep entry-mode diagnostics, never transmit calculator values or arbitrary query strings.
-        if (/\/(?:pheno|bortz)-age(?:\.html)?$/i.test(url.pathname)) {
-            const params = new URLSearchParams(Array.from(url.searchParams, ([key, val]) => [key.toLowerCase(), val]));
-            for (const flag of ["fake", "update"]) {
-                const val = params.get(flag);
-                if (val !== null && !["0", "false"].includes(val.toLowerCase())) return `${url.pathname}?${flag}=1`;
-            }
-            if (params.has("discount") || params.has("freepass")) return `${url.pathname}?discount=present`;
-            if (Array.from(params.keys()).some(key => /^(year|month|day|date|albgl|alpul|creatumoll|crpmgl|glummoll|lympc|mcvfl|rdwpc|wbc1000cellsul|neutrophilpc|monocytepc|rbc10e12l|mchpg|altul|ggtul|ureammoll|cystatincmgl|hba1cmmolmol|cholesterolmmoll|apoa1gl|shbgnmoll|vitamindnmoll)$/.test(key))) {
-                return `${url.pathname}?Year=present`;
-            }
+        if (!url.search || !/\/(?:pheno|bortz)-age(?:\.html)?$/i.test(path)) return path;
+
+        let fake: string | undefined;
+        let update: string | undefined;
+        let discount = false;
+        let prefilled = false;
+        for (const [name, value] of url.searchParams) {
+            const key = name.toLowerCase();
+            if (key === "fake") fake ??= value;
+            else if (key === "update") update ??= value;
+            else if (key === "discount" || key === "freepass") discount = true;
+            else if (calculatorPrefillKeys.has(key)) prefilled = true;
         }
-        return url.pathname;
+        const enabled = (value?: string) => value !== undefined && !/^(0|false)$/i.test(value);
+        if (enabled(fake)) return `${path}?fake=1`;
+        if (enabled(update)) return `${path}?update=1`;
+        if (discount) return `${path}?discount=present`;
+        if (prefilled) return `${path}?Year=present`;
+        return path;
     }
 
     function campaignToken(value: unknown): string {
@@ -120,15 +129,27 @@
         return value.trim() === cleaned ? cleaned : "";
     }
 
-    function campaignValue(name: string): string {
-        const value = safe(() => Array.from(new URLSearchParams(window.location.search))
-            .find(([key]) => key.toLowerCase() === name)?.[1]) || "";
-        return campaignToken(value);
-    }
+    const campaignKeys = new Set(["campaign", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"]);
 
-    function hasCampaignParams(): boolean {
-        return !!(campaignValue("campaign") || campaignValue("utm_source") || campaignValue("utm_medium")
-            || campaignValue("utm_campaign") || campaignValue("utm_term") || campaignValue("utm_content"));
+    function currentPage() {
+        const url = new URL(window.location.href);
+        const campaign = new Map<string, string>();
+        let hasCampaign = false;
+        // Keep the first value even when it fails validation. Later copies must not replace it.
+        for (const [name, value] of url.searchParams) {
+            const key = name.toLowerCase();
+            if (!campaignKeys.has(key) || campaign.has(key)) continue;
+            const token = campaignToken(value);
+            campaign.set(key, token);
+            if (token) hasCampaign = true;
+        }
+        const host = referrerDomain();
+        return {
+            route: analyticsRoute(url),
+            referrerDomain: host,
+            source: source(host, hasCampaign),
+            campaign
+        };
     }
 
     function flowFromPath(): string {
@@ -195,9 +216,8 @@
             || /gmail|outlook|hotmail|protonmail|proton\.me|fastmail|icloud|mail\.yahoo|yahoomail/i.test(normalizedHost);
     }
 
-    function source(): string {
-        const host = referrerDomain();
-        if (!host) return hasCampaignParams() ? "campaign" : "direct";
+    function source(host: string, hasCampaign: boolean): string {
+        if (!host) return hasCampaign ? "campaign" : "direct";
         if (isInternalReferrer(host)) return "internal";
         if (isEmailReferrer(host)) return "email";
         if (/google|bing|duckduckgo|yahoo|brave|search/i.test(host)) return "search";
@@ -215,7 +235,7 @@
         // calls. Restore only the fields we collect, including from older sessions.
         const domain = touch.firstReferrerDomain;
         return {
-            landingRoute: analyticsRoute(touch.landingRoute),
+            landingRoute: analyticsRoute(new URL(touch.landingRoute, window.location.origin)),
             firstReferrerDomain: typeof domain === "string" && /^[a-z0-9._-]{1,253}$/i.test(domain) ? domain : "",
             firstSource: campaignToken(touch.firstSource),
             firstCampaign: campaignToken(touch.firstCampaign),
@@ -227,21 +247,27 @@
         };
     }
 
+    function captureFirstTouch(): StoredFirstTouch {
+        const page = currentPage();
+        const campaign = page.campaign;
+        return {
+            landingRoute: page.route,
+            firstReferrerDomain: page.referrerDomain,
+            firstSource: page.source,
+            firstCampaign: campaign.get("campaign") || campaign.get("utm_campaign") || "",
+            firstUtmSource: campaign.get("utm_source") || "",
+            firstUtmMedium: campaign.get("utm_medium") || "",
+            firstUtmCampaign: campaign.get("utm_campaign") || "",
+            firstUtmTerm: campaign.get("utm_term") || "",
+            firstUtmContent: campaign.get("utm_content") || ""
+        };
+    }
+
     function getFirstTouch(): StoredFirstTouch {
         if (firstTouch) return firstTouch;
         const existing = safe(() => sessionStorage.getItem(firstTouchKey));
         const saved = existing ? safe(() => restoreFirstTouch(existing)) : null;
-        const touch = saved ?? {
-            landingRoute: route(),
-            firstReferrerDomain: referrerDomain(),
-            firstSource: source(),
-            firstCampaign: campaignValue("campaign") || campaignValue("utm_campaign"),
-            firstUtmSource: campaignValue("utm_source"),
-            firstUtmMedium: campaignValue("utm_medium"),
-            firstUtmCampaign: campaignValue("utm_campaign"),
-            firstUtmTerm: campaignValue("utm_term"),
-            firstUtmContent: campaignValue("utm_content")
-        };
+        const touch = saved ?? captureFirstTouch();
         safe(() => sessionStorage.setItem(firstTouchKey, JSON.stringify(touch)));
         return firstTouch = touch;
     }
@@ -264,16 +290,17 @@
             trackGoogleKeyEvent(eventName);
             if (!originalFetch) return;
             const firstTouch = getFirstTouch();
+            const page = currentPage();
             const payload = Object.assign({
                 eventName,
                 sessionId: getSessionId(),
                 flow: flowFromPath(),
-                route: route(),
+                route: page.route,
                 durationMs: Math.max(0, Math.round(now() - pageStartedAt)),
                 deviceClass: deviceClass(),
                 browserFamily: browserFamily(),
-                referrerDomain: referrerDomain(),
-                source: source(),
+                referrerDomain: page.referrerDomain,
+                source: page.source,
                 landingRoute: firstTouch.landingRoute,
                 firstReferrerDomain: firstTouch.firstReferrerDomain,
                 firstSource: firstTouch.firstSource,
@@ -313,24 +340,26 @@
             message === "ResizeObserver loop limit exceeded";
     }
 
+    // Messages and custom error names can contain form values or private URLs.
+    const reportedErrorNames = new Set([
+        "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError", "AggregateError",
+        "AbortError", "TimeoutError", "NetworkError", "InvalidStateError", "SecurityError", "NotAllowedError",
+        "NotSupportedError", "QuotaExceededError", "DataCloneError"
+    ]);
+
     function errorName(error: unknown, fallback: string): string {
         if (typeof error !== "object" || error === null || !("name" in error)) return fallback;
-        return typeof error.name === "string" && error.name ? error.name : fallback;
+        const name = error.name;
+        return typeof name === "string" && reportedErrorNames.has(name) ? name : fallback;
     }
 
-    function isSameOriginFetch(input: RequestInfo | URL): boolean {
-        const raw = safe(() => input instanceof Request ? input.url : input) || "";
-        const parsed = safe(() => new URL(String(raw), window.location.href));
-        return !!parsed && parsed.origin === window.location.origin && parsed.pathname.indexOf("/api/") === 0;
+    function localApiPath(input: RequestInfo | URL): string | null {
+        const url = new URL(input instanceof Request ? input.url : input, document.baseURI);
+        if (url.origin !== window.location.origin || !url.pathname.startsWith("/api/")) return null;
+        return url.pathname.replace(/\/$/, "");
     }
 
-    function withStatsSessionHeader(args: IArguments): IArguments | FetchArguments {
-        const input = args[0] as RequestInfo | URL;
-        const suppliedInit = args[1] as RequestInit | undefined;
-        if (!args.length || typeof Headers === "undefined" || !isSameOriginFetch(input)) {
-            return args;
-        }
-
+    function withStatsSessionHeader([input, suppliedInit]: FetchArguments): FetchArguments {
         const init: RequestInit = suppliedInit ? Object.assign({}, suppliedInit) : {};
         const headers = new Headers(init.headers || (typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined));
         if (!headers.has(sessionHeader)) headers.set(sessionHeader, getSessionId());
@@ -1024,60 +1053,48 @@
     function setupFetchTracking(): void {
         if (!originalFetch) return;
 
-        window.fetch = function () {
-            const args = safe(() => withStatsSessionHeader(arguments)) || arguments;
-            const url = safe(() => String(args[0] instanceof Request ? args[0].url : args[0] || "")) || "";
+        window.fetch = function (...args: FetchArguments) {
+            const path = args.length ? safe(() => localApiPath(args[0])) : null;
+            if (!path) return originalFetch(...args);
+
+            const tagged = safe(() => withStatsSessionHeader(args)) ?? args;
+            const observed = safe(() => classifyFetch(path));
+            if (!observed) return originalFetch(...tagged);
+
             const started = now();
-            const observed = safe(() => classifyFetch(url));
+            const fail = (error: unknown, fallback: string): never => {
+                safe(() => track(observed.failureEvent, {
+                    component: observed.component,
+                    step: observed.step,
+                    outcome: "failed",
+                    errorCode: errorName(error, fallback),
+                    durationMs: Math.round(now() - started)
+                }));
+                throw error;
+            };
+
             let request;
             try {
-                request = originalFetch.apply(this, args as unknown as Parameters<typeof originalFetch>);
+                request = originalFetch(...tagged);
             } catch (error) {
-                safe(() => {
-                    if (observed) {
-                        track(observed.failureEvent, {
-                            component: observed.component,
-                            step: observed.step,
-                            outcome: "failed",
-                            errorCode: errorName(error, "fetch_failed"),
-                            durationMs: Math.round(now() - started)
-                        });
-                    }
-                });
-                throw error;
+                return fail(error, "fetch_failed");
             }
 
             return Promise.resolve(request).then(response => {
-                safe(() => {
-                    if (!observed) return;
-                    track(observed.successEvent(response), {
-                        component: observed.component,
-                        step: observed.step,
-                        outcome: response.ok ? "succeeded" : "failed",
-                        errorCode: response.ok ? null : `http_${response.status}`,
-                        durationMs: Math.round(now() - started)
-                    });
-                });
+                safe(() => track(observed.successEvent(response), {
+                    component: observed.component,
+                    step: observed.step,
+                    outcome: response.ok ? "succeeded" : "failed",
+                    errorCode: response.ok ? null : `http_${response.status}`,
+                    durationMs: Math.round(now() - started)
+                }));
                 return response;
-            }, error => {
-                safe(() => {
-                    if (!observed) return;
-                    track(observed.failureEvent, {
-                        component: observed.component,
-                        step: observed.step,
-                        outcome: "failed",
-                        errorCode: errorName(error, "network_failed"),
-                        durationMs: Math.round(now() - started)
-                    });
-                });
-                throw error;
-            });
+            }, error => fail(error, "network_failed"));
         };
     }
 
-    function classifyFetch(url: string): ObservedFetch | null {
-        if (!url || url.includes("/api/site-statistics/event")) return null;
-        if (url.includes("/api/data/hypothetical-rank")) {
+    function classifyFetch(path: string): ObservedFetch | null {
+        if (path === "/api/data/hypothetical-rank") {
             track("rank_preview_requested", { component: "rank_preview", outcome: "requested" });
             return {
                 component: "rank_preview",
@@ -1086,7 +1103,7 @@
                 failureEvent: "rank_preview_failed"
             };
         }
-        if (url.includes("/api/application/application")) {
+        if (path === "/api/application/application") {
             return {
                 component: "application",
                 step: "submit",
@@ -1094,7 +1111,7 @@
                 failureEvent: "api_request_failed"
             };
         }
-        if (url.includes("/api/application/payment-status")) {
+        if (path === "/api/application/payment-status") {
             return {
                 component: "application_review",
                 step: "payment_status",
@@ -1102,7 +1119,7 @@
                 failureEvent: "payment_status_failed"
             };
         }
-        if (url.includes("/api/longevitymaxxing/state")) {
+        if (path === "/api/longevitymaxxing/state") {
             return {
                 component: "challenge",
                 step: "public_state",
@@ -1110,7 +1127,7 @@
                 failureEvent: "api_request_failed"
             };
         }
-        if (url.includes("/api/longevitymaxxing/signup")) {
+        if (path === "/api/longevitymaxxing/signup") {
             return {
                 component: "signup",
                 step: "submit",
@@ -1118,7 +1135,7 @@
                 failureEvent: "api_request_failed"
             };
         }
-        if (url.includes("/api/longevitymaxxing/participant")) {
+        if (path === "/api/longevitymaxxing/participant") {
             return {
                 component: "challenge",
                 step: "participant_state",
@@ -1126,7 +1143,7 @@
                 failureEvent: "challenge_participant_state_failed"
             };
         }
-        if (url.includes("/api/longevitymaxxing/check-in")) {
+        if (path === "/api/longevitymaxxing/check-in") {
             return {
                 component: "checkin",
                 step: "submit",
@@ -1167,7 +1184,7 @@
         track("client_error_observed", {
             component: "client",
             outcome: "failed",
-            errorCode: message ? message.slice(0, 80) : "error"
+            errorCode: errorName(event.error, "error")
         });
     });
 })();

@@ -888,15 +888,14 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         const string continuationPath = "/api/site-statistics/dashboard/events?";
         try
         {
-            await page.RunAndWaitForRequestAsync(() => export.ClickAsync(),
+            var continuation = await page.RunAndWaitForRequestAsync(() => export.ClickAsync(),
                 request => request.Url.Contains(continuationPath, StringComparison.Ordinal));
 
             await page.Locator("#statsRange").SelectOptionAsync("30d");
             await Assertions.Expect(status).ToContainTextAsync("Updated ");
-            var continuation = page.WaitForResponseAsync(response => response.Url.Contains(continuationPath, StringComparison.Ordinal));
             releaseContinuation.SetResult();
-            await (await continuation).FinishedAsync();
-            await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+            Assert.Null(await continuation.ResponseAsync());
+            Assert.NotNull(continuation.Failure);
 
             var download = await page.RunAndWaitForDownloadAsync(() => export.ClickAsync());
             var records = await File.ReadAllLinesAsync((await download.PathAsync())!);

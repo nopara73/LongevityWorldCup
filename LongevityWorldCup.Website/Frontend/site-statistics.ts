@@ -391,7 +391,7 @@
         selectedSession: null,
         selectedLabel: "all events"
     };
-    let loadGeneration = 0;
+    let activeLoad: AbortController | undefined;
     let statusVersion = 0;
     let dashboardLoadState: DashboardLoadState = "loading";
     let trafficChartObserver: ResizeObserver | null = null;
@@ -619,8 +619,23 @@
             history.replaceState(history.state, "", target);
     }
 
+    // Reports and exports share a single dashboard. Stop the previous read
+    // so a stale window does not hold up the next query on the server.
+    function beginLoad(): AbortController {
+        activeLoad?.abort();
+        activeLoad = new AbortController();
+        return activeLoad;
+    }
+
+    async function readDashboardJson<T>(url: string, signal: AbortSignal): Promise<T> {
+        const response = await fetch(url, { headers: { "Accept": "application/json" }, signal });
+        signal.throwIfAborted();
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.json() as T;
+    }
+
     async function loadDashboard(): Promise<void> {
-        const generation = ++loadGeneration;
+        const load = beginLoad();
         const requestedTab = state.tab;
         const loadCompleteDiagnostics = requestedTab !== trafficOverviewTab;
         setDashboardLoadState("loading");
@@ -634,10 +649,8 @@
         });
 
         try {
-            const response = await fetch(`/api/site-statistics/dashboard?${params.toString()}`, { headers: { "Accept": "application/json" } });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const payload = await response.json() as DashboardPayload;
-            if (generation !== loadGeneration) return;
+            const payload = await readDashboardJson<DashboardPayload>(`/api/site-statistics/dashboard?${params.toString()}`, load.signal);
+            if (load.signal.aborted) return;
 
             const filters = payload.filters || null;
             const initialEvents = Array.isArray(payload.events) ? payload.events.map(normalizeEvent) : [];
@@ -648,16 +661,16 @@
             if (loadCompleteDiagnostics) {
                 setStatus(`Loading the complete ${selectedRangeLabel()} diagnostic windows...`);
                 [events, previousEvents] = await Promise.all([
-                    loadCompleteEventWindow(initialEvents, payload.eventsPage, filters, false, generation),
-                    loadCompleteEventWindow(initialPreviousEvents, payload.previousEventsPage, filters, true, generation)
+                    loadCompleteEventWindow(initialEvents, payload.eventsPage, filters, false, load.signal),
+                    loadCompleteEventWindow(initialPreviousEvents, payload.previousEventsPage, filters, true, load.signal)
                 ]);
-                if (generation !== loadGeneration) return;
+                if (load.signal.aborted) return;
             }
 
             await travel(() => {
                 // A view transition paints asynchronously. A newer filter request
                 // must keep its loading state until its own response is painted.
-                if (generation !== loadGeneration) return;
+                if (load.signal.aborted) return;
                 const morph = captureMorph();
                 state.events = events;
                 state.previousEvents = previousEvents;
@@ -679,7 +692,9 @@
                 playMorph(morph);
             });
         } catch (error) {
-            if (generation !== loadGeneration) return;
+            if (load.signal.aborted) return;
+            // The other diagnostic window may still be paging after one failed.
+            load.abort();
             state.events = [];
             state.defaultEvents = [];
             state.previousEvents = [];
@@ -696,6 +711,8 @@
             setDashboardLoadState("unavailable");
             setStatus(`Dashboard data could not be loaded: ${errorMessage(error)}.`, true);
             renderAll();
+        } finally {
+            if (activeLoad === load) activeLoad = undefined;
         }
     }
 
@@ -704,14 +721,17 @@
         initialPage: DashboardEventPage | null | undefined,
         filters: DashboardFilters | null,
         previous: boolean,
-        generation: number): Promise<DashboardEvent[]> {
+        signal: AbortSignal): Promise<DashboardEvent[]> {
+        if (!hasMoreEvents(initialPage)) return initialEvents;
         const events = initialEvents.slice();
+        const requested = new Set<string>();
         let page = initialPage || null;
         let cursor = page && page.nextCursor;
         while (hasMoreEvents(page)) {
             if (!filters || !cursor)
                 throw new Error("The dashboard returned an incomplete event window without a continuation cursor.");
 
+            requested.add(cursor);
             const fromUtc = previous ? filters.previousFromUtc : filters.fromUtc;
             const toUtc = previous ? filters.previousToUtc : filters.toUtc;
             if (!fromUtc || !toUtc)
@@ -726,16 +746,14 @@
                 limit: String(diagnosticEventLimit),
                 cursor
             });
-            const response = await fetch(`/api/site-statistics/dashboard/events?${params.toString()}`, { headers: { "Accept": "application/json" } });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const payload = await response.json() as DashboardEventsPagePayload;
-            if (generation !== loadGeneration) return [];
+            const payload = await readDashboardJson<DashboardEventsPagePayload>(`/api/site-statistics/dashboard/events?${params.toString()}`, signal);
+            signal.throwIfAborted();
 
             const nextEvents = Array.isArray(payload.events) ? payload.events.map(normalizeEvent) : [];
             events.push(...nextEvents);
             page = payload.page || null;
             const nextCursor = page && page.nextCursor;
-            if (hasMoreEvents(page) && (!nextEvents.length || !nextCursor || nextCursor === cursor))
+            if (hasMoreEvents(page) && (!nextEvents.length || !nextCursor || requested.has(nextCursor)))
                 throw new Error("Dashboard event pagination did not advance.");
             cursor = nextCursor;
         }
@@ -3461,7 +3479,7 @@
     async function exportCsv(): Promise<void> {
         if (dashboardLoadState !== "ready") return;
         if (!state.currentWindowComplete) {
-            const generation = ++loadGeneration;
+            const load = beginLoad();
             setDashboardLoadState("loading");
             setStatus(`Loading the complete ${selectedRangeLabel()} event window for export...`);
             try {
@@ -3470,18 +3488,20 @@
                     state.eventsPage,
                     state.filters,
                     false,
-                    generation);
-                if (generation !== loadGeneration) return;
+                    load.signal);
+                if (load.signal.aborted) return;
                 state.events = events;
                 state.defaultEvents = collapseRepeatedPageViewBursts(events);
                 state.currentWindowComplete = true;
                 state.eventsPage = { hasMore: false, nextCursor: null };
                 setDashboardLoadState("ready");
             } catch (error) {
-                if (generation !== loadGeneration) return;
+                if (load.signal.aborted) return;
                 setDashboardLoadState("ready");
                 setStatus(`The complete event window could not be exported: ${errorMessage(error)}.`, true);
                 return;
+            } finally {
+                if (activeLoad === load) activeLoad = undefined;
             }
         }
 

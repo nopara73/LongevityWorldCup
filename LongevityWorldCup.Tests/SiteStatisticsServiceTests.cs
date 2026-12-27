@@ -1032,12 +1032,16 @@ public sealed class SiteStatisticsServiceTests
             EventName = "onboarding_entry_viewed",
             SessionId = "campaign-direct-session",
             Flow = "onboarding",
-            Route = "/join?utm_source=newsletter&utm_medium=email&utm_campaign=challenge_launch"
+            Route = "/join?" + string.Concat(Enumerable.Repeat("filter=unused&", 100))
+                + "utm_source=newsletter&utm_medium=email&utm_campaign=challenge_launch&UTM_SOURCE=ignored"
         }, context);
 
         var dashboard = await service.GetDashboardAsync(new SiteStatisticsDashboardQuery { Range = "30d" });
         var ev = Assert.Single(dashboard.Events);
 
+        Assert.InRange(ev.Route!.Length, 1, 1024);
+        Assert.EndsWith("=redacted", ev.Route);
+        Assert.Equal(ev.Route, ev.LandingRoute);
         Assert.Equal("campaign", ev.FirstSource);
         Assert.Equal("newsletter", ev.FirstUtmSource);
         Assert.Equal("email", ev.FirstUtmMedium);
@@ -1180,7 +1184,7 @@ public sealed class SiteStatisticsServiceTests
         "/bortz-age",
         "discount")]
     [InlineData(
-        "/bortz-age?fake=1&Year=1980&Wbc1000cellsuL=6.5",
+        "/bortz-age?fake=false&update=1&Year=1980&Wbc1000cellsuL=6.5&FAKE=1",
         "/bortz-age",
         "fake")]
     [InlineData(
