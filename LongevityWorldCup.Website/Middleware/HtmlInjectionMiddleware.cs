@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Globalization;
 using LongevityWorldCup.Website.Business;
@@ -8,9 +9,11 @@ using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.Website.Middleware
 {
-    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, BadgeBurstOgImageService badgeImages, IConfiguration configuration, WebPushTransport webPush)
+    public partial class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, BadgeBurstOgImageService badgeImages, IConfiguration configuration, WebPushTransport webPush)
     {
         private readonly RequestDelegate _next = next;
+        private sealed record Partial(byte[] Bytes, string Html);
+        private readonly ConcurrentDictionary<string, Partial> _partials = new(StringComparer.Ordinal);
         private readonly AthleteOgImageService _athleteOgImages = athleteOgImages;
         private readonly LeagueOgImageService _leagueOgImages = leagueOgImages;
         private readonly PageOgImageService _pageOgImages = pageOgImages;
@@ -27,6 +30,10 @@ namespace LongevityWorldCup.Website.Middleware
             """ : string.Empty);
         private const string SiteBaseUrl = "https://longevityworldcup.com";
         private const string DefaultOgImagePath = "/assets/og-image.png";
+        // Assemble each template once. Inserted data isn't a second template.
+        [GeneratedRegex(@"<!--[A-Z][A-Z-]*-->|\{\{(?!ASSET_)[A-Z][A-Z0-9_]*\}\}", RegexOptions.CultureInvariant)]
+        private static partial Regex TemplateSlot();
+
         private const string RenderedRowsSlot = "<!--RENDERED-ROWS-->";
         private const string LeaderboardRowsStartMarker = "<!--LEADERBOARD-TBODY-ROWS-START-->";
         private const string LeaderboardRowsEndMarker = "<!--LEADERBOARD-TBODY-ROWS-END-->";
@@ -139,20 +146,26 @@ namespace LongevityWorldCup.Website.Middleware
                     var optsIntoSharedAestheticSystem = bodyContent.Contains("<!--AESTHETIC-SYSTEM-->", StringComparison.Ordinal);
                     var containsLeaderboardContent = bodyContent.Contains("<!--LEADERBOARD-CONTENT-->", StringComparison.Ordinal);
 
-                    Task<string> ReadPartialAsync(string name, bool needed) => needed
-                        ? File.ReadAllTextAsync(Path.Combine(_webRootPath, "partials", name), context.RequestAborted)
-                        : Task.FromResult(string.Empty);
+                    ValueTask<string> ReadPartialAsync(string name, bool needed) => needed
+                        ? ReadPartialFileAsync(name, context.RequestAborted)
+                        : ValueTask.FromResult(string.Empty);
 
                     // Read only the fragments this page uses, including nested dialog content.
                     var head = await ReadPartialAsync("head.html", usesSharedHead);
                     var header = await ReadPartialAsync("header.html", bodyContent.Contains("<!--HEADER-->", StringComparison.Ordinal));
-                    var footer = CompactStaticMarkup(await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal)));
+                    var footer = await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal));
                     if (footer.Length > 0)
-                        footer = footer.Replace("<!--CHATGPT-PLUGIN-->", _pluginLink).Replace("<!--WEB-PUSH-->", _pushLink.Value);
+                        footer = TemplateSlot().Replace(footer, slot => slot.Value switch
+                        {
+                            "<!--CHATGPT-PLUGIN-->" => _pluginLink,
+                            "<!--WEB-PUSH-->" => _pushLink.Value,
+                            "{{MCP_URL}}" => PluginHost.McpUrl,
+                            _ => slot.Value
+                        });
                     var progressBar = await ReadPartialAsync("main-progress-bar.html", bodyContent.Contains("<!--MAIN-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var subProgressBar = await ReadPartialAsync("sub-progress-bar.html", bodyContent.Contains("<!--SUB-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var needsAthleteDialogRuntime = !containsLeaderboardContent && ShouldInjectAthleteDialogRuntime(path);
-                    var leaderboardContent = CompactStaticMarkup(await ReadPartialAsync("leaderboard-content.html", containsLeaderboardContent || needsAthleteDialogRuntime));
+                    var leaderboardContent = await ReadPartialAsync("leaderboard-content.html", containsLeaderboardContent || needsAthleteDialogRuntime);
                     var guessMyAge = await ReadPartialAsync("guess-my-age.html",
                         bodyContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal));
                     var homepageMerch = await ReadPartialAsync("homepage-merch.html", bodyContent.Contains("<!--HOMEPAGE-MERCH-->", StringComparison.Ordinal));
@@ -177,10 +190,9 @@ namespace LongevityWorldCup.Website.Middleware
                     {
                         // Parse both sections before running their classic scripts, in their original order.
                         var events = eventBoardContent.Split("<!--EVENT-BOARD-RUNTIME-->", 2, StringSplitOptions.None);
-                        var shelf = CompactStaticMarkup(homepageMerch);
-                        var carousel = CompactStaticMarkup(await ReadPartialAsync("homepage-merch-carousel.html", true));
-                        bodyContent = bodyContent.Replace("<!--HOMEPAGE-MERCH-->", shelf.Replace("<!--HOMEPAGE-MERCH-CAROUSEL-->", carousel), StringComparison.Ordinal)
-                            .Replace("<!--HOMEPAGE-STATIC-MERCH-->", shelf.Replace("<!--HOMEPAGE-MERCH-CAROUSEL-->", string.Empty), StringComparison.Ordinal)
+                        var carousel = await ReadPartialAsync("homepage-merch-carousel.html", true);
+                        bodyContent = bodyContent.Replace("<!--HOMEPAGE-MERCH-->", homepageMerch.Replace("<!--HOMEPAGE-MERCH-CAROUSEL-->", carousel), StringComparison.Ordinal)
+                            .Replace("<!--HOMEPAGE-STATIC-MERCH-->", homepageMerch.Replace("<!--HOMEPAGE-MERCH-CAROUSEL-->", string.Empty), StringComparison.Ordinal)
                             .Replace("<!--HOMEPAGE-EVENT-RUNTIME-->", events[1], StringComparison.Ordinal);
                         eventBoardContent = CompactStaticMarkup(events[0]);
                     }
@@ -242,23 +254,11 @@ namespace LongevityWorldCup.Website.Middleware
                             head = head.Replace("<meta property=\"og:type\" content=\"website\" />",
                                 $"<meta property=\"og:type\" content=\"article\" />\n<meta property=\"article:published_time\" content=\"{article.OccurredAtUtc:O}\" />",
                                 StringComparison.Ordinal);
-                        var previewTitle = BuildPreviewTitle(seo.OgTitle);
                         var usesPaymentOffers = context.Request.Path.StartsWithSegments("/play")
                             || context.Request.Path.StartsWithSegments("/onboarding");
                         var paymentOffers = await ReadPartialAsync("payment-offers.html", usesPaymentOffers);
-                        head = head
-                            .Replace("<!--PAYMENT-OFFERS-->", paymentOffers, StringComparison.Ordinal)
-                            .Replace("{{SEO_DESCRIPTION}}", EncodeMeta(seo.Description))
-                            .Replace("{{SEO_ROBOTS}}", EncodeMeta(seo.Robots))
-                            .Replace("{{SEO_CANONICAL_URL}}", EncodeMeta(seo.CanonicalUrl))
-                            .Replace("{{SEO_OG_TITLE}}", EncodeMeta(previewTitle))
-                            .Replace("{{SEO_OG_DESCRIPTION}}", EncodeMeta(seo.OgDescription))
-                            .Replace("{{SEO_OG_URL}}", EncodeMeta(seo.OgUrl ?? seo.CanonicalUrl))
-                            .Replace("{{SEO_OG_IMAGE}}", EncodeMeta(seo.OgImageUrl))
-                            .Replace("{{SEO_OG_IMAGE_WIDTH}}", seo.OgImageWidth.ToString(CultureInfo.InvariantCulture))
-                            .Replace("{{SEO_OG_IMAGE_HEIGHT}}", seo.OgImageHeight.ToString(CultureInfo.InvariantCulture))
-                            .Replace("{{SEO_STRUCTURED_DATA}}", BuildStructuredDataJson(seo, context, pageSelection));
-                        head = ApplyHeadAssets(head, path ?? string.Empty, !string.IsNullOrEmpty(nearMisses));
+                        head = ApplyHeadAssets(head, path ?? string.Empty, !string.IsNullOrEmpty(nearMisses),
+                            seo, paymentOffers, BuildStructuredDataJson(seo, context, pageSelection));
                     }
 
                     // Replace placeholders within leaderboardContent first (since it contains nested placeholders)
@@ -326,26 +326,28 @@ namespace LongevityWorldCup.Website.Middleware
                         bodyContent = CompactStaticMarkup(bodyContent);
                     }
 
-                    // Replace placeholders with header and footer content
-                    bodyContent = bodyContent
-                        .Replace("{{SEO_DESCRIPTION}}", EncodeMeta(seo.Description))
-                        .Replace("{{SEO_ROBOTS}}", EncodeMeta(seo.Robots))
-                        .Replace("{{SEO_CANONICAL_URL}}", EncodeMeta(seo.CanonicalUrl))
-                        .Replace("<!--HEAD-->", HomepagePodiumAssets.PrepareHead(head, championPortrait, preview))
-                        .Replace("<!--HOMEPAGE-SECTION-STYLES-->", championPortrait is null ? HomepagePodiumAssets.SectionStyles : string.Empty)
-                        .Replace("<!--HEADER-->", header)
-                        .Replace("<!--FOOTER-->", footer)
-                        .Replace("{{MCP_URL}}", PluginHost.McpUrl)
-                        .Replace("<!--MAIN-PROGRESS-BAR-->", progressBar)
-                        .Replace("<!--SUB-PROGRESS-BAR-->", subProgressBar)
-                        .Replace("<!--LEADERBOARD-CONTENT-->", leaderboardContent)
-                        .Replace("<!--GUESS-MY-AGE-->", guessMyAge)
-                        .Replace("<!--EVENT-BOARD-CONTENT-->", eventBoardContent)
-                        .Replace("<!--AGE-VISUALIZATION-->", ageVisualization)
-                        .Replace("{{REQUEST_COUNTRY_CODE}}", GetRequestCountryCode(context))
-                        .Replace("{{BODY_CLASS_ATTRIBUTE}}", IsHomepageRequest(context) ? " class=\"home-page\"" : string.Empty);
+                    bodyContent = TemplateSlot().Replace(bodyContent, slot => slot.Value switch
+                    {
+                        "{{SEO_DESCRIPTION}}" => EncodeMeta(seo.Description),
+                        "{{SEO_ROBOTS}}" => EncodeMeta(seo.Robots),
+                        "{{SEO_CANONICAL_URL}}" => EncodeMeta(seo.CanonicalUrl),
+                        "<!--HEAD-->" => HomepagePodiumAssets.PrepareHead(head, championPortrait, preview),
+                        "<!--HOMEPAGE-SECTION-STYLES-->" => championPortrait is null ? HomepagePodiumAssets.SectionStyles : string.Empty,
+                        "<!--HEADER-->" => header,
+                        "<!--FOOTER-->" => footer,
+                        "{{MCP_URL}}" => PluginHost.McpUrl,
+                        "<!--MAIN-PROGRESS-BAR-->" => progressBar,
+                        "<!--SUB-PROGRESS-BAR-->" => subProgressBar,
+                        "<!--LEADERBOARD-CONTENT-->" => leaderboardContent,
+                        "<!--GUESS-MY-AGE-->" => guessMyAge,
+                        "<!--EVENT-BOARD-CONTENT-->" => eventBoardContent,
+                        "<!--AGE-VISUALIZATION-->" => ageVisualization,
+                        "{{REQUEST_COUNTRY_CODE}}" => GetRequestCountryCode(context),
+                        "{{BODY_CLASS_ATTRIBUTE}}" => IsHomepageRequest(context) ? " class=\"home-page\"" : string.Empty,
+                        "<!--AESTHETIC-SYSTEM-->" => string.Empty,
+                        _ => slot.Value
+                    });
                     bodyContent = HtmlAssetPlaceholders.Replace(bodyContent, _assetVersionProvider.AppendVersion);
-                    bodyContent = bodyContent.Replace("<!--AESTHETIC-SYSTEM-->", string.Empty, StringComparison.Ordinal);
                     bodyContent = ReplacePageTitle(bodyContent, seo.PageTitle);
                     if (usesSharedHead || optsIntoSharedAestheticSystem)
                     {
@@ -406,7 +408,8 @@ namespace LongevityWorldCup.Website.Middleware
                 : null;
         }
 
-        private string ApplyHeadAssets(string html, string path, bool hasNearMisses)
+        private string ApplyHeadAssets(string html, string path, bool hasNearMisses,
+            SeoMeta seo, string paymentOffers, string structuredData)
         {
             var config = hasNearMisses
                 ? new HeadAssetConfig(IncludeValidator: false,
@@ -438,13 +441,31 @@ namespace LongevityWorldCup.Website.Middleware
                 : string.Empty;
             if (path is "/bortz-age" or "/onboarding/bortz-age.html")
                 html += FormattableString.Invariant($"<meta name=\"lwc-season\" content=\"{SeasonFinalizerService.SeasonYear}\" data-closes-at=\"{SeasonFinalizerService.ClosesAtUtc:yyyy-MM-ddTHH:mm:ss.fffK}\" />");
-            return html
-                .Replace("{{EARLY_ATHLETE_ARRIVAL}}", earlyAthleteArrival)
-                .Replace("{{KEYBOARD_VIEWPORT}}", config.ResizeForKeyboard ? ", interactive-widget=resizes-content" : string.Empty)
-                .Replace("{{OPTIONAL_HEAD_SCRIPTS}}", optionalHeadScripts)
-                .Replace("{{SHARED_PAGE_DATA_ENABLED}}", usesSharedPageData ? "true" : "false")
-                .Replace("{{PAGE_DATA_PREFETCH}}", pageDataPrefetch)
-                .Replace("{{MODULES_BOOTSTRAP}}", modulesBootstrap);
+            var title = EncodeMeta(BuildPreviewTitle(seo.OgTitle));
+            var description = EncodeMeta(seo.OgDescription);
+            var image = EncodeMeta(seo.OgImageUrl);
+            return TemplateSlot().Replace(html, slot => slot.Value switch
+            {
+                "<!--PAYMENT-OFFERS-->" => paymentOffers,
+                "{{MCP_URL}}" => PluginHost.McpUrl,
+                "{{SEO_DESCRIPTION}}" => EncodeMeta(seo.Description),
+                "{{SEO_ROBOTS}}" => EncodeMeta(seo.Robots),
+                "{{SEO_CANONICAL_URL}}" => EncodeMeta(seo.CanonicalUrl),
+                "{{SEO_OG_TITLE}}" => title,
+                "{{SEO_OG_DESCRIPTION}}" => description,
+                "{{SEO_OG_URL}}" => EncodeMeta(seo.OgUrl ?? seo.CanonicalUrl),
+                "{{SEO_OG_IMAGE}}" => image,
+                "{{SEO_OG_IMAGE_WIDTH}}" => seo.OgImageWidth.ToString(CultureInfo.InvariantCulture),
+                "{{SEO_OG_IMAGE_HEIGHT}}" => seo.OgImageHeight.ToString(CultureInfo.InvariantCulture),
+                "{{SEO_STRUCTURED_DATA}}" => structuredData,
+                "{{EARLY_ATHLETE_ARRIVAL}}" => earlyAthleteArrival,
+                "{{KEYBOARD_VIEWPORT}}" => config.ResizeForKeyboard ? ", interactive-widget=resizes-content" : string.Empty,
+                "{{OPTIONAL_HEAD_SCRIPTS}}" => optionalHeadScripts,
+                "{{SHARED_PAGE_DATA_ENABLED}}" => usesSharedPageData ? "true" : "false",
+                "{{PAGE_DATA_PREFETCH}}" => pageDataPrefetch,
+                "{{MODULES_BOOTSTRAP}}" => modulesBootstrap,
+                _ => slot.Value
+            });
         }
 
         private static string BuildPageDataPrefetch(string path)
@@ -486,6 +507,22 @@ namespace LongevityWorldCup.Website.Middleware
 
         // These static fragments contain ordinary HTML. Keep line breaks between
         // elements and perform this before injecting any athlete-authored content.
+        private async ValueTask<string> ReadPartialFileAsync(string name, CancellationToken cancellationToken)
+        {
+            // Only the fixed set of partials is shared. Compare the bytes even
+            // when an editor preserved timestamps, and never cache request data.
+            var bytes = await File.ReadAllBytesAsync(Path.Combine(_webRootPath, "partials", name), cancellationToken);
+            if (_partials.TryGetValue(name, out var partial) && bytes.AsSpan().SequenceEqual(partial.Bytes))
+                return partial.Html;
+
+            using var reader = new StreamReader(new MemoryStream(bytes, writable: false));
+            var html = reader.ReadToEnd();
+            if (name is "leaderboard-content.html" or "footer.html" or "homepage-merch.html" or "homepage-merch-carousel.html")
+                html = CompactStaticMarkup(html);
+            _partials[name] = new(bytes, html);
+            return html;
+        }
+
         private static string CompactStaticMarkup(string html) => Regex.Replace(html, @"(?m)^[ \t]+(?=<)", string.Empty);
 
         private static bool TryBuildAthleteDialogRuntime(string leaderboardContent, out string runtime)
