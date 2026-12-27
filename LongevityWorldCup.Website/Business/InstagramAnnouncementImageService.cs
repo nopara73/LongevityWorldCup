@@ -219,18 +219,36 @@ public sealed class InstagramAnnouncementImageService(
 
     private string WithoutMissingDecorations(string text, Font font)
     {
-        // Leave names intact. Omit a decoration only if no bundled font can draw it.
         static bool HasGlyph(Font face, Rune rune) =>
             face.TryGetGlyphs(new CodePoint(rune.Value), out var glyphs)
             && glyphs.Any(glyph => glyph.GlyphMetrics.GlyphId != 0);
 
         var fallbacks = _fonts.Fallbacks.Select(family => family.CreateFont(font.Size)).ToArray();
-        var result = new StringBuilder();
-        foreach (var rune in text.EnumerateRunes())
+        var supported = new Dictionary<Rune, bool>();
+        bool MissingDecoration(ReadOnlySpan<char> element)
         {
-            var decoration = Rune.GetUnicodeCategory(rune) is UnicodeCategory.OtherSymbol or UnicodeCategory.ModifierSymbol;
-            if (decoration && !HasGlyph(font, rune) && !fallbacks.Any(face => HasGlyph(face, rune))) continue;
-            result.Append(rune);
+            foreach (var rune in element.EnumerateRunes())
+            {
+                if (Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.OtherSymbol or UnicodeCategory.ModifierSymbol))
+                    continue;
+                if (!supported.TryGetValue(rune, out var visible))
+                    supported[rune] = visible = HasGlyph(font, rune) || fallbacks.Any(face => HasGlyph(face, rune));
+                if (!visible) return true;
+            }
+            return false;
+        }
+
+        // Keep names intact. When a decoration is missing, also omit any
+        // attached variation selector or joiner so it cannot affect adjacent text.
+        var result = new StringBuilder(text.Length);
+        for (var start = 0; start < text.Length;)
+        {
+            var length = StringInfo.GetNextTextElementLength(text, start);
+            var element = text.AsSpan(start, length);
+            start += length;
+            if (MissingDecoration(element)) continue;
+            if (element is " " && result.Length > 0 && result[^1] == ' ') continue;
+            result.Append(element);
         }
         return result.ToString().Trim();
     }

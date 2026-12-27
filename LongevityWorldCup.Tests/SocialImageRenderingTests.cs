@@ -315,12 +315,13 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     }
 
     [Fact]
-    public async Task InstagramImage_OmitsAnUnsupportedDecorativeEmojiInsteadOfDrawingAMissingGlyph()
+    public async Task InstagramImage_OmitsAnUnsupportedDecorationInsteadOfDrawingAMissingGlyph()
     {
         var images = sharedFactory.Services.GetRequiredService<InstagramImageService>();
-        var plain = await images.RenderAsync("A sport for time", null, null);
-        var decorated = await images.RenderAsync("A sport for time 🏆", null, null);
-        Assert.Equal(plain, decorated);
+        // Noto Emoji covers trophies, but no bundled font covers the playing card.
+        var expected = await images.RenderAsync("A sport for time 🏆", null, null);
+        var decorated = await images.RenderAsync("A sport for time 🂡 🏆", null, null);
+        Assert.Equal(expected, decorated);
     }
 
     private sealed class ThumbnailFactory(byte[] artwork) : HttpMessageHandler, IHttpClientFactory
