@@ -156,7 +156,7 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
 
     private ChallengeResult ChallengeBoard(int offset)
     {
-        var state = challenge.GetPublicState();
+        var state = challenge.GetStandings(clock.GetUtcNow());
         return new("challenge", state.ChallengeName, Challenge, state.ScoringWindow,
             offset, state.Leaderboard.Count, state.Leaderboard.Skip(offset).Take(Size).Select(ChallengeRow));
     }

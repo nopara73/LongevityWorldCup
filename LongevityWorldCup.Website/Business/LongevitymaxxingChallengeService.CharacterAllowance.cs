@@ -4,8 +4,10 @@ public sealed partial class LongevitymaxxingChallengeService
 {
     private LongevitymaxxingCharacterAllowance GetCharacterAllowance(ParticipantRecord participant, DateTimeOffset now)
     {
-        var checkIns = GetCheckInsFor([participant.Id]);
-        return GetCharacterAllowance(BuildSettings(), participant, checkIns.GetValueOrDefault(participant.Id) ?? [], now);
+        var settings = BuildSettings();
+        var window = GetLeaderboardScoringWindow(settings, now);
+        var checkIns = GetCheckInsFor([participant.Id], window.EndDay, standingsOnly: true);
+        return GetCharacterAllowance(settings, participant, checkIns.GetValueOrDefault(participant.Id) ?? [], now);
     }
 
     private LongevitymaxxingCharacterAllowance GetCharacterAllowance(
