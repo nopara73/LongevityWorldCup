@@ -3237,6 +3237,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
 
         public void Dispose()
         {
+            Service.Dispose();
             Db.Dispose();
             try { Directory.Delete(ContentRoot, recursive: true); } catch { }
         }
@@ -3311,16 +3312,16 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         ManualResetEventSlim? gravatarGate) : HttpMessageHandler
     {
         protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
-            => BuildResponse(request);
+            => BuildResponse(request, cancellationToken);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(BuildResponse(request));
+            => Task.FromResult(BuildResponse(request, cancellationToken));
 
-        private HttpResponseMessage BuildResponse(HttpRequestMessage request)
+        private HttpResponseMessage BuildResponse(HttpRequestMessage request, CancellationToken ct)
         {
             requests.Enqueue(request.RequestUri!);
             userAgents.Enqueue(request.Headers.UserAgent.ToString());
-            gravatarGate?.Wait();
+            gravatarGate?.Wait(ct);
             if (string.IsNullOrWhiteSpace(request.Headers.UserAgent.ToString()))
                 return new HttpResponseMessage(HttpStatusCode.Forbidden);
 
