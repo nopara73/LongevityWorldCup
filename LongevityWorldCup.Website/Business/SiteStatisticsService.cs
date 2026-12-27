@@ -17,6 +17,7 @@ public sealed partial class SiteStatisticsService : IHostedService
     private const int MaxEventNameLength = 96;
     private const int MaxSessionIdLength = 256;
     private const int MaxTextLength = 160;
+    private const int MaxRouteLength = 1024;
     private const int MaxCampaignTextLength = 96;
     private const int MaxMetadataJsonLength = 4096;
     private const int MaxQueuedEvents = 2000;
@@ -28,11 +29,11 @@ public sealed partial class SiteStatisticsService : IHostedService
         "longevityworldcup.com",
         "www.longevityworldcup.com"
     };
-    private static readonly string[] SensitiveQueryKeys =
-    [
+    private static readonly HashSet<string> SensitiveQueryKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
         "token", "confirm", "stop", "accessToken", "stopToken", "invoiceId", "checkoutLink",
         "email", "accountEmail", "name", "displayName"
-    ];
+    };
     private static readonly HashSet<string> BioageCalculatorPaths = new(StringComparer.OrdinalIgnoreCase)
     {
         "/pheno-age",
@@ -572,6 +573,31 @@ public sealed partial class SiteStatisticsService : IHostedService
         command.ExecuteNonQuery();
     }
 
+    private static readonly HashSet<string> CampaignKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "campaign", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"
+    };
+
+    // Keep only the first value for each campaign field. The landing URL can
+    // also contain a full set of calculator values, none of which belong here.
+    private static Dictionary<string, string?>? ReadCampaign(string route)
+    {
+        var landing = WithoutFragment(route);
+        var queryStart = landing.IndexOf('?');
+        if (queryStart < 0) return null;
+
+        var keys = CampaignKeys.GetAlternateLookup<ReadOnlySpan<char>>();
+        Dictionary<string, string?>? result = null;
+        foreach (var pair in new QueryStringEnumerable(landing.AsMemory(queryStart + 1)))
+        {
+            if (!keys.TryGetValue(pair.DecodeName().Span, out var key)) continue;
+            result ??= new();
+            if (!result.ContainsKey(key))
+                result.Add(key, SafeCampaignValue(pair.DecodeValue().ToString()));
+        }
+        return result;
+    }
+
     private static SessionFirstTouch BuildFirstTouch(
         SiteStatisticsEventRequest request,
         string rawRoute,
@@ -584,15 +610,8 @@ public sealed partial class SiteStatisticsService : IHostedService
             ? sanitizedRoute
             : BuildRouteProjection(landingRouteRaw).Route ?? sanitizedRoute;
 
-        // A fragment is local to the browser, even if it resembles a campaign query.
-        var landing = WithoutFragment(landingRouteRaw);
-        var queryStart = landing.IndexOf('?');
-        var parameters = queryStart < 0 ? null : QueryHelpers.ParseQuery(landing[(queryStart + 1)..]);
-        string? Campaign(string? value, string key)
-            => SafeCampaignValue(value)
-               ?? (parameters is not null && parameters.TryGetValue(key, out var values)
-                   ? SafeCampaignValue(values.FirstOrDefault())
-                   : null);
+        var parameters = ReadCampaign(landingRouteRaw);
+        string? Campaign(string? value, string key) => SafeCampaignValue(value) ?? parameters?.GetValueOrDefault(key);
 
         // An explicit browser first touch may have no referrer. The telemetry/API
         // request's Referer is our own page and must not become the acquisition source.
@@ -672,21 +691,28 @@ public sealed partial class SiteStatisticsService : IHostedService
         if (queryStart < 0)
             return new RouteProjection(path, null);
 
-        var query = route[(queryStart + 1)..];
+        var query = route.AsMemory(queryStart + 1);
         if (IsBioageCalculatorPath(path))
             return new RouteProjection(path, ResolveBioageEntryMode(query));
 
-        var pairs = new List<string>();
-        foreach (var part in query.Split('&', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        // Store complete redacted labels only. Repeating a short key should not
+        // expand one navigation into kilobytes of analytics or dashboard text.
+        const string placeholder = "=redacted";
+        StringBuilder? projection = null;
+        foreach (var range in query.Span.Split('&'))
         {
+            var part = query.Span[range].Trim();
+            if (part.IsEmpty) continue;
             var equals = part.IndexOf('=');
             var key = Uri.UnescapeDataString(equals < 0 ? part : part[..equals]);
             var safeKey = SafeDisplayToken(key, 32);
-            if (!string.IsNullOrWhiteSpace(safeKey) && !SensitiveQueryKeys.Contains(safeKey, StringComparer.OrdinalIgnoreCase))
-                pairs.Add($"{safeKey}=redacted");
-        }
+            if (string.IsNullOrWhiteSpace(safeKey) || SensitiveQueryKeys.Contains(safeKey)) continue;
 
-        return new RouteProjection(pairs.Count == 0 ? path : $"{path}?{string.Join("&", pairs)}", null);
+            projection ??= new StringBuilder(path);
+            if (projection.Length + 1 + safeKey.Length + placeholder.Length > MaxRouteLength) break;
+            projection.Append(projection.Length == path.Length ? '?' : '&').Append(safeKey).Append(placeholder);
+        }
+        return new RouteProjection(projection?.ToString() ?? path, null);
     }
 
     private static string CanonicalizeBioagePath(string path)
@@ -708,44 +734,29 @@ public sealed partial class SiteStatisticsService : IHostedService
     private static bool IsBioageCalculatorPath(string? path)
         => !string.IsNullOrWhiteSpace(path) && BioageCalculatorPaths.Contains(path);
 
-    private static string? ResolveBioageEntryMode(string query)
+    private static string? ResolveBioageEntryMode(ReadOnlyMemory<char> query)
     {
-        try
+        var prefillKeys = BioagePrefillQueryKeys.GetAlternateLookup<ReadOnlySpan<char>>();
+        bool update = false, discount = false, prefilled = false;
+        foreach (var pair in new QueryStringEnumerable(query))
         {
-            var parsed = QueryHelpers.ParseQuery(query);
-            if (IsQueryFlagSet(parsed, "fake"))
-                return "fake";
-
-            if (IsQueryFlagSet(parsed, "update"))
-                return "update";
-
-            if (HasQueryKey(parsed, "discount") || HasQueryKey(parsed, "freepass"))
-                return "discount";
-
-            return parsed.Keys.Any(key => BioagePrefillQueryKeys.Contains(key)) ? "prefilled" : null;
+            var key = pair.DecodeName().Span;
+            if (key.Equals("fake", StringComparison.OrdinalIgnoreCase))
+            {
+                if (IsSet(pair.DecodeValue().Span)) return "fake";
+            }
+            else if (key.Equals("update", StringComparison.OrdinalIgnoreCase))
+                update |= IsSet(pair.DecodeValue().Span);
+            else if (key.Equals("discount", StringComparison.OrdinalIgnoreCase) || key.Equals("freepass", StringComparison.OrdinalIgnoreCase))
+                discount |= !pair.DecodeValue().Span.IsWhiteSpace();
+            else
+                prefilled |= prefillKeys.Contains(key);
         }
-        catch
-        {
-            return null;
-        }
+        return update ? "update" : discount ? "discount" : prefilled ? "prefilled" : null;
+
+        static bool IsSet(ReadOnlySpan<char> value) =>
+            !value.SequenceEqual("0") && !value.Equals("false", StringComparison.OrdinalIgnoreCase);
     }
-
-    private static bool IsQueryFlagSet(IReadOnlyDictionary<string, Microsoft.Extensions.Primitives.StringValues> parsed, string key)
-    {
-        if (!parsed.TryGetValue(key, out var values))
-            return false;
-
-        if (values.Count == 0)
-            return true;
-
-        return values.Any(value =>
-            string.IsNullOrWhiteSpace(value) ||
-            (!string.Equals(value, "0", StringComparison.OrdinalIgnoreCase) &&
-             !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase)));
-    }
-
-    private static bool HasQueryKey(IReadOnlyDictionary<string, Microsoft.Extensions.Primitives.StringValues> parsed, string key)
-        => parsed.TryGetValue(key, out var values) && values.Any(value => !string.IsNullOrWhiteSpace(value));
 
     private static Dictionary<string, string> SanitizeMetadata(IReadOnlyDictionary<string, JsonElement>? metadata)
     {
@@ -868,7 +879,7 @@ public sealed partial class SiteStatisticsService : IHostedService
 
     private static string? SafeCampaignValue(string? value)
     {
-        if (LooksSensitiveValue(value)) return null;
+        if (value.AsSpan().Trim().Length > MaxCampaignTextLength || LooksSensitiveValue(value)) return null;
         var token = SafeToken(value, MaxCampaignTextLength);
         return string.Equals(token, value?.Trim(), StringComparison.Ordinal) ? token : null;
     }
