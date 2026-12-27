@@ -24,15 +24,15 @@
     let firstTouch: StoredFirstTouch | null = null;
 
     interface StoredFirstTouch {
-        landingRoute?: unknown;
-        firstReferrerDomain?: unknown;
-        firstSource?: unknown;
-        firstCampaign?: unknown;
-        firstUtmSource?: unknown;
-        firstUtmMedium?: unknown;
-        firstUtmCampaign?: unknown;
-        firstUtmTerm?: unknown;
-        firstUtmContent?: unknown;
+        landingRoute: string;
+        firstReferrerDomain: string;
+        firstSource: string;
+        firstCampaign: string;
+        firstUtmSource: string;
+        firstUtmMedium: string;
+        firstUtmCampaign: string;
+        firstUtmTerm: string;
+        firstUtmContent: string;
     }
 
     interface EventBoardClickMetadata extends LwcSiteStatisticsMetadata {
@@ -86,7 +86,7 @@
     function getSessionId(): string {
         if (sessionId) return sessionId;
         const existing = safe(() => sessionStorage.getItem(sessionKey));
-        if (existing) return sessionId = existing;
+        if (existing && /^[a-z0-9-]{1,64}$/i.test(existing)) return sessionId = existing;
         const id = createSessionId();
         safe(() => sessionStorage.setItem(sessionKey, id));
         return sessionId = id;
@@ -98,6 +98,7 @@
 
     function analyticsRoute(value: string): string {
         const url = new URL(value, window.location.origin);
+        if (/@|%40/i.test(url.pathname) || url.pathname.length > 160) return "";
         // Keep entry-mode diagnostics, never transmit calculator values or arbitrary query strings.
         if (/\/(?:pheno|bortz)-age(?:\.html)?$/i.test(url.pathname)) {
             const params = new URLSearchParams(Array.from(url.searchParams, ([key, val]) => [key.toLowerCase(), val]));
@@ -113,10 +114,16 @@
         return url.pathname;
     }
 
+    function campaignToken(value: unknown): string {
+        if (typeof value !== "string") return "";
+        const cleaned = safeToken(value, 96);
+        return value.trim() === cleaned ? cleaned : "";
+    }
+
     function campaignValue(name: string): string {
         const value = safe(() => Array.from(new URLSearchParams(window.location.search))
             .find(([key]) => key.toLowerCase() === name)?.[1]) || "";
-        return value.trim() === safeToken(value, 96) ? safeToken(value, 96) : "";
+        return campaignToken(value);
     }
 
     function hasCampaignParams(): boolean {
@@ -198,19 +205,33 @@
         return "referral";
     }
 
+    function restoreFirstTouch(value: string): StoredFirstTouch | null {
+        const parsed: unknown = JSON.parse(value);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+        const touch = parsed as Partial<Record<keyof StoredFirstTouch, unknown>>;
+        if (typeof touch.landingRoute !== "string" || !touch.landingRoute.startsWith("/") || touch.landingRoute.startsWith("//")) return null;
+
+        // This object travels in both the event body and a header on same-origin API
+        // calls. Restore only the fields we collect, including from older sessions.
+        const domain = touch.firstReferrerDomain;
+        return {
+            landingRoute: analyticsRoute(touch.landingRoute),
+            firstReferrerDomain: typeof domain === "string" && /^[a-z0-9._-]{1,253}$/i.test(domain) ? domain : "",
+            firstSource: campaignToken(touch.firstSource),
+            firstCampaign: campaignToken(touch.firstCampaign),
+            firstUtmSource: campaignToken(touch.firstUtmSource),
+            firstUtmMedium: campaignToken(touch.firstUtmMedium),
+            firstUtmCampaign: campaignToken(touch.firstUtmCampaign),
+            firstUtmTerm: campaignToken(touch.firstUtmTerm),
+            firstUtmContent: campaignToken(touch.firstUtmContent)
+        };
+    }
+
     function getFirstTouch(): StoredFirstTouch {
         if (firstTouch) return firstTouch;
         const existing = safe(() => sessionStorage.getItem(firstTouchKey));
-        if (existing) {
-            const parsed: unknown = safe(() => JSON.parse(existing));
-            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-                const stored = parsed as StoredFirstTouch;
-                if (typeof stored.landingRoute === "string") stored.landingRoute = analyticsRoute(stored.landingRoute);
-                return firstTouch = stored;
-            }
-        }
-
-        const touch = {
+        const saved = existing ? safe(() => restoreFirstTouch(existing)) : null;
+        const touch = saved ?? {
             landingRoute: route(),
             firstReferrerDomain: referrerDomain(),
             firstSource: source(),

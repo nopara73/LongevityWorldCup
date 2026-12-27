@@ -683,8 +683,8 @@ public sealed partial class SiteStatisticsService : IHostedService
     private QueuedSiteStatisticEvent? BuildQueuedEvent(SiteStatisticsEventRequest request, HttpContext? context, string? actorId)
     {
         var occurredAt = DateTimeOffset.UtcNow;
-        var eventName = SafeToken(request.EventName, MaxEventNameLength);
-        if (string.IsNullOrWhiteSpace(eventName) || LooksSensitiveValue(eventName))
+        var eventName = SafeDisplayToken(request.EventName, MaxEventNameLength);
+        if (string.IsNullOrWhiteSpace(eventName))
             return null;
 
         var rawRoute = request.Route ?? ContextRoute(context) ?? string.Empty;
@@ -1051,22 +1051,31 @@ public sealed partial class SiteStatisticsService : IHostedService
         string? referrerDomain,
         string source)
     {
-        var landingRouteRaw = string.IsNullOrWhiteSpace(request.LandingRoute)
-            ? rawRoute
-            : request.LandingRoute!;
-        var landingRoute = BuildRouteProjection(landingRouteRaw).Route ?? sanitizedRoute;
+        var landingRouteRaw = string.IsNullOrWhiteSpace(request.LandingRoute) ? rawRoute : request.LandingRoute;
+        var landingRoute = landingRouteRaw == rawRoute
+            ? sanitizedRoute
+            : BuildRouteProjection(landingRouteRaw).Route ?? sanitizedRoute;
+
+        // A fragment is local to the browser, even if it resembles a campaign query.
+        var landing = WithoutFragment(landingRouteRaw);
+        var queryStart = landing.IndexOf('?');
+        var parameters = queryStart < 0 ? null : QueryHelpers.ParseQuery(landing[(queryStart + 1)..]);
+        string? Campaign(string? value, string key)
+            => SafeCampaignValue(value)
+               ?? (parameters is not null && parameters.TryGetValue(key, out var values)
+                   ? SafeCampaignValue(values.FirstOrDefault())
+                   : null);
+
         // An explicit browser first touch may have no referrer. The telemetry/API
         // request's Referer is our own page and must not become the acquisition source.
         var firstReferrerDomain = SafeDomain(request.FirstReferrerDomain)
             ?? (string.IsNullOrWhiteSpace(request.FirstSource) ? referrerDomain : null);
-        var firstUtmSource = SafeCampaignValue(request.FirstUtmSource) ?? QueryValue(landingRouteRaw, "utm_source");
-        var firstUtmMedium = SafeCampaignValue(request.FirstUtmMedium) ?? QueryValue(landingRouteRaw, "utm_medium");
-        var firstUtmCampaign = SafeCampaignValue(request.FirstUtmCampaign) ?? QueryValue(landingRouteRaw, "utm_campaign");
-        var firstUtmTerm = SafeCampaignValue(request.FirstUtmTerm) ?? QueryValue(landingRouteRaw, "utm_term");
-        var firstUtmContent = SafeCampaignValue(request.FirstUtmContent) ?? QueryValue(landingRouteRaw, "utm_content");
-        var firstCampaign = SafeCampaignValue(request.FirstCampaign)
-            ?? QueryValue(landingRouteRaw, "campaign")
-            ?? firstUtmCampaign;
+        var firstUtmSource = Campaign(request.FirstUtmSource, "utm_source");
+        var firstUtmMedium = Campaign(request.FirstUtmMedium, "utm_medium");
+        var firstUtmCampaign = Campaign(request.FirstUtmCampaign, "utm_campaign");
+        var firstUtmTerm = Campaign(request.FirstUtmTerm, "utm_term");
+        var firstUtmContent = Campaign(request.FirstUtmContent, "utm_content");
+        var firstCampaign = Campaign(request.FirstCampaign, "campaign") ?? firstUtmCampaign;
         var hasCampaign = !string.IsNullOrWhiteSpace(firstCampaign)
             || !string.IsNullOrWhiteSpace(firstUtmSource)
             || !string.IsNullOrWhiteSpace(firstUtmMedium)
@@ -1110,27 +1119,10 @@ public sealed partial class SiteStatisticsService : IHostedService
         return $"{context.Request.Path.Value}{context.Request.QueryString.Value}";
     }
 
-    private static string? QueryValue(string? route, string key)
+    private static string WithoutFragment(string route)
     {
-        if (string.IsNullOrWhiteSpace(route))
-            return null;
-
-        var queryStart = route.IndexOf('?', StringComparison.Ordinal);
-        if (queryStart < 0 || queryStart == route.Length - 1)
-            return null;
-
-        var query = route[(queryStart + 1)..];
-        try
-        {
-            var parsed = QueryHelpers.ParseQuery(query);
-            return parsed.TryGetValue(key, out var values)
-                ? SafeCampaignValue(values.FirstOrDefault())
-                : null;
-        }
-        catch
-        {
-            return null;
-        }
+        var hash = route.IndexOf('#');
+        return hash < 0 ? route : route[..hash];
     }
 
     private static RouteProjection BuildRouteProjection(string? route)
@@ -1138,29 +1130,31 @@ public sealed partial class SiteStatisticsService : IHostedService
         if (string.IsNullOrWhiteSpace(route))
             return new RouteProjection(null, null);
 
-        if (!Uri.TryCreate(route, UriKind.RelativeOrAbsolute, out var uri))
-            return new RouteProjection(SafeToken(route.Split('?')[0], MaxTextLength), null);
-
-        var rawPath = uri.IsAbsoluteUri ? uri.AbsolutePath : route.Split('?')[0];
+        route = WithoutFragment(route);
+        var queryStart = route.IndexOf('?');
+        var rawPath = queryStart < 0 ? route : route[..queryStart];
+        if (Uri.TryCreate(route, UriKind.RelativeOrAbsolute, out var uri) && uri.IsAbsoluteUri)
+            rawPath = uri.AbsolutePath;
+        if (rawPath.Contains('@') || rawPath.Contains("%40", StringComparison.Ordinal))
+            return new RouteProjection(null, null);
         var path = SafeToken(CanonicalizeBioagePath(rawPath), MaxTextLength);
         if (string.IsNullOrWhiteSpace(path))
             return new RouteProjection(null, null);
 
-        if (!route.Contains('?'))
+        if (queryStart < 0)
             return new RouteProjection(path, null);
 
-        var query = route[(route.IndexOf('?') + 1)..];
+        var query = route[(queryStart + 1)..];
         if (IsBioageCalculatorPath(path))
             return new RouteProjection(path, ResolveBioageEntryMode(query));
 
         var pairs = new List<string>();
         foreach (var part in query.Split('&', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var key = part.Split('=')[0];
-            if (SensitiveQueryKeys.Any(s => string.Equals(s, key, StringComparison.OrdinalIgnoreCase)))
-                continue;
-            var safeKey = SafeToken(key, 32);
-            if (!string.IsNullOrWhiteSpace(safeKey))
+            var equals = part.IndexOf('=');
+            var key = Uri.UnescapeDataString(equals < 0 ? part : part[..equals]);
+            var safeKey = SafeDisplayToken(key, 32);
+            if (!string.IsNullOrWhiteSpace(safeKey) && !SensitiveQueryKeys.Contains(safeKey, StringComparer.OrdinalIgnoreCase))
                 pairs.Add($"{safeKey}=redacted");
         }
 
@@ -1233,7 +1227,7 @@ public sealed partial class SiteStatisticsService : IHostedService
 
         foreach (var (rawKey, rawValue) in metadata)
         {
-            var key = SafeToken(rawKey, 64);
+            var key = SafeDisplayToken(rawKey, 64);
             if (string.IsNullOrWhiteSpace(key) || IsSensitiveMetadataKey(key))
                 continue;
 
@@ -1303,7 +1297,7 @@ public sealed partial class SiteStatisticsService : IHostedService
             var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (rawKey, rawValue) in raw)
             {
-                var key = SafeToken(rawKey, 64);
+                var key = SafeDisplayToken(rawKey, 64);
                 if (string.IsNullOrWhiteSpace(key) || IsSensitiveMetadataKey(key))
                     continue;
 
@@ -1332,8 +1326,10 @@ public sealed partial class SiteStatisticsService : IHostedService
 
     private static string? SafeDisplayToken(string? value, int maxLength)
     {
+        // Filtering punctuation first can turn an email into an ordinary-looking label.
+        if (LooksSensitiveValue(value)) return null;
         var token = SafeToken(value, maxLength);
-        return LooksSensitiveValue(token) ? null : token;
+        return token != value && LooksSensitiveValue(token) ? null : token;
     }
 
     private static string? RequestStatsSessionId(HttpContext? context)
@@ -1356,7 +1352,7 @@ public sealed partial class SiteStatisticsService : IHostedService
 
         var trimmed = value.Trim();
         var lower = trimmed.ToLowerInvariant();
-        if (trimmed.Contains('@') ||
+        if (trimmed.Contains('@') || trimmed.Contains("%40", StringComparison.Ordinal) ||
             lower.StartsWith("http://", StringComparison.Ordinal) ||
             lower.StartsWith("https://", StringComparison.Ordinal) ||
             lower.StartsWith("data:", StringComparison.Ordinal) ||
@@ -1392,16 +1388,17 @@ public sealed partial class SiteStatisticsService : IHostedService
         if (cleaned.Length > maxLength)
             cleaned = cleaned[..maxLength];
 
-        var sb = new StringBuilder(cleaned.Length);
-        foreach (var c in cleaned)
+        StringBuilder? filtered = null;
+        for (var i = 0; i < cleaned.Length; i++)
         {
+            var c = cleaned[i];
             if (char.IsLetterOrDigit(c) || c is '_' or '-' or '.' or '/' or ':' or ' ' or '$')
-            {
-                sb.Append(c);
-            }
+                filtered?.Append(c);
+            else
+                filtered ??= new StringBuilder(cleaned.Length).Append(cleaned, 0, i);
         }
 
-        return sb.ToString().Trim();
+        return (filtered?.ToString() ?? cleaned).Trim();
     }
 
     private static string BuildHash(string prefix, string value)
@@ -1419,14 +1416,15 @@ public sealed partial class SiteStatisticsService : IHostedService
     {
         if (AiReferralPolicy.Classify(referrerDomain, utmSource) is not null) return "ai";
         // Client-supplied source labels alone do not establish AI attribution.
-        if (source?.StartsWith("ai", StringComparison.OrdinalIgnoreCase) == true) source = null;
+        var label = SafeDisplayToken(source, MaxTextLength);
+        if (label?.StartsWith("ai", StringComparison.OrdinalIgnoreCase) == true) label = null;
         if (IsInternalReferrerDomain(referrerDomain))
             return "internal";
 
         if (IsEmailReferrerDomain(referrerDomain))
             return "email";
 
-        return SafeDisplayToken(source, MaxTextLength)
+        return label
             ?? ClassifyExternalReferrer(referrerDomain)
             ?? "direct";
     }
