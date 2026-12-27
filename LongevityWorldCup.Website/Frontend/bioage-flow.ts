@@ -201,6 +201,7 @@ interface LwcBioageFlowApi {
     setSubmittedBiomarkerPlaceholders: (placeholdersByInputId: unknown) => void;
     setSessionItem: (key: string, value: string) => boolean;
     setDraftStep: (clock: BioageClock, step: number) => void;
+    showStep: (step: number, shouldFocus: boolean) => void;
     syncBioageResultActions: () => void;
     syncBioageResultVisibility: () => void;
     syncBiomarkerExamplePlaceholders: (root?: ParentNode | null) => void;
@@ -2205,10 +2206,8 @@ interface Window {
             controller.invalidBatchActive = true;
             expandBiomarkerCard(input);
             setBiomarkerError(input, true);
-            window.requestAnimationFrame(() => {
-                input.focus();
-                ensureBioageControlVisible(input);
-            });
+            input.focus();
+            ensureBioageControlVisible(input);
             window.setTimeout(() => {
                 controller.invalidBatchActive = false;
             }, 0);
@@ -2466,6 +2465,47 @@ interface Window {
         return biomarkerEntryControllers.get(clock)?.step
             || readBioageDraft(clock)?.step
             || 1;
+    }
+
+    let stepFrame = 0;
+    function showStep(step: number, shouldFocus: boolean): void {
+        window.cancelAnimationFrame(stepFrame);
+        for (const index of [1, 2]) {
+            const current = step === index;
+            const panel = document.getElementById('lwc-step-' + index);
+            if (panel) {
+                panel.classList.toggle('lwc-step--active', current);
+                panel.classList.remove('lwc-step--visible');
+                panel.style.pointerEvents = 'none';
+            }
+            const dot = document.getElementById('lwcDot' + index);
+            if (dot) {
+                dot.classList.toggle('lwc-dot--on', current);
+                dot.setAttribute('aria-disabled', String(current));
+                dot.tabIndex = current ? -1 : 0;
+            }
+        }
+        const active = document.getElementById('lwc-step-' + step);
+        if (!active) return;
+        const heading = active.querySelector('h2');
+        if (shouldFocus && heading) {
+            heading.tabIndex = -1;
+            heading.focus({ preventScroll: true });
+        }
+
+        // The transition needs the next frame. Focus and scrolling may
+        // already belong to the reader by then.
+        const start = shouldFocus && step === 2 ? window.scrollY : null;
+        stepFrame = window.requestAnimationFrame(() => {
+            active.classList.add('lwc-step--visible');
+            active.style.pointerEvents = 'auto';
+            if (start === null || document.activeElement !== heading || window.scrollY !== start) return;
+            if (window.matchMedia(
+                '(max-width: 760px), (max-width: 1024px) and (max-height: 600px) and (orientation: landscape)'
+            ).matches) {
+                window.scrollTo({ top: Math.max(0, start + active.getBoundingClientRect().top - 12), behavior: 'auto' });
+            }
+        });
     }
 
     function setDraftStep(clock: BioageClock, step: number): void {
@@ -3839,6 +3879,7 @@ interface Window {
         setSubmittedBiomarkerPlaceholders,
         setSessionItem,
         setDraftStep,
+        showStep,
         syncBioageResultActions,
         syncBioageResultVisibility,
         syncBiomarkerExamplePlaceholders,

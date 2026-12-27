@@ -11,6 +11,30 @@ public sealed class CustomAlertDialogBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Fact]
+    public async Task Alert_ReadingLongDetailsBeforeTheNextFrameKeepsKeyboardScrolling()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 300 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/apply");
+        await page.EvaluateAsync("""
+            () => {
+                void customAlert('Failed to submit.\n\n' + 'Long server detail. '.repeat(100));
+                document.getElementById('custom-alert-message').focus();
+            }
+            """);
+        var message = page.Locator("#custom-alert-message");
+        await Assertions.Expect(message).ToHaveAttributeAsync("tabindex", "0");
+        await Assertions.Expect(message).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("PageDown");
+        await page.WaitForFunctionAsync("() => document.getElementById('custom-alert-message').scrollTop > 0");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
+    }
+
     [Theory]
     [InlineData(320, 640, false)]
     [InlineData(320, 568, true)]

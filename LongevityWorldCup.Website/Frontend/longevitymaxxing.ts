@@ -3298,10 +3298,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
         const returnFocus = checkInDialogReturnFocus;
         checkInDialogReturnFocus = null;
-        if (restoreFocus && returnFocus?.isConnected) {
-            requestAnimationFrame(() => returnFocus.focus({ preventScroll: true }));
-        }
         if (returnToStory) renderAll();
+        if (restoreFocus && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
     }
 
     function setCheckInDialogPageInert(panel: HTMLElement, backdrop: HTMLElement | null, inert: boolean): void {

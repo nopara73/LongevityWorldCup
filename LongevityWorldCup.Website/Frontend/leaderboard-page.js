@@ -5774,12 +5774,10 @@ function focusAfterClearingSidebarFilters(focusVisible) {
     const sidebar = runtimeRoot.querySelector('.sidebar');
     const sidebarClose = runtimeRoot.querySelector('.sidebar-close');
     const sidebarToggle = runtimeRoot.querySelector('.sidebar-toggle');
-    requestAnimationFrame(() => {
-        const focusTarget = isMobileDrawerViewport() && sidebar?.classList.contains('expanded')
-            ? sidebarClose
-            : sidebarToggle;
-        if (focusTarget) focusSidebarControl(focusTarget, focusVisible);
-    });
+    const focusTarget = isMobileDrawerViewport() && sidebar?.classList.contains('expanded')
+        ? sidebarClose
+        : sidebarToggle;
+    if (focusTarget) focusSidebarControl(focusTarget, focusVisible);
 }
 document.addEventListener('click', function (event) {
     if (!event.target.closest('.show-all-athletes-btn')) return;
@@ -9733,14 +9731,10 @@ function openSidebar(options = {}) {
             }
         }
         if (options.focusDrawerClose) focusSidebarControl(sidebarClose, options.focusVisible);
-    }
-
-    if (isMobileDrawer) {
-        requestAnimationFrame(() => {
-            if (!sidebar.classList.contains('expanded')) return;
-            focusSidebarControl(sidebarClose, options.focusVisible ?? !!options.focusDrawerClose);
-            window.scrollTo({ left: drawerScrollX, top: drawerScrollY, behavior: 'instant' });
-        });
+    } else {
+        // The drawer is already interactive. Let a subsequent Tab or tap win.
+        focusSidebarControl(sidebarClose, options.focusVisible ?? !!options.focusDrawerClose);
+        window.scrollTo({ left: drawerScrollX, top: drawerScrollY, behavior: 'instant' });
     }
 }
 
@@ -9802,12 +9796,7 @@ function closeSidebar(options = {}) {
         collapse();
     }
 
-    if (restoreFocus) {
-        requestAnimationFrame(() => {
-            if (sidebar.classList.contains('expanded') && !sidebar.classList.contains('is-closing')) return;
-            focusSidebarControl(sidebarToggle, focusVisible);
-        });
-    }
+    if (restoreFocus) focusSidebarControl(sidebarToggle, focusVisible);
 }
 
 if (hasLeaderboardSidebar) {

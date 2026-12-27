@@ -622,6 +622,37 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Fact]
+    public async Task CheckInDialog_ClosingRespectsTheNextFocusAfterASlowLoad()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var state = JsonSerializer.SerializeToNode(BuildParticipantState())!.AsObject();
+        await RouteCheckInWorkspaceAsync(context, state);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/longevitymaxxing/participant", async route =>
+        {
+            await release.Task;
+            await route.FallbackAsync();
+        });
+        var page = await context.NewPageAsync();
+        try
+        {
+            await page.GotoAsync("/longevitymaxxing?token=browser-token&checkin=1", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.Locator("header[role=banner] .header-link").First.FocusAsync();
+        }
+        finally { release.TrySetResult(); }
+        var close = page.Locator("#lmxCheckinDialogClose");
+        await Assertions.Expect(close).ToBeFocusedAsync();
+        await close.EvaluateAsync("""
+            button => {
+                button.click();
+                document.querySelector('header .join-game').focus();
+            }
+            """);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(page.Locator("header .join-game").First).ToBeFocusedAsync();
+    }
+
+    [Fact]
     public async Task ResizeDuringFocus_KeepsTheCheckInNoteAboveSave()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });

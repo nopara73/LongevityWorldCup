@@ -675,8 +675,7 @@ function showNextCustomAlert() {
     requestAnimationFrame(() => {
         updateCustomAlertMessageFocus();
         if (customAlertActive === entry && !customAlertDialog.hidden
-            && (document.activeElement === activeElement || document.activeElement === document.body
-                || customAlertDialog.contains(document.activeElement))) {
+            && (document.activeElement === activeElement || document.activeElement === document.body)) {
             customAlertCloseButton.focus({ preventScroll: true });
         }
     });

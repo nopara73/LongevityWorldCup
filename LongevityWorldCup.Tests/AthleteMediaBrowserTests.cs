@@ -128,6 +128,39 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "basement herb garden" })).ToHaveCountAsync(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StoryCopy_AnOlderTimerOrCompletionCannotRemoveTheSelectedLink(bool firstCopyFinished)
+    {
+        await using var context = await ContextAsync(390);
+        await context.AddInitScriptAsync("""
+            let copies = 0;
+            Object.defineProperty(navigator, 'clipboard', {value: {writeText: async () => {
+                if (++copies > 1) throw new Error('Clipboard denied');
+                if (window.delayCopy) await new Promise(resolve => window.finishCopy = resolve);
+            }}});
+            """);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync("/stories#story/inside-maxs-protocol");
+        var copy = page.Locator(".am-detail [data-copy]");
+        await copy.WaitForAsync();
+        await page.EvaluateAsync("delay => window.delayCopy = delay", !firstCopyFinished);
+        await copy.ClickAsync();
+        if (firstCopyFinished)
+            await Assertions.Expect(page.Locator(".am-feedback")).ToHaveTextAsync("Link copied");
+        await copy.ClickAsync();
+        var manual = page.Locator(".am-feedback input");
+        await Assertions.Expect(manual).ToBeFocusedAsync();
+        if (firstCopyFinished) await page.Clock.RunForAsync(1900);
+        else await page.EvaluateAsync("() => window.finishCopy()");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(manual).ToBeFocusedAsync();
+        Assert.True(await manual.EvaluateAsync<bool>("e => e.selectionStart === 0 && e.selectionEnd === e.value.length"));
+        Assert.EndsWith("/stories#story/inside-maxs-protocol", await manual.InputValueAsync());
+    }
+
     [Fact]
     public async Task SharedExcerptLinksOpenTheOriginalStoryAndUseItsCanonicalLink()
     {
