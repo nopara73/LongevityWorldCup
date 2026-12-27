@@ -453,10 +453,10 @@ public partial class AthleteDataService
                 using var reader = select.ExecuteReader();
                 while (reader.Read())
                 {
-                    rows.Add((
-                        reader.GetString(0),
-                        reader.IsDBNull(1) ? "[]" : reader.GetString(1),
-                        reader.IsDBNull(2) ? null : reader.GetString(2)));
+                    var slug = reader.GetString(0);
+                    var stored = reader.IsDBNull(2) ? null : reader.GetString(2);
+                    if (!migrateLegacyGuesses && stored == currentImageIds.GetValueOrDefault(slug, "")) continue;
+                    rows.Add((slug, reader.IsDBNull(1) ? "[]" : reader.GetString(1), stored));
                 }
             }
 
@@ -471,57 +471,16 @@ public partial class AthleteDataService
             foreach (var row in rows)
             {
                 var currentImageId = currentImageIds.GetValueOrDefault(row.Slug, "");
-                var ageGuessesJson = row.AgeGuesses;
-                var guessesChanged = false;
+                // A null marker predates image tracking. Missing IDs from an
+                // older server can only be bound while the portrait still agrees.
+                // Stamp ambiguous votes before changing the marker, or a restart
+                // could mistakenly assign them to the replacement portrait.
+                var canBind = (row.StoredImageId is null || row.StoredImageId == currentImageId) &&
+                              !string.IsNullOrWhiteSpace(currentImageId);
+                var repaired = BindMissingGuessImages(row.AgeGuesses, canBind ? currentImageId : LegacyWithoutProfileImageId);
+                if (repaired is null && row.StoredImageId == currentImageId) continue;
 
-                // A NULL stored image ID means this row has never crossed the migration
-                // boundary. Missing-ID guesses written during a compatible rollback are
-                // safe to bind only while the stored and current image identities agree.
-                // If they differ, stamp the guesses with the inert sentinel immediately;
-                // otherwise updating the row marker could make a later restart mistake
-                // those ambiguous guesses for guesses made against the new portrait.
-                var storedMarkerMatchesCurrent =
-                    row.StoredImageId is not null &&
-                    string.Equals(row.StoredImageId, currentImageId, StringComparison.Ordinal);
-                var storedImageMatchesCurrent =
-                    storedMarkerMatchesCurrent &&
-                    !string.IsNullOrWhiteSpace(currentImageId);
-                var shouldProcessMissingGuessIds =
-                    row.StoredImageId is null ||
-                    (migrateLegacyGuesses && storedMarkerMatchesCurrent) ||
-                    (row.StoredImageId is not null && !storedMarkerMatchesCurrent);
-                if (shouldProcessMissingGuessIds)
-                {
-                    var guesses = JsonSerializer.Deserialize<List<JsonObject>>(ageGuessesJson) ?? [];
-                    var migrationImageId = row.StoredImageId is null || storedImageMatchesCurrent
-                        ? (string.IsNullOrWhiteSpace(currentImageId)
-                            ? LegacyWithoutProfileImageId
-                            : currentImageId)
-                        : LegacyWithoutProfileImageId;
-                    foreach (var guess in guesses)
-                    {
-                        if (guess[ProfileImageIdProperty] is JsonValue existingImageId &&
-                            existingImageId.TryGetValue<string>(out var value) &&
-                            !string.IsNullOrWhiteSpace(value))
-                        {
-                            continue;
-                        }
-
-                        guess[ProfileImageIdProperty] = migrationImageId;
-                        guessesChanged = true;
-                    }
-
-                    if (guessesChanged)
-                        ageGuessesJson = JsonSerializer.Serialize(guesses);
-                }
-
-                if (!guessesChanged &&
-                    string.Equals(row.StoredImageId, currentImageId, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                ageGuessesParameter.Value = ageGuessesJson;
+                ageGuessesParameter.Value = repaired ?? row.AgeGuesses;
                 imageIdParameter.Value = currentImageId;
                 slugParameter.Value = row.Slug;
                 update.ExecuteNonQuery();
@@ -529,5 +488,28 @@ public partial class AthleteDataService
 
             transaction.Commit();
         });
+    }
+
+    private static string? BindMissingGuessImages(string history, string imageId)
+    {
+        if (history == "[]") return null;
+        using var document = JsonDocument.Parse(history);
+        if (document.RootElement.ValueKind == JsonValueKind.Null) return null;
+
+        // Most profiles have no legacy guesses. Only materialize a writable
+        // history if there is a vote that actually needs migration.
+        JsonArray? repaired = null;
+        var index = 0;
+        foreach (var vote in document.RootElement.EnumerateArray())
+        {
+            if (!vote.TryGetProperty(ProfileImageIdProperty, out var id) || id.ValueKind != JsonValueKind.String ||
+                (!id.ValueEquals(imageId) && string.IsNullOrWhiteSpace(id.GetString())))
+            {
+                repaired ??= JsonNode.Parse(history)!.AsArray();
+                repaired[index]![ProfileImageIdProperty] = imageId;
+            }
+            index++;
+        }
+        return repaired?.ToJsonString();
     }
 }
