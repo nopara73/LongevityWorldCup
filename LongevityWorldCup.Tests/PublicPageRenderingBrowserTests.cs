@@ -215,7 +215,7 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
             await requested.Task.WaitAsync(TimeSpan.FromSeconds(20));
             await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync("Michael Lustgarten");
             await Assertions.Expect(page.Locator(".podium [data-athlete-name]")).ToHaveCountAsync(3);
-            await Assertions.Expect(page.Locator(".leaderboard .server-rendered-leaderboard-row")).ToHaveCountAsync(7);
+            await Assertions.Expect(page.Locator(".leaderboard tbody[data-server-rendered] tr[data-athlete-name]")).ToHaveCountAsync(7);
             await page.Locator("#closeAthleteDetailsModal").ClickAsync();
             await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
             Assert.Equal("/?utm_source=chatgpt.com#leaderboard", new Uri(page.Url).PathAndQuery + new Uri(page.Url).Fragment);
@@ -287,7 +287,7 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         var page = await context.NewPageAsync();
         await page.GotoAsync("/league/pheno");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard could not load.");
-        Assert.True(await page.Locator(".server-rendered-leaderboard-row").CountAsync() > 10);
+        Assert.True(await page.Locator("tbody[data-server-rendered] tr[data-athlete-name]").CountAsync() > 10);
         await Assertions.Expect(page.Locator(".leaderboard-retry-button")).ToBeVisibleAsync();
     }
 

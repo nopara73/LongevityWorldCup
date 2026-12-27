@@ -1793,15 +1793,12 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     updatePodiumLinks(podiumItem.querySelector('.podium-link-row'), athlete);
                     wirePortraitFallback(podiumItem.querySelector('img.podium-portrait'), athlete);
 
-                    // After appending the podium item
-                    podiumItem.setAttribute('data-division', athlete.division.toLowerCase());
-                    podiumItem.setAttribute('data-generation', athlete.generation.toLowerCase());
-                    podiumItem.setAttribute('data-athlete-name', athlete.name);
-                    attachAthleteContainerClickListener(podiumItem);
-
+                    if (!keepPortrait) podiumItem.dataset.athleteName = athlete.name;
+                    const caption = podiumItem.querySelector('.athlete-name');
+                    if (caption.getAttribute('aria-label') !== caption.title) caption.setAttribute('aria-label', caption.title);
                 });
 
-                attachAthleteNameClickListeners(podium);
+                podium.addEventListener('click', activateAthleteContainer);
                 updatePodiumPrizes(podium);
             } else {
                 // Hide the podium container if not included
@@ -1822,13 +1819,17 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             const tableBody = runtimeRoot.querySelector('.leaderboard table tbody');
             tableBody.classList.remove('loading-skeleton');
             tableBody.setAttribute('aria-busy', 'false');
+            const fromServer = hasServerRenderedLeaderboardRows(tableBody);
             tableBody.removeAttribute('data-server-rendered');
             tableBody.removeAttribute('data-hydrating');
+            // The ranked and search result groups move cells between them.
+            // Activate their links together once the athlete index is ready.
+            tableBody.parentElement.addEventListener('click', activateAthleteContainer);
             rankMarkerObserver?.disconnect();
             // Hydrate the rows painted for this URL. performFilter fills the selected board below.
             for (const row of [...tableBody.children]) {
                 const athlete = athletesByName.get(row.dataset.athleteName);
-                if (!athlete || !row.classList.contains('server-rendered-leaderboard-row')) {
+                if (!fromServer || !athlete) {
                     row.remove();
                     continue;
                 }
@@ -1935,24 +1936,18 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
 
 function createLeaderboardRow(athlete, serverRow) {
     const isPro = Number.isFinite(athlete.bortzAgeReduction);
-    const tier = isPro ? 'pro' : 'amateur';
     const template = getRuntimeElementById('leaderboardRowTemplate');
     const row = serverRow || template.content.firstElementChild.cloneNode(true);
-    row.classList.remove('server-rendered-leaderboard-row');
     if (serverRow && !row.querySelector('.portrait-wrapper')) {
         row.querySelector('.athlete-td').prepend(template.content.querySelector('.portrait-wrapper').cloneNode(true));
     }
-    if (!row.querySelector('.pro-badge')) {
-        row.querySelector('.portrait-wrapper').append(template.content.querySelector('.pro-badge').cloneNode());
-    }
 
-    setProfileProBadge(row.querySelector('.pro-badge'), isPro);
-    row.setAttribute('data-tier', tier);
     const athleteCell = row.querySelector('.athlete-td');
     const portraitImg = athleteCell.querySelector('img.portrait');
     const portraitUrl = getAthletePortraitUrl(athlete);
     if (portraitImg.getAttribute('src') !== portraitUrl) portraitImg.src = portraitUrl;
-    portraitImg.alt = `${athlete.displayName} portrait`;
+    const portraitAlt = `${athlete.displayName} portrait`;
+    if (portraitImg.alt !== portraitAlt) portraitImg.alt = portraitAlt;
     wirePortraitFallback(portraitImg, athlete);
     if (athlete.isNew) {
         portraitImg.classList.add('is-new');
@@ -1964,34 +1959,31 @@ function createLeaderboardRow(athlete, serverRow) {
     }
 
     const athleteNameSpan = athleteCell.querySelector('.athlete-name');
-    athleteNameSpan.href = getAthleteProfileHref(athlete);
+    const href = getAthleteProfileHref(athlete);
+    if (athleteNameSpan.getAttribute('href') !== href) athleteNameSpan.href = href;
     const portraitLink = athleteCell.querySelector('.athlete-profile-link');
-    portraitLink.href = getAthleteProfileHref(athlete);
-    portraitLink.setAttribute('aria-label', `View stats of ${athlete.displayName}`);
-    athleteNameSpan.innerHTML = `<span class="athlete-name-content">${escapeHtml(athlete.displayName)}</span>`;
-    athleteNameSpan.title = `View stats of ${athlete.displayName}`;
+    if (portraitLink.getAttribute('href') !== href) portraitLink.href = href;
+    const title = `View stats of ${athlete.displayName}`;
+    if (portraitLink.getAttribute('aria-label') !== title) portraitLink.setAttribute('aria-label', title);
+    // Keep the name's flex item and its text node through loading and search.
+    updateLeaderboardText(athleteNameSpan.firstElementChild ?? athleteNameSpan, athlete.displayName);
+    athleteNameSpan.title = title;
+    athleteNameSpan.setAttribute('aria-label', title);
 
     window.setBadges(athlete, athleteCell);
 
-    const displayAgeReduction = getDisplayAgeReductionValue(athlete);
-    const displayAgeReductionDecimals = athlete.ageReductionDisplayDecimals || 1;
-    const ageReductionSpan = row.querySelector('.age-reduction');
-    ageReductionSpan.textContent = (displayAgeReduction > 0 ? '+' : '') + displayAgeReduction.toFixed(displayAgeReductionDecimals) + ' years';
-
+    // performFilter fills the selected metric. Leave the published score
+    // intact until then, including when this is a different clock.
     const mediaContactCell = row.querySelector('.media-contact-td');
-    mediaContactCell.innerHTML = renderMediaContact(athlete.mediaContact, false, athlete.displayName);
+    updateAthleteLinks(mediaContactCell, renderMediaContact(athlete.mediaContact, false, athlete.displayName));
 
-    row.setAttribute('data-division', athlete.division.toLowerCase().trim());
-    row.setAttribute('data-generation', athlete.generation.trim());
-    row.setAttribute('data-athlete-name', athlete.name);
+    if (!serverRow) row.setAttribute('data-athlete-name', athlete.name);
     row.classList.toggle('tier-pro', isPro);
     row.classList.toggle('tier-amateur', !isPro);
     if (includePodiumGlobal && athlete.rank <= 3) {
         row.style.display = 'none';
         row.classList.add('podium-athlete');
     }
-    attachAthleteContainerClickListener(row);
-    attachAthleteNameClickListeners(row);
     if (!athlete.archivedProfile) window.LwcResultWait?.row(row);
     return row;
 }
@@ -2031,14 +2023,14 @@ function buildPodiumSkeletonHtml() {
 function buildLeaderboardSkeletonRows(count) {
     return Array.from({ length: count }, () => `
         <tr class="leaderboard-skeleton-row" aria-hidden="true">
-            <td data-label="Rank" class="rank-td"><span class="rank skeleton-shimmer"></span></td>
-            <td data-label="Athlete" class="athlete-td">
+            <td class="rank-td"><span class="rank skeleton-shimmer"></span></td>
+            <td class="athlete-td">
                 <span class="portrait-wrapper"><span class="leaderboard-portrait-skeleton skeleton-shimmer"></span></span>
                 <span class="athlete-name skeleton-shimmer"></span>
             </td>
-            <td data-label="Sponsor" class="sponsor-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
+            <td class="sponsor-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
             <td data-label="Age reduction" class="age-reduction-td"><span class="age-reduction leaderboard-skeleton-block skeleton-shimmer"></span></td>
-            <td data-label="Media contact" class="media-contact-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
+            <td class="media-contact-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
         </tr>
     `).join('');
 }
@@ -2186,7 +2178,6 @@ addClickListenerToImages('.portrait, .podium-portrait', handleAthleteNameClick);
 
 initializeAthletePortraitMotion();
 
-// Function to attach click event listener to all athlete-name elements
 function isPlainLinkActivation(event) {
     return !event.defaultPrevented && event.button === 0 &&
         !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
@@ -2196,40 +2187,20 @@ function getAthleteProfileHref(athlete) {
     return `/athlete/${encodeURIComponent(normalizeAthleteSlugForLookup(athlete.athleteSlug || athlete.name))}`;
 }
 
-function activateAthleteName(event) {
-    if (!isPlainLinkActivation(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    handleAthleteNameClick(event);
-}
-
 function activateAthleteContainer(event) {
     if (!isPlainLinkActivation(event)) return;
     const target = event.target;
-    if (!(target instanceof Element)) return;
+    if (!(target instanceof Element) || !target.closest('tr[data-athlete-name], .podium-item[data-athlete-name]')) return;
 
-    // Preserve the generous row/card hit area from the original leaderboard while
-    // allowing every nested control to keep its own behavior.
-    if (target.closest('a, button, input, select, textarea, [role="button"]')) return;
-    if (target.closest('.badge-class, .portrait, .podium-portrait')) return;
-
+    // Enhance profile links, leaving the rest of the row's controls native.
+    // An empty part of the athlete row or podium card also opens the profile.
+    const control = target.closest('a, button, input, select, textarea, [role="button"]');
+    if (control) {
+        if (!control.matches('a.athlete-name, a.athlete-profile-link')) return;
+        event.preventDefault();
+        event.stopPropagation();
+    } else if (target.closest('.badge-class, .portrait, .podium-portrait')) return;
     handleAthleteNameClick(event);
-}
-
-function attachAthleteContainerClickListener(container) {
-    if (!container || container.dataset.athleteContainerClickListener === 'true') return;
-    container.addEventListener('click', activateAthleteContainer);
-    container.dataset.athleteContainerClickListener = 'true';
-}
-
-function attachAthleteNameClickListeners(container) {
-    container.querySelectorAll('a.athlete-name, a.athlete-profile-link').forEach(athleteNameElement => {
-        const athleteName = athleteNameElement.textContent.trim() || athleteNameElement.getAttribute('aria-label');
-        if (!athleteName) return;
-
-        athleteNameElement.setAttribute('aria-label', athleteNameElement.title || athleteNameElement.getAttribute('aria-label') || `View stats of ${athleteName}`);
-        athleteNameElement.addEventListener('click', activateAthleteName);
-    });
 }
 
 // The shared top-layer reader owns image gestures, loading and its history entry.
@@ -2315,9 +2286,17 @@ function renderMediaContact(contact, isPodium, athleteName) {
 }
 
 function updatePodiumLinks(row, athlete) {
+    updateAthleteLinks(row, renderPersonalLink(athlete.personalLink, athlete.displayName)
+        + renderMediaContact(athlete.mediaContact, true, athlete.displayName));
+}
+
+function updateAthleteLinks(row, html) {
+    if (!row.firstElementChild) {
+        if (html) row.innerHTML = html;
+        return;
+    }
     const template = document.createElement('template');
-    template.innerHTML = renderPersonalLink(athlete.personalLink, athlete.displayName)
-        + renderMediaContact(athlete.mediaContact, true, athlete.displayName);
+    template.innerHTML = html;
 
     // Keep the original link (and keyboard focus) when the live destination agrees.
     // Only the contact glyph needs the browser's platform-specific icon.
@@ -2331,7 +2310,9 @@ function updatePodiumLinks(row, athlete) {
             continue;
         }
         if (current.hasAttribute('data-contact-glyph')) {
-            current.replaceChildren(...desired[index].childNodes);
+            if (current.firstElementChild?.className !== desired[index].firstElementChild?.className) {
+                current.replaceChildren(...desired[index].childNodes);
+            }
             current.removeAttribute('data-contact-glyph');
         }
         desired[index] = current;
@@ -4657,7 +4638,6 @@ function showSearchRows(base, original, entries) {
         // row, even when it is the only athlete in these results.
         row.dataset.rankedStripe = source.sectionRowIndex % 2 ? 'even' : 'odd';
         if (source.nextElementSibling) row.setAttribute('data-ranked-divider', '');
-        row.addEventListener('click', activateAthleteContainer);
         source.removeAttribute('id');
         source.removeAttribute('data-athlete-name');
         row.append(...source.cells);
@@ -5200,9 +5180,7 @@ function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMo
             if (metricCell.dataset.label !== metricLabel) metricCell.dataset.label = metricLabel;
             const ageReductionCell = metricCell.querySelector('.age-reduction');
             const displayMetric = entry.metric;
-            if (ageReductionCell && displayMetric && ageReductionCell.textContent !== displayMetric) {
-                ageReductionCell.textContent = displayMetric;
-            }
+            if (ageReductionCell && displayMetric) updateLeaderboardText(ageReductionCell, displayMetric);
         }
         const item = podiumByName.get(athleteName);
         if (item) {
@@ -5645,7 +5623,6 @@ function createWaitingRow(wait) {
     const row = getRuntimeElementById('leaderboardRowTemplate').content.firstElementChild.cloneNode(true);
     row.classList.add('leaderboard-waiting-row');
     row.querySelector('.rank').innerHTML = '<i class="fas fa-hourglass-half" aria-hidden="true"></i>';
-    row.querySelector('.pro-badge')?.remove();
     const portrait = row.querySelector('img.portrait');
     portrait.src = wait.portrait || defaultProfilePic;
     portrait.loading = 'eager';
@@ -5657,7 +5634,7 @@ function createWaitingRow(wait) {
     name.href = href;
     name.setAttribute('aria-label', wait.name + ', Application review');
     name.removeAttribute('title');
-    name.innerHTML = `<span class="athlete-name-content">${escapeHtml(wait.name)}</span>`;
+    updateLeaderboardText(name.firstElementChild ?? name, wait.name);
     row.querySelector('.age-reduction').textContent = '\u2014';
     row.addEventListener('click', event => {
         if (!event.target.closest('a')) window.location.assign(href);

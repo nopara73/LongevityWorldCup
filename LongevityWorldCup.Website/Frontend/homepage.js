@@ -984,7 +984,7 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
     // These scores have already been on screen. Hydration must never rewind
     // a published result to zero to play a count-up.
     const counted = new WeakSet(main.querySelectorAll(
-        '.podium[data-server-rendered] .podium-score .age-reduction, .server-rendered-leaderboard-row .age-reduction-td .age-reduction'));
+        '.podium[data-server-rendered] .podium-score .age-reduction, tbody[data-server-rendered] .age-reduction-td .age-reduction'));
     const settleAnimations = [];
     const cleanup = [];
     const board = main.querySelector('#athleteLeaderboard');

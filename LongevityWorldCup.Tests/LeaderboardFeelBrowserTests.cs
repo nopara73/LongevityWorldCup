@@ -31,6 +31,38 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         return (context, page);
     }
 
+    [Fact]
+    public async Task Standings_KeepTheFocusedContactWhenTheDirectoryArrives()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        // Reach the published link before the page's own DOMContentLoaded
+        // handlers run, even when the directory is already in the cache.
+        await page.AddInitScriptAsync("""
+            document.addEventListener('DOMContentLoaded', () => {
+                const link = document.querySelector('tbody[data-server-rendered] a.media-contact');
+                if (!link) return;
+                link.focus();
+                const name = link.closest('tr').querySelector('.athlete-name').firstChild;
+                window.earlyContact = { link, name, href: link.href, focused: document.activeElement === link };
+            }, { once: true });
+            """);
+        await page.GotoAsync("/league/pheno", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        Assert.True(await page.EvaluateAsync<bool>("window.earlyContact?.focused === true"));
+
+        await page.WaitForFunctionAsync("() => document.getElementById('leaderboardStatus').textContent === 'Leaderboard loaded.'");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const { link, href, name } = window.earlyContact;
+                return document.activeElement === link && link.href === href
+                    && !link.hasAttribute('data-contact-glyph') && name.isConnected;
+            }
+            """));
+    }
+
     [Theory]
     [InlineData(320)]
     [InlineData(390)]

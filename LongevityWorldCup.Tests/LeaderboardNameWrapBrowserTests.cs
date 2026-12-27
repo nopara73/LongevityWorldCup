@@ -14,6 +14,7 @@ public sealed class LeaderboardNameWrapBrowserTests(
     [Theory]
     [InlineData("/", 1440)]
     [InlineData("/leaderboard", 1440)]
+    [InlineData("/leaderboard?sort=age&then=pheno", 320)]
     public async Task ServerRenderedRows_KeepNamesReadableBeforeHydration(string path, int width)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -24,12 +25,13 @@ public sealed class LeaderboardNameWrapBrowserTests(
         await page.GotoAsync(path);
         await page.EvaluateAsync("document.documentElement.style.fontSize = '32px'");
         var broken = await page.EvaluateAsync<string[]>("""
-            () => [...document.querySelectorAll('.server-rendered-leaderboard-row .athlete-name')]
-                .filter(name => name.getBoundingClientRect().height > parseFloat(getComputedStyle(name).fontSize) * 5)
+            () => [...document.querySelectorAll('tbody[data-server-rendered] tr[data-athlete-name] .athlete-name')]
+                .filter(name => name.scrollWidth > name.clientWidth + 1
+                    || name.getBoundingClientRect().height > parseFloat(getComputedStyle(name).fontSize) * 5)
                 .map(name => name.textContent)
             """);
         Assert.Empty(broken);
-        Assert.True(await page.Locator(".server-rendered-leaderboard-row").CountAsync() > 0);
+        Assert.True(await page.Locator("tbody[data-server-rendered] tr[data-athlete-name]").CountAsync() > 0);
     }
 
     [Theory]

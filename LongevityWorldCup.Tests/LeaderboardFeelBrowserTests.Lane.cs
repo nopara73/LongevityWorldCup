@@ -70,6 +70,19 @@ public sealed partial class LeaderboardFeelBrowserTests
             }
         }
 
+        // WebKit may follow a touch pointerup with a compatibility mouse click.
+        await row.Locator(".age-reduction").EvaluateAsync("""
+            score => {
+                for (const type of ['pointerdown', 'pointerup'])
+                    score.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', isPrimary: true }));
+                score.dispatchEvent(new PointerEvent('click', { bubbles: true, pointerType: 'mouse', detail: 1 }));
+            }
+            """);
+        await Assertions.Expect(preview).ToBeVisibleAsync();
+        await Assertions.Expect(preview).ToHaveAccessibleNameAsync($"{displayName} leaderboard preview");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(preview).ToBeHiddenAsync();
+
         var rank = await row.GetAttributeAsync("data-rank");
         var profileTitle = new Regex($@"^{Regex.Escape(displayName)}(?: \(#{rank}\))?$");
         await name.TapAsync();
