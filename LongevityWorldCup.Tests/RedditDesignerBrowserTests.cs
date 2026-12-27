@@ -34,12 +34,55 @@ public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserF
         var selected = await manual.EvaluateAsync<string>("el => el.value.slice(el.selectionStart, el.selectionEnd)");
         Assert.Contains("Week one\n**New results**", selected);
         Assert.Equal(await page.EvaluateAsync<string>("() => window.blockedText"), selected);
+        Assert.True(await manual.EvaluateAsync<bool>("""
+            field => field.scrollHeight <= field.clientHeight + 1 && field.scrollWidth <= field.clientWidth + 1
+                && field.clientHeight <= 5 * parseFloat(getComputedStyle(field).lineHeight) + 20
+            """), "Four short lines should fit without a scrollbar or a large empty area.");
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(copy).ToBeFocusedAsync();
         await copy.ClickAsync();
         await Assertions.Expect(copy).ToHaveTextAsync("Copied");
         Assert.Equal(selected, await page.EvaluateAsync<string>("() => window.copiedText"));
         await Assertions.Expect(manual).ToBeHiddenAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CopyPreview_LateReplyCannotConfirmOrSelectAnEarlierDraft(bool retry)
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/**", route => route.FulfillAsync(new() { Status = 503 }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/custom-event-designer.html");
+        await page.EvaluateAsync("""
+            () => Object.defineProperty(navigator, 'clipboard', { value: {
+                writeText(text) {
+                    if (window.firstCopy) { window.copied = text; return Promise.resolve(); }
+                    return new Promise((resolve, reject) => { window.firstCopy = { resolve, reject }; });
+                }
+            }})
+            """);
+        var content = page.Locator("#contentInput");
+        var copy = page.Locator("[data-copy-key=slack]");
+        await content.FillAsync("Meet at 11");
+        await copy.ClickAsync();
+        await content.FillAsync("Meet at 12");
+        if (retry)
+        {
+            await copy.ClickAsync();
+            await Assertions.Expect(copy).ToHaveTextAsync("Copied");
+            Assert.Contains("Meet at 12", await page.EvaluateAsync<string>("window.copied"));
+            await page.EvaluateAsync("window.firstCopy.reject()");
+            await Assertions.Expect(page.Locator("#manualCopyDialog")).ToBeHiddenAsync();
+            await content.FillAsync("Meet at 13");
+        }
+        else
+        {
+            await page.EvaluateAsync("window.firstCopy.resolve()");
+        }
+        Assert.Equal("Copy Text", await copy.TextContentAsync());
     }
 
     [Fact]

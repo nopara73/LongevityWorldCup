@@ -92,16 +92,16 @@ public sealed class TrackingParamStripperMiddlewareTests(TestWebApplicationFacto
         Assert.Equal("/css/badges.css?ref=first&ref=second", response.Headers.Location?.ToString());
     }
 
-    [Fact]
-    public async Task TrackingOnlyQuery_RedirectsToCleanPathWithoutQuestionMark()
+    [Theory]
+    [InlineData("/css/badges.css", "?gclid=abc&utm_medium=email")]
+    [InlineData("/mortality-age", "?utm_source=test")]
+    public async Task TrackingOnlyQuery_RedirectsToCleanPathWithoutQuestionMark(string path, string query)
     {
-        var factory = sharedFactory;
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-
-        using var response = await client.GetAsync("/css/badges.css?gclid=abc&utm_medium=email");
+        using var client = sharedFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var response = await client.GetAsync(path + query);
 
         Assert.Equal(HttpStatusCode.MovedPermanently, response.StatusCode);
-        Assert.Equal("/css/badges.css", response.Headers.Location?.ToString());
+        Assert.Equal(path, response.Headers.Location?.ToString());
     }
 
     [Fact]

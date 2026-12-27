@@ -21,6 +21,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var owner = page.Locator("#lmxNotes " + trigger).First;
         await page.Keyboard.PressAsync("Tab");
         await StickyHeaderPopupBrowserTests.PositionAsync(owner, 78);
+        // The simulated frames can precede the scroll event that dismisses pending tooltips.
+        await Assertions.Expect(page.Locator("#site-sticky-header.visible")).ToBeVisibleAsync();
         await owner.EvaluateAsync("e => e.focus({preventScroll: true})");
         var popup = page.Locator(panel);
         await Assertions.Expect(popup).ToBeVisibleAsync();

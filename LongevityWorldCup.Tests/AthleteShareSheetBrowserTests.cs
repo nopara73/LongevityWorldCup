@@ -47,6 +47,7 @@ public sealed class AthleteShareSheetBrowserTests(
     [InlineData(320, 640, 100)]
     [InlineData(320, 640, 200)]
     [InlineData(390, 844, 200)]
+    [InlineData(430, 844, 200)]
     [InlineData(160, 422, 100)]
     [InlineData(844, 390, 100)]
     public async Task ShareSheet_KeepsEqualTilesAndWholeLabelsAsTextGrows(int width, int height, int textPercent)
@@ -69,6 +70,7 @@ public sealed class AthleteShareSheetBrowserTests(
             })
             """);
         Assert.Equal(4, tiles.Length);
+        Assert.Single(tiles.GroupBy(tile => Math.Round(tile.Top)).Select(row => row.Count()).Distinct());
         foreach (var tile in tiles)
         {
             Assert.InRange(Math.Abs(tile.Width - tiles[0].Width), 0, 1.5);
@@ -122,6 +124,21 @@ public sealed class AthleteShareSheetBrowserTests(
         await ExpectSheetInViewportAsync(page);
 
         var menu = page.Locator("#athleteShareMenu");
+        Assert.True(await menu.EvaluateAsync<bool>(
+            """
+            menu => [...menu.querySelectorAll('.athlete-share-destinations > a')].every(tile => {
+                const label = [...tile.childNodes].find(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+                const range = document.createRange();
+                range.selectNodeContents(label);
+                return range.getClientRects().length === 1;
+            })
+            """), "Even at double text size, each destination should fit on one line.");
+        Assert.True(await menu.EvaluateAsync<bool>("e => e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth"),
+            "The complete sheet should fit the 320 × 640 viewport without internal scrolling.");
+
+        // Shorter phones still need native scrolling with a full-size preview.
+        await page.SetViewportSizeAsync(320, 568);
+        await ExpectSheetInViewportAsync(page);
         Assert.True(await menu.EvaluateAsync<bool>("e => e.scrollHeight > e.clientHeight"), "Long enlarged content needs a reachable native scroller.");
         var box = (await menu.BoundingBoxAsync())!;
         await page.Mouse.MoveAsync(box.X + box.Width / 2, box.Y + box.Height / 2);

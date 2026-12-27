@@ -11,24 +11,21 @@ public sealed class PageStructuredDataBrowserTests(PlaywrightBrowserFixture brow
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
-    [InlineData("/leaderboard")]
-    [InlineData("/league/pheno")]
-    [InlineData("/league/bortz")]
-    [InlineData("/league/improvement")]
-    [InlineData("/league/bortz-improvement")]
-    [InlineData("/league/crowd")]
-    [InlineData("/league/amateur")]
-    [InlineData("/flag/hungary")]
     [InlineData("/leaderboard?view=pheno&filters=men%27s,millennials")]
     [InlineData("/leaderboard?view=bortz&filters=amateur")]
-    public async Task ServerAndHydratedLists_MatchTheRenderedSelection(string path)
+    public async Task FilteredLists_MatchTheRenderedSelection(string path)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 1280, Height = 844 } });
         await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll','true')");
         var page = await context.NewPageAsync();
         var response = await page.GotoAsync(path);
-        var initial = PageStructuredDataTests.Single(PageStructuredDataTests.ReadGraph(await response!.TextAsync()), "ItemList");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await AssertHydratedListAsync(page, response!);
+    }
+
+    internal static async Task AssertHydratedListAsync(IPage page, IResponse response)
+    {
+        var initial = PageStructuredDataTests.Single(PageStructuredDataTests.ReadGraph(await response.TextAsync()), "ItemList");
         var hydrated = await AssertMatchesVisibleRows(page);
         Assert.Equal(Items(initial), Items(hydrated));
         Assert.Equal(initial.GetProperty("@id").GetString(), hydrated.GetProperty("@id").GetString());

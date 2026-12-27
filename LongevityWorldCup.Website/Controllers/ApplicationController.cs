@@ -405,19 +405,6 @@ namespace LongevityWorldCup.Website.Controllers
                 return await BadRequestWithStatsAsync("missing_biomarker_value", "Biomarker result value is required.").ConfigureAwait(false);
             }
 
-            if (applicantData.Biomarkers?.Any() is true
-                && !HasCompleteSubmittedBiomarkerResults(applicantData.Biomarkers, chronoPhenoDifference, chronoBortzDifference, out var biomarkerResultError))
-            {
-                return await BadRequestWithStatsAsync("incomplete_biomarker_results", biomarkerResultError).ConfigureAwait(false);
-            }
-
-            if (ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicantData))
-            {
-                return await BadRequestWithStatsAsync(
-                    "missing_bortz_result",
-                    "A complete Bortz panel requires a Bortz age result.").ConfigureAwait(false);
-            }
-
             var requestFingerprint = CreateApplicationSubmissionFingerprint(applicantData);
             await using var submissionLease = await _applicationSubmissionRetries
                 .AcquireAsync(submissionId, requestFingerprint, ct)
@@ -456,6 +443,26 @@ namespace LongevityWorldCup.Website.Controllers
                     ? ReadExistingAthlete(_environment, folderKey, applicantData.Name, _athleteSnapshots)
                     : null;
                 var existingAthleteFields = existingAthlete?.Fields ?? new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+                // Reconstruct the draw from this athlete's approved file. Keep
+                // applicantData.Biomarkers scoped to the new proof images.
+                var scoringPanels = BiomarkerDraws.ForSubmission(applicantData.Biomarkers ?? [],
+                    isResultSubmissionOnly ? ApplicationPaymentPolicy.ApprovedBiomarkers(existingAthleteFields) : null);
+                if (scoringPanels.Any(BiomarkerDraws.HasExcessDifferentials))
+                {
+                    return await BadRequestWithStatsAsync("invalid_differential_total", "Combined total exceeds 100% of WBC.").ConfigureAwait(false);
+                }
+                if (scoringPanels.Count > 0 &&
+                    !HasCompleteSubmittedBiomarkerResults(scoringPanels, chronoPhenoDifference, chronoBortzDifference, out var biomarkerResultError))
+                {
+                    return await BadRequestWithStatsAsync("incomplete_biomarker_results", biomarkerResultError).ConfigureAwait(false);
+                }
+                if (ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicantData, scoringPanels))
+                {
+                    return await BadRequestWithStatsAsync(
+                        "missing_bortz_result",
+                        "A complete Bortz panel requires a Bortz age result.").ConfigureAwait(false);
+                }
+
                 var expectedAthleteSlug = existingAthlete?.Slug ?? BuildExpectedAthleteSlug(folderKey);
                 if ((isResultSubmissionOnly || isEditSubmissionOnly) && string.IsNullOrWhiteSpace(accountEmail))
                 {
@@ -539,11 +546,11 @@ namespace LongevityWorldCup.Website.Controllers
                 }
 
                 // 1) Build a temp folder with profile + proofs + athlete.json
-                var includePhenoDifference = BiomarkerPanelRequirements.HasCompletePhenoPanel(applicantData.Biomarkers?.LastOrDefault());
+                var includePhenoDifference = BiomarkerPanelRequirements.HasCompletePhenoPanel(scoringPanels.LastOrDefault());
                 var includeBortzDifference = !string.IsNullOrWhiteSpace(chronoBortzDifference);
                 var canonicalDifferences = SubmittedAgeDifferenceCalculator.Calculate(
                     applicantData.DateOfBirth ?? TryReadExistingAthleteDateOfBirth(existingAthleteFields),
-                    applicantData.Biomarkers,
+                    scoringPanels,
                     includePhenoDifference,
                     includeBortzDifference);
                 if (includePhenoDifference && canonicalDifferences.PhenoDifference is double phenoDifference)
@@ -615,6 +622,7 @@ namespace LongevityWorldCup.Website.Controllers
                 await System.IO.File.WriteAllTextAsync(Path.Combine(athleteFolder, "athlete.json"), athleteJson, ct);
 
                 // 1b) Save profile picture
+                string? applicationProfileImageId = null;
                 var hasSubmittedProfileImage = IsSubmittedImageData(applicantData.ProfilePic);
                 if (!string.IsNullOrWhiteSpace(applicantData.ProfilePic) && !hasSubmittedProfileImage
                     && (!isEditSubmissionOnly || applicantData.ProfilePic.StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
@@ -643,6 +651,9 @@ namespace LongevityWorldCup.Website.Controllers
                     if (!profileImage.Success)
                         return await ProfileBadRequestWithStatsAsync("profile_image_processing_failed", profileImage.ErrorMessage ?? "Please choose your profile picture again.").ConfigureAwait(false);
 
+                    // Match the published portrait after optimization, including on a recovered receipt.
+                    if (!isEditSubmissionOnly && !isResultSubmissionOnly)
+                        applicationProfileImageId = Convert.ToHexStringLower(SHA256.HashData(profileImage.Bytes!));
                     await System.IO.File.WriteAllBytesAsync(Path.Combine(athleteFolder, $"{folderKey}.{profileImage.Extension}"), profileImage.Bytes!, ct);
                 }
 
@@ -823,7 +834,8 @@ namespace LongevityWorldCup.Website.Controllers
                             Success: true,
                             PaymentRequired: false,
                             CheckoutLink: null,
-                            InvoiceId: null);
+                            InvoiceId: null,
+                            ProfileImageId: applicationProfileImageId);
                         CompleteSubmission(freeSubmissionResponse);
 
                         await TryRecordDiscountSignupAsync(
@@ -890,7 +902,8 @@ namespace LongevityWorldCup.Website.Controllers
                             PaymentRequired: true,
                             CheckoutLink: null,
                             InvoiceId: null,
-                            PaymentUnavailable: true);
+                            PaymentUnavailable: true,
+                            ProfileImageId: applicationProfileImageId);
                         CompleteSubmission(paymentUnavailableResponse);
 
                         await TryRecordDiscountSignupAsync(
@@ -937,7 +950,8 @@ namespace LongevityWorldCup.Website.Controllers
                         Success: true,
                         PaymentRequired: true,
                         CheckoutLink: invoiceResult.CheckoutLink,
-                        InvoiceId: invoiceResult.InvoiceId);
+                        InvoiceId: invoiceResult.InvoiceId,
+                        ProfileImageId: applicationProfileImageId);
                     CompleteSubmission(paidSubmissionResponse);
 
                     await TryRecordDiscountSignupAsync(
@@ -1545,14 +1559,15 @@ namespace LongevityWorldCup.Website.Controllers
             var (first, second) = GetSubmissionConfirmationLeadLines(isResultSubmissionOnly, isEditSubmissionOnly);
             var email = new TransactionalEmail(BuildSubmissionConfirmationSubject(isResultSubmissionOnly, isEditSubmissionOnly))
                 .Greeting($"Hey {greetingName},")
-                .Lead(first, second);
+                .Headline(first)
+                .Paragraph(second);
 
             if (!isEditSubmissionOnly)
             {
                 if (paymentUnavailable)
                     email.Notice("Your payment link is unavailable. We'll email you the next step.");
                 else if (!string.IsNullOrWhiteSpace(checkoutLink))
-                    email.Action("If you haven't paid yet, complete your payment here", checkoutLink.Trim());
+                    email.Action("complete your payment here", checkoutLink.Trim(), before: "If you haven't paid yet,");
             }
 
             if (isPro)
@@ -1565,7 +1580,7 @@ namespace LongevityWorldCup.Website.Controllers
             }
 
             var linkedSlackInvitation =
-                "Want to hang out with other longevity athletes? Join the #longevity-world-cup room on the " +
+                $"Want to hang out with other longevity athletes? Join the {TransactionalEmail.Whole("#longevity-world-cup")} room on the " +
                 $"{TransactionalEmail.Link(ResolveCommunitySlackInviteUrl(slackInviteUrl), "TumbleBit Slack")}!";
 
             return email

@@ -580,7 +580,9 @@ interface Window {
         stage.setAttribute('aria-busy', preview ? 'false' : 'true');
         measureFit(image);
         apply(pose);
-        const pending = new Image();
+        // Decode in the hidden viewer itself when the ghost holds the preview.
+        // Copying the URL to a second image can download the original twice.
+        const pending = preview ? new Image() : picture;
         let timer = 0;
         let settled = false;
         const finish = (ready: boolean): void => {
@@ -595,7 +597,7 @@ interface Window {
             pending.onload = null; pending.onerror = null;
             if (ready) {
                 const arriving = picture.hidden;
-                picture.src = fullSrc;
+                if (pending !== picture) picture.src = fullSrc;
                 picture.hidden = false;
                 loadedImage = pending;
                 // Opening uses the thumbnail's aspect ratio. Refit only after the flight.
@@ -631,7 +633,7 @@ interface Window {
             clearTimeout(timer);
             pending.onload = null;
             pending.onerror = null;
-            pending.removeAttribute('src');
+            if (!settled) pending.removeAttribute('src');
         };
         pending.onload = () => { void pending.decode().then(() => finish(true), () => finish(false)); };
         pending.onerror = () => finish(false);

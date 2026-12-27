@@ -158,18 +158,33 @@ public sealed class WorldCupPluginTests
         using var client = Client(factory);
         var home = await client.GetStringAsync("/");
         Assert.Contains("rel=\"llms\" href=\"/llms.txt\"", home);
+        Assert.Contains("rel=\"llms-full\" href=\"/llms-full.txt\"", home);
+        Assert.Contains("rel=\"agent-manifest\" href=\"/.well-known/agent-card.json\"", home);
+        Assert.Contains("rel=\"api\" href=\"/swagger/v1/swagger.json\"", home);
+        Assert.Contains("rel=\"service-desc\" href=\"/swagger/v1/swagger.json\"", home);
         Assert.Contains($"rel=\"mcp\" href=\"{PluginHost.McpUrl}\"", home);
         Assert.Contains($"href=\"{PluginHost.McpUrl}/server-card\"", home);
         Assert.DoesNotContain("{{MCP_URL}}", home);
-        foreach (var path in new[] { "/llms.txt", "/llms-full.txt", "/ai/index.md" })
+        var calculators = new[] { PluginHost.Site + "/pheno-age", PluginHost.Site + "/bortz-age" };
+        var summary = await client.GetStringAsync("/llms.txt");
+        var full = await client.GetStringAsync("/llms-full.txt");
+        Assert.Contains("## Positioning Notes", full);
+        foreach (var text in new[] { summary, full })
         {
-            var text = await client.GetStringAsync(path);
+            Assert.Contains("## Definition", text);
+            Assert.Contains(PluginHost.Site + "/privacy", text);
+        }
+        foreach (var text in new[] { summary, full, await client.GetStringAsync("/ai/index.md") })
+        {
+            Assert.All(calculators, url => Assert.Contains(url, text));
             Assert.Contains($"({PluginHost.McpUrl})", text);
             Assert.Contains("Streamable HTTP", text);
             Assert.Contains("tools/list", text);
             Assert.Contains("/plugin/support#mcp", text);
         }
         var agent = JsonNode.Parse(await client.GetStringAsync("/.well-known/agent-card.json"))!;
+        foreach (var url in calculators)
+            Assert.Single(agent["publicPages"]!.AsArray(), page => page!["url"]!.ToString() == url);
         var mcp = agent["mcp"]!;
         Assert.Equal(PluginHost.McpUrl, agent["resources"]!["mcp"]!.ToString());
         Assert.Equal(PluginHost.McpUrl, mcp["url"]!.ToString());
@@ -199,7 +214,6 @@ public sealed class WorldCupPluginTests
         }
         var tools = (await Rpc(client, "tools/list", new { }))["tools"]!.AsArray().Select(t => t!["name"]!.ToString()).ToArray();
         Assert.Equal(tools, mcp["tools"]!.AsArray().Select(t => t!.ToString()));
-        var full = await client.GetStringAsync("/llms-full.txt");
         Assert.All(tools, name => Assert.Contains($"`{name}`", full));
         var sitemap = await client.GetStringAsync("/sitemap.xml");
         Assert.Contains(entry["url"]!.ToString(), sitemap);
@@ -481,6 +495,35 @@ public sealed class WorldCupPluginTests
         Assert.DoesNotContain("Example-Private", raw);
         Assert.DoesNotContain("bortz", raw);
         Assert.Equal(usage.Totals, (await stats.GetDashboardAsync(new())).AiReferrals.McpUsage.Totals);
+    }
+
+    [Fact]
+    public async Task MarkerReferenceReturnsTheCompetitionListsWithoutAssessingAPanel()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var tools = (await Rpc(client, "tools/list", new { }))["tools"]!.AsArray();
+        var guide = tools.Single(t => t!["name"]!.ToString() == "get_guide")!;
+        Assert.Null(guide["_meta"]!["ui"]);
+        Assert.Null(guide["_meta"]!["openai/outputTemplate"]);
+        Assert.Contains(guide["inputSchema"]!["properties"]!["topic"]!["enum"]!.AsArray(), v => v!.ToString() == "markers");
+
+        var data = Data(await Call(client, "get_guide", new { topic = "markers" }));
+        Assert.Equal(PluginHost.Site + "/ruleset", data["source"]!.ToString());
+        Assert.Null(data["kind"]);
+        Assert.DoesNotContain("missing", data.ToString(), StringComparison.OrdinalIgnoreCase);
+        var sections = data["sections"]!.AsArray();
+        foreach (var (track, panel, calculator) in new[] {
+            ("Amateur", BiomarkerPanelRequirements.Pheno, PluginEntry.Amateur),
+            ("Pro", BiomarkerPanelRequirements.Bortz, PluginEntry.Pro) })
+        {
+            var list = sections.Single(s => s!.ToString().StartsWith(track, StringComparison.Ordinal))!.ToString();
+            Assert.Contains($"{panel.Count} markers", list);
+            Assert.Contains(calculator + PluginEntry.Import, list);
+            foreach (var marker in panel) Assert.Contains($"({marker.Id})", list);
+        }
+        var invalid = await Call(client, "get_guide", new { topic = "markers", markers = new[] { "albumin" } });
+        Assert.True(invalid["isError"]!.GetValue<bool>());
     }
 
     [Fact]

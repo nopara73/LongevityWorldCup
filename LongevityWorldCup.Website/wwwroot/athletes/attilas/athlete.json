@@ -1,0 +1,41 @@
+{
+  "Name": "AttilaS",
+  "DisplayName": null,
+  "MediaContact": "enkidu.journey@gmail.com",
+  "DateOfBirth": {
+    "Year": 1982,
+    "Month": 10,
+    "Day": 18
+  },
+  "Biomarkers": [
+    {
+      "Date": "2026-12-19",
+      "AlbGL": 46,
+      "CreatUmolL": 78.2,
+      "GluMmolL": 5.6,
+      "CrpMgL": 1,
+      "LymPc": 39.3,
+      "McvFL": 91.9,
+      "RdwPc": 12.1,
+      "AlpUL": 67,
+      "Wbc1000cellsuL": 3.6,
+      "NeutrophilPc": 44.5,
+      "MonocytePc": 9.0,
+      "Rbc10e12L": 4.6,
+      "MchPg": 31.1,
+      "UreaMmolL": 5.9,
+      "CystatinCMgL": 0.6,
+      "Hba1cMmolMol": 34.0,
+      "CholesterolMmolL": 4.7,
+      "ApoA1GL": 1.75,
+      "AltUL": 19,
+      "GgtUL": 16,
+      "ShbgNmolL": 32.7,
+      "VitaminDNmolL": 94.75
+    }
+  ],
+  "Division": "Men's",
+  "Flag": "Hungary",
+  "Why": "Régebben öregedni akartam most meg fiatalodni.",
+  "PersonalLink": null
+}

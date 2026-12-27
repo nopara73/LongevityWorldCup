@@ -56,6 +56,11 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
             }
             """, textPercent);
 
+        // Let the zoomed layout reveal the focused slider before scrolling back up.
+        var slider = page.Locator("#gmaRange");
+        await Assertions.Expect(slider).ToBeFocusedAsync();
+        await Assertions.Expect(slider).ToBeInViewportAsync(new() { Ratio = 1 });
+
         // The top of an overflowing landscape card must not lie above scroll zero.
         await page.EvaluateAsync("() => document.querySelector('#detailsModal .modal-content').scrollTop = 0");
         Assert.True(await page.EvaluateAsync<bool>(
@@ -69,7 +74,7 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
             }
             """));
 
-        await page.Locator("#gmaRange").FillAsync("33");
+        await slider.FillAsync("33");
         foreach (var selector in new[] { "#gmaRange", "#gmaEntry", "#gmaSkipAll", ".gma-actions button:not([id]):not(.gma-btn--primary)", ".gma-actions .gma-btn--primary" })
         {
             var control = page.Locator(selector);
@@ -501,12 +506,13 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
         await page.EvaluateAsync(
             """
             () => {
-                const refresh = window.refreshAthleteAfterStaleGuess;
-                window.__staleRefreshCalled = false;
-                window.refreshAthleteAfterStaleGuess = (...args) => {
-                    window.__staleRefreshCalled = true;
-                    return refresh(...args);
+                const begin = window.beginFormSubmission;
+                window.beginFormSubmission = async (...args) => {
+                    const attempt = await begin(...args);
+                    return { ...attempt, post: (...params) => window.__guessPost = attempt.post(...params) };
                 };
+                const refresh = window.refreshAthleteAfterStaleGuess;
+                window.refreshAthleteAfterStaleGuess = (...args) => window.__staleRefresh = refresh(...args);
             }
             """);
         await page.Locator("#gmaRange").FillAsync("33");
@@ -514,12 +520,12 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
         var pending = await request.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await page.EvaluateAsync("() => window.openAthleteModalBySlug('aaron')");
         await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content.guess-mode:not(.is-loading)')?.dataset.athleteSlug === 'aaron'");
-        var response = page.WaitForResponseAsync(r => r.Url == pending.Request.Url);
         if (refreshAlreadyStarted) await pending.FulfillAsync(new RouteFulfillOptions { Response = await pending.FetchAsync() });
         else await pending.FulfillAsync(new RouteFulfillOptions { Status = 409, ContentType = "application/json", Body = "{}" });
-        await response;
-        await page.EvaluateAsync("async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); }");
-        Assert.Equal(refreshAlreadyStarted, await page.EvaluateAsync<bool>("() => window.__staleRefreshCalled"));
+        // Response headers can arrive before the handler processes the conflict or reads the refreshed directory.
+        Assert.Equal(409, await page.EvaluateAsync<int>("async () => (await window.__guessPost).response.status"));
+        await page.EvaluateAsync("() => window.__staleRefresh");
+        Assert.Equal(refreshAlreadyStarted, await page.EvaluateAsync<bool>("() => Object.hasOwn(window, '__staleRefresh')"));
         Assert.Equal("aaron", await page.Locator("#detailsModal .modal-content").GetAttributeAsync("data-athlete-slug"));
         await Assertions.Expect(page.Locator("#gmaRange")).ToBeEnabledAsync();
     }

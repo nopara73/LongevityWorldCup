@@ -1,7 +1,8 @@
 // Sticky depth is presentation only: batch geometry reads before attribute writes.
 (() => {
     const selectors = [
-        '[data-lwc-sticky]', '.event-board-page .events-month-row',
+        // Highlights already tracks the single pinned month for its calendar.
+        '[data-lwc-sticky]',
         '.lmx-board-row.header', '.lmx-dashboard-category', '.lmx-feed-updates', '.sidebar-heading',
         ':is(#phenoAgeForm, #bortzAgeForm) :is(#lwc-step-1, #lwc-step-2) > fieldset > legend'
     ].join(',');

@@ -44,7 +44,6 @@ public sealed partial class LongevitymaxxingChallengeService
     private const string GravatarUserAgent = "LongevityWorldCup/1.0 (+https://longevityworldcup.com)";
     private static readonly TimeSpan GravatarMissingCacheDuration = TimeSpan.FromDays(1);
     private static readonly EmailAddressAttribute EmailValidator = new();
-    private static readonly string[] CategoryNames = ["Sleep", "Exercise", "Nutrition", "Vices"];
 
     private readonly DatabaseManager _db;
     private readonly Config _config;
@@ -86,7 +85,8 @@ public sealed partial class LongevitymaxxingChallengeService
         QueueProfilePictureWarmups(participants);
         var checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToHashSet(StringComparer.Ordinal));
         var visibleDayCount = GetVisibleDayCount(settings, checkIns, now);
-        var leaderboard = BuildLeaderboard(settings, participants, checkIns, now, visibleDayCount);
+        var window = GetLeaderboardScoringWindow(settings, now);
+        var leaderboard = BuildLeaderboard(settings, participants, checkIns, visibleDayCount, window.EndDay);
         var discussion = BuildDiscussionFeedWindow(null, now, MaxDiscussionThreads);
 
         return new LongevitymaxxingPublicState(
@@ -105,7 +105,7 @@ public sealed partial class LongevitymaxxingChallengeService
             discussion.Threads.Where(thread => thread.SystemPost is not null).Select(thread => thread.SystemPost!).ToList(),
             settings.SlackInviteUrl,
             settings.SlackRoomUrl,
-            GetLeaderboardScoringWindow(settings, now)) { DiscussionSnapshot = DiscussionSnapshot(discussion) };
+            window) { DiscussionSnapshot = DiscussionSnapshot(discussion) };
     }
 
     public IReadOnlyList<LongevitymaxxingChallengeResultEventRow> GetFinalResultEventRows(DateTimeOffset? nowUtc = null)
@@ -124,7 +124,7 @@ public sealed partial class LongevitymaxxingChallengeService
 
         var participantById = participants.ToDictionary(p => p.Id, StringComparer.Ordinal);
         var checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToHashSet(StringComparer.Ordinal));
-        var leaderboard = BuildLeaderboard(settings, participants, checkIns, now, settings.DurationDays, settings.DurationDays);
+        var leaderboard = BuildLeaderboard(settings, participants, checkIns, settings.DurationDays, settings.DurationDays);
         var occurredAtUtc = finalResultsAvailableAtUtc.UtcDateTime;
 
         // The one-time original challenge awards retain their published ordinal placements.
@@ -2418,7 +2418,7 @@ public sealed partial class LongevitymaxxingChallengeService
                 continue;
             byDay ??= [];
 
-            if (CountConsecutiveMissedScoredDays(settings, participant, byDay, targetDate) >= MaxConsecutiveMissedScoredDaysForDailyReminders)
+            if (HasMissedScoredDayInactiveThreshold(settings, participant, byDay, targetDate))
                 continue;
 
             if (WasReminderSent(participant.Id, challengeDay.Value, "daily"))
@@ -2570,7 +2570,7 @@ public sealed partial class LongevitymaxxingChallengeService
             if (byDay.ContainsKey(challengeDay.Value))
                 continue;
 
-            if (CountConsecutiveMissedScoredDays(settings, participant, byDay, targetDate) >= MaxConsecutiveMissedScoredDaysForDailyReminders)
+            if (HasMissedScoredDayInactiveThreshold(settings, participant, byDay, targetDate))
                 MarkParticipantInactive(participant.Id, now, ChallengeInactiveReasonMissedScoredDays);
         }
     }
@@ -3037,48 +3037,26 @@ public sealed partial class LongevitymaxxingChallengeService
         ChallengeSettings settings,
         IReadOnlyList<ParticipantRecord> participants,
         IReadOnlyDictionary<string, Dictionary<int, CheckInRecord>> checkIns,
-        DateTimeOffset now,
         int visibleDayCount,
-        int? maxChallengeDay = null)
+        int endDay)
     {
-        var leaderboardWindowEndDay = maxChallengeDay ?? GetLeaderboardScoringWindow(settings, now).EndDay;
-        var leaderboardWindowStartDay = GetLeaderboardWindowStartDay(leaderboardWindowEndDay);
-        var maximumWindowPoints = Enumerable.Range(leaderboardWindowStartDay,
-                Math.Max(0, leaderboardWindowEndDay - leaderboardWindowStartDay + 1))
+        if (participants.Count == 0)
+            return [];
+
+        var startDay = GetLeaderboardWindowStartDay(endDay);
+        var maximumWindowPoints = Enumerable.Range(startDay, endDay - startDay + 1)
             .Sum(day => GetScoredPoints(day, RawDailyMaxScore, settings.DurationDays, PracticeCheckInDay));
-        var categoryLeaders = BuildCategoryLeaders(settings, participants, checkIns, leaderboardWindowEndDay, leaderboardWindowStartDay);
+        var scores = participants.ToDictionary(p => p.Id,
+            p => new ParticipantScores(settings, p, checkIns.GetValueOrDefault(p.Id) ?? [], startDay, endDay),
+            StringComparer.Ordinal);
+        var best = new CategoryTotals(
+            scores.Values.Max(s => s.Sleep), scores.Values.Max(s => s.Exercise),
+            scores.Values.Max(s => s.Nutrition), scores.Values.Max(s => s.Vices));
         var athleteTieBreaks = BuildAthleteTieBreaks();
         var rows = participants.Select(p =>
         {
-            checkIns.TryGetValue(p.Id, out var byDay);
-            byDay ??= [];
-            var includedByDay = FilterChallengeDays(byDay, maxChallengeDay);
-            var performanceByDay = FilterLeaderboardPerformanceDays(includedByDay, leaderboardWindowStartDay, leaderboardWindowEndDay);
-            var checkedInDays = performanceByDay.Count;
-            var totalPoints = performanceByDay.Values.Sum(c => GetScoredPoints(settings, p, c, includedByDay));
-            var currentStreak = CalculateCurrentStreak(performanceByDay, leaderboardWindowEndDay);
-            var latest = performanceByDay.Values
-                .Select(c => c.CheckedInAtUtc)
-                .Where(x => x is not null)
-                .OrderByDescending(x => x)
-                .FirstOrDefault();
-            var badges = BuildBadges(settings, p, p.Id, performanceByDay, currentStreak, categoryLeaders);
+            var score = scores[p.Id];
             var athleteTieBreak = GetAthleteTieBreak(athleteTieBreaks, p.AthleteSlug);
-            var challengeInactive = HasMissedScoredDayInactiveThreshold(settings, p, includedByDay,
-                settings.StartDate.AddDays(leaderboardWindowEndDay - 1));
-            var cells = Enumerable.Range(1, visibleDayCount)
-                .Select(day => includedByDay.TryGetValue(day, out var checkIn)
-                    ? new LongevitymaxxingDayCell(
-                        day,
-                        true,
-                        CountsForScore(settings, p, includedByDay, day) ? GetScoredPoints(settings, p, checkIn, includedByDay) : null,
-                        CountsForScore(settings, p, includedByDay, day),
-                        checkIn.Sleep,
-                        checkIn.Exercise,
-                        checkIn.Nutrition,
-                        checkIn.Vices)
-                    : new LongevitymaxxingDayCell(day, false, null, CountsForScore(settings, p, includedByDay, day), null, null, null, null))
-                .ToList();
 
             return (
                 Row: new LongevitymaxxingLeaderboardRow(
@@ -3086,20 +3064,21 @@ public sealed partial class LongevitymaxxingChallengeService
                     p.DisplayName,
                     BuildAthleteUrl(p.AthleteSlug),
                     BuildCachedProfilePictureUrl(p),
-                    checkedInDays,
-                    totalPoints,
-                    currentStreak,
-                    cells,
-                    badges,
-                    latest?.ToString("o"),
+                    score.CheckedInDays,
+                    score.TotalPoints,
+                    score.CurrentStreak,
+                    Enumerable.Range(1, visibleDayCount).Select(score.DayCell).ToList(),
+                    score.BuildBadges(best),
+                    score.LatestCheckIn?.ToString("o"),
                     p.StoppedEmailsAtUtc is not null,
-                    challengeInactive)
+                    score.ChallengeInactive)
                 {
-                    CharacterAllowance = new(totalPoints, athleteTieBreak.AthletesBehind),
-                    HasFullMarks = checkedInDays == LeaderboardScoringWindowDays
-                        && maximumWindowPoints > 0 && totalPoints == maximumWindowPoints
+                    CharacterAllowance = new(score.TotalPoints, athleteTieBreak.AthletesBehind),
+                    HasFullMarks = score.CheckedInDays == LeaderboardScoringWindowDays
+                        && maximumWindowPoints > 0 && score.TotalPoints == maximumWindowPoints
                 },
-                TieBreak: athleteTieBreak);
+                TieBreak: athleteTieBreak,
+                score.LatestCheckIn);
         })
         .OrderByDescending(r => r.Row.TotalPoints)
         .ThenByDescending(r => r.Row.CheckedInDays)
@@ -3107,7 +3086,7 @@ public sealed partial class LongevitymaxxingChallengeService
         .ThenByDescending(r => r.TieBreak.IsOnLeaderboard)
         .ThenBy(r => r.TieBreak.CurrentPlacement ?? int.MaxValue)
         .ThenBy(r => r.TieBreak.DateOfBirthUtc ?? DateTime.MaxValue)
-        .ThenBy(r => r.Row.LatestCheckInAtUtc is null ? DateTimeOffset.MaxValue : DateTimeOffset.Parse(r.Row.LatestCheckInAtUtc, CultureInfo.InvariantCulture))
+        .ThenBy(r => r.LatestCheckIn ?? DateTimeOffset.MaxValue)
         .ThenBy(r => r.Row.DisplayName, StringComparer.OrdinalIgnoreCase)
         .Select(r => r.Row)
         .ToList();
@@ -3140,25 +3119,84 @@ public sealed partial class LongevitymaxxingChallengeService
     private static int GetLeaderboardWindowStartDay(int latestChallengeDay)
         => Math.Max(1, latestChallengeDay - LeaderboardScoringWindowDays + 1);
 
-    private static Dictionary<int, CheckInRecord> FilterChallengeDays(
-        IReadOnlyDictionary<int, CheckInRecord> byDay,
-        int? maxChallengeDay)
+    private readonly record struct CategoryTotals(int Sleep, int Exercise, int Nutrition, int Vices);
+
+    // Only closed days in the window contribute to standings. Keep the history for
+    // practice, slip forgiveness and returns that cross the start of the window.
+    private sealed class ParticipantScores
     {
-        if (maxChallengeDay is null)
-            return new Dictionary<int, CheckInRecord>(byDay);
+        private readonly int _durationDays;
+        private readonly IReadOnlyDictionary<int, CheckInRecord> _history;
+        private readonly int _practiceDay;
 
-        return byDay
-            .Where(kv => kv.Key <= maxChallengeDay.Value)
-            .ToDictionary(kv => kv.Key, kv => kv.Value);
+        public int CheckedInDays { get; }
+        public int Sleep { get; }
+        public int Exercise { get; }
+        public int Nutrition { get; }
+        public int Vices { get; }
+        public bool ChallengeInactive { get; }
+        public int TotalPoints { get; }
+        public int CurrentStreak { get; }
+        private bool HasComeback { get; }
+        public DateTimeOffset? LatestCheckIn { get; }
+
+        public ParticipantScores(ChallengeSettings settings, ParticipantRecord participant,
+            IReadOnlyDictionary<int, CheckInRecord> history, int startDay, int endDay)
+        {
+            _durationDays = settings.DurationDays;
+            _history = history;
+            var start = GetParticipationStart(settings, participant, history);
+            _practiceDay = start.PracticeDay;
+            ChallengeInactive = HasMissedScoredDayInactiveThreshold(history, start.FirstScoredDay, endDay);
+            for (var day = startDay; day <= endDay; day++)
+            {
+                if (!history.TryGetValue(day, out var checkIn))
+                {
+                    CurrentStreak = 0;
+                    continue;
+                }
+
+                CheckedInDays++;
+                CurrentStreak++;
+                if (day != _practiceDay)
+                {
+                    TotalPoints += PointsFor(checkIn);
+                    Sleep += checkIn.Sleep;
+                    Exercise += checkIn.Exercise;
+                    Nutrition += checkIn.Nutrition;
+                    Vices += checkIn.Vices;
+                }
+
+                if (checkIn.CheckedInAtUtc is { } time && (LatestCheckIn is null || time > LatestCheckIn))
+                    LatestCheckIn = time;
+                if (start.FirstCheckInDay < day && !history.ContainsKey(day - 1))
+                    HasComeback = true;
+            }
+        }
+
+        private int PointsFor(CheckInRecord checkIn) =>
+            GetScoredPoints(checkIn.ChallengeDay, GetEffectiveRawScore(checkIn, _history), _durationDays, _practiceDay);
+
+        public LongevitymaxxingDayCell DayCell(int day)
+        {
+            var counts = day != _practiceDay;
+            _history.TryGetValue(day, out var checkIn);
+            return new(day, checkIn is not null, counts && checkIn is not null ? PointsFor(checkIn) : null,
+                counts, checkIn?.Sleep, checkIn?.Exercise, checkIn?.Nutrition, checkIn?.Vices);
+        }
+
+        public IReadOnlyList<string> BuildBadges(CategoryTotals best)
+        {
+            var badges = new List<string>();
+            if (CurrentStreak > 0) badges.Add($"Streak {CurrentStreak}");
+            if (HasComeback) badges.Add("Comeback");
+            if (Sleep > 0 && Sleep == best.Sleep) badges.Add("Sleep");
+            if (Exercise > 0 && Exercise == best.Exercise) badges.Add("Exercise");
+            if (Nutrition > 0 && Nutrition == best.Nutrition) badges.Add("Nutrition");
+            if (Vices > 0 && Vices == best.Vices) badges.Add("Vices");
+            return badges;
+        }
     }
-
-    private static Dictionary<int, CheckInRecord> FilterLeaderboardPerformanceDays(
-        IReadOnlyDictionary<int, CheckInRecord> byDay,
-        int minChallengeDay,
-        int maxChallengeDay)
-        => byDay
-            .Where(kv => kv.Key >= minChallengeDay && kv.Key <= maxChallengeDay)
-            .ToDictionary(kv => kv.Key, kv => kv.Value);
 
     private bool IsParticipantInactive(
         ChallengeSettings settings,
@@ -3186,15 +3224,21 @@ public sealed partial class LongevitymaxxingChallengeService
         IReadOnlyDictionary<int, CheckInRecord> byDay,
         DateOnly targetDate)
     {
-        if (targetDate < GetJoinedLocalDate(participant))
-            return false;
-
-        return CountConsecutiveMissedScoredDays(settings, participant, byDay, targetDate) >=
-            MaxConsecutiveMissedScoredDaysForDailyReminders;
+        var start = GetParticipationStart(settings, participant, byDay);
+        return HasMissedScoredDayInactiveThreshold(byDay, start.FirstScoredDay, DayFromDate(settings, targetDate) ?? 0);
     }
 
+    private static bool HasMissedScoredDayInactiveThreshold(
+        IReadOnlyDictionary<int, CheckInRecord> byDay, int firstScoredDay, int lastDay)
+    {
+        var firstDay = lastDay - MaxConsecutiveMissedScoredDaysForDailyReminders + 1;
+        if (firstDay < firstScoredDay)
+            return false;
 
-
+        for (var day = firstDay; day <= lastDay; day++)
+            if (byDay.ContainsKey(day)) return false;
+        return true;
+    }
 
     private Dictionary<string, AthleteTieBreak> BuildAthleteTieBreaks()
     {
@@ -3266,96 +3310,6 @@ public sealed partial class LongevitymaxxingChallengeService
                 : null;
     }
 
-    private IReadOnlyList<string> BuildBadges(
-        ChallengeSettings settings,
-        ParticipantRecord participant,
-        string participantId,
-        IReadOnlyDictionary<int, CheckInRecord> byDay,
-        int currentStreak,
-        IReadOnlyDictionary<string, HashSet<string>> categoryLeaders)
-    {
-        var badges = new List<string>();
-        if (currentStreak > 0)
-            badges.Add($"Streak {currentStreak}");
-        if (HasComeback(byDay))
-            badges.Add("Comeback");
-
-        foreach (var category in CategoryNames)
-        {
-            if (categoryLeaders.TryGetValue(category, out var leaders) && leaders.Contains(participantId))
-                badges.Add(category);
-        }
-
-        return badges;
-    }
-
-    private static bool HasComeback(IReadOnlyDictionary<int, CheckInRecord> byDay)
-    {
-        foreach (var day in byDay.Keys.Where(day => day > 1))
-        {
-            if (!byDay.ContainsKey(day - 1))
-                return true;
-        }
-
-        return false;
-    }
-
-    private static IReadOnlyDictionary<string, HashSet<string>> BuildCategoryLeaders(
-        ChallengeSettings settings,
-        IReadOnlyList<ParticipantRecord> participants,
-        IReadOnlyDictionary<string, Dictionary<int, CheckInRecord>> checkIns,
-        int? maxChallengeDay,
-        int minChallengeDay)
-    {
-        var totals = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal)
-        {
-            ["Sleep"] = [],
-            ["Exercise"] = [],
-            ["Nutrition"] = [],
-            ["Vices"] = []
-        };
-
-        foreach (var participant in participants)
-        {
-            checkIns.TryGetValue(participant.Id, out var byDay);
-            byDay ??= [];
-            var scored = byDay.Values
-                .Where(c => maxChallengeDay is null || c.ChallengeDay <= maxChallengeDay.Value)
-                .Where(c => c.ChallengeDay >= minChallengeDay)
-                .Where(c => CountsForScore(settings, participant, byDay, c.ChallengeDay))
-                .ToList();
-            var participantId = participant.Id;
-            totals["Sleep"][participantId] = scored.Sum(c => c.Sleep);
-            totals["Exercise"][participantId] = scored.Sum(c => c.Exercise);
-            totals["Nutrition"][participantId] = scored.Sum(c => c.Nutrition);
-            totals["Vices"][participantId] = scored.Sum(c => c.Vices);
-        }
-
-        return totals.ToDictionary(
-            kv => kv.Key,
-            kv =>
-            {
-                var max = kv.Value.Count == 0 ? 0 : kv.Value.Values.Max();
-                return max <= 0
-                    ? new HashSet<string>(StringComparer.Ordinal)
-                    : kv.Value.Where(x => x.Value == max).Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
-            },
-            StringComparer.Ordinal);
-    }
-
-    private static int CalculateCurrentStreak(IReadOnlyDictionary<int, CheckInRecord> byDay, int referenceDay)
-    {
-        var streak = 0;
-        for (var day = referenceDay; day >= 1; day--)
-        {
-            if (!byDay.ContainsKey(day))
-                break;
-            streak++;
-        }
-
-        return streak;
-    }
-
     private static IReadOnlyList<LongevitymaxxingEligibleDay> BuildEligibleDays(
         ChallengeSettings settings,
         ParticipantRecord participant,
@@ -3419,17 +3373,18 @@ public sealed partial class LongevitymaxxingChallengeService
         ChallengeSettings settings,
         ParticipantRecord participant,
         IReadOnlyDictionary<int, CheckInRecord> byDay)
-    {
-        var joinedLocalDate = GetJoinedLocalDate(participant);
-        var signupPracticeDay = joinedLocalDate < settings.StartDate
-            ? PracticeCheckInDay
-            : DayFromDate(settings, joinedLocalDate) ?? PracticeCheckInDay;
+        => GetParticipationStart(settings, participant, byDay).PracticeDay;
 
-        var earliestKnownCheckInDay = byDay.Keys
-            .Where(day => day > 0)
-            .DefaultIfEmpty(signupPracticeDay)
-            .Min();
-        return Math.Min(signupPracticeDay, earliestKnownCheckInDay);
+    private static (int PracticeDay, int? FirstCheckInDay, int FirstScoredDay) GetParticipationStart(
+        ChallengeSettings settings,
+        ParticipantRecord participant,
+        IReadOnlyDictionary<int, CheckInRecord> byDay)
+    {
+        var signupDay = DayFromDate(settings, GetJoinedLocalDate(participant)) ?? PracticeCheckInDay;
+        var firstCheckIn = byDay.Keys.Where(day => day > 0).Min(day => (int?)day);
+        // Editing the time zone can move signup past an existing practice check-in.
+        var practiceDay = Math.Min(signupDay, firstCheckIn ?? signupDay);
+        return (practiceDay, firstCheckIn, Math.Max(signupDay, practiceDay + 1));
     }
 
     private static DateOnly GetJoinedLocalDate(ParticipantRecord participant)
@@ -3437,37 +3392,6 @@ public sealed partial class LongevitymaxxingChallengeService
         var tz = ResolveTimeZone(participant.TimeZoneId);
         return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(participant.CreatedAtUtc, tz).DateTime);
     }
-
-    private static int CountConsecutiveMissedScoredDays(
-        ChallengeSettings settings,
-        ParticipantRecord participant,
-        IReadOnlyDictionary<int, CheckInRecord> byDay,
-        DateOnly targetDate)
-    {
-        var joinedLocalDate = GetJoinedLocalDate(participant);
-        var missed = 0;
-
-        for (var date = targetDate; date >= settings.StartDate && date >= joinedLocalDate; date = date.AddDays(-1))
-        {
-            var challengeDay = DayFromDate(settings, date);
-            if (challengeDay is null || !CountsForScore(settings, participant, byDay, challengeDay.Value))
-                continue;
-
-            if (byDay.ContainsKey(challengeDay.Value))
-                break;
-
-            missed++;
-        }
-
-        return missed;
-    }
-
-    private static int GetScoredPoints(
-        ChallengeSettings settings,
-        ParticipantRecord participant,
-        CheckInRecord checkIn,
-        IReadOnlyDictionary<int, CheckInRecord> byDay)
-        => GetScoredPoints(checkIn.ChallengeDay, GetEffectiveRawScore(checkIn, byDay), settings.DurationDays, GetParticipantPracticeDay(settings, participant, byDay));
 
     private static int GetScoredPoints(int challengeDay, int rawScore, int durationDays, int practiceDay)
     {
@@ -3514,10 +3438,8 @@ public sealed partial class LongevitymaxxingChallengeService
         return 1d + ((FinalDayScoreMultiplier - 1d) * progress);
     }
 
-    private IReadOnlyList<LongevitymaxxingParticipantNote> GetParticipantNotes(
-        bool publicOnly, DateTimeOffset now, string? postParticipantId = null, int challengeDay = 0,
-        int limit = MaxDiscussionThreads, LongevitymaxxingDiscussionFeedCursor? before = null,
-        IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, long>? unread = null)
+    private IReadOnlyList<DiscussionThreadRow> ReadDiscussionPostRows(
+        bool publicOnly, string? postParticipantId = null, int challengeDay = 0)
     {
         return _db.Run(sqlite =>
         {
@@ -3528,11 +3450,12 @@ public sealed partial class LongevitymaxxingChallengeService
                        COALESCE(c.DiscussionUpdatedAtUtc, c.UpdatedAtUtc),
                        COUNT(r.Id),
                        MAX(r.CreatedAtUtc),
-                       EXISTS (SELECT 1 FROM LongevitymaxxingAdviceRequests a
-                           WHERE a.ParticipantId = c.ParticipantId AND a.ChallengeDay = c.ChallengeDay
-                             AND a.Status = 'published' AND a.ActiveAdviceReplyId IS NULL)
+                       a.Status IS 'published' AND a.ActiveAdviceReplyId IS NULL,
+                       CASE a.Status WHEN 'published' THEN a.Story WHEN 'withdrawn' THEN '' END
                 FROM LongevitymaxxingCheckIns c
                 JOIN LongevitymaxxingParticipants p ON p.Id = c.ParticipantId
+                LEFT JOIN LongevitymaxxingAdviceRequests a
+                  ON a.ParticipantId = c.ParticipantId AND a.ChallengeDay = c.ChallengeDay
                 LEFT JOIN LongevitymaxxingDiscussionReplies r
                   ON r.PostParticipantId = c.ParticipantId
                  AND r.PostChallengeDay = c.ChallengeDay
@@ -3547,9 +3470,7 @@ public sealed partial class LongevitymaxxingChallengeService
                         WHERE i.ParticipantId = c.ParticipantId
                           AND i.ChallengeDay = c.ChallengeDay
                     )
-                    OR EXISTS (SELECT 1 FROM LongevitymaxxingAdviceRequests a
-                        WHERE a.ParticipantId = c.ParticipantId AND a.ChallengeDay = c.ChallengeDay
-                          AND a.Status IN ('published', 'withdrawn'))
+                    OR a.Status IN ('published', 'withdrawn')
                   )
                 GROUP BY p.Id, p.DisplayName, c.ChallengeDay, c.ChallengeDate, c.Note,
                          COALESCE(c.DiscussionUpdatedAtUtc, c.UpdatedAtUtc);
@@ -3576,9 +3497,21 @@ public sealed partial class LongevitymaxxingChallengeService
                     postUpdatedAtText,
                     reader.GetInt32(6),
                     latestReplyAt is null || latestReplyAt <= postUpdatedAt ? postUpdatedAt : latestReplyAt.Value,
-                    reader.GetBoolean(8)));
+                    reader.GetBoolean(8),
+                    reader.IsDBNull(9) ? null : reader.GetString(9)));
             }
+            return rows;
+        });
+    }
 
+    private IReadOnlyList<LongevitymaxxingParticipantNote> GetParticipantNotes(
+        bool publicOnly, DateTimeOffset now, string? postParticipantId = null, int challengeDay = 0,
+        int limit = MaxDiscussionThreads, LongevitymaxxingDiscussionFeedCursor? before = null,
+        IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, long>? unread = null)
+    {
+        return _db.Run(sqlite =>
+        {
+            var rows = ReadDiscussionPostRows(publicOnly, postParticipantId, challengeDay);
             var selectedRows = rows
                 .Select(row => (Row: row, Position: DiscussionFeedPosition(
                     now, row.ReplyCount, row.LastActivityAtUtc, row.ChallengeDay, row.ParticipantId, needsAdvice: row.NeedsAdvice,
@@ -3615,9 +3548,7 @@ public sealed partial class LongevitymaxxingChallengeService
         });
     }
 
-    private IReadOnlyList<LongevitymaxxingDiscussionSystemPost> GetSystemDiscussionPosts(DateTimeOffset now, string? postId = null,
-        int limit = MaxDiscussionThreads, LongevitymaxxingDiscussionFeedCursor? before = null,
-        IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, long>? unread = null)
+    private IReadOnlyList<SystemDiscussionPostRow> ReadSystemPostRows(string? postId = null)
     {
         return _db.Run(sqlite =>
         {
@@ -3655,7 +3586,17 @@ public sealed partial class LongevitymaxxingChallengeService
                     latestReplyAt is null || latestReplyAt <= occurredAt ? occurredAt : latestReplyAt.Value,
                     ReadDiscussionAnnouncement(reader)));
             }
+            return rows;
+        });
+    }
 
+    private IReadOnlyList<LongevitymaxxingDiscussionSystemPost> GetSystemDiscussionPosts(DateTimeOffset now, string? postId = null,
+        int limit = MaxDiscussionThreads, LongevitymaxxingDiscussionFeedCursor? before = null,
+        IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, long>? unread = null)
+    {
+        return _db.Run(sqlite =>
+        {
+            var rows = ReadSystemPostRows(postId);
             var selectedRows = rows
                 .Select(row => (Row: row, Position: DiscussionFeedPosition(
                     now, row.ReplyCount, row.LastActivityAtUtc, 0, row.ParticipantId, row.Id,
@@ -4987,7 +4928,8 @@ public sealed partial class LongevitymaxxingChallengeService
         string UpdatedAtUtc,
         int ReplyCount,
         DateTimeOffset LastActivityAtUtc,
-        bool NeedsAdvice = false);
+        bool NeedsAdvice = false,
+        string? AdviceStory = null);
 
     private sealed record SystemDiscussionPostRow(
         string Id,

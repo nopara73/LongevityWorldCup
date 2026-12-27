@@ -36,7 +36,7 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
                     Assert.Contains(condition.Value, new[] { 14d, 48d, 54d });
                     Assert.Equal(condition.Value == 54 ? "min" : "max", condition.Bound);
                     var threshold = condition.Value * fontSize;
-                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    foreach (var delta in condition.BoundaryOffsets)
                     {
                         var width = threshold + delta;
                         var diagnostics = await page.EvaluateAsync<double[]>("""
@@ -121,6 +121,49 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
     }
 
     [Theory]
+    [InlineData(1440, 900, 200)]
+    [InlineData(195, 422, 100)]
+    public async Task MixedFiles_KeepTheGoodPageAndBothReasonsClearOfTheResizingDock(int width, int height, int textPercent)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.AddInitScriptAsync(AthleteState);
+        var page = await OpenAsync(context);
+        await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
+        var files = await CreateProofImagesAsync(context, 2);
+        var picker = page.Locator("#proofPicInput");
+        await picker.SetInputFilesAsync(new FilePayload[]
+        {
+            files[0],
+            new() { Name = "notes.txt", MimeType = "text/plain", Buffer = [1] },
+            new() { Name = "broken.png", MimeType = "image/png", Buffer = [2] }
+        });
+        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
+        var problem = page.Locator("#proofUploadError");
+        await Assertions.Expect(problem).ToBeVisibleAsync();
+        Assert.Equal("Some proof files were skipped because proof files must be images or PDFs.\n" +
+            "Some proof files could not be processed. Please try them again as images or PDFs.", await problem.TextContentAsync());
+        await page.WaitForFunctionAsync("""
+            () => {
+                const bar = document.querySelector('.flow-action-stack--docked')?.getBoundingClientRect();
+                return document.getElementById('uploadProofButton').getBoundingClientRect().top >= 0
+                    && document.getElementById('proofUploadError').getBoundingClientRect().bottom <= (bar?.top ?? innerHeight);
+            }
+            """);
+        var original = Assert.Single(await page.EvaluateAsync<string[]>("proofPics"));
+        await page.EvaluateAsync("() => { window.firstCard = document.querySelector('.proof-page-card'); }");
+        await picker.SetInputFilesAsync(files[1]);
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        await Assertions.Expect(problem).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#uploadProofButton")).ToHaveAttributeAsync("aria-invalid", "false");
+        Assert.Equal(original, await page.EvaluateAsync<string>("proofPics[0]"));
+        Assert.True(await page.EvaluateAsync<bool>("() => window.firstCard === document.querySelector('.proof-page-card')"));
+    }
+
+    [Theory]
     [InlineData("drop", false)]
     [InlineData("camera", false)]
     [InlineData("drop", true)]
@@ -158,12 +201,13 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
 
         var original = await page.EvaluateAsync<string[]>("proofPics");
         await DropAsync(page, new() { Name = "not-a-proof.txt", MimeType = "text/plain", Buffer = "not an image"u8.ToArray() });
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToHaveTextAsync("Proof files must be images or PDFs.");
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToHaveTextAsync("Proof files must be images or PDFs.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         Assert.Equal(original, await page.EvaluateAsync<string[]>("proofPics"));
-        await page.Locator("#custom-alert-close").ClickAsync();
         await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
         await DropAsync(page, files[0]);
         await Assertions.Expect(page.Locator(".proof-upload-notice")).ToContainTextAsync("Duplicate proof images were skipped.");
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToBeHiddenAsync();
         Assert.Equal(original, await page.EvaluateAsync<string[]>("proofPics"));
     }
 

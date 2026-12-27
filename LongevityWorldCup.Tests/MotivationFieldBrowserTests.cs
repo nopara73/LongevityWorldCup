@@ -189,6 +189,32 @@ public sealed class MotivationFieldBrowserTests(
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
+    [Fact]
+    public async Task Profile_KeyboardOpeningKeepsRestoreOnThePersonalLink()
+    {
+        await using var context = await CreateContextAsync(390, 844);
+        var (page, _) = await OpenAsync(context, application: false);
+        var field = page.Locator("#personalLinkInput");
+        var original = await field.InputValueAsync();
+        await field.FillAsync("https://example.org");
+
+        await FlowActionDockBrowserTests.TapAcrossKeyboardResizeAsync(page, "#restorePersonalLinkBtn", 844, 440);
+        await Assertions.Expect(field).ToHaveValueAsync(original);
+    }
+
+    [Theory]
+    [InlineData("#restoreWhyDisplayBtn")]
+    [InlineData("#resetProfileDraftButton")]
+    public async Task Profile_KeyboardClosingKeepsThePressedDraftAction(string selector)
+    {
+        await using var context = await CreateContextAsync(390, 844);
+        var (page, field) = await OpenAsync(context, application: false);
+        await field.FillAsync("I want to keep hiking in the mountains with my family.");
+
+        await FlowActionDockBrowserTests.TapAcrossKeyboardResizeAsync(page, selector);
+        await Assertions.Expect(field).ToHaveValueAsync(Saved);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

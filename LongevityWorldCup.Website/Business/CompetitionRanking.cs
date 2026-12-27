@@ -13,7 +13,11 @@ public sealed record CrowdAgeRankCandidate(
     double CrowdAge,
     double CrowdAgeReduction,
     int CrowdCount,
-    DateTime DobUtc);
+    DateTime DobUtc)
+{
+    // Public labels can differ from the name used to break competition ties.
+    internal string? DisplayName { get; init; }
+}
 
 /// <summary>
 /// Result returned by a hypothetical Ultimate League rank preview.
@@ -59,6 +63,12 @@ public static class CompetitionRanking
         return new(slug, result.Name ?? "", pro, pro ? result.BortzAgeReduction!.Value : result.AgeReduction ?? 0,
             result.DobUtc!.Value);
     }
+
+    internal static IEnumerable<CompetitionRankCandidate> UltimateCandidates(IEnumerable<Tools.PhenoStatsCalculator.Result> scores) =>
+        scores.Where(score => score.DobUtc.HasValue).Select(score => UltimateCandidate(score.Slug, score));
+
+    internal static CompetitionRankCandidate[] RankUltimate(IEnumerable<Tools.PhenoStatsCalculator.Result> scores) =>
+        SortByCompetitionRules(UltimateCandidates(scores)).ToArray();
 
     public const string HypotheticalSlug = "__hypothetical__";
     public const string HypotheticalName = "Your result";

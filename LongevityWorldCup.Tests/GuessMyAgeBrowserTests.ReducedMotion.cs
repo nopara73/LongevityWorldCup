@@ -333,8 +333,24 @@ public sealed class GuessMyAgeReducedMotionBrowserTests(
         Assert.False(await page.Locator("#detailsModal .modal-content").EvaluateAsync<bool>(
             "element => element.classList.contains('gma-result-ready')"));
         Assert.False(await page.Locator("#closeAthleteDetailsModal").IsVisibleAsync());
-        await submit.ClickAsync();
+        await Assertions.Expect(submit).ToBeFocusedAsync();
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+        await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(submit).ToBeEnabledAsync();
+        await Assertions.Expect(submit).ToBeFocusedAsync();
+        // Both can be inside the page but off the magnified screen.
+        await page.WaitForFunctionAsync("""
+            () => {
+                const v = visualViewport;
+                return v.scale >= 1.9 && [document.getElementById('gmaStatus'), document.activeElement].every(el => {
+                    const r = el.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0
+                        && r.left >= v.offsetLeft - 1 && r.right <= v.offsetLeft + v.width + 1
+                        && r.top >= v.offsetTop - 1 && r.bottom <= v.offsetTop + v.height + 1;
+                });
+            }
+            """);
         Assert.Equal(2, ids.Count);
         Assert.True(Guid.TryParse(ids[0], out _));
         Assert.Equal(ids[0], ids[1]);

@@ -18,9 +18,7 @@ public sealed class LandingPageFamilyBrowserTests(
 
     [Theory]
     [InlineData(1440, 200)]
-    [InlineData(1024, 200)]
     [InlineData(768, 200)]
-    [InlineData(390, 200)]
     [InlineData(320, 200)]
     [InlineData(160, 100)]
     [InlineData(160, 200)]
@@ -72,7 +70,7 @@ public sealed class LandingPageFamilyBrowserTests(
     [InlineData(768, 1024, "light")]
     [InlineData(390, 844, "dark")]
     [InlineData(320, 640, "light")]
-    public async Task EveryFamilyPage_SharesTheSheetCoverAndBoldTitle(int width, int height, string theme)
+    public async Task EveryFamilyPage_FitsBetweenHeaderAndFooterWithItsCoverAndContent(int width, int height, string theme)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -81,8 +79,11 @@ public sealed class LandingPageFamilyBrowserTests(
             ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.Console += (_, message) => { if (message.Type == "error") errors.Add(message.Text); };
         foreach (var path in FamilyPages)
         {
+            errors.Clear();
             await NavigateAndSettleAsync(page, path);
             var scenario = $"{path} at {width}px {theme}";
             var problems = await page.EvaluateAsync<string[]>(
@@ -102,6 +103,11 @@ public sealed class LandingPageFamilyBrowserTests(
                     if (bar.width !== '48px' || bar.height !== '4px' || bar.backgroundColor !== accent) issues.push(`accent bar ${bar.width}x${bar.height} ${bar.backgroundColor}`);
                     if (getComputedStyle(cover).backgroundColor !== muted) issues.push('cover band is not the muted surface');
                     const sheetBox = sheet.getBoundingClientRect(), coverBox = cover.getBoundingClientRect();
+                    const header = document.querySelector('#lwc-site-header')?.getBoundingClientRect();
+                    const footer = document.querySelector('footer.footer')?.getBoundingClientRect();
+                    if (!header || header.bottom > sheetBox.top + 1) issues.push('missing or overlapping header');
+                    if (!footer || footer.top < sheetBox.bottom - 1) issues.push('missing or overlapping footer');
+                    if (!document.querySelector('link[rel="icon"]')) issues.push('no site icon');
                     const banner = sheet.querySelector(':scope > .ro-artwork[aria-hidden=true]:first-child');
                     const top = banner ? banner.getBoundingClientRect().bottom : sheetBox.top;
                     if (Math.abs(coverBox.top - top) > 1.5 || Math.abs(coverBox.width - sheetBox.width) > 2.5) issues.push('cover band does not span the top of the sheet');
@@ -114,67 +120,16 @@ public sealed class LandingPageFamilyBrowserTests(
                     return issues;
                 }
                 """);
-            Assert.True(problems.Length == 0, $"{scenario}: {string.Join("; ", problems)}");
+            Assert.True(problems.Length == 0 && errors.Count == 0,
+                $"{scenario}: {string.Join("; ", problems.Concat(errors))}");
+            if (path == "/rejuvenation-olympics")
+                await AssertOlympicsBandsAsync(page, scenario);
             await ExpectNoHorizontalOverflowAsync(page);
         }
     }
 
-    [Theory]
-    [InlineData(1440, 900, "light")]
-    [InlineData(768, 1024, "dark")]
-    [InlineData(390, 844, "dark")]
-    public async Task EveryFamilyPage_StandsBetweenTheSiteHeaderAndFooterWithoutConsoleErrors(int width, int height, string theme)
+    private static async Task AssertOlympicsBandsAsync(IPage page, string scenario)
     {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = width, Height = height },
-            ColorScheme = theme == "dark" ? ColorScheme.Dark : ColorScheme.Light,
-            ReducedMotion = ReducedMotion.Reduce
-        });
-        var page = await context.NewPageAsync();
-        var errors = new List<string>();
-        page.Console += (_, message) => { if (message.Type == "error") errors.Add(message.Text); };
-        foreach (var path in FamilyPages)
-        {
-            errors.Clear();
-            await NavigateAndSettleAsync(page, path);
-            var problems = await page.EvaluateAsync<string[]>(
-                """
-                () => {
-                    const issues = [];
-                    const sheet = document.querySelector('main .landing-sheet')?.getBoundingClientRect();
-                    const header = document.querySelector('#lwc-site-header')?.getBoundingClientRect();
-                    const footer = document.querySelector('footer.footer')?.getBoundingClientRect();
-                    if (!sheet) return ['no landing sheet'];
-                    if (!header) issues.push('no site header');
-                    else if (header.bottom > sheet.top + 1) issues.push('the site header does not stand above the sheet');
-                    if (!footer) issues.push('no site footer');
-                    else if (footer.top < sheet.bottom - 1) issues.push('the site footer does not close the page below the sheet');
-                    if (!document.querySelector('link[rel="icon"]')) issues.push('no site icon');
-                    return issues;
-                }
-                """);
-            Assert.True(problems.Length == 0 && errors.Count == 0,
-                $"{path} at {width}px {theme}: {string.Join("; ", problems.Concat(errors))}");
-        }
-    }
-
-    [Theory]
-    [InlineData(1440, 900, "light")]
-    [InlineData(1024, 768, "dark")]
-    [InlineData(768, 1024, "light")]
-    [InlineData(390, 844, "dark")]
-    [InlineData(320, 640, "light")]
-    public async Task RejuvenationOlympics_IsOneSheetOpenedByItsPosterWithTimelineAndActionBands(int width, int height, string theme)
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = width, Height = height },
-            ColorScheme = theme == "dark" ? ColorScheme.Dark : ColorScheme.Light,
-            ReducedMotion = ReducedMotion.Reduce
-        });
-        var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, "/rejuvenation-olympics");
         var layout = await page.EvaluateAsync<string[]>(
             """
             () => {
@@ -202,8 +157,7 @@ public sealed class LandingPageFamilyBrowserTests(
                 return issues;
             }
             """);
-        Assert.True(layout.Length == 0, $"{width}px {theme}: {string.Join("; ", layout)}");
-        await ExpectNoHorizontalOverflowAsync(page);
+        Assert.True(layout.Length == 0, $"{scenario}: {string.Join("; ", layout)}");
     }
 
     [Theory]

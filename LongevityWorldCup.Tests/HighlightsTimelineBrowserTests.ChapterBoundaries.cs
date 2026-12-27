@@ -34,7 +34,8 @@ public sealed partial class HighlightsTimelineBrowserTests
                 () => {
                     const button=document.activeElement, box=button.getBoundingClientRect();
                     const hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
-                    return button.matches('.custom-event-expander')&&button.contains(hit);
+                    // Going back past a month's first story reaches the calendar button on its pinned band.
+                    return button.matches('.custom-event-expander, tr.events-month-row.is-pinned .events-month-calendar')&&button.contains(hit);
                 }
                 """);
             Assert.True(visible, $"{width}px {percent}%: keyboard target {i} is covered by a sticky band.");

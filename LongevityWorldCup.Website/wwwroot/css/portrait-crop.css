@@ -252,12 +252,99 @@
     animation: lwc-crop-land 460ms var(--lwc-ease-standard, ease) both;
 }
 
+/* A saved portrait reopens its crop: the whole portrait is the target, and a
+   small crop mark on its edge says so. */
+.lwc-crop-adjust {
+    position: absolute;
+    z-index: 2;
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.lwc-crop-adjust[hidden] {
+    display: none;
+}
+
+.lwc-crop-adjust__mark {
+    position: absolute;
+    right: -2px;
+    bottom: 0;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    box-sizing: border-box;
+    border: 1px solid var(--lwc-border, rgba(15, 23, 42, 0.16));
+    border-radius: 50%;
+    background: var(--lwc-surface, #fff);
+    color: var(--lwc-accent, #087685);
+    font-size: 0.85rem;
+    line-height: 1;
+    box-shadow: 0 2px 8px rgb(15 23 42 / 0.18);
+    transition:
+        transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
+        border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+
+.lwc-crop-adjust:hover .lwc-crop-adjust__mark,
+.lwc-crop-adjust:focus-visible .lwc-crop-adjust__mark {
+    border-color: var(--lwc-accent, #087685);
+    transform: scale(1.1);
+}
+
+.lwc-crop-adjust:active .lwc-crop-adjust__mark {
+    transform: scale(0.94);
+}
+
+.lwc-crop-adjust:focus-visible {
+    outline: 3px solid var(--lwc-accent, #087685);
+    outline-offset: 2px;
+}
+
+/* A closing crop has already let go of its photo: no broken-image frame
+   while the dialog fades. */
+#changeProfileCropperImage:not([src]),
+#cropperImage:not([src]),
+#cropperImage[src=""] {
+    visibility: hidden;
+}
+
+/* The mark arrives once the landing flight has settled the portrait. */
+.lwc-crop-adjust.is-flying .lwc-crop-adjust__mark {
+    opacity: 0;
+}
+
+.lwc-crop-adjust.is-arriving .lwc-crop-adjust__mark {
+    animation: lwc-crop-adjust-in 260ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+}
+
+@keyframes lwc-crop-adjust-in {
+    from { opacity: 0; transform: scale(0.4) rotate(-45deg); }
+    to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lwc-crop-adjust__mark {
+        transition: none;
+    }
+
+    .lwc-crop-adjust.is-arriving .lwc-crop-adjust__mark {
+        animation: none;
+    }
+}
+
 /* ===== Application step: the crop dialog, the same card as Edit profile's ===== */
 #croppingPart {
     --crop-padding: min(0.75rem, 12px);
     position: fixed;
     inset: 0;
-    /* The site alert can report a failed crop above this dialog. */
+    /* A site alert can still open above this dialog. */
     z-index: 10000;
     display: grid;
     place-items: center;
@@ -451,4 +538,38 @@ body.convergence-cropping {
 [data-lwc-crop-stage] cropper-canvas:focus-visible {
     outline: 3px solid var(--lwc-accent);
     outline-offset: -3px;
+}
+
+/* ===== A picture that cannot be used =====
+ * The portrait, the control that picked it and the sentence beside them carry
+ * the mark an invalid field has. */
+:is(.convergence-stage-layout, .edit-profile-card) .flow-action[aria-invalid="true"],
+:is(.convergence-crop-panel, #changeProfileCropperModal) .flow-action[aria-invalid="true"] {
+    border-color: var(--lwc-danger) !important;
+    box-shadow: 0 0 0 3px var(--lwc-danger-soft) !important;
+}
+
+:is(.convergence-stage-layout, .edit-profile-card, .convergence-crop-panel, #changeProfileCropperModal) .flow-action[aria-invalid="true"]:focus-visible {
+    outline-color: var(--lwc-danger) !important;
+}
+
+/* The focus ring reaches 5px past the button; the sentence starts clear of it. */
+:is(#profilePictureError, #changeProfilePicButtonError):not(:empty) {
+    margin-top: var(--lwc-space-3);
+}
+
+body[data-convergence-stage="4"] .convergence-stage-layout:has(#profilePictureError:not(:empty)) .convergence-visual::before,
+#descriptionForm:has(~ #inputForm #profilePictureError:not(:empty)) #profileImage.illustration,
+.edit-profile-card:has(#changeProfilePicButtonError:not(:empty)) .edit-profile-visual > picture {
+    border-color: var(--lwc-danger) !important;
+}
+
+/* Failed crop: the sentence opens above the two actions, over the kept framing. */
+:is(.convergence-crop-panel, #changeProfileCropperModal) .upload-problem:not(:empty) {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+
+:is(.convergence-crop-panel, #changeProfileCropperModal):has(.upload-problem:not(:empty)) .lwc-crop-ring {
+    --crop-line: var(--lwc-danger);
 }

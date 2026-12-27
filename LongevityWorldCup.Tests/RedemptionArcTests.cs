@@ -1,5 +1,3 @@
-using System.Collections;
-using System.Reflection;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
@@ -148,15 +146,8 @@ public sealed class RedemptionArcTests
 
     private static (string Label, string Slug)[] ImprovementAwards(params JsonObject[] athletes)
     {
-        var flags = BindingFlags.NonPublic | BindingFlags.Static;
-        var stats = typeof(BadgeDataService).GetMethod("BuildAthleteStats", flags)!
-            .Invoke(null, [AsOf, new JsonArray(athletes.Select(a => a.DeepClone()).ToArray())]);
-        var rowType = typeof(BadgeDataService).GetNestedType("AwardRow", BindingFlags.NonPublic)!;
-        var awards = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(rowType))!;
-        typeof(BadgeDataService).GetMethod("AddImprovementAwards", flags)!.Invoke(null, [stats, awards]);
-        return awards.Cast<object>().Select(a => (
-            (string)rowType.GetProperty("BadgeLabel")!.GetValue(a)!,
-            (string)rowType.GetProperty("AthleteSlug")!.GetValue(a)!)).ToArray();
+        var stats = athletes.Select(athlete => PhenoStatsCalculator.Compute(athlete, AsOf)).ToArray();
+        return BadgeDataService.ImprovementAwards(stats).Select(row => (row.BadgeLabel, row.AthleteSlug)).ToArray();
     }
 
     internal static JsonObject Athlete(string slug, params JsonObject[] panels) => new()

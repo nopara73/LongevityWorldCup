@@ -52,9 +52,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(announcement).Not.ToContainTextAsync("Day 0");
         Assert.True(await announcement.EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth + 1"));
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth + 1"));
-        var screenshots = Path.Combine(FindRepositoryRoot(), ".artifacts", "character-allowance");
-        Directory.CreateDirectory(screenshots);
-        await announcement.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"announcement-{width}-{signedIn}.png") });
 
         if (!signedIn)
         {

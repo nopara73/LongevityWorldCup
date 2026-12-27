@@ -2592,6 +2592,7 @@ body.lmx-checkin-dialog-open{
     display: none;
 }
 
+#lmxSignupStatus,
 #lmxResendStatus,
 #lmxEmailActionStatus {
     min-width: 0;
@@ -6751,6 +6752,16 @@ html body .lmx-page #lmxAccessTabs .lmx-tab[aria-selected="true"] {
 }
 
 @media (max-width: 280px) {
+    .lmx-page .lmx-dashboard-head {
+        flex-wrap: wrap;
+        row-gap: var(--lwc-space-1);
+    }
+
+    .lmx-page .lmx-dashboard-period {
+        order: 1;
+        flex-basis: 100%;
+    }
+
     .lmx-page :is(.lmx-habit-summary, .lmx-dashboard-row) .lmx-dashboard-category {
         grid-template-columns: minmax(0, 1fr) auto;
     }
@@ -7715,12 +7726,12 @@ html body .lmx-page #lmxAccessTabs:has(> .lwc-segment-glide[data-ready]) .lmx-ta
    rests under the thumb instead of floating above a blank end. */
 @media (max-width: 620px) {
     .lmx-checkin-dialog-panel .lmx-checkin-card {
-        height: calc(100dvh - 2 * var(--lwc-space-2) - 4px);
+        height: calc(var(--lwc-tap-height, 100dvh) - 2 * var(--lwc-space-2) - 4px);
         max-height: none;
     }
 
     .lmx-checkin-dialog-panel .lmx-checkin-fields {
-        --lmx-garden: clamp(48px, calc(100dvh - 42.75rem - var(--lmx-practice, 0px)), 116px);
+        --lmx-garden: clamp(48px, calc(var(--lwc-tap-height, 100dvh) - 42.75rem - var(--lmx-practice, 0px)), 116px);
         display: flex;
         flex: 1 1 auto;
         flex-direction: column;

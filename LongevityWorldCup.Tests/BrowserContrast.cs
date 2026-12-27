@@ -55,12 +55,7 @@ internal static class BrowserContrast
                     0.2126 * linearize(color.r)
                     + 0.7152 * linearize(color.g)
                     + 0.0722 * linearize(color.b);
-                const contrast = (first, second) => {
-                    const firstLuminance = luminance(first);
-                    const secondLuminance = luminance(second);
-                    return (Math.max(firstLuminance, secondLuminance) + 0.05)
-                        / (Math.min(firstLuminance, secondLuminance) + 0.05);
-                };
+                const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
                 return selectors.flatMap(selector =>
                     Array.from(document.querySelectorAll(selector)).flatMap((element, index) => {
@@ -74,10 +69,12 @@ internal static class BrowserContrast
 
                         const background = effectiveBackground(element);
                         const foreground = composite(parse(style.color), background);
+                        const backgroundLuminance = luminance(background);
                         return [{
                             Selector: `${selector}[${index}]`,
                             Text: text.slice(0, 100),
-                            Ratio: contrast(foreground, background),
+                            Ratio: contrast(luminance(foreground), backgroundLuminance),
+                            BackgroundLuminance: backgroundLuminance,
                             Foreground: style.color,
                             Background: `rgb(${Math.round(background.r)}, ${Math.round(background.g)}, ${Math.round(background.b)})`
                         }];
@@ -106,6 +103,7 @@ internal sealed class TextContrastDiagnostics
     public string Selector { get; set; } = "";
     public string Text { get; set; } = "";
     public double Ratio { get; set; }
+    public double BackgroundLuminance { get; set; }
     public string Foreground { get; set; } = "";
     public string Background { get; set; } = "";
 }

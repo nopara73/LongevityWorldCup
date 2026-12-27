@@ -8,28 +8,106 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class GuessMyAgePayoffBrowserTests
 {
-    [Fact]
-    public async Task NarrowCard_FitsEveryPieceOfALargeMiss()
+    [Theory]
+    [InlineData(30, 130)]
+    [InlineData(125, 25)]
+    public async Task NarrowCard_FitsEveryPieceOfALargeMiss(int guess, int actual)
     {
         await using var context = await NewStageContextAsync(Browser, App.BaseAddress,
-            """{"previousCrowdAge":129,"crowdAge":129,"crowdCount":12,"actualAge":130,"guessAccepted":true}""", 320, 844);
-        var page = await OpenStageAsync(context, "narrow-miss", 30);
+            JsonSerializer.Serialize(new { previousCrowdAge = actual, crowdAge = actual, crowdCount = 12, actualAge = actual, guessAccepted = true }), 320, 844);
+        var page = await OpenStageAsync(context, "narrow-miss", guess);
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-        await page.Locator(".gma-card").EvaluateAsync("card => card.style.setProperty('max-width', '200px', 'important')");
+        // Inspect each rendered year, including rotation. A count on the canvas alone
+        // would not catch a truncated row or a pile spilling outside the card.
+        await page.EvaluateAsync("""
+            () => {
+                document.querySelector('.gma-card').style.setProperty('max-width', '200px', 'important');
+                window.missPieces = [];
+                const draw = CanvasRenderingContext2D.prototype.drawImage;
+                CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
+                    draw.call(this, image, ...args);
+                    if (!this.canvas.classList.contains('gma-miss-scene')) return;
+                    const [sx, , sw, , x, y, w, h] = args;
+                    const tile = sx / sw;
+                    if (![4, 5, 6, 11, 12].includes(tile)) return;
+                    const transform = this.getTransform();
+                    const corners = [x, x + w].flatMap(a => [y, y + h].map(b => transform.transformPoint({ x: a, y: b })));
+                    window.missPieces.push({ pill: tile < 7, inside: w > 0 && h > 0 && corners.every(p =>
+                        p.x >= 0 && p.x <= this.canvas.width && p.y >= 0 && p.y <= this.canvas.height) });
+                };
+            }
+            """);
 
         await SubmitAndSettleAsync(page);
 
-        var pieces = page.Locator(".gma-heap-piece");
-        await Assertions.Expect(pieces).ToHaveCountAsync(100);
-        Assert.True(await pieces.EvaluateAllAsync<bool>("""
-            pieces => {
+        var scene = page.Locator(".gma-miss-scene");
+        await Assertions.Expect(scene).ToBeVisibleAsync();
+        Assert.True(await scene.EvaluateAsync<bool>("""
+            (scene, older) => {
                 const card = document.querySelector('.gma-card').getBoundingClientRect();
-                return card.width <= 200 && pieces.every(piece => {
-                    const rect = piece.getBoundingClientRect();
-                    return rect.width > 0 && rect.left >= card.left && rect.right <= card.right;
-                });
+                const rect = scene.getBoundingClientRect();
+                return card.width <= 200 && rect.width > 0 && rect.height > 0
+                    && rect.left >= card.left && rect.right <= card.right && rect.bottom <= card.bottom
+                    && window.missPieces.length === 100 && window.missPieces.every(p => p.inside && p.pill === older);
+            }
+            """, guess > actual));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(60)]
+    [InlineData(44)]
+    public async Task StackedAges_KeepTheMissAndRewardInsideTheDialog(int? previousCrowdAge)
+    {
+        await using var context = await NewStageContextAsync(Browser, App.BaseAddress,
+            JsonSerializer.Serialize(new { previousCrowdAge, crowdAge = 44, crowdCount = 12, actualAge = 44, guessAccepted = true }), 320, 844);
+        var page = await OpenStageAsync(context, "stacked-miss", 42);
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
+        await SubmitAndSettleAsync(page);
+        var payoff = page.Locator(previousCrowdAge == 44 ? ".gma-miss-scene" : ".gma-pop-banner");
+        await Assertions.Expect(payoff).ToBeVisibleAsync();
+        await Assertions.Expect(payoff).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.True(await payoff.EvaluateAsync<bool>("""
+            element => {
+                const modal = document.querySelector('#detailsModal .modal-content');
+                const rect = element.getBoundingClientRect();
+                return rect.top >= document.getElementById('gmaRange').getBoundingClientRect().bottom
+                    && [modal, element].every(e => e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1);
             }
             """));
+    }
+
+    [Theory]
+    [InlineData("Enter")]
+    [InlineData("tap")]
+    public async Task SkipDuringTravel_LandsOnceAndClearsTheMissOnReplay(string input)
+    {
+        await using var context = await NewStageContextAsync(Browser, App.BaseAddress,
+            """{"previousCrowdAge":12,"crowdAge":12,"crowdCount":12,"actualAge":12,"guessAccepted":true}""");
+        var page = await OpenStageAsync(context, "skip-miss", 129);
+        await Assertions.Expect(page.Locator(".gma-miss-icon, .gma-miss-scene, .gma-onlookers")).ToHaveCountAsync(0);
+        await PauseClockAsync(page);
+        await page.Locator(".gma-btn--primary").EvaluateAsync("button => button.click()");
+        await AdvanceRevealUntilAsync(page, "() => !!document.querySelector('#gmaRealBubble.is-travelling')");
+        await page.Clock.RunForAsync(500);
+        if (input == "tap")
+            await page.Locator(".gma-card").DispatchEventAsync("pointerdown");
+        else
+            await page.Keyboard.PressAsync(input);
+
+        await Assertions.Expect(page.Locator("#gmaRealBubble.is-settled")).ToHaveTextAsync("12");
+        await Assertions.Expect(page.Locator("#gmaBubble output")).ToHaveTextAsync("129");
+        await Assertions.Expect(page.Locator("#closeAthleteDetailsModal")).ToBeFocusedAsync();
+        var scene = page.Locator(".gma-miss-scene");
+        await Assertions.Expect(scene).ToBeVisibleAsync();
+        var pose = await scene.EvaluateAsync<string>("c => c.toDataURL()");
+        await page.Clock.RunForAsync(850);
+        Assert.Equal(pose, await scene.EvaluateAsync<string>("c => c.toDataURL()"));
+        await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageB, slug = "after-skip" });
+        await page.Clock.RunForAsync(2000);
+        await Assertions.Expect(page.Locator(".gma-miss-icon, .gma-miss-scene, #gmaRealBubble")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#gmaRange")).ToBeEnabledAsync();
     }
 
     [Theory]

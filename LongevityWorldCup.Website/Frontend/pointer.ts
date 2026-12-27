@@ -43,10 +43,17 @@ interface Window {
     let hoverNeedsMovement = false;
     let mouseX = 0;
     let mouseY = 0;
+    // Switching from typing to touch should not invalidate every table cell.
+    // Keep the keyboard tint local to the row that actually owns focus.
+    function markKeyboardRow(target: EventTarget | null, active: boolean): void {
+        if (target instanceof Element) target.closest("tbody tr")?.toggleAttribute("data-lwc-keyboard-row", active);
+    }
+
     function setModality(next: Modality): void {
         if (modality === next) return;
         modality = next;
         root.dataset.lwcInput = next;
+        markKeyboardRow(document.activeElement, next === "keyboard");
         if (next !== "keyboard") hideRing();
     }
     root.dataset.lwcInput = modality;
@@ -502,6 +509,7 @@ interface Window {
 
     document.addEventListener("focusin", event => {
         const target = event.target;
+        markKeyboardRow(target, modality === "keyboard");
         if (!(target instanceof HTMLElement) || tip.contains(target)) return;
         if (modality !== "keyboard") { hideRing(); return; }
         // :focus-visible is resolved after focusin in some engines; check next frame.
@@ -513,6 +521,7 @@ interface Window {
         });
     });
     document.addEventListener("focusout", event => {
+        markKeyboardRow(event.target, false);
         const next = event.relatedTarget;
         if (tipOwner && (event.target === tipOwner || event.target === tip) && !(next instanceof Node && (tip.contains(next) || tipOwner.contains(next)))) hideTip(true);
         if (!(next instanceof HTMLElement)) requestAnimationFrame(() => {

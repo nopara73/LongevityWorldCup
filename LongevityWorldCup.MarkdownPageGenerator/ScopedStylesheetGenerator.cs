@@ -20,6 +20,13 @@ internal static partial class ScopedStylesheetGenerator
             var scoped = "@scope (#athleteDialogRuntime) {\n" + RootSelector().Replace(source, ":scope") + "}\n";
             File.WriteAllText(Path.Combine(outputRoot, name + ".css"), scoped);
         }
+
+        // A profile's story uses the Highlights board inside its dialog. Scope the
+        // board's sheet to that story so it cannot restyle the leaderboard around it.
+        var story = File.ReadAllText(Path.Combine(cssRoot, "event-board.css")) + "\n"
+            + File.ReadAllText(Path.Combine(cssRoot, "athlete-highlights.css"));
+        File.WriteAllText(Path.Combine(outputRoot, "athlete-highlights.css"),
+            "@scope (#athleteHighlights) {\n" + RootSelector().Replace(story, ":scope") + "}\n");
     }
 
     [GeneratedRegex(@":root\b", RegexOptions.IgnoreCase)]

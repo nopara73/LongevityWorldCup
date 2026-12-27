@@ -37,7 +37,7 @@ public record EventItem(string Id, EventType Type, string Text, DateTime Occurre
         else if (Type == EventType.CustomEvent && CustomEventArtwork.ForLinkedPage(Text) is { } artwork)
             json["Artwork"] = new JsonObject
             {
-                ["ImageUrl"] = artwork.PublicUrl,
+                ["ImageUrl"] = artwork.PublicUrl(assetVersions),
                 ["AltText"] = artwork.AltText,
                 ["LinkUrl"] = CustomEventMarkup.GetSingleHyperlink(Text)
             };
@@ -131,6 +131,8 @@ public sealed partial class EventDataService : IDisposable
     private const double DefaultRelevanceBiologicalAgeImproved = 9d;
     private const double DefaultRelevanceCrowdAgeTop10Change = 8d;
     private const double DefaultRelevanceAgeImprovementTop10Change = 10d;
+    private const double DefaultRelevanceSeasonFinalResult = 2d;
+    private const double DefaultRelevanceCustomEvent = 15d;
     private const int MaxCustomEventRetries = 3;
     private const int FailedCustomEventState = 3;
     private const int MinimumActiveAthleteSlugCountForEventCleanup = 10;
@@ -687,12 +689,25 @@ public sealed partial class EventDataService : IDisposable
         _threadsEvents.SetAthletesForThreads(items);
         _facebookEvents.SetAthletesForFacebook(items);
         _slackEvents.SetAthleteDirectory(items.Select(a => (a.Slug, a.Name, a.CurrentRank)).ToList());
-        _slackEvents.SetPodcastLinks(items.Where(a => !string.IsNullOrWhiteSpace(a.PodcastLink)).Select(a => (a.Slug, a.PodcastLink!)).ToList());
+        _slackEvents.SetEpisodeUrls(items.Where(a => !string.IsNullOrWhiteSpace(a.EpisodeUrl)).Select(a => (a.Slug, a.EpisodeUrl!)).ToList());
     }
 
     public void SetAthleteBio(IReadOnlyList<(string Slug, double? ChronologicalAge, double? LowestPhenoAge, double? LowestBortzAge)> items)
     {
         _slackEvents.SetAthleteBio(items);
+    }
+
+    // The result signatures and standings which decide whether an Event is due
+    // must commit with the Event. Only publish the feed after the transaction succeeds.
+    internal void WriteCompetitionEvents(Action<SqliteConnection, SqliteTransaction> write)
+    {
+        _db.Run(sqlite =>
+        {
+            using var tx = sqlite.BeginTransaction();
+            write(sqlite, tx);
+            tx.Commit();
+        });
+        RefreshPublicEvents();
     }
 
     public void CreateNewRankEvents(
@@ -701,71 +716,44 @@ public sealed partial class EventDataService : IDisposable
         double defaultRelevance = DefaultRelevanceNewRank,
         IReadOnlyDictionary<string, int?>? previousRanks = null)
     {
-        if (items is null) throw new ArgumentNullException(nameof(items));
+        ArgumentNullException.ThrowIfNull(items);
+        WriteCompetitionEvents((sqlite, tx) =>
+            InsertNewRankEvents(sqlite, tx, items, previousRanks, skipIfExists, defaultRelevance));
+    }
 
-        int created = 0;
-
-        _db.Run(sqlite =>
+    internal static void InsertNewRankEvents(SqliteConnection sqlite, SqliteTransaction tx,
+        IEnumerable<(string AthleteSlug, DateTime OccurredAtUtc, int Rank, string? ReplacedSlug)> items,
+        IReadOnlyDictionary<string, int?>? previousRanks, bool skipIfExists = true, double defaultRelevance = DefaultRelevanceNewRank)
+    {
+        using var insert = sqlite.CreateCommand();
+        insert.Transaction = tx;
+        // The previous placement enriches the same Event. Older rows omit it.
+        insert.CommandText = """
+            INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance)
+            SELECT @id, @type, @text, @at, @relevance
+            WHERE @skip = 0 OR NOT EXISTS (
+                SELECT 1 FROM Events WHERE Type = @type AND OccurredAt = @at
+                    AND (Text = @base OR instr(Text, @base || ' prevPlace[') = 1)
+            );
+            """;
+        insert.Parameters.AddWithValue("@type", (int)EventType.NewRank);
+        insert.Parameters.AddWithValue("@relevance", defaultRelevance);
+        insert.Parameters.AddWithValue("@skip", skipIfExists);
+        var id = insert.Parameters.Add("@id", SqliteType.Text);
+        var text = insert.Parameters.Add("@text", SqliteType.Text);
+        var identity = insert.Parameters.Add("@base", SqliteType.Text);
+        var at = insert.Parameters.Add("@at", SqliteType.Text);
+        foreach (var (slug, occurredAtUtc, rank, replacedSlug) in items)
         {
-            using var tx = sqlite.BeginTransaction();
-
-            using var existsCmd = sqlite.CreateCommand();
-            existsCmd.Transaction = tx;
-            // The previous placement enriches the same event. Older rows omit it.
-            existsCmd.CommandText = """
-                SELECT 1 FROM Events WHERE Type=@t AND OccurredAt=@occ
-                  AND (Text=@txt OR instr(Text, @txt || ' prevPlace[')=1) LIMIT 1;
-                """;
-            var exType = existsCmd.Parameters.Add("@t", SqliteType.Integer);
-            var exText = existsCmd.Parameters.Add("@txt", SqliteType.Text);
-            var exOcc = existsCmd.Parameters.Add("@occ", SqliteType.Text);
-
-            using var insertCmd = sqlite.CreateCommand();
-            insertCmd.Transaction = tx;
-            insertCmd.CommandText =
-                "INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance) VALUES (@id, @type, @text, @occ, @rel);";
-            var pId = insertCmd.Parameters.Add("@id", SqliteType.Text);
-            var pType = insertCmd.Parameters.Add("@type", SqliteType.Integer);
-            var pText = insertCmd.Parameters.Add("@text", SqliteType.Text);
-            var pOcc = insertCmd.Parameters.Add("@occ", SqliteType.Text);
-            var pRel = insertCmd.Parameters.Add("@rel", SqliteType.Real);
-
-            foreach (var (slug, occurredAtUtc, rank, replacedSlug) in items)
-            {
-                if (string.IsNullOrWhiteSpace(slug)) continue;
-                if (rank < 1) continue;
-
-                var occurredAt = EnsureUtc(occurredAtUtc).ToString("o");
-                var textBase = $"slug[{slug}] rank[{rank}]";
-                var text = string.IsNullOrWhiteSpace(replacedSlug) ? textBase : $"{textBase} prev[{replacedSlug}]";
-
-                var shouldInsert = true;
-                if (skipIfExists)
-                {
-                    exType.Value = (int)EventType.NewRank;
-                    exText.Value = text;
-                    exOcc.Value = occurredAt;
-                    shouldInsert = existsCmd.ExecuteScalar() == null;
-                }
-
-                if (!shouldInsert) continue;
-
-                pId.Value = Guid.NewGuid().ToString("N");
-                pType.Value = (int)EventType.NewRank;
-                pText.Value = previousRanks is not null && previousRanks.TryGetValue(slug, out var previousRank) &&
-                    previousRank > rank ? $"{text} prevPlace[{previousRank}]" : text;
-                pOcc.Value = occurredAt;
-                pRel.Value = defaultRelevance;
-                insertCmd.ExecuteNonQuery();
-                created++;
-            }
-
-            tx.Commit();
-        });
-
-        if (created > 0)
-        {
-            ReloadIntoCache();
+            if (string.IsNullOrWhiteSpace(slug) || rank < 1) continue;
+            var message = $"slug[{slug}] rank[{rank}]";
+            if (!string.IsNullOrWhiteSpace(replacedSlug)) message += $" prev[{replacedSlug}]";
+            id.Value = Guid.NewGuid().ToString("N");
+            at.Value = EnsureUtc(occurredAtUtc).ToString("o");
+            identity.Value = message;
+            text.Value = previousRanks is not null && previousRanks.TryGetValue(slug, out var previousRank) && previousRank > rank
+                ? $"{message} prevPlace[{previousRank}]" : message;
+            insert.ExecuteNonQuery();
         }
     }
 
@@ -774,62 +762,55 @@ public sealed partial class EventDataService : IDisposable
         bool skipIfExists = true,
         double defaultRelevance = DefaultRelevanceBecamePro)
     {
-        if (items is null) throw new ArgumentNullException(nameof(items));
+        ArgumentNullException.ThrowIfNull(items);
+        WriteCompetitionEvents((sqlite, tx) => InsertBecameProEvents(sqlite, tx, items, skipIfExists, defaultRelevance));
+    }
 
-        int created = 0;
+    internal static void InsertBecameProEvents(SqliteConnection sqlite, SqliteTransaction tx,
+        IEnumerable<(string AthleteSlug, DateTime OccurredAtUtc)> items,
+        bool skipIfExists = true, double defaultRelevance = DefaultRelevanceBecamePro) =>
+        InsertProgressEvents(sqlite, tx, EventType.BecamePro, items
+            .Where(item => !string.IsNullOrWhiteSpace(item.AthleteSlug))
+            .Select(item => (item.OccurredAtUtc, $"slug[{item.AthleteSlug}]")), skipIfExists, defaultRelevance);
 
-        _db.Run(sqlite =>
-        {
-            using var tx = sqlite.BeginTransaction();
+    private static void InsertProgressEvents(SqliteConnection sqlite, SqliteTransaction tx, EventType type,
+        IEnumerable<(DateTime OccurredAtUtc, string Text)> items, bool skipIfExists, double relevance)
+    {
+        using var insert = PrepareProgressInsert(sqlite, tx, type, skipIfExists, relevance);
+        foreach (var (occurredAtUtc, message) in items)
+            InsertProgressEvent(insert, occurredAtUtc, message);
+    }
 
-            using var existsCmd = sqlite.CreateCommand();
-            existsCmd.Transaction = tx;
-            existsCmd.CommandText = "SELECT 1 FROM Events WHERE Type=@t AND Text=@txt LIMIT 1;";
-            var exType = existsCmd.Parameters.Add("@t", SqliteType.Integer);
-            var exText = existsCmd.Parameters.Add("@txt", SqliteType.Text);
+    private static SqliteCommand PrepareProgressInsert(SqliteConnection sqlite, SqliteTransaction tx,
+        EventType type, bool skipIfExists, double relevance)
+    {
+        // Upgrades and personal bests are website-only. Badges and improvement
+        // league changes remain eligible for the usual social delivery jobs.
+        var websiteOnly = type is EventType.BecamePro or EventType.BiologicalAgeImproved;
+        var insert = sqlite.CreateCommand();
+        insert.Transaction = tx;
+        insert.CommandText = """
+            INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed)
+            SELECT @id, @type, @text, @at, @relevance, @websiteOnly, @websiteOnly, @websiteOnly, @websiteOnly
+            WHERE @skip = 0 OR NOT EXISTS (SELECT 1 FROM Events WHERE Type = @type AND Text = @text);
+            """;
+        insert.Parameters.AddWithValue("@type", (int)type);
+        insert.Parameters.AddWithValue("@relevance", relevance);
+        insert.Parameters.AddWithValue("@websiteOnly", websiteOnly);
+        insert.Parameters.AddWithValue("@skip", skipIfExists);
+        insert.Parameters.Add("@id", SqliteType.Text);
+        insert.Parameters.Add("@text", SqliteType.Text);
+        insert.Parameters.Add("@at", SqliteType.Text);
+        return insert;
+    }
 
-            using var insertCmd = sqlite.CreateCommand();
-            insertCmd.Transaction = tx;
-            insertCmd.CommandText =
-                "INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed) " +
-                "VALUES (@id, @type, @text, @occ, @rel, 1, 1, 1, 1);";
-            var pId = insertCmd.Parameters.Add("@id", SqliteType.Text);
-            var pType = insertCmd.Parameters.Add("@type", SqliteType.Integer);
-            var pText = insertCmd.Parameters.Add("@text", SqliteType.Text);
-            var pOcc = insertCmd.Parameters.Add("@occ", SqliteType.Text);
-            var pRel = insertCmd.Parameters.Add("@rel", SqliteType.Real);
-
-            foreach (var (slug, occurredAtUtc) in items)
-            {
-                if (string.IsNullOrWhiteSpace(slug)) continue;
-
-                var text = $"slug[{slug}]";
-                var shouldInsert = true;
-                if (skipIfExists)
-                {
-                    exType.Value = (int)EventType.BecamePro;
-                    exText.Value = text;
-                    shouldInsert = existsCmd.ExecuteScalar() == null;
-                }
-
-                if (!shouldInsert) continue;
-
-                pId.Value = Guid.NewGuid().ToString("N");
-                pType.Value = (int)EventType.BecamePro;
-                pText.Value = text;
-                pOcc.Value = EnsureUtc(occurredAtUtc).ToString("o");
-                pRel.Value = defaultRelevance;
-                insertCmd.ExecuteNonQuery();
-                created++;
-            }
-
-            tx.Commit();
-        });
-
-        if (created > 0)
-        {
-            ReloadIntoCache();
-        }
+    private static string? InsertProgressEvent(SqliteCommand insert, DateTime occurredAtUtc, string message)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        insert.Parameters["@id"].Value = id;
+        insert.Parameters["@at"].Value = EnsureUtc(occurredAtUtc).ToString("o");
+        insert.Parameters["@text"].Value = message;
+        return insert.ExecuteNonQuery() == 1 ? id : null;
     }
 
     public int SyncAcceptedResultEvents(JsonArray athletes, DateTime acceptedAtUtc)
@@ -931,31 +912,20 @@ public sealed partial class EventDataService : IDisposable
         bool skipIfExists = true,
         double defaultRelevance = DefaultRelevanceBiologicalAgeImproved)
     {
-        if (items is null) throw new ArgumentNullException(nameof(items));
+        ArgumentNullException.ThrowIfNull(items);
+        WriteCompetitionEvents((sqlite, tx) =>
+            InsertBiologicalAgeImprovementEvents(sqlite, tx, items, skipIfExists, defaultRelevance));
+    }
 
-        int created = 0;
+    internal static void InsertBiologicalAgeImprovementEvents(SqliteConnection sqlite, SqliteTransaction tx,
+        IEnumerable<(string AthleteSlug, DateTime OccurredAtUtc, string Clock, double PreviousAge, double NewAge)> items,
+        bool skipIfExists = true,
+        double defaultRelevance = DefaultRelevanceBiologicalAgeImproved)
+    {
+        InsertProgressEvents(sqlite, tx, EventType.BiologicalAgeImproved, Rows(), skipIfExists, defaultRelevance);
 
-        _db.Run(sqlite =>
+        IEnumerable<(DateTime, string)> Rows()
         {
-            using var tx = sqlite.BeginTransaction();
-
-            using var existsCmd = sqlite.CreateCommand();
-            existsCmd.Transaction = tx;
-            existsCmd.CommandText = "SELECT 1 FROM Events WHERE Type=@t AND Text=@txt LIMIT 1;";
-            var exType = existsCmd.Parameters.Add("@t", SqliteType.Integer);
-            var exText = existsCmd.Parameters.Add("@txt", SqliteType.Text);
-
-            using var insertCmd = sqlite.CreateCommand();
-            insertCmd.Transaction = tx;
-            insertCmd.CommandText =
-                "INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed) " +
-                "VALUES (@id, @type, @text, @occ, @rel, 1, 1, 1, 1);";
-            var pId = insertCmd.Parameters.Add("@id", SqliteType.Text);
-            var pType = insertCmd.Parameters.Add("@type", SqliteType.Integer);
-            var pText = insertCmd.Parameters.Add("@text", SqliteType.Text);
-            var pOcc = insertCmd.Parameters.Add("@occ", SqliteType.Text);
-            var pRel = insertCmd.Parameters.Add("@rel", SqliteType.Real);
-
             foreach (var (slug, occurredAtUtc, clock, previousAge, newAge) in items)
             {
                 if (string.IsNullOrWhiteSpace(slug)) continue;
@@ -967,32 +937,8 @@ public sealed partial class EventDataService : IDisposable
                 var previousText = previousAge.ToString("0.##", CultureInfo.InvariantCulture);
                 var newText = newAge.ToString("0.##", CultureInfo.InvariantCulture);
                 var text = $"slug[{slug}] clock[{normalizedClock}] from[{previousText}] to[{newText}]";
-
-                var shouldInsert = true;
-                if (skipIfExists)
-                {
-                    exType.Value = (int)EventType.BiologicalAgeImproved;
-                    exText.Value = text;
-                    shouldInsert = existsCmd.ExecuteScalar() == null;
-                }
-
-                if (!shouldInsert) continue;
-
-                pId.Value = Guid.NewGuid().ToString("N");
-                pType.Value = (int)EventType.BiologicalAgeImproved;
-                pText.Value = text;
-                pOcc.Value = EnsureUtc(occurredAtUtc).ToString("o");
-                pRel.Value = defaultRelevance;
-                insertCmd.ExecuteNonQuery();
-                created++;
+                yield return (occurredAtUtc, text);
             }
-
-            tx.Commit();
-        });
-
-        if (created > 0)
-        {
-            ReloadIntoCache();
         }
     }
 
@@ -1000,7 +946,21 @@ public sealed partial class EventDataService : IDisposable
         IEnumerable<(string AthleteSlug, string Clock, double NewAge, DateTime ResultDateUtc)> items)
     {
         ArgumentNullException.ThrowIfNull(items);
+        var updated = 0;
+        WriteCompetitionEvents((sqlite, tx) => updated = ReconcileBiologicalAgeImprovementEventDates(sqlite, tx, items));
+        LogBiologicalAgeDateCorrections(updated);
+        return updated;
+    }
 
+    internal void LogBiologicalAgeDateCorrections(int updated)
+    {
+        if (updated > 0)
+            _log.LogInformation("Corrected {EventCount} biological-age improvement Event date(s) to their result dates.", updated);
+    }
+
+    internal static int ReconcileBiologicalAgeImprovementEventDates(SqliteConnection sqlite, SqliteTransaction tx,
+        IEnumerable<(string AthleteSlug, string Clock, double NewAge, DateTime ResultDateUtc)> items)
+    {
         var resultDates = items
             .Select(item => (
                 Slug: NormalizeAthleteSlugForEventCleanup(item.AthleteSlug),
@@ -1015,95 +975,71 @@ public sealed partial class EventDataService : IDisposable
         if (resultDates.Count == 0)
             return 0;
 
-        var updated = _db.Run(sqlite =>
+        var corrections = new List<(string Id, DateTime ResultDateUtc)>();
+        using (var select = sqlite.CreateCommand())
         {
-            var corrections = new List<(string Id, DateTime ResultDateUtc)>();
-            using (var select = sqlite.CreateCommand())
+            select.Transaction = tx;
+            select.CommandText = "SELECT Id, Text, OccurredAt FROM Events WHERE Type=@type;";
+            select.Parameters.AddWithValue("@type", (int)EventType.BiologicalAgeImproved);
+
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
             {
-                select.CommandText = "SELECT Id, Text, OccurredAt FROM Events WHERE Type=@type;";
-                select.Parameters.AddWithValue("@type", (int)EventType.BiologicalAgeImproved);
+                var text = reader.GetString(1);
+                if (!EventHelpers.TryExtractSlug(text, out var slug) ||
+                    !EventHelpers.TryExtractBiologicalAgeImprovement(text, out var clock, out _, out var newAge))
+                    continue;
 
-                using var reader = select.ExecuteReader();
-                while (reader.Read())
-                {
-                    var text = reader.GetString(1);
-                    if (!EventHelpers.TryExtractSlug(text, out var slug) ||
-                        !EventHelpers.TryExtractBiologicalAgeImprovement(text, out var clock, out _, out var newAge))
-                        continue;
+                var key =
+                    $"{NormalizeAthleteSlugForEventCleanup(slug)}|{NormalizeImprovementClock(clock)}|" +
+                    newAge.ToString("0.##", CultureInfo.InvariantCulture);
+                if (!resultDates.TryGetValue(key, out var resultDateUtc))
+                    continue;
 
-                    var key =
-                        $"{NormalizeAthleteSlugForEventCleanup(slug)}|{NormalizeImprovementClock(clock)}|" +
-                        newAge.ToString("0.##", CultureInfo.InvariantCulture);
-                    if (!resultDates.TryGetValue(key, out var resultDateUtc))
-                        continue;
-
-                    var occurredAtUtc = EnsureUtc(DateTime.Parse(reader.GetString(2), null, DateTimeStyles.RoundtripKind));
-                    if (occurredAtUtc.Date != resultDateUtc.Date)
-                        corrections.Add((reader.GetString(0), resultDateUtc));
-                }
+                var occurredAtUtc = EnsureUtc(DateTime.Parse(reader.GetString(2), null, DateTimeStyles.RoundtripKind));
+                if (occurredAtUtc.Date != resultDateUtc.Date)
+                    corrections.Add((reader.GetString(0), resultDateUtc));
             }
-
-            if (corrections.Count == 0)
-                return 0;
-
-            using var tx = sqlite.BeginTransaction();
-            using var update = sqlite.CreateCommand();
-            update.Transaction = tx;
-            update.CommandText = "UPDATE Events SET OccurredAt=@occurredAt WHERE Id=@id;";
-            var pOccurredAt = update.Parameters.Add("@occurredAt", SqliteType.Text);
-            var pId = update.Parameters.Add("@id", SqliteType.Text);
-
-            var count = 0;
-            foreach (var (id, resultDateUtc) in corrections)
-            {
-                pOccurredAt.Value = EnsureUtc(resultDateUtc).ToString("o");
-                pId.Value = id;
-                count += update.ExecuteNonQuery();
-            }
-
-            tx.Commit();
-            return count;
-        });
-
-        if (updated > 0)
-        {
-            _log.LogInformation("Corrected {EventCount} biological-age improvement Event date(s) to their result dates.", updated);
-            ReloadIntoCache();
         }
 
-        return updated;
-    }
+        if (corrections.Count == 0)
+            return 0;
 
+        using var update = sqlite.CreateCommand();
+        update.Transaction = tx;
+        update.CommandText = "UPDATE Events SET OccurredAt=@occurredAt WHERE Id=@id;";
+        var pOccurredAt = update.Parameters.Add("@occurredAt", SqliteType.Text);
+        var pId = update.Parameters.Add("@id", SqliteType.Text);
+
+        var count = 0;
+        foreach (var (id, resultDateUtc) in corrections)
+        {
+            pOccurredAt.Value = EnsureUtc(resultDateUtc).ToString("o");
+            pId.Value = id;
+            count += update.ExecuteNonQuery();
+        }
+        return count;
+    }
 
     public void CreateAgeImprovementTop10ChangeEvents(
         IEnumerable<(string AthleteSlug, DateTime OccurredAtUtc, string Clock, int Place, int? PreviousPlace, string? PreviousSlug, double Improvement, double AgeReduction)> items,
         bool skipIfExists = true,
         double defaultRelevance = DefaultRelevanceAgeImprovementTop10Change)
     {
-        if (items is null) throw new ArgumentNullException(nameof(items));
+        ArgumentNullException.ThrowIfNull(items);
+        WriteCompetitionEvents((sqlite, tx) =>
+            InsertAgeImprovementTop10ChangeEvents(sqlite, tx, items, skipIfExists, defaultRelevance));
+    }
 
-        int created = 0;
+    internal static void InsertAgeImprovementTop10ChangeEvents(SqliteConnection sqlite, SqliteTransaction tx,
+        IEnumerable<(string AthleteSlug, DateTime OccurredAtUtc, string Clock, int Place, int? PreviousPlace, string? PreviousSlug, double Improvement, double AgeReduction)> items,
+        bool skipIfExists = true,
+        double defaultRelevance = DefaultRelevanceAgeImprovementTop10Change)
+    {
+        InsertProgressEvents(sqlite, tx, EventType.AgeImprovementTop10Change, Rows(), skipIfExists, defaultRelevance);
 
-        _db.Run(sqlite =>
+        IEnumerable<(DateTime, string)> Rows()
         {
-            using var tx = sqlite.BeginTransaction();
-
-            using var existsCmd = sqlite.CreateCommand();
-            existsCmd.Transaction = tx;
-            existsCmd.CommandText = "SELECT 1 FROM Events WHERE Type=@t AND Text=@txt LIMIT 1;";
-            var exType = existsCmd.Parameters.Add("@t", SqliteType.Integer);
-            var exText = existsCmd.Parameters.Add("@txt", SqliteType.Text);
-
-            using var insertCmd = sqlite.CreateCommand();
-            insertCmd.Transaction = tx;
-            insertCmd.CommandText =
-                "INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance) VALUES (@id, @type, @text, @occ, @rel);";
-            var pId = insertCmd.Parameters.Add("@id", SqliteType.Text);
-            var pType = insertCmd.Parameters.Add("@type", SqliteType.Integer);
-            var pText = insertCmd.Parameters.Add("@text", SqliteType.Text);
-            var pOcc = insertCmd.Parameters.Add("@occ", SqliteType.Text);
-            var pRel = insertCmd.Parameters.Add("@rel", SqliteType.Real);
-
             foreach (var (slug, occurredAtUtc, rawClock, place, previousPlace, previousSlug, improvement, ageReduction) in items)
             {
                 if (string.IsNullOrWhiteSpace(slug)) continue;
@@ -1130,32 +1066,8 @@ public sealed partial class EventDataService : IDisposable
                 parts.Add($"ageReduction[{ageReduction.ToString("0.##", CultureInfo.InvariantCulture)}]");
 
                 var text = string.Join(" ", parts);
-
-                var shouldInsert = true;
-                if (skipIfExists)
-                {
-                    exType.Value = (int)EventType.AgeImprovementTop10Change;
-                    exText.Value = text;
-                    shouldInsert = existsCmd.ExecuteScalar() == null;
-                }
-
-                if (!shouldInsert) continue;
-
-                pId.Value = Guid.NewGuid().ToString("N");
-                pType.Value = (int)EventType.AgeImprovementTop10Change;
-                pText.Value = text;
-                pOcc.Value = EnsureUtc(occurredAtUtc).ToString("o");
-                pRel.Value = defaultRelevance;
-                insertCmd.ExecuteNonQuery();
-                created++;
+                yield return (occurredAtUtc, text);
             }
-
-            tx.Commit();
-        });
-
-        if (created > 0)
-        {
-            ReloadIntoCache();
         }
     }
 
@@ -1164,93 +1076,49 @@ public sealed partial class EventDataService : IDisposable
         bool skipIfExists = true,
         double defaultRelevance = DefaultRelevanceJoined)
     {
-        if (athletes is null) throw new ArgumentNullException(nameof(athletes));
+        ArgumentNullException.ThrowIfNull(athletes);
+        WriteCompetitionEvents((sqlite, tx) => InsertJoinedEvents(sqlite, tx, athletes, skipIfExists, defaultRelevance));
+    }
 
-        int created = 0;
+    internal static void InsertJoinedEvents(SqliteConnection sqlite, SqliteTransaction transaction,
+        IEnumerable<(string AthleteSlug, DateTime JoinedAtUtc, int? CurrentRank, string? ReplacedSlug)> athletes,
+        bool skipIfExists = true, double defaultRelevance = DefaultRelevanceJoined)
+    {
+        using var insert = sqlite.CreateCommand();
+        insert.Transaction = transaction;
+        insert.CommandText = """
+            INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance)
+            SELECT @id, @type, @text, @occurredAt, @relevance
+            WHERE @skipIfExists = 0 OR NOT EXISTS (
+                SELECT 1 FROM Events WHERE Type=@type AND Text=@text AND OccurredAt=@occurredAt
+            );
+            """;
+        insert.Parameters.AddWithValue("@skipIfExists", skipIfExists);
+        var id = insert.Parameters.Add("@id", SqliteType.Text);
+        var type = insert.Parameters.Add("@type", SqliteType.Integer);
+        var text = insert.Parameters.Add("@text", SqliteType.Text);
+        var occurredAt = insert.Parameters.Add("@occurredAt", SqliteType.Text);
+        var relevance = insert.Parameters.Add("@relevance", SqliteType.Real);
 
-        _db.Run(sqlite =>
+        foreach (var (slug, joinedAtUtc, currentRank, replacedSlug) in athletes)
         {
-            using var tx = sqlite.BeginTransaction();
+            if (string.IsNullOrWhiteSpace(slug)) continue;
+            occurredAt.Value = EnsureUtc(joinedAtUtc).ToString("o");
+            Insert(EventType.Joined, $"slug[{slug}]", defaultRelevance);
+            if (currentRank is not int rank || rank < 1) continue;
 
-            using var existsCmd = sqlite.CreateCommand();
-            existsCmd.Transaction = tx;
-            existsCmd.CommandText =
-                "SELECT 1 FROM Events WHERE Type=@t AND Text=@txt AND OccurredAt=@occ LIMIT 1;";
-            var exType = existsCmd.Parameters.Add("@t", SqliteType.Integer);
-            var exText = existsCmd.Parameters.Add("@txt", SqliteType.Text);
-            var exOcc = existsCmd.Parameters.Add("@occ", SqliteType.Text);
+            var rankText = $"slug[{slug}] rank[{rank}]";
+            if (!string.IsNullOrWhiteSpace(replacedSlug)) rankText += $" prev[{replacedSlug}]";
+            Insert(EventType.NewRank, rankText, DefaultRelevanceNewRank);
+        }
 
-            using var insertCmd = sqlite.CreateCommand();
-            insertCmd.Transaction = tx;
-            insertCmd.CommandText =
-                "INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance) VALUES (@id, @type, @text, @occ, @rel);";
-            var pId = insertCmd.Parameters.Add("@id", SqliteType.Text);
-            var pType = insertCmd.Parameters.Add("@type", SqliteType.Integer);
-            var pText = insertCmd.Parameters.Add("@text", SqliteType.Text);
-            var pOcc = insertCmd.Parameters.Add("@occ", SqliteType.Text);
-            var pRel = insertCmd.Parameters.Add("@rel", SqliteType.Real);
-
-            foreach (var (slug, joinedAtUtc, currentRank, replacedSlug) in athletes)
-            {
-                if (string.IsNullOrWhiteSpace(slug)) continue;
-
-                var occurredAt = EnsureUtc(joinedAtUtc).ToString("o");
-
-                var joinedText = $"slug[{slug}]";
-                var insertJoined = true;
-                if (skipIfExists)
-                {
-                    exType.Value = (int)EventType.Joined;
-                    exText.Value = joinedText;
-                    exOcc.Value = occurredAt;
-                    insertJoined = existsCmd.ExecuteScalar() == null;
-                }
-
-                if (insertJoined)
-                {
-                    pId.Value = Guid.NewGuid().ToString("N");
-                    pType.Value = (int)EventType.Joined;
-                    pText.Value = joinedText;
-                    pOcc.Value = occurredAt;
-                    pRel.Value = defaultRelevance;
-                    insertCmd.ExecuteNonQuery();
-                    created++;
-                }
-
-                if (currentRank is int r && r >= 1)
-                {
-                    var rankText = !string.IsNullOrWhiteSpace(replacedSlug)
-                        ? $"slug[{slug}] rank[{r}] prev[{replacedSlug}]"
-                        : $"slug[{slug}] rank[{r}]";
-
-                    var insertRank = true;
-                    if (skipIfExists)
-                    {
-                        exType.Value = (int)EventType.NewRank;
-                        exText.Value = rankText;
-                        exOcc.Value = occurredAt;
-                        insertRank = existsCmd.ExecuteScalar() == null;
-                    }
-
-                    if (insertRank)
-                    {
-                        pId.Value = Guid.NewGuid().ToString("N");
-                        pType.Value = (int)EventType.NewRank;
-                        pText.Value = rankText;
-                        pOcc.Value = occurredAt;
-                        pRel.Value = DefaultRelevanceNewRank;
-                        insertCmd.ExecuteNonQuery();
-                        created++;
-                    }
-                }
-            }
-
-            tx.Commit();
-        });
-
-        if (created > 0)
+        void Insert(EventType eventType, string eventText, double eventRelevance)
         {
-            ReloadIntoCache();
+            id.Value = Guid.NewGuid().ToString("N");
+            type.Value = (int)eventType;
+            text.Value = eventText;
+            relevance.Value = eventRelevance;
+            insert.ExecuteNonQuery();
         }
     }
 
@@ -1386,115 +1254,6 @@ public sealed partial class EventDataService : IDisposable
         }
     }
 
-    public void CreateBadgeAwardEvents(
-        IEnumerable<(string AthleteSlug, DateTime OccurredAtUtc, string BadgeLabel, string LeagueCategory, string? LeagueValue, int? Place, bool BecameSoloOwner, string? ReplacedSlug, IReadOnlyList<string>? ReplacedSlugs)> items,
-        bool skipIfExists = true,
-        double defaultRelevance = DefaultRelevanceBadgeAward)
-    {
-        if (items is null) throw new ArgumentNullException(nameof(items));
-
-        int created = 0;
-        var podcastEvents = new List<(string Id, string Text)>();
-
-        _db.Run(sqlite =>
-        {
-            using var tx = sqlite.BeginTransaction();
-
-            using var existsCmd = sqlite.CreateCommand();
-            existsCmd.Transaction = tx;
-            existsCmd.CommandText = "SELECT 1 FROM Events WHERE Type=@t AND Text=@txt LIMIT 1;";
-            var exType = existsCmd.Parameters.Add("@t", SqliteType.Integer);
-            var exText = existsCmd.Parameters.Add("@txt", SqliteType.Text);
-
-            using var insertCmd = sqlite.CreateCommand();
-            insertCmd.Transaction = tx;
-            insertCmd.CommandText =
-                "INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance) VALUES (@id, @type, @text, @occ, @rel);";
-            var pId = insertCmd.Parameters.Add("@id", SqliteType.Text);
-            var pType = insertCmd.Parameters.Add("@type", SqliteType.Integer);
-            var pText = insertCmd.Parameters.Add("@text", SqliteType.Text);
-            var pOcc = insertCmd.Parameters.Add("@occ", SqliteType.Text);
-            var pRel = insertCmd.Parameters.Add("@rel", SqliteType.Real);
-
-            foreach (var (slug, occurredAtUtc, badgeLabel, leagueCategory, leagueValue, place, becameSoloOwner, replacedSlug, replacedSlugs) in items)
-            {
-                if (string.IsNullOrWhiteSpace(slug)) continue;
-                if (string.IsNullOrWhiteSpace(badgeLabel)) continue;
-                if (string.IsNullOrWhiteSpace(leagueCategory)) continue;
-
-                var occurredAt = EnsureUtc(occurredAtUtc).ToString("o");
-                var placeStr = place.HasValue ? place.Value.ToString(CultureInfo.InvariantCulture) : "";
-                var baseText = $"slug[{slug}] badge[{badgeLabel}] cat[{leagueCategory}] val[{leagueValue ?? ""}] place[{placeStr}]";
-
-                if (becameSoloOwner) baseText += " solo[1]";
-
-                string text;
-
-                if (!string.IsNullOrWhiteSpace(replacedSlug))
-                {
-                    text = $"{baseText} prev[{replacedSlug}]";
-                }
-                else if (replacedSlugs is { Count: > 0 })
-                {
-                    text = $"{baseText} prevs[{string.Join(",", replacedSlugs)}]";
-                }
-                else
-                {
-                    text = baseText;
-                }
-
-                var shouldInsert = true;
-                if (skipIfExists)
-                {
-                    exType.Value = (int)EventType.BadgeAward;
-                    exText.Value = text;
-                    shouldInsert = existsCmd.ExecuteScalar() == null;
-                }
-
-                if (!shouldInsert) continue;
-
-                var id = Guid.NewGuid().ToString("N");
-                pId.Value = id;
-                pType.Value = (int)EventType.BadgeAward;
-                pText.Value = text;
-                pOcc.Value = occurredAt;
-                pRel.Value = defaultRelevance;
-                insertCmd.ExecuteNonQuery();
-                created++;
-
-                var norm = EventHelpers.NormalizeBadgeLabel(badgeLabel);
-                if (string.Equals(norm, "Podcast", StringComparison.OrdinalIgnoreCase))
-                    podcastEvents.Add((id, text));
-            }
-
-            tx.Commit();
-        });
-
-        if (created > 0)
-        {
-            ReloadIntoCache();
-        }
-
-        if (_enableEventDispatch && podcastEvents.Count > 0)
-        {
-            var sentXIds = new List<string>();
-            var sentThreadsIds = new List<string>();
-            foreach (var (id, text) in podcastEvents)
-            {
-                var sentX = _xEvents.TrySendEventAsync(EventType.BadgeAward, text).GetAwaiter().GetResult();
-                if (sentX)
-                    sentXIds.Add(id);
-
-                var sentThreads = _threadsEvents.TrySendEventAsync(EventType.BadgeAward, text).GetAwaiter().GetResult();
-                if (sentThreads)
-                    sentThreadsIds.Add(id);
-            }
-
-            MarkEventsXProcessed(sentXIds);
-            MarkEventsThreadsProcessed(sentThreadsIds);
-        }
-    }
-
     public bool HasAnySeasonFinalResults(int seasonId)
     {
         var pat = $"%season[{seasonId}]%";
@@ -1579,77 +1338,71 @@ public sealed partial class EventDataService : IDisposable
         }
     }
 
-    public bool HasCustomEventWithTitle(string titleRaw)
+    public bool HasCustomEventWithTitle(string titleRaw) =>
+        !string.IsNullOrWhiteSpace(titleRaw) && _db.Run(sqlite => HasCustomEventWithTitle(sqlite, null, titleRaw));
+
+    private static bool HasCustomEventWithTitle(SqliteConnection sqlite, SqliteTransaction? tx, string titleRaw)
     {
-        if (string.IsNullOrWhiteSpace(titleRaw)) return false;
-
-        var patLf = titleRaw + "\n\n%";
-        var patCrLf = titleRaw + "\r\n\r\n%";
-
-        return _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = "SELECT 1 FROM Events WHERE Type=@t AND (Text LIKE @patLf OR Text LIKE @patCrLf) LIMIT 1;";
-            cmd.Parameters.AddWithValue("@t", (int)EventType.CustomEvent);
-            cmd.Parameters.AddWithValue("@patLf", patLf);
-            cmd.Parameters.AddWithValue("@patCrLf", patCrLf);
-            return cmd.ExecuteScalar() != null;
-        });
+        using var cmd = sqlite.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT 1 FROM Events WHERE Type=@t AND (Text LIKE @patLf OR Text LIKE @patCrLf) LIMIT 1;";
+        cmd.Parameters.AddWithValue("@t", (int)EventType.CustomEvent);
+        cmd.Parameters.AddWithValue("@patLf", titleRaw + "\n\n%");
+        cmd.Parameters.AddWithValue("@patCrLf", titleRaw + "\r\n\r\n%");
+        return cmd.ExecuteScalar() != null;
     }
 
     public void UpsertSeasonFinalResults(
         int seasonId,
         DateTime closesAtUtc,
         IReadOnlyList<SeasonFinalResultRow> rows,
-        double defaultRelevance = 2d)
+        double defaultRelevance = DefaultRelevanceSeasonFinalResult)
     {
-        if (rows is null) throw new ArgumentNullException(nameof(rows));
+        ArgumentNullException.ThrowIfNull(rows);
+        WriteCompetitionEvents((sqlite, tx) =>
+            InsertSeasonFinalResults(sqlite, tx, seasonId, closesAtUtc, rows, defaultRelevance));
+    }
 
-        var occurredAt = EnsureUtc(closesAtUtc).ToString("o");
-        int created = 0;
-
-        _db.Run(sqlite =>
+    internal void PublishSeasonFinalResults(int seasonId, DateTime closesAtUtc, IReadOnlyList<SeasonFinalResultRow> rows,
+        string title, string content, DateTime announcedAtUtc)
+    {
+        // Readers should never see the season placements without the conclusion.
+        // An older instance may already have committed either half.
+        WriteCompetitionEvents((sqlite, tx) =>
         {
-            using var tx = sqlite.BeginTransaction();
+            InsertSeasonFinalResults(sqlite, tx, seasonId, closesAtUtc, rows, DefaultRelevanceSeasonFinalResult);
+            if (HasCustomEventWithTitle(sqlite, tx, title)) return;
 
-            using var insertCmd = sqlite.CreateCommand();
-            insertCmd.Transaction = tx;
-            insertCmd.CommandText =
-                "INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed) " +
-                "SELECT @id, @type, @text, @occ, @rel, 1, 1, 1, 1 " +
-                "WHERE NOT EXISTS (SELECT 1 FROM Events WHERE Type=@type AND Text=@text AND OccurredAt=@occ LIMIT 1);";
-            var pId = insertCmd.Parameters.Add("@id", SqliteType.Text);
-            var pType = insertCmd.Parameters.Add("@type", SqliteType.Integer);
-            var pText = insertCmd.Parameters.Add("@text", SqliteType.Text);
-            var pOcc = insertCmd.Parameters.Add("@occ", SqliteType.Text);
-            var pRel = insertCmd.Parameters.Add("@rel", SqliteType.Real);
-
-            pType.Value = (int)EventType.SeasonFinalResult;
-            pOcc.Value = occurredAt;
-            pRel.Value = defaultRelevance;
-
-            for (int i = 0; i < rows.Count; i++)
-            {
-                var r = rows[i];
-                if (string.IsNullOrWhiteSpace(r.AthleteSlug)) continue;
-                if (r.Place < 1) continue;
-
-                var ageDiffText = r.AgeDiff.ToString("0.00", CultureInfo.InvariantCulture);
-                var text = $"slug[{r.AthleteSlug}] season[{seasonId}] place[{r.Place}] clock[{r.ClockId}] ageDiff[{ageDiffText}]";
-
-                pId.Value = Guid.NewGuid().ToString("N");
-                pText.Value = text;
-
-                var affected = insertCmd.ExecuteNonQuery();
-                if (affected == 1) created++;
-            }
-
-            tx.Commit();
+            var targets = new CustomEventDeliveryTargets(SendToWebpage: true, SendToSlack: false,
+                SendToX: false, SendToThreads: false, SendToFacebook: false);
+            if (!InsertCustomEvent(sqlite, tx, Guid.NewGuid().ToString("N"), title + "\n\n" + content,
+                    EnsureUtc(announcedAtUtc).ToString("o"), DefaultRelevanceCustomEvent, targets.ToStorageFlags(), targets))
+                throw new InvalidOperationException("Could not publish the season conclusion.");
         });
+    }
 
-        if (created > 0)
+    private static void InsertSeasonFinalResults(SqliteConnection sqlite, SqliteTransaction tx, int seasonId,
+        DateTime closesAtUtc, IReadOnlyList<SeasonFinalResultRow> rows, double defaultRelevance)
+    {
+        using var insertCmd = sqlite.CreateCommand();
+        insertCmd.Transaction = tx;
+        insertCmd.CommandText = """
+            INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed)
+            SELECT @id, @type, @text, @occ, @rel, 1, 1, 1, 1
+            WHERE NOT EXISTS (SELECT 1 FROM Events WHERE Type=@type AND Text=@text AND OccurredAt=@occ);
+            """;
+        insertCmd.Parameters.AddWithValue("@type", (int)EventType.SeasonFinalResult);
+        insertCmd.Parameters.AddWithValue("@occ", EnsureUtc(closesAtUtc).ToString("o"));
+        insertCmd.Parameters.AddWithValue("@rel", defaultRelevance);
+        var pId = insertCmd.Parameters.Add("@id", SqliteType.Text);
+        var pText = insertCmd.Parameters.Add("@text", SqliteType.Text);
+        foreach (var row in rows)
         {
-            ReloadIntoCache();
+            if (string.IsNullOrWhiteSpace(row.AthleteSlug) || row.Place < 1) continue;
+            var ageDiffText = row.AgeDiff.ToString("0.00", CultureInfo.InvariantCulture);
+            pId.Value = Guid.NewGuid().ToString("N");
+            pText.Value = $"slug[{row.AthleteSlug}] season[{seasonId}] place[{row.Place}] clock[{row.ClockId}] ageDiff[{ageDiffText}]";
+            insertCmd.ExecuteNonQuery();
         }
     }
 
@@ -1657,7 +1410,7 @@ public sealed partial class EventDataService : IDisposable
         string titleRaw,
         string contentRaw,
         DateTime? occurredAtUtc = null,
-        double relevance = 15d,
+        double relevance = DefaultRelevanceCustomEvent,
         bool visibleOnWebsite = true,
         CustomEventDeliveryTargets? deliveryTargets = null,
         Guid? submissionId = null,
@@ -1677,59 +1430,24 @@ public sealed partial class EventDataService : IDisposable
                 _threadsEvents.IsConfigured,
                 _facebookEvents.IsConfigured);
 
-        int created = 0;
-
-        _db.Run(sqlite =>
+        var created = _db.Run(sqlite =>
         {
             using var tx = sqlite.BeginTransaction(deferred: false);
             if (submission?.Read(sqlite, tx) is string existingId)
             {
                 eventId = existingId;
-                return;
+                return false;
             }
 
-            using var insertCmd = sqlite.CreateCommand();
-            insertCmd.Transaction = tx;
-            insertCmd.CommandText =
-                """
-                INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed)
-                VALUES (@id, @type, @text, @occ, @rel, @visibleOnWebsite, @slackProcessed, @xProcessed, @threadsProcessed, @facebookProcessed)
-                ON CONFLICT(Id) DO NOTHING;
-                """;
-            insertCmd.Parameters.AddWithValue("@id", eventId);
-            insertCmd.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
-            insertCmd.Parameters.AddWithValue("@text", combinedRaw);
-            insertCmd.Parameters.AddWithValue("@occ", occurredAt);
-            insertCmd.Parameters.AddWithValue("@rel", relevance);
-            insertCmd.Parameters.AddWithValue("@visibleOnWebsite", storageFlags.VisibleOnWebsite);
-            insertCmd.Parameters.AddWithValue("@slackProcessed", storageFlags.SlackProcessed);
-            insertCmd.Parameters.AddWithValue("@xProcessed", storageFlags.XProcessed);
-            insertCmd.Parameters.AddWithValue("@threadsProcessed", storageFlags.ThreadsProcessed);
-            insertCmd.Parameters.AddWithValue("@facebookProcessed", storageFlags.FacebookProcessed);
-
-            if (insertCmd.ExecuteNonQuery() == 0) return;
-            created = 1;
-
-            SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
-                deliveryTargets?.SendToMastodon ?? true, SocialDeliveryStore.Mastodon);
-            SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
-                deliveryTargets?.SendToNostr ?? true, SocialDeliveryStore.Nostr);
-            SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
-                deliveryTargets?.SendToReddit ?? true, SocialDeliveryStore.Reddit);
-            SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
-                deliveryTargets?.SendToBluesky ?? true, SocialDeliveryStore.Bluesky);
-            SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
-                deliveryTargets?.SendToWebPush ?? false, SocialDeliveryStore.WebPush);
-            SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
-                deliveryTargets?.SendToInstagram ?? true, SocialDeliveryStore.Instagram);
-            SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
-                deliveryTargets?.SendToTelegram == true, SocialDeliveryStore.Telegram);
+            if (!InsertCustomEvent(sqlite, tx, eventId, combinedRaw, occurredAt, relevance, storageFlags, deliveryTargets))
+                return false;
 
             submission?.Complete(sqlite, tx, eventId);
             tx.Commit();
+            return true;
         });
 
-        if (created > 0)
+        if (created)
         {
             ReloadIntoCache();
             if (_enableEventDispatch)
@@ -1740,6 +1458,48 @@ public sealed partial class EventDataService : IDisposable
         }
 
         return eventId;
+    }
+
+    private static bool InsertCustomEvent(SqliteConnection sqlite, SqliteTransaction tx, string eventId,
+        string combinedRaw, string occurredAt, double relevance, CustomEventStorageFlags storageFlags,
+        CustomEventDeliveryTargets? deliveryTargets)
+    {
+        using var insertCmd = sqlite.CreateCommand();
+        insertCmd.Transaction = tx;
+        insertCmd.CommandText =
+            """
+            INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed)
+            VALUES (@id, @type, @text, @occ, @rel, @visibleOnWebsite, @slackProcessed, @xProcessed, @threadsProcessed, @facebookProcessed)
+            ON CONFLICT(Id) DO NOTHING;
+            """;
+        insertCmd.Parameters.AddWithValue("@id", eventId);
+        insertCmd.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
+        insertCmd.Parameters.AddWithValue("@text", combinedRaw);
+        insertCmd.Parameters.AddWithValue("@occ", occurredAt);
+        insertCmd.Parameters.AddWithValue("@rel", relevance);
+        insertCmd.Parameters.AddWithValue("@visibleOnWebsite", storageFlags.VisibleOnWebsite);
+        insertCmd.Parameters.AddWithValue("@slackProcessed", storageFlags.SlackProcessed);
+        insertCmd.Parameters.AddWithValue("@xProcessed", storageFlags.XProcessed);
+        insertCmd.Parameters.AddWithValue("@threadsProcessed", storageFlags.ThreadsProcessed);
+        insertCmd.Parameters.AddWithValue("@facebookProcessed", storageFlags.FacebookProcessed);
+
+        if (insertCmd.ExecuteNonQuery() == 0) return false;
+
+        SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
+            deliveryTargets?.SendToMastodon ?? true, SocialDeliveryStore.Mastodon);
+        SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
+            deliveryTargets?.SendToNostr ?? true, SocialDeliveryStore.Nostr);
+        SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
+            deliveryTargets?.SendToReddit ?? true, SocialDeliveryStore.Reddit);
+        SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
+            deliveryTargets?.SendToBluesky ?? true, SocialDeliveryStore.Bluesky);
+        SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
+            deliveryTargets?.SendToWebPush ?? false, SocialDeliveryStore.WebPush);
+        SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
+            deliveryTargets?.SendToInstagram ?? true, SocialDeliveryStore.Instagram);
+        SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
+            deliveryTargets?.SendToTelegram == true, SocialDeliveryStore.Telegram);
+        return true;
     }
 
     internal IReadOnlyDictionary<string, DateTime> GetPublicResultAnnouncements(

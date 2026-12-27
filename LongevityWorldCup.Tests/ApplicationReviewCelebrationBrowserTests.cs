@@ -13,6 +13,22 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
 {
     private const string PendingInvoice =
         """{"invoiceId":"INV-81","applicantName":"Review Athlete","accountEmail":"review@example.test","submissionType":"application","submissionId":"sub-81"}""";
+    private const string CheckoutReceipt =
+        """{"success":true,"paymentRequired":true,"invoiceId":"INV-81","checkoutLink":"https://pay.example.test/i/INV-81"}""";
+
+    private static async Task SetupCheckoutAsync(IBrowserContext context, string receipt = CheckoutReceipt, string? storedLink = null)
+    {
+        await context.AddInitScriptAsync($$"""
+            if (location.pathname === '/review' && !sessionStorage.reviewSubmission) {
+                sessionStorage.reviewSubmission = JSON.stringify({kind:'application',id:'sub-81'});
+                sessionStorage.pendingPaymentInvoice = localStorage.pendingPaymentInvoicePersistent =
+                    JSON.stringify({ ...{{PendingInvoice}}, canResumeCheckout:true,
+                        checkoutLink:{{System.Text.Json.JsonSerializer.Serialize(storedLink)}} ?? undefined });
+            }
+            """);
+        await context.RouteAsync("**/api/application/submission-status", route =>
+            route.FulfillAsync(new() { ContentType = "application/json", Body = receipt }));
+    }
 
     [Theory]
     [InlineData(1440, 900, "light", true)]
@@ -145,11 +161,11 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
 
     [Theory]
     [InlineData(true, "payment:is-done")]
-    [InlineData(false, "payment:is-waiting")]
+    [InlineData(false, "payment:is-current")]
     public async Task Review_PaymentReturnAddsAPaymentStopThatSettlesWhenPaid(bool isPaid, string expected)
     {
         await using var context = await NewReviewContextAsync(1440, 900, "light");
-        await context.AddInitScriptAsync($"try {{ sessionStorage.setItem('pendingPaymentInvoice', {System.Text.Json.JsonSerializer.Serialize(PendingInvoice)}); }} catch (_) {{}}");
+        await SetupCheckoutAsync(context);
         await context.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
         {
             ContentType = "application/json",
@@ -162,7 +178,7 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
 
         var payment = page.Locator(".application-review-trail [data-step='payment']");
         await Assertions.Expect(payment).ToBeVisibleAsync();
-        await Assertions.Expect(payment).ToHaveClassAsync(isPaid ? "is-done" : "is-waiting");
+        await Assertions.Expect(payment).ToHaveClassAsync(isPaid ? "is-done" : "is-current");
         var steps = await page.Locator(".application-review-trail li:not([hidden])").EvaluateAllAsync<string[]>(
             "items => items.map(li => li.dataset.step + ':' + li.className)");
         if (isPaid)
@@ -174,6 +190,143 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
         await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("review@example.test");
         Assert.False(await page.Locator(".application-review-actions").EvaluateAsync<bool>(
             "element => element.classList.contains('flow-action-stack--docked')"));
+
+        // An open checkout is the step to finish, not a stamped one; paid, the way back is gone.
+        var checkout = page.Locator("#reviewCheckout");
+        var seal = page.Locator(".application-review-seal");
+        if (isPaid)
+        {
+            await Assertions.Expect(checkout).ToBeHiddenAsync();
+            Assert.Null(await seal.GetAttributeAsync("data-state"));
+            return;
+        }
+        await Assertions.Expect(seal).ToHaveAttributeAsync("data-state", "current");
+        await page.RouteAsync("https://pay.example.test/**", route => route.FulfillAsync(new() { ContentType = "text/html", Body = "<title>checkout</title>" }));
+        var checkoutOpened = page.WaitForRequestAsync("https://pay.example.test/i/INV-81");
+        await checkout.ClickAsync();
+        await checkoutOpened;
+    }
+
+    [Fact]
+    public async Task Review_OnlyResumesTheCurrentVerifiedCheckout()
+    {
+        await using var context = await NewReviewContextAsync(390, 844, "light");
+        await SetupCheckoutAsync(context);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.AddInitScriptAsync("""
+            const original = window.fetch;
+            window.checks = window.receipts = 0;
+            window.fetch = (url, options) => {
+                if (url === '/api/application/submission-status') window.receipts++;
+                if (url !== '/api/application/payment-status') return original(url, options);
+                const n = ++window.checks;
+                const answer = () => new Response(JSON.stringify({checkedInvoice:true,isPaid:false,
+                    status:n === 5 ? 'Expired' : 'New'}), {status:n === 3 ? 503 : 200});
+                if (n === 5) return new Promise(resolve => window.finishCheck = () => resolve(answer()));
+                return Promise.resolve(answer());
+            };
+            """);
+        await NavigateAndSettleAsync(page, "/review");
+        var checkout = page.Locator("#reviewCheckout");
+        await Assertions.Expect(checkout).ToBeVisibleAsync();
+        await page.EvaluateAsync("""
+            () => {
+                window.writes = 0;
+                const observer = new MutationObserver(records => window.writes += records.length);
+                document.querySelectorAll('.application-review-seal, .application-review-trail, #reviewCheckout')
+                    .forEach(el => observer.observe(el, { attributes:true, subtree:true, childList:true }));
+            }
+            """);
+        await page.Clock.FastForwardAsync(5000);
+        Assert.Equal(new[] { 2, 1, 0 }, await page.EvaluateAsync<int[]>("[checks,receipts,writes]"));
+        await page.Clock.FastForwardAsync(5000);
+        await Assertions.Expect(page.Locator("#review-payment-status")).ToContainTextAsync("unavailable");
+        await Assertions.Expect(checkout).ToBeHiddenAsync();
+        await page.Clock.FastForwardAsync(5000);
+        await Assertions.Expect(checkout).ToBeVisibleAsync();
+        await page.Clock.FastForwardAsync(5000);
+        await page.WaitForFunctionAsync("() => typeof finishCheck === 'function'");
+        await checkout.ClickAsync();
+        await page.EvaluateAsync("finishCheck()");
+        await Assertions.Expect(page.Locator(".application-review-body .contact a")).ToBeVisibleAsync();
+        await Assertions.Expect(checkout).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator(".application-review-seal")).ToHaveAttributeAsync("data-state", "failed");
+        Assert.Equal(5, await page.EvaluateAsync<int>("checks"));
+    }
+
+    [Fact]
+    public async Task Review_OnlyTheAcceptedReceiptCanSupplyTheInvoiceLink()
+    {
+        await using var context = await NewReviewContextAsync(390, 844, "dark");
+        await SetupCheckoutAsync(context, CheckoutReceipt.Replace("INV-81", "INV-82"), "https://pay.example.test/i/INV-81");
+        await context.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"checkedInvoice":true,"isPaid":false,"status":"New"}"""
+        }));
+        var page = await context.NewPageAsync();
+        var receipt = page.WaitForResponseAsync("**/api/application/submission-status");
+        await NavigateAndSettleAsync(page, "/review");
+        await (await receipt).FinishedAsync();
+        await page.WaitForFunctionAsync("() => !paymentCheckAbort");
+        await Assertions.Expect(page.Locator("#reviewCheckout")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator(".application-review-seal")).ToHaveAttributeAsync("data-state", "waiting");
+        Assert.False(await page.EvaluateAsync<bool>("(location.href + JSON.stringify(history.state)).includes('INV-8')"));
+    }
+
+    [Fact]
+    public async Task Review_ReplacementInAnotherTabWithdrawsContinue()
+    {
+        await using var context = await NewReviewContextAsync(1440, 900, "dark");
+        await SetupCheckoutAsync(context);
+        await context.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"checkedInvoice":true,"isPaid":false,"status":"New"}"""
+        }));
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/review");
+        var checkout = page.Locator("#reviewCheckout");
+        await Assertions.Expect(checkout).ToBeVisibleAsync();
+        var other = await context.NewPageAsync();
+        await other.GotoAsync("/health");
+        await other.EvaluateAsync("""
+            localStorage.pendingPaymentInvoicePersistent = JSON.stringify({
+                invoiceId:'another', submissionType:'application', submissionId:'sub-82', canResumeCheckout:true
+            })
+            """);
+        await Assertions.Expect(checkout).ToBeHiddenAsync();
+        await other.CloseAsync();
+        await page.ReloadAsync();
+        await page.WaitForFunctionAsync("() => paymentCheckAttempts > 0 && !paymentCheckAbort");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToHaveClassAsync("is-waiting");
+        await Assertions.Expect(checkout).ToBeHiddenAsync();
+        Assert.Equal("another", await page.EvaluateAsync<string>("JSON.parse(localStorage.pendingPaymentInvoicePersistent).invoiceId"));
+    }
+
+    [Fact]
+    public async Task Review_AnEnlargedCheckoutLabelClearsItsIcon()
+    {
+        await using var context = await NewReviewContextAsync(1440, 900, "light");
+        await SetupCheckoutAsync(context);
+        await context.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"checkedInvoice":true,"isPaid":false,"status":"New"}"""
+        }));
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/review");
+        await Assertions.Expect(page.Locator("#reviewCheckout")).ToBeVisibleAsync();
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await WaitForManagedActionStacksSettledAsync(page);
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => [...document.querySelectorAll('.application-review-actions button')].every(button => {
+                const label = document.createRange();
+                label.selectNodeContents(button.querySelector('span'));
+                const icon = button.querySelector('i').getBoundingClientRect();
+                const rects = [...label.getClientRects()];
+                return rects.length === 1 && rects[0].right + 3 <= icon.left
+                    && icon.right <= button.getBoundingClientRect().right;
+            })
+            """));
     }
 
     [Theory]
@@ -292,6 +445,35 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
     }
 
     [Theory]
+    [InlineData("edit-profile", 390)]
+    [InlineData("proof-upload", 1440)]
+    public async Task Review_NewApplicationChecksPaymentAfterAnInterruptedConfirmation(string previousSource, int width)
+    {
+        await using var context = await NewReviewContextAsync(width, 844, "light");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/health");
+        // Leaving the earlier success alert before dismissing it skips its visit to /review.
+        await page.EvaluateAsync("""
+            ([source, invoice]) => {
+                sessionStorage.setItem('came-from', source);
+                sessionStorage.setItem('reviewSubmission', JSON.stringify({kind:'application', id:'sub-81'}));
+                sessionStorage.setItem('pendingPaymentInvoice', invoice);
+            }
+            """, new[] { previousSource, PendingInvoice });
+        await page.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"checkedInvoice":true,"isPaid":true}"""
+        }));
+
+        await NavigateAndSettleAsync(page, "/review");
+        await Assertions.Expect(page.Locator("#appReviewText")).ToHaveTextAsync("Application review");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToHaveClassAsync("is-done");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("review@example.test");
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('came-from')"));
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('pendingPaymentInvoice')"));
+    }
+
+    [Theory]
     [InlineData("application", "Application review")]
     [InlineData("result", "Result review")]
     public async Task Review_RefreshAfterPaymentKeepsTheContactWithoutReopeningCheckout(string kind, string title)
@@ -319,6 +501,32 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
         await Assertions.Expect(page.Locator("[data-step='payment']")).ToBeHiddenAsync();
         Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('pendingPaymentInvoice')"));
         Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('contactEmail')"));
+    }
+
+    [Fact]
+    public async Task Review_ResultInvoiceWithoutAnEmailDoesNotBorrowAPreviousAddress()
+    {
+        await using var context = await NewReviewContextAsync(390, 844, "light");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/health");
+        await page.EvaluateAsync("""
+            sessionStorage.setItem('contactEmail', 'earlier@example.test');
+            localStorage.setItem('contactEmail', 'other@example.test');
+            localStorage.setItem('pendingPaymentInvoicePersistent', JSON.stringify({
+                invoiceId:'upgrade', submissionType:'result', submissionId:'result', accountEmail:null
+            }));
+            """);
+        await page.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"checkedInvoice":true,"isPaid":true}"""
+        }));
+        await NavigateAndSettleAsync(page, "/review?from=proof-upload");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToHaveClassAsync("is-done");
+        var contact = page.Locator("#contactEmailPlaceholder");
+        await Assertions.Expect(contact).ToHaveTextAsync("the email address you provided");
+        await page.ReloadAsync();
+        await Assertions.Expect(contact).ToHaveTextAsync("the email address you provided");
+        Assert.Equal("other@example.test", await page.EvaluateAsync<string>("localStorage.contactEmail"));
     }
 
     [Fact]
@@ -390,6 +598,8 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
     [InlineData("{\"success\":false,\"checkedInvoice\":true,\"isPaid\":true}", "is-waiting")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":\"false\"}", "is-waiting")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Processing\"}", "is-waiting")]
+    // An invoice stored without its checkout has no way back to offer, so it keeps waiting.
+    [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"New\"}", "is-waiting")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Failed\"}", "is-failed")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Cancelled\"}", "is-failed")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Expired\"}", "is-failed")]

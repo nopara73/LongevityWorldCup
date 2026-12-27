@@ -13,6 +13,29 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData("Control")]
+    [InlineData("Meta")]
+    public async Task RedoShortcut_DoesNotUndoAnotherRedaction(string modifier)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding: false);
+        var files = await ReportsAsync(page, pdf: false);
+        await UploadAsync(page, [files[0]]);
+        var original = (await SourcesAsync(page)).Single();
+        await page.Locator(".proof-page-preview").ClickAsync();
+        await ReadyAsync(page);
+        await DrawAsync(page, 50, 170, 600, 170);
+        await DrawAsync(page, 700, 900, 160, 80);
+        var stage = page.Locator(".proof-edit-stage");
+        await stage.PressAsync($"{modifier}+z");
+        await Assertions.Expect(Areas(page)).ToHaveCountAsync(1);
+        await stage.PressAsync($"{modifier}+Shift+Z");
+        await SavedAsync(page);
+        Assert.Single(await Areas(page).AllAsync());
+        AssertFlattened(original, (await SourcesAsync(page)).Single());
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Refresh_RestoresOnlyTheMatchingProofMasksBeforeSubmission(bool onboarding)
@@ -91,6 +114,8 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         AssertFlattened(original[1], redacted[1]);
         await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => document.querySelector('#proofPicInput')?.hasAttribute('data-listener')");
+        Assert.Equal(redacted, await SourcesAsync(page));
+        await RemoveAttachedPagesAsync(page);
         await ReportsAsync(page, pdf: true);
         // Both files reuse the original PDF identifiers and have an identical second page.
         FilePayload Copy(byte variant) => new() { Name = report.Name, MimeType = report.MimeType, Buffer = [.. report.Buffer, variant] };
@@ -129,7 +154,7 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await SavedAsync(page);
         await DrawAsync(page, 60, 510, 500, 65);
         await SavedAsync(page);
-        await RefreshProofStepAsync(page, onboarding);
+        await RefreshProofStepAsync(page, onboarding, expectSavedPages: true);
         await ReportsAsync(page, pdf: true);
 
         var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Keep earlier redactions?" });
@@ -149,12 +174,12 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await SavedAsync(page);
 
         // A confirmed reprint must not give another file with identical pixels the same decision.
-        await RefreshProofStepAsync(page, onboarding);
+        await RefreshProofStepAsync(page, onboarding, expectSavedPages: true);
         await ReportsAsync(page, pdf: true);
         await page.Locator("#proofPicInput").SetInputFilesAsync([sharedSheet]);
         await dialog.GetByRole(AriaRole.Button, new() { Name = "Different report" }).ClickAsync();
         await SavedAsync(page);
-        await RefreshProofStepAsync(page, onboarding);
+        await RefreshProofStepAsync(page, onboarding, expectSavedPages: true);
         await ReportsAsync(page, pdf: true);
         await UploadAsync(page, [other, sharedSheet, reprint]);
         var expected = new[] { clean[0], clean[1], applied };
@@ -179,8 +204,16 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Equal(new Rgba32(0, 0, 0, 255), masked[500, 600]);
     }
 
-    private static async Task RefreshProofStepAsync(IPage page, bool onboarding)
+    private static async Task RemoveAttachedPagesAsync(IPage page)
     {
+        var remove = page.Locator(".proof-page-remove");
+        while (await remove.CountAsync() > 0) await remove.First.ClickAsync();
+        Assert.Empty(await SourcesAsync(page));
+    }
+
+    private static async Task RefreshProofStepAsync(IPage page, bool onboarding, bool expectSavedPages = false)
+    {
+        var before = await SourcesAsync(page);
         await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         if (onboarding)
         {
@@ -190,9 +223,16 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
                 await page.GetByRole(AriaRole.Heading, new() { Name = heading, Exact = true }).WaitForAsync();
             }
             // The sample application adds its own proof, independently of uploaded files.
-            while (await page.Locator(".proof-page-remove").CountAsync() > 0) await page.Locator(".proof-page-remove").First.ClickAsync();
+            await RemoveAttachedPagesAsync(page);
         }
         await page.WaitForFunctionAsync("() => document.querySelector('#proofPicInput')?.hasAttribute('data-listener')");
+        if (expectSavedPages && !onboarding)
+        {
+            // First verify the exact flattened pages, then exercise manual reattachment.
+            Assert.Equal(before, await SourcesAsync(page));
+            await RemoveAttachedPagesAsync(page);
+        }
+        // A refresh in the middle of redaction must never restore the earlier pixels.
         Assert.Empty(await SourcesAsync(page));
     }
 
@@ -439,6 +479,7 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await UploadAsync(page, await ReportsAsync(page, false));
         var original = await SourcesAsync(page);
         await page.Locator(".biomarker-checkbox").First.CheckAsync();
+        Assert.NotNull(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('proofTrackerTicks')"));
         await page.Locator(".proof-page-preview").First.ClickAsync();
         await ReadyAsync(page);
         await page.EvaluateAsync("""
@@ -467,6 +508,7 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         var applied = await SourcesAsync(page);
         for (var index = 0; index < applied.Length; index++) AssertFlattened(original[index], applied[index]);
         Assert.False(await page.Locator(".biomarker-checkbox").First.IsCheckedAsync());
+        Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('proofTrackerTicks')"));
     }
 
     [Theory]
@@ -829,14 +871,15 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
     {
         // Full headless Chrome reads its real zoom preference; viewport resizing,
         // device scale emulation and pinch/pageScaleFactor are not browser zoom.
-        var profile = Path.Combine(Path.GetTempPath(), "lwc-proof-zoom-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(profile, "Default"));
-        await File.WriteAllTextAsync(Path.Combine(profile, "Default", "Preferences"),
-            JsonSerializer.Serialize(new { partition = new { default_zoom_level = new { x = Math.Log(2) / Math.Log(1.2) } } }));
+        var profile = Directory.CreateTempSubdirectory("lwc-proof-zoom-");
         try
         {
+            var settings = profile.CreateSubdirectory("Default");
+            await File.WriteAllTextAsync(Path.Combine(settings.FullName, "Preferences"),
+                JsonSerializer.Serialize(new { partition = new { default_zoom_level = new { x = Math.Log(2) / Math.Log(1.2) } } }));
+
             using var playwright = await Playwright.CreateAsync();
-            await using var context = await playwright.Chromium.LaunchPersistentContextAsync(profile, new()
+            await using var context = await playwright.Chromium.LaunchPersistentContextAsync(profile.FullName, new()
             {
                 Channel = "chromium", Headless = true, ViewportSize = ViewportSize.NoViewport,
                 BaseURL = App.BaseAddress.ToString(),
@@ -884,7 +927,7 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
             await page.Locator(".proof-review-close").ClickAsync();
             await Assertions.Expect(page.Locator(".proof-page-preview").First).ToBeFocusedAsync();
         }
-        finally { Directory.Delete(profile, recursive: true); }
+        finally { profile.Delete(recursive: true); }
     }
 
     private static string EvidenceDirectory()

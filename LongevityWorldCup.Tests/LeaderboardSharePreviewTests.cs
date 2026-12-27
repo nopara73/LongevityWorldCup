@@ -28,6 +28,8 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
     [InlineData("/league/gen-alpha")]
     [InlineData("/flag/hungary")]
     [InlineData("/flag/united-states")]
+    [InlineData("/flag/korea-south")]
+    [InlineData("/flag/vive-in-harmonia-diu-vive")]
     [InlineData("/flag/conquer-aging-or-die-trying")]
     [InlineData("/flag/live-long-enough-to-live-forever")]
     [InlineData("/flag/hungary?filters=Women%27s")]
@@ -129,6 +131,44 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
         Assert.NotEqual(first.Signature, changedScore.Signature);
     }
 
+    [Theory]
+    [InlineData("/league/pheno", "")]
+    [InlineData("/flag/hungary", "?filters=Women%27s")]
+    [InlineData("/leaderboard", "?group=flags")]
+    [InlineData("/leaderboard", "?search=private-arbitrary-search")]
+    [InlineData("/leaderboard", "?filters=Hungary,Germany")]
+    public async Task ShareLookupUsesTheCurrentDocumentImage(string path, string query)
+    {
+        using var client = factory.CreateClient();
+        var image = new Uri(Meta(await client.GetStringAsync(path + query), "og:image"));
+        using var lookup = await client.GetAsync($"/og/leaderboard/preview?path={Uri.EscapeDataString(path)}{query.Replace('?', '&')}");
+        lookup.EnsureSuccessStatusCode();
+        Assert.True(lookup.Headers.CacheControl?.NoStore);
+        var json = JsonNode.Parse(await lookup.Content.ReadAsStringAsync());
+        Assert.Equal(image.PathAndQuery, json!["imageUrl"]!.GetValue<string>());
+        Assert.DoesNotContain("private-arbitrary-search", image.Query);
+        Assert.Contains("v=", image.Query);
+    }
+
+    [Theory]
+    [InlineData("/leaderboard", "Hungary,Canada", "/assets/og-image.png")]
+    [InlineData("/league/womens", "Hungary,United States", "/assets/og-image.png")]
+    [InlineData("/leaderboard", "Hungary", "/og/leaderboard.png")]
+    public async Task GenericAndNeutralShareUrlsOnlyKeepBoardParameters(string path, string filters, string imagePath)
+    {
+        using var client = factory.CreateClient();
+        var html = await client.GetStringAsync(path + "?filters=" + Uri.EscapeDataString(filters)
+            + "&utm_source=tracking&search=Town%20%26%20City&thenDir=desc&extra=unrelated");
+        var share = new Uri(Meta(html, "og:url"));
+        Assert.Equal("https://longevityworldcup.com" + path, share.GetLeftPart(UriPartial.Path));
+        var query = new QueryString(share.Query).ToQuery();
+        Assert.Equal(3, query.Count);
+        Assert.Equal(filters, query["filters"].ToString());
+        Assert.Equal("Town & City", query["search"].ToString());
+        Assert.Equal("desc", query["thenDir"].ToString());
+        Assert.Equal(imagePath, new Uri(Meta(html, "og:image")).AbsolutePath);
+    }
+
     [Fact]
     public async Task UnsupportedMultiFlagSelectionsStayGenericAndUnknownRoutesStillReturn404()
     {
@@ -136,7 +176,10 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
         var html = await client.GetStringAsync("/league/womens?filters=Hungary,United%20States,Women's");
         Assert.Contains("/assets/og-image.png", Meta(html, "og:image"));
         Assert.Equal("2 Flags Women's League | Longevity World Cup", Meta(html, "og:title"));
-        foreach (var path in new[] { "/flag/no-such-flag", "/league/no-such-league", "/og/leaderboard.png?path=/flag/no-such-flag" })
+        using var fallback = await client.GetAsync("/og/leaderboard.png?path=/leaderboard&filters=Hungary,United%20States");
+        Assert.Equal(new Uri(Meta(html, "og:image")).PathAndQuery, fallback.RequestMessage!.RequestUri!.PathAndQuery);
+        foreach (var path in new[] { "/flag/no-such-flag", "/league/no-such-league", "/og/leaderboard.png?path=/flag/no-such-flag",
+            "/og/leaderboard/preview?path=/flag/no-such-flag" })
         {
             using var response = await client.GetAsync(path);
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);

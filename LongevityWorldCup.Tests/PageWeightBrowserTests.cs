@@ -30,7 +30,7 @@ public sealed class PageWeightBrowserTests(
         var assets = new[]
         {
             "/js/site-header.js", "/js/site-footer.js", "/js/leaderboard-page.js",
-            "/js/leaderboard-embed-listener.js", "/js/guess-my-age.js",
+            "/js/athlete-highlights.js", "/js/guess-my-age.js",
             "/css/site-header.css", "/css/site-footer.css", "/css/leaderboard-content.css",
             "/css/guess-my-age.css", "/css/age-visualization.css"
         };

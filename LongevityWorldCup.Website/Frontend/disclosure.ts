@@ -1,7 +1,6 @@
 // Shared disclosure layer: how anything on the site opens and closes.
 //
-// - Every <details> grows and shrinks to its new height instead of snapping,
-//   and its content settles in a short stagger. The native open state changes
+// - Disclosure content settles in a short stagger. The native open state changes
 //   immediately, so `toggle` listeners and saved state follow the user's action.
 // - "Show all" toggles that reveal hidden siblings (profile proofs) grow their
 //   region the same way and deal the new items in.
@@ -248,9 +247,8 @@ interface Window {
     }
 
     // ------------------------------------------------------------ <details>
-    // motion.css already grows and folds the panel itself (::details-content
-    // block-size), so this only adds what rides on top: the face hand-off, the
-    // dealt-in rows and a state attribute that keeps seats empty while closing.
+    // CSS owns panel size. The face hand-off and row entrances are independent
+    // of the layout so the next team's heading is immediately usable.
     function toggle(details: HTMLDetailsElement, open = !(running.get(details)?.opening ?? details.open)): void {
         stop(details);
         if (!canAnimate()) {

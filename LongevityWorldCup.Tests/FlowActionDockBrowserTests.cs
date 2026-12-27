@@ -167,6 +167,113 @@ public sealed class FlowActionDockBrowserTests(
         Assert.Empty(errors);
     }
 
+    [Theory]
+    [InlineData("/pheno-age", "#crp", "1")]
+    [InlineData("/bortz-age", "#vitamin_d", "50")]
+    public async Task BiomarkerBack_KeyboardClosingReturnsToDates(string route, string field, string value)
+    {
+        await using var context = await PhoneContextAsync();
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(route);
+        await FillBioageStepOneAsync(page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
+        await page.Locator(field).FillAsync(value);
+
+        // A resize can refresh the dock after touchend but before the
+        // compatibility mouse events that deliver the native click.
+        await page.EvaluateAsync("""
+            () => window.addEventListener('touchend', () => window.LwcFlowActionDock.refreshNow(), { once: true })
+            """);
+
+        await TapAcrossKeyboardResizeAsync(page, "#lwcToStep1Btn");
+        await Assertions.Expect(page.Locator("#lwc-step-1")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(field)).ToHaveValueAsync(value);
+    }
+
+    [Theory]
+    [InlineData("/pheno-age")]
+    [InlineData("/bortz-age")]
+    public async Task UnitConfirmation_KeyboardOpeningKeepsTheDockOffTheButton(string route)
+    {
+        await using var context = await PhoneContextAsync();
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(route);
+        await FillBioageStepOneAsync(page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
+        await page.Locator("#albumin").FillAsync("45");
+        await Assertions.Expect(page.Locator("#albumin-unit-suggestion")).ToHaveTextAsync("Use g/L");
+        await Assertions.Expect(page.Locator("#albuminUnit")).ToHaveValueAsync("0.1");
+
+        await TapAcrossKeyboardResizeAsync(page, "#albumin-unit-suggestion", 844, 440);
+        await Assertions.Expect(page.Locator("#albuminUnit")).ToHaveValueAsync("1");
+    }
+
+    [Theory]
+    [InlineData("#backButton", "1")]
+    [InlineData("#nextButton", "3")]
+    public async Task Application_KeyboardClosingActivatesOnlyThePressedDirection(string selector, string destination)
+    {
+        await using var context = await PhoneContextAsync();
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/apply?fake=1");
+        await page.Locator("#nextButton").ClickAsync();
+        await page.Locator("#why").FillAsync("I want to run faster and stay healthy for years to come.");
+
+        await TapAcrossKeyboardResizeAsync(page, selector);
+        await Assertions.Expect(page.Locator("body")).ToHaveAttributeAsync("data-convergence-stage", destination);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AthleteSearch_KeyboardOpeningKeepsBackThroughTheClick(bool nearBottomEdge)
+    {
+        await using var context = await PhoneContextAsync();
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/select-athlete");
+        await page.Locator("#playAthleteInput").FocusAsync();
+
+        await TapAcrossKeyboardResizeAsync(page, "#playSelectionBackBtn", 625, 440, nearBottomEdge);
+        await Assertions.Expect(page.Locator(".play-menu-actions")).ToBeVisibleAsync();
+    }
+
+    private async Task<IBrowserContext> PhoneContextAsync()
+    {
+        var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), Locale = "en-US", IsMobile = true, HasTouch = true,
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        return context;
+    }
+
+    internal static async Task TapAcrossKeyboardResizeAsync(
+        IPage page, string selector, int from = 440, int to = 844, bool nearBottomEdge = false)
+    {
+        // Model phones that resize the layout viewport. Split a real touch so
+        // Playwright cannot wait for the moving button or retarget the tap.
+        var button = page.Locator(selector);
+        await Assertions.Expect(button).ToBeEnabledAsync();
+        await page.EvaluateAsync("() => document.fonts.ready");
+        if (from != page.ViewportSize!.Height)
+        {
+            await page.SetViewportSizeAsync(390, from);
+            await page.WaitForFunctionAsync("() => document.body.classList.contains('flow-input-keyboard-open')");
+        }
+        await button.EvaluateAsync("""
+            async (el, keyboardTop) => {
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const rect = el.getBoundingClientRect();
+                // Leave the control visible just above the incoming keyboard,
+                // where a bottom-fixed bar would otherwise cover it.
+                if (keyboardTop || rect.bottom > innerHeight || rect.top < 0) {
+                    const center = keyboardTop ? keyboardTop - 46 : innerHeight * .72;
+                    scrollBy({ top: rect.top + rect.height / 2 - center, behavior: 'instant' });
+                }
+            }
+            """, from == 844 ? to : 0);
+        await PhoneKeyboardTapBrowserTests.TapAcrossResizeAsync(button, to, nearBottomEdge);
+    }
+
     [Fact]
     public async Task MobileBioageContinue_FirstTapAfterEditingAdvancesTheFlow()
     {
@@ -378,6 +485,53 @@ public sealed class FlowActionDockBrowserTests(
             "() => !document.querySelector('.play-menu-actions') && !document.querySelector('.play-start-panel .flow-action-dock-placeholder')");
 
         Assert.Empty(errors);
+    }
+
+    [Fact]
+    public async Task ReviewPage_KeepsHomeUnderThePointerUntilRelease()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 1240, Height = 520 }
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/review");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        const string stack = ".application-review-actions";
+        await ExpectActionStackDockedInViewportAsync(page, stack);
+        var home = page.Locator(stack + " .back-button");
+        var box = (await home.BoundingBoxAsync())!;
+        var x = box.X + box.Width / 2;
+        var y = box.Y + box.Height / 2;
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.EvaluateAsync("""
+            () => {
+                scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+                window.LwcFlowActionDock.refreshNow();
+            }
+            """);
+        Assert.True(await home.EvaluateAsync<bool>("(el, p) => el.contains(document.elementFromPoint(p.x, p.y))", new { x, y }));
+
+        // Dragging out still cancels the click and releases the deferred layout.
+        await page.Mouse.MoveAsync(10, 100);
+        await page.Mouse.UpAsync();
+        await Assertions.Expect(page.Locator(stack + ":not(.flow-action-stack--docked)")).ToBeVisibleAsync();
+        Assert.Equal("/review", new Uri(page.Url).AbsolutePath);
+
+        // When the same button docks again, even its first frame should have
+        // the final hit area. Finish any entry transition before the next paint.
+        var firstBottom = await home.EvaluateAsync<double>("""
+            button => {
+                button.blur();
+                scrollTo({ top: 0, behavior: 'instant' });
+                window.LwcFlowActionDock.refreshNow();
+                for (const animation of button.parentElement.getAnimations()) animation.finish();
+                return button.getBoundingClientRect().bottom;
+            }
+            """);
+        Assert.Equal(box.Y + box.Height, firstBottom);
     }
 
     [Theory]

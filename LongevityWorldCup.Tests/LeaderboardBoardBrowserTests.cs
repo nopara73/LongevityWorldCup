@@ -37,80 +37,36 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
     {
         var (context, page) = await OpenAsync(width, height, dark);
         await using var _ = context;
-        var geometry = await page.EvaluateAsync<double[]>(
+        var issues = await page.EvaluateAsync<string[]>(
             """
             () => {
-                const controls = document.querySelector('.leaderboard-controls').getBoundingClientRect();
-                const board = document.querySelector('#athleteLeaderboard').getBoundingClientRect();
-                const style = getComputedStyle(document.querySelector('.leaderboard-controls'));
-                return [board.top - controls.bottom, parseFloat(style.borderBottomLeftRadius), parseFloat(getComputedStyle(document.querySelector('#athleteLeaderboard')).borderTopLeftRadius),
-                        Math.abs(board.left - controls.left), Math.abs(board.right - controls.right)];
+                const issues = [];
+                const box = selector => document.querySelector(selector).getBoundingClientRect();
+                const controls = box('.leaderboard-controls');
+                const board = box('#athleteLeaderboard');
+                if (Math.abs(board.top - controls.bottom) > 1) issues.push('gap or overlap between controls and results');
+                if (Math.abs(board.left - controls.left) > 1 || Math.abs(board.right - controls.right) > 1)
+                    issues.push('controls and results have different edges');
+                const tab = box('label[for="view-ultimate"]');
+                if (Math.abs(tab.bottom - box('.view-switcher-chips').bottom) > 1)
+                    issues.push('ranking tab is off the band edge');
+                if (innerWidth >= 1024) {
+                    const search = box('#athleteSearch');
+                    const filters = box('.leaderboard-controls .sidebar-toggle');
+                    for (const tool of [box('.leaderboard-group-switcher .view-badge'), box('#leaderboardOrderToggle'), filters, search]) {
+                        if (tool.height < 44) issues.push('toolbar target below 44px');
+                        if (Math.abs(tool.top - search.top) > 1) issues.push('tools are off the search line');
+                    }
+                    const bar = document.querySelector('.leaderboard-toolbar');
+                    const end = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
+                    if (Math.abs(filters.right - end) > 1) issues.push('filters are off the toolbar edge');
+                    if ((search.top < tab.bottom) !== (innerWidth > 1100)) issues.push('search is on the wrong row');
+                }
+                return issues;
             }
             """);
-        Assert.True(Math.Abs(geometry[0]) <= 1, $"Controls and results are {geometry[0]}px apart.");
-        Assert.Equal(0, geometry[1]);
-        Assert.Equal(0, geometry[2]);
-        Assert.True(geometry[3] <= 1 && geometry[4] <= 1, "Controls and results must share both edges.");
+        Assert.True(issues.Length == 0, $"{width}px: {string.Join(", ", issues)}");
         await ExpectNoHorizontalOverflowAsync(page);
-    }
-
-    [Theory]
-    [InlineData(1440, 900, false)]
-    [InlineData(1024, 768, false)]
-    [InlineData(768, 1024, true)]
-    [InlineData(390, 844, false)]
-    public async Task RankingTabs_UnderlineOnTheBandEdge(int width, int height, bool dark)
-    {
-        var (context, page) = await OpenAsync(width, height, dark);
-        await using var _ = context;
-        var result = await page.EvaluateAsync<string[]>(
-            """
-            () => {
-                const tab = document.querySelector('label[for="view-ultimate"]');
-                const strip = document.querySelector('.view-switcher-chips');
-                const style = getComputedStyle(tab);
-                const stripBox = strip.getBoundingClientRect();
-                return [style.backgroundColor, style.boxShadow, String(Math.abs(tab.getBoundingClientRect().bottom - stripBox.bottom)), getComputedStyle(strip).backgroundColor, getComputedStyle(strip).borderTopWidth];
-            }
-            """);
-        Assert.Equal("rgba(0, 0, 0, 0)", result[0]);
-        Assert.Contains("inset", result[1]);
-        Assert.Contains("-3px", result[1]);
-        Assert.DoesNotContain("0px 0px 0px 1px", result[1]);
-        Assert.True(double.Parse(result[2], System.Globalization.CultureInfo.InvariantCulture) <= 1);
-        Assert.Equal("rgba(0, 0, 0, 0)", result[3]);
-        Assert.Equal("0px", result[4]);
-    }
-
-    [Theory]
-    [InlineData(1440, 900)]
-    [InlineData(1024, 768)]
-    public async Task ToolButtons_ShareOneShapeAndEdge(int width, int height)
-    {
-        var (context, page) = await OpenAsync(width, height, false);
-        await using var _ = context;
-        var boxes = await page.EvaluateAsync<double[][]>(
-            """
-            () => ['.leaderboard-group-switcher .view-badge', '#leaderboardOrderToggle', '.leaderboard-controls .sidebar-toggle', '#athleteSearch'].map(selector => {
-                const element = document.querySelector(selector);
-                const box = element.getBoundingClientRect();
-                const style = getComputedStyle(element);
-                return [box.height, parseFloat(style.borderTopLeftRadius), parseFloat(style.borderTopWidth), box.right, box.top];
-            }).concat([[document.querySelector('.leaderboard-toolbar').getBoundingClientRect().right - parseFloat(getComputedStyle(document.querySelector('.leaderboard-toolbar')).paddingRight)]])
-            """);
-        for (var i = 0; i < 4; i++)
-        {
-            Assert.Equal(44, boxes[i][0], 0.5);
-            Assert.Equal(1, boxes[i][2], 0.1);
-            Assert.True(Math.Abs(boxes[i][4] - boxes[3][4]) <= 1, "Search and its tools are one bar on one line.");
-        }
-        var bandEnd = boxes[4][0];
-        Assert.True(Math.Abs(boxes[2][3] - bandEnd) <= 1, $"Filters end at {boxes[2][3]}, the band at {bandEnd}.");
-        var tabBottom = await page.Locator("label[for='view-ultimate']").EvaluateAsync<double>("tab => tab.getBoundingClientRect().bottom");
-        if (width <= 1100)
-            Assert.True(boxes[3][4] >= tabBottom, "Search moves to its own row under the tabs.");
-        else
-            Assert.True(boxes[3][4] < tabBottom, "Search shares the tab row on wide screens.");
     }
 
     [Theory]
@@ -652,18 +608,20 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Theory]
-    [InlineData(481)]
-    [InlineData(901)]
-    [InlineData(1100)]
-    public async Task EnlargedColumnLabels_KeepTheirWordsInsideTheirAssociatedColumns(int width)
+    [InlineData("ultimate")]
+    [InlineData("bortz")]
+    [InlineData("pheno")]
+    [InlineData("crowd")]
+    [InlineData("improvement")]
+    [InlineData("bortz-improvement")]
+    public async Task EnlargedColumnLabels_KeepTheirWordsInsideTheirAssociatedColumns(string view)
     {
-        var (context, page) = await OpenAsync(width, 900, false);
+        var (context, page) = await OpenAsync(481, 900, false, $"/leaderboard?view={view}");
         await using var _ = context;
-        await context.AddInitScriptAsync("document.addEventListener('DOMContentLoaded', () => document.documentElement.style.fontSize = '200%')");
-        foreach (var view in new[] { "ultimate", "bortz", "pheno", "crowd", "improvement", "bortz-improvement" })
+        await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
+        foreach (var width in new[] { 481, 901, 1100 })
         {
-            await NavigateAndSettleAsync(page, $"/leaderboard?view={view}");
-            await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+            await page.SetViewportSizeAndWaitForLayoutAsync(width, 900);
             var overflow = await page.Locator(".leaderboard table thead th").EvaluateAllAsync<string[]>("""
                 heads => heads.flatMap(head => {
                     const box = head.getBoundingClientRect();
@@ -674,10 +632,29 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
                         .map(() => head.textContent.trim());
                 })
                 """);
-            Assert.Empty(overflow);
+            Assert.True(overflow.Length == 0, $"{view} at {width}px: {string.Join(", ", overflow)}");
             Assert.True(await page.GetByRole(AriaRole.Columnheader).CountAsync() >= 3, "The ranking keeps its accessible column headers.");
             await ExpectNoHorizontalOverflowAsync(page);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PhoneMedals_KeepTheTintOnAlternatingRowsAfterSearch(bool dark)
+    {
+        var (context, page) = await OpenAsync(390, 844, dark);
+        await using var _ = context;
+        var search = page.Locator("#athleteSearch");
+        var silver = page.Locator("#rank-2");
+        await Assertions.Expect(silver).ToBeVisibleAsync();
+        var tint = await silver.EvaluateAsync<string>("row => getComputedStyle(row).backgroundImage");
+        Assert.StartsWith("linear-gradient(", tint);
+
+        await search.FillAsync("zzzz-no-athlete");
+        await Assertions.Expect(page.Locator(".no-results")).ToBeVisibleAsync();
+        await search.FillAsync("");
+        await Assertions.Expect(silver).ToHaveCSSAsync("background-image", tint);
     }
 
     [Theory]

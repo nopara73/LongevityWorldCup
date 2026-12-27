@@ -87,9 +87,10 @@ public sealed class SmtpLongevitymaxxingEmailSender(Config config, ILogger<SmtpL
         string stopUrl)
     {
         var isPractice = !reminder.CountsForScore;
-        var lead = isPractice
-            ? $"Day {reminder.ChallengeDay} practice check-in is ready. Check in for {reminder.TargetDate}"
-            : $"Day {reminder.ChallengeDay} is ready. Check in for {reminder.TargetDate}";
+        var news = isPractice
+            ? $"Day {reminder.ChallengeDay} practice check-in is ready."
+            : $"Day {reminder.ChallengeDay} is ready.";
+        var action = $"Check in for {reminder.TargetDate}";
         var guidance = isPractice
             ? "This first check-in counts for checked-in days and streak, not points. Use it to learn the sleep, exercise, nutrition, and vices flow."
             : "Sleep. Exercise. Nutrition. Vices. Your next move matters.";
@@ -102,7 +103,7 @@ public sealed class SmtpLongevitymaxxingEmailSender(Config config, ILogger<SmtpL
 
         var body =
             $"Hi {SafeName(reminder.DisplayName)},\n\n" +
-            $"{lead}:\n" +
+            $"{news} {action}:\n" +
             $"{url}\n\n" +
             $"{guidance}\n\n" +
             (continuation is null ? "" : $"{continuation}\n\n") +
@@ -112,16 +113,13 @@ public sealed class SmtpLongevitymaxxingEmailSender(Config config, ILogger<SmtpL
 
         var html = new TransactionalEmail(subject)
             .Greeting($"Hi {SafeName(reminder.DisplayName)},")
-            .Action(lead, url)
+            .Headline(news)
+            .Action(action, url)
             .Paragraph(guidance);
         if (continuation is not null)
             html.Paragraph(continuation);
         if (digest is not null)
-        {
-            html.Panel(digest.Value.Summary,
-                TransactionalEmail.ListRows(digest.Value.Lines) +
-                TransactionalEmail.PanelParagraph(TransactionalEmail.Encode(DiscussionDigestFooter), muted: true));
-        }
+            html.Sheet(digest.Value.Summary, digest.Value.Lines, DiscussionDigestFooter);
 
         return new LongevitymaxxingEmailContent(
             subject,
@@ -200,7 +198,8 @@ public sealed class SmtpLongevitymaxxingEmailSender(Config config, ILogger<SmtpL
         const string ready = "Your Longevitymaxxing Challenge check-ins are ready.";
         const string howTo = "Check in once per day about the previous day: Sleep, Exercise, Nutrition, and Vices. No photos, no long report, no perfect schedule required.";
         const string practice = "Your first eligible check-in is practice: it counts for checked-in days and streak, not points.";
-        const string open = "Open your participant page for check-ins, leaderboard, and Slack";
+        const string open = "Open your participant page";
+        const string openFor = "for check-ins, leaderboard, and Slack";
         var timeZone = $"Timezone: {SafeTimeZoneLabel(start.TimeZoneId)}";
         var url = EmailCampaignUrl(challengeUrl, "challenge_start");
         var body =
@@ -209,15 +208,16 @@ public sealed class SmtpLongevitymaxxingEmailSender(Config config, ILogger<SmtpL
             $"{howTo}\n" +
             $"{practice}\n" +
             $"{timeZone}\n\n" +
-            $"{open}:\n{url}\n\n" +
+            $"{open} {openFor}:\n{url}\n\n" +
             $"{StopRemindersText}: {stopUrl}\n\n" +
             "Longevity World Cup";
         var html = new TransactionalEmail(subject)
             .Greeting($"Hi {SafeName(start.DisplayName)},")
-            .Paragraph(ready)
-            .Lead(howTo, practice)
+            .Headline(ready)
+            .Action(open, url, after: openFor)
+            .Paragraph(howTo)
+            .Paragraph(practice)
             .Meta(timeZone)
-            .Action(open, url)
             .FooterLink(stopUrl, StopRemindersText)
             .Render();
 

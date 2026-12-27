@@ -2,7 +2,10 @@ using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
 using static LongevityWorldCup.Tests.RedemptionArcTests;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -10,6 +13,68 @@ namespace LongevityWorldCup.Tests;
 public sealed class SeasonFinalizerTests
 {
     private static readonly DateTime Close = new(2027, 1, 16, 7, 41, 50, DateTimeKind.Utc);
+
+    [Fact]
+    public void CompletingAnExistingDrawAfterCloseCannotChangeThePodiumOnRestart()
+    {
+        var root = Directory.CreateTempSubdirectory("lwc-season-restart-");
+        try
+        {
+            var athletes = root.CreateSubdirectory("athletes");
+            var winner = athletes.CreateSubdirectory("winner");
+            var challenger = athletes.CreateSubdirectory("challenger");
+            var partial = Panel("2026-12-31", 0);
+            partial.Remove("CystatinCMgL");
+            File.WriteAllText(Path.Combine(challenger.FullName, "athlete.json"), Athlete("challenger", partial).ToJsonString());
+            var winnerPath = Path.Combine(winner.FullName, "athlete.json");
+            File.WriteAllText(winnerPath, Athlete("winner", Panel("2026-06-01", 2)).ToJsonString());
+            using (var original = StartAt(root, Close.AddDays(-2)))
+                Assert.Empty(original.Services.GetRequiredService<SeasonFinalizerService>().ReadFinalResults(2026));
+
+            // Only the December draw counts toward this season's Pro score.
+            var improved = Athlete("winner", Panel("2026-06-01", 2), Panel("2026-12-31", 1), Panel("2027-01-01", 0.5));
+            File.WriteAllText(winnerPath, improved.ToJsonString());
+            using (var updated = StartAt(root, Close.AddSeconds(-1)))
+                Assert.Empty(updated.Services.GetRequiredService<EventDataService>().GetEvents(EventType.SeasonFinalResult));
+
+            // The same test date was already accepted. The final missing marker
+            // upgrades this athlete to Pro, but only after the season has ended.
+            File.WriteAllText(Path.Combine(challenger.FullName, "athlete.json"),
+                Athlete("challenger", Panel("2026-12-31", 0)).ToJsonString());
+            using var restarted = StartAt(root, Close);
+            var services = restarted.Services;
+            Assert.Equal(1, services.GetRequiredService<AthleteDataService>()
+                .GetAthleteSnapshot("challenger")!["CurrentPlacement"]!.GetValue<int>());
+            var finalizer = services.GetRequiredService<SeasonFinalizerService>();
+            Assert.Equal(2, finalizer.TryFinalizeActiveSeason(Close.AddMinutes(9)).ComputedResultsCount);
+            var rows = finalizer.ReadFinalResults(2026);
+            Assert.Equal(["winner", "challenger"], rows.Select(row => row.AthleteSlug));
+            Assert.Equal(["BortzAge", "PhenoAge"], rows.Select(row => row.ClockId));
+            var eligible = PhenoStatsCalculator.Compute(improved, Close, bortzSeasonYear: 2026);
+            Assert.Equal(Math.Round(eligible.BortzAgeReduction!.Value, 2), rows[0].AgeDiff);
+            Assert.True(finalizer.TryFinalizeActiveSeason(Close.AddHours(1)).AlreadyFinalized);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static TestWebApplicationFactory StartAt(DirectoryInfo root, DateTime now) => new(builder =>
+    {
+        builder.UseWebRoot(root.FullName);
+        builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<DatabaseManager>();
+            services.AddSingleton(_ => new DatabaseManager(dbPath: Path.Combine(root.FullName, "season.db")));
+            services.AddSingleton<TimeProvider>(new FixedTime(now));
+        });
+    });
+
+    private sealed class FixedTime(DateTime utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(utcNow);
+    }
 
     [Fact]
     public void UltimateUsesSeasonalBortzAndAllTimePhenoWithTheExistingTieBreaks()
@@ -52,7 +117,9 @@ public sealed class SeasonFinalizerTests
                 if (i >= 2) panel.Remove("CystatinCMgL");
                 File.WriteAllText(Path.Combine(folder.FullName, "athlete.json"), Athlete(slug, panel).ToJsonString());
             }
-            using var factory = new TestWebApplicationFactory(builder => builder.UseWebRoot(root.FullName));
+            // An installation first started after close must still be able to
+            // reconstruct the season from historical join and acceptance dates.
+            using var factory = StartAt(root, Close.AddMinutes(1));
             VerifyClose(factory);
         }
         finally
@@ -111,14 +178,30 @@ public sealed class SeasonFinalizerTests
         Run("""
             DELETE FROM Events WHERE Type=7 OR Text LIKE '2026 Season Concluded%';
             UPDATE Athletes SET JoinedAt='2027-01-17T00:00:00Z';
+            CREATE TRIGGER FailSeasonAnnouncement BEFORE INSERT ON Events
+                WHEN NEW.Text LIKE '2026 Season Concluded%'
+                BEGIN SELECT RAISE(ABORT, 'Interrupted season announcement'); END;
             """);
-        var resumed = service.TryFinalizeActiveSeason(Close.AddHours(1));
+        events.ReloadIntoCache();
+        Assert.Throws<SqliteException>(() => service.TryFinalizeActiveSeason(Close.AddMinutes(1)));
+        Assert.Empty(events.GetEvents(EventType.SeasonFinalResult));
+        Assert.DoesNotContain(events.PublicFeed.Items, e => e.Type == EventType.SeasonFinalResult);
+        Assert.False(events.HasCustomEventWithTitle("2026 Season Concluded"));
+        Run("DROP TRIGGER FailSeasonAnnouncement;");
+
+        var resumed = service.TryFinalizeActiveSeason(Close.AddMinutes(1));
         Assert.Equal(0, resumed.ComputedResultsCount);
         Assert.Equal(messages, events.GetEvents(EventType.SeasonFinalResult).Select(e => e.Text).Order());
+        Assert.Equal(messages, events.PublicFeed.Items.Where(e => e.Type == EventType.SeasonFinalResult).Select(e => e.Text).Order());
         var repeat = service.TryFinalizeActiveSeason(Close.AddDays(1));
         Assert.True(repeat.AlreadyFinalized);
         Assert.Equal(0, repeat.ComputedResultsCount);
         var announcement = Assert.Single(events.GetEvents(EventType.CustomEvent), e => e.Text.StartsWith("2026 Season Concluded"));
+        Assert.Contains(announcement, events.PublicFeed.Items);
+        Assert.Equal(0, Count("""
+            SELECT COUNT(*) FROM SocialDeliveries d JOIN Events e ON d.EventId=e.Id
+            WHERE e.Text LIKE '2026 Season Concluded%' AND d.Status <> 'skipped'
+            """));
         Assert.Contains("1. [bold](finisher_00)", announcement.Text);
         Assert.Contains("3. [bold](finisher_02)", announcement.Text);
         Assert.DoesNotContain("finisher_03", announcement.Text);

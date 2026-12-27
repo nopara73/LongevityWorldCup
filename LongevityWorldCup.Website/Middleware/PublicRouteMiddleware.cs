@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Tools;
 using LongevityWorldCup.Website.ChatGpt;
 
 namespace LongevityWorldCup.Website.Middleware;
@@ -22,13 +23,22 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
 
         if (trimmedPath.Equals("/highlights", StringComparison.OrdinalIgnoreCase))
             canonicalPath = "/events";
-        else if (path == "/event-board/event-board.html" && context.Request.Query["event"] is { Count: 1 } ids
-            && highlights.SlugFor(ids.ToString().Trim()) is { } articleSlug)
+        else if (path == "/event-board/event-board.html" && context.Request.Query["event"] is { Count: 1 } ids)
         {
-            canonicalPath = HighlightArticle.PathFor(articleSlug);
-            query = QueryString.Create(context.Request.Query.Where(pair =>
-                !pair.Key.Equals("event", StringComparison.OrdinalIgnoreCase)));
+            var id = ids.ToString().Trim();
+            if (highlights.SlugFor(id) is { } articleSlug)
+            {
+                canonicalPath = HighlightArticle.PathFor(articleSlug);
+                query = QueryString.Create(context.Request.Query.Where(pair =>
+                    !pair.Key.Equals("event", StringComparison.OrdinalIgnoreCase)));
+            }
+            else if (highlights.FindShared(id) is { } shared)
+                context.Items[typeof(SharedHighlight)] = shared;
         }
+        else if (path == "/event-board/event-board.html" && !context.Request.Query.ContainsKey("event")
+            && context.Request.Query["badges"] is { Count: 1 } groups
+            && highlights.FindGroup(groups.ToString().Trim()) is { } group)
+            context.Items[typeof(SharedHighlight)] = group;
         else if (context.Request.Path.StartsWithSegments("/athlete", StringComparison.OrdinalIgnoreCase)
             || context.Request.Path.StartsWithSegments("/highlights", StringComparison.OrdinalIgnoreCase)
             || context.Request.Path.StartsWithSegments("/league", StringComparison.OrdinalIgnoreCase)
@@ -43,7 +53,8 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
                 return;
             }
 
-            switch (parts[1].ToLowerInvariant())
+            var kind = parts[1].ToLowerInvariant();
+            switch (kind)
             {
                 case "highlights":
                     if (highlights.Find(slug) is { } article)
@@ -81,6 +92,8 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
             if (canonicalPath is null)
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
+                if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+                    NearMissCatalog.Remember(context, kind, athletes, highlights);
                 return;
             }
         }

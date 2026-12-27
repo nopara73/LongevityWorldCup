@@ -410,7 +410,8 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
             [
                 new BiomarkerData
                 {
-                    Date = "2026-07-01",
+                    // The athlete has a complete draw on July 1. It must never fill this one.
+                    Date = "2026-07-02",
                     NeutrophilPc = 49,
                     MonocytePc = 8.7
                 }
@@ -747,6 +748,59 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         var resolved = (string?)method!.Invoke(null, [existingFields]);
 
         Assert.Equal(expected, resolved);
+    }
+
+    [Fact]
+    public async Task SameDraw_UsesOnlyTheSelectedAthletesApprovedReportForValidation()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var environment = new TestWebHostEnvironment { WebRootPath = root.FullName };
+            var folder = root.CreateSubdirectory(Path.Combine("athletes", "sample"));
+            var first = RedemptionArcTests.Panel("2026-03-01", 0);
+            first.Remove("LymPc");
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "athlete.json"),
+                RedemptionArcTests.Athlete("sample", first).ToJsonString());
+            var last = new BiomarkerData { Date = "2026-03-01", LymPc = 39.01 };
+            var request = new ApplicantData
+            {
+                Name = "sample", Biomarkers = [last], ProofPics = ["data:image/png;base64,AA=="]
+            };
+            async Task<object?> ErrorAsync()
+            {
+                var controller = CreateController(sharedFactory, environment: environment);
+                var result = await controller.Application(request, CancellationToken.None);
+                return Assert.IsType<BadRequestObjectResult>(result).Value;
+            }
+            Assert.Equal("Combined total exceeds 100% of WBC.", await ErrorAsync());
+            last.LymPc = 39;
+            Assert.Equal("A complete Bortz panel requires a Bortz age result.", await ErrorAsync());
+            Assert.Null(last.NeutrophilPc);
+            request.ChronoBortzDifference = "-2";
+            request.Name = "another";
+            Assert.Equal("Submitted bortz age results require all Bortz biomarkers.", await ErrorAsync());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SameDraw_RejectsExcessDifferentialsAcrossPartialRecordsBeforeProcessingProofs()
+    {
+        var result = await CreateController(sharedFactory).Application(new ApplicantData
+        {
+            Name = "Synthetic draw",
+            Biomarkers =
+            [
+                new BiomarkerData { Date = "2026-03-01", MonocytePc = 10, NeutrophilPc = 60 },
+                new BiomarkerData { Date = "2026-03-01", LymPc = 30.01 }
+            ],
+            ProofPics = ["data:image/png;base64,AA=="]
+        }, CancellationToken.None);
+        Assert.Equal("Combined total exceeds 100% of WBC.", Assert.IsType<BadRequestObjectResult>(result).Value);
     }
 
     [Theory]
@@ -1359,10 +1413,11 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         TestWebApplicationFactory factory,
         SiteStatisticsService? statistics = null,
         IBtcpayInvoiceClient? btcpayInvoices = null,
-        ILogger<ApplicationController>? logger = null)
+        ILogger<ApplicationController>? logger = null,
+        IWebHostEnvironment? environment = null)
     {
         return new ApplicationController(
-            factory.Services.GetRequiredService<IWebHostEnvironment>(),
+            environment ?? factory.Services.GetRequiredService<IWebHostEnvironment>(),
             logger ?? NullLogger<ApplicationController>.Instance,
             factory.Services.GetRequiredService<ApplicationSubmissionRetryStore>(),
             factory.Services.GetRequiredService<ApplicationPaymentStore>(),

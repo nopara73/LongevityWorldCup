@@ -9,6 +9,12 @@ public static class LeaderboardHtmlRenderer
 {
     public const string ServerRenderedTbodyAttributes = "data-server-rendered=\"true\" aria-busy=\"false\"";
 
+    public static string RenderLeagueTitle(string title)
+    {
+        var hidden = title.Length == 0 ? " hidden" : "";
+        return $"""<h2 class="leaderboard-league-title" id="leaderboardLeagueTitle"{hidden}>{EncodeText(title)}</h2>""";
+    }
+
     // Use the same keys as updateLeaderboardSelectionSummary so loading the
     // interactive board can enable the existing controls without moving rows.
     public static string ApplySelectionChips(string html, PublicLeaderboardSelection selection, string search)
@@ -75,8 +81,6 @@ public static class LeaderboardHtmlRenderer
         }
 
         AddLink(PublicWebUrl(athlete.Source["PersonalLink"]?.ToString()), "personal", "Visit athlete's personal page", $"Visit personal page of {name}");
-        var podcastLabel = $"Listen to {name}'s podcast appearance";
-        AddLink(PublicWebUrl(athlete.Source["PodcastLink"]?.ToString()), "podcast", podcastLabel, podcastLabel);
         var contact = row.MediaContact;
         if (contact.StartsWith('@'))
             links.Append($"<span class=\"media-contact-handle\" title=\"{EncodeAttribute($"Contact {name}")}\">{EncodeText(contact)}</span>");

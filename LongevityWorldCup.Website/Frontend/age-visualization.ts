@@ -825,6 +825,7 @@
             if (picker) {
                 picker.hidden = !reading.date;
                 picker.dataset.multiple = String(multiple);
+                window.LwcResultWait?.profile();
             }
             if (select) {
                 select.hidden = !multiple;

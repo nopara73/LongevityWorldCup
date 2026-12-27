@@ -9,6 +9,141 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class HighlightsTimelineBrowserTests
 {
     [Theory]
+    [InlineData(390, 844)]
+    [InlineData(640, 320)]
+    [InlineData(768, 960)]
+    public async Task PinnedCalendarFollowsASwipeAcrossNewYearAndKeepsFocusInTheFeed(int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce,
+            HasTouch = true, IsMobile = true, TimezoneId = "America/Los_Angeles"
+        });
+        var events = Enumerable.Range(0, 72).Select(i => new
+        {
+            Id = $"story-{i}", Type = 6, Text = $"Story {i}\n\nDetails.",
+            OccurredAt = new DateTime(2026, 1, 21, 1, 0, 0, DateTimeKind.Utc).AddDays(-i).ToString("O")
+        });
+        await context.RouteAsync("**/api/events", r => r.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = JsonSerializer.Serialize(events)
+        }));
+        var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(new DateTime(2026, 2, 1, 12, 0, 0, DateTimeKind.Utc));
+        await NavigateAndSettleAsync(page, "/events");
+        var button = page.Locator(".events-month-row.is-pinned .events-month-calendar");
+        var sheet = page.Locator("#eventPulseDrop");
+        await page.Locator("tr.main-row[data-event-id='story-71']").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await page.Locator("tr.main-row[data-event-id='story-12']").ScrollIntoViewIfNeededAsync();
+        // WebKit need not synthesize a click on a non-interactive text span.
+        // Both the label and the day must hit the actual button.
+        Assert.True(await button.EvaluateAsync<bool>("""
+            button => ['.events-month-label', '.events-day-chip'].every(selector => {
+                const box = button.parentElement.querySelector(selector).getBoundingClientRect();
+                return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === button;
+            })
+            """));
+        await button.TapAsync();
+        await Assertions.Expect(sheet).ToBeVisibleAsync();
+        Assert.True(await sheet.EvaluateAsync<bool>("""
+            sheet => sheet.getBoundingClientRect().bottom <= innerHeight + 1 &&
+                sheet.scrollHeight <= sheet.clientHeight + 1 && sheet.scrollWidth <= sheet.clientWidth + 1
+            """));
+        // Only five weeks of 2026 exist. Keep the sheet close to its controls.
+        if (width == 768)
+            Assert.True(await sheet.EvaluateAsync<bool>("""
+                sheet => {
+                    const grid = sheet.querySelector('.event-pulse-grid');
+                    const nav = grid.parentElement;
+                    const style = getComputedStyle(nav);
+                    return nav.clientWidth - grid.offsetWidth <= parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 1;
+                }
+                """));
+
+        // A touch pan cancels the pointer and never clicks. Keep the same calendar
+        // and avoid measuring unrelated months even as the pinned band changes.
+        await page.Locator("tr.main-row[data-event-id='story-24']").EvaluateAsync("""
+            row => {
+                window.decemberDay = document.querySelector('.event-pulse [data-day="2025-12-27"]');
+                const other = document.querySelector('tr.events-month-row[data-month="2025-11"]');
+                window.otherMonthReads = 0;
+                const rect = other.getBoundingClientRect.bind(other);
+                other.getBoundingClientRect = () => { window.otherMonthReads++; return rect(); };
+                for (const type of ['pointerdown', 'pointercancel'])
+                    row.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch' }));
+                row.scrollIntoView({block:'start', behavior:'instant'});
+            }
+            """);
+        await Assertions.Expect(button).ToHaveAttributeAsync("aria-expanded", "true");
+        var day = sheet.Locator("[aria-current]");
+        await Assertions.Expect(day).ToHaveAttributeAsync("data-day", "2025-12-27");
+        Assert.True(await day.EvaluateAsync<bool>("""
+            cell => {
+                const rect = cell.getBoundingClientRect(), grid = cell.closest('.event-pulse-grid').getBoundingClientRect();
+                return cell === window.decemberDay && rect.width > 0 && rect.left >= grid.left && rect.right <= grid.right;
+            }
+            """));
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.otherMonthReads"));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(button).ToBeFocusedAsync();
+        await button.PressAsync("Enter");
+        await Assertions.Expect(day).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(button).ToBeFocusedAsync();
+        await Assertions.Expect(sheet).ToBeHiddenAsync();
+        await button.PressAsync("Enter");
+        await page.Keyboard.PressAsync("ArrowUp");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(sheet).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("tr.main-row.is-current-day")).ToHaveAttributeAsync("data-event-id", "story-25");
+        await Assertions.Expect(page.Locator("tr.main-row.is-current-day .custom-event-expander")).ToBeFocusedAsync();
+    }
+
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1024)]
+    public async Task MonthCalendarReopensAfterRepeatedEscapeDuringTheFold(int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.NoPreference
+        });
+        var events = Enumerable.Range(1, 24).Select(i => new
+        {
+            Id = $"day-{i}", Type = 6, Text = $"Story {i}", OccurredAt = $"2026-10-{i:00}T12:00:00Z"
+        });
+        await context.RouteAsync("**/api/events", r => r.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = JsonSerializer.Serialize(events)
+        }));
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/events");
+        await page.Locator("tr.main-row[data-event-id='day-12']").ScrollIntoViewIfNeededAsync();
+        var button = page.Locator(".events-month-row.is-pinned .events-month-calendar");
+        var sheet = page.Locator("#eventPulseDrop");
+        await button.ClickAsync();
+        await Assertions.Expect(sheet).ToBeVisibleAsync();
+
+        // Start a repeat mid-fold, then finish the first animation before the second can finish.
+        await sheet.EvaluateAsync("""
+            el => {
+                const escape = repeat => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat, cancelable: true }));
+                escape(false);
+                const fold = el.getAnimations().at(-1);
+                fold.currentTime = fold.effect.getComputedTiming().duration / 2;
+                escape(true);
+                fold.finish();
+            }
+            """);
+        await Assertions.Expect(sheet).ToBeHiddenAsync();
+        await Assertions.Expect(button).ToBeFocusedAsync();
+        await button.PressAsync("Enter");
+        await Assertions.Expect(sheet).ToBeVisibleAsync();
+        await sheet.EvaluateAsync("el => Promise.all(el.getAnimations().map(a => a.finished)).then(() => true)");
+        await Assertions.Expect(sheet).ToHaveCSSAsync("clip-path", "none");
+    }
+
+    [Theory]
     [InlineData(1440)]
     [InlineData(390)]
     public async Task CalendarWeekdayArrowsStayInTheirWeek(int width)

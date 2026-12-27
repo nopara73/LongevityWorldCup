@@ -27,6 +27,8 @@ public sealed class YouTubePreviewServiceTests
     [InlineData("https://name:password@youtube.com/watch?v=usE4x1Gyss0")]
     [InlineData("https://youtu.be/usE4x1Gyss0/extra")]
     [InlineData("https://youtube.com/@channel?v=usE4x1Gyss0")]
+    [InlineData("https://www.youtube.com/watch")]
+    [InlineData("https://m.youtube.com/watch?list=abc&t=10")]
     [InlineData("https://youtube.com/playlist?list=abc")]
     [InlineData("file:///watch?v=usE4x1Gyss0")]
     public void LeavesOtherUrlsAlone(string url) => Assert.Null(YouTubePreviewService.TryGetVideoId(url));

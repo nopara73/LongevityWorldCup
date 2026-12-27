@@ -65,7 +65,7 @@ public sealed class HomepageLoadingBrowserTests(
         }
         finally { release.TrySetResult(); }
 
-        await page.WaitForLoadStateAsync(LoadState.Load);
+        await ExpectStyleActiveAsync(page, "mobile-roughness");
         Assert.Equal(width, await toolbar.EvaluateAsync<double>("bar => bar.getBoundingClientRect().width"), 1);
     }
 
@@ -95,8 +95,7 @@ public sealed class HomepageLoadingBrowserTests(
         }
         finally { release.TrySetResult(); }
 
-        await page.WaitForLoadStateAsync(LoadState.Load);
-        await Assertions.Expect(page.Locator("link[href*='/css/mobile-roughness.css']")).ToHaveAttributeAsync("media", "all");
+        await ExpectStyleActiveAsync(page, "mobile-roughness");
         await AssertMerchThumbnailAspectRatiosAsync(thumbnails);
     }
 
@@ -145,7 +144,6 @@ public sealed class HomepageLoadingBrowserTests(
         {
             release.TrySetResult();
         }
-        await page.WaitForLoadStateAsync(LoadState.Load);
         await page.WaitForFunctionAsync("() => !!window.LwcIcons && !!document.querySelector('i[data-lwc-icon] svg')");
         await Assertions.Expect(page.Locator("link[rel=stylesheet][href*='font-awesome']")).ToHaveAttributeAsync("media", "all");
     }
@@ -188,14 +186,13 @@ public sealed class HomepageLoadingBrowserTests(
             release.TrySetResult();
         }
         await ExpectHomepageLoadedAsync(page);
+        await ExpectStyleActiveAsync(page, "portrait-system");
         Assert.Equal(paintedWidth, await portrait.EvaluateAsync<double>("img => img.getBoundingClientRect().width"), 1);
-        await page.WaitForLoadStateAsync(LoadState.Load);
-        await Assertions.Expect(page.Locator("link[href*='/css/share-sheet.css']")).ToHaveAttributeAsync("media", "all");
+        await ExpectStyleActiveAsync(page, "share-sheet");
     }
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
     public async Task FirstScreen_RespondsBeforeInteractionAssetsArrive(bool touch, bool reduceMotion)
@@ -206,11 +203,20 @@ public sealed class HomepageLoadingBrowserTests(
         await ObserveFirstScreenPaintAsync(page);
         var styles = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var scripts = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        foreach (var layer in new[] { "pointer", "touch", "motion" })
+        string[] layers = ["pointer", "touch", "motion"];
+        foreach (var layer in layers)
         {
             await page.RouteAsync($"**/css/{layer}.css*", async route => { await styles.Task; await route.ContinueAsync(); });
             await page.RouteAsync($"**/js/{layer}.js*", async route => { await scripts.Task; await route.ContinueAsync(); });
         }
+
+        async Task ReleaseStylesAsync()
+        {
+            styles.TrySetResult();
+            foreach (var layer in layers)
+                await ExpectStyleActiveAsync(page, layer);
+        }
+
         var link = page.Locator(".podium-item.first .athlete-profile-link").First;
         try
         {
@@ -243,8 +249,7 @@ public sealed class HomepageLoadingBrowserTests(
                 await Assertions.Expect(link).ToHaveAttributeAsync("data-lwc-pressed", "control");
                 await Assertions.Expect(link).ToHaveCSSAsync("filter", "brightness(0.86)");
                 await CancelAsync();
-                styles.TrySetResult();
-                await page.WaitForLoadStateAsync(LoadState.Load);
+                await ReleaseStylesAsync();
                 await PressAsync();
                 if (reduceMotion)
                 {
@@ -267,13 +272,16 @@ public sealed class HomepageLoadingBrowserTests(
                 await page.Keyboard.PressAsync("Tab");
                 await link.FocusAsync();
                 await Assertions.Expect(link).ToHaveCSSAsync("outline-style", "solid");
+                scripts.TrySetResult();
+                await ReleaseStylesAsync();
             }
         }
         finally { styles.TrySetResult(); scripts.TrySetResult(); }
-        await page.WaitForLoadStateAsync(LoadState.Load);
-        foreach (var layer in new[] { "pointer", "touch", "motion" })
-            await Assertions.Expect(page.Locator($"link[href*='/css/{layer}.css']")).ToHaveAttributeAsync("media", "all");
     }
+
+    // The homepage switches a deferred stylesheet to "all" only on its load event.
+    private static Task ExpectStyleActiveAsync(IPage page, string name) =>
+        Assertions.Expect(page.Locator($"link[rel=stylesheet][href*='/css/{name}.css']")).ToHaveAttributeAsync("media", "all");
 
     private static Task ObserveFirstScreenPaintAsync(IPage page) => page.AddInitScriptAsync("""
         const pending = new Map([

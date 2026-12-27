@@ -1,4 +1,5 @@
 let previousSubProgressStage = 0;
+const stickyKitStops = createStickyKit();
 
 // Function to update sub progress bar based on the current sub-stage
 function updateSubProgress(currentSubStage) {
@@ -29,6 +30,11 @@ function updateSubProgress(currentSubStage) {
     const subProgressPercentage = Math.min(100, ((currentSubStage - 1) / (subStages.length - 1)) * 100);
     subProgressFill.style.width = `${subProgressPercentage}%`;
 
+    for (const { stage, stop } of stickyKitStops) {
+        stop.classList.toggle('active', stage.classList.contains('active'));
+        stop.classList.toggle('completed', stage.classList.contains('completed'));
+    }
+
     // The journey's current station fills its halo with the same steps.
     if (typeof setMainProgressStationProgress === 'function' && subStages.length > 0) {
         setMainProgressStationProgress(Math.min(currentSubStage, subStages.length) / subStages.length);
@@ -40,6 +46,25 @@ function updateSubProgress(currentSubStage) {
     else {
         subProgressContainerItem.style.display = 'block';
     }
+}
+
+// Both meters are already in the document. Copy just the icons, once.
+function createStickyKit() {
+    const row = document.getElementById('site-sticky-progress');
+    if (!row) return [];
+    const kit = document.createElement('span');
+    kit.className = 'sticky-kit';
+    kit.setAttribute('aria-hidden', 'true');
+    const stops = Array.from(document.querySelectorAll('#subProgressContainerItem [data-kit]'), stage => {
+        const stop = document.createElement('span');
+        stop.className = 'sticky-kit-stop';
+        stop.dataset.kit = stage.dataset.kit;
+        stop.appendChild(stage.querySelector('.sub-progress-kit > i').cloneNode());
+        kit.appendChild(stop);
+        return { stage, stop };
+    });
+    if (stops.length) row.appendChild(kit);
+    return stops;
 }
 
 // Example usage:

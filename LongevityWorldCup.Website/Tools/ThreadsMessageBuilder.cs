@@ -12,7 +12,7 @@ public static class ThreadsMessageBuilder
         Func<string, string> slugToName,
         Func<XPostSampleBasis, XPostSampleSize>? sampleForBasis = null,
         Func<string, int?>? getFieldSizeForLeague = null,
-        Func<string, string?>? getPodcastLinkForSlug = null,
+        Func<string, string?>? getEpisodeUrlForSlug = null,
         Func<string, double?>? getLowestPhenoAgeForSlug = null,
         Func<string, double?>? getLowestBortzAgeForSlug = null,
         Func<string, double?>? getChronoAgeForSlug = null,
@@ -215,7 +215,7 @@ public static class ThreadsMessageBuilder
         if (!EventHelpers.TryExtractSlug(rawText, out var guestSlug)) return "";
 
         var guest = slugToName(guestSlug);
-        var podcastUrl = getPodcastLinkForSlug?.Invoke(guestSlug);
+        var podcastUrl = getEpisodeUrlForSlug?.Invoke(guestSlug);
         if (string.IsNullOrWhiteSpace(podcastUrl)) return "";
 
         const string host = "@nopara73";

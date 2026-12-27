@@ -86,7 +86,8 @@ public sealed class ProofReaderRecoveryBrowserTests(
         await context.RouteAsync("**/proof-reader-test/**", FulfillImageAsync);
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await context.RouteAsync("**/event-board-embed.html?athlete=**", async route =>
+        // The story above the proofs waits on its stylesheet, fetched with its first telling.
+        await context.RouteAsync("**/css/athlete-dialog/athlete-highlights.css**", async route =>
         {
             requested.TrySetResult();
             await release.Task;
@@ -446,17 +447,8 @@ public sealed class ProofReaderRecoveryBrowserTests(
         return page;
     }
 
-    private static Task WaitForHighlightsAsync(IPage page)
-        => page.WaitForFunctionAsync("""
-            () => {
-                const frame = document.getElementById('events-frame');
-                const embedded = frame?.contentDocument;
-                const root = embedded?.getElementById('events-embed-root');
-                return root && embedded.fonts.status === 'loaded'
-                    && embedded.getElementById('events-root')?.getAttribute('aria-busy') === 'false'
-                    && parseFloat(frame.style.height) === Math.ceil(root.getBoundingClientRect().height);
-            }
-            """);
+    // Reaching the proofs tells the athlete's story just above them.
+    private static Task WaitForHighlightsAsync(IPage page) => WaitForAthleteStoryAsync(page);
 
     private async Task FulfillImageAsync(IRoute route)
     {

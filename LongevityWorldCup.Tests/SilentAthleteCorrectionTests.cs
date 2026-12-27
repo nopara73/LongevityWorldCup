@@ -153,6 +153,40 @@ public sealed class SilentAthleteCorrectionTests
     }
 
     [Fact]
+    public void FailedBadgeEventPreservesTheAwardAndCorrectionBaselinesForRestart()
+    {
+        using var workspace = new Workspace();
+        using (var baseline = workspace.Factory()) Assert.Equal(0, Pending(baseline));
+        workspace.WriteCorrected();
+        workspace.WritePeerResult();
+
+        const string peerAward = "SELECT COUNT(*) FROM BadgeAwards WHERE AthleteSlug='peer' AND BadgeLabel='≥2 submissions';";
+        HashSet<string> original;
+        using (var interrupted = workspace.Factory(refreshBadges: false))
+        {
+            original = EventIds(interrupted);
+            Execute(interrupted, $"""
+                CREATE TRIGGER FailBadgeEvent BEFORE INSERT ON Events WHEN NEW.Type={(int)EventType.BadgeAward}
+                BEGIN SELECT RAISE(ABORT, 'Interrupted badge announcement'); END;
+                """);
+            Assert.Throws<SqliteException>(() => interrupted.Services.GetRequiredService<BadgeDataService>());
+            Assert.Equal(0L, Scalar(interrupted, peerAward));
+            Assert.Equal(1, Pending(interrupted));
+            Assert.True(original.SetEquals(EventIds(interrupted)));
+            Execute(interrupted, "DROP TRIGGER FailBadgeEvent;");
+        }
+
+        using var restarted = workspace.Factory();
+        restarted.Services.GetRequiredService<BadgeDataService>().ComputeAndPersistAwards();
+        Assert.Equal(1L, Scalar(restarted, peerAward));
+        Assert.Equal(0, Pending(restarted));
+        var added = restarted.Services.GetRequiredService<EventDataService>().GetEvents(EventType.BadgeAward)
+            .Where(item => !original.Contains(item.Id)).ToArray();
+        Assert.Single(added, item => item.Text.StartsWith("slug[peer] badge[≥2 submissions]", StringComparison.Ordinal));
+        Assert.DoesNotContain(added, item => item.Text.StartsWith("slug[correction_target]", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ApprovedManifestIsBoundToExactSignaturesAndDoesNotMuteOtherUpdates()
     {
         using var stream = typeof(AthleteDataCorrections).Assembly.GetManifestResourceStream("LongevityWorldCup.Website.DataCorrections.BiomarkerAudit20261018.json")!;
