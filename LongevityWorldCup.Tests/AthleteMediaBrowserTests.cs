@@ -214,6 +214,41 @@ public sealed class AthleteMediaBrowserTests(
     }
 
     [Fact]
+    public async Task ReloadKeepsTheLinkedStoryEvenWhenItsNewTitleNoLongerMatchesTheSearch()
+    {
+        await using var context = await ContextAsync(390);
+        var page = await context.NewPageAsync();
+        var title = "Original";
+        await page.RouteAsync("**/assets/athlete-media.json*", route => route.FulfillAsync(new()
+        {
+            Json = new[]
+            {
+                new
+                {
+                    id = "report", title, source = "Test", format = "article", kind = "read",
+                    credits = new { martin_helstab = "by" }, url = "https://example.org/report"
+                }
+            }
+        }));
+
+        await page.GotoAsync("/stories");
+        var search = page.Locator(".am-search input");
+        var heading = page.Locator(".am-detail h2");
+        await search.FillAsync("Original");
+        await page.Locator(".am-card").TapAsync();
+        await Assertions.Expect(heading).ToHaveTextAsync("Original");
+
+        title = "Revised";
+        await page.ReloadAsync();
+        await Assertions.Expect(heading).ToHaveTextAsync("Revised");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(heading).ToHaveCountAsync(0);
+        await Assertions.Expect(search).ToHaveValueAsync("Original");
+        await page.GoForwardAsync();
+        await Assertions.Expect(heading).ToHaveTextAsync("Revised");
+    }
+
+    [Fact]
     public async Task ForwardReopensTheStoryAfterChangingTheSearchOnThePreviousPage()
     {
         await using var context = await ContextAsync(390);

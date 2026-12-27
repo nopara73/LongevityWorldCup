@@ -378,15 +378,15 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             markStory(row,list[Number(row.dataset.index)]!,profile.isNew);
         }
     }
+    function close() {
+        if (dialog.open) dialog.close();
+        dialog.replaceChildren();
+        state = undefined;
+    }
     function render() {
         closing = false;
         const next: View | undefined = history.state?.mediaView;
-        if (!next || next.owner !== owner) {
-            if (dialog.open) dialog.close();
-            dialog.replaceChildren();
-            state = undefined;
-            return;
-        }
+        if (!next || next.owner !== owner) return close();
         state = next;
         list = filterStories(pool, next.filter);
         // Older history entries only have a URL. A stable ID survives link corrections.
@@ -483,10 +483,11 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         else history.pushState(snapshot, '', href);
         render();
     }
-    function open(item?: Story, filtered = stories, featured = false, direct = false) {
+    function open(item?: Story, filtered = stories, featured = false, replace = false) {
         pool = filtered;
         lastStory = '';
-        navigate({ owner, filter: 'all', scroll: 0, featured, direct, ...(item && { url: item.url }) }, direct);
+        const direct = replace && (history.state?.mediaView?.direct ?? true);
+        navigate({ owner, filter: 'all', scroll: 0, featured, direct, ...(item && { url: item.url }) }, replace);
     }
     function move(by: number) {
         if (closing || !state || index < 0 || list.length < 2) return;
@@ -562,10 +563,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         window.addEventListener('popstate',render);
         render();
     }
-    return { open, restore(items: Story[]) {
-        pool = items;
-        render();
-    }, sync: syncCollection, dispose() {
+    return { open, close, sync: syncCollection, dispose() {
         window.removeEventListener('popstate',render);
         dialog.close();
         dialog.remove();
@@ -785,11 +783,16 @@ function browse(root: HTMLElement, stories: Story[]) {
         if (direct) {
             const id = location.hash.slice('#story/'.length);
             const item = stories.find(s => s.id === id || s.formerIds?.includes(id));
-            // A reloaded tab can still have the retired recording in history.
-            if (item && item.url !== viewState?.url) return view.open(item,stories,false,true);
-            if (!item) status.textContent = 'Story unavailable. Browse the collection below.';
+            if (item) {
+                // A title or featured pick can change between visits. Keep the
+                // original results when possible, but always open a valid link.
+                const pool = viewState?.featured ? picks : matches;
+                const keep = viewState && !viewState.direct && pool.includes(item);
+                return view.open(item, keep ? pool : stories, keep && viewState.featured, true);
+            }
+            status.textContent = 'Story unavailable. Browse the collection below.';
         }
-        view.restore(viewState?.direct ? stories : viewState?.featured ? picks : matches);
+        view.close();
     }
     window.addEventListener('popstate',restore);
     window.addEventListener('pageshow',syncViewed);
