@@ -2,7 +2,8 @@
 
 - Use [DESIGN.md](DESIGN.md) for UI and [the glossary](UBIQUITOUS_LANGUAGE.md) for terms. Keep implementation details in source and tests. Edit these guides or agent instructions only on explicit request.
 - Preserve the product's humor, names and approved wording. Leave surrounding copy alone. Keep "Questions, concerns, or signs of aging? Reply to this email." and "Update profile request..." exactly unless asked to change them.
-- Fix the root cause and verify affected paths, including desktop and mobile in a browser for UI changes. Add tests only for important behavior existing tests miss.
+- Fix the root cause and verify affected paths, including desktop and mobile in a browser for UI changes.
+- This is a mature codebase. Prefer existing tests and add new ones only when necessary to cover important behavior they miss.
 - For small copy or styling edits, use focused checks and promptly report the verified push and current deployment status.
 - Edit scripts in `LongevityWorldCup.Website/Frontend`. Never commit generated `wwwroot/js`. See [Frontend/README.md](LongevityWorldCup.Website/Frontend/README.md) for loading and publishing. Keep temporary files and screenshots in `.artifacts/`.
 
