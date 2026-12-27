@@ -160,6 +160,8 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Keep earlier redactions?" });
         await page.Locator("#proofPicInput").SetInputFilesAsync([reprint]);
         await dialog.WaitForAsync();
+        await DialogKeyboardBrowserTests.AssertTabLoopAsync(dialog.Locator(".proof-print-viewport, button").First,
+            dialog.Locator(".proof-copy-skip"));
         Assert.Empty(await SourcesAsync(page));
         await Assertions.Expect(page.Locator(onboarding ? "#nextButton" : "#submitButton")).ToBeDisabledAsync();
         await dialog.PressAsync("Escape");

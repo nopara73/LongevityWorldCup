@@ -114,6 +114,22 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         }
     }
 
+    [Fact]
+    public async Task Quote_EndFollowsTheReadingWhenTheDialogShrinks()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 844, Height = 390 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await OpenNutritionQuoteAsync(context);
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
+        var link = page.Locator("#lmxQuoteDialogAthlete");
+        await link.FocusAsync();
+        await PhonePopupBottomBrowserTests.AssertEndSurvivesRefitAsync(page.Locator("#lmxQuoteDialogMain"),
+            () => page.SetViewportSizeAsync(844, 326));
+        await Assertions.Expect(link).ToBeFocusedAsync();
+    }
+
     private static async Task<IPage> OpenNutritionQuoteAsync(IBrowserContext context)
     {
         var state = JsonSerializer.SerializeToNode(BuildParticipantState())!.AsObject();

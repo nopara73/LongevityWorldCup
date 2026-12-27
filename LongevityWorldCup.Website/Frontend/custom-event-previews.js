@@ -169,6 +169,11 @@ function updateSocialPreviews(title, content) {
 
 const manualCopyDialog = document.getElementById("manualCopyDialog");
 const manualCopyText = document.getElementById("manualCopyText");
+manualCopyDialog.addEventListener("keydown", event => {
+    if (event.key !== "Tab" || event.defaultPrevented) return;
+    event.preventDefault();
+    (event.target === manualCopyText ? manualCopyDialog.querySelector("button") : manualCopyText).focus();
+});
 manualCopyDialog.addEventListener("close", () => {
     if (!manualCopyDialog.open) manualCopyText.value = "";
 });

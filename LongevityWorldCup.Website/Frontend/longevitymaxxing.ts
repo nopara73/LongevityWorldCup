@@ -3152,7 +3152,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 closeCheckInDialog(true);
                 return;
             }
-            wrapDialogTab(event, panel, { preventScroll: true });
+            wrapDialogTab(event);
         });
     }
 
@@ -3178,6 +3178,29 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         }
     }
 
+    // Measure only the space between the heading and Save. In a short dialog
+    // even half the viewport can be too tall to see both ends of the editor.
+    const checkInFieldsResize = new ResizeObserver(entries => {
+        const fields = entries[0]?.target.closest<HTMLElement>(".lmx-checkin-fields");
+        if (!fields?.isConnected) return;
+        const height = entries.find(entry => entry.target === fields)?.contentRect.height;
+        if (height) {
+            fields.querySelector<HTMLElement>(".lmx-checkin-note-editor")?.style.setProperty("--lmx-fields-height", height + "px");
+        }
+        // A new line can grow the note without changing the surrounding panel.
+        if (fields.contains(document.activeElement)) {
+            requestAnimationFrame(() => window.lwcKeepPanelFocusVisible?.(fields));
+        }
+    });
+
+    function observeCheckInFields(panel: HTMLElement): void {
+        const fields = panel.querySelector(".lmx-checkin-fields");
+        if (!fields) return;
+        checkInFieldsResize.observe(fields);
+        const note = fields.querySelector("textarea");
+        if (note) checkInFieldsResize.observe(note);
+    }
+
     function openCheckInDialog(): void {
         const panel = requiredElement("lmxParticipantPanel", HTMLElement);
         if (panel.classList.contains("lmx-checkin-dialog-panel")) return;
@@ -3191,6 +3214,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         checkInDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         document.body.appendChild(panel);
         panel.classList.add("lmx-checkin-dialog-panel");
+        observeCheckInFields(panel);
         panel.setAttribute("role", "dialog");
         panel.setAttribute("aria-modal", "true");
         panel.setAttribute("aria-label", "Daily check-in");
@@ -3211,6 +3235,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const backdrop = document.getElementById("lmxCheckinDialogBackdrop");
         const wasOpen = !!panel?.classList.contains("lmx-checkin-dialog-panel");
         if (!panel || !wasOpen) return;
+        checkInFieldsResize.disconnect();
         const returnToStory = dismissed && getAdviceCheckInBeingCorrected() !== null;
         if (returnToStory) adviceCheckInEditing = null;
 
@@ -4068,6 +4093,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (!container) return;
         const previousForm = container.querySelector<HTMLFormElement>(".lmx-checkin-card");
         if (!days.length) {
+            checkInFieldsResize.disconnect();
             if (previousForm) revokePendingNotePhotoUrls(checkInDayKey(previousForm));
             container.innerHTML = emptyCheckInHtml();
             return;
@@ -4089,8 +4115,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     draft[question.key], originalCheckInValue(previousForm, question.key), activeDay.challengeDay);
             }
         } else {
+            checkInFieldsResize.disconnect();
             if (previousForm) revokePendingNotePhotoUrls(checkInDayKey(previousForm));
             container.innerHTML = checkInSwitcherHtml(orderedDays, activeDay) + checkInCardHtml(activeDay);
+            if (container.closest(".lmx-checkin-dialog-panel")) observeCheckInFields(container);
         }
         container.querySelectorAll<HTMLButtonElement>(".lmx-checkin-switcher button").forEach(button => {
             button.addEventListener("click", () => {
@@ -4123,7 +4151,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             renderedCheckInDays.set(form, daySnapshot);
             form.querySelector<HTMLButtonElement>("[data-checkin-reset]")?.addEventListener("click", () => resetCheckIn(form));
             const noteInput = form.querySelector<HTMLTextAreaElement>("textarea[data-mention-input]");
-            if (noteInput) wireMentionAutocomplete(noteInput, () => updateCheckInSaveState(form));
+            if (noteInput) {
+                wireMentionAutocomplete(noteInput, () => updateCheckInSaveState(form));
+                noteInput.addEventListener("focus", () => {
+                    // Native focus can stop with only the first line above Save.
+                    const fields = noteInput.closest<HTMLElement>(".lmx-checkin-dialog-panel .lmx-checkin-fields");
+                    if (fields) window.lwcKeepPanelFocusVisible?.(fields);
+                });
+            }
             wireNotePhotoPicker(form, () => updateCheckInSaveState(form), () => checkInSaving?.key !== checkInDayKey(form));
             resumeCheckInMoment(form);
             form.addEventListener("submit", event => {
@@ -6343,6 +6378,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             });
             dialog.querySelector("form")!.addEventListener("submit", event => { event.preventDefault(); void finishAdviceStory(true); });
             dialog.querySelector<HTMLButtonElement>("[data-advice-change-scores]")!.addEventListener("click", changeAdviceCheckInScores);
+            dialog.addEventListener("keydown", wrapDialogTab);
             dialog.addEventListener("cancel", event => { event.preventDefault(); if (!adviceStorySaving) void finishAdviceStory(false); });
         }
         if (adviceStoryDraft?.id !== prompt.id) {
@@ -6589,7 +6625,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             queueMicrotask(syncCheckInDialog);
         }
         requiredButton("lmxQuoteDialogOk").addEventListener("click", closeQuote);
-        dialog.addEventListener("keydown", event => wrapDialogTab(event, dialog));
+        dialog.addEventListener("keydown", wrapDialogTab);
         dialog.addEventListener("cancel", event => {
             event.preventDefault();
             closeQuote();
@@ -6603,15 +6639,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return dialog;
     }
 
-    function wrapDialogTab(event: KeyboardEvent, dialog: HTMLElement, options?: FocusOptions): void {
-        if (event.key !== "Tab" || event.defaultPrevented) return;
+    function wrapDialogTab(event: KeyboardEvent): void {
+        const dialog = event.currentTarget;
+        if (event.key !== "Tab" || event.defaultPrevented || !(dialog instanceof HTMLElement)) return;
         const focusable = Array.from(dialog.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"))
             .filter(element => element.offsetParent !== null);
         const first = focusable[0];
         const last = focusable.at(-1);
         if (focusable.length && document.activeElement !== (event.shiftKey ? first : last)) return;
         event.preventDefault();
-        (event.shiftKey ? last : first)?.focus(options);
+        (event.shiftKey ? last : first)?.focus();
     }
 
     function formatQuoteRankText(bestRank: QuoteRankCandidateInput | null): string {

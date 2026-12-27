@@ -45,6 +45,7 @@ type Story = RecordEntry & { people: Contributor[] };
 type MediaWindow = Window & {
     getSharedAthletes(): Promise<Athlete[]>;
     fetchPublicJson(url: string): Promise<RecordEntry[]>;
+    trapFocusWithin(container: HTMLElement, event: KeyboardEvent): void;
 };
 const api = window as unknown as MediaWindow;
 const formats: Filter[] = ['all', 'watch', 'listen', 'read'];
@@ -498,8 +499,24 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         }
     });
     dialog.addEventListener('cancel', e => { e.preventDefault(); exit(); });
+    dialog.addEventListener('focusin', e => {
+        if (!(e.target instanceof HTMLElement)) return;
+        const copy = e.target.closest<HTMLElement>('.am-copy');
+        const reader = copy?.closest<HTMLElement>('.am-reader');
+        if (!copy || !reader) return;
+        // Landscape scrolls the copy alone. Portrait scrolls the cover with it.
+        const resize = new ResizeObserver(() => {
+            api.lwcKeepPanelFocusVisible?.(reader.clientHeight ? reader : copy);
+        });
+        resize.observe(copy);
+        resize.observe(reader);
+        e.target.addEventListener('blur', () => resize.disconnect(), { once: true });
+    });
     dialog.addEventListener('keydown', e => {
+        // The shared keyboard layer handles the scrollable story list.
+        if (e.key === 'Home' || e.key === 'End') return;
         e.stopPropagation();
+        if (e.key === 'Tab') return api.trapFocusWithin(dialog, e);
         if (e.altKey || e.ctrlKey || e.metaKey || index < 0) return;
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             e.preventDefault();

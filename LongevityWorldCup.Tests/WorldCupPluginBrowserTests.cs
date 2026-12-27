@@ -379,6 +379,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
             await page.Locator("#review").ClickAsync();
             await page.Locator("dialog[open]").WaitForAsync();
             await Assertions.Expect(preview).ToBeVisibleAsync();
+            await DialogKeyboardBrowserTests.AssertTabLoopAsync(preview, page.Locator("#download"));
             await page.EvaluateAsync("document.fonts.ready.then(() => true)");
             var fits = await preview.EvaluateAsync<bool>("""
                 view => {

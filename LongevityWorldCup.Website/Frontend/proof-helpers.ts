@@ -2090,16 +2090,9 @@ class ProofReview {
             dialog.setAttribute('aria-label', 'Hide details');
             dialog.innerHTML = `<div class="proof-review-toolbar"><div class="proof-review-title"><span class="proof-review-position" role="status"></span><h2></h2></div><button type="button" class="proof-review-close" aria-label="Close proof editor">Close</button></div><div class="proof-review-filmstrip" role="group" aria-label="Proof pages"></div>`;
             dialog.querySelector('.proof-review-close')!.addEventListener('click', () => dialog.close());
+            dialog.addEventListener('keydown', wrapProofDialogTab);
             dialog.addEventListener('keydown', event => {
                 const inFilmstrip = document.activeElement?.closest('.proof-review-filmstrip');
-                if (event.key === 'Tab') {
-                    const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]')).filter(control => control.getClientRects().length > 0);
-                    const first = controls[0], last = controls[controls.length - 1];
-                    if ((event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {
-                        event.preventDefault();
-                        (event.shiftKey ? last : first)?.focus();
-                    }
-                }
                 if (!inFilmstrip) return;
                 if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
                     event.preventDefault();
@@ -2874,10 +2867,23 @@ window.setupProofUploadHTML = function (
     checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer);
 }
 
+// The protected PDF, redaction and final preview dialogs use the same
+// keyboard loop. Keep the preview itself reachable when it supports zoom.
+export function wrapProofDialogTab(this: HTMLDialogElement, event: KeyboardEvent): void {
+    if (event.key !== 'Tab' || event.defaultPrevented) return;
+    const controls = Array.from(this.querySelectorAll<HTMLElement>('button, input, a[href], [tabindex]'))
+        .filter(control => control.tabIndex >= 0 && !control.matches(':disabled') && control.getClientRects().length);
+    const first = controls[0], last = controls.at(-1);
+    if (document.activeElement !== (event.shiftKey ? first : last)) return;
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+}
+
 function confirmPdfCopy(label: string, previousLabel: string, preview: string,
     placement?: { areas: ProofArea[]; width: number; height: number }): Promise<PdfCopyDecision> {
     const dialog = document.createElement('dialog');
     dialog.className = 'proof-file-dialog proof-copy-dialog';
+    dialog.addEventListener('keydown', wrapProofDialogTab);
     dialog.setAttribute('aria-label', 'Keep earlier redactions?');
     dialog.innerHTML = `<form method="dialog">
         <div class="proof-password-heading"><i class="fas fa-file-lines" aria-hidden="true"></i><div>
@@ -2940,6 +2946,7 @@ function confirmPdfCopy(label: string, previousLabel: string, preview: string,
 function createProofPasswordDialog(fileName: string, unlock: (password: string) => void, skip: () => void) {
     const dialog = document.createElement('dialog');
     dialog.className = 'proof-file-dialog proof-password-dialog';
+    dialog.addEventListener('keydown', wrapProofDialogTab);
     dialog.setAttribute('aria-labelledby', 'proof-password-title');
     dialog.setAttribute('aria-describedby', 'proof-password-file');
     dialog.innerHTML = `<form method="dialog" autocomplete="off">

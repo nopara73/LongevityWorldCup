@@ -516,6 +516,51 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     private static JsonObject CheckInWorkspaceState() => JsonSerializer.SerializeToNode(BuildParticipantState(includeMissedCatchUpDay: true))!.AsObject();
     private static JsonNode SavedCheckIn(string note, int value = 1) => JsonSerializer.SerializeToNode(new { sleep = value, exercise = value, nutrition = value, vices = value, note, images = Array.Empty<object>() })!;
 
+    [Theory]
+    [InlineData(390, 445, 100)]
+    [InlineData(768, 500, 100)]
+    [InlineData(1060, 445, 100)]
+    [InlineData(844, 390, 200)]
+    [InlineData(320, 390, 200)]
+    public async Task CheckIn_ReverseTabRevealsTheNoteAndResizeKeepsItsSelection(int width, int height, int textPercent)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height + 115 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var state = JsonSerializer.SerializeToNode(BuildParticipantState())!.AsObject();
+        var page = await OpenCheckInWorkspaceAsync(context, state, direct: true);
+        await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", textPercent);
+        var note = page.Locator(".lmx-checkin-dialog-panel textarea:visible");
+        await page.Locator("#lmxCheckinDialogClose").PressAsync("Shift+Tab");
+        await Assertions.Expect(note).ToBeFocusedAsync();
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await note.FillAsync("Unsent draft");
+        await note.EvaluateAsync("field => field.setSelectionRange(2, 6)");
+        await page.SetViewportSizeAsync(width, height);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await Assertions.Expect(note).ToBeFocusedAsync();
+        await Assertions.Expect(note).ToHaveValueAsync("Unsent draft");
+        Assert.Equal(new[] { 2, 6 }, await note.EvaluateAsync<int[]>("e => [e.selectionStart, e.selectionEnd]"));
+        Assert.True(await note.EvaluateAsync<bool>("""
+            e => {
+                const fields = e.closest('.lmx-checkin-fields');
+                const counter = fields.querySelector('[data-note-character-count]');
+                const edge = fields.getBoundingClientRect().left + fields.clientLeft + fields.clientWidth;
+                return counter.getBoundingClientRect().right <= edge - 4;
+            }
+            """), "Leave the last digit clear of the touch scrollbar.");
+        await Assertions.Expect(page.Locator(".lmx-checkin-dialog-panel button[type=submit]:visible")).ToBeInViewportAsync(new() { Ratio = 1 });
+        await note.FillAsync(string.Concat(Enumerable.Repeat("A note I have not sent. ", 9)));
+        await note.PressAsync("Control+Home");
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        Assert.Equal(0, await note.EvaluateAsync<int>("e => e.selectionStart"));
+        await note.PressAsync("Control+End");
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        Assert.True(await note.EvaluateAsync<bool>("e => e.selectionStart === e.value.length"));
+    }
+
     private static async Task<IPage> OpenCheckInWorkspaceAsync(IBrowserContext context, JsonObject? state = null, bool direct = false)
     {
         state ??= CheckInWorkspaceState();

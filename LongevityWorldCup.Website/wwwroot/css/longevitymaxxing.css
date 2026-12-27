@@ -2169,16 +2169,20 @@ body.lmx-checkin-dialog-open{
 }
 
 .lmx-checkin-dialog-panel {
+    /* Give the fields, heading and actions 14rem before spending space on
+       the two outer margins and the two inner edges. */
+    --lmx-checkin-space: clamp(6px, (100dvh - 14rem) / 4, 1rem);
+    --lmx-action-gap: min(var(--lwc-space-2), var(--lmx-checkin-space));
     position: fixed;
     top: 50%;
     left: 50%;
     z-index: 9999;
     width: min(42rem, calc(100% - 2rem));
-    max-height: calc(100dvh - 2rem);
+    max-height: calc(100dvh - 2 * var(--lmx-checkin-space));
     box-sizing: border-box;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 1rem;
+    padding: var(--lmx-checkin-space) 1rem;
     border: 1px solid var(--lmx-border);
     border-radius: 12px;
     background: var(--lmx-surface);
@@ -2205,7 +2209,7 @@ body.lmx-checkin-dialog-open{
     min-height: 44px;
     align-content: center;
     margin-block: 0 var(--lwc-space-1);
-    padding-right: 3.25rem;
+    padding-right: 52px; /* 44px Close button and its focus clearance */
 }
 
 .lmx-checkin-dialog-close {
@@ -4362,20 +4366,30 @@ a.lmx-note-mention:focus-visible {
     scroll-margin-block: 80px;
 }
 
+.lmx-checkin-dialog-panel .lmx-checkin-fields {
+    scroll-padding-block: 6px;
+    /* Let touch scrollbars use the panel padding, clear of the character count. */
+    margin-inline-end: -6px;
+    padding-inline-end: 6px;
+}
+
 .lmx-checkin-dialog-panel .lmx-checkin-actions {
     bottom: 0;
+    margin-top: var(--lmx-action-gap);
     margin-inline: 0;
+    padding-block: var(--lmx-action-gap);
     padding-inline: 0;
+}
+
+.lmx-checkin-dialog-panel .lmx-checkin-save-row > .lmx-button {
+    padding-block: min(.72rem, var(--lmx-checkin-space));
 }
 
 @media (max-width: 620px) {
     .lmx-checkin-dialog-panel {
-        padding: var(--lwc-space-2);
-    }
-
-    .lmx-checkin-dialog-panel .lmx-checkin-actions {
-        margin-top: var(--lwc-space-1);
-        padding-block: var(--lwc-space-1);
+        --lmx-action-gap: min(var(--lwc-space-1), var(--lmx-checkin-space));
+        --lmx-phone-padding: min(var(--lwc-space-2), var(--lmx-checkin-space));
+        padding: var(--lmx-phone-padding) var(--lwc-space-2);
     }
 }
 
@@ -6323,6 +6337,10 @@ html body .lmx-page #lmxAccessTabs .lmx-tab[aria-selected="true"] {
     line-height: 1.2;
 }
 
+.lmx-checkin-dialog-panel .lmx-checkin-card > h3 {
+    row-gap: min(var(--lwc-space-2), var(--lmx-checkin-space));
+}
+
 :is(.lmx-page, .lmx-checkin-dialog-panel) .lmx-checkin-card > h3 > .lmx-phase {
     color: var(--lmx-muted);
     font-size: var(--lwc-type-xs);
@@ -6451,7 +6469,17 @@ html body .lmx-page #lmxAccessTabs .lmx-tab[aria-selected="true"] {
 .lmx-checkin-note-editor > textarea,
 .lmx-checkin-note-editor[data-remarks]::after {
     grid-area: 1 / 1;
-    max-height: min(24rem, 50dvh);
+    max-height: min(24rem, 50dvh, var(--lmx-note-room, 50dvh));
+}
+
+.lmx-checkin-dialog-panel .lmx-checkin-note-editor {
+    /* Keep the caret visible at either end of a long draft, including its focus ring. */
+    --lmx-note-room: max(3rem, var(--lmx-fields-height, 100dvh) - 12px);
+}
+
+.lmx-checkin-dialog-panel .lmx-checkin-card textarea {
+    min-height: min(5rem, 25dvh, var(--lmx-note-room));
+    scroll-margin-block: 0;
 }
 
 /* Older browsers size the grid row from the same text, including a final empty line. */
@@ -7525,7 +7553,7 @@ html body .lmx-page #lmxAccessTabs:has(> .lwc-segment-glide[data-ready]) .lmx-ta
 .lmx-checkin-dialog-panel .lmx-checkin-card {
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - 4rem - 2px);
+    max-height: calc(100dvh - 4 * var(--lmx-checkin-space) - 2px);
 }
 
 .lmx-checkin-dialog-panel .lmx-checkin-card > :is(h3, .lmx-practice-note) {
@@ -7644,7 +7672,7 @@ html body .lmx-page #lmxAccessTabs:has(> .lwc-segment-glide[data-ready]) .lmx-ta
    rests under the thumb instead of floating above a blank end. */
 @media (max-width: 620px) {
     .lmx-checkin-dialog-panel .lmx-checkin-card {
-        height: calc(var(--lwc-tap-height, 100dvh) - 2 * var(--lwc-space-2) - 4px);
+        height: calc(var(--lwc-tap-height, 100dvh) - 2 * var(--lmx-phone-padding) - 4px);
         max-height: none;
     }
 

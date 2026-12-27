@@ -1,5 +1,5 @@
 // The frontend build versions this import and the two PDF.js URLs below.
-import { newProofEditPage, paintProofAreas, ProofRedaction } from './proof-helpers.js';
+import { newProofEditPage, paintProofAreas, ProofRedaction, wrapProofDialogTab } from './proof-helpers.js';
 import type { PdfDocument, PdfJsLibrary, ProofEditPage } from './proof-helpers.js';
 
 // This page has no draft, analytics, upload or application lifecycle. Only the
@@ -18,6 +18,7 @@ const surface = document.getElementById('surface')!, status = document.getElemen
 const tools = document.getElementById('tools')!, caption = document.getElementById('caption')!;
 const pickerFoot = document.getElementById('picker-foot')!;
 const dialog = document.querySelector('dialog')!, preview = dialog.querySelector('img')!;
+dialog.addEventListener('keydown', wrapProofDialogTab);
 const viewport = preview.parentElement!;
 const download = document.querySelector<HTMLAnchorElement>('#download')!;
 let image: ImageBitmap | undefined, pdf: PdfDocument | undefined;

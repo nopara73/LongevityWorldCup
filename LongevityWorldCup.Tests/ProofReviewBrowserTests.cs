@@ -791,6 +791,7 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Open protected PDF" });
         var password = dialog.GetByLabel("PDF password", new() { Exact = true });
         await Assertions.Expect(password).ToBeFocusedAsync();
+        await DialogKeyboardBrowserTests.AssertTabLoopAsync(password, dialog.Locator("button[type=submit]"));
         await password.FillAsync("incorrect");
         await password.PressAsync("Enter");
         await Assertions.Expect(password).ToHaveAttributeAsync("aria-invalid", "true");

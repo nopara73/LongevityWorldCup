@@ -2947,30 +2947,21 @@ function setupModalKeyboardNavigation() {
         const modalContent = runtimeRoot.querySelector('.modal-content');
         if (!modalContent) return;
         if (event.defaultPrevented || (window.LwcImageViewer?.isOpen() || modal.querySelector('#athleteShareMenu:not([hidden])'))) return;
-        if (event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+        if (event.target.closest('input, textarea, select, [contenteditable="true"], dialog[open]')) return;
         if (modalContent.classList.contains('guess-mode')) return;
         if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
             && window.LwcPointer?.hasTextSelection(modalContent)) return;
 
-        // Home key - scroll to top
-        if (event.key === 'Home' && !event.ctrlKey && !event.metaKey) {
+        if ((event.key === 'Home' || event.key === 'End') && !event.metaKey && !event.altKey && !event.shiftKey
+            && !event.isComposing && modalContent.contains(event.target)) {
+            const end = event.key === 'End';
             event.preventDefault();
             const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             modalContent.scrollTo({
-                top: 0,
-                behavior: prefersReducedMotion ? 'auto' : 'smooth'
+                top: end ? modalContent.scrollHeight : 0,
+                behavior: prefersReducedMotion || event.ctrlKey ? 'instant' : 'smooth'
             });
-            return;
-        }
-
-        // End key - scroll to bottom
-        if (event.key === 'End' && !event.ctrlKey && !event.metaKey) {
-            event.preventDefault();
-            const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            modalContent.scrollTo({
-                top: modalContent.scrollHeight,
-                behavior: prefersReducedMotion ? 'auto' : 'smooth'
-            });
+            if (end) window.LwcPointer?.followEnd(modalContent, modalContent.querySelector('#athleteHighlights'));
             return;
         }
 

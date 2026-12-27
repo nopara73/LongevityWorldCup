@@ -23,6 +23,7 @@ interface LwcPointerApi {
     readonly refreshRing: () => void;
     readonly hideTip: () => void;
     readonly hasTextSelection: (scope: Node) => boolean;
+    readonly followEnd: (panel: HTMLElement, deferredContent?: Element | null) => void;
 }
 
 interface Window {
@@ -690,27 +691,47 @@ interface Window {
     // Native End can finish animating to the old limit after the keyboard,
     // dock or sticky header has shortened the popup. Follow just this reading
     // until the user moves on, including refits driven entirely by CSS.
-    function jumpInPopup(current: HTMLElement, end: boolean, ctrl: boolean): boolean {
-        const actions = ctrl && current.closest<HTMLElement>(".lwc-share, .athlete-share-menu, .site-menu-body");
-        const panel = actions || current.closest<HTMLElement>(".lwc-tip, .badge-tip-content, .search-reason-popover, .event-athlete-preview, .lb-peek");
-        // Tapping a badge can leave a collapsed caret in its title. Keep
-        // unmodified caret navigation, but allow Ctrl+End in the reading.
-        if (!panel || (!ctrl && hasTextSelection(panel)) || panel.scrollHeight <= panel.clientHeight) return false;
-        // Action menus keep their focused control in view on every refit.
-        if (actions) focusablesIn(actions).at(end ? -1 : 0)?.focus({ preventScroll: true });
-        panel.scrollTop = end ? panel.scrollHeight : 0;
-        if (!end) return true;
-
+    function followEnd(panel: HTMLElement, deferredContent?: Element | null): void {
+        let limit = panel.scrollHeight - panel.clientHeight;
         const listeners = new AbortController();
         const stop = () => { observer.disconnect(); listeners.abort(); };
         const observer = new ResizeObserver(() => {
             if (!panel.contains(document.activeElement)) { stop(); return; }
-            panel.scrollTop = panel.scrollHeight;
+            // Leave the initial smooth scroll alone until the range changes.
+            const next = panel.scrollHeight - panel.clientHeight;
+            if (next !== limit) {
+                limit = next;
+                panel.scrollTop = next;
+            }
         });
         observer.observe(panel);
-        for (const type of ["focusout", "keydown", "wheel", "pointerdown", "touchstart"]) {
+        if (deferredContent) observer.observe(deferredContent);
+        // A profile can hand focus from Close to its pinned counterpart mid-scroll.
+        panel.addEventListener("focusout", event => {
+            if (!(event.relatedTarget instanceof Node && panel.contains(event.relatedTarget))) stop();
+        }, { capture: true, signal: listeners.signal });
+        for (const type of ["keydown", "wheel", "pointerdown", "touchstart"]) {
             panel.addEventListener(type, stop, { capture: true, passive: true, signal: listeners.signal });
         }
+    }
+
+    function jumpInPopup(current: HTMLElement, end: boolean, ctrl: boolean): boolean {
+        const actions = current.closest<HTMLElement>(".am-items, .sidebar-panel[aria-modal=true] .sidebar-filter-list")
+            || (ctrl && current.closest<HTMLElement>(".lwc-share, .athlete-share-menu, .site-menu-body"));
+        const panel = actions || current.closest<HTMLElement>(".lwc-tip, .badge-tip-content, .search-reason-popover, .event-athlete-preview, .lb-peek, #custom-alert-message, #lmxQuoteDialogMain");
+        // Tapping a badge can leave a collapsed caret in its title. Keep
+        // unmodified caret navigation, but allow Ctrl+End in the reading.
+        if (!panel || (!ctrl && hasTextSelection(panel)) || panel.scrollHeight <= panel.clientHeight) return false;
+        if (actions) {
+            // Stop at the first usable action from this end. The filter drawer
+            // may have hundreds of checkboxes, including hidden leagues.
+            const choices = Array.from(actions.querySelectorAll<HTMLElement>(focusable));
+            if (end) choices.reverse();
+            choices.find(item => !item.matches(":disabled") && !item.closest("[aria-disabled=true]") && visible(item))
+                ?.focus({ preventScroll: true });
+        }
+        panel.scrollTop = end ? panel.scrollHeight : 0;
+        if (end) followEnd(panel);
         return true;
     }
 
@@ -721,7 +742,9 @@ interface Window {
         const edge = event.key === "Home" || event.key === "End";
         if (event.ctrlKey && !edge) return;
         const current = event.target;
-        if (!(current instanceof HTMLElement) || current.closest(editable)) return;
+        if (!(current instanceof HTMLElement)) return;
+        const filterJump = edge && current.matches(".sidebar-panel[aria-modal=true] input[type=checkbox]");
+        if (!filterJump && current.closest(editable)) return;
         if (!window.getSelection()?.isCollapsed) return;
         if (edge && jumpInPopup(current, event.key === "End", event.ctrlKey)) {
             event.preventDefault();
@@ -815,5 +838,6 @@ interface Window {
         refreshRing,
         hideTip: () => hideTip(true),
         hasTextSelection,
+        followEnd,
     };
 })();
