@@ -510,15 +510,17 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     }
 
     public bool HasSubmittedCheckIn(string accessToken, string submissionId)
-        => GetSubmittedCheckInPhotoNames(accessToken, submissionId) is not null;
+        => GetSubmittedCheckInReceipt(accessToken, submissionId) is not null;
 
     public string[]? GetSubmittedCheckInPhotoNames(string accessToken, string submissionId)
     {
-        var participant = RequireParticipantByAccessToken(accessToken);
-        var receipt = _db.Run(sqlite => GetCheckInReceipt(sqlite, null, participant.Id, submissionId));
+        var receipt = GetSubmittedCheckInReceipt(accessToken, submissionId);
         if (receipt is null) return null;
         return receipt.Value.PhotoNamesJson is string json ? JsonSerializer.Deserialize<string[]>(json) : [];
     }
+
+    private (string Hash, string? PhotoNamesJson)? GetSubmittedCheckInReceipt(string accessToken, string submissionId)
+        => _db.Run(sqlite => GetCheckInReceipt(sqlite, null, RequireParticipantId(sqlite, accessToken), submissionId));
 
     public LongevitymaxxingParticipantState SubmitCheckIn(
         LongevitymaxxingCheckInRequest request,
@@ -579,7 +581,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             if (photoFiles.Count > MaxCheckInPhotoCount || photoFiles.Any(photo => photo.Length > MaxCheckInPhotoUploadBytes))
                 throw new InvalidOperationException($"Choose up to {MaxCheckInPhotoCount} standard phone photos.");
             // Authenticate before reading uploads, including replays of a closed catch-up day.
-            RequireParticipantByAccessToken(request.AccessToken);
+            RequireParticipantId(request.AccessToken);
             var photoHashes = new List<string>();
             if (request.SubmissionId is not null)
                 foreach (var photo in photoFiles)
@@ -934,7 +936,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         DateTimeOffset? nowUtc = null)
     {
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        var author = RequireParticipantByAccessToken(request.AccessToken);
+        var authorId = RequireParticipantId(request.AccessToken);
         var replyId = NormalizeDiscussionReplyId(request.ReplyId);
         var replyPostParticipantId = "";
         var replyPostDay = 0;
@@ -942,7 +944,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         _db.Run(sqlite =>
         {
             using var transaction = sqlite.BeginTransaction(deferred: false);
-            var reply = RequireOwnedDiscussionReply(sqlite, transaction, replyId, author.Id, "delete");
+            var reply = RequireOwnedDiscussionReply(sqlite, transaction, replyId, authorId, "delete");
             replyPostParticipantId = reply.PostParticipantId;
             replyPostDay = reply.PostChallengeDay;
             var photos = ReadDiscussionPhotos(sqlite, transaction, replyId, reply.SystemPostId);
@@ -1680,8 +1682,8 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private LongevitymaxxingParticipantState? ReplayCheckIn(LongevitymaxxingCheckInRequest request, string requestHash, DateTimeOffset? nowUtc)
     {
         if (request.SubmissionId is null) return null;
-        var participant = RequireParticipantByAccessToken(request.AccessToken);
-        return _db.Run(sqlite => HasCheckInReceipt(sqlite, null, participant.Id, request.SubmissionId, requestHash))
+        return _db.Run(sqlite => HasCheckInReceipt(sqlite, null, RequireParticipantId(sqlite, request.AccessToken),
+            request.SubmissionId, requestHash))
             ? GetParticipantState(request.AccessToken, nowUtc) : null;
     }
 
@@ -2950,6 +2952,9 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             throw new UnauthorizedAccessException("Invalid participant link.");
         return participant;
     }
+
+    private string RequireParticipantId(string accessToken)
+        => _db.Run(sqlite => RequireParticipantId(sqlite, accessToken));
 
     private static string RequireParticipantId(SqliteConnection sqlite, string accessToken)
     {

@@ -133,7 +133,7 @@ public sealed partial class LongevitymaxxingChallengeService
 
     public LongevitymaxxingParticipantState EditAdviceStory(LongevitymaxxingAdviceStoryRequest request, DateTimeOffset? nowUtc = null)
     {
-        var author = RequireParticipantByAccessToken(request.AccessToken);
+        var authorId = RequireParticipantId(request.AccessToken);
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var day = 0;
         _db.Run(sqlite =>
@@ -141,7 +141,7 @@ public sealed partial class LongevitymaxxingChallengeService
             using var transaction = sqlite.BeginTransaction(deferred: false);
             var advice = ReadAdviceRequest(sqlite, transaction, id: request.AdviceId)
                 ?? throw new InvalidOperationException("That advice request is no longer available.");
-            if (advice.ParticipantId != author.Id) throw new UnauthorizedAccessException("You can only change your own advice requests.");
+            if (advice.ParticipantId != authorId) throw new UnauthorizedAccessException("You can only change your own advice requests.");
             if (advice.Status != "published" || advice.Version != request.Version)
                 throw new LongevitymaxxingAdviceChangedException("This request changed. Refresh before editing it.");
             var story = request.Story?.Trim() ?? "";
@@ -157,12 +157,12 @@ public sealed partial class LongevitymaxxingChallengeService
             day = advice.Day;
             transaction.Commit();
         });
-        return GetAdviceMutationState(request.AccessToken, author.Id, day, now);
+        return GetAdviceMutationState(request.AccessToken, authorId, day, now);
     }
 
     private LongevitymaxxingParticipantState ChangeAdviceStory(LongevitymaxxingAdviceStoryRequest request, string target, DateTimeOffset? nowUtc)
     {
-        var author = RequireParticipantByAccessToken(request.AccessToken);
+        var authorId = RequireParticipantId(request.AccessToken);
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var story = request.Story?.Trim() ?? "";
         var affectedDay = 0;
@@ -175,7 +175,7 @@ public sealed partial class LongevitymaxxingChallengeService
             var advice = ReadAdviceRequest(sqlite, transaction, id: request.AdviceId)
                 ?? throw new InvalidOperationException("That advice request is no longer available.");
             affectedDay = advice.Day;
-            if (advice.ParticipantId != author.Id) throw new UnauthorizedAccessException("You can only change your own advice requests.");
+            if (advice.ParticipantId != authorId) throw new UnauthorizedAccessException("You can only change your own advice requests.");
             var publishHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(story)));
             if (target == "published" && (advice.Status is "published" or "withdrawn") && advice.PublishHash == publishHash) return;
             if (advice.Status == target && target != "published") return;
@@ -216,7 +216,7 @@ public sealed partial class LongevitymaxxingChallengeService
             }
             transaction.Commit();
         });
-        return GetAdviceMutationState(request.AccessToken, author.Id, affectedDay, now);
+        return GetAdviceMutationState(request.AccessToken, authorId, affectedDay, now);
     }
 
     private LongevitymaxxingParticipantState GetAdviceMutationState(string token, string participantId, int day, DateTimeOffset now)
