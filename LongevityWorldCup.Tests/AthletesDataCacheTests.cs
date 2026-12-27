@@ -98,6 +98,39 @@ public sealed class AthletePublicationTests
     }
 
     [Fact]
+    public void PublishedVoteDoesNotHideAnInterveningRosterWrite()
+    {
+        using var factory = new TestWebApplicationFactory();
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var database = factory.Services.GetRequiredService<DatabaseManager>();
+        // Deliver notifications explicitly so both writes precede the second refresh.
+        database.DatabaseChanged -= athletes.OnDatabaseChanged;
+        athletes.OnDatabaseChanged();
+        var subject = athletes.GetPublicLeaderboard().Athletes.First(a => a.Source["ProfileImageId"] is not null);
+        var slug = subject.Row.Slug;
+        var imageId = subject.Source["ProfileImageId"]!.GetValue<string>();
+
+        Assert.True(athletes.TryAddAgeGuess(slug, imageId, 40));
+        var afterVote = athletes.GetPublicLeaderboard();
+        athletes.OnDatabaseChanged();
+        Assert.Same(afterVote, athletes.GetPublicLeaderboard());
+
+        database.Run(connection =>
+        {
+            using var write = connection.CreateCommand();
+            write.CommandText = "UPDATE Athletes SET Placements='[7]' WHERE Key=@slug";
+            write.Parameters.AddWithValue("@slug", slug);
+            write.ExecuteNonQuery();
+        });
+        Assert.True(athletes.TryAddAgeGuess(slug, imageId, 56));
+        athletes.OnDatabaseChanged();
+        var updated = athletes.GetAthleteSnapshot(slug)!;
+        Assert.Equal(7, updated["Placements"]![0]!.GetValue<int>());
+        Assert.Equal(48d, updated["CrowdAge"]!.GetValue<double>());
+        Assert.Equal(2, updated["CrowdCount"]!.GetValue<int>());
+    }
+
+    [Fact]
     public void CrowdAgeAnnouncementsHaveTheCurrentAgeBeforeTheFirstBadgeRefresh()
     {
         var clock = new RosterClock();
@@ -154,28 +187,43 @@ public sealed class AthletePublicationTests
     [Fact]
     public async Task ConcurrentReadersShareTheFieldUntilTheUtcDateOrRosterChanges()
     {
-        using var factory = new TestWebApplicationFactory();
+        var clock = new RosterClock { Now = new(2026, 12, 31, 23, 59, 59, TimeSpan.Zero) };
+        using var factory = FactoryAt(clock);
         var source = factory.Services.GetRequiredService<IAthleteSnapshotProvider>();
-        var day = new DateTime(2026, 12, 31, 0, 0, 0, DateTimeKind.Utc);
+        var day = clock.Now.UtcDateTime.Date;
         var reads = await Task.WhenAll(Enumerable.Range(0, 8)
             .Select(hour => Task.Run(() => source.GetPublicLeaderboard(day.AddHours(hour)))));
         Assert.All(reads, field => Assert.Same(reads[0], field));
 
         var first = reads[0].Athletes.First(a => a.Stats.ChronoAge.HasValue);
-        var tomorrow = source.GetPublicLeaderboard(day.AddDays(1));
+        Assert.Same(reads[0], source.GetPublicLeaderboard());
+        clock.Now = clock.Now.AddSeconds(1);
+        var tomorrow = source.GetPublicLeaderboard();
+        Assert.Equal(day.AddDays(1), tomorrow.AsOf);
+        var (tag, published) = source.GetLeaderboardIfChanged(tomorrow.AsOf, null);
+        Assert.Same(tomorrow, published);
+        Assert.Null(source.GetLeaderboardIfChanged(tomorrow.AsOf, tag).Board);
         var next = tomorrow.Athletes.Single(a => a.Row.Slug == first.Row.Slug);
         Assert.True(next.Stats.ChronoAge > first.Stats.ChronoAge);
+        var directory = tomorrow.Standings.SocialDirectory;
+        var social = directory.Single(row => row.Slug == first.Row.Slug);
+        Assert.Equal(next.Row.Rank, social.CurrentRank);
+        Assert.Equal(Math.Round(next.Stats.ChronoAge!.Value, 2), social.ChronoAge);
         var images = factory.Services.GetRequiredService<AthleteOgImageService>();
         Assert.True(images.TryGetCurrentPayload(tomorrow, next.Row.Slug, null, out var originalCard));
 
         var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        Assert.Same(directory, athletes.GetAthletesForX());
         athletes.UpdateAthletesJsonInPlace(row =>
         {
             if (row["AthleteSlug"]?.GetValue<string>() == first.Row.Slug) row["DisplayName"] = "Updated name";
         });
-        var revised = source.GetPublicLeaderboard(day.AddDays(1));
+        var revised = source.GetPublicLeaderboard();
+        Assert.Same(revised, source.GetLeaderboardIfChanged(tomorrow.AsOf, tag).Board);
         Assert.Equal("Updated name", revised.Athletes.Single(a => a.Row.Slug == first.Row.Slug).Row.DisplayName);
         Assert.NotEqual("Updated name", next.Source["DisplayName"]?.GetValue<string>());
+        Assert.Equal("Updated name", revised.Standings.SocialDirectory.Single(row => row.Slug == first.Row.Slug).Name);
+        Assert.NotEqual("Updated name", social.Name);
         Assert.True(images.TryGetCurrentPayload(revised, next.Row.Slug, null, out var updatedCard));
         Assert.Equal("Updated name", updatedCard.Name);
         Assert.NotEqual(originalCard.Signature, updatedCard.Signature);

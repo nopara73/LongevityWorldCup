@@ -789,6 +789,47 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Fact]
+    public async Task GuessStage_FocusStaysVisibleWhenTheViewportReturnsToItsSizeWithinOneFrame()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 1280, Height = 900 }
+        });
+        await context.RouteAsync("**/api/data/athletes*", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = "[]"
+        }));
+        // A child viewport lets us change height twice in one turn of the browser event loop.
+        var page = await context.NewPageAsync();
+        await page.RouteAsync("**/resize-test", route => route.FulfillAsync(new()
+        {
+            ContentType = "text/html",
+            Body = """<body style="margin:0"><iframe name="round" width="1280" height="480" style="border:none" src="/leaderboard?search=stage-input-test"></iframe>"""
+        }));
+        await page.GotoAsync("/resize-test");
+        var round = page.Frame("round")!;
+        await round.EvaluateAsync("() => { document.documentElement.style.fontSize = '200%'; }");
+        await round.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageA, slug = "stage-input-test", showSkipAll = false });
+        await round.Locator("#gmaEntry").FillAsync("37");
+        var submit = round.Locator("#guessAgeContainer .gma-btn--primary");
+        await submit.EvaluateAsync("""
+            async button => {
+                await document.fonts.ready;
+                await new Promise(resolve => {
+                    const observer = new ResizeObserver(() => { observer.disconnect(); resolve(); });
+                    observer.observe(button.closest('.modal-content'));
+                });
+                frameElement.height = 900;
+                button.focus();
+                frameElement.height = 480;
+            }
+            """);
+        await Assertions.Expect(submit).ToBeFocusedAsync();
+        await Assertions.Expect(submit).ToBeInViewportAsync(new() { Ratio = 1 });
+    }
+
+    [Fact]
     public async Task GuessStage_InterruptedTouchKeepsTheEntryAndDoesNotArmSubmit()
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()

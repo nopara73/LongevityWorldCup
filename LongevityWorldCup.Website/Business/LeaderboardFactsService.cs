@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -72,13 +73,30 @@ public sealed class LeaderboardFactsService(
         // One captured dataset drives both the order and its displayed facts. Rebuild on
         // actual data changes or a UTC date boundary, never on an arbitrary cache timeout.
         var day = asOf?.Date ?? _clock.GetUtcNow().UtcDateTime.Date;
-        var (tag, source) = athletes.GetAthletesIfChanged(_snapshot?.AsOf == day ? _sourceETag : null);
-        if (source is null) return _snapshot!;
-        var stats = PhenoStatsCalculator.BuildAll(source, day);
-        var leaderboard = LeaderboardSnapshotBuilder.Build(AthleteDataService.BuildRankingsOrder(stats), source, SiteBaseUrl);
-        _snapshot = new FactsSnapshot(source, leaderboard, stats, day);
+        var (tag, board) = athletes.GetLeaderboardIfChanged(day, _snapshot?.AsOf == day ? _sourceETag : null);
+        if (board is null) return _snapshot!;
+
+        // Keep the two-decimal facts format, but use the exact order of each
+        // published league. Rounding must never choose the winner of a tie.
+        var leaderboard = new LeaderboardSnapshot(board.Athletes.Select(FactsRow).ToList().AsReadOnly());
+        var views = LeaderboardViewCatalog.Views.ToDictionary(view => view.Slug,
+            view => board.Order(view.Slug).Select(a => leaderboard.Rows[a.Row.Rank - 1]).ToList().AsReadOnly());
+        _snapshot = new FactsSnapshot(board.Source, leaderboard, board.Standings.Scores, day, views);
         _sourceETag = tag;
         return _snapshot;
+    }
+
+    private static LeaderboardSnapshotRow FactsRow(PublicAthlete athlete)
+    {
+        var scores = ScoredRoster.RoundedScores(athlete.Stats, athlete.Row.EffectiveAgeReductionYears ?? 0);
+        return athlete.Row with
+        {
+            ChronologicalAge = scores.ChronologicalAge,
+            LowestPhenoAge = scores.LowestPhenoAge,
+            LowestBortzAge = scores.LowestBortzAge,
+            EffectiveAgeReductionYears = scores.AgeDifference,
+            OrderValues = ReadOnlyDictionary<string, LeaderboardOrderValue>.Empty
+        };
     }
 
     public LeaderboardFactsDocument GetLeaderboardMarkdown() => Locked(() => BuildLeaderboardMarkdown(GetSnapshot()));
@@ -95,7 +113,7 @@ public sealed class LeaderboardFactsService(
         AppendDefinitions(sb, snapshot, includesCurrentAgeComparison: true);
         foreach (var view in LeaderboardViewCatalog.Views)
         {
-            var rows = LeaderboardViewCatalog.SelectRows(view.HtmlPath, snapshot.Leaderboard.Rows, snapshot.Stats);
+            var rows = snapshot.Views[view.Slug];
             sb.AppendLine($"## {view.Name}");
             sb.AppendLine();
             sb.AppendLine(view.Rules);
@@ -115,7 +133,7 @@ public sealed class LeaderboardFactsService(
         if (view is null) return null;
         snapshot ??= GetSnapshot();
         if (view.Slug == "ultimate") return BuildLeaderboardMarkdown(snapshot);
-        var rows = LeaderboardViewCatalog.SelectRows(view.HtmlPath, snapshot.Leaderboard.Rows, snapshot.Stats);
+        var rows = snapshot.Views[view.Slug];
         var sb = new StringBuilder($"# {view.Name}\n\n");
         sb.AppendLine($"Canonical HTML source: {SiteBaseUrl}{view.HtmlPath}");
         sb.AppendLine();
@@ -169,7 +187,7 @@ public sealed class LeaderboardFactsService(
         sb.AppendLine("| --- | ---: | ---: | ---: | --- |");
         foreach (var view in LeaderboardViewCatalog.Views)
         {
-            var rows = LeaderboardViewCatalog.SelectRows(view.HtmlPath, snapshot.Leaderboard.Rows, snapshot.Stats);
+            var rows = snapshot.Views[view.Slug];
             var rank = rows.Select((candidate, index) => (candidate.Slug, Rank: index + 1)).FirstOrDefault(item => item.Slug == row.Slug).Rank;
             if (rank == 0) continue;
             sb.AppendLine($"| {view.Name} | {rank} | {rows.Count} | {Number(LeaderboardViewCatalog.Metric(view.HtmlPath, row, stats), signed: true)} | {SiteBaseUrl}{view.HtmlPath} |");
@@ -259,7 +277,8 @@ public sealed class LeaderboardFactsService(
         .Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal).Trim();
 
     internal sealed record FactsSnapshot(JsonArray Athletes, LeaderboardSnapshot Leaderboard,
-        IReadOnlyDictionary<string, PhenoStatsCalculator.Result> Stats, DateTime AsOf);
+        IReadOnlyDictionary<string, PhenoStatsCalculator.Result> Stats, DateTime AsOf,
+        IReadOnlyDictionary<string, ReadOnlyCollection<LeaderboardSnapshotRow>> Views);
 }
 
 public sealed record LeaderboardFactsDocument(string Markdown, DateTimeOffset? LastModifiedUtc);

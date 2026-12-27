@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
+using Microsoft.Data.Sqlite;
 
 namespace LongevityWorldCup.Website.Business;
 
@@ -16,12 +17,15 @@ public partial class AthleteDataService
 
     private volatile RosterRead? _lastRosterRead;
 
-    private long ReadRosterRevision() => _db.Run(sqlite =>
+    private long ReadRosterRevision() => _db.Run(sqlite => ReadRosterRevision(sqlite, null));
+
+    private static long ReadRosterRevision(SqliteConnection sqlite, SqliteTransaction? transaction)
     {
         using var command = sqlite.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT Revision FROM RosterRevision WHERE Id = 1";
         return (long)command.ExecuteScalar()!;
-    });
+    }
 
     private void NotifyAthletesChanged()
     {
@@ -32,7 +36,8 @@ public partial class AthleteDataService
         catch
         {
             // A failed Badge recalculation must be retried on the next notification.
-            _lastRosterRead = null;
+            lock (_athletesJsonLock)
+                _lastRosterRead = null;
             throw;
         }
     }
@@ -42,34 +47,42 @@ public partial class AthleteDataService
     private Func<string, string>? _eventFeedNames;
     private (DateTime Day, Lazy<PublicLeaderboardSnapshot> Board)? _leaderboard;
 
-    PublicLeaderboardSnapshot IAthleteSnapshotProvider.GetPublicLeaderboard(DateTime day) =>
-        GetPublicLeaderboard(day);
+    PublicLeaderboardSnapshot IAthleteSnapshotProvider.GetPublicLeaderboard(DateTime? asOfUtc) =>
+        GetPublicLeaderboard(asOfUtc);
 
-    internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime day)
+    internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime? asOfUtc = null)
     {
-        day = day.Date;
+        var day = (asOfUtc ?? _clock.GetUtcNow().UtcDateTime).Date;
         Lazy<PublicLeaderboardSnapshot> board;
         lock (_athletesJsonLock)
-        {
-            if (_leaderboard is { } current && current.Day == day)
-            {
-                board = current.Board;
-            }
-            else
-            {
-                // Capture both lists together. Score once outside the lock, even
-                // when several requests arrive just after a reload or midnight.
-                board = CaptureLeaderboard(day);
-                _leaderboard = (day, board);
-            }
-        }
+            board = PublishedLeaderboardLocked(day);
         return board.Value;
     }
 
-    private Lazy<PublicLeaderboardSnapshot> CaptureLeaderboard(DateTime day)
+    (string ETag, PublicLeaderboardSnapshot? Board) IAthleteSnapshotProvider.GetLeaderboardIfChanged(
+        DateTime day, string? knownETag)
     {
+        string tag;
+        Lazy<PublicLeaderboardSnapshot> board;
+        lock (_athletesJsonLock)
+        {
+            tag = GetAthletesJson().ETag;
+            if (tag == knownETag) return (tag, null);
+            board = PublishedLeaderboardLocked(day.Date);
+        }
+        return (tag, board.Value);
+    }
+
+    private Lazy<PublicLeaderboardSnapshot> PublishedLeaderboardLocked(DateTime day)
+    {
+        if (_leaderboard is { } current && current.Day == day) return current.Board;
+
+        // Capture both lists together. Score once outside the lock, even
+        // when several requests arrive just after a reload or midnight.
         var (active, archived) = GetRosterSnapshot();
-        return new(() => new PublicLeaderboardSnapshot(active, day, archived));
+        var board = new Lazy<PublicLeaderboardSnapshot>(() => new(active, day, archived));
+        _leaderboard = (day, board);
+        return board;
     }
 
     internal (JsonArray Active, JsonArray Archived) GetRosterSnapshot()
