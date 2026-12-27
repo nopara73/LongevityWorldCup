@@ -30,19 +30,19 @@ internal sealed partial class PluginQueries
         if (year != null && (args.Optional("view") is not ("improvement" or "bortz-improvement") || year > today.Year))
             throw new PluginInputException("Year is available only for improvement views through the current year.");
 
-        // The service returns a private copy. Restrict it before computing scores and ranks.
-        var source = athletes.GetAthletesSnapshot();
-        if (year.HasValue)
-        {
-            var prefix = year.Value.ToString(CultureInfo.InvariantCulture) + "-";
-            foreach (var athlete in source.OfType<JsonObject>())
-                if (athlete["Biomarkers"] is JsonArray tests)
-                    for (var i = tests.Count - 1; i >= 0; i--)
-                        if (tests[i] is not JsonObject panel || LeaderboardFactsService.ResultDate(panel)?.StartsWith(prefix, StringComparison.Ordinal) != true)
-                            tests.RemoveAt(i);
-        }
-        var field = new PublicLeaderboardSnapshot(source, today, athletes.GetArchivedProfiles());
-        return (field, year, today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        var asOf = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (!year.HasValue) return (athletes.GetPublicLeaderboard(today), null, asOf);
+
+        // A year filter removes panels. Apply it only to a private copy.
+        var (source, archived) = athletes.GetRosterSnapshot();
+        var prefix = year.Value.ToString(CultureInfo.InvariantCulture) + "-";
+        foreach (var athlete in source.OfType<JsonObject>())
+            if (athlete["Biomarkers"] is JsonArray tests)
+                for (var i = tests.Count - 1; i >= 0; i--)
+                    if (tests[i] is not JsonObject panel || LeaderboardFactsService.ResultDate(panel)?.StartsWith(prefix, StringComparison.Ordinal) != true)
+                        tests.RemoveAt(i);
+        var field = new PublicLeaderboardSnapshot(source, today, archived);
+        return (field, year, asOf);
     }
 
     private Ranking SelectRanking(JsonElement args)

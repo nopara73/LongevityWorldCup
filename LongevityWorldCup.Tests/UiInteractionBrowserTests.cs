@@ -269,7 +269,8 @@ public sealed class UiInteractionBrowserTests(
             await Assertions.Expect(storyLinks.First).ToBeVisibleAsync();
             await page.Locator("#closeAthleteDetailsModal").FocusAsync();
             await page.Keyboard.PressAsync("Shift+Tab");
-            Assert.True(await page.EvaluateAsync<bool>("!!document.activeElement.closest('#detailsModal')"));
+            Assert.True(await page.EvaluateAsync<bool>("!!document.activeElement.closest('#detailsModal')"),
+                await FocusDiagnosticsAsync(page));
             await WaitForVisibleFocusAsync(page);
             await page.Keyboard.PressAsync("Tab");
             Assert.True(await page.EvaluateAsync<bool>("document.activeElement.matches('#closeAthleteDetailsModal, #stickyCloseBtn')"),
@@ -341,6 +342,35 @@ public sealed class UiInteractionBrowserTests(
             await Assertions.Expect(page.Locator("#athleteLeaderboard tr[data-athlete-name]:visible")).ToHaveCountAsync(7);
         }
         finally { release.TrySetResult(); }
+    }
+
+    [Theory]
+    [InlineData(390, false)]
+    [InlineData(1440, true)]
+    public async Task Profile_KeyboardFocusSurvivesThePinnedHeaderHandoff(int width, bool reduced)
+    {
+        await using var context = await NewContextAsync(width, 900, reduced);
+        await RouteRivalEventAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/michael-lustgarten");
+        await RevealAthleteStoryAsync(page);
+        var content = page.Locator("#detailsModal .modal-content");
+
+        foreach (var (pinned, inline) in new[]
+        {
+            ("#stickyCloseBtn", "#closeAthleteDetailsModal"),
+            ("#stickyAthleteName", ".athlete-steps .athlete-find"),
+            ("[data-step=next]", ".athlete-steps [data-step=next]")
+        })
+        {
+            await content.EvaluateAsync("e => e.scrollTo({top:e.scrollHeight,behavior:'instant'})");
+            var control = page.Locator("#modalStickyHeader.visible " + pinned);
+            await control.EvaluateAsync("e => e.focus({preventScroll:true})");
+            await Assertions.Expect(control).ToBeFocusedAsync();
+            await content.EvaluateAsync("e => e.scrollTo({top:0,behavior:'instant'})");
+            await Assertions.Expect(page.Locator("#detailsModal .modal-content > " + inline)).ToBeFocusedAsync();
+            await WaitForVisibleFocusAsync(page);
+        }
     }
 
     [Theory]

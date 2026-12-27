@@ -397,10 +397,8 @@ namespace LongevityWorldCup.Website
 
             var athleteDataService = app.Services.GetRequiredService<AthleteDataService>();
             var events = app.Services.GetRequiredService<EventDataService>();
-            var archivedSlugs = athleteDataService.GetArchivedProfiles()
-                .Select(profile => profile!["AthleteSlug"]!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var hiddenMissingAthleteEvents = events.CleanupEventsForMissingAthletes(
-                athleteDataService.GetActiveAthleteSlugs(), archivedSlugs);
+            var (activeSlugs, archivedSlugs) = athleteDataService.GetRosterSlugs();
+            var hiddenMissingAthleteEvents = events.CleanupEventsForMissingAthletes(activeSlugs, archivedSlugs);
             if (hiddenMissingAthleteEvents > 0)
             {
                 app.Logger.LogInformation(

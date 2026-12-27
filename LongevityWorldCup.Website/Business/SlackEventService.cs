@@ -162,7 +162,7 @@ public sealed class SlackEventService : IDisposable
         }
     }
 
-    private string BuildMessage(EventType type, string rawText)
+    internal string BuildMessage(EventType type, string rawText)
     {
         return SlackMessageBuilder.ForEventText(type, rawText, SlugToNameResolve, getEpisodeUrlForSlug: GetEpisodeUrlForSlug, getChronoAgeForSlug: GetChronoAgeForSlug);
     }

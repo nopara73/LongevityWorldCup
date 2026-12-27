@@ -108,30 +108,9 @@ public partial class AthleteDataService
     private void PushAthleteDirectoryToEvents(ScoredRoster standings)
     {
         _eventDataService.SetAthletesForX(standings.BuildAthletesForX());
-        var bioList = new List<(string Slug, double? ChronologicalAge, double? LowestPhenoAge, double? LowestBortzAge)>();
-        foreach (var o in standings.Athletes.OfType<JsonObject>())
-        {
-            var slug = o["AthleteSlug"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(slug)) continue;
-
-            double? chrono = null;
-            double? pheno = null;
-            double? bortz = null;
-
-            if (o["ChronoAge"] is JsonValue chronoVal && chronoVal.TryGetValue<double>(out var chronoOut))
-                chrono = chronoOut;
-            else if (o["ChronologicalAge"] is JsonValue chronologicalAgeVal && chronologicalAgeVal.TryGetValue<double>(out var chronologicalAgeOut))
-                chrono = chronologicalAgeOut;
-
-            if (o["LowestPhenoAge"] is JsonValue phenoVal && phenoVal.TryGetValue<double>(out var phenoOut))
-                pheno = phenoOut;
-
-            if (o["LowestBortzAge"] is JsonValue bortzVal && bortzVal.TryGetValue<double>(out var bortzOut))
-                bortz = bortzOut;
-
-            bioList.Add((slug, chrono, pheno, bortz));
-        }
-
-        _eventDataService.SetAthleteBio(bioList);
+        // At startup and on file reload the public JSON has not yet been
+        // enriched by the Badge service. The standings already have the ages.
+        _eventDataService.SetAthleteBio(standings.Scores.Values.Select(score =>
+            (score.Slug, score.ChronoAge, score.LowestPhenoAge, score.LowestBortzAge)).ToArray());
     }
 }
