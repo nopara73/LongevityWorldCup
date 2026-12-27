@@ -346,9 +346,10 @@ public sealed partial class EventDataService : IDisposable
             return;
         }
 
-        var claimed = ClaimPendingCustomEvents(processedColumn);
-        foreach (var (id, rawText, visibleOnWebsite) in claimed)
+        foreach (var id in GetPendingCustomEventIds(processedColumn))
         {
+            if (ClaimCustomEvent(id, processedColumn) is not { } post) continue;
+            var (rawText, visibleOnWebsite) = post;
             var retryKey = $"{id}:{processedColumn}";
 
             _log.LogInformation(
@@ -421,58 +422,37 @@ public sealed partial class EventDataService : IDisposable
         }
     }
 
-    private List<(string Id, string Text, bool VisibleOnWebsite)> ClaimPendingCustomEvents(string processedColumn)
+    private List<string> GetPendingCustomEventIds(string processedColumn) => _db.Run(sqlite =>
     {
-        return _db.Run(sqlite =>
-        {
-            using var tx = sqlite.BeginTransaction();
-            using var selectCmd = sqlite.CreateCommand();
-            selectCmd.Transaction = tx;
-            selectCmd.CommandText =
-                $"SELECT Id, Text, VisibleOnWebsite FROM Events WHERE {DeliverableCustomEvent} AND {processedColumn} = 0 ORDER BY OccurredAt ASC;";
-            BindPublicationCutoff(selectCmd);
+        using var cmd = sqlite.CreateCommand();
+        cmd.CommandText = $"SELECT Id FROM Events WHERE {DeliverableCustomEvent} AND {processedColumn} = 0 ORDER BY OccurredAt, Id;";
+        BindPublicationCutoff(cmd);
+        var ids = new List<string>();
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+            ids.Add(reader.GetString(0));
+        return ids;
+    });
 
-            var claimed = new List<(string Id, string Text, bool VisibleOnWebsite)>();
-            using var reader = selectCmd.ExecuteReader();
-            var pending = new List<(string Id, string Text, bool VisibleOnWebsite)>();
-            while (reader.Read())
-                pending.Add((reader.GetString(0), reader.GetString(1), reader.GetInt32(2) != 0));
-
-            if (pending.Count > 0)
-            {
-                using var claimCmd = sqlite.CreateCommand();
-                claimCmd.Transaction = tx;
-                claimCmd.CommandText = $"UPDATE Events SET {processedColumn} = 2 WHERE Id = @id AND {processedColumn} = 0;";
-                var pId = claimCmd.Parameters.Add("@id", SqliteType.Text);
-
-                foreach (var (id, text, visibleOnWebsite) in pending)
-                {
-                    pId.Value = id;
-                    if (claimCmd.ExecuteNonQuery() == 1)
-                        claimed.Add((id, text, visibleOnWebsite));
-                }
-            }
-
-            tx.Commit();
-            return claimed;
-        });
-    }
-
-    public bool TryClaimPendingCustomEventForDispatch(string id, SocialPlatform platform)
-    {
-        if (string.IsNullOrWhiteSpace(id))
-            return false;
-
-        var processedColumn = GetProcessedColumn(platform);
-        return _db.Run(sqlite =>
+    // Claim just before sending. If a worker stops during a request, later
+    // announcements stay pending and the in-flight one cannot be sent twice.
+    private (string Text, bool VisibleOnWebsite)? ClaimCustomEvent(string id, string processedColumn) =>
+        _db.Run<(string, bool)?>(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = $"UPDATE Events SET {processedColumn} = 2 WHERE Id = @id AND {DeliverableCustomEvent} AND {processedColumn} = 0;";
+            cmd.CommandText = $"""
+                UPDATE Events SET {processedColumn} = 2
+                WHERE Id = @id AND {DeliverableCustomEvent} AND {processedColumn} = 0
+                RETURNING Text, VisibleOnWebsite;
+                """;
             cmd.Parameters.AddWithValue("@id", id);
             BindPublicationCutoff(cmd);
-            return cmd.ExecuteNonQuery() == 1;
+            using var reader = cmd.ExecuteReader();
+            return reader.Read() ? (reader.GetString(0), reader.GetInt32(1) != 0) : null;
         });
-    }
+
+    public bool TryClaimPendingCustomEventForDispatch(string id, SocialPlatform platform) =>
+        !string.IsNullOrWhiteSpace(id) && ClaimCustomEvent(id, GetProcessedColumn(platform)) is not null;
 
     public void FinalizeClaimedCustomEventForDispatch(string id, SocialPlatform platform, bool succeeded)
     {

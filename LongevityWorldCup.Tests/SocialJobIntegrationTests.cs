@@ -1145,6 +1145,34 @@ public sealed class SocialJobIntegrationTests
     }
 
     [Fact]
+    public void ImmediateDispatchClaimsOnlyThePostItIsSending()
+    {
+        Action? duringFirstSend = null;
+        using var fixture = SocialJobFixture.Create(onFacebookRequest: () => duringFirstSend?.Invoke());
+        var now = DateTime.UtcNow;
+        var first = fixture.InsertEvent(EventType.CustomEvent, "First\n\nIn flight.", now.AddMinutes(-1), facebookProcessed: 0);
+        var next = fixture.InsertEvent(EventType.CustomEvent, "Next\n\nStill queued.", now, facebookProcessed: 0);
+        var claimedByDailyJob = false;
+        duringFirstSend = () =>
+        {
+            duringFirstSend = null;
+            claimedByDailyJob = fixture.Events.TryClaimPendingCustomEventForDispatch(next, SocialPlatform.Facebook);
+        };
+
+        fixture.Events.DispatchPendingEvents();
+
+        Assert.True(claimedByDailyJob);
+        Assert.Single(fixture.FacebookRequests);
+        Assert.Equal((1, null), fixture.ReadPlatformState(first, "Facebook"));
+        Assert.Equal((2, null), fixture.ReadPlatformState(next, "Facebook"));
+
+        fixture.Events.FinalizeClaimedCustomEventForDispatch(next, SocialPlatform.Facebook, succeeded: false);
+        fixture.Events.DispatchPendingEvents();
+        Assert.Equal(2, fixture.FacebookRequests.Count);
+        Assert.Equal((1, null), fixture.ReadPlatformState(next, "Facebook"));
+    }
+
+    [Fact]
     public void ImmediateCustomDispatch_SuccessClearsStaleSkipReason()
     {
         using var fixture = SocialJobFixture.Create(facebookSendSucceeds: true);
