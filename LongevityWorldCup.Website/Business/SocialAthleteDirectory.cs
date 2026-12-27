@@ -46,6 +46,9 @@ internal sealed class SocialAthleteDirectory
 
     public string NameForX(string slug) => Name(slug, SocialPlatform.X);
     public string NameForThreads(string slug) => Name(slug, SocialPlatform.Threads);
+    public bool CanMentionOnInstagram(string slug) => _bySlug.GetValueOrDefault(slug)?.MentionFor(SocialPlatform.Instagram) is not null;
+    public string NameForInstagram(string slug) => Name(slug, SocialPlatform.Instagram);
+    public string NameForWebPush(string slug) => _bySlug.TryGetValue(slug, out var athlete) ? athlete.Name : slug.Replace('_', ' ');
     public string DisplayName(string slug) => Name(slug, null);
 
     private string Name(string slug, SocialPlatform? platform)

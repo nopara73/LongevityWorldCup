@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -30,11 +29,7 @@ public sealed class NostrAnnouncementService(
             var candidates = athletes.ReadPublishedEvents(() => deliveries.GetPending(Platform, customOnly, now));
             if (candidates.Count == 0) return;
 
-            var snapshot = athletes.GetAthletesForX();
-            messageComposer.SetAthletesForThreads(snapshot);
-            var names = snapshot.ToDictionary(x => x.Slug, x => x.Name, StringComparer.OrdinalIgnoreCase);
-            string ResolveName(string slug) => names.TryGetValue(slug, out var name) && !string.IsNullOrWhiteSpace(name)
-                ? name : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(slug.Replace('_', ' ').Replace('-', ' '));
+            var directory = athletes.GetSocialDirectory();
 
             foreach (var pending in candidates)
             {
@@ -62,7 +57,7 @@ public sealed class NostrAnnouncementService(
                     var json = pending.RecordJson;
                     if (json is null)
                     {
-                        var prepared = await BuildEventAsync(item, ResolveName, ct);
+                        var prepared = await BuildEventAsync(item, directory, ct);
                         if (prepared is null)
                         {
                             deliveries.Skip(Platform, item.Id, SocialEventSkipReason.EmptyMessage.ToString(), now);
@@ -95,7 +90,7 @@ public sealed class NostrAnnouncementService(
         finally { _dispatchGate.Release(); }
     }
 
-    private async Task<NostrEvent?> BuildEventAsync(EventItem item, Func<string, string> resolveName, CancellationToken ct)
+    private async Task<NostrEvent?> BuildEventAsync(EventItem item, SocialAthleteDirectory directory, CancellationToken ct)
     {
         string text;
         string? imageUrl = null;
@@ -103,7 +98,7 @@ public sealed class NostrAnnouncementService(
         var tags = new List<string[]> { new[] { "t", "longevity" }, new[] { "t", "geroscience" } };
         if (item.Type == EventType.CustomEvent)
         {
-            var plan = CustomEventSocialComposer.BuildPlan(item.Id, item.Text, NostrProtocol.MaxCharacters, resolveName,
+            var plan = CustomEventSocialComposer.BuildPlan(item.Id, item.Text, NostrProtocol.MaxCharacters, directory.DisplayName,
                 includeEventUrl: item.VisibleOnWebsite);
             var artwork = CustomEventArtwork.ForLinkedPage(item.Text);
             text = artwork?.Credit?.ApplyNostrMention(plan.PostText, tags) ?? plan.PostText;
@@ -114,14 +109,14 @@ public sealed class NostrAnnouncementService(
                 // A public image already referenced by a signed note must not change when
                 // another platform renders the same Event using different mention handles.
                 var imageKey = "nostr-" + item.Id + "-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(alt)))[..16];
-                var image = await images.RenderAsync(imageKey, item.Text, resolveName, ct, useLinkedArtwork: plan.Mode == CustomEventPostMode.Artwork)
+                var image = await images.RenderAsync(imageKey, item.Text, directory.DisplayName, ct, useLinkedArtwork: plan.Mode == CustomEventPostMode.Artwork)
                     ?? throw new InvalidOperationException("NostrImageUnavailable");
                 imageUrl = image.PublicUrl;
             }
         }
         else
         {
-            text = messageComposer.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite, resolveName) ?? "";
+            text = messageComposer.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite, directory, directory.DisplayName) ?? "";
             if (string.IsNullOrWhiteSpace(text)) return null;
             if (item.Type == EventType.AthleteCountMilestone && EventHelpers.TryExtractAthleteCount(item.Text, out var count)
                 && memes.TryGetMeme(count, out var meme))

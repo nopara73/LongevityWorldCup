@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using LongevityWorldCup.Website.Tools;
 
@@ -27,18 +26,13 @@ public sealed class InstagramAnnouncementService(
             var (candidates, spotlights) = athletes.ReadPublishedEvents(() => Candidates(customOnly, now));
             if (candidates.Count == 0) return;
 
-            var snapshot = athletes.GetAthletesForX();
-            var names = snapshot.ToDictionary(x => x.Slug, x => x.Name, StringComparer.OrdinalIgnoreCase);
-            string ResolveName(string slug) => names.TryGetValue(slug, out var name) && !string.IsNullOrWhiteSpace(name)
-                ? name : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(slug.Replace('_', ' ').Replace('-', ' '));
-            var mentions = snapshot.ToDictionary(x => x.Slug, x => x.MentionFor(SocialPlatform.Instagram), StringComparer.OrdinalIgnoreCase);
-            string ResolveMention(string slug) => mentions.GetValueOrDefault(slug) ?? ResolveName(slug);
+            var directory = athletes.GetSocialDirectory();
 
             // Preserve the queue's existing order for retries and announcements.
             // New result cards follow those, with a taggable athlete preferred.
             var ordered = candidates.OrderBy(p => spotlights.ContainsKey(p.Event.Id))
                 .ThenByDescending(p => spotlights.TryGetValue(p.Event.Id, out var result) &&
-                    mentions.GetValueOrDefault(result.Slug) is not null);
+                    directory.CanMentionOnInstagram(result.Slug));
             foreach (var pending in ordered)
             {
                 ct.ThrowIfCancellationRequested();
@@ -66,7 +60,7 @@ public sealed class InstagramAnnouncementService(
                     var json = pending.RecordJson;
                     if (json is null)
                     {
-                        var request = await BuildRequestAsync(item, ResolveName, ResolveMention, ct, spotlight);
+                        var request = await BuildRequestAsync(item, directory.DisplayName, directory.NameForInstagram, ct, spotlight);
                         if (request is null)
                         {
                             deliveries.Skip(SocialDeliveryStore.Instagram, item.Id, SocialEventSkipReason.EmptyMessage.ToString(), now);

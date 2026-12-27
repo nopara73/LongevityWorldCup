@@ -26,17 +26,11 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
             var now = time.GetUtcNow();
             store.Prune(now);
             store.EnableAutomaticAnnouncements(now);
-            Dictionary<string, string>? names = null;
+            SocialAthleteDirectory? directory = null;
             string? BuildMessage(EventType type, string text, string id, bool visible)
             {
-                if (names is null)
-                {
-                    var directory = athletes.GetAthletesForX();
-                    messageComposer.SetAthletesForThreads(directory);
-                    names = directory.ToDictionary(a => a.Slug, a => a.Name, StringComparer.OrdinalIgnoreCase);
-                }
-                return messageComposer.TryBuildMessage(type, text, id, visible,
-                    slug => names.TryGetValue(slug, out var name) ? name : slug.Replace('_', ' '));
+                directory ??= athletes.GetSocialDirectory();
+                return messageComposer.TryBuildMessage(type, text, id, visible, directory, directory.NameForWebPush);
             }
 
             string? PreparePayload(PushAnnouncement announcement)
