@@ -3430,9 +3430,12 @@
     }
 
     function medianDuration(events: DashboardEvent[]): string {
-        const values = events.map(e => Number(e.durationMs)).filter(Number.isFinite).sort((a, b) => a - b);
+        const values = events.map(e => e.durationMs)
+            .filter((value): value is number => Number.isFinite(value))
+            .sort((a, b) => a - b);
         if (!values.length) return "-";
-        return ms(values[Math.floor(values.length / 2)] ?? 0);
+        const middle = Math.floor(values.length / 2);
+        return ms(values.length % 2 ? values[middle] : (values[middle - 1]! + values[middle]!) / 2);
     }
 
     function percent(value: number, total: number): string {
