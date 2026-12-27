@@ -940,6 +940,8 @@ function makeGmaMiss(guess, actual) {
 
     function finish(event) {
         event?.preventDefault();
+        // The preference can already match when play starts, before its change event arrives.
+        if (stopped) return;
         stopped = true;
         cancelAnimationFrame(frame);
         if (scene.isConnected) draw(0);
