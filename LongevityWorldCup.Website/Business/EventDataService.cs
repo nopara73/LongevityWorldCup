@@ -164,7 +164,9 @@ public sealed partial class EventDataService : IDisposable
         public DateTime? NextPublicationUtc { get; } = nextPublicationUtc;
         public IReadOnlyDictionary<string, EventItem> Highlights { get; } = highlights;
         public IReadOnlyDictionary<string, string> SlugsById { get; } = highlights.ToDictionary(pair => pair.Value.Id, pair => pair.Key, StringComparer.Ordinal);
-        public string ETag { get; } = $"W/\"{Guid.NewGuid():N}\"";
+        private readonly Lazy<PublicJsonSnapshot> _json = new(() => new(events));
+        internal PublicJsonSnapshot Json => _json.Value;
+        public string ETag => Json.ETag;
     }
 
     private PublicFeedSnapshot _publicFeed = new([], []);

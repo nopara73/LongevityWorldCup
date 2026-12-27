@@ -1,5 +1,3 @@
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
 
@@ -39,27 +37,8 @@ public partial class AthleteDataService
         }
     }
 
-    // The API body and its validator always come from the same publication.
-    // Keep this encoding confined to application/json, matching the MVC formatter.
-    internal sealed class AthleteJson
-    {
-        private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
-        {
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-        };
-
-        internal AthleteJson(JsonArray athletes)
-        {
-            Content = JsonSerializer.SerializeToUtf8Bytes(athletes, Options);
-            ETag = PublicGetCacheHeaders.BuildWeakContentETag(Content);
-        }
-
-        internal byte[] Content { get; }
-        internal string ETag { get; }
-    }
-
-    private AthleteJson? _activeJson;
-    private AthleteJson? _archivedJson;
+    private PublicJsonSnapshot? _activeJson;
+    private PublicJsonSnapshot? _archivedJson;
     private (DateTime Day, Lazy<PublicLeaderboardSnapshot> Board)? _leaderboard;
 
     PublicLeaderboardSnapshot IAthleteSnapshotProvider.GetPublicLeaderboard(DateTime day) =>
@@ -109,7 +88,7 @@ public partial class AthleteDataService
         }
     }
 
-    internal AthleteJson GetAthletesJson(bool archived = false)
+    internal PublicJsonSnapshot GetAthletesJson(bool archived = false)
     {
         lock (_athletesJsonLock)
         {

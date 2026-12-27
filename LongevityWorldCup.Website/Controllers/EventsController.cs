@@ -25,12 +25,6 @@ public sealed class EventsController(EventDataService events) : ControllerBase
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<PublicEventApiDocument>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
-    public IActionResult Get()
-    {
-        var feed = _events.PublicFeed;
-        PublicGetCacheHeaders.Apply(Response, "public,no-cache", 0, feed.ETag);
-        if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, feed.ETag))
-            return StatusCode(StatusCodes.Status304NotModified);
-        return Ok(feed.Events);
-    }
+    public IActionResult Get() =>
+        _events.PublicFeed.Json.ToResult(HttpContext, "public,no-cache", 0);
 }

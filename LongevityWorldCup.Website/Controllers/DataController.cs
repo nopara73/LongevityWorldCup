@@ -76,15 +76,8 @@ namespace LongevityWorldCup.Website.Controllers
         [ApiExplorerSettings(IgnoreApi = true)]
         public IActionResult GetArchivedAthletes() => AthleteSnapshot(_svc.GetAthletesJson(archived: true));
 
-        private IActionResult AthleteSnapshot(AthleteDataService.AthleteJson snapshot)
-        {
-            PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.AthleteSnapshotCacheControl, PublicGetCacheHeaders.AthleteSnapshotMaxAgeSeconds, snapshot.ETag);
-
-            if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, snapshot.ETag))
-                return StatusCode(StatusCodes.Status304NotModified);
-
-            return File(snapshot.Content, "application/json; charset=utf-8");
-        }
+        private IActionResult AthleteSnapshot(PublicJsonSnapshot snapshot) =>
+            snapshot.ToResult(HttpContext, PublicGetCacheHeaders.AthleteSnapshotCacheControl, PublicGetCacheHeaders.AthleteSnapshotMaxAgeSeconds);
 
         /// <summary>
         /// The current top of the Ultimate League, for pages that show a live standings board.
