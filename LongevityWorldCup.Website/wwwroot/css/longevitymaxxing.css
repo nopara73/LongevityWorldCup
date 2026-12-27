@@ -2251,331 +2251,249 @@ body.lmx-checkin-dialog-open{
     }
 }
 
-.lmx-quote-dialog[hidden] {
-    display: none;
-}
-
 .lmx-quote-dialog {
-    position: fixed;
-    inset: 0;
-    z-index: 10000;
-    display: grid;
-    place-items: center;
-    padding: 1rem;
+    --lmx-quote-tone: var(--lmx-category-deep, #3730a3);
+    --lmx-quote-padding: clamp(1rem, 3vw, 1.75rem);
+    container-type: inline-size;
+    width: min(43rem, 100% - 24px);
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    border-radius: var(--lwc-radius-lg);
+    background: var(--lmx-surface);
+    color: var(--lmx-ink);
+    box-shadow: var(--lwc-elevation-4);
 }
 
-.lmx-quote-dialog-backdrop {
-    position: absolute;
-    inset: 0;
-    background: rgba(15, 23, 42, 0.58);
+.lmx-quote-dialog::backdrop {
+    background: var(--lwc-elevation-scrim-solid);
     backdrop-filter: blur(3px);
 }
 
-.lmx-quote-dialog-card {
-    --lmx-quote-accent: var(--lmx-category-accent, #14b8a6);
-    --lmx-quote-accent-deep: var(--lmx-category-deep, #0f766e);
-    --lmx-quote-accent-soft: rgba(var(--lmx-category-soft, 20, 184, 166), 0.10);
-    --lmx-quote-link: var(--lmx-quote-accent-deep);
-    position: relative;
-    z-index: 1;
-    width: min(100%, 43rem);
-    max-height: min(88vh, 34rem);
-    overflow: auto;
-    border: 1px solid rgba(148, 163, 184, 0.28);
-    border-radius: 8px;
-    background: var(--lmx-surface);
-    box-shadow:
-        0 22px 58px rgba(15, 23, 42, 0.30),
-        0 1px 0 rgba(255, 255, 255, 0.70) inset;
-}
-
-.lmx-quote-dialog[data-quote-bucket="mindset"] .lmx-quote-dialog-card {
-    --lmx-quote-accent: #6366f1;
-    --lmx-quote-accent-deep: #3730a3;
-    --lmx-quote-accent-soft: rgba(99, 102, 241, 0.09);
-}
-
 @media (prefers-color-scheme: dark) {
-    .lmx-quote-dialog-card {
-        --lmx-quote-link: color-mix(in srgb, var(--lmx-quote-accent) 42%, var(--lmx-ink));
+    .lmx-quote-dialog {
+        --lmx-quote-tone: color-mix(in srgb, var(--lmx-category-accent, #6366f1) 40%, var(--lmx-ink));
     }
 }
 
-.lmx-quote-dialog-body {
+.lmx-quote-dialog-card {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(15rem, 0.82fr) minmax(0, 1fr);
-    min-height: 23rem;
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-height: min(21rem, 100dvh - 24px);
+    max-height: calc(100dvh - 24px);
+    padding-inline-start: 38%;
+    overflow-wrap: anywhere;
+    background: var(--lmx-surface);
 }
 
-.lmx-quote-portrait-shell {
-    min-width: 0;
-    display: block;
-    background: var(--lmx-inverse-surface);
-    border-right: 0;
+.lmx-quote-dialog-main {
+    display: flex;
+    flex-direction: column;
+    justify-content: safe center;
+    gap: 1rem;
+    padding: var(--lmx-quote-padding);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.lmx-quote-context {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: var(--lwc-type-sm);
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--lmx-quote-tone);
+}
+
+.lmx-quote-context i {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 50%;
+    background: rgba(var(--lmx-category-soft, 99, 102, 241), 0.12);
+}
+
+.lmx-quote-dialog blockquote {
+    margin: 0;
+    color: var(--lmx-ink);
+    font-size: clamp(1.1rem, 2.25vw, 1.32rem);
+    font-weight: 500;
+    line-height: 1.4;
+    text-wrap: balance;
+}
+
+.lmx-quote-dialog blockquote::before {
+    content: "“";
+}
+
+.lmx-quote-dialog blockquote::after {
+    content: "”";
+}
+
+.lmx-quote-source {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
 }
 
 .lmx-quote-portrait {
-    position: relative;
-    min-width: 0;
-    height: 100%;
-    min-height: 23rem;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 38%;
     overflow: hidden;
-    border-radius: 0;
     background: var(--lmx-surface-muted);
 }
 
-.lmx-quote-portrait::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background:
-        linear-gradient(180deg, rgba(15, 23, 42, 0) 48%, rgba(15, 23, 42, 0.24) 100%),
-        linear-gradient(90deg, rgba(15, 23, 42, 0) 72%, rgba(15, 23, 42, 0.12) 100%);
-    pointer-events: none;
-}
-
 .lmx-quote-portrait img {
+    --lwc-portrait-rim: transparent;
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: center;
+    object-position: var(--lwc-portrait-focus);
 }
 
-.lmx-quote-portrait.placeholder img {
-    object-position: center 42%;
-    filter: saturate(0.78);
-}
-
-.lmx-quote-portrait-badge {
-    position: absolute;
-    left: 1rem;
-    bottom: 1rem;
-    z-index: 1;
-    width: 2.8rem;
-    height: 2.8rem;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgba(255, 255, 255, 0.78);
-    border-radius: 8px;
-    background: var(--lmx-quote-accent);
-    color: #ffffff;
-    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.24);
-}
-
-.lmx-quote-portrait-badge i {
-    font-size: 1rem;
-}
-
-.lmx-quote-dialog-main {
-    position: relative;
-    z-index: 0;
-    min-width: 0;
+.lmx-quote-athlete {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-        "quote"
-        "source"
-        "action";
+    justify-items: start;
     align-content: center;
-    align-items: center;
-    gap: 0.9rem;
-    padding: 1.45rem 1.5rem;
-}
-
-.lmx-quote-dialog blockquote {
-    grid-area: quote;
-    position: relative;
-    margin: 0;
-    padding-left: 0.95rem;
-    border-left: 0.28rem solid var(--lmx-quote-accent);
-    color: var(--lmx-ink);
-    font-size: 1.22rem;
-    font-weight: 850;
-    line-height: 1.42;
-    overflow-wrap: anywhere;
-}
-
-.lmx-quote-dialog blockquote::before {
-    content: "";
-    position: absolute;
-    top: -0.45rem;
-    left: 0.3rem;
-    z-index: -1;
-    width: 3.5rem;
-    height: 3.5rem;
-    border-radius: 999px;
-    background: var(--lmx-quote-accent-soft);
-}
-
-.lmx-quote-source {
-    grid-area: source;
     min-width: 0;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45rem 0.55rem;
-    color: var(--lmx-muted);
-    font-size: 0.82rem;
-    font-weight: 800;
-    line-height: 1.35;
 }
 
-.lmx-quote-athlete,
-.lmx-quote-rank,
-.lmx-quote-podcast-link {
-    max-width: 100%;
-    min-height: 2rem;
+.lmx-quote-athlete a,
+.lmx-quote-link {
     display: inline-flex;
     align-items: center;
-    gap: 0.38rem;
-    overflow-wrap: anywhere;
-}
-
-.lmx-quote-source a {
-    color: var(--lmx-ink);
+    min-height: 44px;
+    color: var(--lmx-accent);
+    font-weight: 700;
     text-decoration: none;
 }
 
 .lmx-quote-athlete a {
-    min-height: 2rem;
-    display: inline-flex;
-    align-items: center;
-    color: var(--lmx-quote-link);
-    font-weight: 900;
-}
-
-.lmx-quote-source a:hover {
-    color: var(--lmx-quote-link);
-    text-decoration: underline;
-}
-
-.lmx-quote-source a:focus-visible {
-    outline: 3px solid rgba(0, 188, 212, 0.32);
-    outline-offset: 2px;
+    padding-block: 0.4rem;
+    margin-block: -0.4rem;
+    font-size: var(--lwc-type-body);
+    line-height: 1.25;
 }
 
 .lmx-quote-rank {
-    padding: 0 0.55rem;
-    border: 1px solid var(--lmx-border);
-    border-radius: 999px;
-    background: var(--lmx-surface);
+    min-height: 1.35em;
+    font-size: var(--lwc-type-sm);
+    line-height: 1.35;
     color: var(--lmx-muted);
-    font-size: 0.78rem;
-    line-height: 1.3;
 }
 
-.lmx-quote-rank::before {
-    content: "";
-    width: 0.36rem;
-    height: 0.36rem;
-    flex: 0 0 auto;
-    border-radius: 999px;
-    background: var(--lmx-quote-accent);
+.lmx-quote-dialog a:hover {
+    color: var(--lmx-accent-hover);
+    text-decoration: underline;
 }
 
-.lmx-quote-podcast-link {
-    width: 2.35rem;
-    height: 2.35rem;
-    justify-content: center;
-    border: 1px solid var(--lmx-border);
-    border-radius: 999px;
-    background: var(--lmx-inverse-surface);
-    color: #ffffff !important;
-    text-decoration: none !important;
-}
-
-.lmx-quote-podcast-link:hover {
-    background: var(--lmx-quote-accent-deep);
-    color: #ffffff !important;
-}
-
-.lmx-quote-podcast-link span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-}
-
-.lmx-quote-source-separator {
-    color: var(--lmx-subtle);
+.lmx-quote-dialog :focus-visible {
+    outline: 2px solid var(--lmx-accent);
+    outline-offset: 2px;
 }
 
 .lmx-quote-dialog-actions {
-    grid-area: action;
     display: flex;
-    justify-content: flex-end;
-    margin-top: 0.1rem;
-    padding: 0;
-    border-top: 0;
-    background: transparent;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-inline: var(--lmx-quote-padding);
+    padding-block: 0.85rem;
+    border-top: 1px solid var(--lmx-border);
+    font-size: var(--lwc-type-sm);
+}
+
+.lmx-quote-link {
+    gap: 0.4rem;
+    line-height: 1.25;
+}
+
+.lmx-quote-link i {
+    font-size: 0.8em;
+    flex: 0 0 1.3em;
 }
 
 .lmx-quote-dialog-card .lmx-button {
-    justify-self: end;
-    min-width: 4.8rem;
-    min-height: 2.55rem;
-    background: var(--lmx-quote-accent-deep);
-    color: var(--lmx-on-inverse);
-    box-shadow: 0 8px 18px rgba(15, 23, 42, 0.18);
+    min-width: 5rem;
+    flex: none;
+    padding: 0.55rem 1rem;
+    font-size: var(--lwc-type-body);
 }
 
-.lmx-quote-dialog-card .lmx-button:hover:not(:disabled) {
-    border-color: var(--lmx-quote-accent);
-    background-color: var(--lmx-quote-accent-deep);
-    color: var(--lmx-on-inverse);
-}
-
-@media (max-width: 560px) {
+@media (max-width: 44rem), (max-height: 28rem) {
     .lmx-quote-dialog {
-        padding: 0.75rem;
+        width: min(30rem, 100% - 24px);
     }
 
     .lmx-quote-dialog-card {
-        max-height: min(90vh, 38rem);
-    }
-
-    .lmx-quote-dialog-body {
-        grid-template-columns: 1fr;
         min-height: 0;
-    }
-
-    .lmx-quote-portrait-shell {
-        padding: 0;
-        border-right: 0;
-        border-bottom: 1px solid var(--lmx-border);
-        background: var(--lmx-inverse-surface);
+        padding-inline-start: 0;
     }
 
     .lmx-quote-portrait {
-        height: auto;
-        min-height: 0;
-        aspect-ratio: 16 / 10;
-    }
-
-    .lmx-quote-dialog blockquote {
-        font-size: 1.04rem;
-    }
-
-    .lmx-quote-source {
-        font-size: 0.78rem;
-    }
-
-    .lmx-quote-dialog-main {
-        grid-template-columns: 1fr;
-        gap: 0.8rem;
-        padding: 1rem 0.9rem 0.9rem;
+        position: static;
+        width: 3.8rem;
+        height: 3.8rem;
+        flex: none;
+        border-radius: 50%;
     }
 
     .lmx-quote-dialog-actions {
-        justify-content: stretch;
+        padding-block: 0.65rem;
+    }
+}
+
+@media (max-height: 28rem) {
+    .lmx-quote-dialog {
+        --lmx-quote-padding: 0.85rem;
+        width: min(36rem, 100% - 24px);
+    }
+
+    .lmx-quote-dialog-main {
+        gap: 0.6rem;
+    }
+
+    .lmx-quote-dialog blockquote {
+        font-size: var(--lwc-type-body);
+    }
+}
+
+/* Leave room for enlarged text on narrow screens. */
+@container (max-width: 16rem) {
+    .lmx-quote-dialog-card {
+        --lmx-quote-padding: min(1rem, 5cqi);
+    }
+
+    .lmx-quote-source {
+        flex-direction: column;
+        align-items: start;
+        gap: 0.3rem;
+    }
+
+    .lmx-quote-portrait {
+        width: 64px;
+        height: 64px;
+    }
+
+    .lmx-quote-dialog-actions {
+        gap: 0.4rem;
+        padding-block: 0.4rem;
     }
 
     .lmx-quote-dialog-card .lmx-button {
-        width: 100%;
+        min-width: 0;
+        padding: 0.4rem 0.65rem;
+    }
+
+    .lmx-quote-dialog-card .lmx-button i {
+        display: none;
     }
 }
 

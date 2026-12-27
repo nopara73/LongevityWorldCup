@@ -1,3 +1,16 @@
+interface ChallengeQuote {
+    context: string;
+    text: string;
+    athleteName: string;
+    athleteSlug: string;
+    sourceUrl: string;
+    sourceName: string;
+    kind: "watch" | "read" | "listen";
+    format: string;
+}
+
+declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly ChallengeQuote[]>>;
+
 (function () {
     type HabitKey = "sleep" | "exercise" | "nutrition" | "vices";
     type IdentityScope = "signup" | "edit";
@@ -6,7 +19,6 @@
     type AccessTab = "signup" | "signin";
     type QuoteBucket = HabitKey | "mindset";
     type ButtonWork = () => Promise<void>;
-    type Quote = readonly [text: string, author: string, athleteSlug: string, sourceUrl: string];
     type AnswerTone = "no" | "somewhat" | "yes";
     type CheckInMoment = "complete" | "saved" | "rollback";
 
@@ -642,14 +654,6 @@
         bortzAgeImprovement: number | null;
     }
 
-    interface CheckInQuote {
-        bucket: QuoteBucket;
-        text: string;
-        athleteName: string;
-        athleteSlug: string;
-        youtubeUrl: string;
-    }
-
     interface PhenoAgeApi {
         calculatePhenoAge(values: number[]): number;
     }
@@ -702,115 +706,7 @@
         { key: "nutrition", icon: "fa-bowl-food", title: "Nutrition", text: "Did you do what you reasonably could yesterday to eat in a way you consider healthy?" },
         { key: "vices", icon: "fa-shield-halved", title: "Vices", text: "Were your vices under control yesterday?" }
     ];
-    const LMX_QUOTES: Record<QuoteBucket, readonly Quote[]> = {
-        sleep: [
-            ["Sleep is still a work in progress, immensely better than it's been. Going to sleep at the same time every night, trying to sleep as much as I physically can, that is almost a constant.","Michael Lustgarten","michael_lustgarten","https://youtu.be/KFfGdf20-1g"],
-            ["Sleep quality is immeasurably better, and nothing affects my mental health more than a great night of sleep.","Michael Lustgarten","michael_lustgarten","https://youtu.be/KFfGdf20-1g"],
-            ["Your day obviously starts with what goes on the night before. Be bored, do nothing. No screens, no bright lights. Wind down properly.","Wen Z","wen_z","https://www.youtube.com/watch?v=Bf6c7JE5xX4"],
-            ["Getting good sleep and enough sleep will literally make you way more efficient the next day and every other day after that.","Wen Z","wen_z","https://www.youtube.com/watch?v=Bf6c7JE5xX4"],
-            ["Sleep is probably the weakest part of my approach, but I try to be very consistent with it.","Wen Z","wen_z","https://www.youtube.com/watch?v=Bf6c7JE5xX4"],
-            ["The single most effective thing for my sleep actually was the morning walk: starting the walk first thing in the morning to get the sunlight and get the exercise.","Inka Land","inka_land","https://www.youtube.com/watch?v=KP880OKbYrw"],
-            ["The morning walk is a very important habit for the early day energy levels that I have. It has increased that a lot.","Inka Land","inka_land","https://www.youtube.com/watch?v=KP880OKbYrw"],
-            ["As regular as possible is challenging when there's travel involved or social engagements, but one of the most important parts of sleep hygiene now is to keep that regular bedtime.","HealthOptimisers","healthoptimisers","https://youtu.be/Iwno9u6AHxs"],
-            ["I'd love people to give as much focus to sleep as I have learnt to do. That doesn't need to be with any tools, but to have a sleep routine.","HealthOptimisers","healthoptimisers","https://youtu.be/Iwno9u6AHxs"],
-            ["For me, the focus to sleep is something that should not be underestimated compared to nutrition and all these other things.","HealthOptimisers","healthoptimisers","https://youtu.be/Iwno9u6AHxs"],
-            ["When I get my pattern down and I'm consistent, same time every night, I sleep like a rock.","Richard Heck","richard_heck","https://youtu.be/RaEUPU1Oej4"],
-            ["My sleep schedule is pretty basic. It's just the same time every night, and perfect darkness is really nice.","Richard Heck","richard_heck","https://youtu.be/RaEUPU1Oej4"],
-            ["I definitely like the idea of separating from a device in the evening. If I'm listening to a simple story, I usually will just go right to sleep.","Cher","cher","https://youtu.be/H0kWwC_z2v0"],
-            ["I had a long story of trying to fix a broken sleep. Right now, I finally fixed my sleep.","Max","max","https://www.youtube.com/watch?v=P0H3XvBUte0"],
-            ["I like to have good quality sleep, but I know that it also fluctuates. I just try to optimize as best as I can.","Ilhui","ilhui","https://www.youtube.com/watch?v=qFWWghmFSCc"]
-        ],
-        exercise: [
-            ["I had to put in the work: working out, having a clean diet, getting rid of all the bad things in my life that had been a burden on my body. That allowed me to actually excel.","Keith Blondin","keith_blondin","https://youtu.be/hNpXAXH9bT0"],
-            ["I didn't have any equipment. I was just doing what I could. Then I started seeing some results and just kept building upon that.","Keith Blondin","keith_blondin","https://youtu.be/hNpXAXH9bT0"],
-            ["I think the biggest one is just move. Don't just sit all the time. Don't give an excuse that you're at your desk or you're too busy.","Mel C","mel_c","https://youtu.be/4hFzzMfV2To"],
-            ["It doesn't have to be a big movement to start with. All these small steps count: walking a little more, taking the stairs a little bit.","Mel C","mel_c","https://youtu.be/4hFzzMfV2To"],
-            ["Fifteen minutes would still make a difference rather than zero minutes. To me, movement is very important.","Mel C","mel_c","https://youtu.be/4hFzzMfV2To"],
-            ["You can get a pair of shoes, step outside, and start running. You don't need to go on a health retreat. You don't need to pay thousands of dollars.","HealthOptimisers","healthoptimisers","https://youtu.be/Iwno9u6AHxs"],
-            ["Movement is something that I have done every decade of my life. It's just the most consistent thing that I've always done.","Cher","cher","https://youtu.be/H0kWwC_z2v0"],
-            ["I don't really have a day off where I do absolutely nothing. I feel like it's good to just kind of move every day.","Richard Heck","richard_heck","https://youtu.be/RaEUPU1Oej4"],
-            ["The first and very important principle is consistency. I have to consistently work out, and for five years I did not skip a single workout.","Philipp Schmeing","philipp_schmeing","https://youtu.be/2V-TPK4Ni0g"],
-            ["If you don't have this competitive mindset against yourself a week ago or a month ago, maybe at one point you stop working out altogether.","Philipp Schmeing","philipp_schmeing","https://youtu.be/2V-TPK4Ni0g"],
-            ["If you start working out, it is a good idea to do one set less than to injure yourself.","Philipp Schmeing","philipp_schmeing","https://youtu.be/2V-TPK4Ni0g"],
-            ["I went ahead for 40 or 50 days with zero equipment, using plastic water bottles for dumbbells.","Zdenek Sipek","zdenek_sipek","https://youtu.be/Ma13R7YRcho"],
-            ["It doesn't matter where you come from, what your condition is, or what your age is. You always have an opportunity to be the best version of yourself.","Amandeep","amandeep","https://youtu.be/Wz0nElWOwO0"],
-            ["You don't necessarily have to do fast movements to stress out your heart.","Amandeep","amandeep","https://youtu.be/Wz0nElWOwO0"],
-            ["I do it to 70% of capacity. I reserve 30% of my energy, which I then spread out through the rest of my day.","Amandeep","amandeep","https://youtu.be/Wz0nElWOwO0"],
-            ["If you continue doing the exercise as long as you can, it's maybe more important: the consistency of just having a reserve of it.","Ricardo di Lazzaro Filho","ricardo_di_lazzaro_filho","https://www.youtube.com/watch?v=AMsDDM76wXg"],
-            ["I started an exercise routine by doing five minutes, three times a week, and I slowly built it up.","Richard Heck","richard_heck","https://youtu.be/RaEUPU1Oej4"],
-            ["If your habits take too much willpower, they're probably not going to be long-term sustainable. Keep it in a comfortable range, something attainable for long periods of time.","Angela Buzzeo","angela_buzzeo","https://youtu.be/AY_ZgRqApCE"]
-        ],
-        nutrition: [
-            ["I don't eat perfect at all, but there's a lot of thought that goes into it. Pretty much everything I eat is what I make and pick and hand select.","Cher","cher","https://youtu.be/H0kWwC_z2v0"],
-            ["My espresso is like a treat. I believe there's space for having what you love.","Cher","cher","https://youtu.be/H0kWwC_z2v0"],
-            ["I'm not going to totally deny myself, but I have to control that to work on the body composition I seek to have and maintain.","Cher","cher","https://youtu.be/H0kWwC_z2v0"],
-            ["If I'm going to eat something like that, I'm going to eat something really good. If you're going to eat bad food, limit it to a special occasion.","Richard Heck","richard_heck","https://youtu.be/RaEUPU1Oej4"],
-            ["I've eaten so much good food in the day. If I ate some bad food now, it's not that big of a deal.","Richard Heck","richard_heck","https://youtu.be/RaEUPU1Oej4"],
-            ["I don't subscribe to the idea that you need to have a 100% strict diet, at least not all the time.","Siim Land","siim_land","https://www.youtube.com/watch?v=ogy7l0nka-Y"],
-            ["You can make a healthy diet work even with small amounts of what people would consider unhealthy foods.","Siim Land","siim_land","https://www.youtube.com/watch?v=ogy7l0nka-Y"],
-            ["I believe in flexibility, and I don't believe that rigid lifestyles can help you to a sustainable outcome long term.","Ilhui","ilhui","https://www.youtube.com/watch?v=qFWWghmFSCc"],
-            ["It's the sum of everything: these consistent habits that you have for years, all these little habits that become part of your lifestyle.","Ilhui","ilhui","https://www.youtube.com/watch?v=qFWWghmFSCc"],
-            ["Whole foods, tasty foods, not processed foods, and no sugar. At some point your body realizes: this is good for me.","Philipp Schmeing","philipp_schmeing","https://youtu.be/2V-TPK4Ni0g"],
-            ["Every weekday I'm eating the same thing, but I'm always looking forward to it because for me it tastes great.","Philipp Schmeing","philipp_schmeing","https://youtu.be/2V-TPK4Ni0g"],
-            ["You think if you don't do 110% you die. It's not true. If you do an 80% approach, you're already fine.","Philipp Schmeing","philipp_schmeing","https://youtu.be/2V-TPK4Ni0g"],
-            ["I have a backup strategy where I don't just jump all the way to hot dogs and pizza, but gradually make things easier to eat without sacrificing too much.","Max","max","https://www.youtube.com/watch?v=P0H3XvBUte0"],
-            ["Find rewards that create minor trade-offs, but actually help you keep going long-term, so you don't relapse.","Max","max","https://www.youtube.com/watch?v=P0H3XvBUte0"],
-            ["There are options where you can choose to be healthier. It's just making the right choices.","Mel C","mel_c","https://youtu.be/4hFzzMfV2To"],
-            ["If you do it once in a while, it's okay as long as you don't do it all the time.","Mel C","mel_c","https://youtu.be/4hFzzMfV2To"],
-            ["If you don't understand anything in the label, drop it. It has to be whole foods, or the label has to be understandable.","Amandeep","amandeep","https://youtu.be/Wz0nElWOwO0"]
-        ],
-        vices: [
-            ["The wrong lifestyle decisions I've made were my decisions. Temptations are temptations, but nothing feels better than feeling healthy.","Wen Z","wen_z","https://www.youtube.com/watch?v=Bf6c7JE5xX4"],
-            ["Nothing feels better than waking up and not feeling groggy, not wanting to doom scroll in bed for two hours, and having no fatigue during the day.","Wen Z","wen_z","https://www.youtube.com/watch?v=Bf6c7JE5xX4"],
-            ["When I started doing more sports and more work, you see you are not that efficient in your daily life and you are not performant the next day.","Philipp Schmeing","philipp_schmeing","https://youtu.be/2V-TPK4Ni0g"],
-            ["At some point we realized it's not worth it to have the hangover the next day. The next day is gone.","Philipp Schmeing","philipp_schmeing","https://youtu.be/2V-TPK4Ni0g"],
-            ["If I had one drink, my HRV goes from the 120s to the 50s or 60s. It's a terrible night's sleep for me.","Richard Heck","richard_heck","https://youtu.be/RaEUPU1Oej4"],
-            ["Alcohol is one of the things I've given up over time because I could see it in the data that it's not good for me.","Richard Heck","richard_heck","https://youtu.be/RaEUPU1Oej4"],
-            ["The things they have in common are the things that they don't do. It's the things that they remove.","Dave Pascoe","dave_pascoe","https://youtu.be/b3D1k1-w9K4"],
-            ["Our pace of aging is really based on what we remove rather than what we're adding or what we're doing.","Dave Pascoe","dave_pascoe","https://youtu.be/b3D1k1-w9K4"],
-            ["Getting rid of all the bad things in my life that had been a burden on my body allowed me to actually excel.","Keith Blondin","keith_blondin","https://youtu.be/hNpXAXH9bT0"],
-            ["I have my system and identity going with it. I don't really think about exercising, eating right, junk food, or alcohol. I am in control now.","Zdenek Sipek","zdenek_sipek","https://youtu.be/Ma13R7YRcho"],
-            ["So I guess junk food is a vice, but I've learned to minimize it. I wouldn't say conquer it; I've learned to manage it.","Michael Lustgarten","michael_lustgarten","https://youtu.be/KFfGdf20-1g"],
-            ["If I go completely cold turkey with any junk, it sets me up for one of these binges, and I don't want that. That's the antithesis of optimal health.","Michael Lustgarten","michael_lustgarten","https://youtu.be/KFfGdf20-1g"],
-            ["How do you get off any kind of addiction? You find something better to do.","Richard Heck","richard_heck","https://youtu.be/RaEUPU1Oej4"],
-            ["Find rewards that create minor trade-offs, but actually help you keep going long-term, so you don't relapse.","Max","max","https://www.youtube.com/watch?v=P0H3XvBUte0"]
-        ],
-        mindset: [
-            ["If there is a competitive spirit in you, it never gives up. It always bites back. Once you get bitten by it, it always stays there.","Amandeep","amandeep","https://youtu.be/Wz0nElWOwO0"],
-            ["I hope this story inspires folks who think, because of a chronic condition, life is over. That's not the case. You always have an opportunity.","Amandeep","amandeep","https://youtu.be/Wz0nElWOwO0"],
-            ["If you do not take away money from longevity, you take an asset even more important than money, which is health.","Amandeep","amandeep","https://youtu.be/Wz0nElWOwO0"],
-            ["There's no shortcut with health. It's a long-term game. It's not a sprint; it's a marathon.","Amandeep","amandeep","https://youtu.be/Wz0nElWOwO0"],
-            ["Life is not about perfection. It's about probability. There's nothing certain about life; what we want is to improve the probability.","Amandeep","amandeep","https://youtu.be/Wz0nElWOwO0"],
-            ["If your habits take too much willpower, they're probably not going to be long-term sustainable. Keep it in a comfortable range, something attainable for long periods of time.","Angela Buzzeo","angela_buzzeo","https://youtu.be/AY_ZgRqApCE"],
-            ["It's all a habit and natural, so it's not willpower.","Angela Buzzeo","angela_buzzeo","https://youtu.be/AY_ZgRqApCE"],
-            ["I realized it was just time now to get back to doing those healthier habits again. So I did.","Dave Pascoe","dave_pascoe","https://youtu.be/b3D1k1-w9K4"],
-            ["What's the point of longevity if you're not living your life?","Dave Pascoe","dave_pascoe","https://youtu.be/b3D1k1-w9K4"],
-            ["Someday you're going to be older. When you get there, are you going to be where you want to be? Do you have a purpose? Are you going towards something?","Dave Pascoe","dave_pascoe","https://youtu.be/b3D1k1-w9K4"],
-            ["Discipline brings freedom. For the most part, I'm living fairly disciplined.","HealthOptimisers","healthoptimisers","https://youtu.be/Iwno9u6AHxs"],
-            ["I believe in friends, family, connection, enjoying myself, growing, learning, and making mistakes as well. That's all part of the journey.","HealthOptimisers","healthoptimisers","https://youtu.be/Iwno9u6AHxs"],
-            ["Health optimization comes back to the basics: exercise, sleep, nutrition, recovery.","HealthOptimisers","healthoptimisers","https://youtu.be/Iwno9u6AHxs"],
-            ["If we see stress as an opportunity for growth, it comes back to mindset: learning how to cope with challenges can make us more resilient.","Ilhui","ilhui","https://www.youtube.com/watch?v=qFWWghmFSCc"],
-            ["It's the approach on how we tackle challenges that can help us keep waking up and doing things we know are going to help us keep going.","Ilhui","ilhui","https://www.youtube.com/watch?v=qFWWghmFSCc"],
-            ["It's just these little things that I do every day that are part of a lifestyle already.","Ilhui","ilhui","https://www.youtube.com/watch?v=qFWWghmFSCc"],
-            ["I do believe in flexibility, and I don't believe rigid lifestyles can help you to a sustainable outcome long term.","Ilhui","ilhui","https://www.youtube.com/watch?v=qFWWghmFSCc"],
-            ["What I do on a day-by-day basis really makes me feel good. I don't think it's perfect by any means; it's just the habits that I enjoy doing.","Inka Land","inka_land","https://www.youtube.com/watch?v=KP880OKbYrw"],
-            ["I started meditation. I started changing my diet. I started reading the science myself. I started applying, and gradually, little by little, I tested a lot of habits.","Inka Land","inka_land","https://www.youtube.com/watch?v=KP880OKbYrw"],
-            ["Gradually, I started identifying triggers and causes, and I was able to find a way of life that wouldn't cause me migraines.","Inka Land","inka_land","https://www.youtube.com/watch?v=KP880OKbYrw"],
-            ["I realized how many things in the world can be changed by a lifestyle.","Inka Land","inka_land","https://www.youtube.com/watch?v=KP880OKbYrw"],
-            ["This is a journey. Time passes and you keep learning and changing things and evolving.","Juan Robalino","juan_robalino","https://youtu.be/mYi8JlEWDYI"],
-            ["What is difficult is to be consistently lower. You have to have good habits as a lifestyle. It's not that you do it for one day and one week and that's it.","Juan Robalino","juan_robalino","https://youtu.be/mYi8JlEWDYI"],
-            ["I didn't really start this health journey until I hit 55.","Keith Blondin","keith_blondin","https://youtu.be/hNpXAXH9bT0"],
-            ["I'm just working on my health and making myself the best possible.","Keith Blondin","keith_blondin","https://youtu.be/hNpXAXH9bT0"],
-            ["Everybody wins because we're all getting better.","Keith Blondin","keith_blondin","https://youtu.be/hNpXAXH9bT0"],
-            ["The goal is to do it for the rest of your life, however long you will live.","Markus Mattiasson","markus_mattiasson","https://www.youtube.com/watch?v=RDg2T_ypNDE"],
-            ["A lot can be achieved with relatively simple means through just diet and lifestyle.","Markus Mattiasson","markus_mattiasson","https://www.youtube.com/watch?v=RDg2T_ypNDE"],
-            ["Resilience is the most important thing, and avoiding frailty is what we want to pursue.","Markus Mattiasson","markus_mattiasson","https://www.youtube.com/watch?v=RDg2T_ypNDE"],
-            ["Execution is taking time. Every time I adjust my routine or diet, I need to learn a new cooking routine or fitness routine. That adjustment takes effort and willpower.","Max","max","https://www.youtube.com/watch?v=P0H3XvBUte0"],
-            ["Find rewards that help you keep going long term, so you don't relapse.","Max","max","https://www.youtube.com/watch?v=P0H3XvBUte0"],
-            ["The mindset is critical. We shouldn't focus just on the body. Identify with the goal, so you are a longevity athlete.","Zdenek Sipek","zdenek_sipek","https://youtu.be/Ma13R7YRcho"]
-        ]
-    };
-    const QUOTE_BUCKETS = ["sleep", "exercise", "nutrition", "vices", "mindset"];
+    const LMX_QUOTES: Readonly<Record<QuoteBucket, readonly ChallengeQuote[]>> = EMBEDDED_CHALLENGE_QUOTES;
     const CROWD_AGE_LEADERBOARD_MINIMUM_GUESS_COUNT = 100;
     const ATHLETE_PLACEHOLDER_IMAGE = document.querySelector<HTMLMetaElement>('meta[name="lwc-athlete-placeholder"]')?.content
         || "/assets/content-images/play-athlete-placeholder.webp";
@@ -954,7 +850,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     const timeZoneRenderKeys = new WeakMap<Element, string>();
     const timeZoneOffsetLabels = new Map<string, string>();
     let timeZoneOffsetMinute = -1;
-    let quoteDialogLastFocus: HTMLElement | null = null;
+    const quoteHistory = new Map<QuoteBucket, Set<number>>();
+    let lastQuoteAthlete = safeStorageGet("lmxLastQuoteAthlete");
+    let activeQuote: ChallengeQuote | null = null;
     let adviceStoryDraft: { id: string; body: string } | null = null;
     let adviceCheckInEditing: { participantId: string; adviceId: string; challengeDay: number } | null = null;
     let adviceStorySaving = false;
@@ -3254,27 +3152,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 closeCheckInDialog(true);
                 return;
             }
-            if (event.key !== "Tab") return;
-
-            const focusable = getDialogFocusableElements(panel);
-            if (!focusable.length) {
-                event.preventDefault();
-                return;
-            }
-
-            const first = focusable[0];
-            const last = focusable[focusable.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last?.focus({ preventScroll: true });
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first?.focus({ preventScroll: true });
-            }
+            wrapDialogTab(event, panel, { preventScroll: true });
         });
     }
 
     function syncCheckInDialog(): void {
+        if (activeQuote) return;
         const correctingAdviceScore = getAdviceCheckInBeingCorrected() !== null;
         if (participantState?.pendingAdvicePrompt && !correctingAdviceScore) { closeCheckInDialog(false, false); return; }
         const currentParticipantState = participantState;
@@ -3284,6 +3167,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             && ensureParticipantTab(currentParticipantState) === "checkin";
 
         if (shouldOpen) {
+            const profile = document.getElementById("detailsModal");
+            if (profile?.getClientRects().length) {
+                profile.addEventListener("athlete-dialog-closed", syncCheckInDialog, { once: true });
+                return;
+            }
             openCheckInDialog();
         } else {
             closeCheckInDialog(false, false);
@@ -6578,202 +6466,152 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return worst.length === 1 && soleWorst ? soleWorst.key : "mindset";
     }
 
-    async function showRandomCheckInQuote(bucket: QuoteBucket): Promise<void> {
-        const quote = pickQuote(bucket);
-        if (!quote) return;
-
-        const token = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-        showCheckInQuoteDialog(quote, null, token);
-
-        try {
-            await loadAthleteDirectory();
-        } catch (_) {
+    function pickQuote(bucket: QuoteBucket): ChallengeQuote {
+        const quotes = LMX_QUOTES[bucket];
+        const key = "lmxQuotes." + bucket;
+        // Remember only positions in this topic's rotation, never answers or dates.
+        // Keep the same behavior within this page if storage is unavailable.
+        const seen = quoteHistory.get(bucket) ?? new Set(safeStorageGet(key)?.split(",").map(Number));
+        let options = quotes.map((_, index) => index).filter(index => !seen.has(index));
+        if (!options.length) {
+            seen.clear();
+            options = quotes.map((_, index) => index);
         }
-
-        const athlete = findQuoteAthlete(quote);
-        updateCheckInQuoteDialogRank(quote, computeQuoteAthleteBestRank(athlete), token);
+        const otherAthletes = options.filter(index => quotes[index]?.athleteSlug !== lastQuoteAthlete);
+        const choices = otherAthletes.length ? otherAthletes : options;
+        const index = choices[Math.floor(Math.random() * choices.length)]!;
+        const quote = quotes[index]!;
+        seen.add(index);
+        quoteHistory.set(bucket, seen);
+        safeStorageSet(key, [...seen].join(","));
+        lastQuoteAthlete = quote.athleteSlug;
+        safeStorageSet("lmxLastQuoteAthlete", lastQuoteAthlete);
+        return quote;
     }
 
-    function pickQuote(bucket: QuoteBucket): CheckInQuote | null {
-        const safeBucket: QuoteBucket = QUOTE_BUCKETS.includes(bucket) ? bucket : "mindset";
-        const rows = LMX_QUOTES[safeBucket] || [];
-        if (!rows.length) return null;
-
-        const row = rows[Math.floor(Math.random() * rows.length)];
-        if (!row) return null;
-        return {
-            bucket: safeBucket,
-            text: row[0],
-            athleteName: row[1],
-            athleteSlug: row[2],
-            youtubeUrl: row[3]
-        };
+    function quoteSourceLabel(quote: ChallengeQuote): string {
+        if (quote.kind === "watch") {
+            if (quote.format === "panel") return "Watch panel";
+            return quote.format === "interview" ? "Watch interview" : "Watch video";
+        }
+        if (quote.kind === "listen") return "Listen to episode";
+        if (quote.format === "protocol") return "Read routine";
+        return quote.format === "interview" ? "Read interview" : "Read article";
     }
 
-    function findQuoteAthlete(quote: CheckInQuote): QuoteAthlete | AthleteOption | null {
-        const slug = normalizeAthleteSlug(quote?.athleteSlug);
-        if (!slug) return null;
-        return quoteAthleteResults.find(athlete => normalizeAthleteSlug(athlete.slug) === slug)
-            || athleteDirectory.find(athlete => normalizeAthleteSlug(athlete.slug) === slug)
-            || null;
-    }
-
-    function showCheckInQuoteDialog(quote: CheckInQuote, bestRank: QuoteRankCandidateInput | null, token: string): void {
+    async function showRandomCheckInQuote(bucket: QuoteBucket): Promise<void> {
         closeCheckInDialog(false, false);
+        const quote = pickQuote(bucket);
         const dialog = ensureCheckInQuoteDialog();
-        const text = dialog.querySelector("#lmxQuoteDialogText");
-        const source = dialog.querySelector("#lmxQuoteDialogSource");
-        const portrait = dialog.querySelector("#lmxQuoteDialogPortrait");
-        const ok = dialog.querySelector<HTMLButtonElement>("#lmxQuoteDialogOk");
-        if (!text || !source || !portrait || !ok) return;
-
-        quoteDialogLastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        dialog.dataset.quoteToken = token || "";
-        dialog.dataset.quoteBucket = quote.bucket || "";
-        text.textContent = quote.text || "";
-        source.innerHTML = renderCheckInQuoteSourceHtml(quote, bestRank);
-        portrait.innerHTML = renderCheckInQuotePortraitHtml(quote, findQuoteAthlete(quote));
-        dialog.hidden = false;
+        const text = requiredElement("lmxQuoteDialogText", HTMLQuoteElement);
+        const athlete = requiredElement("lmxQuoteDialogAthlete", HTMLAnchorElement);
+        const link = requiredElement("lmxQuoteDialogLink", HTMLAnchorElement);
+        activeQuote = quote;
+        dialog.dataset.quoteBucket = bucket;
+        const icon = QUESTIONS.find(question => question.key === bucket)?.icon ?? "fa-brain";
+        requiredElement("lmxQuoteDialogContext", HTMLElement).innerHTML =
+            `<i class="fas ${icon}" aria-hidden="true"></i><span>${esc(quote.context)}</span>`;
+        text.textContent = quote.text;
+        text.cite = quote.sourceUrl;
+        athlete.href = "/athlete/" + quote.athleteSlug;
+        athlete.textContent = quote.athleteName;
+        link.href = quote.sourceUrl;
+        const label = quoteSourceLabel(quote);
+        requiredElement("lmxQuoteDialogLinkLabel", HTMLElement).textContent = label;
+        link.setAttribute("aria-label", `${label} on ${quote.sourceName}`);
+        link.title = quote.sourceName;
+        updateQuoteAthlete(quote);
         document.body.classList.add("lmx-quote-open");
-        requestAnimationFrame(() => ok.focus({ preventScroll: true }));
+        dialog.hidden = false;
+        dialog.showModal();
+        requiredElement("lmxQuoteDialogMain", HTMLElement).scrollTop = 0;
+
+        if (athleteDirectoryState !== "ready") {
+            await loadAthleteDirectory();
+            if (activeQuote === quote) updateQuoteAthlete(quote);
+        }
     }
 
-    function ensureCheckInQuoteDialog(): HTMLElement {
-        let dialog = document.getElementById("lmxQuoteDialog");
-        if (dialog) return dialog;
+    function updateQuoteAthlete(quote: ChallengeQuote): void {
+        const athlete = quoteAthleteResults.find(row => row.slug === quote.athleteSlug);
+        const rank = computeQuoteAthleteBestRank(athlete ?? null);
+        requiredElement("lmxQuoteDialogRank", HTMLElement).textContent = formatQuoteRankText(rank);
+        const portrait = requiredElement("lmxQuoteDialogPortrait", HTMLElement);
+        const thumbnail = athleteDirectory.find(row => row.slug === quote.athleteSlug)?.profilePic;
+        const compact = window.matchMedia("(max-width: 44rem), (max-height: 28rem)").matches;
+        const image = compact && thumbnail ? thumbnail : athlete?.profilePic || thumbnail;
+        const hasImage = image && !isPlaceholderProfileImage(image);
+        portrait.dataset.lwcImageRole = hasImage ? "athlete" : "illustration";
+        portrait.dataset.athleteName = quote.athleteName;
+        replaceAvatarContents(portrait, hasImage ? image : ATHLETE_PLACEHOLDER_IMAGE, hasImage ? `${quote.athleteName} profile picture` : "");
+    }
+
+    function ensureCheckInQuoteDialog(): HTMLDialogElement {
+        const existing = optionalElement("lmxQuoteDialog", HTMLDialogElement);
+        if (existing) return existing;
 
         document.body.insertAdjacentHTML("beforeend", `
-            <div id="lmxQuoteDialog" class="lmx-quote-dialog" role="dialog" aria-modal="true" aria-label="Challenge quote" hidden>
-                <div class="lmx-quote-dialog-backdrop" aria-hidden="true"></div>
+            <dialog id="lmxQuoteDialog" class="lmx-quote-dialog" aria-labelledby="lmxQuoteDialogContext" aria-describedby="lmxQuoteDialogText lmxQuoteDialogSource">
                 <div class="lmx-quote-dialog-card">
-                    <div class="lmx-quote-dialog-body">
-                        <div id="lmxQuoteDialogPortrait" class="lmx-quote-portrait-shell"></div>
-                        <div class="lmx-quote-dialog-main">
-                            <blockquote id="lmxQuoteDialogText"></blockquote>
-                            <div id="lmxQuoteDialogSource" class="lmx-quote-source"></div>
-                            <div class="lmx-quote-dialog-actions">
-                                <button id="lmxQuoteDialogOk" class="lmx-button" type="button">
-                                    <i class="fas fa-check" aria-hidden="true"></i>
-                                    <span>OK</span>
-                                </button>
+                    <div id="lmxQuoteDialogMain" class="lmx-quote-dialog-main">
+                        <div id="lmxQuoteDialogContext" class="lmx-quote-context"></div>
+                        <blockquote id="lmxQuoteDialogText"></blockquote>
+                        <div id="lmxQuoteDialogSource" class="lmx-quote-source">
+                            <div id="lmxQuoteDialogPortrait" class="lmx-quote-portrait" aria-hidden="true"></div>
+                            <div class="lmx-quote-athlete">
+                                <a id="lmxQuoteDialogAthlete" target="_blank" rel="noopener noreferrer"></a>
+                                <span id="lmxQuoteDialogRank" class="lmx-quote-rank"></span>
                             </div>
                         </div>
                     </div>
+                    <div class="lmx-quote-dialog-actions">
+                        <a id="lmxQuoteDialogLink" class="lmx-quote-link" target="_blank" rel="noopener noreferrer">
+                            <span id="lmxQuoteDialogLinkLabel"></span>
+                            <i class="fas fa-external-link-alt" aria-hidden="true"></i>
+                        </a>
+                        <button id="lmxQuoteDialogOk" class="lmx-button" type="button" autofocus>
+                            <i class="fas fa-check" aria-hidden="true"></i>
+                            <span>OK</span>
+                        </button>
+                    </div>
                 </div>
-            </div>`);
-        dialog = requiredElement("lmxQuoteDialog", HTMLElement);
-        const ok = requiredButton("lmxQuoteDialogOk");
-        ok.addEventListener("click", closeCheckInQuoteDialog);
-        dialog.addEventListener("lwc:athlete-dialog-before-open", () => {
-            // The shared athlete profile is itself modal. Retire this quote
-            // layer before it opens so there is one focus trap and one
-            // aria-modal surface, then let the profile restore the prior focus.
-            closeCheckInQuoteDialog();
+            </dialog>`);
+        const dialog = requiredElement("lmxQuoteDialog", HTMLDialogElement);
+        function closeQuote(): void {
+            activeQuote = null;
+            dialog.close();
+            dialog.hidden = true;
+            document.body.classList.remove("lmx-quote-open");
+            // The submit button was replaced when the saved check-in rendered.
+            document.querySelector<HTMLElement>('#lmxParticipantTabs [aria-selected="true"]')?.focus({ preventScroll: true });
+            // A profile link opens the shared athlete dialog in this same click.
+            // Let it take focus before resuming any remaining catch-up days.
+            queueMicrotask(syncCheckInDialog);
+        }
+        requiredButton("lmxQuoteDialogOk").addEventListener("click", closeQuote);
+        dialog.addEventListener("keydown", event => wrapDialogTab(event, dialog));
+        dialog.addEventListener("cancel", event => {
+            event.preventDefault();
+            closeQuote();
         });
-        dialog.addEventListener("keydown", event => {
-            if (event.key === "Escape") {
-                event.preventDefault();
-                closeCheckInQuoteDialog();
-                return;
-            }
-            if (event.key !== "Tab") return;
-
-            const focusable = getDialogFocusableElements(dialog);
-            if (!focusable.length) {
-                event.preventDefault();
-                return;
-            }
-
-            const first = focusable[0];
-            const last = focusable[focusable.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last?.focus({ preventScroll: true });
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first?.focus({ preventScroll: true });
-            }
+        dialog.addEventListener("lwc:athlete-dialog-before-open", () => {
+            closeQuote();
+            // A fading link still has a layout box. The profile must return
+            // to the selected tab instead of remembering this outgoing link.
+            dialog.remove();
         });
         return dialog;
     }
 
-    function updateCheckInQuoteDialogRank(quote: CheckInQuote, bestRank: QuoteRankCandidateInput | null, token: string): void {
-        const dialog = document.getElementById("lmxQuoteDialog");
-        if (!dialog || dialog.hidden || dialog.dataset.quoteToken !== token) return;
-
-        const source = dialog.querySelector("#lmxQuoteDialogSource");
-        if (source) source.innerHTML = renderCheckInQuoteSourceHtml(quote, bestRank);
-        const portrait = dialog.querySelector("#lmxQuoteDialogPortrait");
-        if (portrait) portrait.innerHTML = renderCheckInQuotePortraitHtml(quote, findQuoteAthlete(quote));
-    }
-
-    function closeCheckInQuoteDialog() {
-        const dialog = document.getElementById("lmxQuoteDialog");
-        if (dialog) {
-            dialog.hidden = true;
-            delete dialog.dataset.quoteToken;
-            delete dialog.dataset.quoteBucket;
-        }
-        document.body.classList.remove("lmx-quote-open");
-        try {
-            quoteDialogLastFocus?.focus?.({ preventScroll: true });
-        } catch (_) {
-        }
-        quoteDialogLastFocus = null;
-        syncCheckInDialog();
-    }
-
-    function renderCheckInQuoteSourceHtml(quote: CheckInQuote, bestRank: QuoteRankCandidateInput | null): string {
-        const athleteSlug = normalizeAthleteSlug(quote.athleteSlug);
-        const athleteName = quote.athleteName || "Longevity athlete";
-        const athlete = athleteSlug
-            ? `<a href="/athlete/${escAttr(athleteSlug)}" target="_blank" rel="noopener noreferrer">${esc(athleteName)}</a>`
-            : `<span>${esc(athleteName)}</span>`;
-        const rank = formatQuoteRankText(bestRank);
-        const podcast = quote.youtubeUrl
-            ? `<a class="lmx-quote-podcast-link" href="${escAttr(quote.youtubeUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open podcast episode with ${escAttr(athleteName)}" title="Podcast"><i class="fa fa-microphone" aria-hidden="true"></i><span>Podcast</span></a>`
-            : "";
-        return [
-            `<span class="lmx-quote-athlete">${athlete}</span>`,
-            rank ? `<span class="lmx-quote-rank">${esc(rank)}</span>` : "",
-            podcast
-        ].filter(Boolean).join("");
-    }
-
-    function renderCheckInQuotePortraitHtml(quote: CheckInQuote, athlete: QuoteAthlete | AthleteOption | null): string {
-        const athleteName = quote.athleteName || athlete?.name || "Longevity athlete";
-        const image = getQuoteAthleteProfileImage(athlete);
-        const hasProfileImage = !!image;
-        const imageUrl = image || ATHLETE_PLACEHOLDER_IMAGE;
-        const placeholderClass = hasProfileImage ? "" : " placeholder";
-        const alt = hasProfileImage ? `${athleteName} profile picture` : "";
-        return `<div class="lmx-quote-portrait${placeholderClass}" data-lwc-image-role="${image ? "athlete" : "illustration"}" data-athlete-name="${escAttr(athleteName)}">
-            <img src="${escAttr(imageUrl)}" alt="${escAttr(alt)}" loading="lazy" decoding="async">
-            <span class="lmx-quote-portrait-badge" aria-hidden="true">
-                <i class="fas ${getQuoteDialogIconClass(quote.bucket)}"></i>
-            </span>
-        </div>`;
-    }
-
-    function getQuoteAthleteProfileImage(athlete: QuoteAthlete | AthleteOption | null): string {
-        const image = String(athlete?.profilePic || "").trim();
-        return isPlaceholderProfileImage(image) ? "" : image;
-    }
-
-    function getDialogFocusableElements(dialog: HTMLElement): HTMLElement[] {
-        return Array.from(dialog.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"))
+    function wrapDialogTab(event: KeyboardEvent, dialog: HTMLElement, options?: FocusOptions): void {
+        if (event.key !== "Tab" || event.defaultPrevented) return;
+        const focusable = Array.from(dialog.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"))
             .filter(element => element.offsetParent !== null);
-    }
-
-    function getQuoteDialogIconClass(bucket: QuoteBucket): string {
-        switch (bucket) {
-            case "sleep": return "fa-moon";
-            case "exercise": return "fa-dumbbell";
-            case "nutrition": return "fa-bowl-food";
-            case "vices": return "fa-shield-halved";
-            case "mindset": return "fa-brain";
-            default: return "fa-quote-left";
-        }
+        const first = focusable[0];
+        const last = focusable.at(-1);
+        if (focusable.length && document.activeElement !== (event.shiftKey ? first : last)) return;
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus(options);
     }
 
     function formatQuoteRankText(bestRank: QuoteRankCandidateInput | null): string {
@@ -9578,7 +9416,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             name,
             legalName,
             slug,
-            profilePic: String(athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb || athlete.ProfilePic || "").trim(),
+            profilePic: String(athlete.ProfilePic || athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb || "").trim(),
             dateOfBirth: dob,
             chronologicalAge,
             crowdAge,
