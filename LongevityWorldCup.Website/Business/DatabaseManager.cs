@@ -7,7 +7,14 @@ public sealed class DatabaseManager : IDisposable
 {
     private readonly SqliteConnection _sqlite;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly AsyncLocal<int> _reentrancy = new();
+    // Nested calls share the connection only for the lifetime of their outer call.
+    // A continuation can inherit its execution context and resume after it ends.
+    private sealed class Operation
+    {
+        public volatile bool Finished;
+    }
+
+    private readonly AsyncLocal<Operation?> _operation = new();
 
     private readonly int _maxRetries;
     private readonly int _initialBackoffMs;
@@ -17,7 +24,11 @@ public sealed class DatabaseManager : IDisposable
 
     public string DbPath { get; }
 
-    public event Action? DatabaseChanged;
+    public event Action? DatabaseChanged
+    {
+        add => _watcher.DatabaseChanged += value;
+        remove => _watcher.DatabaseChanged -= value;
+    }
 
     public DatabaseManager(
         int busyTimeoutMs = 15000,
@@ -26,7 +37,8 @@ public sealed class DatabaseManager : IDisposable
         int initialBackoffMs = 50,
         int maxBackoffMs = 500,
         int watchPollIntervalMs = 1000,
-        string? dbPath = null)
+        string? dbPath = null,
+        ILogger<DatabaseManager>? logger = null)
     {
         DbPath = string.IsNullOrWhiteSpace(dbPath)
             ? Path.Combine(EnvironmentHelpers.GetDataDir(), "LongevityWorldCup.db")
@@ -56,77 +68,89 @@ public sealed class DatabaseManager : IDisposable
 
         ApplyPragmas(busyTimeoutMs);
 
-        _watcher = new DatabaseFileWatcher(DbPath, TimeSpan.FromMilliseconds(watchPollIntervalMs));
-        _watcher.DatabaseChanged += () =>
-        {
-            try
-            {
-                DatabaseChanged?.Invoke();
-            }
-            catch
-            {
-            }
-        };
+        _watcher = new DatabaseFileWatcher(DbPath, TimeSpan.FromMilliseconds(watchPollIntervalMs), logger);
     }
 
     public T Run<T>(Func<SqliteConnection, T> work)
     {
-        Enter();
+        var outer = _operation.Value is not { Finished: false };
+        if (outer)
+        {
+            _gate.Wait();
+            _operation.Value = new();
+        }
         try
         {
             return ExecuteWithRetry(() => work(_sqlite));
         }
         finally
         {
-            Exit();
+            if (outer) Exit();
         }
     }
 
-    public void Run(Action<SqliteConnection> work)
+    public void Run(Action<SqliteConnection> work) => Run(sqlite =>
     {
-        Enter();
-        try
-        {
-            ExecuteWithRetry(() =>
-            {
-                work(_sqlite);
-                return 0;
-            });
-        }
+        work(sqlite);
+        return 0;
+    });
+
+    // NORMAL WAL commits can disappear on power loss. Persist checkout and
+    // dispatch state before contacting another system, then restore the shared policy.
+    internal T RunDurable<T>(Func<SqliteConnection, T> work) => Run(db =>
+    {
+        using var pragma = db.CreateCommand();
+        pragma.CommandText = "PRAGMA synchronous;";
+        var previous = Convert.ToInt32(pragma.ExecuteScalar());
+        if (previous >= 2) return work(db); // Already FULL or EXTRA.
+        pragma.CommandText = "PRAGMA synchronous=FULL;";
+        pragma.ExecuteNonQuery();
+        try { return work(db); }
         finally
         {
-            Exit();
+            pragma.CommandText = $"PRAGMA synchronous={previous};";
+            pragma.ExecuteNonQuery();
         }
-    }
+    });
+
+    internal void RunDurable(Action<SqliteConnection> work) => RunDurable(db =>
+    {
+        work(db);
+        return 0;
+    });
 
     public async Task<T> RunAsync<T>(Func<SqliteConnection, Task<T>> work, CancellationToken ct = default)
     {
-        await EnterAsync(ct).ConfigureAwait(false);
+        var outer = _operation.Value is not { Finished: false };
+        if (outer)
+        {
+            await _gate.WaitAsync(ct).ConfigureAwait(false);
+            // Assign here. An AsyncLocal set inside an awaited helper would
+            // disappear on return, so the callback would wait on its own gate.
+            _operation.Value = new();
+        }
         try
         {
             return await ExecuteWithRetryAsync(() => work(_sqlite), ct).ConfigureAwait(false);
         }
         finally
         {
-            Exit();
+            if (outer) Exit();
         }
     }
 
-    public async Task RunAsync(Func<SqliteConnection, Task> work, CancellationToken ct = default)
+    public Task RunAsync(Func<SqliteConnection, Task> work, CancellationToken ct = default) =>
+        RunAsync(async sqlite =>
+        {
+            await work(sqlite).ConfigureAwait(false);
+            return 0;
+        }, ct);
+
+    private void Exit()
     {
-        await EnterAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await ExecuteWithRetryAsync(async () =>
-            {
-                await work(_sqlite).ConfigureAwait(false);
-                return 0;
-            }, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            Exit();
-        }
+        _operation.Value!.Finished = true;
+        _operation.Value = null;
+        _gate.Release();
     }
 
     public string BackupDatabase(string backupDir, string filePrefix = "LongevityWC_", int maxBackupFiles = 5)
@@ -251,45 +275,6 @@ public sealed class DatabaseManager : IDisposable
             cmd.CommandText = "PRAGMA journal_size_limit=16777216;";
             cmd.ExecuteNonQuery();
         }
-    }
-
-    private void Enter()
-    {
-        var v = _reentrancy.Value;
-        if (v > 0)
-        {
-            _reentrancy.Value = v + 1;
-            return;
-        }
-
-        _gate.Wait();
-        _reentrancy.Value = 1;
-    }
-
-    private async Task EnterAsync(CancellationToken ct)
-    {
-        var v = _reentrancy.Value;
-        if (v > 0)
-        {
-            _reentrancy.Value = v + 1;
-            return;
-        }
-
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        _reentrancy.Value = 1;
-    }
-
-    private void Exit()
-    {
-        var v = _reentrancy.Value;
-        if (v <= 1)
-        {
-            _reentrancy.Value = 0;
-            _gate.Release();
-            return;
-        }
-
-        _reentrancy.Value = v - 1;
     }
 
     private T ExecuteWithRetry<T>(Func<T> op)

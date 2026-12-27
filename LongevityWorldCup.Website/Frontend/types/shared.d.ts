@@ -165,8 +165,7 @@ interface ApplicationSubmissionReport {
     readonly proofDataUrlLengths: number[];
     readonly profilePicDataUrlLength: number | null;
     readonly jsonBodyLength: number | null;
-    readonly errorType: unknown;
-    readonly errorMessage: string | null;
+    readonly errorType: string | null;
 }
 
 interface PendingApplicationSubmission {
@@ -359,8 +358,7 @@ interface BadgeAthlete extends AgeVisualizationAthlete {
     readonly Slug?: unknown;
     readonly slug?: unknown;
     readonly DisplayName?: unknown;
-    readonly podcastLink?: unknown;
-    readonly PodcastLink?: unknown;
+    readonly ProUpgradeStoryId?: string;
     readonly BestBortzValues?: readonly number[];
     readonly BestMarkerValues?: readonly number[];
     readonly ChronoAge?: unknown;
@@ -384,6 +382,7 @@ interface BadgeAthlete extends AgeVisualizationAthlete {
 type DiscountComponentKind =
     | "leaderboard"
     | "discountCode"
+    | "proUpgradeStory"
     | "personalLink"
     | "perfectGuess"
     | "serverBadge";
@@ -468,6 +467,26 @@ interface HighlightsFiguresApi {
 
 interface StashedBadge { readonly text: string; readonly html: string; }
 
+interface ApplicationWait {
+    waitId: string;
+    profileImageId: string | null;
+    name: string;
+    sentAt: number;
+    portrait: string | null;
+    flag: string | null;
+}
+
+interface ApplicationWaitApi {
+    readonly href: string;
+    read(): ApplicationWait | null;
+    remember(name: string, portrait: string | null, flag: string | null, receipt?: {
+        profileImageId?: string; paymentUnavailable?: boolean; contact?: string;
+    }): string | null;
+    matches(query: string, exact?: boolean): ApplicationWait | null;
+    reconcile(athletes: PlayAthlete[]): void;
+    takeArrival(name: string): boolean;
+}
+
 interface Window {
     PhenoAge?: PhenoAgeApi;
     BortzAge?: BortzAgeApi;
@@ -527,6 +546,7 @@ interface Window {
     rememberPendingApplicationSubmission(details: PendingApplicationSubmissionDetails): void;
     getPendingApplicationSubmission(submissionKind?: string): PendingApplicationSubmission | null;
     clearPendingApplicationSubmission(submissionId?: string): void;
+    LwcApplicationWait?: ApplicationWaitApi;
     clearPaymentInvoiceForSubmission(submissionId: string): void;
     tryRecoverPendingApplicationSubmission(submissionKind: string): Promise<RecoveredApplicationSubmission | null>;
     submitApplicationWithRecovery(applicantData: unknown, timeoutMs?: number): Promise<ApplicationSubmissionAttempt>;
@@ -619,4 +639,28 @@ interface Window {
         slug: string,
         options: { readonly suppressGuessMyAge: boolean }
     ): boolean;
+}
+
+type ResultWaitClock = 'pheno' | 'bortz';
+
+interface ResultWait {
+    name: string;
+    date: string;
+    clocks: ResultWaitClock[];
+    sentAt: number;
+    receipt: string;
+    panels: { keys: string[]; signature: string; prior: number }[];
+}
+
+interface Window {
+    LwcResultWait?: {
+        remember(athlete: { Name: string; Biomarkers?: unknown }, clocks: string[], draws: unknown[],
+            submissionId: string, sentAt?: number): void;
+        read(): ResultWait[];
+        reconcile(athletes: unknown): void;
+        menu(): void;
+        form(): void;
+        profile(): void;
+        row(row: HTMLElement): void;
+    };
 }

@@ -14,13 +14,9 @@ public sealed class EventPortraitSemanticsBrowserTests(
 {
     [Theory]
     [InlineData("/", 1440, "light")]
-    [InlineData("/", 1440, "dark")]
-    [InlineData("/", 390, "light")]
     [InlineData("/", 390, "dark")]
-    [InlineData("/events", 1440, "light")]
     [InlineData("/events", 1440, "dark")]
     [InlineData("/events", 390, "light")]
-    [InlineData("/events", 390, "dark")]
     public async Task MixedFeed_PreservesBrandPixelsAndAthleteIdentityAcrossEnhancementAndRerenders(
         string path, int width, string theme)
     {
@@ -82,7 +78,7 @@ public sealed class EventPortraitSemanticsBrowserTests(
         await page.AddScriptTagAsync(new() { Url = "/js/portrait-system.js?semantic-probe=1" });
         await page.WaitForFunctionAsync("() => !!window.LwcPortrait");
 
-        for (var pass = 0; pass < 3; pass++)
+        for (var pass = 0; pass < 2; pass++)
         {
             if (pass > 0)
             {

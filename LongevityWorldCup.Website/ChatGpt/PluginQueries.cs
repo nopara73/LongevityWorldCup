@@ -14,7 +14,7 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
     private const string Challenge = Site + "/longevitymaxxing";
     internal const int Size = 10;
     private DateTime Today => clock.GetUtcNow().UtcDateTime.Date;
-    private PublicLeaderboardSnapshot Snapshot() => new(athletes.GetAthletesSnapshot(), Today, athletes.GetArchivedProfiles());
+    private PublicLeaderboardSnapshot Snapshot() => athletes.GetPublicLeaderboard(Today);
 
     internal object Run(string name, JsonElement args)
     {

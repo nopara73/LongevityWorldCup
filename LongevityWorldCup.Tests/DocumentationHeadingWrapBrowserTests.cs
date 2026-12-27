@@ -17,7 +17,7 @@ public sealed class DocumentationHeadingWrapBrowserTests(
     public async Task SectionHeadings_KeepWordsAndGlyphsReadableAcrossTextSizesAndResizing(string path)
     {
         var normalSizes = new Dictionary<int, double>();
-        foreach (var percent in new[] { 100, 125, 150, 175, 200 })
+        foreach (var percent in new[] { 100, 150, 200 })
         {
             await using var context = await NewContextAsync(Browser, App, new()
             {

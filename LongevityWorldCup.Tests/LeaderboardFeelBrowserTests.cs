@@ -31,6 +31,56 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         return (context, page);
     }
 
+    [Theory]
+    [InlineData(320)]
+    [InlineData(390)]
+    [InlineData(1440)]
+    public async Task ArrowUp_KeepsThePreviousAthleteBelowThePinnedControls(int width)
+    {
+        var (context, page) = await OpenAsync(width, reduce: true);
+        await using var _ = context;
+        var current = page.Locator(Rows + " + tr[data-athlete-name] a.athlete-name").Nth(40);
+        await current.EvaluateAsync("""
+            link => {
+                link.focus({ preventScroll: true });
+                link.scrollIntoView({ block: 'center', behavior: 'instant' });
+            }
+            """);
+        await page.WaitForFunctionAsync("() => document.querySelector('#athleteLeaderboard').dataset.headStuck === 'true'");
+        await WaitForHeadingMotionAsync(page);
+        if (width == 320)
+        {
+            // The score heading wraps after the reader enlarges the text mid-table.
+            await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+            await page.WaitForFunctionAsync("""
+                () => {
+                    const head = document.getElementById('leaderboardColumns');
+                    return head.offsetHeight >= head.rows[0].offsetHeight
+                        && parseFloat(getComputedStyle(document.activeElement).scrollMarginTop) >= head.offsetHeight;
+                }
+                """);
+        }
+        // Begin just below the pinned headings, as after scrolling the board by hand.
+        await current.EvaluateAsync("""
+            link => {
+                const cells = link.closest('table').querySelectorAll('thead th');
+                const bottom = Math.max(...Array.from(cells, cell => cell.getBoundingClientRect().bottom));
+                scrollBy({ top: link.getBoundingClientRect().top - bottom - 28, behavior: 'instant' });
+            }
+            """);
+        await page.Keyboard.PressAsync("ArrowUp");
+        Assert.True(await current.EvaluateAsync<bool>("""
+            from => {
+                const link = from.closest('tr').previousElementSibling.querySelector('a.athlete-name');
+                if (!link || document.activeElement !== link) return false;
+                const rect = link.getBoundingClientRect();
+                const cells = link.closest('table').querySelectorAll('thead th');
+                return Array.from(cells).every(cell => cell.getBoundingClientRect().bottom <= rect.top + 1)
+                    && link.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+            }
+            """));
+    }
+
     [Fact]
     public async Task CondensedSponsorHeading_DropsTheHiddenLinkTargetAndCentersItsLabel()
     {

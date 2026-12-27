@@ -24,12 +24,31 @@ public sealed class HighlightArticleTests
         var before = events.PublicFeed;
         Assert.DoesNotContain(id, await client.GetStringAsync("/api/events"));
         Assert.DoesNotContain(path, await client.GetStringAsync("/sitemap.xml"));
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+        using var miss = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.NotFound, miss.StatusCode);
+        Assert.DoesNotContain("Scheduled news", await miss.Content.ReadAsStringAsync());
         clock.Advance(TimeSpan.FromMinutes(5));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(path)).StatusCode);
         Assert.NotEqual(before.ETag, events.PublicFeed.ETag);
         Assert.Contains(path, await client.GetStringAsync("/sitemap.xml"));
         Assert.Contains(id, await client.GetStringAsync("/api/events"));
+    }
+
+    [Fact]
+    public async Task RecoveryCatalog_EscapesScriptClosersAndOmitsArticleBodies()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        const string title = "Results </script><script>example</script>";
+        factory.Services.GetRequiredService<EventDataService>().CreateCustomEvent(title, "Article body only");
+        using var response = await client.GetAsync("/highlights/results");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(title, html);
+        Assert.DoesNotContain("Article body only", html);
+        var json = html.Split("id=\"notFoundNearMisses\">")[1].Split("</script>")[0];
+        using var data = JsonDocument.Parse(json);
+        Assert.Contains(data.RootElement.GetProperty("items").EnumerateArray(), item => item.GetProperty("n").GetString() == title);
     }
 
     [Fact]

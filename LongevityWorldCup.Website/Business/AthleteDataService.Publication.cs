@@ -1,0 +1,139 @@
+using System.Text.Json.Nodes;
+using LongevityWorldCup.Website.Tools;
+using Microsoft.Data.Sqlite;
+
+namespace LongevityWorldCup.Website.Business;
+
+public partial class AthleteDataService
+{
+    // A date boundary changes ages. A newcomer can also leave the 30-day
+    // window during the day, even when the database revision stays the same.
+    private sealed record RosterRead(long Revision, DateTime AsOfUtc, DateTime OldestNewcomerUtc)
+    {
+        internal bool IsCurrent(long revision, DateTime nowUtc) =>
+            revision == Revision && nowUtc >= AsOfUtc && nowUtc.Date == AsOfUtc.Date &&
+            nowUtc - NewAthleteWindow <= OldestNewcomerUtc;
+    }
+
+    private volatile RosterRead? _lastRosterRead;
+
+    private long ReadRosterRevision() => _db.Run(sqlite => ReadRosterRevision(sqlite, null));
+
+    private static long ReadRosterRevision(SqliteConnection sqlite, SqliteTransaction? transaction)
+    {
+        using var command = sqlite.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT Revision FROM RosterRevision WHERE Id = 1";
+        return (long)command.ExecuteScalar()!;
+    }
+
+    private void NotifyAthletesChanged()
+    {
+        try
+        {
+            AthletesChanged?.Invoke();
+        }
+        catch
+        {
+            // A failed Badge recalculation must be retried on the next notification.
+            lock (_athletesJsonLock)
+                _lastRosterRead = null;
+            throw;
+        }
+    }
+
+    private PublicJsonSnapshot? _activeJson;
+    private PublicJsonSnapshot? _archivedJson;
+    private Func<string, string>? _eventFeedNames;
+    private (DateTime Day, Lazy<PublicLeaderboardSnapshot> Board)? _leaderboard;
+
+    PublicLeaderboardSnapshot IAthleteSnapshotProvider.GetPublicLeaderboard(DateTime? asOfUtc) =>
+        GetPublicLeaderboard(asOfUtc);
+
+    internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime? asOfUtc = null)
+    {
+        var day = (asOfUtc ?? _clock.GetUtcNow().UtcDateTime).Date;
+        Lazy<PublicLeaderboardSnapshot> board;
+        lock (_athletesJsonLock)
+            board = PublishedLeaderboardLocked(day);
+        return board.Value;
+    }
+
+    (string ETag, PublicLeaderboardSnapshot? Board) IAthleteSnapshotProvider.GetLeaderboardIfChanged(
+        DateTime day, string? knownETag)
+    {
+        string tag;
+        Lazy<PublicLeaderboardSnapshot> board;
+        lock (_athletesJsonLock)
+        {
+            tag = GetAthletesJson().ETag;
+            if (tag == knownETag) return (tag, null);
+            board = PublishedLeaderboardLocked(day.Date);
+        }
+        return (tag, board.Value);
+    }
+
+    private Lazy<PublicLeaderboardSnapshot> PublishedLeaderboardLocked(DateTime day)
+    {
+        if (_leaderboard is { } current && current.Day == day) return current.Board;
+
+        // Capture both lists together. Score once outside the lock, even
+        // when several requests arrive just after a reload or midnight.
+        var (active, archived) = GetRosterSnapshot();
+        var board = new Lazy<PublicLeaderboardSnapshot>(() => new(active, day, archived));
+        _leaderboard = (day, board);
+        return board;
+    }
+
+    internal (JsonArray Active, JsonArray Archived) GetRosterSnapshot()
+    {
+        lock (_athletesJsonLock)
+            return (GetAthletesSnapshot(), GetArchivedProfiles());
+    }
+
+    (string ETag, JsonArray? Rows) IAthleteSnapshotProvider.GetAthletesIfChanged(string? knownETag)
+    {
+        // Read the validator and its source together. A concurrent update must
+        // never publish fresh standings under the previous validator.
+        lock (_athletesJsonLock)
+        {
+            var tag = GetAthletesJson().ETag;
+            return (tag, tag == knownETag ? null : GetAthletesSnapshot());
+        }
+    }
+
+    internal PublicJsonSnapshot GetAthletesJson(bool archived = false)
+    {
+        lock (_athletesJsonLock)
+        {
+            if (archived) return _archivedJson ??= new(_archivedProfiles);
+            return _activeJson ??= new(_athletes);
+        }
+    }
+
+    // All mutations, including thumbnail repairs and placement updates that do
+    // not raise AthletesChanged, must retire cached bodies before releasing the lock.
+    private void ChangeRoster(Action change)
+    {
+        lock (_athletesJsonLock)
+        {
+            try
+            {
+                change();
+            }
+            finally
+            {
+                _activeJson = null;
+                _archivedJson = null;
+                _eventFeedNames = null;
+                _leaderboard = null;
+            }
+        }
+    }
+
+    private void ReplaceRoster((JsonArray Active, JsonArray Archived) roster)
+    {
+        _lastRosterRead = null;
+        ChangeRoster(() => (_athletes, _archivedProfiles) = roster);
+    }
+}

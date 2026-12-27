@@ -115,8 +115,7 @@
 
         <div class="leaderboard-controls-status">
         <div class="leaderboard-identity">
-        <span class="league-emblem" aria-hidden="true" hidden></span>
-        <h2 class="leaderboard-league-title" id="leaderboardLeagueTitle" hidden></h2>
+        <!--LEADERBOARD-LEAGUE-TITLE-->
         <template id="ranking-copy-ultimate"><strong><a href="/ruleset#point-system-ranking">Ultimate League</a></strong> ranks Pro athletes before Amateur athletes, then by effective age reduction and tie-breakers within each track.</template>
         <template id="ranking-copy-bortz"><strong><a href="/bortz-age">Bortz age</a></strong> estimates biological age from advanced blood-test markers.</template>
         <template id="ranking-copy-pheno"><strong><a href="/pheno-age">Pheno age</a></strong> estimates biological age from common blood-test markers.</template>
@@ -131,10 +130,12 @@
             <div class="leaderboard-selection-chips" id="leaderboardSelectionChips"></div>
             <button type="button" id="clearLeaderboardSelection" class="leaderboard-clear-all" hidden>Clear all</button>
         </section>
+        <!--FLAG-STANDING-->
         </div>
         </div>
 
         <div class="leaderboard" id="athleteLeaderboard">
+            <!--LEADERBOARD-INITIAL-RAIL-->
             <div class="sidebar" id="leaderboardFilters" data-lwc-no-gesture>
                 <div class="sidebar-grab" aria-hidden="true"></div>
                 <button type="button" class="sidebar-rail" aria-label="Show league filters" aria-controls="leaderboardFilters" aria-expanded="false">
@@ -503,16 +504,14 @@
         </div>
     </div>
 
+    <div class="events-embed" id="athleteHighlights" data-archived-identities="{{ARCHIVED_IDENTITIES}}" hidden></div>
+
     <div class="proofs-section" id="athlete-proofs">
         <div class="proofs-heading">
             <h3>Proofs</h3>
             <button type="button" class="proofs-toggle" hidden aria-expanded="false" aria-controls="proofsGallery">Show all proofs</button>
         </div>
         <div class="proofs-gallery" id="proofsGallery"></div>
-    </div>
-
-    <div class="events-embed">
-        <iframe id="events-frame" title="Events" loading="lazy" style="width:100%;border:0;display:block;height:1px;"></iframe>
     </div>
 </template>
 <!--ATHLETE-DIALOG-DEFERRED-END-->
@@ -545,8 +544,8 @@
 <!--LEADERBOARD-RUNTIME-SCRIPTS-START-->
 <script type="application/json" id="leaderboardOrderCatalog"><!--ORDER-CATALOG--></script>
 <script src="{{ASSET_LEADERBOARD_ORDERING_JS}}"></script>
-<script src="{{ASSET_LEADERBOARD_PAGE_JS}}" data-chart-library="{{ASSET_CHART_LIBRARY_JS}}" data-default-profile-pic="{{ASSET_HD_LOGO_THUMB_SM}}"></script>
+<script src="{{ASSET_LEADERBOARD_PAGE_JS}}" data-chart-library="{{ASSET_CHART_LIBRARY_JS}}" data-media="{{ASSET_ATHLETE_MEDIA_JS}}" data-media-style="{{ASSET_ATHLETE_MEDIA_CSS}}" data-catalog="{{ASSET_ATHLETE_MEDIA_JSON}}" data-default-profile-pic="{{ASSET_HD_LOGO_THUMB_SM}}"></script>
 <script src="{{ASSET_ATHLETE_BROWSE_MOTION_JS}}"></script>
 <script src="{{ASSET_ATHLETE_STORY_JS}}"></script>
 
-<script src="{{ASSET_LEADERBOARD_EMBED_LISTENER_JS}}"></script>
+<script src="{{ASSET_ATHLETE_HIGHLIGHTS_JS}}" data-highlights-css="{{ASSET_ATHLETE_DIALOG_HIGHLIGHTS_CSS}}" data-events-js="{{ASSET_EVENTS_PAGE_JS}}" data-markup-js="{{ASSET_CUSTOM_EVENT_MARKUP_JS}}" data-default-profile-pic="{{ASSET_HD_LOGO_THUMB_SM}}"></script>

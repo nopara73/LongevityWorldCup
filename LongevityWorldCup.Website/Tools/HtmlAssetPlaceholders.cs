@@ -37,6 +37,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_PRIZE_POOL_CSS}}"] = "/css/prize-pool.css",
         ["{{ASSET_CUSTOM_EVENT_IMAGE}}"] = "/assets/custom_event.png",
         ["{{ASSET_CUSTOM_EVENT_MARKUP_JS}}"] = "/js/custom-event-markup.js",
+        ["{{ASSET_CUSTOM_EVENT_PREVIEWS_JS}}"] = "/js/custom-event-previews.js",
         ["{{ASSET_DONATION_QR}}"] = "/assets/Donation25QR.png",
         ["{{ASSET_DOCUMENTATION_JS}}"] = "/js/documentation.js",
         ["{{ASSET_DOCUMENTATION_READING_CSS}}"] = "/css/documentation-reading.css",
@@ -121,6 +122,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_SITE_STATISTICS_TRACKING_JS}}"] = "/js/site-statistics-tracking.js",
         ["{{ASSET_SITE_WEBMANIFEST}}"] = "/versioned/assets/site.webmanifest",
         ["{{ASSET_TROLLFACE}}"] = "/assets/content-images/trollface.png",
+        ["{{ASSET_GMA_REACTIONS}}"] = "/assets/content-images/gma-reactions.svg",
         ["{{ASSET_AESTHETIC_SYSTEM_CSS}}"] = "/css/aesthetic-system.css",
         ["{{ASSET_TYPE_SYSTEM_CSS}}"] = "/css/type-system.css",
         ["{{ASSET_LAYOUT_SYSTEM_CSS}}"] = "/css/layout-system.css",
@@ -147,10 +149,13 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_LEADERBOARD_DOCK_JS}}"] = "/js/leaderboard-dock.js",
         ["{{ASSET_LEADERBOARD_PODIUM_JS}}"] = "/js/leaderboard-podium.js",
         ["{{ASSET_LEADERBOARD_PODIUM_CSS}}"] = "/css/leaderboard-podium.css",
+        ["{{ASSET_ATHLETE_MEDIA_JS}}"] = "/js/athlete-media.js",
+        ["{{ASSET_ATHLETE_MEDIA_CSS}}"] = "/css/athlete-media.css",
+        ["{{ASSET_ATHLETE_MEDIA_JSON}}"] = "/assets/athlete-media.json",
         ["{{ASSET_ATHLETE_STORY_JS}}"] = "/js/athlete-story.js",
         ["{{ASSET_LEADERBOARD_ORDERING_JS}}"] = "/js/leaderboard-ordering.js",
         ["{{ASSET_LEADERBOARD_ORDERING_CSS}}"] = "/css/leaderboard-ordering.css",
-        ["{{ASSET_LEADERBOARD_EMBED_LISTENER_JS}}"] = "/js/leaderboard-embed-listener.js",
+        ["{{ASSET_ATHLETE_HIGHLIGHTS_JS}}"] = "/js/athlete-highlights.js",
         ["{{ASSET_GUESS_MY_AGE_CSS}}"] = "/css/guess-my-age.css",
         ["{{ASSET_GUESS_MY_AGE_JS}}"] = "/js/guess-my-age.js",
         ["{{ASSET_AGE_VISUALIZATION_CSS}}"] = "/css/age-visualization.css",
@@ -170,6 +175,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_ATHLETE_DIALOG_LEADERBOARD_CONTENT_CSS}}"] = "/css/athlete-dialog/leaderboard-content.css",
         ["{{ASSET_ATHLETE_DIALOG_GUESS_MY_AGE_CSS}}"] = "/css/athlete-dialog/guess-my-age.css",
         ["{{ASSET_ATHLETE_DIALOG_AGE_VISUALIZATION_CSS}}"] = "/css/athlete-dialog/age-visualization.css",
+        ["{{ASSET_ATHLETE_DIALOG_HIGHLIGHTS_CSS}}"] = "/css/athlete-dialog/athlete-highlights.css",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     public static string Replace(string html, Func<string, string> appendVersion)

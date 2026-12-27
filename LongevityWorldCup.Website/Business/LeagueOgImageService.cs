@@ -175,7 +175,7 @@ public sealed class LeagueOgImageService
     }
 
     private PublicLeaderboardSnapshot CurrentSnapshot() =>
-        new(_athletes.GetAthletesSnapshot(), DateTime.UtcNow.Date, _athletes.GetArchivedProfiles());
+        _athletes.GetPublicLeaderboard();
 
     public bool TryGetLeaderboardPayload(string path, IQueryCollection query, out LeagueOgPayload payload)
         => TryGetLeaderboardPayload(CurrentSnapshot(), path, query, out payload);
@@ -309,6 +309,7 @@ public sealed class LeagueOgImageService
             });
         }
         var rowCount = payload.Neutral ? LeaderboardRows.Length : Math.Min(LeaderboardRows.Length, payload.Top3Slugs.Count);
+        JsonArray? fallback = null;
         for (var i = 0; i < rowCount; i++)
         {
             var row = LeaderboardRows[i];
@@ -327,7 +328,7 @@ public sealed class LeagueOgImageService
             var name = hasAthlete && i < payload.Top3Names.Count ? payload.Top3Names[i] : "OPEN";
             var profilePath = payload.ProfilePaths is { } captured
                 ? (i < captured.Count ? captured[i] : null)
-                : (TryResolveProfilePath(slug, _athletes.GetAthletesSnapshot(), out var currentPath) ? currentPath : null);
+                : (TryResolveProfilePath(slug, fallback ??= _athletes.GetAthletesSnapshot(), out var currentPath) ? currentPath : null);
             await DrawLeaderboardRowAsync(image, row, slug, name, profilePath,
                 i < payload.RowFlagPaths.Count ? payload.RowFlagPaths[i] : null, payload.ByFlag,
                 i < payload.Ranks.Count ? payload.Ranks[i] : "—",

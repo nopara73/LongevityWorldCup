@@ -307,8 +307,8 @@ i[data-lwc-icon-typed] {
 }
 i[data-lwc-icon-typed] { --lwc-icon-stroke: 2.2; }
 
-/* Controls drawn inside fixed badge boxes keep the nominal size and a firmer pen. */
-.badge-class i[data-lwc-icon][data-lwc-icon-tier] {
+/* Fixed badge boxes use the same pen at every size, including the first paint. */
+.badge-class i[data-lwc-icon] {
     display: flex;
     align-items: center;
     justify-content: center;

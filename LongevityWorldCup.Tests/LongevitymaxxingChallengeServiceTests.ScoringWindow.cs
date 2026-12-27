@@ -75,6 +75,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         Assert.Equal(16, state.Public.ScoringWindow.EndDay);
         Assert.Equal(14, row.CheckedInDays);
         Assert.Equal(14, row.CurrentStreak);
+        Assert.DoesNotContain("Comeback", row.Badges);
         Assert.Equal(row.Cells.Where(cell => cell.ChallengeDay is >= 3 and <= 16).Sum(cell => cell.Score ?? 0), row.TotalPoints);
         Assert.True(row.Cells.Single(cell => cell.ChallengeDay == 17).CheckedIn);
 
@@ -86,8 +87,53 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         });
         var missing = fixture.Service.GetParticipantState(access, now);
         Assert.Contains(missing.EligibleDays, day => day.ChallengeDay == 3);
-        var restored = fixture.Service.SubmitCheckIn(new(access, 3, 2, 2, 2, 2, null), now);
-        Assert.Equal(row.TotalPoints, restored.Public.Leaderboard.Single().TotalPoints);
+        Assert.Contains("Comeback", Assert.Single(missing.Public.Leaderboard).Badges);
+        // Day 2 is outside the window, but its perfect answers still forgive a slip on Day 3.
+        var restored = fixture.Service.SubmitCheckIn(new(access, 3, 0, 2, 2, 2, null), now);
+        var caughtUp = Assert.Single(restored.Public.Leaderboard);
+        Assert.Equal(row.TotalPoints, caughtUp.TotalPoints);
+        Assert.DoesNotContain("Comeback", caughtUp.Badges);
+    }
+
+    [Fact]
+    public async Task ComebackRequiresAnEarlierCheckInAndAReturnWithinTheClosedWindow()
+    {
+        using var fixture = TestChallengeFixture.Create();
+        var returning = await fixture.ConfirmParticipantAsync("return@example.com", "Returning");
+        var first = await fixture.ConfirmParticipantAsync("first@example.com", "First");
+        SubmitChallengeDays(fixture, returning, 1, 2, 2, 2, 2);
+        var submitted = DateTimeOffset.Parse("2026-06-11T08:00:00Z");
+        foreach (var access in new[] { returning, first })
+            fixture.Service.SubmitCheckIn(new(access, 3, 2, 2, 2, 2, null), submitted);
+
+        IEnumerable<string> Comebacks(DateTimeOffset now) => fixture.Service.GetPublicState(now).Leaderboard
+            .Where(row => row.Badges.Contains("Comeback")).Select(row => row.DisplayName);
+
+        Assert.Empty(Comebacks(submitted));
+        var closes = DateTimeOffset.Parse("2026-06-12T12:00:00Z");
+        Assert.Equal("Returning", Assert.Single(Comebacks(closes)));
+        Assert.Equal("Returning", Assert.Single(Comebacks(closes.AddDays(13))));
+        Assert.Empty(Comebacks(closes.AddDays(14)));
+    }
+
+    [Fact]
+    public async Task ForgivenPointsDoNotChangeCategoryLeaders()
+    {
+        using var fixture = TestChallengeFixture.Create();
+        var rested = await fixture.ConfirmParticipantAsync("rested@example.com", "Rested");
+        var tired = await fixture.ConfirmParticipantAsync("tired@example.com", "Tired");
+        SubmitChallengeDays(fixture, rested, 2, 2, 2, 2, 2);
+        SubmitChallengeDays(fixture, tired, 1, 2, 2, 2, 2);
+        var now = DateTimeOffset.Parse("2026-06-11T12:00:00Z");
+        var state = fixture.Service.SubmitCheckIn(new(tired, 2, 0, 2, 2, 2, null), now);
+
+        var rows = state.Public.Leaderboard;
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(8, row.TotalPoints);
+            Assert.Contains("Exercise", row.Badges);
+        });
+        Assert.Equal("Rested", Assert.Single(rows, row => row.Badges.Contains("Sleep")).DisplayName);
     }
 
     [Fact]

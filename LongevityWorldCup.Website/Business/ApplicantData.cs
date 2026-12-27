@@ -42,7 +42,6 @@ namespace LongevityWorldCup.Website.Business
         public int? ProfilePicDataUrlLength { get; set; }
         public int? JsonBodyLength { get; set; }
         public string? ErrorType { get; set; }
-        public string? ErrorMessage { get; set; }
     }
 
     public class PaymentOfferData

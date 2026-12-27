@@ -54,7 +54,7 @@ namespace LongevityWorldCup.Website.Jobs
                 var temporary = statusPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
                 {
-                    await using (var stream = RecoveryBundle.CreatePrivateFile(temporary))
+                    await using (var stream = PrivateFiles.CreateNew(temporary))
                     {
                         await JsonSerializer.SerializeAsync(stream, new
                         {

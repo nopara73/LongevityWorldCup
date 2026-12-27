@@ -38,18 +38,18 @@ public sealed class RecoveryBackupService(DatabaseManager database, string conte
         try
         {
             RecoveryBundle.EnsureNoLinksInParents(Path.Combine(BackupDirectory, "placeholder"));
-            RecoveryBundle.CreatePrivateDirectory(BackupDirectory);
+            PrivateFiles.CreateDirectory(BackupDirectory);
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(BackupDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             var lockOptions = new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None };
             if (!OperatingSystem.IsWindows()) lockOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             using var processLock = new FileStream(Path.Combine(BackupDirectory, ".lock"), lockOptions);
             temporary = Path.Combine(BackupDirectory, ".pending-" + Guid.NewGuid().ToString("N"));
-            RecoveryBundle.CreatePrivateDirectory(temporary);
+            PrivateFiles.CreateDirectory(temporary);
             var missing = new List<string>();
             var sources = EnumerateSources(missing);
             var captureDirectory = Path.Combine(temporary, "capture");
-            RecoveryBundle.CreatePrivateDirectory(captureDirectory);
+            PrivateFiles.CreateDirectory(captureDirectory);
             // SQLite's online backup API captures committed WAL data; copying the live .db would not.
             var capturedDatabase = await Task.Run(() => database.BackupDatabase(captureDirectory, "snapshot_", 1), ct);
             var dbInfo = new FileInfo(capturedDatabase);
@@ -69,10 +69,10 @@ public sealed class RecoveryBackupService(DatabaseManager database, string conte
                     continue;
                 }
                 var path = Path.Combine(captureDirectory, source.ArchivePath.Replace('/', Path.DirectorySeparatorChar));
-                RecoveryBundle.CreatePrivateDirectory(Path.GetDirectoryName(path)!);
+                PrivateFiles.CreateDirectory(Path.GetDirectoryName(path)!);
                 await using (var input = new FileStream(source.Path, FileMode.Open, FileAccess.Read,
                     FileShare.Read | FileShare.Delete, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
-                await using (var target = RecoveryBundle.CreatePrivateFile(path))
+                await using (var target = PrivateFiles.CreateNew(path))
                     await input.CopyToAsync(target, ct);
                 var info = new FileInfo(source.Path);
                 if (!info.Exists || info.Length != source.Length || info.LastWriteTimeUtc != source.LastWriteTimeUtc ||
@@ -90,7 +90,7 @@ public sealed class RecoveryBackupService(DatabaseManager database, string conte
             var created = clock.GetUtcNow();
             var archivePath = Path.Combine(temporary, "bundle.zip");
             var files = new List<RecoveryFile>();
-            await using (var output = RecoveryBundle.CreatePrivateFile(archivePath))
+            await using (var output = PrivateFiles.CreateNew(archivePath))
             {
                 using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
                 {

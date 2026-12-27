@@ -37,21 +37,47 @@
         node.append(...children);
         return node;
     };
+    // At pinch zoom only part of the frame may be visible.
+    const reveal = target => target.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
+    main.addEventListener("focusin", ({ target }) => {
+        if (target.matches(":focus-visible") && target.matches("nav button, .paging > button, .row-name, .result-step"))
+            reveal(target);
+    });
+    // A shorter final page can shrink the host frame after the focus move.
+    window.addEventListener("resize", () => {
+        const target = main.querySelector(".row-name:focus, .result-step:focus, h1:focus");
+        if (target && document.hasFocus()) reveal(target);
+    });
+    // Holding Enter must not repeat a request or open a just-revealed profile.
+    main.addEventListener("keydown", event => {
+        if (event.repeat && event.key === "Enter" && event.target.matches("nav button, .paging > button, article a, .result-step"))
+            event.preventDefault();
+    });
     function button(label, fn, secondary = false) {
         const node = el("button", label, secondary ? "secondary" : "");
         node.type = "button";
         node.onclick = async () => {
-            if (node.disabled) return;
-            node.disabled = true;
+            if (node.disabled || node.hasAttribute("aria-disabled")) return;
+            // A disabled view button drops keyboard focus while its rows load.
+            if (node.matches("nav button:focus-visible, .paging > button:focus, .result-step:focus")) node.setAttribute("aria-disabled", "true");
+            else node.disabled = true;
             main.querySelector('[role="alert"]')?.remove();
             try { await fn(); }
             catch (e) {
                 const error = el("p", e.message);
                 error.setAttribute("role", "alert");
                 main.append(error);
-            } finally { node.disabled = false; }
+            } finally {
+                node.removeAttribute("aria-disabled");
+                node.disabled = false;
+            }
         };
         return node;
+    }
+    function resultButton(label, action, secondary) {
+        const step = button(label, action, secondary);
+        step.classList.add("result-step");
+        return step;
     }
     function link(text, url) {
         if (!url || new URL(url, "https://longevityworldcup.com").origin !== "https://longevityworldcup.com")
@@ -198,6 +224,23 @@
         return box;
     }
 
+    function focusRow(index) {
+        const name = main.querySelectorAll(".row-name")[index];
+        if (!name) return;
+        // Some standings have a name without a profile link.
+        if (!name.matches("a")) name.tabIndex = -1;
+        name.focus({ preventScroll: true });
+        if (!name.matches(":focus-visible")) reveal(name);
+    }
+    // Read focus just before replacing a view. A delayed reply may arrive
+    // after another button was reached, or after focus left the card.
+    function keepViewFocus(update) {
+        const focused = document.hasFocus() && main.querySelector("nav button:focus-visible, .paging > button[aria-disabled]:focus");
+        update();
+        if (!focused) return;
+        if (focused.matches(".paging > button")) focusRow(0);
+        else [...main.querySelectorAll("nav button")].find(button => button.textContent === focused.textContent)?.focus();
+    }
     function standings(data, expanded = false, backToResults, resultText) {
         const { rows, total, offset = 0, kind, source } = data;
         const projection = kind === "rank" && data.projection;
@@ -249,7 +292,9 @@
                 r.currentStreak != null ? r.currentStreak + " day streak" : null,
                 r.date?.slice(0, 10), r.description].filter(Boolean).join(" · ");
             if (rank != null) item.append(el("b", rank, "rank" + (rank < 4 ? " top" : "")));
-            const label = div(link(r.name, r.url), el("small", meta));
+            const name = link(r.name, r.url);
+            name.className = "row-name";
+            const label = div(name, el("small", meta));
             for (const award of r.awards || [])
                 label.append(el("small", [award.league || award.category, !awardPlace && award.place && "#" + award.place].filter(Boolean).join(" · ")));
             if (kind === "roster" && r.text && ["lastTest", "firstTest"].includes(data.sort))
@@ -276,18 +321,21 @@
         }
         if (!rows.length) main.append(el("p", kind === "movement" && data.withoutPreviousRank && !total && !args.direction
             ? "No saved placements for this period." : "No results in this selection."));
-        const footer = el("footer");
+        const footer = el("footer", null, "paging");
         const tool = { standings: "get_standings", highlights: "get_highlights", challenge: "get_challenge", season: "get_season",
             roster: "list_athletes", holders: "get_badge_holders", events: "list_events", movement: "get_rank_changes" }[kind];
         if (tool && offset > 0) footer.append(button("Previous", () => load(tool, { ...pageArgs, offset: Math.max(0, offset - 10) }), true));
-        if (short) footer.append(button("Show " + (rows.length - visible.length) + " more", () => standings(data, true), true));
+        if (short) footer.append(button("Show " + (rows.length - visible.length) + " more", () => {
+            standings(data, true);
+            focusRow(visible.length);
+        }, true));
         else if (tool && offset + rows.length < total) footer.append(button("Next", () => load(tool, { ...pageArgs, offset: offset + 10 })));
         if (kind === "rank") {
             main.append(rankActions(data, resultText));
             const apply = el("details");
             apply.append(el("summary", "How to apply"),
                 el("small", "Check the markers from one draw, then add your profile and proof on LWC."),
-                button("Check entry requirements", () => load("check_entry", {}, {backToResults}), true));
+                resultButton("Check entry requirements", () => load("check_entry", {}, {backToResults}), true));
             footer.append(apply);
         }
         footer.append(link("Open LWC ↗", source));
@@ -365,7 +413,7 @@
         header(data.athletes.length > 1 ? "Head to head" : "Athlete results", "Best age difference · Clock age by test date");
         const nav = el("nav");
         for (const key of ["pheno", "bortz"]) {
-            const tab = button(key === "pheno" ? "Pheno age" : "Bortz age", () => compare(data, key), true);
+            const tab = button(key === "pheno" ? "Pheno age" : "Bortz age", () => keepViewFocus(() => compare(data, key)), true);
             tab.setAttribute("aria-pressed", String(clock === key));
             nav.append(tab);
         }
@@ -505,8 +553,14 @@
         }
         function preview(type, difference, row, values) {
             const current = Array.from(main.children);
+            const previewButton = row.querySelector(".result-step");
+            const backToResults = () => {
+                main.replaceChildren(...current);
+                previewButton.focus({ preventScroll: true });
+                reveal(previewButton);
+            };
             return load("preview_rank", {clock:type,difference}, {
-                from: row, backToResults: () => main.replaceChildren(...current), resultText: () => resultText(values, type)
+                from: row, backToResults, resultText: () => resultText(values, type)
             });
         }
         function compute() {
@@ -547,7 +601,7 @@
                     row.append(details);
                     const footer = el("footer");
                     const copy = button("Prepare results", () => { copy.remove(); transfer(v, type, row); }, true);
-                    footer.append(button("Preview rank", () => preview(type,n-v.age,row,v)), copy);
+                    footer.append(resultButton("Preview rank", () => preview(type,n-v.age,row,v)), copy);
                     row.append(footer);
                 }
                 results.append(row);
@@ -582,8 +636,15 @@
         }
         if (!current()) return;
         args = input;
-        render(result, backToResults, resultText);
-        if (backToResults) main.append(button("Back to results", backToResults, true));
+        const showResult = document.hasFocus() && main.querySelector(".result-step[aria-disabled]:focus");
+        keepViewFocus(() => render(result, backToResults, resultText));
+        if (backToResults) main.append(resultButton("Back to results", backToResults, true));
+        if (showResult) {
+            const title = main.querySelector("h1");
+            title.tabIndex = -1;
+            title.focus({ preventScroll: true });
+            reveal(title);
+        }
     }
     function render(result, backToResults, resultText) {
         const data = result.structuredContent;

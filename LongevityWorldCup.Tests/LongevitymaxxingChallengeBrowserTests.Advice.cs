@@ -483,6 +483,11 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var dialog = page.Locator("#lmxAdviceStoryDialog");
         await Assertions.Expect(dialog).ToBeVisibleAsync();
         await Assertions.Expect(dialog.GetByRole(AriaRole.Button, new() { Name = "Back", Exact = true })).ToBeHiddenAsync();
+        var draft = dialog.Locator("textarea");
+        await DialogKeyboardBrowserTests.AssertTabLoopAsync(draft, draft);
+        await draft.FillAsync("A private draft");
+        await DialogKeyboardBrowserTests.AssertTabLoopAsync(draft, dialog.Locator("button[type=submit]"));
+        await Assertions.Expect(draft).ToHaveValueAsync("A private draft");
     }
 
     [Theory]

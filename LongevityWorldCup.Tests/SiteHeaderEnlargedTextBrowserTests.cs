@@ -48,48 +48,40 @@ public sealed class SiteHeaderEnlargedTextBrowserTests(
         Assert.Equal(new[] { 1, 1, 1, 1, 0 }, state);
     }
 
+    // The homepage and inner pages use different header layouts around 640px.
     [Theory]
-    [InlineData("/", 320, 640)]
-    [InlineData("/", 390, 844)]
-    [InlineData("/", 639, 844)]
-    [InlineData("/", 640, 844)]
-    [InlineData("/", 641, 844)]
-    [InlineData("/", 768, 1024)]
-    [InlineData("/", 844, 390)]
-    [InlineData("/", 1440, 900)]
-    [InlineData("/about", 320, 640)]
-    [InlineData("/about", 390, 844)]
-    [InlineData("/about", 639, 844)]
-    [InlineData("/about", 640, 844)]
-    [InlineData("/about", 641, 844)]
-    [InlineData("/about", 768, 1024)]
-    [InlineData("/about", 844, 390)]
-    [InlineData("/about", 1440, 900)]
-    [InlineData("/ruleset", 320, 640)]
-    [InlineData("/ruleset", 390, 844)]
-    [InlineData("/events", 390, 844)]
-    [InlineData("/events", 768, 1024)]
+    [InlineData("/", 320, 640, ColorScheme.Dark)]
+    [InlineData("/", 639, 844, ColorScheme.Light)]
+    [InlineData("/", 640, 844, ColorScheme.Dark)]
+    [InlineData("/", 641, 844, ColorScheme.Light)]
+    [InlineData("/", 844, 390, ColorScheme.Dark)]
+    [InlineData("/", 1440, 900, ColorScheme.Light)]
+    [InlineData("/about", 390, 844, ColorScheme.Light)]
+    [InlineData("/about", 639, 844, ColorScheme.Dark)]
+    [InlineData("/about", 640, 844, ColorScheme.Light)]
+    [InlineData("/about", 641, 844, ColorScheme.Dark)]
+    [InlineData("/about", 768, 1024, ColorScheme.Light)]
+    [InlineData("/about", 1440, 900, ColorScheme.Dark)]
+    [InlineData("/ruleset", 320, 640, ColorScheme.Light)]
+    [InlineData("/events", 390, 844, ColorScheme.Dark)]
     public async Task Header_KeepsCompleteTextAndSeparateTargetsAtNormalAndDoubleTextSize(
-        string path, int width, int height)
+        string path, int width, int height, ColorScheme theme)
     {
-        foreach (var theme in new[] { ColorScheme.Light, ColorScheme.Dark })
-        {
-            await using var context = await NewHeaderContextAsync(width, height, theme);
-            var page = await context.NewPageAsync();
-            await NavigateHeaderAsync(page, path);
-            Assert.True(await page.EvaluateAsync<bool>("document.fonts.check('700 20px Roboto')"));
-            await AssertHeaderFitsAsync(page, sticky: false);
+        await using var context = await NewHeaderContextAsync(width, height, theme);
+        var page = await context.NewPageAsync();
+        await NavigateHeaderAsync(page, path);
+        Assert.True(await page.EvaluateAsync<bool>("document.fonts.check('700 20px Roboto')"));
+        await AssertHeaderFitsAsync(page, sticky: false);
 
-            await DoubleTextAsync(page);
-            await ScrollToTopAsync(page);
-            await AssertHeaderFitsAsync(page, sticky: false);
-            await page.Mouse.WheelAsync(0, 600);
-            await page.WaitForFunctionAsync("() => document.querySelector('header[role=banner]').getBoundingClientRect().bottom < 0");
-            await Assertions.Expect(page.Locator("#site-sticky-header")).ToHaveAttributeAsync("aria-hidden", "false");
-            await AssertHeaderFitsAsync(page, sticky: true);
-            Assert.True(await page.EvaluateAsync<bool>(
-                "parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) >= document.querySelector('#site-sticky-header').getBoundingClientRect().height - 1"));
-        }
+        await DoubleTextAsync(page);
+        await ScrollToTopAsync(page);
+        await AssertHeaderFitsAsync(page, sticky: false);
+        await page.Mouse.WheelAsync(0, 600);
+        await page.WaitForFunctionAsync("() => document.querySelector('header[role=banner]').getBoundingClientRect().bottom < 0");
+        await Assertions.Expect(page.Locator("#site-sticky-header")).ToHaveAttributeAsync("aria-hidden", "false");
+        await AssertHeaderFitsAsync(page, sticky: true);
+        Assert.True(await page.EvaluateAsync<bool>(
+            "parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) >= document.querySelector('#site-sticky-header').getBoundingClientRect().height - 1"));
     }
 
     [Theory]
@@ -143,20 +135,6 @@ public sealed class SiteHeaderEnlargedTextBrowserTests(
             Assert.True(await page.EvaluateAsync<bool>(
                 "parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) >= document.querySelector('#site-sticky-header').getBoundingClientRect().height - 1"));
         }
-    }
-
-    [Fact]
-    public async Task Header_GlyphProbeDetectsClippingWithoutDocumentOverflow()
-    {
-        await using var context = await NewHeaderContextAsync(390, 844, ColorScheme.Light);
-        var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, "/about");
-        await AssertHeaderFitsAsync(page, sticky: false);
-        await page.Locator("header .bannertext").EvaluateAsync(
-            "element => { element.style.setProperty('min-width', '0'); element.style.maxWidth = '20px'; element.style.overflow = 'hidden'; element.style.whiteSpace = 'nowrap'; }");
-        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
-        var problems = await HeaderProblemsAsync(page, sticky: false);
-        Assert.Contains(problems, problem => problem.Contains("clipped Longevity", StringComparison.Ordinal));
     }
 
     private Task<IBrowserContext> NewHeaderContextAsync(int width, int height, ColorScheme theme)

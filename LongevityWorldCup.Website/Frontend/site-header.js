@@ -39,7 +39,7 @@
 // Linked ranks and Highlights may be ready long after the page becomes
 // interactive. A native fragment scroll is fine, but never pull the reader
 // back to the original destination after they take control.
-if (/^#rank-[1-9]\d*$/.test(location.hash) || [...new URLSearchParams(location.search).keys()].some(key => /^(event|badges)$/i.test(key))) {
+if (/^#(?:rank-[1-9]\d*$|flag-team-)/.test(location.hash) || [...new URLSearchParams(location.search).keys()].some(key => /^(event|badges)$/i.test(key))) {
     const initialJump = new AbortController();
     window.lwcInitialJump = initialJump.signal;
     for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate', 'pagehide']) {
@@ -521,7 +521,6 @@ function inferCustomAlertTone(message) {
 function renderCustomAlertMessage(message) {
     const text = String(message);
     customAlertMessage.tabIndex = -1;
-    customAlertMessage.scrollTop = 0;
     const separator = /\r?\n[\t ]*\r?\n/.exec(text);
     const lead = document.createElement('span');
     lead.className = 'custom-alert-lead';
@@ -615,6 +614,9 @@ function showNextCustomAlert() {
     renderCustomAlertMessage(message);
 
     customAlertDialog.hidden = false;
+    // A hidden message has no scroll box. Reset after showing the new alert
+    // so a queued message never inherits the previous one's reading position.
+    customAlertMessage.scrollTop = 0;
     syncFeedbackScrollLock();
     if (entry.handover && customAlertMotion?.matches) {
         customAlertDeal = customAlertDialog.querySelector('.custom-alert-panel').animate?.(

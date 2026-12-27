@@ -40,7 +40,11 @@ public sealed class SmtpApplicationPaymentEmailSender(ILogger<SmtpApplicationPay
 
         // A failed QUIT does not undo the SMTP server's acknowledgement of DATA.
         try { await client.DisconnectAsync(true, ct); }
-        catch (Exception ex) { logger.LogWarning(ex, "SMTP disconnect failed after accepting payment message {MessageId}", payment.MessageId); }
+        catch (Exception ex)
+        {
+            logger.LogWarning("SMTP disconnect failed after accepting payment message {MessageId}. ExceptionType={ExceptionType}",
+                payment.MessageId, ex.GetType().Name);
+        }
     }
 
     internal static MimeMessage BuildMessage(Config config, ApplicationPayment payment)

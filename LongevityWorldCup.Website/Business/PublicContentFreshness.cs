@@ -10,6 +10,7 @@ public sealed class PublicContentFreshness(
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private readonly object _gate = new();
     private int _scanRequested = 1;
+    private IReadOnlyDictionary<string, string>? _observed;
     private IReadOnlyDictionary<string, DateTimeOffset?> _dates = revisions.GetChangeDates("page:");
 
     public DateTime? GetLastModifiedUtc(string path)
@@ -18,10 +19,15 @@ public sealed class PublicContentFreshness(
         if (facts.GetDocumentForPath(path) is { } document) return document.LastModifiedUtc?.UtcDateTime;
         var url = SitemapService.SiteBaseUrl + new PathString(path).ToUriComponent();
         if (!IndexNowContentSnapshot.IsCanonicalUrl(url)) return null;
+        return RequestPageDates().GetValueOrDefault("page:" + url)?.UtcDateTime;
+    }
+
+    // One sitemap should use one complete observation. Rendering never waits
+    // on a site-wide proof/template/event scan.
+    internal IReadOnlyDictionary<string, DateTimeOffset?> RequestPageDates()
+    {
         Interlocked.Exchange(ref _scanRequested, 1);
-        // Rendering never waits on a site-wide proof/template/event scan. Until
-        // the background observation completes, retain the last verified date.
-        return Volatile.Read(ref _dates).GetValueOrDefault("page:" + url)?.UtcDateTime;
+        return Volatile.Read(ref _dates);
     }
 
     public void Refresh()
@@ -54,8 +60,10 @@ public sealed class PublicContentFreshness(
 
     private void RefreshCore(CancellationToken cancellationToken)
     {
-        var hashes = content.Build(cancellationToken, trackEveryPublicChange: true)
-            .ToDictionary(pair => "page:" + pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        var scan = content.Build(cancellationToken, trackEveryPublicChange: true);
+        if (ReferenceEquals(_observed, scan)) return;
+        var hashes = scan.ToDictionary(pair => "page:" + pair.Key, pair => pair.Value, StringComparer.Ordinal);
         Volatile.Write(ref _dates, revisions.Observe(hashes, _clock.GetUtcNow(), completePrefix: "page:"));
+        _observed = scan; // Only after a successful save. Failed observations must be retried.
     }
 }

@@ -92,6 +92,22 @@ public sealed class ProofPreviewTests : IDisposable
     }
 
     [Fact]
+    public async Task TruncatedCacheEntryIsRebuiltFromTheUnchangedOriginal()
+    {
+        WriteImage(Color.White, 120, 160);
+        using var service = CreateService();
+        var preview = Assert.IsType<ProofPreview>(await service.GetAsync("preview_test", "proof_1.png", default));
+        var complete = File.ReadAllBytes(preview.Path);
+        File.WriteAllBytes(preview.Path, complete[..24]);
+
+        var repaired = await service.GetAsync("preview_test", "proof_1.png", default);
+
+        Assert.Equal(preview, repaired);
+        Assert.Equal(complete, File.ReadAllBytes(preview.Path));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(preview.Path)!, "*.tmp"));
+    }
+
+    [Fact]
     public async Task ConcurrentRequestsPublishOneCompletePreviewWithoutUpscalingSmallImages()
     {
         WriteImage(Color.White, 120, 160);

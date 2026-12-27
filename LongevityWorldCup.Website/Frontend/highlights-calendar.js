@@ -20,6 +20,17 @@
     let revealRow;
     let jump = 0;
 
+    // Deep in the feed the title card is far away. Below the rail's width the
+    // pinned month band unfolds the same calendar under itself instead.
+    const drop = document.createElement('div');
+    drop.className = 'event-pulse-drop';
+    drop.id = 'eventPulseDrop';
+    drop.hidden = true;
+    page.appendChild(drop);
+    let dropBand = null;
+    let folding = null;
+    let dropTurn = 0;
+
     // Civil dates already belong to the feed's local timezone. UTC arithmetic
     // keeps their weekday and spacing independent of daylight-saving changes.
     const dayMs = 86400000;
@@ -138,15 +149,21 @@
     }
 
     function placeCalendar() {
-        const parent = wide.matches ? rail : slot;
+        const parent = wide.matches ? rail : dropBand ? drop : slot;
         if (calendar.parentElement === parent) return;
         const focus = calendar.contains(document.activeElement) ? document.activeElement : null;
+        // The title card keeps its height while the calendar is out, so the page never shifts.
+        if (calendar.parentElement === slot && parent === drop) slot.style.minHeight = `${slot.offsetHeight}px`;
+        if (parent !== drop) slot.style.removeProperty('min-height');
         parent.appendChild(calendar);
         focus?.focus({ preventScroll: true });
-        bringIntoView(tabStop);
+        if (parent !== drop) bringIntoView(tabStop);
     }
     placeCalendar();
-    wide.addEventListener('change', placeCalendar);
+    wide.addEventListener('change', () => {
+        if (wide.matches) closeDrop();
+        placeCalendar();
+    });
     if (typeof ResizeObserver === 'function') {
         new ResizeObserver(() => bringIntoView(tabStop)).observe(grid);
     }
@@ -196,22 +213,140 @@
         const cell = entry?.cell || null;
         if (cell === currentCell && inFeed === readingInFeed) return;
         readingInFeed = inFeed;
+        // Focusing an offscreen square can scroll the page before its activation.
+        const block = entry && blocks.get(entry.year);
+        // At the top, keep the chosen year on the plain board. A dated card
+        // has its own day to show, including when Back returns to an older year.
+        if (block && !calendar.contains(document.activeElement) &&
+            (inFeed || block === shown || page.querySelector('.shared-highlight-date[href]'))) {
+            show(block);
+            bringIntoView(cell);
+            setTabStop(cell);
+        }
         if (cell !== currentCell) {
             currentCell?.removeAttribute('aria-current');
             currentCell = cell;
             cell?.setAttribute('aria-current', 'date');
         }
-        if (!entry) return;
-        // Focusing an offscreen square can scroll the page before its activation.
-        if (calendar.contains(document.activeElement)) return;
-        const block = blocks.get(entry.year);
-        if (!inFeed && block !== shown) return;
-        show(block);
-        setTabStop(cell);
-        bringIntoView(cell);
     }
 
+    function bandButton(band) {
+        return band?.querySelector('.events-month-calendar') || null;
+    }
+
+    // The sheet hangs from the bottom edge of whichever band is pinned.
+    function placeDrop(edge) {
+        drop.style.setProperty('--drop-band-height', `${edge.height}px`);
+        // Line up with the board's own border, which sits just outside the band.
+        drop.style.setProperty('--drop-left', `${edge.left - 1}px`);
+        drop.style.setProperty('--drop-width', `${edge.width + 2}px`);
+    }
+
+    function openDrop(band, fromKeyboard) {
+        if (wide.matches || calendar.hidden || !band.isConnected) return;
+        const edge = band.getBoundingClientRect();
+        dropTurn++;
+        folding?.cancel();
+        folding = null;
+        if (dropBand && dropBand !== band) bandButton(dropBand)?.setAttribute('aria-expanded', 'false');
+        dropBand = band;
+        placeDrop(edge);
+        bandButton(band)?.setAttribute('aria-expanded', 'true');
+        drop.hidden = false;
+        placeCalendar();
+        const day = currentCell || tabStop;
+        const entry = day && entries.get(day.dataset.day);
+        if (entry && blocks.get(entry.year) !== shown) show(blocks.get(entry.year));
+        setTabStop(day);
+        bringIntoView(day);
+        if (fromKeyboard) (day || shown?.button)?.focus({ preventScroll: true });
+        if (drop.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            drop.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 -40px 0)' }],
+                { duration: 260, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        }
+    }
+
+    // A chosen day closes the sheet at once; the jump is the motion. Other
+    // closings fold it back into the band.
+    function closeDrop(fold = false) {
+        if (!dropBand || (fold && folding)) return;
+        // An immediate close (resize or navigation) supersedes any fold in progress.
+        folding?.cancel();
+        const band = dropBand;
+        const button = bandButton(band);
+        const turn = ++dropTurn;
+        button?.setAttribute('aria-expanded', 'false');
+        if (calendar.contains(document.activeElement)) button?.focus({ preventScroll: true });
+        const finish = () => {
+            if (turn !== dropTurn) return;
+            folding = null;
+            dropBand = null;
+            drop.hidden = true;
+            placeCalendar();
+        };
+        if (fold && band.isConnected && drop.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            const animation = drop.animate([{ clipPath: 'inset(0 0 -40px 0)' }, { clipPath: 'inset(0 0 100% 0)' }],
+                { duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
+            folding = animation;
+            animation.finished.then(() => { animation.cancel(); finish(); }, finish);
+        } else finish();
+    }
+
+    // The next month takes the sheet over as it pins; with no band pinned the sheet goes home.
+    function followBand(band, edge) {
+        if (!dropBand || folding || band === dropBand) return;
+        if (!band) {
+            closeDrop();
+            return;
+        }
+        const previous = bandButton(dropBand);
+        previous?.setAttribute('aria-expanded', 'false');
+        dropBand = band;
+        bandButton(band)?.setAttribute('aria-expanded', 'true');
+        placeDrop(edge);
+        if (document.activeElement === previous) bandButton(band)?.focus({ preventScroll: true });
+    }
+
+    // Wait for a click. A pointer down on the feed may be the start of a swipe.
+    document.addEventListener('click', e => {
+        if (wide.matches || drop.contains(e.target)) return;
+        const band = e.target.closest?.('tr.events-month-row.is-pinned');
+        if (dropBand && !folding) closeDrop(true);
+        else if (bandButton(band)) openDrop(band, e.detail === 0);
+    }, true);
+    document.addEventListener('keydown', e => {
+        if (!dropBand || folding) return;
+        const button = bandButton(dropBand);
+        if (e.key === 'Tab') {
+            if (e.target === button && !e.shiftKey) {
+                e.preventDefault();
+                (tabStop || shown?.button)?.focus({ preventScroll: true });
+                return;
+            }
+            if (e.target === button || (e.shiftKey && e.target === (tabStop || years.firstElementChild)) ||
+                (!e.shiftKey && e.target === years.lastElementChild)) {
+                if (e.target !== button) e.preventDefault();
+                closeDrop();
+            }
+            return;
+        }
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        closeDrop(true);
+        button?.focus({ preventScroll: true });
+    });
+    window.addEventListener('pagehide', () => closeDrop());
+    window.addEventListener('popstate', () => closeDrop());
+    // Phone toolbars resize the window while scrolling; only a new width moves the bands.
+    let dropWidth = window.innerWidth;
+    window.addEventListener('resize', () => {
+        if (window.innerWidth === dropWidth) return;
+        dropWidth = window.innerWidth;
+        closeDrop();
+    });
+
     function showLoading() {
+        closeDrop();
         calendar.hidden = true;
         slot.hidden = false;
         slot.setAttribute('data-waiting', '');
@@ -280,6 +415,7 @@
             if (!block.latest || entry.day > block.latest.day) block.latest = entry;
         }
         entries = next;
+        if (dropBand && (!dropBand.isConnected || !next.size)) closeDrop();
         calendar.toggleAttribute('hidden', !next.size);
         slot.toggleAttribute('hidden', !next.size);
         slot.removeAttribute('data-waiting');
@@ -332,11 +468,18 @@
         const entry = entries.get(e.target.closest('button')?.dataset.day);
         if (!entry) return;
         if (e.isTrusted && document.activeElement !== entry.cell) entry.cell.focus({ preventScroll: true });
+        const fromBand = !!dropBand;
+        closeDrop();
         const request = ++jump;
         await revealRow(entry.row, () => request === jump);
         if (request !== jump || !entry.row.isConnected) return;
+        if (fromBand) {
+            const target = entry.row.querySelector('a[href], button:not([disabled])') || entry.row;
+            if (target === entry.row) target.tabIndex = -1;
+            target.focus({ preventScroll: true });
+        }
         entry.row.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     });
 
-    window.highlightsCalendar = { update, setReadingDay, showLoading };
+    window.highlightsCalendar = { update, setReadingDay, showLoading, followBand };
 })();

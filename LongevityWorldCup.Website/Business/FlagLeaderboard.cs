@@ -67,7 +67,7 @@ public static class FlagLeaderboard
     {
         "bortz" => athlete.IsPro,
         "pheno" => athlete.Stats.LowestPhenoAgeDateUtc.HasValue,
-        "crowd" => athlete.Stats.CrowdCount >= 100,
+        "crowd" => CompetitionRanking.QualifiesForCrowdAge(athlete.Stats),
         _ => true
     };
 

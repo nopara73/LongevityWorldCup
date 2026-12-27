@@ -33,7 +33,7 @@ namespace LongevityWorldCup.Website
         private const string SiteCorsPolicy = "AllowSpecificOrigin";
         private const string PublicApiPathPrefix = "/api/data";
 
-        public static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
             if (RecoveryBackupCommand.TryRun(args)) return;
             InitializeDefaultConfig(); // Ensure default config file is created
@@ -229,6 +229,7 @@ namespace LongevityWorldCup.Website
                     Path.Combine(sp.GetRequiredService<IWebHostEnvironment>().ContentRootPath, "wwwroot"),
                 sp.GetRequiredService<TimeProvider>()));
             builder.Services.AddSingleton<CrowdAgeGuessRateLimiter>();
+            builder.Services.AddSingleton<NewsletterRateLimiter>();
             builder.Services.AddSingleton<AthleteDataCorrections>();
             builder.Services.AddSingleton(CompetitionRuling.MacLeod);
             builder.Services.AddSingleton<AthleteDataService>();
@@ -392,14 +393,14 @@ namespace LongevityWorldCup.Website
                     });
             });
 
-            var app = builder.Build();
+            // Roster and event initialization can fail before the host starts.
+            // Own the app here so those failures also release watchers and SQLite.
+            await using var app = builder.Build();
 
             var athleteDataService = app.Services.GetRequiredService<AthleteDataService>();
             var events = app.Services.GetRequiredService<EventDataService>();
-            var archivedSlugs = athleteDataService.GetArchivedProfiles()
-                .Select(profile => profile!["AthleteSlug"]!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var hiddenMissingAthleteEvents = events.CleanupEventsForMissingAthletes(
-                athleteDataService.GetActiveAthleteSlugs(), archivedSlugs);
+            var (activeSlugs, archivedSlugs) = athleteDataService.GetRosterSlugs();
+            var hiddenMissingAthleteEvents = events.CleanupEventsForMissingAthletes(activeSlugs, archivedSlugs);
             if (hiddenMissingAthleteEvents > 0)
             {
                 app.Logger.LogInformation(
@@ -584,12 +585,14 @@ namespace LongevityWorldCup.Website
                     return Results.Json(new
                     {
                         moduleVersionId = typeof(Program).Assembly.ManifestModule.ModuleVersionId,
-                        contentRoot = Path.GetFullPath(app.Environment.ContentRootPath)
+                        contentRoot = Path.GetFullPath(app.Environment.ContentRootPath),
+                        athleteRevision = athleteDataService.GetPreviewRevision(context.Request.Query["athlete"].ToString())
                     });
                 }).ExcludeFromDescription();
             }
 
-            app.Run();
+            await app.StartAsync();
+            await app.WaitForShutdownAsync();
         }
 
         private static Task WriteHealthCheckResponse(HttpContext context, HealthReport report)

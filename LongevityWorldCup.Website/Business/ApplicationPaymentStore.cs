@@ -13,7 +13,7 @@ public sealed class ApplicationPaymentStore
     public ApplicationPaymentStore(DatabaseManager database)
     {
         _database = database;
-        Write(db =>
+        _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
             command.CommandText = """
@@ -39,7 +39,7 @@ public sealed class ApplicationPaymentStore
             request.OrderId, null, config.BTCPayBaseUrl!.TrimEnd('/'), config.BTCPayStoreId!,
             request.BuyerName, request.BuyerEmail, request.Metadata["submissionType"]?.ToString(),
             now, now.AddMinutes(1), SubmissionId: request.Metadata.GetValueOrDefault("submissionId")?.ToString());
-        Write(db =>
+        _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
             command.CommandText = """
@@ -54,7 +54,7 @@ public sealed class ApplicationPaymentStore
     public void AttachInvoice(string orderId, string invoiceId)
     {
         // May race recovery by orderId after a slow provider response. Never replace a different invoice.
-        Write(db =>
+        _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
             command.CommandText = """
@@ -72,6 +72,16 @@ public sealed class ApplicationPaymentStore
     public ApplicationPayment? GetByInvoice(string invoiceId) => Read("InvoiceId", invoiceId);
     internal ApplicationPayment? GetByOrder(string orderId) => Read("OrderId", orderId);
 
+    // A browser checking payment status only needs the delivery flag. The
+    // provider can confirm a payment independently of the saved email data.
+    internal bool HasSentNotification(string invoiceId) => _database.Run(db =>
+    {
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT 1 FROM ApplicationPayments WHERE InvoiceId = $invoice AND State = 'Sent';";
+        command.Parameters.AddWithValue("$invoice", invoiceId);
+        return command.ExecuteScalar() is not null;
+    });
+
     internal static async Task<bool> WasLegacyNotificationSentAsync(string contentRoot, string invoiceId, CancellationToken ct)
     {
         var path = Path.Combine(contentRoot, "AppData", "paid-invoice-email-sent.txt");
@@ -82,9 +92,9 @@ public sealed class ApplicationPaymentStore
     private ApplicationPayment? Read(string column, string value) => _database.Run(db =>
     {
         using var command = db.CreateCommand();
-        command.CommandText = $"SELECT Data FROM ApplicationPayments WHERE {column} = $value;";
+        command.CommandText = $"SELECT OrderId, InvoiceId, State, Data FROM ApplicationPayments WHERE {column} = $value;";
         command.Parameters.AddWithValue("$value", value);
-        return command.ExecuteScalar() is string json ? Deserialize(json) : null;
+        return ReadPayment(command);
     });
 
     internal IReadOnlyList<string> GetDueOrders(DateTimeOffset now) => _database.Run(db =>
@@ -103,7 +113,7 @@ public sealed class ApplicationPaymentStore
         return (IReadOnlyList<string>)orders;
     });
 
-    internal ApplicationPaymentLease? TryClaim(string orderId, DateTimeOffset now) => Write(db =>
+    internal ApplicationPaymentLease? TryClaim(string orderId, DateTimeOffset now) => _database.RunDurable(db =>
     {
         using var command = db.CreateCommand();
         var token = Guid.NewGuid().ToString("N");
@@ -111,18 +121,18 @@ public sealed class ApplicationPaymentStore
             UPDATE ApplicationPayments SET LeaseToken = $token, LeaseUntilUtc = $until
             WHERE OrderId = $order AND State IN ('Pending', 'Sending') AND NextAttemptUtc <= $now
                 AND (LeaseUntilUtc IS NULL OR LeaseUntilUtc <= $now)
-            RETURNING Data;
+            RETURNING OrderId, InvoiceId, State, Data;
             """;
         command.Parameters.AddWithValue("$token", token);
         command.Parameters.AddWithValue("$until", now.Add(LeaseDuration).ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$order", orderId);
         command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
-        return command.ExecuteScalar() is string json
-            ? new ApplicationPaymentLease(token, Deserialize(json)) : null;
+        var payment = ReadPayment(command);
+        return payment is null ? null : new ApplicationPaymentLease(token, payment);
     });
 
     internal void Save(ApplicationPaymentLease lease, ApplicationPayment payment, DateTimeOffset now, bool release = true)
-        => Write(db =>
+        => _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
             command.CommandText = """
@@ -142,25 +152,6 @@ public sealed class ApplicationPaymentStore
                 throw new InvalidOperationException("Application payment lease expired or changed; refusing to dispatch or overwrite it.");
         });
 
-    private void Write(Action<SqliteConnection> work) => Write(db => { work(db); return 0; });
-
-    private T Write<T>(Func<SqliteConnection, T> work) => _database.Run(db =>
-    {
-        // NORMAL WAL commits can disappear on power loss. Flush payment/dispatch state before
-        // exposing checkout or contacting SMTP, without changing other services' write policy.
-        using var pragma = db.CreateCommand();
-        pragma.CommandText = "PRAGMA synchronous;";
-        var previous = Convert.ToInt32(pragma.ExecuteScalar());
-        pragma.CommandText = "PRAGMA synchronous=FULL;";
-        pragma.ExecuteNonQuery();
-        try { return work(db); }
-        finally
-        {
-            pragma.CommandText = $"PRAGMA synchronous={previous};";
-            pragma.ExecuteNonQuery();
-        }
-    });
-
     private static void BindPayment(SqliteCommand command, ApplicationPayment payment)
     {
         command.Parameters.AddWithValue("$order", payment.OrderId);
@@ -169,8 +160,19 @@ public sealed class ApplicationPaymentStore
         command.Parameters.AddWithValue("$data", JsonSerializer.Serialize(payment));
     }
 
-    private static ApplicationPayment Deserialize(string json) => JsonSerializer.Deserialize<ApplicationPayment>(json)
-        ?? throw new InvalidDataException("Invalid application payment record.");
+    private static ApplicationPayment? ReadPayment(SqliteCommand command)
+    {
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+
+        var payment = ApplicationRecordJson.Read<ApplicationPayment>(reader["Data"]);
+        if (!payment.OrderId.Equals(reader["OrderId"])
+            || !payment.State.Equals(reader["State"])
+            || !Equals(reader["InvoiceId"], (object?)payment.InvoiceId ?? DBNull.Value)
+            || (payment.PaidInvoice is { } invoice && (!invoice.Success || !invoice.IsPaid || payment.InvoiceId is null)))
+            throw new InvalidDataException("Inconsistent application payment record.");
+        return payment;
+    }
 }
 
 public sealed record ApplicationPayment(

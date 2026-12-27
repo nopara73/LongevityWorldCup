@@ -103,6 +103,91 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.Equal(0, await form.Locator("[data-photo-previews] img").CountAsync());
     }
 
+    [Theory]
+    [InlineData("Morning walk.", false)]
+    [InlineData("", false)]
+    [InlineData("Morning walk.", true)]
+    public async Task UndoCheckInReset_KeepsDiscussionCorrectionsUnlessTheDraftEditedTheRemarks(string corrected, bool editedRemarks)
+    {
+        const string original = "Evening walk.";
+        const string draft = "My unpublished edit.";
+        await using var context = await NewContextAsync(Browser, App, new());
+        var state = CheckInWorkspaceState();
+        foreach (var day in state["eligibleDays"]!.AsArray()) day!["existing"] = SavedCheckIn(original);
+        void SetRemarks(string text)
+        {
+            var posts = new JsonArray();
+            if (text.Length > 0) posts.Add(JsonSerializer.SerializeToNode(Note("p1", "Browser Tester", 21, "2026-06-28", text)));
+            state["notes"] = posts;
+            state["public"]!["notes"] = posts.DeepClone();
+            state["eligibleDays"]![1]!["existing"]!["note"] = text.Length > 0 ? text : null;
+            state["updatedDiscussionThread"] = posts.FirstOrDefault()?.DeepClone();
+        }
+        SetRemarks(original);
+        await context.RouteAsync("**/api/longevitymaxxing/discussion/post/edit", route =>
+        {
+            SetRemarks(JsonNode.Parse(route.Request.PostData!)!["note"]!.GetValue<string>());
+            return FulfillJsonAsync(route, state.ToJsonString());
+        });
+        var page = await OpenCheckInWorkspaceAsync(context, state);
+        await page.Locator("#lmxCheckinTab").ClickAsync();
+        var day21 = page.Locator(".lmx-checkin-switcher button[data-day='21']");
+        await day21.ClickAsync();
+        var form = page.Locator(".lmx-checkin-card");
+        var remarks = form.Locator("textarea");
+        await AnswerHabitAsync(form, "exercise", "yes");
+        if (editedRemarks) await remarks.FillAsync(draft);
+        await form.GetByRole(AriaRole.Button, new() { Name = "Reset this check-in" }).ClickAsync();
+
+        await page.Locator(".lmx-checkin-switcher button[data-day='22']").ClickAsync();
+        await page.Locator("#lmxNotes [data-edit-post]").ClickAsync();
+        var editor = page.Locator(".lmx-post-editor");
+        await editor.Locator("textarea").FillAsync(corrected);
+        await editor.Locator("button[type=submit]").ClickAsync();
+        await Assertions.Expect(editor).ToHaveCountAsync(0);
+        await day21.ClickAsync();
+        await Assertions.Expect(remarks).ToHaveValueAsync(corrected);
+        await form.GetByRole(AriaRole.Button, new() { Name = "Undo reset" }).ClickAsync();
+        await Assertions.Expect(form.Locator("[data-key=exercise] input[value='2']")).ToBeCheckedAsync();
+        Assert.Equal(editedRemarks ? draft : corrected, await remarks.InputValueAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CheckInDraft_RestoresOnlyEditedFieldsAfterARefresh(bool undoReset)
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var state = CheckInWorkspaceState();
+        foreach (var day in state["eligibleDays"]!.AsArray()) day!["existing"] = SavedCheckIn("Original.");
+        await context.RouteAsync("**/api/longevitymaxxing/check-in", route =>
+        {
+            // Saving day 22 returns a new snapshot, including day 21 edits from another tab.
+            state["eligibleDays"]![2]!["existing"] = SavedCheckIn("Day 22.");
+            var refreshed = SavedCheckIn("Corrected in another tab.");
+            refreshed["sleep"] = 0;
+            state["eligibleDays"]![1]!["existing"] = refreshed;
+            return FulfillJsonAsync(route, state.ToJsonString());
+        });
+        var page = await OpenCheckInWorkspaceAsync(context, state);
+        await page.Locator("#lmxCheckinTab").ClickAsync();
+        var day21 = page.Locator(".lmx-checkin-switcher button[data-day='21']");
+        var form = page.Locator(".lmx-checkin-card");
+        await day21.ClickAsync();
+        await AnswerHabitAsync(form, "exercise", "yes");
+        if (undoReset) await form.Locator("[data-checkin-reset]").ClickAsync();
+
+        await page.Locator(".lmx-checkin-switcher button[data-day='22']").ClickAsync();
+        await form.Locator("textarea").FillAsync("Day 22.");
+        await form.Locator("button[type=submit]").ClickAsync();
+        await Assertions.Expect(form).ToHaveAttributeAsync("data-original-note", "Day 22.");
+        await day21.ClickAsync();
+        if (undoReset) await form.GetByRole(AriaRole.Button, new() { Name = "Undo reset" }).ClickAsync();
+        await Assertions.Expect(form.Locator("[data-key=exercise] input[value='2']")).ToBeCheckedAsync();
+        Assert.True(await form.Locator("[data-key=sleep] input[value='0']").IsCheckedAsync());
+        Assert.Equal("Corrected in another tab.", await form.Locator("textarea").InputValueAsync());
+    }
+
     [Fact]
     public async Task SavedCheckInEdits_SurviveTabsAndResetToPublishedValues()
     {
@@ -430,6 +515,51 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     private static JsonObject CheckInWorkspaceState() => JsonSerializer.SerializeToNode(BuildParticipantState(includeMissedCatchUpDay: true))!.AsObject();
     private static JsonNode SavedCheckIn(string note, int value = 1) => JsonSerializer.SerializeToNode(new { sleep = value, exercise = value, nutrition = value, vices = value, note, images = Array.Empty<object>() })!;
+
+    [Theory]
+    [InlineData(390, 445, 100)]
+    [InlineData(768, 500, 100)]
+    [InlineData(1060, 445, 100)]
+    [InlineData(844, 390, 200)]
+    [InlineData(320, 390, 200)]
+    public async Task CheckIn_ReverseTabRevealsTheNoteAndResizeKeepsItsSelection(int width, int height, int textPercent)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height + 115 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var state = JsonSerializer.SerializeToNode(BuildParticipantState())!.AsObject();
+        var page = await OpenCheckInWorkspaceAsync(context, state, direct: true);
+        await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", textPercent);
+        var note = page.Locator(".lmx-checkin-dialog-panel textarea:visible");
+        await page.Locator("#lmxCheckinDialogClose").PressAsync("Shift+Tab");
+        await Assertions.Expect(note).ToBeFocusedAsync();
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await note.FillAsync("Unsent draft");
+        await note.EvaluateAsync("field => field.setSelectionRange(2, 6)");
+        await page.SetViewportSizeAsync(width, height);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await Assertions.Expect(note).ToBeFocusedAsync();
+        await Assertions.Expect(note).ToHaveValueAsync("Unsent draft");
+        Assert.Equal(new[] { 2, 6 }, await note.EvaluateAsync<int[]>("e => [e.selectionStart, e.selectionEnd]"));
+        Assert.True(await note.EvaluateAsync<bool>("""
+            e => {
+                const fields = e.closest('.lmx-checkin-fields');
+                const counter = fields.querySelector('[data-note-character-count]');
+                const edge = fields.getBoundingClientRect().left + fields.clientLeft + fields.clientWidth;
+                return counter.getBoundingClientRect().right <= edge - 4;
+            }
+            """), "Leave the last digit clear of the touch scrollbar.");
+        await Assertions.Expect(page.Locator(".lmx-checkin-dialog-panel button[type=submit]:visible")).ToBeInViewportAsync(new() { Ratio = 1 });
+        await note.FillAsync(string.Concat(Enumerable.Repeat("A note I have not sent. ", 9)));
+        await note.PressAsync("Control+Home");
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        Assert.Equal(0, await note.EvaluateAsync<int>("e => e.selectionStart"));
+        await note.PressAsync("Control+End");
+        await Assertions.Expect(note).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        Assert.True(await note.EvaluateAsync<bool>("e => e.selectionStart === e.value.length"));
+    }
 
     private static async Task<IPage> OpenCheckInWorkspaceAsync(IBrowserContext context, JsonObject? state = null, bool direct = false)
     {

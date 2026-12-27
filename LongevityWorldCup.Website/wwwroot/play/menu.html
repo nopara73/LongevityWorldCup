@@ -99,17 +99,18 @@
                             <details data-disclosure="off">
                                 <summary class="play-biomarkers-summary">9 biomarkers needed</summary>
                                 <ul>
-                                    <li data-twin="wbc">White blood cell count (WBC)</li>
+                                    <li data-twin="wbc" data-lab-group="Immune">White blood cell count (WBC)</li>
                                     <li data-twin="lym">Lymphocytes</li>
                                     <li data-twin="mcv">Mean corpuscular volume (MCV)</li>
                                     <li data-twin="rdw">Red cell distribution width (RDW)</li>
-                                    <li data-twin="alb">Albumin</li>
+                                    <li data-twin="alb" data-lab-group="Liver">Albumin</li>
                                     <li data-twin="alp">Alkaline phosphatase (ALP)</li>
-                                    <li data-twin="crea">Creatinine</li>
-                                    <li data-twin="glu">Glucose (Blood Sugar)</li>
-                                    <li data-twin="crp">C-reactive protein (CRP)</li>
+                                    <li data-twin="crea" data-lab-group="Kidney">Creatinine</li>
+                                    <li data-twin="glu" data-lab-group="Metabolism">Glucose (Blood Sugar)</li>
+                                    <li data-twin="crp" data-lab-group="Inflammation">C-reactive protein (CRP)</li>
                                 </ul>
                             </details>
+                            <button type="button" class="lwc-share-trigger play-join-biomarkers-share" data-lwc-share data-share-url="/join?track=amateur" aria-label="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa fa-check lwc-share-trigger__done" aria-hidden="true"></i></button>
                         </div>
                         <div class="play-join-card-actions flow-action-stack flow-action-stack--flush">
                             <button disabled id="joinStartAmateurBtn" type="button" class="option-button grey flow-action flow-action--secondary">
@@ -161,7 +162,7 @@
                             <details data-disclosure="off">
                                 <summary class="play-biomarkers-summary">22 biomarkers needed</summary>
                                 <ul>
-                                    <li data-twin="wbc">White blood cell count (WBC)</li>
+                                    <li data-twin="wbc" data-lab-group="Immune">White blood cell count (WBC)</li>
                                     <li data-twin="lym">Lymphocytes</li>
                                     <li>Neutrophils</li>
                                     <li>Monocytes</li>
@@ -169,22 +170,23 @@
                                     <li data-twin="mcv">Mean corpuscular volume (MCV)</li>
                                     <li>Mean corpuscular hemoglobin (MCH)</li>
                                     <li data-twin="rdw">Red cell distribution width (RDW)</li>
-                                    <li data-twin="alb">Albumin</li>
+                                    <li data-twin="alb" data-lab-group="Liver">Albumin</li>
                                     <li>Alanine aminotransferase (ALT)</li>
                                     <li data-twin="alp">Alkaline phosphatase (ALP)</li>
                                     <li>Gamma-glutamyl transferase (GGT)</li>
-                                    <li>Urea</li>
+                                    <li data-lab-group="Kidney">Urea</li>
                                     <li data-twin="crea">Creatinine</li>
                                     <li>Cystatin C</li>
-                                    <li data-twin="glu">Glucose</li>
+                                    <li data-twin="glu" data-lab-group="Metabolism">Glucose</li>
                                     <li>Hemoglobin A1c (HbA1c)</li>
                                     <li>Total cholesterol</li>
                                     <li>Apolipoprotein A1 (ApoA1)</li>
-                                    <li data-twin="crp">C-reactive protein (CRP)</li>
-                                    <li>Sex hormone-binding globulin (SHBG)</li>
+                                    <li data-twin="crp" data-lab-group="Inflammation">C-reactive protein (CRP)</li>
+                                    <li data-lab-group="Hormones">Sex hormone-binding globulin (SHBG)</li>
                                     <li>Vitamin D (25-OH)</li>
                                 </ul>
                             </details>
+                            <button type="button" class="lwc-share-trigger play-join-biomarkers-share" data-lwc-share data-share-url="/join?track=pro" aria-label="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa fa-check lwc-share-trigger__done" aria-hidden="true"></i></button>
                         </div>
                         <div class="play-join-card-actions flow-action-stack flow-action-stack--flush">
                             <button disabled id="joinGoProButton" type="button" class="option-button green flow-action">

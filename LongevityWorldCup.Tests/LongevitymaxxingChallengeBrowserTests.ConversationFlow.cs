@@ -9,6 +9,76 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
+    [InlineData(390, ColorScheme.Dark)]
+    [InlineData(1280, ColorScheme.Light)]
+    public async Task ConversationFlow_CompactBrowsingPreservesUnreadRepliesAndEditors(int width, ColorScheme theme)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() {
+            ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = theme,
+            IsMobile = width < 600, HasTouch = width < 600, ReducedMotion = ReducedMotion.Reduce
+        });
+        await RouteChallengeResourcesAsync(context);
+        var state = ConversationWorkspaceState();
+        state["readContext"] = ReadPostContext(10, "p7", 5, "r4");
+        var reads = 0;
+        await context.RouteAsync("**/api/longevitymaxxing/discussion/read", route => {
+            reads++;
+            return FulfillJsonAsync(route, AcknowledgeBrowserUnread(state, route.Request.PostData!).ToJsonString());
+        });
+        var page = await OpenDiscussionPolishAsync(context, state);
+        var jump = page.Locator("#lmxDiscussionJump");
+        await Assertions.Expect(page.Locator("#lmxDiscussionUnread")).ToBeVisibleAsync();
+        await jump.ClickAsync();
+        await Assertions.Expect(page.Locator("#lmxNotesTitle")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#lmxNotesTitle")).ToBeInViewportAsync();
+        var thread = DiscussionThread(page, "p7", 5);
+        var unread = thread.Locator("[data-discussion-reply-id='r4']");
+        var compact = page.Locator("#lmxFeedCompact");
+        var fold = thread.Locator("[data-discussion-fold]");
+        await Assertions.Expect(unread).ToBeVisibleAsync();
+        await compact.ClickAsync();
+        await Assertions.Expect(compact).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(fold).ToHaveAttributeAsync("aria-expanded", "false");
+        await Assertions.Expect(unread).ToBeHiddenAsync();
+        var photo = DiscussionThread(page, "p2", 22).Locator(".lmx-note-photo");
+        await photo.ClickAsync();
+        await Assertions.Expect(page.Locator(".lwc-viewer")).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(photo).ToBeFocusedAsync();
+        await fold.PressAsync("Enter");
+        await Assertions.Expect(unread).ToBeVisibleAsync();
+        await fold.PressAsync("Space");
+        await Assertions.Expect(unread).ToBeHiddenAsync();
+        await Assertions.Expect(fold).ToBeFocusedAsync();
+        Assert.Equal(0, reads);
+
+        await thread.EvaluateAsync("e => scrollBy({ top: e.getBoundingClientRect().top - 80, behavior: 'instant' })");
+        await thread.Locator(".lmx-discussion-count").ClickAsync();
+        await Assertions.Expect(unread).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#lmxDiscussionUnread")).ToBeHiddenAsync();
+        Assert.Equal(1, reads);
+        await Assertions.Expect(DiscussionThread(page, "p2", 22).Locator("[data-discussion-replies]")).ToBeHiddenAsync();
+        await page.GoBackAsync();
+        await page.WaitForFunctionAsync("() => location.hash === '#discussion' && Math.abs(document.querySelector('#lmxNotes > article').getBoundingClientRect().top - 80) < 2");
+        await thread.Locator("[data-discussion-reply-edit]").ClickAsync();
+        var draft = thread.Locator("textarea");
+        await draft.FillAsync("This edit is still in progress.");
+        await Assertions.Expect(fold).ToBeDisabledAsync();
+        await compact.ClickAsync();
+        await compact.ClickAsync();
+        await Assertions.Expect(draft).ToBeVisibleAsync();
+        await Assertions.Expect(draft).ToHaveValueAsync("This edit is still in progress.");
+        await draft.PressAsync("Escape");
+        await fold.ClickAsync();
+        await page.EvaluateAsync("location.hash = '#discussion/post/p7/5/reply/r3'");
+        var linked = thread.Locator("[data-discussion-reply-id='r3']");
+        await Assertions.Expect(linked).ToBeFocusedAsync();
+        await Assertions.Expect(linked).ToBeVisibleAsync();
+        await Assertions.Expect(fold).ToHaveAttributeAsync("aria-expanded", "true");
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ConversationFlow_QuickEntryResumesDraftAndEscapeDismissesOneLayer(bool dialog)

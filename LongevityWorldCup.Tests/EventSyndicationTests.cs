@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -132,12 +133,36 @@ public sealed class EventSyndicationTests
         if (atom) Assert.Equal("2026-10-07T00:00:00.0000000Z", document.Root!.Element(Atom + "updated")!.Value);
     }
 
+    [Fact]
+    public void FeedsPickUpReplacedArtworkWithoutEditingTheAnnouncement()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var versions = new AssetVersionProvider(fixture.Env);
+        const string text = "The guide\n\n[Read it](https://longevityworldcup.com/rejuvenation-olympics)";
+        var artwork = Assert.IsType<CustomEventArtwork>(CustomEventArtwork.ForLinkedPage(text));
+        var file = artwork.FullPath(fixture.Env.WebRootPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "first");
+        var feeds = new EventSyndication([Item("guide", EventType.CustomEvent, text)]);
+        var names = EventFeedText.AthleteNames([]);
+        var rss = feeds.Get(names, false, versions);
+        var atom = feeds.Get(names, true, versions);
+
+        File.WriteAllText(file, "replacement");
+        var updated = feeds.Get(names, false, versions);
+        Assert.NotEqual(rss.ETag, updated.ETag);
+        Assert.NotEqual(atom.ETag, feeds.Get(names, true, versions).ETag);
+        Assert.Contains(artwork.PublicUrl(versions), Encoding.UTF8.GetString(updated.Content));
+    }
+
     [Theory]
     [InlineData("/feeds/events.rss", "application/rss+xml", false)]
     [InlineData("/feeds/events.atom", "application/atom+xml", true)]
     public async Task Endpoints_SupportGetHeadAndConditionalPollingWithoutReplayingDeliveries(string path, string mediaType, bool atom)
     {
-        await using var factory = new TestWebApplicationFactory();
+        var clock = new SummaryClock();
+        await using var factory = new TestWebApplicationFactory(builder => builder.ConfigureServices(
+            services => services.AddSingleton<TimeProvider>(clock)));
         using var client = factory.CreateClient();
         var database = factory.Services.GetRequiredService<DatabaseManager>();
         var events = factory.Services.GetRequiredService<EventDataService>();
@@ -201,6 +226,25 @@ public sealed class EventSyndicationTests
         Assert.Empty(Entries(XDocument.Parse(await removed.Content.ReadAsStringAsync()), atom));
         Assert.Equal(empty.Headers.ETag, removed.Headers.ETag);
         Assert.Equal(deliveryStates, ReadDeliveryStates());
+
+        var due = clock.GetUtcNow().AddMinutes(5);
+        var scheduled = events.CreateCustomEvent("Upcoming story", "Hello [mention](benjamin_garden)", due.UtcDateTime);
+        using var early = await client.GetAsync(path);
+        Assert.Equal(empty.Headers.ETag, early.Headers.ETag);
+        Assert.DoesNotContain(scheduled, await early.Content.ReadAsStringAsync());
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+        using var published = await client.GetAsync(path);
+        Assert.NotEqual(early.Headers.ETag, published.Headers.ETag);
+        Assert.Contains(scheduled, await published.Content.ReadAsStringAsync());
+
+        athletes.UpdateAthletesJsonInPlace(athlete =>
+        {
+            if ((string?)athlete["AthleteSlug"] == "benjamin_garden") athlete["DisplayName"] = "Corrected Athlete";
+        });
+        using var renamed = await client.GetAsync(path);
+        Assert.NotEqual(published.Headers.ETag, renamed.Headers.ETag);
+        Assert.Contains("Hello Corrected Athlete", await renamed.Content.ReadAsStringAsync());
 
         (string Id, long Slack, long X, long Threads, long Facebook)[] ReadDeliveryStates() => database.Run(sqlite =>
         {

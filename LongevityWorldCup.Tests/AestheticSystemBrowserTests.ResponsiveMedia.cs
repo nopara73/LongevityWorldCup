@@ -179,7 +179,7 @@ public sealed class AestheticResponsiveMediaBrowserTests(
         // next component must restore its own baseline on every platform.
         var orderingFirst = containerInventory.OrderBy(condition =>
             condition.Source == "css/leaderboard-ordering.css" ? 0 : 1).ToArray();
-        await AssertResponsiveContainerBoundariesAsync(page, orderingFirst);
+        await AssertResponsiveContainerBoundariesAsync(page, orderingFirst, App);
     }
 
     private sealed class ResponsiveLayoutProbeResult

@@ -711,6 +711,8 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content,
 .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card.active .biomarker-card-content {
     container: bioage-entry / inline-size;
+    /* These rows stay open. Resizing must not animate the old accordion padding. */
+    transition: none;
     max-height: none !important;
     overflow: visible !important;
     padding: 0.5rem var(--bioage-pad-x) 0.8rem !important;
@@ -2530,9 +2532,9 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     background-color: var(--lwc-surface-accent, #e7f7f8);
 }
 
-/* Enlarged text on a narrow phone: the unit cap drops under the value inside
-   the same field rather than squeezing it. */
-@container bioage-entry (max-width: 14.5rem) {
+/* Leave 6rem for the labeled example and its padding beside the widest
+   unit cap (9.5rem). Stack the unit below the value on narrower rows. */
+@container bioage-entry (max-width: 15.5rem) {
     :is(#phenoAgeForm, #bortzAgeForm).bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content .input-group {
         display: flex;
         flex-direction: column;
@@ -2582,23 +2584,32 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
         padding-inline: 8px !important;
     }
 
-    :is(#phenoAgeForm, #bortzAgeForm) :is(#lwc-step-1, #lwc-step-2) > fieldset > legend {
-        display: block;
-    }
-
-    :is(#phenoAgeForm, #bortzAgeForm) legend .category-icon {
-        display: inline-flex;
-        margin-right: 0.4rem;
-        vertical-align: middle;
+    /* Switching the legend's display type during resize can collapse the
+       nested measurement rows in Chromium. Keep the flex layout and wrap. */
+    :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 > fieldset > legend {
+        flex-wrap: wrap;
+        gap: 0.4rem;
     }
 
     :is(#phenoAgeForm, #bortzAgeForm) .bioage-domain-tally {
-        display: flex;
+        flex-basis: 100%;
         justify-content: flex-start;
         gap: 4px;
-        margin-top: 0.4rem;
         margin-left: 0;
         padding-left: 0;
+    }
+}
+
+/* At double text size on a narrow phone, give long domain names and the
+   HbA1c unit the space normally used by the side insets. */
+@container bioage-form (max-width: 7rem) {
+    :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-2 > fieldset > legend {
+        padding-inline: 0.375rem;
+    }
+
+    :is(#phenoAgeForm, #bortzAgeForm).bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content,
+    :is(#phenoAgeForm, #bortzAgeForm).bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card.active .biomarker-card-content {
+        padding-inline: 2px !important;
     }
 }
 
@@ -2623,6 +2634,23 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
 
 #phenoAgeForm {
     --bioage-unit-cap: 7.5rem;
+}
+
+/* Make room for previous values such as “Saved 216.55”. Only the two
+   longer unit menus need their own line on narrow Bortz updates. */
+@container bioage-entry (max-width: 18.5rem) {
+    #bortzAgeForm.bioage-update .input-group {
+        --bioage-unit-cap: 7rem;
+    }
+
+    #bortzAgeForm.bioage-update #lwc-step-2 .input-group:has(#urea, #hba1c) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #bortzAgeForm.bioage-update #lwc-step-2 .input-group:has(#urea, #hba1c) select {
+        border-left: 0 !important;
+        border-top: 1px solid var(--bioage-hairline) !important;
+    }
 }
 
 /* ==========================================================================

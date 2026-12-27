@@ -866,8 +866,8 @@ interface Window {
 
     window.addEventListener("popstate", () => close(false));
     window.addEventListener("pagehide", () => close(false, true));
-    reduced.addEventListener("change", () => {
-        if (reduced.matches && sheet?.classList.contains("is-closing")) {
+    window.matchMedia(reduced.media).addEventListener("change", event => {
+        if (event.matches && sheet?.classList.contains("is-closing")) {
             window.clearTimeout(closeTimer);
             sheet.hidden = true;
             sheet.classList.remove("is-closing");

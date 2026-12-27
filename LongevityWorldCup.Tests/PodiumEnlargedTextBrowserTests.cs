@@ -10,26 +10,19 @@ public sealed class PodiumEnlargedTextBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    // Keep both sides of the wrapping transitions. PodiumQuery also exercises
+    // the container threshold at every text scale on a single loaded page.
     [Theory]
-    [InlineData(390, 844, 200, true)]
-    [InlineData(320, 640, 200, true)]
-    [InlineData(505, 844, 200, true)]
-    [InlineData(520, 844, 200, true)]
-    [InlineData(544, 844, 200, true)]
-    [InlineData(545, 844, 200, true)]
-    [InlineData(576, 844, 200, true)]
-    [InlineData(577, 844, 200, false)]
-    [InlineData(390, 844, 150, true)]
-    [InlineData(390, 844, 175, true)]
+    [InlineData(320, 640, 100, false)]
     [InlineData(320, 640, 125, true)]
     [InlineData(390, 844, 125, false)]
-    [InlineData(390, 844, 100, false)]
-    [InlineData(320, 640, 100, false)]
+    [InlineData(390, 844, 150, true)]
+    [InlineData(320, 640, 200, true)]
+    [InlineData(576, 844, 200, true)]
+    [InlineData(577, 844, 200, false)]
     [InlineData(768, 1024, 100, false)]
     [InlineData(844, 390, 100, false)]
-    [InlineData(1440, 900, 100, false)]
     [InlineData(844, 844, 175, true)]
-    [InlineData(844, 844, 200, true)]
     [InlineData(1024, 900, 200, true)]
     [InlineData(1440, 900, 200, false)]
     public async Task Podium_StacksFullWidthCardsWithWholeWordsAtEnlargedText(int width, int height, int textPercent, bool stacked)

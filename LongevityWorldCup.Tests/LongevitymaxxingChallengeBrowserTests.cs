@@ -475,22 +475,25 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
                     """
                     bucket => {
                         document.getElementById('contrastQuoteDialog')?.remove();
-                        const dialog = document.createElement('div');
+                        const dialog = document.createElement('dialog');
                         dialog.id = 'contrastQuoteDialog';
                         dialog.className = 'lmx-quote-dialog';
                         dialog.dataset.quoteBucket = bucket;
                         dialog.innerHTML = `
                             <div class="lmx-quote-dialog-card">
                                 <div class="lmx-quote-dialog-main">
+                                    <div class="lmx-quote-context">Starting strength training at 72</div>
                                     <div class="lmx-quote-source">
                                         <span class="lmx-quote-athlete"><a href="#athlete">Quoted athlete</a></span>
                                     </div>
-                                    <div class="lmx-quote-dialog-actions">
-                                        <button class="lmx-button" type="button">OK</button>
-                                    </div>
+                                </div>
+                                <div class="lmx-quote-dialog-actions">
+                                    <a class="lmx-quote-link" href="#source">Read article</a>
+                                    <button class="lmx-button" type="button">OK</button>
                                 </div>
                             </div>`;
                         document.body.append(dialog);
+                        dialog.showModal();
                     }
                     """,
                     bucket);
@@ -509,6 +512,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
                 Assert.Single(actionDefault);
                 BrowserContrast.AssertMinimum($"{scheme} {bucket} quote link", linkDefault);
                 BrowserContrast.AssertMinimum($"{scheme} {bucket} quote action", actionDefault);
+                BrowserContrast.AssertMinimum($"{scheme} {bucket} quote context",
+                    await BrowserContrast.MeasureVisibleTextAsync(page, "#contrastQuoteDialog .lmx-quote-context"));
+                BrowserContrast.AssertMinimum($"{scheme} {bucket} quote source",
+                    await BrowserContrast.MeasureVisibleTextAsync(page, "#contrastQuoteDialog .lmx-quote-link"));
 
                 await link.HoverAsync();
                 var linkHover = await BrowserContrast.MeasureVisibleTextAsync(

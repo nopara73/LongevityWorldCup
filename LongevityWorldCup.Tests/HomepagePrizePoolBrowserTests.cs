@@ -352,6 +352,39 @@ public sealed class HomepagePrizePoolBrowserTests(
             $"The donation address must fit its stub without clipping at {width}px.");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RepeatedCopy_OnlyTheLatestAttemptCanConfirmOrSelectTheAddress(bool latestSucceeds)
+    {
+        await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
+        await context.AddInitScriptAsync("""
+            window.copies = [];
+            Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+                writeText: () => new Promise((resolve, reject) => copies.push({ resolve, reject }))
+            }});
+            window.selectionCopies = 0;
+            document.execCommand = () => { selectionCopies++; return false; };
+            """);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync("/contribute", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var button = page.Locator("#bitcoinCopyButton");
+        await Assertions.Expect(button).ToBeEnabledAsync();
+        await GuessMyAgeBrowserTests.PauseClockAsync(page);
+        await button.ClickAsync();
+        await button.ClickAsync();
+        await page.EvaluateAsync("ok => ok ? copies[1].resolve() : copies[1].reject()", latestSucceeds);
+        await page.EvaluateAsync("ok => ok ? copies[0].reject() : copies[0].resolve()", latestSucceeds);
+
+        var fallback = page.Locator("#bitcoinAddressFallback");
+        Assert.Equal(latestSucceeds ? 0 : 1, await page.EvaluateAsync<int>("selectionCopies"));
+        Assert.Equal(latestSucceeds, await page.Locator("#copiedText").IsVisibleAsync());
+        Assert.Equal(!latestSucceeds, await page.Locator("#bitcoinCopyHelp").IsVisibleAsync());
+        Assert.Equal(!latestSucceeds, await fallback.IsVisibleAsync());
+        if (!latestSucceeds) await Assertions.Expect(fallback).ToBeFocusedAsync();
+    }
+
     [Fact]
     public async Task FailedCopyAfterSuccess_ClearsTheSuccessStampAndPreservesManualCopy()
     {

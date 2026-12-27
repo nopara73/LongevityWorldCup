@@ -17,7 +17,16 @@ public sealed class ApplicationPaymentReconciler(
         foreach (var order in store.GetDueOrders(timeProvider.GetUtcNow()))
         {
             ct.ThrowIfCancellationRequested();
-            var lease = store.TryClaim(order, timeProvider.GetUtcNow());
+            ApplicationPaymentLease? lease;
+            try
+            {
+                lease = store.TryClaim(order, timeProvider.GetUtcNow());
+            }
+            catch (InvalidDataException)
+            {
+                logger.LogError("Unreadable application payment. OrderId={OrderId}", order);
+                continue;
+            }
             if (lease is null) continue;
             await ReconcileAsync(lease, ct);
         }
@@ -71,7 +80,8 @@ public sealed class ApplicationPaymentReconciler(
                     try { await discounts.UpdatePaymentStatusForInvoiceAsync(payment.InvoiceId, invoice, timeProvider.GetUtcNow(), ct); }
                     catch (Exception ex) when (!ct.IsCancellationRequested)
                     {
-                        logger.LogWarning(ex, "Could not update discount attribution for invoice {InvoiceId}", payment.InvoiceId);
+                        logger.LogWarning("Could not update discount attribution for invoice {InvoiceId}. ExceptionType={ExceptionType}",
+                            payment.InvoiceId, ex.GetType().Name);
                     }
                 }
                 if (!invoice.IsPaid)
@@ -115,7 +125,9 @@ public sealed class ApplicationPaymentReconciler(
             };
             // Persist retries even when shutdown cancelled a provider lookup or SMTP connection.
             store.Save(lease, payment, timeProvider.GetUtcNow());
-            logger.LogWarning(ex, "Application payment {OrderId} will retry at {NextAttemptUtc}", payment.OrderId, payment.NextAttemptUtc);
+            // Provider and SMTP errors can include the applicant's address.
+            logger.LogWarning("Application payment {OrderId} will retry at {NextAttemptUtc}. ExceptionType={ExceptionType}",
+                payment.OrderId, payment.NextAttemptUtc, ex.GetType().Name);
         }
 
         void ScheduleNextCheck()
@@ -164,7 +176,11 @@ public sealed class ApplicationPaymentWorker(
             {
                 try { await reconciler.RunOnceAsync(stoppingToken); }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
-                catch (Exception ex) { logger.LogError(ex, "Application payment reconciliation failed; durable work will be retried."); }
+                catch (Exception ex)
+                {
+                    logger.LogError("Application payment reconciliation failed. Durable work will be retried. ExceptionType={ExceptionType}",
+                        ex.GetType().Name);
+                }
             } while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }

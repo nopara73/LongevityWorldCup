@@ -27,6 +27,12 @@ public sealed class PublicEventsApiTests
         Assert.Equal(tag, unchanged.Headers.ETag);
         Assert.Empty(await unchanged.Content.ReadAsByteArrayAsync());
 
+        events.CreateCustomEvent("Social only", "No public change", visibleOnWebsite: false);
+        using var hidden = await Revalidate();
+        Assert.Equal(HttpStatusCode.NotModified, hidden.StatusCode);
+        Assert.Equal(tag, hidden.Headers.ETag);
+        Assert.Empty(await hidden.Content.ReadAsByteArrayAsync());
+
         var id = events.CreateCustomEvent("New result", "Visible feed change");
         using var changed = await Revalidate();
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);

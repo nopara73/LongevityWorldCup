@@ -480,7 +480,7 @@ public sealed class EntryJourneyBrowserTests(
     }
 
     [Fact]
-    public async Task DiscountedJoin_StillFitsTheStageTracksAndFootIn1440x900()
+    public async Task DiscountedJoin_ShowsThePerfectGuessPriceAndFitsTheStageWhenMarkerWritesFail()
     {
         await using var context = await NewJourneyContextAsync(1440, 900, dark: false, reducedMotion: true);
         await context.AddInitScriptAsync("""
@@ -488,10 +488,19 @@ public sealed class EntryJourneyBrowserTests(
             sessionStorage.setItem('selectedAthlete', JSON.stringify(athlete));
             localStorage.setItem('selectedAthleteName', athlete.Name);
             localStorage.setItem('hasApplication', 'true');
-            localStorage.setItem('gmaHasPerfectGuess', '1');
+            localStorage.setItem('gmaAllGuesses', JSON.stringify({
+                'test-athlete': { byImage: { ['a'.repeat(64)]: { value: 42, exact: true } } }
+            }));
+            const save = Storage.prototype.setItem;
+            Storage.prototype.setItem = function (key, value) {
+                if (key === 'gmaHasPerfectGuess') throw new DOMException('Full', 'QuotaExceededError');
+                return save.call(this, key, value);
+            };
             """);
         var page = await OpenJoinAsync(context);
         await Assertions.Expect(page.Locator("#joinProDiscountNote")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#joinProEntryPrice .pro-new-price")).ToHaveTextAsync("$90");
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('gmaHasPerfectGuess')"));
         await page.EvaluateAsync("async () => { window.LwcFlowActionDock?.refreshNow?.(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }");
         Assert.False(await HasDockClassAsync(page, ".play-join-actions"), "Back left the foot for the dock");
         var noteBottom = await page.EvaluateAsync<double>("() => document.querySelector('.play-join-challenge-note').getBoundingClientRect().bottom");

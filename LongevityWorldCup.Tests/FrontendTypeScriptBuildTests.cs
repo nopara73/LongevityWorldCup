@@ -11,6 +11,7 @@ public sealed class FrontendTypeScriptBuildTests
     [
         "apply-flow-feel",
         "athlete-browse-motion",
+        "athlete-highlights",
         "athlete-story",
         "bioage-dates",
         "bioage-flow",

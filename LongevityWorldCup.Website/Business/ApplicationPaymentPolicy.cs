@@ -124,6 +124,8 @@ internal static partial class ApplicationPaymentPolicy
             totalDiscountPercent += LeaderboardDiscountPercent;
             if (HasPersonalLink(existingAthleteFields, existingAthlete))
                 totalDiscountPercent += PersonalLinkDiscountPercent;
+            if (!string.IsNullOrWhiteSpace(ReadString(existingAthlete, "ProUpgradeStoryId")))
+                totalDiscountPercent += 100m;
             totalDiscountPercent += GetBadgeDiscountPercent(existingAthlete);
         }
 
@@ -261,7 +263,6 @@ internal static partial class ApplicationPaymentPolicy
             return place switch { 1 => 100m, 2 => 90m, 3 => 80m, _ => 0m };
         if (label == "Crowd – age gap (chrono−crowd)" || label == "Crowd Age – lowest")
             return place switch { 1 => 30m, 2 => 20m, 3 => 10m, _ => 0m };
-        if (label == "Podcast") return 100m;
         if (label == "First applicants")
             return place switch { 1 => 100m, 2 => 90m, 3 => 80m, >= 4 and <= 10 => 70m, _ => 0m };
         if (label == "Pregnancy") return 10m;

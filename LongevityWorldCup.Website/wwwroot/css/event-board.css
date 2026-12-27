@@ -679,11 +679,13 @@
 }
 .events-board .event-crowd > :not(.event-crowd-more){
     display:block;
-    /* On narrow lines let the portraits overlap further before squeezing the count. */
     min-width:0;
     border-radius:50%;
     line-height:0;
 }
+/* Keep the leading face tappable. Let the following portraits overlap
+   further when enlarged text leaves less room next to the count. */
+.events-board .event-crowd > :first-child{flex-shrink:0}
 /* Names in the sentence sit flush; faces in the pile overlap. */
 .events-board .event-message .event-crowd > * + :not(.event-crowd-more),
 .events-board .event-crowd-more > span{margin-inline-start:-8px}

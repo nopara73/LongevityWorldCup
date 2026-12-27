@@ -38,6 +38,27 @@ public sealed class BrowserTestAppTests
         Assert.False(Directory.Exists(workingDirectory));
     }
 
+    [Fact]
+    public async Task FailedRosterStartupDisposesTheHostAndPreservesTheFailure()
+    {
+        var factory = new TestWebApplicationFactory(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<AthleteDataService>();
+            services.AddSingleton<AthleteDataService>(_ => throw new InvalidOperationException("Failed to load roster."));
+        }));
+        try
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => factory.Services);
+            Assert.Equal("Failed to load roster.", error.Message);
+            Assert.True(factory.HostDisposalTrackingActive);
+        }
+        finally
+        {
+            await factory.DisposeAsync();
+        }
+        Assert.False(Directory.Exists(factory.WorkingDirectory));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

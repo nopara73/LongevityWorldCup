@@ -110,5 +110,5 @@
     document.addEventListener("lwc:standings-ready", refresh);
     if (typeof ResizeObserver === "function") new ResizeObserver(refresh).observe(table);
     else window.addEventListener("resize", refresh, { passive: true });
-    fine.addEventListener?.("change", refresh);
+    window.matchMedia(fine.media).addEventListener?.("change", refresh);
 })();

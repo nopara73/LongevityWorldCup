@@ -31,7 +31,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                     Assert.Equal("max", condition.Bound);
                     Assert.Equal("rem", condition.Unit);
                     var threshold = condition.Value * fontSize;
-                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    foreach (var delta in condition.BoundaryOffsets)
                     {
                         var width = threshold + delta;
                         var scenario = $"{condition.Value}rem at {width}px, {fontSize}px text";
