@@ -7,7 +7,7 @@ public class FacebookApiClient
 {
     private const string GraphApiBaseUrl = "https://graph.facebook.com/v23.0";
     private const string TokenUrl = "https://graph.facebook.com/v23.0/oauth/access_token";
-    private const int MaxTextLength = 63206;
+    internal const int MaxTextLength = 63206;
 
     private readonly HttpClient _http;
     private readonly Config _config;

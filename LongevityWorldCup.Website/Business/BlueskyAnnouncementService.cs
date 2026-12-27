@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
 using SixLabors.ImageSharp;
@@ -32,11 +31,7 @@ public sealed class BlueskyAnnouncementService(
             var candidates = athletes.ReadPublishedEvents(() => deliveries.GetPending(SocialDeliveryStore.Bluesky, customOnly, now));
             if (candidates.Count == 0) return;
 
-            var snapshot = athletes.GetAthletesForX();
-            messageComposer.SetAthletesForThreads(snapshot);
-            var names = snapshot.ToDictionary(x => x.Slug, x => x.Name, StringComparer.OrdinalIgnoreCase);
-            string ResolveName(string slug) => names.TryGetValue(slug, out var name) && !string.IsNullOrWhiteSpace(name)
-                ? name : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(slug.Replace('_', ' ').Replace('-', ' '));
+            var directory = athletes.GetSocialDirectory();
 
             foreach (var pending in candidates)
             {
@@ -65,7 +60,7 @@ public sealed class BlueskyAnnouncementService(
                     var json = pending.RecordJson;
                     if (json is null)
                     {
-                        var record = await BuildRecordAsync(e, now, ResolveName, ct);
+                        var record = await BuildRecordAsync(e, now, directory, ct);
                         if (record is null)
                         {
                             deliveries.Skip(SocialDeliveryStore.Bluesky, e.Id, SocialEventSkipReason.EmptyMessage.ToString(), now);
@@ -96,7 +91,7 @@ public sealed class BlueskyAnnouncementService(
         finally { _dispatchGate.Release(); }
     }
 
-    private async Task<JsonObject?> BuildRecordAsync(EventItem e, DateTimeOffset now, Func<string, string> resolveName, CancellationToken ct)
+    private async Task<JsonObject?> BuildRecordAsync(EventItem e, DateTimeOffset now, SocialAthleteDirectory directory, CancellationToken ct)
     {
         JsonObject record;
         byte[]? media = null;
@@ -104,13 +99,12 @@ public sealed class BlueskyAnnouncementService(
         string? alt = null;
         if (e.Type == EventType.CustomEvent)
         {
-            var plan = CustomEventSocialComposer.BuildPlan(e.Id, e.Text, BlueskyPost.MaxGraphemes, resolveName,
-                includeEventUrl: e.VisibleOnWebsite, textLength: BlueskyPost.Count, truncate: BlueskyPost.Truncate);
+            var plan = CustomEventSocialComposer.BuildBlueskyPlan(e.Id, e.Text, directory.DisplayName, e.VisibleOnWebsite);
             if (string.IsNullOrWhiteSpace(plan.PostText)) return null;
             record = BlueskyPost.CreateRecord(plan.PostText, now);
             if (plan.Mode != CustomEventPostMode.Text)
             {
-                using var stream = await images.RenderToStreamAsync(e.Text, resolveName, ct, useLinkedArtwork: plan.Mode == CustomEventPostMode.Artwork)
+                using var stream = await images.RenderToStreamAsync(e.Text, directory.DisplayName, ct, useLinkedArtwork: plan.Mode == CustomEventPostMode.Artwork)
                     ?? throw new InvalidOperationException("Custom event image rendering is unavailable.");
                 media = stream.ToArray();
                 alt = plan.Mode == CustomEventPostMode.Artwork ? CustomEventArtwork.ForLinkedPage(e.Text)!.AltText : plan.TitleText + "\n\n" + plan.BodyText;
@@ -119,11 +113,11 @@ public sealed class BlueskyAnnouncementService(
         else
         {
             // Preserve established event copy and athlete names without borrowing X or Threads handles.
-            var text = messageComposer.TryBuildMessage(e.Type, e.Text, e.Id, e.VisibleOnWebsite, resolveName);
+            var text = messageComposer.TryBuildMessage(e.Type, e.Text, e.Id, e.VisibleOnWebsite, directory, directory.DisplayName);
             if (string.IsNullOrWhiteSpace(text)) return null;
             if (!BlueskyPost.Fits(text))
             {
-                using var stream = await images.RenderToStreamAsync(text, resolveName, ct)
+                using var stream = await images.RenderToStreamAsync(text, directory.DisplayName, ct)
                     ?? throw new InvalidOperationException("Announcement image rendering is unavailable.");
                 media = stream.ToArray();
                 alt = text;
