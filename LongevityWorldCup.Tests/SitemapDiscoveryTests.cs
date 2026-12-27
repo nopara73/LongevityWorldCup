@@ -1,6 +1,7 @@
 using System.Net;
 using System.Xml.Linq;
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
@@ -69,6 +70,39 @@ public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactor
         var amateur = Assert.Single(urls, url => url.Loc == "https://longevityworldcup.com/league/amateur");
         Assert.Equal("2026-05-21T00:00:00Z", amateur.LastModified);
         Assert.Equal(["https://longevityworldcup.com/", leaderboard.Loc, amateur.Loc], urls.Select(url => url.Loc));
+    }
+
+    [Fact]
+    public async Task SitemapValidatorDescribesTheXmlForGetAndHead()
+    {
+        using var client = sharedFactory.CreateClient();
+        using var response = await client.GetAsync("/sitemap.xml");
+        var xml = await response.Content.ReadAsStringAsync();
+        var tag = response.Headers.ETag;
+        Assert.NotNull(tag);
+        Assert.Equal(PublicGetCacheHeaders.BuildWeakContentETag(xml), tag.ToString());
+
+        using var headRequest = new HttpRequestMessage(HttpMethod.Head, "/sitemap.xml");
+        using var head = await client.SendAsync(headRequest);
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+        Assert.Equal(response.Content.Headers.ContentLength, head.Content.Headers.ContentLength);
+        Assert.Equal(tag, head.Headers.ETag);
+        Assert.Empty(await head.Content.ReadAsByteArrayAsync());
+
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Head })
+        {
+            using var request = new HttpRequestMessage(method, "/sitemap.xml");
+            request.Headers.IfNoneMatch.Add(tag);
+            using var conditional = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.NotModified, conditional.StatusCode);
+            Assert.Equal(tag, conditional.Headers.ETag);
+            Assert.Equal(response.Headers.CacheControl, conditional.Headers.CacheControl);
+            Assert.Empty(await conditional.Content.ReadAsByteArrayAsync());
+        }
+
+        using var unsupported = await client.PostAsync("/sitemap.xml", null);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, unsupported.StatusCode);
+        Assert.Equal(["GET", "HEAD"], unsupported.Content.Headers.Allow);
     }
 
     [Fact]

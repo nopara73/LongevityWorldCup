@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Xml;
 using LongevityWorldCup.Website.ChatGpt;
+using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
@@ -61,11 +62,14 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
         "/league/crowd"
     ];
 
+    internal sealed record Document(string Xml, ReadOnlyMemory<byte> Content, string ETag);
     private sealed record PublishedSitemap(LeaderboardFactsService.FactsSnapshot Facts,
-        IReadOnlyDictionary<string, DateTimeOffset?> Dates, EventDataService.PublicFeedSnapshot? Feed, string Xml);
+        IReadOnlyDictionary<string, DateTimeOffset?> Dates, EventDataService.PublicFeedSnapshot? Feed, Document Document);
     private PublishedSitemap? _published;
 
-    public string BuildXml()
+    public string BuildXml() => GetDocument().Xml;
+
+    internal Document GetDocument()
     {
         var (facts, documents) = leaderboardFacts.CaptureCatalog();
         var dates = freshness.RequestPageDates();
@@ -73,7 +77,7 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
         var current = Volatile.Read(ref _published);
         if (current is not null && ReferenceEquals(current.Facts, facts) &&
             ReferenceEquals(current.Dates, dates) && ReferenceEquals(current.Feed, feed))
-            return current.Xml;
+            return current.Document;
 
         DateTime? Modified(string path) => dates.GetValueOrDefault(
             "page:" + SiteBaseUrl + new PathString(NormalizePath(path)).ToUriComponent())?.UtcDateTime;
@@ -99,8 +103,10 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
                 entries.Add(new SitemapUrlEntry(path, Modified(path), "monthly", 0.6m));
             }
         var xml = BuildXml(entries);
-        Volatile.Write(ref _published, new PublishedSitemap(facts, dates, feed, xml));
-        return xml;
+        var bytes = Encoding.UTF8.GetBytes(xml);
+        var publication = new Document(xml, bytes, PublicGetCacheHeaders.BuildWeakContentETag(bytes));
+        Volatile.Write(ref _published, new PublishedSitemap(facts, dates, feed, publication));
+        return publication;
     }
 
     public DateTime? GetLastModifiedUtcForPath(string path) => freshness.GetLastModifiedUtc(NormalizePath(path));
