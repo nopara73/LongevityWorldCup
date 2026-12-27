@@ -890,6 +890,7 @@ interface Window {
     // ---- keyboard -----------------------------------------------------------------------
     function onKey(event: KeyboardEvent): void {
         event.stopPropagation();
+        if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
         if (event.key === 'Escape') { event.preventDefault(); requestClose(); return; }
         if (event.key === 'Tab') {
             const controls = Array.from(dialog!.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]'))

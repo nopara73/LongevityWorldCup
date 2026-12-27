@@ -1115,71 +1115,50 @@ public sealed partial class EventDataService : IDisposable
         }
     }
 
-    public void CreateDonationReceivedEvents(
+    public int CreateDonationReceivedEvents(
         IEnumerable<(string TxId, DateTime OccurredAtUtc, long AmountSatoshis)> items,
         bool skipIfExists = true,
         double defaultRelevance = DefaultRelevanceDonation)
     {
-        if (items is null) throw new ArgumentNullException(nameof(items));
-
-        int created = 0;
-
-        _db.Run(sqlite =>
+        ArgumentNullException.ThrowIfNull(items);
+        var created = _db.Run(sqlite =>
         {
             using var tx = sqlite.BeginTransaction();
+            using var exists = sqlite.CreateCommand();
+            exists.Transaction = tx;
+            exists.CommandText = $"""
+                SELECT 1 FROM Events WHERE Type = {(int)EventType.DonationReceived} AND {DonationKey} = @key LIMIT 1;
+                """;
+            var key = exists.Parameters.Add("@key", SqliteType.Text);
 
-            using var existsCmd = sqlite.CreateCommand();
-            existsCmd.Transaction = tx;
-            existsCmd.CommandText = "SELECT 1 FROM Events WHERE Type=@t AND Text=@txt LIMIT 1;";
-            var exType = existsCmd.Parameters.Add("@t", SqliteType.Integer);
-            var exText = existsCmd.Parameters.Add("@txt", SqliteType.Text);
-
-            using var insertCmd = sqlite.CreateCommand();
-            insertCmd.Transaction = tx;
-            insertCmd.CommandText =
-                "INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance) " +
-                "VALUES (@id, @type, @text, @occ, @rel);";
-            var pId = insertCmd.Parameters.Add("@id", SqliteType.Text);
-            var pTyp = insertCmd.Parameters.Add("@type", SqliteType.Integer);
-            var pTxt = insertCmd.Parameters.Add("@text", SqliteType.Text);
-            var pOcc = insertCmd.Parameters.Add("@occ", SqliteType.Text);
-            var pRel = insertCmd.Parameters.Add("@rel", SqliteType.Real);
-
+            using var insert = sqlite.CreateCommand();
+            insert.Transaction = tx;
+            insert.CommandText = """
+                INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance) VALUES (@id, @type, @text, @occ, @rel);
+                """;
+            insert.Parameters.AddWithValue("@type", (int)EventType.DonationReceived);
+            insert.Parameters.AddWithValue("@rel", defaultRelevance);
+            var eventId = insert.Parameters.Add("@id", SqliteType.Text);
+            var text = insert.Parameters.Add("@text", SqliteType.Text);
+            var occurred = insert.Parameters.Add("@occ", SqliteType.Text);
+            var count = 0;
             foreach (var (txId, occurredAtUtc, amount) in items)
             {
-                if (string.IsNullOrWhiteSpace(txId)) continue;
-                if (amount <= 0) continue;
+                if (string.IsNullOrWhiteSpace(txId) || amount <= 0) continue;
+                key.Value = $"tx[{txId}]";
+                if (skipIfExists && exists.ExecuteScalar() is not null) continue;
 
-                var occurredAt = EnsureUtc(occurredAtUtc).ToString("o");
-                var text = $"tx[{txId}] sats[{amount}]";
-
-                var shouldInsert = true;
-                if (skipIfExists)
-                {
-                    exType.Value = (int)EventType.DonationReceived;
-                    exText.Value = text;
-                    shouldInsert = existsCmd.ExecuteScalar() == null;
-                }
-
-                if (!shouldInsert) continue;
-
-                pId.Value = Guid.NewGuid().ToString("N");
-                pTyp.Value = (int)EventType.DonationReceived;
-                pTxt.Value = text;
-                pOcc.Value = occurredAt;
-                pRel.Value = defaultRelevance;
-
-                insertCmd.ExecuteNonQuery();
-                created++;
+                eventId.Value = Guid.NewGuid().ToString("N");
+                text.Value = FormattableString.Invariant($"{key.Value} sats[{amount}]");
+                occurred.Value = EnsureUtc(occurredAtUtc).ToString("o");
+                count += insert.ExecuteNonQuery();
             }
-
             tx.Commit();
+            return count;
         });
 
-        if (created > 0)
-        {
-            ReloadIntoCache();
-        }
+        if (created > 0) ReloadIntoCache();
+        return created;
     }
 
     public void CreateAthleteCountMilestoneEvents(
@@ -1605,117 +1584,98 @@ public sealed partial class EventDataService : IDisposable
         return events;
     }
 
+    // Older releases recorded this reason only when a channel still had an
+    // empty skip reason. An explicit decision always wins over delivery history.
+    internal const string HiddenForMissingAthleteSql = """
+        (VisibleOnWebsite = 0 AND COALESCE(HiddenForMissingAthlete,
+            XSkipReason = 'MissingAthlete' OR ThreadsSkipReason = 'MissingAthlete' OR FacebookSkipReason = 'MissingAthlete', 0))
+        """;
+
     public int CleanupEventsForMissingAthletes(IReadOnlySet<string> activeAthleteSlugs,
         IReadOnlySet<string>? archivedSlugs = null)
     {
         ArgumentNullException.ThrowIfNull(activeAthleteSlugs);
 
-        var normalizedActiveSlugs = activeAthleteSlugs
+        var knownSlugs = activeAthleteSlugs
             .Select(NormalizeAthleteSlugForEventCleanup)
             .Where(slug => !string.IsNullOrWhiteSpace(slug))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        if (normalizedActiveSlugs.Count < MinimumActiveAthleteSlugCountForEventCleanup)
+        if (knownSlugs.Count < MinimumActiveAthleteSlugCountForEventCleanup)
         {
             _log.LogWarning(
                 "Skipped missing-athlete Event cleanup because only {AthleteCount} active athlete slug(s) were loaded.",
-                normalizedActiveSlugs.Count);
+                knownSlugs.Count);
             return 0;
         }
 
+        var archived = archivedSlugs?.Select(NormalizeAthleteSlugForEventCleanup).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (archived is not null) knownSlugs.UnionWith(archived);
         var (removed, restored) = _db.Run(sqlite =>
         {
-            var staleIds = new List<string>();
-            var restorableIds = new List<string>();
             var archivedIds = new List<string>();
+            var changes = new List<(string Id, bool Visible)>();
+            var hiddenCount = 0;
+            var restoredCount = 0;
 
+            using var tx = sqlite.BeginTransaction();
             using (var select = sqlite.CreateCommand())
             {
-                select.CommandText =
-                    "SELECT Id, Type, Text, VisibleOnWebsite, XSkipReason, ThreadsSkipReason, FacebookSkipReason FROM Events;";
+                select.Transaction = tx;
+                select.CommandText = $"""
+                    SELECT Id, Type, Text, VisibleOnWebsite, {HiddenForMissingAthleteSql}, HiddenForMissingAthlete IS NULL
+                    FROM Events;
+                    """;
+                var references = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 using var reader = select.ExecuteReader();
                 while (reader.Read())
                 {
-                    var id = reader.GetString(0);
-                    var typeInt = reader.GetInt32(1);
-                    var text = reader.GetString(2);
-                    var isVisible = reader.GetInt32(3) != 0;
-                    var type = Enum.IsDefined(typeof(EventType), typeInt) ? (EventType)typeInt : EventType.General;
-
-                    if (!IsAthleteCentricEventType(type))
-                        continue;
-
-                    var referencedSlugs = ExtractReferencedAthleteSlugs(text);
-                    if (referencedSlugs.Count == 0)
-                        continue;
+                    if (!IsAthleteCentricEventType((EventType)reader.GetInt32(1))) continue;
+                    references.Clear();
+                    var subject = CollectAthleteReferences(reader.GetString(2), references);
+                    if (references.Count == 0) continue;
 
                     // Keep the original result and its links readable. Only retire unsent announcements
                     // about the disqualified athlete, not a competitor who previously overtook them.
-                    if (archivedSlugs is not null && EventHelpers.TryExtractSlug(text, out var subject) &&
-                        archivedSlugs.Contains(NormalizeAthleteSlugForEventCleanup(subject)))
-                        archivedIds.Add(id);
+                    if (subject.Length > 0 && archived?.Contains(subject) == true)
+                        archivedIds.Add(reader.GetString(0));
 
-                    var hasMissingReference = referencedSlugs.Any(slug =>
-                        !normalizedActiveSlugs.Contains(slug) && archivedSlugs?.Contains(slug) != true);
-                    if (isVisible && hasMissingReference)
-                    {
-                        staleIds.Add(id);
-                        continue;
-                    }
+                    var isVisible = reader.GetBoolean(3);
+                    var hiddenForMissingAthlete = reader.GetBoolean(4);
+                    if (!isVisible && !hiddenForMissingAthlete) continue;
 
-                    var wasHiddenForMissingAthlete =
-                        (!reader.IsDBNull(4) && string.Equals(reader.GetString(4), "MissingAthlete", StringComparison.Ordinal)) ||
-                        (!reader.IsDBNull(5) && string.Equals(reader.GetString(5), "MissingAthlete", StringComparison.Ordinal)) ||
-                        (!reader.IsDBNull(6) && string.Equals(reader.GetString(6), "MissingAthlete", StringComparison.Ordinal));
-                    if (!isVisible && !hasMissingReference && wasHiddenForMissingAthlete)
-                        restorableIds.Add(id);
+                    var shouldShow = knownSlugs.IsSupersetOf(references);
+                    // Retire pending retries on legacy hidden rows too, even if
+                    // this is the first startup since the athlete returned.
+                    var legacyHidden = hiddenForMissingAthlete && reader.GetBoolean(5);
+                    if (isVisible == shouldShow && !legacyHidden) continue;
+                    changes.Add((reader.GetString(0), shouldShow));
+                    if (isVisible) hiddenCount++;
+                    else if (shouldShow) restoredCount++;
                 }
             }
 
-            if (staleIds.Count == 0 && restorableIds.Count == 0 && archivedIds.Count == 0)
-                return (0, 0);
-
-            using var tx = sqlite.BeginTransaction();
+            var now = _clock.GetUtcNow();
             foreach (var id in archivedIds)
-                SocialDeliveryStore.SuppressUnsentEvent(sqlite, tx, id, "Disqualified", DateTimeOffset.UtcNow);
+                SocialDeliveryStore.SuppressUnsentEvent(sqlite, tx, id, "Disqualified", now);
 
-            using var hide = sqlite.CreateCommand();
-            hide.Transaction = tx;
-            hide.CommandText =
-                """
-                UPDATE Events
-                SET VisibleOnWebsite = 0,
-                    SlackProcessed = 1,
-                    XProcessed = 1,
-                    ThreadsProcessed = 1,
-                    FacebookProcessed = 1,
-                    XSkipReason = COALESCE(XSkipReason, 'MissingAthlete'),
-                    ThreadsSkipReason = COALESCE(ThreadsSkipReason, 'MissingAthlete'),
-                    FacebookSkipReason = COALESCE(FacebookSkipReason, 'MissingAthlete')
-                WHERE Id = @id AND VisibleOnWebsite <> 0;
+            using var update = sqlite.CreateCommand();
+            update.Transaction = tx;
+            update.CommandText = """
+                UPDATE Events SET VisibleOnWebsite = @visible, HiddenForMissingAthlete = 1 - @visible WHERE Id = @id;
                 """;
-            var pId = hide.Parameters.Add("@id", SqliteType.Text);
-
-            var count = 0;
-            foreach (var id in staleIds)
+            var eventId = update.Parameters.Add("@id", SqliteType.Text);
+            var visible = update.Parameters.Add("@visible", SqliteType.Integer);
+            foreach (var change in changes)
             {
-                pId.Value = id;
-                count += hide.ExecuteNonQuery();
-            }
-
-            using var restore = sqlite.CreateCommand();
-            restore.Transaction = tx;
-            restore.CommandText = "UPDATE Events SET VisibleOnWebsite = 1 WHERE Id = @id AND VisibleOnWebsite = 0;";
-            var restoreId = restore.Parameters.Add("@id", SqliteType.Text);
-            var restoredCount = 0;
-            foreach (var id in restorableIds)
-            {
-                restoreId.Value = id;
-                restoredCount += restore.ExecuteNonQuery();
+                eventId.Value = change.Id;
+                visible.Value = change.Visible;
+                update.ExecuteNonQuery();
+                SocialDeliveryStore.SuppressUnsentEvent(sqlite, tx, change.Id, "MissingAthlete", now);
             }
 
             tx.Commit();
-            return (count, restoredCount);
+            return (hiddenCount, restoredCount);
         });
 
         if (removed > 0 || restored > 0)
@@ -1910,9 +1870,15 @@ public sealed partial class EventDataService : IDisposable
     internal static IReadOnlyList<string> ExtractReferencedAthleteSlugs(string text)
     {
         var slugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        CollectAthleteReferences(text, slugs);
+        return slugs.ToList();
+    }
 
-        if (EventHelpers.TryExtractSlug(text, out var slug))
-            AddNormalizedSlug(slugs, slug);
+    private static string CollectAthleteReferences(string text, HashSet<string> slugs)
+    {
+        EventHelpers.TryExtractSlug(text, out var slug);
+        var subject = NormalizeAthleteSlugForEventCleanup(slug);
+        if (subject.Length != 0) slugs.Add(subject);
 
         if (EventHelpers.TryExtractPrev(text, out var prev))
             AddNormalizedSlug(slugs, prev);
@@ -1923,7 +1889,7 @@ public sealed partial class EventDataService : IDisposable
                 AddNormalizedSlug(slugs, previousSlug);
         }
 
-        return slugs.ToList();
+        return subject;
     }
 
     internal static string NormalizeAthleteSlugForEventCleanup(string? slug) =>

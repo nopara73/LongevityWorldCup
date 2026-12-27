@@ -151,6 +151,7 @@ function setDocumentationNavOpen(documentationNav, open) {
             // WebKit can leave focus on the article after a pointer click.
             // The next navigation key should operate the newly opened list.
             documentationNavToggle.focus({ preventScroll: true });
+            scheduleGeometry(true);
             placeInk(false);
         }
     });
@@ -178,9 +179,11 @@ function setDocumentationNavOpen(documentationNav, open) {
         const stickyHeader = document.getElementById("site-sticky-header");
         const measuredHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--site-sticky-height"));
         const header = (stickyHeader && stickyHeader.offsetHeight) || measuredHeight || 52;
-        // On phones and tablets the folded contents bar also stays on screen.
-        const bar = documentationNav?.classList.contains("is-enhanced") && getComputedStyle(documentationNav).position === "sticky"
-            ? documentationNavToggle.offsetHeight + parseFloat(getComputedStyle(documentationNav).top) - (measuredHeight || header)
+        // Only the folded contents bar covers the document. The desktop
+        // contents sit beside it and have their own top margin.
+        const toggleHeight = documentationNavToggle?.offsetHeight;
+        const bar = toggleHeight && documentationNav.classList.contains("is-enhanced") && getComputedStyle(documentationNav).position === "sticky"
+            ? toggleHeight + parseFloat(getComputedStyle(documentationNav).top) - (measuredHeight || header)
             : 0;
         return header + bar + 18;
     };
@@ -687,7 +690,7 @@ function setDocumentationNavOpen(documentationNav, open) {
     };
 
     let lastOffset = getOffset();
-    const updateGeometry = () => {
+    const updateGeometry = (refit = false) => {
         const offset = getOffset();
         document.documentElement.style.setProperty("--documentation-anchor-offset", `${offset}px`);
         if (documentationNavToggle) {
@@ -695,8 +698,22 @@ function setDocumentationNavOpen(documentationNav, open) {
             // Pinch zoom can leave most of the layout viewport below the visible screen.
             const view = window.visualViewport;
             const bottom = view?.scale > 1 ? view.height + view.offsetTop : innerHeight;
-            const available = Math.max(44, bottom - documentationNavToggle.getBoundingClientRect().bottom - 8);
-            documentationNav.style.setProperty("--documentation-list-height", `${available}px`);
+            let available = bottom - documentationNavToggle.getBoundingClientRect().bottom - 8;
+            // A later title can wrap to more lines than the first link.
+            // Raise the bar to its sticky position only if one would be clipped.
+            if (refit && linksContainer && compactContents.matches && documentationNav.classList.contains("is-open") && !(view?.scale > 1)) {
+                const heights = Array.from(linksContainer.querySelectorAll("a[href]"), link => link.offsetHeight);
+                const needed = Math.max(44, ...heights) + 12;
+                if (available < needed) {
+                    const top = parseFloat(getComputedStyle(documentationNav).top);
+                    const shift = documentationNav.getBoundingClientRect().top - top;
+                    if (shift > 1) {
+                        window.scrollBy({ top: shift, behavior: "instant" });
+                        available = bottom - documentationNavToggle.getBoundingClientRect().bottom - 8;
+                    }
+                }
+            }
+            documentationNav.style.setProperty("--documentation-list-height", `${Math.max(44, available)}px`);
         }
         // Text, loaded fonts and the header action can resize without a viewport
         // event. Keep a selected heading clear while the reader remains there.
@@ -718,7 +735,7 @@ function setDocumentationNavOpen(documentationNav, open) {
         if (geometryFrame) return;
         geometryFrame = requestAnimationFrame(() => {
             geometryFrame = 0;
-            updateGeometry();
+            updateGeometry(repositionInk);
             if (repositionInk) {
                 if (linksContainer && documentationNav.classList.contains("is-open")) window.lwcKeepPanelFocusVisible?.(linksContainer);
                 placeInk(false);
@@ -752,8 +769,12 @@ function setDocumentationNavOpen(documentationNav, open) {
     });
     window.addEventListener("resize", () => {
         adaptContents(document.activeElement);
-        updateGeometry();
+        updateGeometry(true);
         revealActiveLink();
+        // Near the top of the article the sticky pane can extend below the window.
+        if (!compactContents.matches) {
+            documentationNav?.querySelector("a:focus-visible")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+        }
         if (linksContainer && documentationNav.classList.contains("is-open")) window.lwcKeepPanelFocusVisible?.(linksContainer);
         placeInk(false);
     });

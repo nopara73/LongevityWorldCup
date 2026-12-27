@@ -123,6 +123,15 @@ internal class Program
                 return false;
             }
 
+            var destination = new DirectoryInfo(athleteFolder);
+            var conflict = AthleteFiles.MatchingFolders(destination.Parent!.FullName, destination.Name)
+                .FirstOrDefault(name => name != destination.Name);
+            if (conflict is not null)
+            {
+                reason = $"Another folder ({conflict}) already uses this athlete's public URL.";
+                return false;
+            }
+
             var approvedPath = Path.Combine(athleteFolder, "athlete.json");
             var existingFolder = Directory.Exists(athleteFolder);
             var approved = File.Exists(approvedPath) ? JObject.Parse(File.ReadAllText(approvedPath)) : null;
@@ -252,8 +261,7 @@ internal class Program
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             PublishFileAtomically(file, destination, overwrite: true);
 
-            if (string.Equals(Path.GetFileNameWithoutExtension(file), athleteFolderName, StringComparison.OrdinalIgnoreCase)
-                && AthleteFiles.IsProfileImage(file))
+            if (AthleteFiles.IsProfileImage(file, athleteFolderName))
                 DeleteObsoleteProfileImages(athleteFolder, athleteFolderName, destination);
         }
     }
@@ -288,7 +296,7 @@ internal class Program
                      SearchOption.TopDirectoryOnly))
         {
             if (string.Equals(candidate, activeProfilePath, StringComparison.OrdinalIgnoreCase) ||
-                !AthleteFiles.IsProfileImage(candidate))
+                !AthleteFiles.IsProfileImage(candidate, athleteFolderName))
             {
                 continue;
             }

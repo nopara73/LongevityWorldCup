@@ -24,14 +24,12 @@ public partial class AthleteDataService
         JsonObject Athlete, PublishedProfileImage Source, ProfileThumbnail Thumbnail, string Path);
 
     private async Task<string?> LoadPortraitAsync(
-        JsonObject athlete, string folder, MemoryStream portraitBuffer, HashSet<string> activeGeneratedProfileAssets,
-        List<FailedThumbnail> failedThumbnails, CancellationToken cancellationToken)
+        JsonObject athlete, string folderName, string? portrait, MemoryStream portraitBuffer,
+        HashSet<string> activeGeneratedProfileAssets, List<FailedThumbnail> failedThumbnails, CancellationToken cancellationToken)
     {
-        var folderName = Path.GetFileName(folder);
-        var pic = AthleteFiles.ProfileImage(folder);
-        var publishedProfile = pic is null
+        var publishedProfile = portrait is null
             ? null
-            : await PublishProfileImageSnapshotAsync(pic, folderName, portraitBuffer, cancellationToken).ConfigureAwait(false);
+            : await PublishProfileImageSnapshotAsync(portrait, folderName, portraitBuffer, cancellationToken).ConfigureAwait(false);
         athlete[ProfileImageIdProperty] = publishedProfile?.ImageId;
         athlete["ProfilePic"] = publishedProfile?.Url;
         if (publishedProfile is null)

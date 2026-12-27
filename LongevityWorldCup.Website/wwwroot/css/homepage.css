@@ -1145,6 +1145,12 @@ button:hover {
     outline-offset: 2px;
 }
 
+.lwc-merch-item,
+.lwc-merch-mobile-track,
+.lwc-merch-mobile-dot {
+    scroll-margin-block: 8px;
+}
+
 .lwc-merch-thumb {
     width: 100%;
     height: auto;

@@ -25,6 +25,7 @@ public sealed class OgController(AthleteOgImageService ogImages) : ControllerBas
     }
 
     [HttpGet("{slug}.png")]
+    [HttpHead("{slug}.png")]
     public async Task<IActionResult> GetAthleteOgImage(string slug, [FromQuery] string? ctx, CancellationToken ct)
     {
         if (!_ogImages.IsConfigured)
@@ -32,14 +33,7 @@ public sealed class OgController(AthleteOgImageService ogImages) : ControllerBas
 
         if (!_ogImages.TryGetCurrentPayload(slug, ctx, out var payload))
             return NotFound();
-
         var path = await _ogImages.EnsureRenderedImageAsync(payload, ct);
-        if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
-            return NotFound();
-
-        Response.Headers.CacheControl = Request.Query["v"] == payload.Signature
-            ? "public, max-age=31536000, immutable"
-            : "public, max-age=0, must-revalidate";
-        return PhysicalFile(path, "image/png");
+        return ShareCardResponse.Png(HttpContext, path, payload.Signature);
     }
 }

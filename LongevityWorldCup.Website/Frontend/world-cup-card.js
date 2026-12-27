@@ -203,12 +203,14 @@
         if (resultText) {
             const copy = button("Copy results", async () => {
                 const text = resultText();
+                const focus = document.activeElement;
                 try {
                     await navigator.clipboard.writeText(text);
                     note.textContent = "Results copied. Paste them on LWC to review your draw.";
                     copy.textContent = "Copy again";
                 } catch {
                     // Embedded hosts can restrict the clipboard. Keep a selectable local fallback.
+                    if (!copy.isConnected || document.activeElement !== focus) return;
                     const block = resultBlock(text);
                     note.textContent = "Copy the selected block, then paste it on LWC.";
                     copy.remove();

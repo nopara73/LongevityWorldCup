@@ -163,7 +163,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/leaderboard");
-        await page.WaitForSelectorAsync(".leaderboard tr[data-athlete-name]:not(.server-rendered-leaderboard-row)");
+        await page.WaitForSelectorAsync(".leaderboard tbody:not([data-server-rendered]) tr[data-athlete-name]");
         var name = await page.EvaluateAsync<string>("""
             async () => {
                 const row = document.querySelector('.leaderboard tr[data-athlete-name]');

@@ -197,7 +197,7 @@ async function copyOrSelect(read, confirm, clear, duration) {
     resetCopy();
     const value = read();
     if (value == null) return;
-    const request = { read, value };
+    const request = { read, value, focus: document.activeElement };
     activeCopy = request;
     let copied = false;
     try {
@@ -208,6 +208,7 @@ async function copyOrSelect(read, confirm, clear, duration) {
     activeCopy = null;
     if (read() !== value) return;
     if (!copied) {
+        if (document.activeElement !== request.focus) return;
         manualCopyText.value = value;
         manualCopyDialog.showModal();
         manualCopyText.select();

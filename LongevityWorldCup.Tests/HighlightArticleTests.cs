@@ -115,6 +115,37 @@ public sealed class HighlightArticleTests
     }
 
     [Fact]
+    public async Task ConcurrentPreviewRequestsRepairAnEmptyImageAndOnlyEvictOldRenders()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var ruling = CompetitionRuling.MacLeod;
+        ruling.RecordOnWebsite(factory.Services.GetRequiredService<EventDataService>());
+        const string url = "/og/highlight/connor-and-duncan-macleod-disqualified.png";
+        var original = await client.GetByteArrayAsync(url);
+        Assert.NotEmpty(original);
+        var cache = Path.Combine(factory.WorkingDirectory, "highlight-previews");
+        var image = Assert.Single(Directory.GetFiles(cache, "*.png"));
+        await File.WriteAllBytesAsync(image, []);
+        var unrelated = Path.Combine(cache, "example.png");
+        await File.WriteAllTextAsync(unrelated, "other");
+        for (var i = 0; i < 256; i++)
+        {
+            var older = Path.Combine(cache, $"{i:x24}.png");
+            await File.WriteAllTextAsync(older, "old");
+            File.SetLastWriteTimeUtc(older, DateTime.UnixEpoch.AddDays(i));
+        }
+
+        var images = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => client.GetByteArrayAsync(url)));
+        Assert.All(images, bytes => Assert.Equal(original, bytes));
+        Assert.Equal(original, await File.ReadAllBytesAsync(image));
+        Assert.Equal("other", await File.ReadAllTextAsync(unrelated));
+        Assert.False(File.Exists(Path.Combine(cache, $"{0:x24}.png")));
+        Assert.True(File.Exists(Path.Combine(cache, $"{1:x24}.png")));
+        Assert.Empty(Directory.GetFiles(cache, "*.tmp"));
+    }
+
+    [Fact]
     public async Task SharedImagesFollowThePublicEventEvenWhenAnAthleteHasSeveral()
     {
         await using var factory = new TestWebApplicationFactory();
@@ -151,7 +182,11 @@ public sealed class HighlightArticleTests
             Assert.Equal(1, cmd.ExecuteNonQuery());
         });
         events.ReloadIntoCache();
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(url)).StatusCode);
+        Assert.NotNull(image.Headers.ETag);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.IfNoneMatch.Add(image.Headers.ETag);
+        using var hidden = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
         Assert.DoesNotContain("shared-highlight-title", await client.GetStringAsync("/events?event=" + id));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(other)).StatusCode);
     }

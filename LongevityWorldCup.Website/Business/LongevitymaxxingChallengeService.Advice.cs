@@ -166,7 +166,7 @@ public sealed partial class LongevitymaxxingChallengeService
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var story = request.Story?.Trim() ?? "";
         var affectedDay = 0;
-        var ranks = target == "published" ? GetPublicState(now).Leaderboard
+        var ranks = target == "published" ? GetStandings(now).Leaderboard
             .Where(row => row.Rank > 0)
             .ToDictionary(row => row.ParticipantId, row => row.Rank, StringComparer.Ordinal) : [];
         _db.Run(sqlite =>

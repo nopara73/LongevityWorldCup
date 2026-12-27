@@ -103,10 +103,11 @@ internal static class WebsitePreview
 
     internal static async Task WaitForAthleteAsync(HttpClient client, string athleteFolder, TimeSpan timeout)
     {
-        var slug = Path.GetFileName(athleteFolder).Replace('-', '_');
+        var slug = AthleteFiles.Slug(Path.GetFileName(athleteFolder));
         var url = $"/api/local-preview?athlete={Uri.EscapeDataString(slug)}";
         var json = await File.ReadAllTextAsync(Path.Combine(athleteFolder, "athlete.json"));
-        var expected = AthleteFiles.PreviewRevision(json, GetActiveProfileImageId(athleteFolder), AthleteFiles.ProofUrls(athleteFolder));
+        var (portrait, proofUrls) = AthleteFiles.ReadMedia(athleteFolder);
+        var expected = AthleteFiles.PreviewRevision(json, GetActiveProfileImageId(portrait), proofUrls);
         using var deadline = new CancellationTokenSource(timeout);
         Exception? lastError = null;
         try
@@ -134,9 +135,8 @@ internal static class WebsitePreview
         }
     }
 
-    private static string? GetActiveProfileImageId(string athleteFolder)
+    private static string? GetActiveProfileImageId(string? profilePath)
     {
-        var profilePath = AthleteFiles.ProfileImage(athleteFolder);
         if (profilePath is null)
             return null;
 

@@ -19,6 +19,44 @@ public sealed class InternalToolsDashboardBrowserTests(
     private const string Designer = "/internal/custom-event-designer.html";
 
     [Fact]
+    public async Task Designer_OnlyTheLatestGenerationCanOfferAResultForCopying()
+    {
+        await using var context = await NewContextAsync(390, ColorScheme.Light);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(Designer);
+        await page.EvaluateAsync("""
+            () => {
+                window.jobs = [];
+                window.buildDesignerSecretHash = () => new Promise((resolve, reject) => jobs.push({ resolve, reject }));
+            }
+            """);
+        await page.GetByText("Live test checklist").ClickAsync();
+        var input = page.Locator("#designerSecretInput");
+        var generate = page.Locator("#generateSecretHashBtn");
+        var output = page.Locator("#secretHashOutput");
+        async Task Start(string example)
+        {
+            await input.FillAsync(example);
+            await generate.ClickAsync();
+        }
+        await Start("first");
+        await input.ClearAsync();
+        await page.EvaluateAsync("jobs[0].resolve('discarded')");
+        await Assertions.Expect(output).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#copySecretHashBtn")).ToBeDisabledAsync();
+        await Start("second");
+        await Start("third");
+        await Start("fourth");
+        await page.EvaluateAsync("jobs[1].resolve('old')");
+        await Assertions.Expect(generate).ToBeDisabledAsync();
+        await page.EvaluateAsync("jobs[3].resolve('current')");
+        await page.EvaluateAsync("jobs[2].reject(new Error('earlier failure'))");
+        await Assertions.Expect(output).ToHaveValueAsync("current");
+        await Assertions.Expect(page.Locator("#copySecretHashBtn")).ToBeEnabledAsync();
+        await Assertions.Expect(page.Locator("#secretHashState")).ToHaveTextAsync("Hash generated.");
+    }
+
+    [Fact]
     public async Task Designer_UndoAndRedoLinkKeepTheSurroundingDraftAndPreview()
     {
         await using var context = await NewContextAsync(1440, ColorScheme.Light);
@@ -316,7 +354,8 @@ public sealed class InternalToolsDashboardBrowserTests(
         var page = await context.NewPageAsync();
         await page.SetViewportSizeAsync(1200, 485);
         await page.GotoAsync(Designer);
-        await page.Locator("#contentInput").FillAsync("[mention](runner-");
+        var editor = page.Locator("#contentInput");
+        await editor.FillAsync("[mention](runner-");
         var active = page.Locator(".mention-option.is-active");
         await Assertions.Expect(active).ToHaveAttributeAsync("data-slug", "runner-1");
         var first = await active.ElementHandleAsync();
@@ -329,6 +368,18 @@ public sealed class InternalToolsDashboardBrowserTests(
                 return option.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
             }
             """));
+        await page.SetViewportSizeAsync(1200, 340);
+        await Assertions.Expect(active).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await Assertions.Expect(active).ToHaveAttributeAsync("data-slug", "runner-8");
+        await Assertions.Expect(editor).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(editor).ToHaveValueAsync("[mention](runner-");
+        await page.SetViewportSizeAsync(390, 844);
+        var title = page.Locator("#titleInput");
+        await title.FillAsync("[mention](runner-");
+        await title.PressAsync("ArrowUp");
+        await Assertions.Expect(active).ToHaveAttributeAsync("data-slug", "runner-8");
+        await PhoneKeyboardTapBrowserTests.AssertAboveKeyboardAsync(title, active);
     }
 
     [Theory]

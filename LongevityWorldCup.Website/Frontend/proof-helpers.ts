@@ -2092,6 +2092,7 @@ class ProofReview {
             dialog.querySelector('.proof-review-close')!.addEventListener('click', () => dialog.close());
             dialog.addEventListener('keydown', wrapProofDialogTab);
             dialog.addEventListener('keydown', event => {
+                if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
                 const inFilmstrip = document.activeElement?.closest('.proof-review-filmstrip');
                 if (!inFilmstrip) return;
                 if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
@@ -2110,6 +2111,7 @@ class ProofReview {
             });
             dialog.addEventListener('close', () => {
                 if (dialog.open) return;
+                window.removeEventListener('resize', this.revealThumbnail);
                 this.editor?.dispose();
                 this.editor = null;
                 document.body.classList.remove('proof-review-open');
@@ -2133,6 +2135,7 @@ class ProofReview {
         document.body.classList.add('proof-review-open');
         this.opener = document.activeElement;
         this.dialog.showModal();
+        window.addEventListener('resize', this.revealThumbnail);
         this.updateViewer();
         this.editor.element.focus();
     }
@@ -2164,11 +2167,15 @@ class ProofReview {
         // A long filename can become a tall column between the page count and Close.
         const width = title.clientWidth;
         dialog.classList.toggle('is-compact-title', width < parseFloat(getComputedStyle(title).fontSize) * 3 || title.clientHeight > width);
-        const strip = dialog.querySelector<HTMLElement>('.proof-review-filmstrip')!;
-        const current = strip.querySelector<HTMLElement>('[aria-current="true"]');
-        // A wrapping filename can also push the selected thumbnail below the dialog.
-        current?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        this.revealThumbnail();
     }
+
+    // A transiently wider filmstrip can lose its scroll position even if
+    // the title and dialog end the frame at exactly their original sizes.
+    private revealThumbnail = (): void => {
+        this.dialog?.querySelector<HTMLElement>('.proof-review-thumb[aria-current="true"]')
+            ?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    };
 
     private updateViewer(): void {
         const dialog = this.dialog;

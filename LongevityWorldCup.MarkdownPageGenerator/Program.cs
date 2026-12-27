@@ -1240,7 +1240,7 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
             .documentation-nav-current {
                 display: flex;
                 align-items: center;
-                gap: 0.65rem;
+                gap: min(0.65rem, 10px);
                 min-width: 0;
             }
 
@@ -1250,9 +1250,9 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
                 display: inline-grid;
                 flex: 0 0 auto;
                 place-items: center;
-                min-width: 1.85rem;
-                height: 1.85rem;
-                padding: 0 0.3rem;
+                min-width: min(1.85rem, 36px);
+                min-height: min(1.85rem, 36px);
+                padding: 0 min(0.3rem, 5px);
                 border-radius: var(--lwc-radius-sm, 4px);
                 background: var(--lwc-accent, var(--primary-color));
                 color: var(--lwc-on-accent, #ffffff);
@@ -1274,10 +1274,10 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
-                gap: 0.75rem;
+                gap: min(0.75rem, 12px);
                 width: 100%;
                 min-height: 52px;
-                padding: 0.65rem 0.75rem 0.65rem 1rem;
+                padding: min(0.65rem, 8px) min(0.75rem, 12px) min(0.65rem, 8px) min(1rem, 16px);
                 border: 0;
                 border-radius: 0;
                 background: transparent;
@@ -1302,13 +1302,13 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
                 box-sizing: border-box;
                 display: inline-grid;
                 place-items: center;
-                flex: 0 0 2rem;
-                width: 2rem;
-                height: 2rem;
+                flex: none;
+                width: min(2rem, 36px);
+                height: min(2rem, 36px);
                 border: 1px solid var(--lwc-accent, var(--primary-color));
                 border-radius: var(--lwc-radius-pill, 999px);
                 color: var(--lwc-accent, var(--primary-color));
-                font-size: 1.15rem;
+                font-size: min(1.15rem, 22px);
                 line-height: 1;
             }
 
@@ -1380,7 +1380,7 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
         /* Reserve the bar for fragments and focused document controls, while
            the sticky toggle can use the space immediately below the header. */
         :root:has(.documentation-nav:is(.is-enhanced, .documentation-js *)) .documentation-document :is([id], a, button, input, select, textarea, summary, li) {
-            scroll-margin-top: max(0px, calc(var(--documentation-anchor-offset, 0px) - max(3.25rem, var(--site-sticky-height, 0px))));
+            scroll-margin-top: max(0px, calc(var(--documentation-anchor-offset, 0px) - var(--site-sticky-height, 3.25rem)));
         }
 
         @media (max-width: 600px) {

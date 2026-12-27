@@ -175,6 +175,8 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
     public void ProfileEditDoesNotRevalidateOrReplaceHistory()
     {
         Seed(new JsonObject { ["Date"] = Draw, ["LymPc"] = 40d, ["NeutrophilPc"] = 61d });
+        var draft = Path.Combine(Folder, "sample.draft.png");
+        File.WriteAllText(draft, "unrelated");
         var before = JsonNode.Parse(File.ReadAllText(AthleteFile))!["Biomarkers"];
         var edit = Package("edit");
         Assert.True(Apply(edit, out var reason), reason);
@@ -183,6 +185,25 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
         Assert.Equal("edit", after["Why"]!.GetValue<string>());
         Assert.Equal("edit", File.ReadAllText(Path.Combine(Folder, "sample.png")));
         Assert.False(File.Exists(Path.Combine(Folder, "sample.jpg")));
+        Assert.Equal("unrelated", File.ReadAllText(draft));
+    }
+
+    [Fact]
+    public void ReviewRetainsThePackageWhenAnotherFolderUsesTheSamePublicSlug()
+    {
+        var approved = Directory.CreateDirectory(Path.Combine(root.FullName, "sample_name"));
+        var path = Path.Combine(approved.FullName, "athlete.json");
+        var json = RedemptionArcTests.Athlete("sample_name", RedemptionArcTests.Panel(Draw, 0)).ToJsonString();
+        File.WriteAllText(path, json);
+        var zip = Package("sample-name", RedemptionArcTests.Panel(Draw, 0));
+        var target = Path.Combine(root.FullName, "sample-name");
+
+        Assert.False(Reviewer.TryApplyApplication(root.FullName, zip, target, out var reason));
+        Assert.Contains("sample_name", reason);
+        Assert.True(File.Exists(zip));
+        Assert.False(Directory.Exists(target));
+        Assert.Equal(json, File.ReadAllText(path));
+        Assert.Single(approved.GetFiles());
     }
 
     [Fact]

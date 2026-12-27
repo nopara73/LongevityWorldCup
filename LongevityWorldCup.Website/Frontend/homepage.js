@@ -392,9 +392,10 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function scrollToSlide(index, behavior) {
+        const left = slideScrollLeft(index);
         pendingIndex = index;
-        track.scrollTo({ left: slideScrollLeft(index), behavior });
-        if (Math.abs(track.scrollLeft - slideScrollLeft(index)) <= 1) pendingIndex = null;
+        track.scrollTo({ left, behavior });
+        if (Math.abs(track.scrollLeft - left) <= 1) pendingIndex = null;
     }
 
     function slideNearestScroll() {
@@ -410,14 +411,29 @@ document.addEventListener('DOMContentLoaded', function () {
         return nearest;
     }
 
+    function revealProductFocus() {
+        const focused = document.activeElement;
+        if (!grid.contains(focused) && !merchCarousel.contains(focused)) return;
+        if (!focused.matches(':focus-visible')) return;
+        // Move the page without interrupting the strip's horizontal snap.
+        const target = track.contains(focused) ? track : focused;
+        // If the whole card can't fit below the header, keep its name and price visible.
+        const header = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+        const block = target.offsetHeight > window.innerHeight - header ? 'end' : 'nearest';
+        target.scrollIntoView({ block, inline: 'nearest', behavior: 'instant' });
+    }
+
+    function selectProduct(index, focusProduct) {
+        setActiveSlide(index);
+        scrollToSlide(index, reduceMotion.matches ? 'instant' : 'smooth');
+        if (focusProduct) {
+            slides[index].focus({ preventScroll: true });
+            revealProductFocus();
+        }
+    }
+
     dots.forEach((dot, dotIndex) => {
-        dot.addEventListener('click', function (event) {
-            setActiveSlide(dotIndex);
-            scrollToSlide(dotIndex, reduceMotion.matches ? 'instant' : 'smooth');
-            if (event.detail === 0) {
-                slides[activeIndex].focus({ preventScroll: true });
-            }
-        });
+        dot.addEventListener('click', event => selectProduct(dotIndex, event.detail === 0));
     });
 
     let touchScrolling = false;
@@ -479,7 +495,14 @@ document.addEventListener('DOMContentLoaded', function () {
     track.addEventListener('pointerdown', interruptScroll, { passive: true });
     track.addEventListener('wheel', interruptScroll, { passive: true });
     track.addEventListener('keydown', function (event) {
-        if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) interruptScroll();
+        if (!phone.matches || event.defaultPrevented || event.isComposing ||
+            event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.key === 'Home' || event.key === 'End') {
+            event.preventDefault();
+            selectProduct(event.key === 'Home' ? 0 : slides.length - 1, true);
+        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            interruptScroll();
+        }
     });
     slides.forEach((slide, index) => {
         // A visible peek remains a usable product link. Expose it before mouse
@@ -490,10 +513,7 @@ document.addEventListener('DOMContentLoaded', function () {
         slide.addEventListener('focus', function () {
             if (index !== activeIndex) setActiveSlide(index);
         });
-        slide.addEventListener('click', function () {
-            setActiveSlide(index);
-            scrollToSlide(index, reduceMotion.matches ? 'instant' : 'smooth');
-        });
+        slide.addEventListener('click', () => selectProduct(index, false));
     });
 
     function syncLayout() {
@@ -525,7 +545,7 @@ document.addEventListener('DOMContentLoaded', function () {
         } else {
             grid.inert = false;
             if (focusedSlideIndex >= 0 || focusedDotIndex >= 0) {
-                gridLinks[focusedSlideIndex >= 0 ? focusedSlideIndex : activeIndex].focus({ preventScroll: true });
+                gridLinks[focusedSlideIndex >= 0 ? focusedSlideIndex : focusedDotIndex].focus({ preventScroll: true });
             }
             merchCarousel.inert = true;
         }
@@ -537,6 +557,9 @@ document.addEventListener('DOMContentLoaded', function () {
     merchCarousel.querySelector('.lwc-merch-mobile-dots').inert = false;
     syncLayout();
     phone.addEventListener('change', syncLayout);
+    // Height-only resizes don't resize the strip. Wait for any grid/strip
+    // focus transfer before revealing the current keyboard target.
+    window.addEventListener('resize', () => requestAnimationFrame(revealProductFocus));
     let layoutFrame = 0;
     const layoutObserver = new ResizeObserver(function () {
         if (layoutFrame) return;
@@ -698,6 +721,7 @@ async function copyBitcoinAddress() {
     }
 
     const attempt = ++bitcoinCopyAttempt;
+    const focus = document.activeElement;
     let copied = false;
     try {
         if (typeof navigator.clipboard?.writeText === 'function') {
@@ -706,7 +730,7 @@ async function copyBitcoinAddress() {
         }
     } catch (_) { /* Try the selection-based fallback below. */ }
     // A late permission response must not replace a newer confirmation or selection.
-    if (attempt !== bitcoinCopyAttempt) return;
+    if (attempt !== bitcoinCopyAttempt || document.activeElement !== focus) return;
 
     const addressStub = bitcoinCopyButton.closest('.btc-address');
     const copyIcon = bitcoinCopyButton.querySelector('i');
@@ -921,10 +945,7 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
         timer = setTimeout(skip, duration + 1500);
     };
     // A tall meter (enlarged text, short screens) starts once it fills enough of the view.
-    const observer = new IntersectionObserver(entries => {
-        if (entries.some(entry => entry.isIntersecting && (entry.intersectionRatio >= 0.6
-            || entry.intersectionRect.height >= (entry.rootBounds?.height || innerHeight) * 0.4))) run();
-    }, { threshold: [0, 0.25, 0.5, 0.6, 0.75, 1] });
+    const observer = window.lwcObserveVisiblePortion([status], { ratio: 0.6, viewportRatio: 0.4 }, run);
     if (growing) {
         status.dataset.poolPlayed = 'true';
         fill.style.width = fromWidth + '%';
@@ -938,7 +959,6 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
     document.addEventListener('visibilitychange', hidden);
     if (reduced?.addEventListener) reduced.addEventListener('change', skip);
     else reduced?.addListener?.(skip);
-    observer.observe(status);
 }
 
 window.addEventListener('DOMContentLoaded', adjustBitcoinAddressDisplay);
@@ -984,7 +1004,7 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
     // These scores have already been on screen. Hydration must never rewind
     // a published result to zero to play a count-up.
     const counted = new WeakSet(main.querySelectorAll(
-        '.podium[data-server-rendered] .podium-score .age-reduction, .server-rendered-leaderboard-row .age-reduction-td .age-reduction'));
+        '.podium[data-server-rendered] .podium-score .age-reduction, tbody[data-server-rendered] .age-reduction-td .age-reduction'));
     const settleAnimations = [];
     const cleanup = [];
     const board = main.querySelector('#athleteLeaderboard');
@@ -1277,6 +1297,19 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
         return boardMotion.length > 0;
     };
 })();
+
+// A container query swaps the Hall of fame table and cards, including
+// when text is enlarged. Only follow a link blurred by that swap.
+document.getElementById('hall-of-fame')?.addEventListener('focusout', event => {
+    const link = event.target;
+    if (event.relatedTarget || !(link instanceof HTMLAnchorElement) || link.getClientRects().length) return;
+    const archive = event.currentTarget;
+    requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return;
+        const match = [...archive.querySelectorAll('a')].find(a => a.href === link.href && a.getClientRects().length);
+        match?.focus();
+    });
+});
 
 // The Hall of fame keeps its names and scores in the page. The faces join from
 // the athletes the board already loads; without them the metal rings stand.

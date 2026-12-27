@@ -31,6 +31,38 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         return (context, page);
     }
 
+    [Fact]
+    public async Task Standings_KeepTheFocusedContactWhenTheDirectoryArrives()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        // Reach the published link before the page's own DOMContentLoaded
+        // handlers run, even when the directory is already in the cache.
+        await page.AddInitScriptAsync("""
+            document.addEventListener('DOMContentLoaded', () => {
+                const link = document.querySelector('tbody[data-server-rendered] a.media-contact');
+                if (!link) return;
+                link.focus();
+                const name = link.closest('tr').querySelector('.athlete-name').firstChild;
+                window.earlyContact = { link, name, href: link.href, focused: document.activeElement === link };
+            }, { once: true });
+            """);
+        await page.GotoAsync("/league/pheno", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        Assert.True(await page.EvaluateAsync<bool>("window.earlyContact?.focused === true"));
+
+        await page.WaitForFunctionAsync("() => document.getElementById('leaderboardStatus').textContent === 'Leaderboard loaded.'");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const { link, href, name } = window.earlyContact;
+                return document.activeElement === link && link.href === href
+                    && !link.hasAttribute('data-contact-glyph') && name.isConnected;
+            }
+            """));
+    }
+
     [Theory]
     [InlineData(320)]
     [InlineData(390)]
@@ -483,6 +515,32 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(card).ToBeHiddenAsync();
         await Assertions.Expect(row.Locator(".athlete-name")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task ShortRowPreview_FitsAboveTheFocusedNameWithDoubleSizeText()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            HasTouch = true, IsMobile = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var row = page.Locator(Rows + "[data-athlete-name='Max']");
+        var name = row.Locator("a.athlete-name");
+        await name.EvaluateAsync("a => a.scrollIntoView({block:'center', behavior:'instant'})");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await row.Locator("a.portrait-wrapper").FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(name).ToBeFocusedAsync();
+        var peek = page.Locator("#leaderboard-peek");
+        await Assertions.Expect(peek).ToBeVisibleAsync();
+        Assert.True(await peek.EvaluateAsync<bool>("p => p.scrollHeight <= p.clientHeight + 1 && p.scrollWidth <= p.clientWidth + 1"),
+            "A short preview should fit without scrolling at twice the text size.");
     }
 
     [Fact]

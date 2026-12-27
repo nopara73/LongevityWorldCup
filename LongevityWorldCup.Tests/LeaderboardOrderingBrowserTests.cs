@@ -173,6 +173,42 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     }
 
     [Fact]
+    public async Task TableKeyboardFocus_StaysVisibleBelowPinnedHeadingsAfterResize()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(1440, 900);
+        await NavigateAsync(page, Ordered + "#rank-1");
+        await Loaded(page);
+        var name = Rows(page).Nth(13).Locator("a.athlete-name");
+        await name.EvaluateAsync("a => a.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        await name.FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(name).ToBeFocusedAsync();
+        foreach (var (width, height) in new[] { (1440, 390), (390, 530), (1440, 900) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(name).ToBeFocusedAsync();
+            await Assertions.Expect(name).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            Assert.True(await name.EvaluateAsync<bool>("""
+                a => {
+                    const { left, right, top, bottom } = a.getBoundingClientRect();
+                    return [top + 3, bottom - 3].every(y => a.contains(document.elementFromPoint((left + right) / 2, y)));
+                }
+                """));
+        }
+
+        // When a desktop-only action disappears, stay on that athlete.
+        var row = Rows(page).Filter(new() { Has = page.Locator("a.media-contact") }).First;
+        await row.Locator("a.media-contact").First.FocusAsync();
+        await page.SetViewportSizeAsync(390, 530);
+        await Assertions.Expect(row.Locator("a.athlete-name")).ToBeFocusedAsync();
+        await Assertions.Expect(row.Locator("a.athlete-name")).ToBeInViewportAsync(new() { Ratio = 0.99f });
+    }
+
+    [Fact]
     public async Task ComposerAndHeaders_KeepIndependentLevelsAndRestoreHistoryAndFocus()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
@@ -837,6 +873,11 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
                 if (document.documentElement.scrollWidth > innerWidth) problems.push('Horizontal page overflow.');
                 for (const header of board.querySelectorAll('thead th')) {
                     const cell = header.getBoundingClientRect(), walker = document.createTreeWalker(header, NodeFilter.SHOW_TEXT);
+                    if (header.dataset.orderLevel) {
+                        const arrow = header.querySelector('.order-indicator svg');
+                        if (!arrow || arrow.getBoundingClientRect().width < parseFloat(getComputedStyle(arrow).fontSize) - 1)
+                            problems.push(`The ${header.dataset.orderKey} heading squeezes out its sort arrow.`);
+                    }
                     while (walker.nextNode()) {
                         const range = document.createRange(); range.selectNodeContents(walker.currentNode);
                         if ([...range.getClientRects()].some(text => text.width && (text.left < cell.left - 1 || text.right > cell.right + 1))) problems.push(`Clipped heading: ${walker.currentNode.textContent.trim()}`);
@@ -1201,8 +1242,9 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         if (textPercent != 100)
             await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
         await page.EvaluateAsync("scrollTo({top:3000, behavior:'instant'})");
+        // The idle rail fades. Keep it engaged while measuring the space beside it.
         if (width <= 768)
-            await page.WaitForFunctionAsync("() => document.querySelector('.lb-rail.is-visible') && !document.querySelector('.lb-rail').inert");
+            await page.Locator(".lb-rail.is-visible:not([inert]) .lb-rail-tick").First.FocusAsync();
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         var problems = await page.EvaluateAsync<string[]>("""
             () => {
@@ -1226,6 +1268,12 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
                     const { x, y, width, height } = button.getBoundingClientRect();
                     if (!button.contains(document.elementFromPoint(x + width / 2, y + height / 2)))
                         problems.push(`The pinned ${heading.dataset.orderKey} heading cannot be reached.`);
+                    if (below) {
+                        const arrow = button.querySelector('.order-indicator svg').getBoundingClientRect();
+                        const label = button.querySelector('.order-heading-label').getBoundingClientRect();
+                        if (arrow.bottom <= label.top || arrow.top >= label.bottom)
+                            problems.push(`The ${heading.dataset.orderKey} sort arrow takes a separate line.`);
+                    }
                 }
                 const labels = headings.map(header => header.querySelector('.leaderboard-metric-heading, .order-heading-label'));
                 if (!labels.length || labels.some(label => text(label).right > edge)) problems.push('Missing or obscured ordered heading.');
@@ -1251,7 +1299,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
                     }
                     if (values.length !== 2) continue;
                     if (!inOrder(...values.map(text))) problems.push(`${row.dataset.athleteName}: incorrect value order.`);
-                    if (stacked && !below) {
+                    if (stacked) {
                         const size = cell => parseFloat(getComputedStyle(cell.querySelector('.age-reduction') ?? cell).fontSize);
                         if (size(values[1]) >= size(values[0])) problems.push('The then-by value reads as loud as the order-by value.');
                     }

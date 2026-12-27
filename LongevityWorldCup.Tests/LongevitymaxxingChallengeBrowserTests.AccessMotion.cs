@@ -118,6 +118,30 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.Equal("visible", await page.Locator(".lmx-action-card").EvaluateAsync<string>("e => getComputedStyle(e).overflow"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AccessTabs_ExpandingTheStickyCardKeepsKeyboardFocusVisible(bool enterForm)
+    {
+        await using var context = await SignInContextAsync(1440);
+        var page = await OpenSignInAsync(context);
+        await page.SetViewportSizeAsync(1440, 900);
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await WaitForFiniteAnimationsAsync(page);
+        await page.EvaluateAsync("window.scrollTo({ top: 310, behavior: 'instant' })");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var signIn = page.Locator("#lmxSigninTab");
+        await Assertions.Expect(signIn).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await signIn.PressAsync("Home");
+        if (enterForm) await page.Keyboard.PressAsync("Tab");
+        await WaitForFiniteAnimationsAsync(page);
+        var signUp = page.Locator("#lmxSignupTab");
+        await Assertions.Expect(signUp).ToHaveAttributeAsync("aria-selected", "true");
+        var target = enterForm ? page.Locator("#lmxSignupEmail") : signUp;
+        await Assertions.Expect(target).ToBeFocusedAsync();
+        await Assertions.Expect(target).ToBeInViewportAsync(new() { Ratio = 0.99f });
+    }
+
     [Fact]
     public async Task AccessTabs_RapidReversalReplacesTheObsoleteHeightTarget()
     {

@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
@@ -33,10 +32,7 @@ public static class PublicGetCacheHeaders
     {
         // Direct serialization is cheaper for small collections. Stream a full roster into SHA-256.
         if (athletes is not { Count: >= 32 }) return BuildWeakJsonETag<JsonArray?>(athletes);
-        using var hash = SHA256.Create();
-        using (var stream = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write))
-            JsonSerializer.Serialize(stream, athletes);
-        return WeakTag(Convert.ToHexStringLower(hash.Hash!));
+        return WeakTag(ContentHash.Sha256Json(athletes));
     }
 
     internal static string BuildWeakContentETag(ReadOnlySpan<byte> content)

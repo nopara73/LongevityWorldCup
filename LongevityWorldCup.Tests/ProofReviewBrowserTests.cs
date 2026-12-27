@@ -446,6 +446,14 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await thumbs.First.FocusAsync();
         await page.Keyboard.PressAsync("ArrowRight");
         await Assertions.Expect(dialog.Locator("img")).ToHaveAttributeAsync("src", sources[1]);
+        Assert.True(await thumbs.Nth(1).EvaluateAsync<bool>("""
+            thumb => [{key:'ArrowRight', altKey:true}, {key:'End', ctrlKey:true}, {key:'Home', metaKey:true}]
+                .every(keys => thumb.dispatchEvent(new KeyboardEvent('keydown', {
+                    ...keys, bubbles:true, cancelable:true
+                })))
+            """), "The thumbnail strip must leave browser navigation shortcuts available.");
+        await Assertions.Expect(thumbs.Nth(1)).ToBeFocusedAsync();
+        await Assertions.Expect(thumbs.Nth(1)).ToHaveAttributeAsync("aria-current", "true");
         await page.Keyboard.PressAsync("ArrowRight");
         await EditorReadyAsync(page);
         await Assertions.Expect(dialog.Locator("img")).ToHaveAttributeAsync("src", sources[2]);
@@ -877,13 +885,44 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     internal static Task EditorReadyAsync(IPage page) =>
         page.Locator(".proof-edit-sheet:not([hidden])").WaitForAsync();
 
-    internal static async Task<IPage> PrepareAsync(IBrowserContext context, bool onboarding, bool fullTracker = false)
+    [Fact]
+    public async Task SameFrameResize_KeepsTheSelectedThumbnailInView()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        await PrepareContextAsync(context);
+        var frame = await SameFrameResizeBrowserTests.OpenFrameAsync(context, "/play/proof-upload.html", 320, 660);
+        await frame.WaitForFunctionAsync("() => document.querySelector('#proofPicInput')?.hasAttribute('data-listener')");
+        await frame.Locator("#proofPicInput").SetInputFilesAsync(ProofReviewWorkspaceBrowserTests.CreatePages(6));
+        await Assertions.Expect(frame.Locator(".proof-page-preview")).ToHaveCountAsync(6);
+        await frame.Locator(".proof-page-preview").First.ClickAsync();
+        var thumbs = frame.Locator(".proof-review-thumb");
+        await thumbs.First.PressAsync("End");
+        await Assertions.Expect(thumbs.Last).ToBeFocusedAsync();
+        await Assertions.Expect(thumbs.Last).ToBeInViewportAsync(new() { Ratio = 1 });
+        await thumbs.Last.EvaluateAsync("""
+            async thumb => {
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                frameElement.width = 720;
+                thumb.getBoundingClientRect();
+                frameElement.width = 320;
+            }
+            """);
+        await Assertions.Expect(thumbs.Last).ToBeInViewportAsync(new() { Ratio = 1 });
+        await Assertions.Expect(thumbs.Last).ToHaveAttributeAsync("aria-current", "true");
+    }
+
+    private static async Task PrepareContextAsync(IBrowserContext context, bool fullTracker = false)
     {
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         await context.AddInitScriptAsync(fullTracker ? ProofUploadLayoutBrowserTests.AthleteState : """
             sessionStorage.setItem('selectedAthlete', JSON.stringify({Name:'Proof Review Test',DisplayName:'Proof Review Test',Biomarkers:[]}));
             sessionStorage.setItem('biomarkerData', JSON.stringify({DateOfBirth:{Year:1980,Month:5,Day:20},Biomarkers:[{Date:'2026-09-01',AlbGL:45,GluMmolL:5.1}]}));
             """);
+    }
+
+    internal static async Task<IPage> PrepareAsync(IBrowserContext context, bool onboarding, bool fullTracker = false)
+    {
+        await PrepareContextAsync(context, fullTracker);
         var page = await context.NewPageAsync();
         await page.GotoAsync(onboarding ? "/apply?fake=1" : "/play/proof-upload.html", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         if (onboarding)

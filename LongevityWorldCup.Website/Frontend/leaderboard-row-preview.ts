@@ -350,14 +350,24 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     peekRegion.addEventListener("pointerleave", schedulePeekDismiss);
     // A finger can inspect the rank or score directly. The name, portrait and
     // remaining row area retain their usual one-tap profile action.
+    const previewCells = ".rank-td, .age-reduction-td";
+    let touchRelease: Element | null = null;
+    table.addEventListener("pointerup", event => {
+        // WebKit can label the click following a finger release as a mouse
+        // click. Only match that release within its original rank or score.
+        touchRelease = event.pointerType === "touch" && event.target instanceof Element
+            ? event.target.closest(previewCells) : null;
+    }, true);
     table.addEventListener("click", event => {
-        // Another device can move between touchend and click. Prefer the
-        // activating pointer over the page's most recent input modality.
+        const released = touchRelease;
+        touchRelease = null;
+        if (!(event.target instanceof Element) || event.target.closest("a, button")) return;
+        const cell = event.target.closest(previewCells);
+        if (!cell) return;
         const input = event instanceof PointerEvent && event.pointerType
             ? event.pointerType : document.documentElement.dataset["lwcInput"];
-        if (input !== "touch" || !(event.target instanceof Element)
-            || event.target.closest("a, button") || !event.target.closest(".rank-td, .age-reduction-td")) return;
-        const row = event.target.closest<HTMLTableRowElement>(rowSelector);
+        if (input !== "touch" && !(input === "mouse" && event.detail > 0 && cell === released)) return;
+        const row = cell.closest<HTMLTableRowElement>(rowSelector);
         if (!row) return;
         event.stopPropagation();
         showPeek(row, "touch");

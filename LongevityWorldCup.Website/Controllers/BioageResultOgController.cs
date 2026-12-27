@@ -19,13 +19,8 @@ public sealed class BioageResultOgController(BioageResultOgImageService cards) :
         if (!cards.IsConfigured || !BioageResultCard.TryRead("/" + slug.ToLowerInvariant(), Request.Query, out var card))
             return NotFound();
 
-        var path = await cards.EnsureRenderedImageAsync(card, ct);
-        if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
-            return NotFound();
-
-        Response.Headers.CacheControl = Request.Query["v"] == cards.ArtworkVersion()
-            ? "public, max-age=31536000, immutable"
-            : "public, max-age=0, must-revalidate";
-        return PhysicalFile(path, "image/png");
+        var artwork = cards.ArtworkVersion();
+        var path = await cards.EnsureRenderedImageAsync(card, artwork, ct);
+        return ShareCardResponse.Png(HttpContext, path, artworkVersion: artwork);
     }
 }

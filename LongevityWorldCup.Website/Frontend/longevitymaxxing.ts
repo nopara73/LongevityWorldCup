@@ -825,13 +825,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     let discussionFeedGeneration = 0;
     let discussionFeedAcceptedGeneration = -1;
     let discussionFeedRefreshing = false;
-    let discussionFeedObserver: IntersectionObserver | null = null;
+    let watchDiscussionFeedEnd: ((enabled: boolean) => void) | undefined;
     let discussionFeedRestoredAnchor: { key: string; top: number } | null = null;
     let linkedDiscussionThread: ParticipantNote | null = null;
     let discussionNavigationGeneration = 0;
     let dashboardScrollObserver: ResizeObserver | null = null;
     let dashboardScrollObservedElement: Element | null = null;
-    const autoScrollPositions = new WeakMap<Element, number>();
+    const autoScrollPositions = new WeakMap<Element, { left: number; manual: boolean }>();
     let dashboardHistoryExpanded = false;
     let participantActiveTab: ParticipantTab | null = null;
     let participantTabManual = false;
@@ -939,6 +939,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     document.addEventListener("DOMContentLoaded", init);
 
+    function revealActionCardFocus(card: HTMLElement): void {
+        // Open pickers reveal their own selected option.
+        const active = document.activeElement;
+        if (!active || !card.contains(active) || !active.matches(":focus-visible")) return;
+        if (active.closest("[data-timezone-picker].open") || active.hasAttribute("aria-activedescendant")) return;
+        active.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    }
+
     function fitActionCard(): void {
         const card = document.querySelector<HTMLElement>(".lmx-action-card");
         if (!card) return;
@@ -954,7 +962,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         observer.observe(card);
         const header = document.getElementById("site-sticky-header");
         if (header) observer.observe(header);
-        window.addEventListener("resize", fit);
+        window.addEventListener("resize", () => {
+            fit();
+            revealActionCardFocus(card);
+        });
         fit();
     }
 
@@ -962,7 +973,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         fitActionCard();
         fillTimeZones(requiredSelect("lmxSignupTimeZone"));
         fillTimeZones(requiredSelect("lmxEditTimeZone"));
-        initTimeZonePickers();
+        initSuggestionPickers();
         renderQuestionPreview();
         wireForms();
         wireLeaderboardPager();
@@ -1146,8 +1157,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             // The browser restores the wide board's old scroll position, cut to the phone's fortnight; start at the latest day.
             const scroller = document.querySelector("#lmxBoardSection .lmx-board-scroll");
             if (scroller) autoScrollPositions.delete(scroller);
-            const state = participantState?.public || publicState;
-            if (state) renderBoard(state);
+            const focused = document.activeElement;
+            const pager = document.getElementById("lmxWeekPager");
+            const state = displayedState();
+            if (state) renderBoard(state, "resize");
+            if (focused === scroller && pager && !pager.hidden) {
+                pager.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+            } else if (pager?.contains(focused) && scroller instanceof HTMLElement) {
+                scroller.focus({ preventScroll: true });
+                scroller.scrollIntoView({ block: "start", behavior: "instant" });
+            }
         });
     }
 
@@ -1432,12 +1451,23 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         requiredButton("lmxFeedNew").addEventListener("click", showNewDiscussionPosts);
         const sentinel = document.getElementById("lmxFeedSentinel");
         if (sentinel && typeof IntersectionObserver === "function") {
-            discussionFeedObserver = new IntersectionObserver(entries => {
-                if (entries.some(entry => entry.isIntersecting) && discussionFeedAutoBatches < DISCUSSION_AUTO_BATCHES &&
-                    !discussionFeedLoading && !discussionFeedError &&
-                    !Array.from(document.querySelectorAll("[aria-modal='true']")).some(dialog => dialog.getClientRects().length))
-                    void loadDiscussionFeed(false);
+            // Closing a modal need not move the sentinel. Ask for a fresh
+            // intersection so scrolling away during the alert cancels the load.
+            const resume = new MutationObserver(() => watchDiscussionFeedEnd?.(true));
+            const end = new IntersectionObserver(entries => {
+                resume.disconnect();
+                if (!entries.at(-1)?.isIntersecting || discussionFeedAutoBatches >= DISCUSSION_AUTO_BATCHES ||
+                    discussionFeedLoading || discussionFeedError) return;
+                const modal = Array.from(document.querySelectorAll("[aria-modal='true']")).find(dialog => dialog.getClientRects().length);
+                if (modal) resume.observe(modal, { attributeFilter: ["hidden", "open", "aria-modal", "class", "style"] });
+                else void loadDiscussionFeed(false);
             }, { rootMargin: "0px 0px 200px 0px" });
+            watchDiscussionFeedEnd = enabled => {
+                resume.disconnect();
+                end.disconnect();
+                end.takeRecords();
+                if (enabled) end.observe(sentinel);
+            };
         }
         window.addEventListener("pagehide", saveDiscussionFeedPosition);
         window.setInterval(() => {
@@ -1854,10 +1884,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const fresh = requiredButton("lmxFeedNew");
         fresh.hidden = !discussionFeedPending.size;
         fresh.querySelector("span")!.textContent = `New posts${discussionFeedPending.size ? ` · ${discussionFeedPending.size}` : ""}`;
-        const sentinel = document.getElementById("lmxFeedSentinel");
-        discussionFeedObserver?.disconnect();
-        if (sentinel && remaining && !discussionFeedLoading && !discussionFeedError && discussionFeedAutoBatches < DISCUSSION_AUTO_BATCHES)
-            discussionFeedObserver?.observe(sentinel);
+        watchDiscussionFeedEnd?.(remaining && !discussionFeedLoading && !discussionFeedError && discussionFeedAutoBatches < DISCUSSION_AUTO_BATCHES);
     }
 
     function discussionFeedAnchor(): { key: string; top: number } | null {
@@ -1952,9 +1979,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             || document.documentElement.dataset.lwcMotion === "off") return;
         const after = card.getBoundingClientRect().height;
         if (Math.abs(after - before) > 1) {
-            accessCardAnimations.push(card.animate(
+            const height = card.animate(
                 [{ height: `${before}px`, overflow: "hidden" }, { height: `${after}px`, overflow: "hidden" }],
-                { duration: 280, easing: "cubic-bezier(0.2, 0, 0, 1)" }));
+                { duration: 280, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+            // The taller panel can push focus above the viewport after native
+            // scrolling. The user may already have tabbed into the new form.
+            height.onfinish = () => revealActionCardFocus(card);
+            accessCardAnimations.push(height);
         }
         const panel = document.getElementById(tab === "signin" ? "lmxResendPanel" : "lmxSignupPanel");
         const from = tab === "signin" ? 18 : -18;
@@ -2375,7 +2406,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (typeof IntersectionObserver !== "function") return;
         const feed = document.getElementById("lmxNotes")!;
         let hover: {
-            article: HTMLElement; owner: string; started: number; observer: IntersectionObserver;
+            article: HTMLElement; owner: string; started: number; observer: { disconnect(): void };
             revision: number; seen: Set<string | null>;
         } | null = null;
         const cancel = () => {
@@ -2392,19 +2423,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (!article) return;
             // Remember which messages came into view, even in a thread taller than the screen.
             const seen = new Set<string | null>();
-            const header = document.getElementById("site-sticky-header")?.offsetHeight || 0;
-            const observer = new IntersectionObserver(entries => {
-                for (const entry of entries) {
-                    if (entry.isIntersecting && (entry.intersectionRatio >= .5 || entry.intersectionRect.height >= innerHeight / 2))
-                        seen.add((entry.target as HTMLElement).dataset.discussionReplyId ?? null);
-                }
-            }, { threshold: [.25, .5], rootMargin: `-${header}px 0px 0px` });
-            hover = { article, owner: participantState.participant.id, started: performance.now(), observer, revision: discussionReadRevision, seen };
-            article.querySelectorAll(".lmx-unread-message").forEach(reply => observer.observe(reply));
+            const targets = Array.from(article.querySelectorAll(".lmx-unread-message"));
             if (discussionUnread.get(article.dataset.feedKey!)?.hasOpeningMention) {
                 const opening = article.querySelector(".lmx-advice-context > p") ?? article.querySelector(":scope > p, .lmx-advice-story > p");
-                if (opening) observer.observe(opening);
+                if (opening) targets.push(opening);
             }
+            if (!targets.length) return;
+            const observer = window.lwcObserveVisiblePortion(targets, {
+                ratio: .5, viewportRatio: .5, header: document.getElementById("site-sticky-header")
+            }, target => seen.add((target as HTMLElement).dataset.discussionReplyId ?? null));
+            hover = { article, owner: participantState.participant.id, started: performance.now(), observer, revision: discussionReadRevision, seen };
         });
         // Only crossing the outer thread boundary counts. Keep clicks and drags separate.
         feed.addEventListener("pointerleave", event => {
@@ -3105,7 +3133,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         toggle("lmxCheckinPanel", hasParticipant && activeParticipantTab === "checkin");
         toggle("lmxEditForm", hasParticipant && activeParticipantTab === "profile");
         toggle("lmxHomePanel", hasParticipant && activeParticipantTab === "home");
-        toggle("lmxParticipantTools", hasParticipant && activeParticipantTab === "home");
         renderParticipantTabs();
         if (!hasParticipant) {
             participantActiveTab = null;
@@ -3183,22 +3210,42 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     const checkInFieldsResize = new ResizeObserver(entries => {
         const fields = entries[0]?.target.closest<HTMLElement>(".lmx-checkin-fields");
         if (!fields?.isConnected) return;
-        const height = entries.find(entry => entry.target === fields)?.contentRect.height;
+        // The garden adds scrollable padding at the tall breakpoint. Its
+        // appearance must not resize the list under a press as the keyboard closes.
+        const height = entries.find(entry => entry.target === fields)?.borderBoxSize[0]?.blockSize;
         if (height) {
-            fields.querySelector<HTMLElement>(".lmx-checkin-note-editor")?.style.setProperty("--lmx-fields-height", height + "px");
+            fields.querySelector<HTMLElement>(".lmx-mention-field")?.style.setProperty("--lmx-fields-height", height + "px");
         }
         // A new line can grow the note without changing the surrounding panel.
         if (fields.contains(document.activeElement)) {
-            requestAnimationFrame(() => window.lwcKeepPanelFocusVisible?.(fields));
+            requestAnimationFrame(() => {
+                if (!fields.contains(document.activeElement)) return;
+                if (document.activeElement?.hasAttribute("aria-activedescendant")) refitInlineSuggestions();
+                else window.lwcKeepPanelFocusVisible?.(fields);
+            });
         }
     });
 
     function observeCheckInFields(panel: HTMLElement): void {
         const fields = panel.querySelector(".lmx-checkin-fields");
         if (!fields) return;
-        checkInFieldsResize.observe(fields);
+        checkInFieldsResize.observe(fields, { box: "border-box" });
         const note = fields.querySelector("textarea");
         if (note) checkInFieldsResize.observe(note);
+    }
+
+    function fitCheckInViewport(): void {
+        const panel = document.getElementById("lmxParticipantPanel");
+        if (panel) window.lwcFitSheetViewport?.(panel);
+    }
+
+    // Focus can move during a temporary expansion that the fields observer
+    // never sees. The suggestion picker handles its own highlighted option.
+    function keepCheckInFocusVisible(): void {
+        const active = document.activeElement;
+        if (active?.hasAttribute("aria-activedescendant")) return;
+        const fields = active?.closest<HTMLElement>(".lmx-checkin-fields");
+        if (fields) window.lwcKeepPanelFocusVisible?.(fields);
     }
 
     function openCheckInDialog(): void {
@@ -3214,6 +3261,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         checkInDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         document.body.appendChild(panel);
         panel.classList.add("lmx-checkin-dialog-panel");
+        fitCheckInViewport();
+        window.addEventListener("resize", keepCheckInFocusVisible);
+        window.visualViewport?.addEventListener("resize", fitCheckInViewport);
+        window.visualViewport?.addEventListener("scroll", fitCheckInViewport);
         observeCheckInFields(panel);
         panel.setAttribute("role", "dialog");
         panel.setAttribute("aria-modal", "true");
@@ -3235,6 +3286,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const backdrop = document.getElementById("lmxCheckinDialogBackdrop");
         const wasOpen = !!panel?.classList.contains("lmx-checkin-dialog-panel");
         if (!panel || !wasOpen) return;
+        window.removeEventListener("resize", keepCheckInFocusVisible);
+        window.visualViewport?.removeEventListener("resize", fitCheckInViewport);
+        window.visualViewport?.removeEventListener("scroll", fitCheckInViewport);
         checkInFieldsResize.disconnect();
         const returnToStory = dismissed && getAdviceCheckInBeingCorrected() !== null;
         if (returnToStory) adviceCheckInEditing = null;
@@ -3259,10 +3313,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
         const returnFocus = checkInDialogReturnFocus;
         checkInDialogReturnFocus = null;
-        if (restoreFocus && returnFocus?.isConnected) {
-            requestAnimationFrame(() => returnFocus.focus({ preventScroll: true }));
-        }
         if (returnToStory) renderAll();
+        if (restoreFocus && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
     }
 
     function setCheckInDialogPageInert(panel: HTMLElement, backdrop: HTMLElement | null, inert: boolean): void {
@@ -3353,11 +3405,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         });
     }
 
-    function handleAccessTabKeydown(event: KeyboardEvent, button: HTMLButtonElement): void {
-        const tabs: readonly AccessTab[] = ["signup", "signin"];
-        const requestedTab = button.dataset.lmxAccessTab;
-        if (requestedTab !== "signup" && requestedTab !== "signin") return;
-        const currentIndex = tabs.indexOf(requestedTab);
+    function tabForKey<T extends string>(event: KeyboardEvent, tabs: readonly T[], current: T): T | undefined {
+        if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const currentIndex = tabs.indexOf(current);
         if (currentIndex < 0) return;
 
         let nextIndex = currentIndex;
@@ -3374,7 +3424,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         }
 
         event.preventDefault();
-        const nextTab = tabs[nextIndex];
+        return tabs[nextIndex];
+    }
+
+    function handleAccessTabKeydown(event: KeyboardEvent, button: HTMLButtonElement): void {
+        const requestedTab = button.dataset.lmxAccessTab;
+        if (requestedTab !== "signup" && requestedTab !== "signin") return;
+        const nextTab = tabForKey(event, ["signup", "signin"], requestedTab);
         if (!nextTab) return;
         setAccessTab(nextTab);
         document.querySelector<HTMLElement>(`[data-lmx-access-tab="${accessTab}"]`)?.focus();
@@ -3385,8 +3441,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (isParticipantTabLocked(tab, participantState)) return;
         participantActiveTab = tab;
         participantTabManual = !!manual;
-        renderPanels(participantState.public);
-        renderParticipant(participantState);
+        // Changing panels doesn't change the check-in draft or discussion.
+        renderParticipantTabs();
         if (tab === "checkin") scrollParticipantPanelIntoView();
     }
 
@@ -3399,8 +3455,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     function renderParticipantTabs() {
         const currentParticipantState = participantState;
+        const activeTab = currentParticipantState && ensureParticipantTab(currentParticipantState);
+        toggle("lmxParticipantTools", activeTab === "home");
         if (!currentParticipantState) return;
-        const activeTab = ensureParticipantTab(currentParticipantState);
         PARTICIPANT_TABS.forEach(tab => {
             const button = document.querySelector<HTMLButtonElement>(`[data-lmx-tab="${tab}"]`);
             const panel = getParticipantTabPanel(tab);
@@ -3435,24 +3492,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const availableTabs = PARTICIPANT_TABS.filter(tab => !isParticipantTabLocked(tab, currentParticipantState));
         const requestedTab = button.dataset.lmxTab;
         if (!isParticipantTab(requestedTab)) return;
-        const currentIndex = availableTabs.indexOf(requestedTab);
-        if (currentIndex < 0) return;
-
-        let nextIndex = currentIndex;
-        if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-            nextIndex = (currentIndex + 1) % availableTabs.length;
-        } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-            nextIndex = (currentIndex - 1 + availableTabs.length) % availableTabs.length;
-        } else if (event.key === "Home") {
-            nextIndex = 0;
-        } else if (event.key === "End") {
-            nextIndex = availableTabs.length - 1;
-        } else {
-            return;
-        }
-
-        event.preventDefault();
-        const nextTab = availableTabs[nextIndex];
+        const nextTab = tabForKey(event, availableTabs, requestedTab);
         if (!nextTab) return;
         setParticipantTab(nextTab, true);
         document.querySelector<HTMLElement>(`[data-lmx-tab="${nextTab}"]`)?.focus();
@@ -3593,7 +3633,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         }
     }
 
-    function renderBoard(state: PublicState, pageDirection?: "older" | "newer"): void {
+    function renderBoard(state: PublicState, dayChange?: "older" | "newer" | "resize"): void {
         // Detached resting rows belong to the previous data and date window.
         restingBoardRows = null;
         const board = requiredElement("lmxBoard", HTMLElement);
@@ -3613,7 +3653,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const dayWindow = leaderboardDayWindow(state);
         updateLeaderboardPager(dayWindow, isPreStartSignup(state) ? undefined : state.scoringWindow?.endDay);
         if (isPreStartSignup(state)) {
-            renderRosterBoard(board, state, dayWindow.days);
+            renderRosterBoard(board, state, dayWindow.days, !!dayChange && !isEmpty);
             return;
         }
 
@@ -3622,8 +3662,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const dayCount = visibleDays.length;
         setBoardDayColumns(board, dayCount, visibleDays.filter(day => isInScoringWindow(day.challengeDay, state) || reportingDayClasses(day.challengeDay, state)).length);
         const dayHeaders = visibleDays.map(day => `<div class="lmx-cell${boardDayClasses(day.challengeDay, state)}" data-column="${escAttr(day.challengeDay)}" title="${escAttr(`Day ${day.challengeDay}${reportingDayTitle(day.challengeDay, state)}`)}">${day.challengeDay}</div>`).join("");
-        if (pageDirection && !isEmpty) {
-            // Paging changes each history strip together. Names, scores and focus stay in place.
+        if (dayChange && !isEmpty) {
+            // Paging and switching layouts only change the day strips. Keep the linked names and focus.
+            const motion = dayChange === "resize" ? "" : ` lmx-page-${dayChange}`;
             const rowsById = new Map(leaderboardRows.visible.map(row => [row.participantId, row]));
             const header = board.querySelector(".lmx-header-days");
             if (header) header.innerHTML = dayHeaders;
@@ -3633,7 +3674,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 if (!participant || !strip) continue;
                 const { cells, quiet } = boardRowDays(participant, visibleDays, state);
                 row.classList.toggle("lmx-board-row--quiet", quiet);
-                strip.outerHTML = `<div class="lmx-cell-strip lmx-page-${pageDirection}" role="cell" aria-label="Daily scores">${cells}</div>`;
+                strip.outerHTML = `<div class="lmx-cell-strip${motion}" role="cell" aria-label="Daily scores">${cells}</div>`;
             }
             return;
         }
@@ -3784,20 +3825,26 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return "lmx-habit-mark missed";
     }
 
-    function renderRosterBoard(board: HTMLElement, state: PublicState, visibleDays: DaySummary[]): void {
+    function renderRosterBoard(board: HTMLElement, state: PublicState, visibleDays: DaySummary[], daysOnly: boolean): void {
         board.className = "lmx-board roster";
         const dayCount = visibleDays.length;
         setBoardDayColumns(board, dayCount, dayCount);
         updateInactiveToggle(state);
         setBoardKeysEnabled(false);
         const dayHeaders = visibleDays.map(day => `<div class="lmx-cell">${day.challengeDay}</div>`).join("");
+        const cells = visibleDays.map(day => `<div class="lmx-cell empty" data-day="${escAttr(day.challengeDay)}" title="Day ${day.challengeDay}"></div>`).join("");
+        if (daysOnly) {
+            for (const strip of board.querySelectorAll(".lmx-cell-strip")) {
+                strip.innerHTML = strip.classList.contains("lmx-header-days") ? dayHeaders : cells;
+            }
+            return;
+        }
         const leaderboardRows = splitLeaderboardRows(state);
         const rows = leaderboardRows.visible.map(row => {
             const name = row.athleteUrl
                 ? `<a href="${escAttr(row.athleteUrl)}">${esc(row.displayName)}</a>`
                 : `<span>${esc(row.displayName)}</span>`;
             const participant = participantNameHtml(row, name, row.challengeInactive ? 0 : leaderboardRank(state, row));
-            const cells = visibleDays.map(day => `<div class="lmx-cell empty" data-day="${escAttr(day.challengeDay)}" title="Day ${day.challengeDay}"></div>`).join("");
             return `<div class="lmx-board-row lmx-roster-row${row.challengeInactive ? " inactive" : ""}" role="row">
                 <div class="lmx-name" role="cell">${participant}</div>
                 <div class="lmx-cell-strip" role="cell" aria-label="Challenge days">${cells}</div>
@@ -3949,12 +3996,33 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function hasManuallyScrolled(scroller: Element): boolean {
-        const previousAutoScrollLeft = autoScrollPositions.get(scroller);
+        const previousAutoScrollLeft = autoScrollPositions.get(scroller)?.left;
         return previousAutoScrollLeft !== undefined && Math.abs(scroller.scrollLeft - previousAutoScrollLeft) > 1;
     }
 
+    function rememberDayScroll(this: Element): void {
+        const position = autoScrollPositions.get(this);
+        if (position) position.manual = hasManuallyScrolled(this);
+    }
+
+    // Resize runs before the scroll event from a browser clamp. A strip can
+    // widen and narrow again before its ResizeObserver sees any new size.
+    window.addEventListener("resize", () => {
+        for (const strip of [boardScrollObservedElement, dashboardScrollObservedElement]) {
+            if (!strip?.isConnected) continue;
+            const position = autoScrollPositions.get(strip);
+            if (!position || position.manual) continue;
+            const left = strip.scrollLeft;
+            if (Math.abs(left - position.left) <= 1) continue;
+            const width = strip.clientWidth;
+            if (!width) continue;
+            position.left = Math.min(position.left, strip.scrollWidth - width);
+            if (Math.abs(left - position.left) > 1) strip.scrollLeft = position.left;
+        }
+    });
+
     function scrollBoardToLatestDay() {
-        const scroller = document.querySelector("#lmxBoardSection .lmx-board-scroll");
+        const scroller = document.querySelector<HTMLElement>("#lmxBoardSection .lmx-board-scroll");
         if (!scroller) return;
 
         const boardElement = document.getElementById("lmxBoard");
@@ -3962,12 +4030,17 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
         // Narrower days can make the browser pull the position in; at the latest day that is not a manual scroll.
         const followsLatest = () => !hasManuallyScrolled(scroller) || scroller.scrollLeft >= scroller.scrollWidth - scroller.clientWidth - 1;
-        const scrollToLatest = () => {
-            scroller.scrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
-            autoScrollPositions.set(scroller, scroller.scrollLeft);
+        const syncHistory = (follow: boolean) => {
+            const end = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+            // Links in a scroll region can remove its native Tab stop. Phones page instead.
+            const tabIndex = end > 0 && !mobileLeaderboardMedia?.matches ? 0 : -1;
+            if (scroller.tabIndex !== tabIndex) scroller.tabIndex = tabIndex;
+            if (!follow) return;
+            scroller.scrollLeft = end;
+            autoScrollPositions.set(scroller, { left: scroller.scrollLeft, manual: false });
         };
         const scrollRight = () => {
-            if (scroller.isConnected && scroller.clientWidth && followsLatest()) scrollToLatest();
+            if (scroller.isConnected && scroller.clientWidth) syncHistory(followsLatest());
         };
 
         requestAnimationFrame(() => {
@@ -3985,12 +4058,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (window.ResizeObserver && boardScrollObservedElement !== scroller) {
             if (boardScrollObserver) boardScrollObserver.disconnect();
             boardScrollObservedElement = scroller;
+            scroller.addEventListener("scroll", rememberDayScroll, { passive: true });
             const board = document.getElementById("lmxBoard");
             boardScrollObserver = new ResizeObserver(() => {
                 if (!scroller.isConnected || !scroller.clientWidth) return;
                 const follow = followsLatest();
                 if (board) fitBoardDays(board);
-                if (follow) scrollToLatest();
+                syncHistory(follow);
             });
             boardScrollObserver.observe(scroller);
             if (board) boardScrollObserver.observe(board);
@@ -4029,7 +4103,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 centered = dayOffset - Math.floor((visibleColumns - 1) / 2) * (cellWidth + cellGap);
             }
             scroller.scrollLeft = Math.max(0, Math.min(maxScroll, centered));
-            autoScrollPositions.set(scroller, scroller.scrollLeft);
+            autoScrollPositions.set(scroller, { left: scroller.scrollLeft, manual: false });
         };
 
         requestAnimationFrame(() => {
@@ -4044,6 +4118,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (window.ResizeObserver && dashboardScrollObservedElement !== scroller) {
             if (dashboardScrollObserver) dashboardScrollObserver.disconnect();
             dashboardScrollObservedElement = scroller;
+            scroller.addEventListener("scroll", rememberDayScroll, { passive: true });
             dashboardScrollObserver = new ResizeObserver(scrollCurrentDayIntoFocus);
             dashboardScrollObserver.observe(scroller);
             const dashboard = scroller.querySelector(".lmx-dashboard-grid");
@@ -4233,6 +4308,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return Math.max(limit, originalBody.length);
     }
 
+    // The wait indicator belongs to the current request. Keep both the
+    // busy state and its child nodes intact when the same button refreshes.
+    function updateButtonBusy(button: HTMLButtonElement, busy: boolean): void {
+        const value = busy ? "true" : null;
+        if (button.ariaBusy !== value) button.ariaBusy = value;
+    }
+
     function updateControlText(element: HTMLElement, value: string): void {
         if (element.textContent === value) return;
         // Preserve the text node so counters do not look like inserted UI to
@@ -4325,6 +4407,36 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             </div>
             </div>
         </form>`;
+    }
+
+    // Inline results have two scroll boundaries: their own list and the
+    // surrounding page or check-in fields. Keep the editor above the results.
+    function revealInlineSuggestion(list: HTMLElement, option: HTMLElement): void {
+        const fields = list.closest<HTMLElement>(".lmx-checkin-dialog-panel .lmx-checkin-fields");
+        const view = window.visualViewport;
+        if (!fields) {
+            // With a soft keyboard, vh still includes the obscured part of the page.
+            list.style.setProperty("--lmx-options-room", view && view.height < innerHeight - 1
+                ? Math.floor(view.height * 0.4) + "px" : "");
+        }
+        window.lwcKeepPanelFocusVisible?.(list, option);
+        if (fields) {
+            window.lwcKeepPanelFocusVisible?.(fields, list);
+            return;
+        }
+        const box = list.getBoundingClientRect();
+        const bottom = (window.lwcPopupBottom?.(list) ?? innerHeight) - 6;
+        const top = Math.max(view?.offsetTop ?? 0, window.lwcPageHeaderInset?.(list) ?? 0) + 6;
+        const delta = box.top < top ? box.top - top : Math.max(0, box.bottom - bottom);
+        if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+    }
+
+    function refitInlineSuggestions(): void {
+        const id = document.activeElement?.getAttribute("aria-activedescendant");
+        const option = id && document.getElementById(id);
+        const list = option && option.parentElement;
+        if (option && list && list.matches(".lmx-athlete-options, .lmx-mention-options")
+            && window.lwcVisibleOption?.(list, option)) revealInlineSuggestion(list, option);
     }
 
     function wireMentionAutocomplete(textarea: HTMLTextAreaElement, onValueChanged: () => void): void {
@@ -4492,7 +4604,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const activeOption = currentFocus >= 0 ? options[currentFocus] : null;
             if (activeOption) {
                 textarea.setAttribute("aria-activedescendant", activeOption.id);
-                activeOption.scrollIntoView({ block: "nearest" });
+                revealInlineSuggestion(list, activeOption);
             } else {
                 textarea.removeAttribute("aria-activedescendant");
             }
@@ -7086,15 +7198,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         updatePhotoPickerControls(form, savingThisDay);
         if (button) {
             button.disabled = !!checkInSaving || !complete || (!changed && !checkInErrors.has(key)) || noteLength > characterLimit;
-            button.toggleAttribute("aria-busy", savingThisDay);
-            if (savingThisDay) button.setAttribute("aria-busy", "true");
+            updateButtonBusy(button, savingThisDay);
             // Optimistic: while the submitted answers are in flight the button already reads Saved;
             // aria-busy stays on and the progress announcement waits for the server.
-            const label = savingThisDay
-                ? `<i class="fas fa-check" aria-hidden="true"></i>Saved`
-                : saved ? `<i class="fas fa-check" aria-hidden="true"></i>Saved`
-                    : checkInErrors.has(key) ? "Retry" : "Save";
-            if (button.innerHTML !== label) button.innerHTML = label;
+            if (savingThisDay || saved) {
+                if (button.textContent !== "Saved") button.innerHTML = `<i class="fas fa-check" aria-hidden="true"></i>Saved`;
+            } else updateControlText(button, checkInErrors.has(key) ? "Retry" : "Save");
             if (savingThisDay) button.setAttribute("aria-label", "Saving…");
             else button.removeAttribute("aria-label");
         }
@@ -7150,9 +7259,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const changed = hasProfileTimeZoneChanges();
         // Keep focus on the action as its request completes; guard submission below.
         button.setAttribute("aria-disabled", String(draft.saving || !changed));
-        button.toggleAttribute("aria-busy", draft.saving);
-        if (draft.saving) button.setAttribute("aria-busy", "true");
-        button.textContent = draft.saving ? "Saving…" : draft.error && changed ? "Retry" : "Save";
+        updateButtonBusy(button, draft.saving);
+        updateControlText(button, draft.saving ? "Saving…" : draft.error && changed ? "Retry" : "Save");
         setStatus("lmxEditStatus", changed ? draft.error : "", changed && !!draft.error);
         renderTimeZoneSuggestion();
     }
@@ -7208,6 +7316,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             profileTimeZoneDraft.timeZoneId = suggestion.deviceZone;
             profileTimeZoneDraft.error = "";
             setParticipantTab("profile", true);
+            renderProfileTimeZoneControls();
             requiredButton("lmxEditTimeZoneButton").focus();
         } else {
             safeStorageSet(suggestion.storageKey, suggestion.choice);
@@ -9013,10 +9122,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (hint) hint.textContent = pending ? (draft.editReplyId ? "Saving your edit…" : "Posting your reply…")
             : draft.photos?.length ? "Photos kept while this page is open" : discussionDraftStorageFailed ? "" : "Draft saved in this tab";
         const submit = composer.querySelector<HTMLButtonElement>("[data-reply-action='submit']")!;
-        submit.textContent = pending ? (draft.editReplyId ? "Saving…" : "Posting…")
-            : draft.errorKind === "auth" ? "Sign in" : draft.error ? "Retry" : draft.editReplyId ? "Save reply" : draft.isAdvice ? "Post advice" : "Post reply";
-        if (pending) submit.setAttribute("aria-busy", "true");
-        else submit.removeAttribute("aria-busy");
+        updateControlText(submit, pending ? (draft.editReplyId ? "Saving…" : "Posting…")
+            : draft.errorKind === "auth" ? "Sign in" : draft.error ? "Retry" : draft.editReplyId ? "Save reply" : draft.isAdvice ? "Post advice" : "Post reply");
+        updateButtonBusy(submit, pending);
         const kept = keptReplyPhotos(draft).length;
         const full = kept + (draft.photos?.length || 0) >= MAX_NOTE_PHOTOS;
         composer.querySelectorAll<HTMLButtonElement>("[data-remove-reply-photo], [data-toggle-photo]").forEach(control => { control.disabled = pending; });
@@ -10421,7 +10529,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 input.setAttribute("aria-activedescendant", activeItem.id);
             }
             activeItem?.classList.add("autocomplete-active");
-            activeItem?.scrollIntoView({ block: "nearest" });
+            if (activeItem instanceof HTMLElement && activeItem.parentElement) {
+                revealInlineSuggestion(activeItem.parentElement, activeItem);
+            }
         }
     }
 
@@ -10979,14 +11089,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         else close();
     }
 
-    function initTimeZonePickers(): void {
+    function initSuggestionPickers(): void {
         let refitFrame = 0;
         const scheduleRefit = () => {
-            if (refitFrame || !document.querySelector("[data-timezone-picker].open")) return;
+            if (refitFrame || (!document.activeElement?.hasAttribute("aria-activedescendant")
+                && !document.querySelector("[data-timezone-picker].open"))) return;
             refitFrame = requestAnimationFrame(() => {
                 refitFrame = 0;
                 const picker = document.querySelector<HTMLElement>("[data-timezone-picker].open");
                 if (picker) fitTimeZonePicker(picker);
+                else refitInlineSuggestions();
             });
         };
         window.addEventListener("resize", scheduleRefit);

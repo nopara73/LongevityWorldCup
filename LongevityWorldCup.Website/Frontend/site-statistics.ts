@@ -392,6 +392,7 @@
         selectedLabel: "all events"
     };
     let loadGeneration = 0;
+    let statusVersion = 0;
     let dashboardLoadState: DashboardLoadState = "loading";
     let trafficChartObserver: ResizeObserver | null = null;
     let disposeTrafficCrosshair: (() => void) | undefined;
@@ -1794,15 +1795,32 @@
         } };
     }
 
-    // The evidence opens below the lists, so bring the whole panel up under the
-    // stuck bar rather than leaving only its heading peeking at the bottom edge.
-    function revealDrilldown(): void {
+    function stickyBarBottom(): number {
         const bar = window.matchMedia("(max-width: 900px)").matches
             ? el("statsTabs")
             : document.querySelector<HTMLElement>(".stats-header");
         // Where the bar will rest once it sticks, wherever it sits right now.
-        const cover = bar ? (parseFloat(getComputedStyle(bar).top) || 0) + bar.getBoundingClientRect().height : 0;
-        const offset = el("drilldownPanel").getBoundingClientRect().top - cover - 12;
+        return bar ? (parseFloat(getComputedStyle(bar).top) || 0) + bar.getBoundingClientRect().height : 0;
+    }
+
+    // Browser focus scrolling doesn't account for the sticky tabs on Shift+Tab.
+    function revealTableFocus(): void {
+        const target = document.activeElement;
+        if (!target?.closest(".table-scroll, .ai-table-scroll, .mcp-table") || !target.matches(":focus-visible")) return;
+        requestAnimationFrame(() => {
+            if (document.activeElement !== target) return;
+            const box = target.getBoundingClientRect();
+            const top = stickyBarBottom() + 8;
+            const bottom = window.innerHeight - 8;
+            const offset = box.top < top || box.height > bottom - top ? box.top - top : Math.max(0, box.bottom - bottom);
+            if (Math.abs(offset) > 1) window.scrollBy({ top: offset, behavior: "instant" });
+        });
+    }
+
+    // The evidence opens below the lists, so bring the whole panel up under the
+    // stuck bar rather than leaving only its heading peeking at the bottom edge.
+    function revealDrilldown(): void {
+        const offset = el("drilldownPanel").getBoundingClientRect().top - stickyBarBottom() - 12;
         // A short trip glides so the reader sees where the evidence lives; a long one
         // (phones stack every list above it) jumps instead of scrolling for a second.
         const glide = feelMotion() && Math.abs(offset) <= window.innerHeight * 2;
@@ -2025,6 +2043,8 @@
             update();
         }
         window.addEventListener("resize", placeTabIndicator, { passive: true });
+        window.addEventListener("resize", revealTableFocus);
+        page?.addEventListener("focusin", revealTableFocus);
         const decisions = el("decisionGrid");
         decisions.addEventListener("pointerover", event => showInsightPair(event.target));
         decisions.addEventListener("pointerdown", event => showInsightPair(event.target));
@@ -3432,6 +3452,7 @@
     }
 
     function setStatus(message: string, error?: boolean): void {
+        ++statusVersion;
         const host = el("statsStatus");
         host.textContent = message;
         host.classList.toggle("error", !!error);
@@ -3478,12 +3499,15 @@
     }
 
     async function copyLink(): Promise<void> {
+        const version = ++statusVersion;
+        const url = window.location.href;
+        let copied = false;
         try {
-            await navigator.clipboard.writeText(window.location.href);
-            setStatus("Copied dashboard link.");
-        } catch (_) {
-            setStatus("Copy failed; the URL is already in the address bar.", true);
-        }
+            await navigator.clipboard.writeText(url);
+            copied = true;
+        } catch { /* The address bar remains available. */ }
+        if (version !== statusVersion || url !== window.location.href) return;
+        setStatus(copied ? "Copied dashboard link." : "Copy failed; the URL is already in the address bar.", !copied);
     }
 
     function csv(value: unknown): string {

@@ -351,7 +351,8 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     let closing = false;
     function syncCollection() {
         const shelf = dialog.querySelector<HTMLElement>('.am-shelf');
-        if (!shelf || !profile) return;
+        // Forward may reopen a story from a different filter than the mounted shelf.
+        if (!shelf || !profile || shelf.dataset.format !== state?.filter) return;
         select(shelf,'.am-top p').innerHTML = progress(stories,profile.isNew);
         for (const row of shelf.querySelectorAll<HTMLElement>('.am-items button')) {
             markStory(row,list[Number(row.dataset.index)]!,profile.isNew);
@@ -420,19 +421,27 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         focus.focus({preventScroll:true});
     }
     const link = (story: Story) => '/stories#story/' + encodeURIComponent(story.id);
+    let copyAttempt = 0;
+    let copyTimer = 0;
     async function copyLink(button: HTMLElement, story: Story) {
+        const attempt = ++copyAttempt;
+        const focus = document.activeElement;
         const url = new URL(link(story), location.origin).href;
         const feedback = select(dialog, '.am-feedback');
         try {
             await navigator.clipboard.writeText(url);
+            if (copyAttempt !== attempt || !button.isConnected) return;
+            window.clearTimeout(copyTimer);
             button.innerHTML = icon('check', 19);
             feedback.textContent = 'Link copied';
-            window.setTimeout(() => {
+            copyTimer = window.setTimeout(() => {
                 button.innerHTML = icon('link', 19);
                 feedback.textContent = '';
             }, 1800);
         } catch {
-            if (!button.isConnected) return;
+            if (copyAttempt !== attempt || !button.isConnected || document.activeElement !== focus) return;
+            window.clearTimeout(copyTimer);
+            button.innerHTML = icon('link', 19);
             const input = document.createElement('input');
             input.readOnly = true;
             input.value = url;
@@ -729,10 +738,14 @@ function browse(root: HTMLElement, stories: Story[]) {
         const page = history.state?.mediaPage;
         const direct = location.hash.startsWith('#story/');
         const target = direct ? page?.section || '' : location.hash;
-        // Keep the original card in the DOM so closing the viewer restores focus.
-        if (section !== target) {
+        const saved = page?.section === target ? page : undefined;
+        // Back can change a search before Forward reopens a story in the same section.
+        // Keep the original card for focus only when its collection is still current.
+        const changed = saved && (saved.search !== field.value || saved.filter !== filter ||
+            saved.collection !== collection || saved.language !== language || saved.limit !== limit ||
+            saved.featured !== featured || saved.expanded !== !refine.hidden);
+        if (section !== target || changed) {
             section = target;
-            const saved = page?.section === target ? page : undefined;
             field.value = saved?.search ?? '';
             filter = saved?.filter ?? 'all';
             collection = saved?.collection ?? 'all';

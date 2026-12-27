@@ -13,7 +13,7 @@ public static class RecoveryBackupCommand
             SQLitePCL.Batteries.Init();
             if (args is ["--create-recovery-backup"])
             {
-                using var db = new DatabaseManager();
+                using var db = new DatabaseManager(createIfMissing: false);
                 var root = Directory.GetCurrentDirectory();
                 var service = new RecoveryBackupService(db, root, Path.Combine(root, "wwwroot"), TimeProvider.System);
                 var result = service.CreateVerifiedAsync().GetAwaiter().GetResult();

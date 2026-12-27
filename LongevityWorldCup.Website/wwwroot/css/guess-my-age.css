@@ -639,6 +639,7 @@
 }
 
 #gmaRealBubble {
+    --gma-answer-border: 2px;
     position: absolute;
     top: 0;
     bottom: auto;
@@ -649,7 +650,7 @@
     font-size: 2.8rem;
     font-weight: 600;
     padding: 0.8rem 1.6rem;
-    border: 2px solid var(--primary-color);
+    border: var(--gma-answer-border) solid var(--primary-color);
     border-radius: 2rem;
     pointer-events: none;
     white-space: nowrap;
@@ -2186,15 +2187,23 @@
     --gma-miss-room: max(30px, min(56px, var(--gma-dock-height, 3.5rem)) - var(--gma-stack-room, 0px));
     grid-template-rows: auto auto auto var(--gma-miss-room);
 }
-/* Only a submitted miss gets a passenger on the thumb. */
+/* The moving age already follows the thumb. Keep its face the same for every answer. */
+#detailsModal #gmaRealBubble.is-travelling::before,
 #detailsModal .gma-miss-icon {
     position: absolute;
     z-index: 2;
     pointer-events: none;
-    left: var(--percent);
     top: calc(var(--gma-bubble-room) + var(--gma-track, 3rem) / 2);
     transform: translate(-50%, -50%);
     font: calc(var(--gma-thumb, 64px) * .83) / 1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
+}
+#detailsModal #gmaRealBubble.is-travelling::before {
+    content: "🤔";
+    left: 50%;
+    margin-top: calc(-1 * var(--gma-answer-border));
+}
+#detailsModal .gma-miss-icon {
+    left: var(--percent);
 }
 
 /* Use the empty action slot without contributing any height to the game. */

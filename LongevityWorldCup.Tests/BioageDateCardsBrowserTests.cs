@@ -8,6 +8,66 @@ public sealed class BioageDateCardsBrowserTests(PlaywrightBrowserFixture browser
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData("/pheno-age", "scroll")]
+    [InlineData("/bortz-age", "scroll")]
+    [InlineData("/pheno-age", "validation")]
+    [InlineData("/bortz-age", "validation")]
+    public async Task Calculator_KeepsTheLatestInteractionBeforeTheNextFrame(string path, string action)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 390, Height = 844 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        await page.WaitForSelectorAsync(".bioage-biomarker-entry-ready");
+        await page.SelectOptionAsync("#dob-year", "2000");
+        await page.Locator("#blood-draw-date").FillAsync("2024-02-29");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        if (action == "scroll")
+        {
+            var chosen = await page.EvaluateAsync<int>("""
+                () => {
+                    document.getElementById('lwcToStep2Btn').click();
+                    scrollTo({ top: 580, behavior: 'instant' });
+                    return scrollY;
+                }
+                """);
+            Assert.True(chosen > 500);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            Assert.InRange(await page.EvaluateAsync<int>("scrollY"), chosen - 1, chosen + 1);
+            await page.EvaluateAsync("""
+                () => {
+                    document.getElementById('lwcDot1').click();
+                    document.getElementById('lwcDot2').click();
+                }
+                """);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(page.Locator("#lwc-step-1.lwc-step--visible")).ToHaveCountAsync(0);
+            await Assertions.Expect(page.Locator("#lwc-step-2.lwc-step--visible")).ToBeVisibleAsync();
+            return;
+        }
+
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        var fields = page.Locator("#lwc-step-2 .biomarker-card input[type=text]");
+        await fields.First.WaitForAsync();
+        await fields.First.EvaluateAsync("e => e.form.reportValidity()");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(fields.First).ToBeFocusedAsync();
+        Assert.True(await fields.Nth(1).EvaluateAsync<bool>("""
+            next => {
+                next.form.reportValidity();
+                next.focus();
+                return document.activeElement === next;
+            }
+            """));
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(fields.Nth(1)).ToBeFocusedAsync();
+    }
+
+    [Theory]
     [InlineData("/pheno-age", 1440, 900)]
     [InlineData("/bortz-age", 390, 844)]
     public async Task FreshDatesAndActions_KeepTheirFirstPaintPositions(string path, int width, int height)

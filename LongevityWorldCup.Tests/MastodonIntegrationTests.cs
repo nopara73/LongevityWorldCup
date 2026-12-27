@@ -117,7 +117,7 @@ public sealed class MastodonIntegrationTests
         string key;
         using (var db = new DatabaseManager(dbPath: path))
         {
-            CreateEvents(db);
+            db.Run(EventDataService.InitializeEventSchema);
             InsertEvent(db, "old");
             SocialDeliveryStore.InitializeChannel(db, SocialDeliveryStore.Mastodon);
             var store = new SocialDeliveryStore(db);
@@ -154,7 +154,7 @@ public sealed class MastodonIntegrationTests
         var root = Path.Combine(Path.GetTempPath(), "lwc-mastodon-" + Guid.NewGuid().ToString("N"));
         using (var db = new DatabaseManager(dbPath: Path.Combine(root, "test.db")))
         {
-            CreateEvents(db);
+            db.Run(EventDataService.InitializeEventSchema);
             SocialDeliveryStore.InitializeChannel(db, SocialDeliveryStore.Mastodon);
             InsertEvent(db, "selected", EventType.CustomEvent);
             InsertEvent(db, "excluded", EventType.CustomEvent);
@@ -179,7 +179,7 @@ public sealed class MastodonIntegrationTests
         var root = Path.Combine(Path.GetTempPath(), "lwc-mastodon-" + Guid.NewGuid().ToString("N"));
         using (var db = new DatabaseManager(dbPath: Path.Combine(root, "test.db")))
         {
-            CreateEvents(db);
+            db.Run(EventDataService.InitializeEventSchema);
             InsertEvent(db, "old");
             InsertEvent(db, "explicit", EventType.CustomEvent);
             db.Run(sqlite =>
@@ -212,13 +212,6 @@ public sealed class MastodonIntegrationTests
         }
         Directory.Delete(root, true);
     }
-
-    private static void CreateEvents(DatabaseManager db) => db.Run(sqlite =>
-    {
-        using var cmd = sqlite.CreateCommand();
-        cmd.CommandText = "CREATE TABLE Events (Id TEXT PRIMARY KEY, Type INTEGER, Text TEXT, OccurredAt TEXT, Relevance REAL, VisibleOnWebsite INTEGER, XSkipReason TEXT, ThreadsSkipReason TEXT, FacebookSkipReason TEXT);";
-        cmd.ExecuteNonQuery();
-    });
 
     private static void InsertEvent(DatabaseManager db, string id, EventType type = EventType.DonationReceived) => db.Run(sqlite =>
     {

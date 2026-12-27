@@ -72,5 +72,38 @@ public sealed class DatabaseManagerTests : IDisposable
         await deferred;
     }
 
+    [Fact]
+    public async Task ShutdownDrainsAcceptedWorkAndRejectsLateArrivals()
+    {
+        await using var db = new DatabaseManager(dbPath: Path.Combine(_root.FullName, "test.db"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = db.RunAsync(async connection =>
+        {
+            await release.Task.WaitAsync(timeout.Token);
+            // Work that's already running can still use its transaction after shutdown starts.
+            return db.Run(other => ReferenceEquals(connection, other));
+        });
+        var queued = db.RunAsync(c => Task.FromResult(c.State), timeout.Token);
+        using var cancel = new CancellationTokenSource();
+        var cancelled = db.RunAsync(_ => Task.CompletedTask, cancel.Token);
+        var closing = db.DisposeAsync().AsTask();
+        try
+        {
+            Assert.False(closing.IsCompleted);
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => db.RunAsync(_ => Task.CompletedTask, timeout.Token));
+            Assert.Throws<ObjectDisposedException>(() => db.Run(_ => 0));
+            Assert.False(db.DisposeAsync().IsCompleted);
+        }
+        finally { release.TrySetResult(); }
+
+        Assert.True(await owner);
+        Assert.Equal(System.Data.ConnectionState.Open, await queued);
+        await closing.WaitAsync(timeout.Token);
+        Assert.Throws<ObjectDisposedException>(() => db.Run(_ => 0));
+    }
+
     public void Dispose() => _root.Delete(recursive: true);
 }

@@ -1784,59 +1784,9 @@
         // --- LWC step state ---
         let lwcCurrentStep = 1;
         function lwcSetStep(step, options) {
-            const shouldFocus = options?.focus !== false;
             lwcCurrentStep = step;
             bioageFlow.setDraftStep('pheno', step);
-            const s1 = document.getElementById('lwc-step-1');
-            const s2 = document.getElementById('lwc-step-2');
-            const d1 = document.getElementById('lwcDot1');
-            const d2 = document.getElementById('lwcDot2');
-
-            [s1, s2].forEach(s => {
-                if (!s) return;
-                s.classList.remove('lwc-step--active', 'lwc-step--visible');
-                s.style.pointerEvents = 'none';
-            });
-
-            const active = step === 1 ? s1 : s2;
-            if (active) {
-                active.classList.add('lwc-step--active');
-                // next tick to allow transition
-                requestAnimationFrame(() => {
-                    active.classList.add('lwc-step--visible');
-                    active.style.pointerEvents = 'auto';
-
-                    if (step === 2) {
-                        if (shouldFocus && window.matchMedia(
-                            '(max-width: 760px), (max-width: 1024px) and (max-height: 600px) and (orientation: landscape)'
-                        ).matches) {
-                            window.scrollTo({
-                                top: Math.max(0, window.scrollY + active.getBoundingClientRect().top - 12),
-                                behavior: 'auto'
-                            });
-                        }
-                    }
-                });
-            }
-
-            if (d1 && d2) {
-                d1.classList.toggle('lwc-dot--on', step === 1);
-                d2.classList.toggle('lwc-dot--on', step === 2);
-
-                d1.setAttribute('aria-disabled', step === 1 ? 'true' : 'false');
-                d2.setAttribute('aria-disabled', step === 2 ? 'true' : 'false');
-
-                d1.tabIndex = step === 1 ? -1 : 0;
-                d2.tabIndex = step === 2 ? -1 : 0;
-            }
-
-            if (!shouldFocus) return;
-
-            const stepHeading = active?.querySelector('h2');
-            if (stepHeading) {
-                stepHeading.tabIndex = -1;
-                stepHeading.focus({ preventScroll: true });
-            }
+            bioageFlow.showStep(step, options?.focus !== false);
         }
 
 

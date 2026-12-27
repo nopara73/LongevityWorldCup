@@ -7,6 +7,29 @@ namespace LongevityWorldCup.Tests;
 public sealed class DatabaseManagerBackupTests
 {
     [Fact]
+    public void OpeningForRecoveryCannotInitializeANewDatabase()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "missing.db");
+        Assert.Throws<SqliteException>(() =>
+        {
+            using var database = new DatabaseManager(dbPath: path, createIfMissing: false);
+        });
+        Assert.False(File.Exists(path));
+
+        using (var live = new DatabaseManager(dbPath: path))
+            live.Run(connection =>
+            {
+                using var cmd = connection.CreateCommand();
+                cmd.CommandText = "CREATE TABLE Results(Id INTEGER)";
+                cmd.ExecuteNonQuery();
+            });
+
+        using var recovery = new DatabaseManager(dbPath: path, createIfMissing: false);
+        Assert.True(File.Exists(recovery.BackupDatabase(Path.Combine(temp.Path, "backups"))));
+    }
+
+    [Fact]
     public void BackupDatabase_CreatesDistinctFilesForRepeatedBackups()
     {
         using var temp = new TempDirectory();

@@ -162,6 +162,35 @@ public sealed class ApplicationSubmissionRetryStoreTests
     }
 
     [Fact]
+    public async Task RestoringAResponseUnderAnotherSubmissionCannotReturnSomeoneElsesCheckout()
+    {
+        using var fixture = new RetryStoreFixture();
+        var first = new ApplicationSubmissionResponse(true, true, "https://pay.example.test/a", "invoice-a");
+        var second = first with { CheckoutLink = "https://pay.example.test/b", InvoiceId = "invoice-b" };
+        var store = fixture.CreateStore();
+        await using (var lease = await store.AcquireAsync("submission-a", "payload", default))
+            lease.Complete(first);
+        var path = fixture.ResponseFile;
+        var saved = await File.ReadAllTextAsync(path);
+
+        await using (var lease = await store.AcquireAsync("submission-b", "payload", default))
+            lease.Complete(second);
+        var other = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, "*.json"), file => file != path);
+        File.Copy(other, path, overwrite: true);
+
+        var restarted = fixture.CreateStore();
+        await Assert.ThrowsAsync<SubmissionRecoveryException>(() => restarted.GetCompletedResponseAsync("submission-a", default).AsTask());
+        await Assert.ThrowsAsync<SubmissionRecoveryException>(() => restarted.AcquireAsync("submission-a", "payload", default).AsTask());
+        Assert.Equal(second, await restarted.GetCompletedResponseAsync("submission-b", default));
+
+        // Response files predating the identity check are still recoverable.
+        var original = JsonNode.Parse(saved)!.AsObject();
+        original.Remove("SubmissionKey");
+        await File.WriteAllTextAsync(path, original.ToJsonString());
+        Assert.Equal(first, await restarted.GetCompletedResponseAsync("submission-a", default));
+    }
+
+    [Fact]
     public async Task CacheRefusingNewEntries_PreservesTheAcceptedResponseAcrossRestarts()
     {
         using var fixture = new RetryStoreFixture();

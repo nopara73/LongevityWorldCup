@@ -170,17 +170,22 @@ const eventsPageAssets = document.currentScript.dataset;
     function permalink(path) {
         return `<a class="event-permalink" href="${esc(path)}" target="_top" aria-label="Copy link to this highlight" title="Copy link"><i class="fa-solid fa-link" aria-hidden="true"></i></a>`;
     }
+    // A late denial must not navigate away from a newer choice on another row.
+    let permalinkAttempt = 0;
     async function copyPermalink(event) {
         if (event.button || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || !navigator.clipboard?.writeText) return;
         const link = event.currentTarget;
         event.preventDefault();
+        const attempt = ++permalinkAttempt;
+        const focus = document.activeElement;
         try {
             await navigator.clipboard.writeText(link.href);
         } catch {
             // A browser that denies clipboard access can still open the link.
-            window.open(link.href, '_top');
+            if (attempt === permalinkAttempt && link.isConnected && document.activeElement === focus) window.open(link.href, '_top');
             return;
         }
+        if (attempt !== permalinkAttempt || !link.isConnected) return;
         const icon = link.querySelector('i');
         link.title = 'Copied';
         link.setAttribute('aria-label', 'Link copied');
@@ -1077,11 +1082,20 @@ const eventsPageAssets = document.currentScript.dataset;
         completedMonthObserver.observe(group);
     }
 
-    function measureMonthHeading(heading) {
-        const height = `${heading.getBoundingClientRect().height}px`;
+    function measureMonthHeading(heading, height = heading.getBoundingClientRect().height) {
         const group = heading.parentElement;
-        if (group && group.style.getPropertyValue('--event-month-height') !== height)
-            group.style.setProperty('--event-month-height', height);
+        if (!group || group.style.getPropertyValue('--event-month-height') === `${height}px`) return;
+        group.style.setProperty('--event-month-height', `${height}px`);
+
+        // Native Tab can use the previous height as an offscreen month
+        // becomes visible. Apply the new scroll margin to that target only.
+        const active = document.activeElement;
+        if (!group.contains(active) || heading.contains(active) || !active.matches(':focus-visible')) return;
+        requestAnimationFrame(() => {
+            if (active === document.activeElement && group.contains(active)) {
+                active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+            }
+        });
     }
     function appendMonthHeading(table, group, month){
         const [y,m]=month.split('-').map(Number);
@@ -1117,7 +1131,9 @@ const eventsPageAssets = document.currentScript.dataset;
         const profile=!!tbody.closest('#events-embed-root');
         if (chapters) monthRevealObserver?.disconnect();
         if(chapters&&typeof ResizeObserver==='function'){
-            monthHeadingObserver??=new ResizeObserver(entries=>entries.forEach(({target})=>measureMonthHeading(target)));
+        monthHeadingObserver ??= new ResizeObserver(entries => {
+            for (const entry of entries) measureMonthHeading(entry.target, entry.borderBoxSize?.[0]?.blockSize);
+        });
             monthHeadingObserver.disconnect();
         }
         tbody.querySelectorAll('tr.events-month-row').forEach(r=>r.remove());

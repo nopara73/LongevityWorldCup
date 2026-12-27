@@ -340,6 +340,8 @@
     // Phone toolbars resize the window while scrolling; only a new width moves the bands.
     let dropWidth = window.innerWidth;
     window.addEventListener('resize', () => {
+        // A wider grid can expose a day and then hide it again in one frame.
+        if (tabStop === document.activeElement) bringIntoView(tabStop);
         if (window.innerWidth === dropWidth) return;
         dropWidth = window.innerWidth;
         closeDrop();

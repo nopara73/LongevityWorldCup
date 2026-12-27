@@ -43,19 +43,27 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     }
 
     [Theory]
-    [InlineData(320, 640)]
-    [InlineData(844, 390)]
-    [InlineData(1280, 720)]
-    public async Task JoinShareKeepsEveryDestinationInViewAtDoubleTextSize(int width, int height)
+    [InlineData(320, 640, 200)]
+    [InlineData(320, 844, 150)]
+    [InlineData(844, 390, 200)]
+    [InlineData(1280, 720, 200)]
+    public async Task JoinShareKeepsEveryDestinationInViewAtEnlargedTextSize(int width, int height, int textSize)
     {
         await using var context = await ContextAsync(width, height);
         var page = await context.NewPageAsync();
         await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/join?track=pro");
-        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
+        await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textSize}% !important; }}" });
         await page.Locator(".play-join-card--pro .play-join-biomarkers-share").ClickAsync();
         await ExpectPreviewAsync(page);
         await WaitForFiniteAnimationsAsync(page);
         await AssertFitAsync(page.Locator(".lwc-share"));
+        Assert.Equal(1, await page.Locator(".lwc-share__destination[data-network=facebook]").EvaluateAsync<int>("""
+            link => {
+                const label = document.createRange();
+                label.selectNodeContents(link.lastChild);
+                return label.getClientRects().length;
+            }
+            """));
         await page.Keyboard.PressAsync("Shift+Tab");
         await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=email]")).ToBeFocusedAsync();
 
@@ -170,6 +178,7 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await using var context = await ContextAsync(width, reduced: false);
         await context.AddInitScriptAsync("navigator.clipboard.writeText = value => { window.__copies.push(value); return new Promise(resolve => window.__finishCopy = resolve); }");
         var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
         await OpenPageAsync(page, "/leaderboard");
         var trigger = page.Locator("#leaderboardTitle [data-lwc-share]");
         await trigger.ClickAsync();
@@ -183,6 +192,14 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         Assert.DoesNotContain("is-closing", await page.Locator(".lwc-share-scrim").GetAttributeAsync("class"));
         Assert.Equal("https://longevityworldcup.com/league/bortz", await SharedUrlAsync(page));
         Assert.DoesNotContain("is-copied", await page.Locator(".lwc-share").GetAttributeAsync("class"));
+        // Even within the same sheet, Tab can choose a destination before copy completes.
+        await page.Locator(".lwc-share__copy").PressAsync("Enter");
+        await page.Keyboard.PressAsync("Tab");
+        var destination = page.Locator(".lwc-share__destination").First;
+        await Assertions.Expect(destination).ToBeFocusedAsync();
+        await page.EvaluateAsync("() => window.__finishCopy()");
+        await page.Clock.FastForwardAsync(1500);
+        await Assertions.Expect(destination).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(trigger).ToBeFocusedAsync();
         await Assertions.Expect(trigger).ToHaveAttributeAsync("aria-expanded", "false");

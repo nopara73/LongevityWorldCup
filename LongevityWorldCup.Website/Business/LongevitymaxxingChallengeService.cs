@@ -78,6 +78,18 @@ public sealed partial class LongevitymaxxingChallengeService
     public LongevitymaxxingPublicState GetPublicState(DateTimeOffset? nowUtc = null)
         => BuildPublicState(BuildSettings(), EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow), out _);
 
+    // The plugin and published advice need the same ranks without loading
+    // discussions, warming pictures or constructing the lifetime grid.
+    internal (string ChallengeName, LongevitymaxxingScoringWindow ScoringWindow,
+        IReadOnlyList<LongevitymaxxingLeaderboardRow> Leaderboard) GetStandings(DateTimeOffset now)
+    {
+        var settings = BuildSettings();
+        var window = GetLeaderboardScoringWindow(settings, EnsureUtc(now));
+        var participants = GetConfirmedParticipants();
+        var checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToArray(), window.EndDay, standingsOnly: true);
+        return (ChallengeName, window, BuildLeaderboard(settings, participants, checkIns, window.EndDay));
+    }
+
     private LongevitymaxxingPublicState BuildPublicState(ChallengeSettings settings, DateTimeOffset now,
         out IReadOnlyDictionary<string, Dictionary<int, CheckInRecord>> checkIns, DiscussionFeedRows? sharedRows = null)
     {
@@ -86,7 +98,7 @@ public sealed partial class LongevitymaxxingChallengeService
         var window = GetLeaderboardScoringWindow(settings, now);
         checkIns = GetCheckInsFor(participants.Select(p => p.Id).ToArray(), window.EndDay);
         var visibleDayCount = GetVisibleDayCount(settings, checkIns, now);
-        var leaderboard = BuildLeaderboard(settings, participants, checkIns, visibleDayCount, window.EndDay);
+        var leaderboard = BuildLeaderboard(settings, participants, checkIns, window.EndDay, visibleDayCount);
         var discussion = BuildDiscussionFeedWindow(null, now, MaxDiscussionThreads, sharedRows: sharedRows);
 
         return new LongevitymaxxingPublicState(
@@ -123,8 +135,8 @@ public sealed partial class LongevitymaxxingChallengeService
             return [];
 
         var participantById = participants.ToDictionary(p => p.Id, StringComparer.Ordinal);
-        var checkIns = GetCheckInsFor(participantById.Keys, settings.DurationDays, throughDay: settings.DurationDays);
-        var leaderboard = BuildLeaderboard(settings, participants, checkIns, settings.DurationDays, settings.DurationDays);
+        var checkIns = GetCheckInsFor(participantById.Keys, settings.DurationDays, standingsOnly: true);
+        var leaderboard = BuildLeaderboard(settings, participants, checkIns, settings.DurationDays);
         var occurredAtUtc = finalResultsAvailableAtUtc.UtcDateTime;
 
         // The one-time original challenge awards retain their published ordinal placements.
@@ -354,7 +366,7 @@ public sealed partial class LongevitymaxxingChallengeService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Longevitymaxxing newsletter subscription failed for {Email}", participant!.Email);
+            _logger.LogWarning(ex, "Longevitymaxxing newsletter subscription failed.");
         }
 
         return new LongevitymaxxingAccessResult(participant!.AccessToken, GetParticipantState(participant.AccessToken, now));
@@ -2631,8 +2643,8 @@ public sealed partial class LongevitymaxxingChallengeService
         ChallengeSettings settings,
         IReadOnlyList<ParticipantRecord> participants,
         IReadOnlyDictionary<string, Dictionary<int, CheckInRecord>> checkIns,
-        int visibleDayCount,
-        int endDay)
+        int endDay,
+        int visibleDayCount = 0)
     {
         if (participants.Count == 0)
             return [];
@@ -2657,11 +2669,11 @@ public sealed partial class LongevitymaxxingChallengeService
                     p.Id,
                     p.DisplayName,
                     BuildAthleteUrl(p.AthleteSlug),
-                    BuildCachedProfilePictureUrl(p),
+                    visibleDayCount > 0 ? BuildCachedProfilePictureUrl(p) : null,
                     score.CheckedInDays,
                     score.TotalPoints,
                     score.CurrentStreak,
-                    Enumerable.Range(1, visibleDayCount).Select(score.DayCell).ToList(),
+                    visibleDayCount > 0 ? Enumerable.Range(1, visibleDayCount).Select(score.DayCell).ToList() : [],
                     score.BuildBadges(best),
                     score.LatestCheckIn?.ToString("o"),
                     p.StoppedEmailsAtUtc is not null,
@@ -2994,9 +3006,9 @@ public sealed partial class LongevitymaxxingChallengeService
 
     private static bool IsForgivableSlip(CheckInRecord checkIn)
     {
-        var values = new[] { checkIn.Sleep, checkIn.Exercise, checkIn.Nutrition, checkIn.Vices };
-        var noCount = values.Count(value => value == 0);
-        var somewhatCount = values.Count(value => value == 1);
+        ReadOnlySpan<int> values = [checkIn.Sleep, checkIn.Exercise, checkIn.Nutrition, checkIn.Vices];
+        var noCount = values.Count(0);
+        var somewhatCount = values.Count(1);
 
         return noCount == 1 && somewhatCount == 0
             || noCount == 0 && somewhatCount is 1 or 2;
@@ -3365,10 +3377,10 @@ public sealed partial class LongevitymaxxingChallengeService
         return ReadParticipants(cmd);
     }
 
-    // Keep the lifetime scores for the garden and the day cells. Notes and photos
-    // belong only to editable drafts and visible discussion posts.
+    // Only the garden and the daily grid need the full scoring history. Notes and
+    // photos belong to editable drafts and visible discussion posts.
     private IReadOnlyDictionary<string, Dictionary<int, CheckInRecord>> GetCheckInsFor(
-        IReadOnlyCollection<string> participantIds, int lastScoredDay = 0, int throughDay = int.MaxValue)
+        IReadOnlyCollection<string> participantIds, int lastScoredDay = 0, bool standingsOnly = false)
     {
         var result = new Dictionary<string, Dictionary<int, CheckInRecord>>(StringComparer.Ordinal);
         if (participantIds.Count == 0)
@@ -3379,13 +3391,28 @@ public sealed partial class LongevitymaxxingChallengeService
         {
             // Reuse the primary-key lookup without materializing a participant ID for every day.
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = """
+            const string scores = """
                 SELECT ChallengeDay, Sleep, Exercise, Nutrition, Vices, CheckedInAtUtc
-                FROM LongevitymaxxingCheckIns
-                WHERE ParticipantId = @id AND ChallengeDay <= @throughDay;
+                FROM LongevitymaxxingCheckIns WHERE ParticipantId = @id
                 """;
+            if (standingsOnly)
+            {
+                // The first check-in determines practice and comebacks. The day before
+                // the window can forgive a slip. Both reads use the participant/day key.
+                cmd.CommandText = $"""
+                    {scores} AND ChallengeDay BETWEEN @previousDay AND @endDay
+                    UNION ALL
+                    {scores} AND ChallengeDay = (
+                        SELECT MIN(ChallengeDay) FROM LongevitymaxxingCheckIns
+                        WHERE ParticipantId = @id AND ChallengeDay > 0 AND ChallengeDay < @previousDay
+                    );
+                    """;
+                Add(cmd, "@previousDay", firstScoredDay - 1);
+                Add(cmd, "@endDay", lastScoredDay);
+            }
+            else
+                cmd.CommandText = scores;
             var id = cmd.Parameters.Add("@id", SqliteType.Text);
-            Add(cmd, "@throughDay", throughDay);
             foreach (var participantId in participantIds)
             {
                 id.Value = participantId;
@@ -4068,7 +4095,8 @@ public sealed partial class LongevitymaxxingChallengeService
         var profileUrl = $"https://gravatar.com/{Uri.EscapeDataString(profileSlug)}.json";
         using var request = CreateGravatarRequest(profileUrl, "application/json");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        using var profileResponse = _httpClientFactory.CreateClient().Send(request, cts.Token);
+        using var client = _httpClientFactory.CreateClient(nameof(LongevitymaxxingChallengeService));
+        using var profileResponse = client.Send(request, cts.Token);
         if (profileResponse.StatusCode == HttpStatusCode.NotFound)
             return null;
 
@@ -4088,7 +4116,8 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         using var request = CreateGravatarRequest(url, "image/*");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        using var response = _httpClientFactory.CreateClient().Send(request, cts.Token);
+        using var client = _httpClientFactory.CreateClient(nameof(LongevitymaxxingChallengeService));
+        using var response = client.Send(request, cts.Token);
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
 

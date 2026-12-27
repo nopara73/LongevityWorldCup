@@ -15,6 +15,20 @@ function getRuntimeElementById(id) {
     return runtimeRoot.querySelector(`#${CSS.escape(id)}`);
 }
 
+// Compact rows hide badges and contact links. Stay on that athlete, or
+// on a visible column heading if the wider heading lost its action.
+runtimeRoot.querySelector('.leaderboard > table')?.addEventListener('focusout', event => {
+    const link = event.target;
+    if (event.relatedTarget || !(link instanceof HTMLAnchorElement) || link.getClientRects().length) return;
+    const row = link.closest('tr');
+    requestAnimationFrame(() => {
+        if (!row?.isConnected || document.activeElement !== document.body) return;
+        const replacement = row.querySelector('a.athlete-name')
+            || [...row.querySelectorAll('.leaderboard-column-order, .leaderboard-metric-link')].find(item => item.getClientRects().length);
+        replacement?.focus();
+    });
+});
+
 const sidebar = runtimeRoot.querySelector('.sidebar');
 let athleteResults = [];
 let athletesByName = new Map();
@@ -1793,15 +1807,12 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     updatePodiumLinks(podiumItem.querySelector('.podium-link-row'), athlete);
                     wirePortraitFallback(podiumItem.querySelector('img.podium-portrait'), athlete);
 
-                    // After appending the podium item
-                    podiumItem.setAttribute('data-division', athlete.division.toLowerCase());
-                    podiumItem.setAttribute('data-generation', athlete.generation.toLowerCase());
-                    podiumItem.setAttribute('data-athlete-name', athlete.name);
-                    attachAthleteContainerClickListener(podiumItem);
-
+                    if (!keepPortrait) podiumItem.dataset.athleteName = athlete.name;
+                    const caption = podiumItem.querySelector('.athlete-name');
+                    if (caption.getAttribute('aria-label') !== caption.title) caption.setAttribute('aria-label', caption.title);
                 });
 
-                attachAthleteNameClickListeners(podium);
+                podium.addEventListener('click', activateAthleteContainer);
                 updatePodiumPrizes(podium);
             } else {
                 // Hide the podium container if not included
@@ -1822,13 +1833,17 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             const tableBody = runtimeRoot.querySelector('.leaderboard table tbody');
             tableBody.classList.remove('loading-skeleton');
             tableBody.setAttribute('aria-busy', 'false');
+            const fromServer = hasServerRenderedLeaderboardRows(tableBody);
             tableBody.removeAttribute('data-server-rendered');
             tableBody.removeAttribute('data-hydrating');
+            // The ranked and search result groups move cells between them.
+            // Activate their links together once the athlete index is ready.
+            tableBody.parentElement.addEventListener('click', activateAthleteContainer);
             rankMarkerObserver?.disconnect();
             // Hydrate the rows painted for this URL. performFilter fills the selected board below.
             for (const row of [...tableBody.children]) {
                 const athlete = athletesByName.get(row.dataset.athleteName);
-                if (!athlete || !row.classList.contains('server-rendered-leaderboard-row')) {
+                if (!fromServer || !athlete) {
                     row.remove();
                     continue;
                 }
@@ -1935,24 +1950,18 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
 
 function createLeaderboardRow(athlete, serverRow) {
     const isPro = Number.isFinite(athlete.bortzAgeReduction);
-    const tier = isPro ? 'pro' : 'amateur';
     const template = getRuntimeElementById('leaderboardRowTemplate');
     const row = serverRow || template.content.firstElementChild.cloneNode(true);
-    row.classList.remove('server-rendered-leaderboard-row');
     if (serverRow && !row.querySelector('.portrait-wrapper')) {
         row.querySelector('.athlete-td').prepend(template.content.querySelector('.portrait-wrapper').cloneNode(true));
     }
-    if (!row.querySelector('.pro-badge')) {
-        row.querySelector('.portrait-wrapper').append(template.content.querySelector('.pro-badge').cloneNode());
-    }
 
-    setProfileProBadge(row.querySelector('.pro-badge'), isPro);
-    row.setAttribute('data-tier', tier);
     const athleteCell = row.querySelector('.athlete-td');
     const portraitImg = athleteCell.querySelector('img.portrait');
     const portraitUrl = getAthletePortraitUrl(athlete);
     if (portraitImg.getAttribute('src') !== portraitUrl) portraitImg.src = portraitUrl;
-    portraitImg.alt = `${athlete.displayName} portrait`;
+    const portraitAlt = `${athlete.displayName} portrait`;
+    if (portraitImg.alt !== portraitAlt) portraitImg.alt = portraitAlt;
     wirePortraitFallback(portraitImg, athlete);
     if (athlete.isNew) {
         portraitImg.classList.add('is-new');
@@ -1964,34 +1973,31 @@ function createLeaderboardRow(athlete, serverRow) {
     }
 
     const athleteNameSpan = athleteCell.querySelector('.athlete-name');
-    athleteNameSpan.href = getAthleteProfileHref(athlete);
+    const href = getAthleteProfileHref(athlete);
+    if (athleteNameSpan.getAttribute('href') !== href) athleteNameSpan.href = href;
     const portraitLink = athleteCell.querySelector('.athlete-profile-link');
-    portraitLink.href = getAthleteProfileHref(athlete);
-    portraitLink.setAttribute('aria-label', `View stats of ${athlete.displayName}`);
-    athleteNameSpan.innerHTML = `<span class="athlete-name-content">${escapeHtml(athlete.displayName)}</span>`;
-    athleteNameSpan.title = `View stats of ${athlete.displayName}`;
+    if (portraitLink.getAttribute('href') !== href) portraitLink.href = href;
+    const title = `View stats of ${athlete.displayName}`;
+    if (portraitLink.getAttribute('aria-label') !== title) portraitLink.setAttribute('aria-label', title);
+    // Keep the name's flex item and its text node through loading and search.
+    updateLeaderboardText(athleteNameSpan.firstElementChild ?? athleteNameSpan, athlete.displayName);
+    athleteNameSpan.title = title;
+    athleteNameSpan.setAttribute('aria-label', title);
 
     window.setBadges(athlete, athleteCell);
 
-    const displayAgeReduction = getDisplayAgeReductionValue(athlete);
-    const displayAgeReductionDecimals = athlete.ageReductionDisplayDecimals || 1;
-    const ageReductionSpan = row.querySelector('.age-reduction');
-    ageReductionSpan.textContent = (displayAgeReduction > 0 ? '+' : '') + displayAgeReduction.toFixed(displayAgeReductionDecimals) + ' years';
-
+    // performFilter fills the selected metric. Leave the published score
+    // intact until then, including when this is a different clock.
     const mediaContactCell = row.querySelector('.media-contact-td');
-    mediaContactCell.innerHTML = renderMediaContact(athlete.mediaContact, false, athlete.displayName);
+    updateAthleteLinks(mediaContactCell, renderMediaContact(athlete.mediaContact, false, athlete.displayName));
 
-    row.setAttribute('data-division', athlete.division.toLowerCase().trim());
-    row.setAttribute('data-generation', athlete.generation.trim());
-    row.setAttribute('data-athlete-name', athlete.name);
+    if (!serverRow) row.setAttribute('data-athlete-name', athlete.name);
     row.classList.toggle('tier-pro', isPro);
     row.classList.toggle('tier-amateur', !isPro);
     if (includePodiumGlobal && athlete.rank <= 3) {
         row.style.display = 'none';
         row.classList.add('podium-athlete');
     }
-    attachAthleteContainerClickListener(row);
-    attachAthleteNameClickListeners(row);
     if (!athlete.archivedProfile) window.LwcResultWait?.row(row);
     return row;
 }
@@ -2031,14 +2037,14 @@ function buildPodiumSkeletonHtml() {
 function buildLeaderboardSkeletonRows(count) {
     return Array.from({ length: count }, () => `
         <tr class="leaderboard-skeleton-row" aria-hidden="true">
-            <td data-label="Rank" class="rank-td"><span class="rank skeleton-shimmer"></span></td>
-            <td data-label="Athlete" class="athlete-td">
+            <td class="rank-td"><span class="rank skeleton-shimmer"></span></td>
+            <td class="athlete-td">
                 <span class="portrait-wrapper"><span class="leaderboard-portrait-skeleton skeleton-shimmer"></span></span>
                 <span class="athlete-name skeleton-shimmer"></span>
             </td>
-            <td data-label="Sponsor" class="sponsor-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
+            <td class="sponsor-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
             <td data-label="Age reduction" class="age-reduction-td"><span class="age-reduction leaderboard-skeleton-block skeleton-shimmer"></span></td>
-            <td data-label="Media contact" class="media-contact-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
+            <td class="media-contact-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
         </tr>
     `).join('');
 }
@@ -2186,7 +2192,6 @@ addClickListenerToImages('.portrait, .podium-portrait', handleAthleteNameClick);
 
 initializeAthletePortraitMotion();
 
-// Function to attach click event listener to all athlete-name elements
 function isPlainLinkActivation(event) {
     return !event.defaultPrevented && event.button === 0 &&
         !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
@@ -2196,40 +2201,20 @@ function getAthleteProfileHref(athlete) {
     return `/athlete/${encodeURIComponent(normalizeAthleteSlugForLookup(athlete.athleteSlug || athlete.name))}`;
 }
 
-function activateAthleteName(event) {
-    if (!isPlainLinkActivation(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    handleAthleteNameClick(event);
-}
-
 function activateAthleteContainer(event) {
     if (!isPlainLinkActivation(event)) return;
     const target = event.target;
-    if (!(target instanceof Element)) return;
+    if (!(target instanceof Element) || !target.closest('tr[data-athlete-name], .podium-item[data-athlete-name]')) return;
 
-    // Preserve the generous row/card hit area from the original leaderboard while
-    // allowing every nested control to keep its own behavior.
-    if (target.closest('a, button, input, select, textarea, [role="button"]')) return;
-    if (target.closest('.badge-class, .portrait, .podium-portrait')) return;
-
+    // Enhance profile links, leaving the rest of the row's controls native.
+    // An empty part of the athlete row or podium card also opens the profile.
+    const control = target.closest('a, button, input, select, textarea, [role="button"]');
+    if (control) {
+        if (!control.matches('a.athlete-name, a.athlete-profile-link')) return;
+        event.preventDefault();
+        event.stopPropagation();
+    } else if (target.closest('.badge-class, .portrait, .podium-portrait')) return;
     handleAthleteNameClick(event);
-}
-
-function attachAthleteContainerClickListener(container) {
-    if (!container || container.dataset.athleteContainerClickListener === 'true') return;
-    container.addEventListener('click', activateAthleteContainer);
-    container.dataset.athleteContainerClickListener = 'true';
-}
-
-function attachAthleteNameClickListeners(container) {
-    container.querySelectorAll('a.athlete-name, a.athlete-profile-link').forEach(athleteNameElement => {
-        const athleteName = athleteNameElement.textContent.trim() || athleteNameElement.getAttribute('aria-label');
-        if (!athleteName) return;
-
-        athleteNameElement.setAttribute('aria-label', athleteNameElement.title || athleteNameElement.getAttribute('aria-label') || `View stats of ${athleteName}`);
-        athleteNameElement.addEventListener('click', activateAthleteName);
-    });
 }
 
 // The shared top-layer reader owns image gestures, loading and its history entry.
@@ -2315,9 +2300,17 @@ function renderMediaContact(contact, isPodium, athleteName) {
 }
 
 function updatePodiumLinks(row, athlete) {
+    updateAthleteLinks(row, renderPersonalLink(athlete.personalLink, athlete.displayName)
+        + renderMediaContact(athlete.mediaContact, true, athlete.displayName));
+}
+
+function updateAthleteLinks(row, html) {
+    if (!row.firstElementChild) {
+        if (html) row.innerHTML = html;
+        return;
+    }
     const template = document.createElement('template');
-    template.innerHTML = renderPersonalLink(athlete.personalLink, athlete.displayName)
-        + renderMediaContact(athlete.mediaContact, true, athlete.displayName);
+    template.innerHTML = html;
 
     // Keep the original link (and keyboard focus) when the live destination agrees.
     // Only the contact glyph needs the browser's platform-specific icon.
@@ -2331,7 +2324,9 @@ function updatePodiumLinks(row, athlete) {
             continue;
         }
         if (current.hasAttribute('data-contact-glyph')) {
-            current.replaceChildren(...desired[index].childNodes);
+            if (current.firstElementChild?.className !== desired[index].firstElementChild?.className) {
+                current.replaceChildren(...desired[index].childNodes);
+            }
             current.removeAttribute('data-contact-glyph');
         }
         desired[index] = current;
@@ -3470,7 +3465,7 @@ if (athleteFinder) {
             const from = rows.indexOf(active || athleteFinderList.querySelector('[aria-selected="true"]'));
             const row = rows[Math.max(0, Math.min(rows.length - 1, from + (event.key === 'ArrowDown' ? 1 : -1)))];
             setActiveAthleteFinderRow(row);
-            row?.scrollIntoView({ block: 'nearest' });
+            if (row) window.lwcKeepPanelFocusVisible(athleteFinderList, row);
         } else if (event.key === 'Enter') {
             event.preventDefault();
             chooseFromAthleteFinder(active, true);
@@ -3485,7 +3480,13 @@ if (athleteFinder) {
         event.stopPropagation();
         chooseFromAthleteFinder(row, false);
     });
-    const refit = () => { if (isAthleteFinderOpen()) placeAthleteFinder(); };
+    const refit = () => {
+        if (!isAthleteFinderOpen()) return;
+        // The selected row is the current profile. Arrow keys move a separate highlight.
+        const active = window.lwcVisibleOption(athleteFinderList, activeFinderRow);
+        placeAthleteFinder();
+        if (active) window.lwcKeepPanelFocusVisible(athleteFinderList, active);
+    };
     window.addEventListener('resize', refit);
     window.visualViewport?.addEventListener('resize', refit);
     window.visualViewport?.addEventListener('scroll', refit);
@@ -4651,7 +4652,6 @@ function showSearchRows(base, original, entries) {
         // row, even when it is the only athlete in these results.
         row.dataset.rankedStripe = source.sectionRowIndex % 2 ? 'even' : 'odd';
         if (source.nextElementSibling) row.setAttribute('data-ranked-divider', '');
-        row.addEventListener('click', activateAthleteContainer);
         source.removeAttribute('id');
         source.removeAttribute('data-athlete-name');
         row.append(...source.cells);
@@ -5194,9 +5194,7 @@ function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMo
             if (metricCell.dataset.label !== metricLabel) metricCell.dataset.label = metricLabel;
             const ageReductionCell = metricCell.querySelector('.age-reduction');
             const displayMetric = entry.metric;
-            if (ageReductionCell && displayMetric && ageReductionCell.textContent !== displayMetric) {
-                ageReductionCell.textContent = displayMetric;
-            }
+            if (ageReductionCell && displayMetric) updateLeaderboardText(ageReductionCell, displayMetric);
         }
         const item = podiumByName.get(athleteName);
         if (item) {
@@ -5639,7 +5637,6 @@ function createWaitingRow(wait) {
     const row = getRuntimeElementById('leaderboardRowTemplate').content.firstElementChild.cloneNode(true);
     row.classList.add('leaderboard-waiting-row');
     row.querySelector('.rank').innerHTML = '<i class="fas fa-hourglass-half" aria-hidden="true"></i>';
-    row.querySelector('.pro-badge')?.remove();
     const portrait = row.querySelector('img.portrait');
     portrait.src = wait.portrait || defaultProfilePic;
     portrait.loading = 'eager';
@@ -5651,7 +5648,7 @@ function createWaitingRow(wait) {
     name.href = href;
     name.setAttribute('aria-label', wait.name + ', Application review');
     name.removeAttribute('title');
-    name.innerHTML = `<span class="athlete-name-content">${escapeHtml(wait.name)}</span>`;
+    updateLeaderboardText(name.firstElementChild ?? name, wait.name);
     row.querySelector('.age-reduction').textContent = '\u2014';
     row.addEventListener('click', event => {
         if (!event.target.closest('a')) window.location.assign(href);
@@ -5775,7 +5772,8 @@ getRuntimeElementById('clearLeaderboardSelection')?.addEventListener('click', ev
     showAllAthletes();
     getRuntimeElementById('athleteSearch')?.focus({ preventScroll: event.detail !== 0 });
 });
-getRuntimeElementById('showLeaderboardResults')?.addEventListener('click', event => closeSidebar({ restoreFocus: true, focusVisible: event.detail === 0 }));
+const sidebarResults = getRuntimeElementById('showLeaderboardResults');
+sidebarResults?.addEventListener('click', event => closeSidebar({ restoreFocus: true, focusVisible: event.detail === 0 }));
 clearSidebarFiltersButton?.addEventListener('click', function (event) {
     event.preventDefault();
     event.stopPropagation();
@@ -5790,12 +5788,10 @@ function focusAfterClearingSidebarFilters(focusVisible) {
     const sidebar = runtimeRoot.querySelector('.sidebar');
     const sidebarClose = runtimeRoot.querySelector('.sidebar-close');
     const sidebarToggle = runtimeRoot.querySelector('.sidebar-toggle');
-    requestAnimationFrame(() => {
-        const focusTarget = isMobileDrawerViewport() && sidebar?.classList.contains('expanded')
-            ? sidebarClose
-            : sidebarToggle;
-        if (focusTarget) focusSidebarControl(focusTarget, focusVisible);
-    });
+    const focusTarget = isMobileDrawerViewport() && sidebar?.classList.contains('expanded')
+        ? sidebarClose
+        : sidebarToggle;
+    if (focusTarget) focusSidebarControl(focusTarget, focusVisible);
 }
 document.addEventListener('click', function (event) {
     if (!event.target.closest('.show-all-athletes-btn')) return;
@@ -9151,12 +9147,16 @@ function syncLeaderboardTableHeight() {
     }
 }
 
-function installLeaderboardTableHeightObserver() {
+function installLeaderboardTableHeightObserver(onPanelResize) {
     const table = runtimeRoot.querySelector('.leaderboard > table');
     if (!table) return;
 
     if ('ResizeObserver' in window) {
-        leaderboardTableResizeObserver = new ResizeObserver(scheduleLeaderboardTableHeightSync);
+        leaderboardTableResizeObserver = new ResizeObserver(entries => {
+            scheduleLeaderboardTableHeightSync();
+            // The dock can wrap and shorten the panel after the window resize.
+            if (entries.some(entry => entry.target === sidebarPanel)) onPanelResize();
+        });
         leaderboardTableResizeObserver.observe(table);
         if (table.tHead) leaderboardTableResizeObserver.observe(table.tHead);
         const flags = getRuntimeElementById('flagLeaderboard');
@@ -9214,11 +9214,9 @@ document.addEventListener('keydown', (event) => {
     const isMobileDrawer = isMobileDrawerViewport();
     if (!isMobileDrawer || !sidebar.classList.contains('expanded')) return;
 
-    const focusableDrawerControls = getSidebarFocusableControls();
-    if (focusableDrawerControls.length === 0) return;
-
-    const firstControl = focusableDrawerControls[0];
-    const lastControl = focusableDrawerControls[focusableDrawerControls.length - 1];
+    // The header and footer bound the tab order, regardless of how many filters are visible.
+    const firstControl = clearSidebarFiltersButton?.tabIndex === 0 ? clearSidebarFiltersButton : sidebarClose;
+    const lastControl = sidebarResults;
     const activeElement = document.activeElement;
 
     if (!sidebar.contains(activeElement)) {
@@ -9281,20 +9279,6 @@ function syncSidebarDrawerBackdrop() {
     if (isOpenMobileDrawer) sidebarPanel.setAttribute('aria-modal', 'true');
     else sidebarPanel.removeAttribute('aria-modal');
     syncSidebarPanelInteractivity();
-}
-
-function getSidebarFocusableControls() {
-    if (!hasLeaderboardSidebar) return [];
-    return Array.from(sidebar.querySelectorAll('a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])'))
-        .filter(element => {
-            if (element.disabled || element.getAttribute('aria-hidden') === 'true') return false;
-
-            const style = window.getComputedStyle(element);
-            if (style.display === 'none' || style.visibility === 'hidden') return false;
-
-            const rect = element.getBoundingClientRect();
-            return rect.width > 0 && rect.height > 0;
-        });
 }
 
 function focusSidebarControl(element, focusVisible = true) {
@@ -9761,14 +9745,10 @@ function openSidebar(options = {}) {
             }
         }
         if (options.focusDrawerClose) focusSidebarControl(sidebarClose, options.focusVisible);
-    }
-
-    if (isMobileDrawer) {
-        requestAnimationFrame(() => {
-            if (!sidebar.classList.contains('expanded')) return;
-            focusSidebarControl(sidebarClose, options.focusVisible ?? !!options.focusDrawerClose);
-            window.scrollTo({ left: drawerScrollX, top: drawerScrollY, behavior: 'instant' });
-        });
+    } else {
+        // The drawer is already interactive. Let a subsequent Tab or tap win.
+        focusSidebarControl(sidebarClose, options.focusVisible ?? !!options.focusDrawerClose);
+        window.scrollTo({ left: drawerScrollX, top: drawerScrollY, behavior: 'instant' });
     }
 }
 
@@ -9830,22 +9810,63 @@ function closeSidebar(options = {}) {
         collapse();
     }
 
-    if (restoreFocus) {
-        requestAnimationFrame(() => {
-            if (sidebar.classList.contains('expanded') && !sidebar.classList.contains('is-closing')) return;
-            focusSidebarControl(sidebarToggle, focusVisible);
-        });
-    }
+    if (restoreFocus) focusSidebarControl(sidebarToggle, focusVisible);
 }
 
 if (hasLeaderboardSidebar) {
     syncSidebarDrawerBackdrop();
+    const list = sidebarPanel.querySelector('.sidebar-filter-list');
+    let revealedFilter;
+    let revealFrame = 0;
+    const revealFilter = () => {
+        revealFrame = 0;
+        const active = document.activeElement;
+        if (!sidebarPanel.contains(active) || !active.matches(':focus-visible, .is-keyboard-focus')) return;
+        // The outline belongs to the tile. Desktop flags have their own scroller
+        // inside the deck, while the phone sheet must leave the page in place.
+        const tile = active.closest('label') || active;
+        if (isMobileDrawerViewport()) {
+            if (!list.contains(active)) return;
+            // A larger viewport can clamp the old position. Respect deliberate scrolling.
+            if (active === revealedFilter?.active && list.scrollTop !== Math.min(revealedFilter.top, list.scrollHeight - list.clientHeight)) return;
+            window.lwcKeepPanelFocusVisible(list, tile);
+            revealedFilter = { active, top: list.scrollTop };
+        } else {
+            revealedFilter = null;
+            tile.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
+    };
+    const scheduleFilterReveal = () => {
+        if (!revealFrame && sidebarPanel.contains(document.activeElement)) revealFrame = requestAnimationFrame(revealFilter);
+    };
+    list.addEventListener('focusin', () => {
+        revealedFilter = null;
+        scheduleFilterReveal();
+    });
+    // CSS can hide the old control before the resize listener runs.
+    const transferHiddenFocus = control => {
+        if (control === sidebarResults && !isMobileDrawerViewport() && sidebar.classList.contains('expanded')) {
+            focusSidebarControl(sidebarClose);
+            scheduleFilterReveal();
+        } else if (control === sidebarRail && isMobileDrawerViewport() && !sidebar.classList.contains('expanded')) {
+            focusSidebarControl(sidebarToggle);
+            sidebarToggle.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
+    };
+    for (const control of [sidebarResults, sidebarRail]) {
+        control?.addEventListener('blur', event => {
+            if (!event.relatedTarget) transferHiddenFocus(control);
+        });
+    }
     const refitFilterSheet = () => {
         if (sidebar.classList.contains('expanded') && isMobileDrawerViewport()) window.lwcFitSheetViewport?.(sidebar);
     };
     window.visualViewport?.addEventListener('resize', refitFilterSheet);
+    window.visualViewport?.addEventListener('resize', scheduleFilterReveal);
     window.visualViewport?.addEventListener('scroll', refitFilterSheet);
-    installLeaderboardTableHeightObserver();
+    installLeaderboardTableHeightObserver(() => {
+        if (!isMobileDrawerViewport() && list.contains(document.activeElement)) scheduleFilterReveal();
+    });
     sidebar.addEventListener('mouseenter', () => {
         syncSidebarPanelInteractivity();
         scheduleLeaderboardTableHeightSync();
@@ -9857,7 +9878,9 @@ if (hasLeaderboardSidebar) {
         }
     });
     window.addEventListener('resize', () => {
+        transferHiddenFocus(document.activeElement);
         syncSidebarDrawerBackdrop();
+        scheduleFilterReveal();
         scheduleLeaderboardTableHeightSync();
     });
     if (typeof mobileDrawerMediaQuery.addEventListener === 'function') {

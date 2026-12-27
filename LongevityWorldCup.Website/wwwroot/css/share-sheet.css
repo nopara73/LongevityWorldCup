@@ -472,7 +472,7 @@
 .lwc-share__destinations {
     display: grid;
     font-size: 0.78rem;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(44px, 4.5em)), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(44px, 5em)), 1fr));
     gap: 0.45rem;
 }
 
@@ -483,7 +483,7 @@
     justify-content: center;
     gap: 0.35rem;
     min-height: 68px;
-    padding: 0.55rem 0.2em;
+    padding: min(0.55rem, 9px) 0.2em;
     border: 1px solid var(--lwc-border);
     border-radius: var(--lwc-radius-md);
     background: var(--lwc-surface);

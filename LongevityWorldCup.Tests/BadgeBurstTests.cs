@@ -145,6 +145,13 @@ public sealed class BadgeBurstTests
         var revised = (await client.GetFromJsonAsync<JsonObject>(preview))!["imageUrl"]!.GetValue<string>();
         Assert.StartsWith($"/og/badges/{id}.png?v=", revised);
         Assert.NotEqual(new Uri(png).PathAndQuery, revised);
+        Assert.NotNull(response.Headers.ETag);
+        using var check = new HttpRequestMessage(HttpMethod.Get, png);
+        check.Headers.IfNoneMatch.Add(response.Headers.ETag);
+        using var refreshed = await client.SendAsync(check);
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        Assert.NotEqual(response.Headers.ETag, refreshed.Headers.ETag);
+        Assert.True(refreshed.Headers.CacheControl?.MustRevalidate);
         Assert.Contains($"property=\"og:image\" content=\"https://longevityworldcup.com{revised}\"", await client.GetStringAsync(url));
 
         Hide(id);

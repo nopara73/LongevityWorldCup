@@ -64,8 +64,7 @@ public sealed class IndexNowContentSnapshot(
             .Concat(leaderboard.Rows.Select(row => row.AthletePath))
             .Concat(archives.Keys);
         var pageHashes = pages.Build(paths, cancellationToken);
-        var challengeState = JsonSerializer.SerializeToNode(challenge.GetPublicState(now));
-        var challengeHash = Fingerprint(challengeState);
+        var challengeHash = ChallengeFingerprint(challenge.GetPublicState(now));
         // Time can make an existing result eligible without a database write.
         // For an immutable feed this count identifies the entire eligible set.
         var published = feed.Items.Count(item => item.OccurredAtUtc <= now.UtcDateTime);
@@ -77,7 +76,7 @@ public sealed class IndexNowContentSnapshot(
             && SameHashes(previous.Pages, pageHashes) && SameHashes(previous.Proofs, proofHashes))
             return previous.Result;
 
-        var result = Build(snapshot, leaderboard, feed.Items, pageHashes, challengeState, now.UtcDateTime,
+        var result = Build(snapshot, leaderboard, feed.Items, pageHashes, challengeHash, now.UtcDateTime,
             trackEveryPublicChange, capture.Stats, proofHashes, cancellationToken).ToDictionary();
         foreach (var (path, profile) in archives)
         {
@@ -111,8 +110,17 @@ public sealed class IndexNowContentSnapshot(
         return completed.Result;
     }
 
+    // A discussion cursor includes the current time and a decaying score. Only the
+    // visible order and the presence of another page matter to readers and crawlers.
+    internal static string ChallengeFingerprint(LongevitymaxxingPublicState state) => ContentHash.Sha256Json(new
+    {
+        State = state with { DiscussionSnapshot = null },
+        ThreadOrder = state.DiscussionSnapshot?.Keys,
+        HasMore = state.DiscussionSnapshot?.NextCursor is not null
+    });
+
     internal static IReadOnlyDictionary<string, string> Build(JsonArray athletes, LeaderboardSnapshot leaderboard,
-        IReadOnlyList<EventItem> events, IReadOnlyDictionary<string, string> pageHashes, JsonNode? challenge, DateTime asOf,
+        IReadOnlyList<EventItem> events, IReadOnlyDictionary<string, string> pageHashes, string? challengeHash, DateTime asOf,
         bool trackEveryPublicChange = false, IReadOnlyDictionary<string, PhenoStatsCalculator.Result>? stats = null,
         IReadOnlyDictionary<string, string>? proofHashes = null, CancellationToken cancellationToken = default)
     {
@@ -201,7 +209,7 @@ public sealed class IndexNowContentSnapshot(
             else if (path == "/events")
                 content = sharedEvents;
             else if (path == "/longevitymaxxing")
-                content = challenge;
+                content = challengeHash;
 
             var url = SiteBaseUrl + new PathString(path).ToUriComponent();
             if (IsCanonicalUrl(url)) hashes[url] = Fingerprint(new { Page = pageHash, Content = content }, canonicalBytes);

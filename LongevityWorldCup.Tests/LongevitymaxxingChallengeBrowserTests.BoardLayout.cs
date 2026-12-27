@@ -101,6 +101,45 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         return state;
     }
 
+    [Fact]
+    public async Task BoardHistory_KeyboardCanScrollPastLinkedNamesAndKeepsFocusAcrossLayouts()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var state = BoardWithOpenDays();
+        state["leaderboard"]![0]!["athleteUrl"] = "/athlete/test-participant";
+        var json = state.ToJsonString();
+        await context.RouteAsync("**/api/longevitymaxxing/state", route => FulfillJsonAsync(route, json));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/longevitymaxxing");
+        var strip = page.Locator(".lmx-board-scroll");
+        var participant = strip.Locator("a[href='/athlete/test-participant']");
+        await participant.FocusAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(strip).ToBeFocusedAsync();
+        var left = await strip.EvaluateAsync<double>("e => e.scrollLeft");
+        Assert.True(left > 0);
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await page.WaitForFunctionAsync("left => document.querySelector('.lmx-board-scroll').scrollLeft < left", left);
+        await page.Keyboard.PressAsync("Tab");
+        foreach (var width in new[] { 390, 1440 })
+        {
+            await page.SetViewportSizeAsync(width, 530);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(participant).ToBeFocusedAsync();
+            await Assertions.Expect(participant).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            Assert.Equal(width == 1440, await strip.EvaluateAsync<bool>("e => e.tabIndex === 0"));
+        }
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(strip).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await Assertions.Expect(page.Locator("#lmxWeekOlder")).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(1440, 900);
+        await Assertions.Expect(strip).ToBeFocusedAsync();
+    }
+
     [Theory]
     [InlineData(ReducedMotion.NoPreference)]
     [InlineData(ReducedMotion.Reduce)]

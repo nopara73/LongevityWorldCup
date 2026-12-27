@@ -7,7 +7,7 @@ namespace LongevityWorldCup.Website.Business;
 
 internal sealed record PushAnnouncement(string Id, string Text, bool VisibleOnWebsite, string QueuedAtUtc, string? Payload,
     EventType Type = EventType.CustomEvent);
-internal sealed record PushRecipient(string Id, WebPushSubscription Subscription, int Attempts);
+internal sealed record PushRecipient(string Id, WebPushSubscription Subscription, int Attempts, string ClaimId);
 
 public sealed class WebPushStore
 {
@@ -22,14 +22,16 @@ public sealed class WebPushStore
         _db = db;
         db.Run(sqlite =>
         {
+            using var tx = sqlite.BeginTransaction();
             using var cmd = sqlite.CreateCommand();
+            cmd.Transaction = tx;
             cmd.CommandText = """
                 CREATE TABLE IF NOT EXISTS WebPushSubscriptions (
                     Id TEXT PRIMARY KEY, Endpoint TEXT NOT NULL, P256dh TEXT NOT NULL, Auth TEXT NOT NULL,
                     CreatedAtUtc TEXT NOT NULL, LastSeenAtUtc TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS WebPushDeliveries (
-                    EventId TEXT NOT NULL, SubscriptionId TEXT NOT NULL, Status TEXT NOT NULL,
+                    EventId TEXT NOT NULL, SubscriptionId TEXT NOT NULL, Status TEXT NOT NULL, ClaimId TEXT,
                     Attempts INTEGER NOT NULL DEFAULT 0, NextAttemptAtUtc TEXT, LastErrorCode TEXT, UpdatedAtUtc TEXT NOT NULL,
                     PRIMARY KEY (EventId, SubscriptionId),
                     FOREIGN KEY (SubscriptionId) REFERENCES WebPushSubscriptions(Id) ON DELETE CASCADE
@@ -39,6 +41,18 @@ public sealed class WebPushStore
                 CREATE TABLE IF NOT EXISTS WebPushRevocations (Identity TEXT PRIMARY KEY, RevokedAtUtc TEXT NOT NULL);
                 """;
             cmd.ExecuteNonQuery();
+            cmd.CommandText = "SELECT 1 FROM pragma_table_info('WebPushDeliveries') WHERE name = 'ClaimId';";
+            if (cmd.ExecuteScalar() is null)
+            {
+                cmd.CommandText = "ALTER TABLE WebPushDeliveries ADD COLUMN ClaimId TEXT;";
+                cmd.ExecuteNonQuery();
+            }
+            cmd.CommandText = """
+                CREATE INDEX IF NOT EXISTS IX_WebPushDeliveries_Subscription ON WebPushDeliveries(SubscriptionId);
+                CREATE INDEX IF NOT EXISTS IX_WebPushDeliveries_Claim ON WebPushDeliveries(ClaimId) WHERE ClaimId IS NOT NULL;
+                """;
+            cmd.ExecuteNonQuery();
+            tx.Commit();
         });
     }
 
@@ -92,20 +106,28 @@ public sealed class WebPushStore
             if (old == subscription) continue;
             // Preserve frozen announcement recipients and their delivery receipts
             // when the provider changes endpoint. Only the supplied old proof can move them.
+            // When two devices merge, prefer an acceptance, then a send already in flight.
             using var move = sqlite.CreateCommand();
             move.Transaction = tx;
             move.Parameters.AddWithValue("@old", Id(old));
             move.Parameters.AddWithValue("@new", Id(subscription));
+            move.Parameters.AddWithValue("@now", Stamp(now));
             move.Parameters.AddWithValue("@key", old.Keys.P256dh);
             move.Parameters.AddWithValue("@auth", old.Keys.Auth);
             move.CommandText = """
                 UPDATE WebPushSubscriptions SET CreatedAtUtc = MIN(CreatedAtUtc, COALESCE(
                     (SELECT CreatedAtUtc FROM WebPushSubscriptions WHERE Id = @old AND P256dh = @key AND Auth = @auth), CreatedAtUtc))
                 WHERE Id = @new;
-                INSERT OR IGNORE INTO WebPushDeliveries (EventId, SubscriptionId, Status, Attempts, NextAttemptAtUtc, LastErrorCode, UpdatedAtUtc)
-                SELECT d.EventId, @new, d.Status, d.Attempts, d.NextAttemptAtUtc, d.LastErrorCode, d.UpdatedAtUtc
+                INSERT INTO WebPushDeliveries (EventId, SubscriptionId, Status, Attempts, NextAttemptAtUtc, LastErrorCode, UpdatedAtUtc, ClaimId)
+                SELECT d.EventId, @new, d.Status, d.Attempts, d.NextAttemptAtUtc, d.LastErrorCode, d.UpdatedAtUtc, d.ClaimId
                 FROM WebPushDeliveries d JOIN WebPushSubscriptions s ON s.Id = d.SubscriptionId
-                WHERE s.Id = @old AND s.P256dh = @key AND s.Auth = @auth;
+                WHERE s.Id = @old AND s.P256dh = @key AND s.Auth = @auth
+                ON CONFLICT(EventId, SubscriptionId) DO UPDATE SET
+                    Status = excluded.Status, Attempts = excluded.Attempts, NextAttemptAtUtc = excluded.NextAttemptAtUtc,
+                    LastErrorCode = excluded.LastErrorCode, UpdatedAtUtc = excluded.UpdatedAtUtc, ClaimId = excluded.ClaimId
+                WHERE WebPushDeliveries.Status <> 'sent'
+                  AND (excluded.Status = 'sent' OR (excluded.ClaimId IS NOT NULL AND excluded.NextAttemptAtUtc > @now
+                    AND (WebPushDeliveries.ClaimId IS NULL OR WebPushDeliveries.NextAttemptAtUtc <= @now)));
                 """;
             move.ExecuteNonQuery();
             Revoke(sqlite, tx, old, now);
@@ -185,17 +207,20 @@ public sealed class WebPushStore
         using var cmd = sqlite.CreateCommand();
         // Filter before the batch limit. SQLite sorts unscheduled recipients (NULL) first.
         // No pending recipients means the announcement needs preparation or finalization.
-        cmd.CommandText = """
+        cmd.CommandText = $"""
             SELECT e.Id, e.Text, e.VisibleOnWebsite, d.UpdatedAtUtc, d.RecordJson, e.Type
             FROM Events e JOIN SocialDeliveries d ON d.EventId = e.Id AND d.Platform = 'webpush'
-            WHERE d.Status = 'pending' AND (@dueBy IS NULL OR COALESCE((
-                SELECT r.NextAttemptAtUtc FROM WebPushDeliveries r
-                WHERE r.EventId = d.EventId AND r.Status = 'pending'
-                ORDER BY r.NextAttemptAtUtc LIMIT 1
-            ), '') <= @dueBy)
+            WHERE d.Status = 'pending'
+              AND (@now IS NULL OR {EventDataService.DeliverableEvent})
+              AND (@now IS NULL OR COALESCE((
+                  SELECT r.NextAttemptAtUtc FROM WebPushDeliveries r
+                  WHERE r.EventId = d.EventId AND r.Status = 'pending'
+                  ORDER BY r.NextAttemptAtUtc LIMIT 1
+              ), '') <= @now)
             ORDER BY e.OccurredAt, e.Id LIMIT 20;
             """;
-        cmd.Parameters.AddWithValue("@dueBy", dueBy is null ? DBNull.Value : Stamp(dueBy.Value));
+        cmd.Parameters.AddWithValue("@custom", (int)EventType.CustomEvent);
+        cmd.Parameters.AddWithValue("@now", dueBy is null ? DBNull.Value : Stamp(dueBy.Value));
         using var reader = cmd.ExecuteReader();
         var result = new List<PushAnnouncement>();
         while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2) != 0,
@@ -203,7 +228,7 @@ public sealed class WebPushStore
         return result;
     });
 
-    internal string Prepare(PushAnnouncement announcement, string payload, DateTimeOffset now) => _db.Run(sqlite =>
+    internal string? Prepare(PushAnnouncement announcement, string payload, DateTimeOffset now) => _db.Run(sqlite =>
     {
         using var tx = sqlite.BeginTransaction();
         using var cmd = sqlite.CreateCommand();
@@ -220,40 +245,67 @@ public sealed class WebPushStore
               AND EXISTS(SELECT 1 FROM SocialDeliveries WHERE EventId = @id AND Platform = 'webpush' AND RecordJson IS NULL AND Status = 'pending');
             UPDATE SocialDeliveries SET RecordJson = @payload, UpdatedAtUtc = @now
             WHERE EventId = @id AND Platform = 'webpush' AND RecordJson IS NULL AND Status = 'pending';
-            SELECT RecordJson FROM SocialDeliveries WHERE EventId = @id AND Platform = 'webpush';
+            SELECT RecordJson FROM SocialDeliveries WHERE EventId = @id AND Platform = 'webpush' AND Status = 'pending';
             """;
-        var prepared = (string)cmd.ExecuteScalar()!;
+        var prepared = cmd.ExecuteScalar() as string;
         tx.Commit();
         return prepared;
     });
 
-    internal IReadOnlyList<PushRecipient> Recipients(string eventId, DateTimeOffset now) => _db.Run(sqlite =>
-    {
-        using var cmd = sqlite.CreateCommand();
-        cmd.CommandText = """
-            SELECT s.Id, s.Endpoint, s.P256dh, s.Auth, d.Attempts
-            FROM WebPushDeliveries d JOIN WebPushSubscriptions s ON s.Id = d.SubscriptionId
-            WHERE d.EventId = @id AND d.Status = 'pending' AND (d.NextAttemptAtUtc IS NULL OR d.NextAttemptAtUtc <= @now)
-            ORDER BY s.Id LIMIT 200;
-            """;
-        cmd.Parameters.AddWithValue("@id", eventId);
-        cmd.Parameters.AddWithValue("@now", Stamp(now));
-        using var reader = cmd.ExecuteReader();
-        var result = new List<PushRecipient>();
-        while (reader.Read()) result.Add(new(reader.GetString(0), new(reader.GetString(1), new(reader.GetString(2), reader.GetString(3))), reader.GetInt32(4)));
-        return result;
-    });
+    // Resolve credentials at the same time as reserving a device. Renewals,
+    // opt-outs and corrections can all arrive during the preceding provider call.
+    internal PushRecipient? TryClaim(string eventId, DateTimeOffset now, DateTimeOffset? dueBy = null) =>
+        _db.Run<PushRecipient?>(sqlite =>
+        {
+            using var tx = sqlite.BeginTransaction(deferred: false);
+            using var cmd = sqlite.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                SELECT s.Id, s.Endpoint, s.P256dh, s.Auth, d.Attempts
+                FROM WebPushDeliveries d JOIN WebPushSubscriptions s ON s.Id = d.SubscriptionId
+                WHERE d.EventId = @event AND d.Status = 'pending'
+                  AND (d.NextAttemptAtUtc IS NULL OR d.NextAttemptAtUtc <= @due)
+                  AND EXISTS (SELECT 1 FROM SocialDeliveries WHERE EventId = @event AND Platform = 'webpush' AND Status = 'pending')
+                ORDER BY d.NextAttemptAtUtc LIMIT 1;
+                """;
+            cmd.Parameters.AddWithValue("@event", eventId);
+            cmd.Parameters.AddWithValue("@due", Stamp(dueBy ?? now));
+            PushRecipient recipient;
+            using (var reader = cmd.ExecuteReader())
+            {
+                if (!reader.Read()) return null;
+                recipient = new(reader.GetString(0), new(reader.GetString(1), new(reader.GetString(2), reader.GetString(3))),
+                    reader.GetInt32(4), Guid.NewGuid().ToString("N"));
+            }
 
-    internal void Record(string eventId, PushRecipient recipient, string status, string? code, DateTimeOffset? retryAt, DateTimeOffset now) => _db.Run(sqlite =>
+            // Outlast the 15-second HTTP timeout. A new claim after a restart
+            // gets its own ID so a late reply cannot complete a later attempt.
+            cmd.CommandText = """
+                UPDATE WebPushDeliveries SET NextAttemptAtUtc = @until, ClaimId = @claim
+                WHERE EventId = @event AND SubscriptionId = @sub;
+                """;
+            cmd.Parameters.AddWithValue("@sub", recipient.Id);
+            cmd.Parameters.AddWithValue("@claim", recipient.ClaimId);
+            cmd.Parameters.AddWithValue("@until", Stamp(now.AddMinutes(2)));
+            cmd.ExecuteNonQuery();
+            tx.Commit();
+            return recipient;
+        });
+
+    internal bool Record(string eventId, PushRecipient recipient, string status, string? code, DateTimeOffset? retryAt, DateTimeOffset now) => _db.Run(sqlite =>
     {
         using var cmd = sqlite.CreateCommand();
+        // A successful send follows a proven renewal. A failure only applies
+        // to the credentials we used, never to the replacement registration.
         cmd.CommandText = """
-            UPDATE WebPushDeliveries SET Status = @status, Attempts = Attempts + 1,
+            UPDATE WebPushDeliveries SET Status = @status, Attempts = Attempts + 1, ClaimId = NULL,
                 LastErrorCode = @code, NextAttemptAtUtc = @retry, UpdatedAtUtc = @now
-            WHERE EventId = @event AND SubscriptionId = @sub AND Status = 'pending'
-              AND EXISTS(SELECT 1 FROM WebPushSubscriptions WHERE Id = @sub AND P256dh = @key AND Auth = @auth);
+            WHERE EventId = @event AND ClaimId = @claim AND Status = 'pending'
+              AND (@status = 'sent' OR (SubscriptionId = @sub AND EXISTS(
+                  SELECT 1 FROM WebPushSubscriptions WHERE Id = @sub AND P256dh = @key AND Auth = @auth)));
             """;
         cmd.Parameters.AddWithValue("@event", eventId);
+        cmd.Parameters.AddWithValue("@claim", recipient.ClaimId);
         cmd.Parameters.AddWithValue("@sub", recipient.Id);
         cmd.Parameters.AddWithValue("@status", status);
         cmd.Parameters.AddWithValue("@code", (object?)code ?? DBNull.Value);
@@ -261,7 +313,15 @@ public sealed class WebPushStore
         cmd.Parameters.AddWithValue("@now", Stamp(now));
         cmd.Parameters.AddWithValue("@key", recipient.Subscription.Keys.P256dh);
         cmd.Parameters.AddWithValue("@auth", recipient.Subscription.Keys.Auth);
+        if (cmd.ExecuteNonQuery() == 1) return true;
+
+        // Release a transferred claim immediately if the old credentials failed.
+        cmd.CommandText = """
+            UPDATE WebPushDeliveries SET ClaimId = NULL, NextAttemptAtUtc = NULL
+            WHERE EventId = @event AND ClaimId = @claim AND Status = 'pending';
+            """;
         cmd.ExecuteNonQuery();
+        return false;
     });
 
     internal (int Pending, int Accepted, int Total) Progress(string eventId) => _db.Run(sqlite =>
@@ -279,7 +339,9 @@ public sealed class WebPushStore
         using var cmd = sqlite.CreateCommand();
         cmd.CommandText = """
             DELETE FROM WebPushSubscriptions WHERE LastSeenAtUtc < @inactive;
-            DELETE FROM WebPushDeliveries WHERE Status != 'pending' AND UpdatedAtUtc < @old;
+            DELETE FROM WebPushDeliveries WHERE UpdatedAtUtc < @old AND (Status != 'pending' OR NOT EXISTS (
+                SELECT 1 FROM SocialDeliveries a WHERE a.EventId = WebPushDeliveries.EventId
+                    AND a.Platform = 'webpush' AND a.Status = 'pending'));
             DELETE FROM WebPushRevocations WHERE RevokedAtUtc < @inactive;
             """;
         cmd.Parameters.AddWithValue("@inactive", Stamp(now.AddDays(-180)));

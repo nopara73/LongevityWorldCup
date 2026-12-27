@@ -695,15 +695,21 @@ interface Window {
         let limit = panel.scrollHeight - panel.clientHeight;
         const listeners = new AbortController();
         const stop = () => { observer.disconnect(); listeners.abort(); };
-        const observer = new ResizeObserver(() => {
+        const follow = (viewportResized: boolean) => {
             if (!panel.contains(document.activeElement)) { stop(); return; }
             // Leave the initial smooth scroll alone until the range changes.
             const next = panel.scrollHeight - panel.clientHeight;
-            if (next !== limit) {
+            if (next !== limit || (viewportResized && panel.scrollTop < next - 1)) {
                 limit = next;
                 panel.scrollTop = next;
             }
-        });
+        };
+        const observer = new ResizeObserver(() => follow(false));
+        // A brief expansion can clamp scrollTop without changing the final box.
+        // A keyboard can also refit the popup without resizing the window.
+        const refit = () => follow(true);
+        window.addEventListener("resize", refit, { signal: listeners.signal });
+        window.visualViewport?.addEventListener("resize", refit, { signal: listeners.signal });
         observer.observe(panel);
         if (deferredContent) observer.observe(deferredContent);
         // A profile can hand focus from Close to its pinned counterpart mid-scroll.
@@ -715,9 +721,20 @@ interface Window {
         }
     }
 
+    const actionLists = ".am-items, .sidebar-panel[aria-modal=true] .sidebar-filter-list";
+    const actionMenus = ".lwc-share, .site-menu-body";
+
+    // Focus can move while the viewport is briefly taller. Only the active
+    // list needs a correction if it returns to its old size before paint.
+    window.addEventListener("resize", () => {
+        // The leaderboard fits its own filter tiles in both drawer and desktop layouts.
+        const panel = document.activeElement?.closest<HTMLElement>(`.am-items, ${actionMenus}`);
+        if (panel) window.lwcKeepPanelFocusVisible?.(panel);
+    });
+
     function jumpInPopup(current: HTMLElement, end: boolean, ctrl: boolean): boolean {
-        const actions = current.closest<HTMLElement>(".am-items, .sidebar-panel[aria-modal=true] .sidebar-filter-list")
-            || (ctrl && current.closest<HTMLElement>(".lwc-share, .athlete-share-menu, .site-menu-body"));
+        const actions = current.closest<HTMLElement>(actionLists)
+            || (ctrl && current.closest<HTMLElement>(`${actionMenus}, .athlete-share-menu`));
         const panel = actions || current.closest<HTMLElement>(".lwc-tip, .badge-tip-content, .search-reason-popover, .event-athlete-preview, .lb-peek, #custom-alert-message, #lmxQuoteDialogMain");
         // Tapping a badge can leave a collapsed caret in its title. Keep
         // unmodified caret navigation, but allow Ctrl+End in the reading.

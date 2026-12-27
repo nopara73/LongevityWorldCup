@@ -53,7 +53,7 @@ public sealed partial class LeaderboardFeelBrowserTests
         try
         {
             await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.Commit });
-            await page.Locator(".server-rendered-leaderboard-row").Nth(4).WaitForAsync();
+            await page.Locator("tbody[data-server-rendered] tr[data-athlete-name]").Nth(4).WaitForAsync();
             await page.Locator("#leaderboardBackAction").WaitForAsync(new() { State = WaitForSelectorState.Attached });
             await Assertions.Expect(page.Locator(".lb-rail")).ToHaveCountAsync(0);
             firstPaint = await ReadAsync(rows);

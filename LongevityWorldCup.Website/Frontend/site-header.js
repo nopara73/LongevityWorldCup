@@ -82,11 +82,53 @@ window.lwcKeepPanelWheel = event => {
     const limit = panel.scrollHeight - panel.clientHeight;
     if (event.deltaY < 0 ? panel.scrollTop <= 0 : panel.scrollTop >= limit - .5) event.preventDefault();
 };
-// Only carry a visible highlight through a refit. The reader may have
-// scrolled to a different part of the list since the last arrow key.
-window.lwcVisibleOption = list => {
-    const option = list.querySelector('[role="option"][aria-selected="true"]');
+// IntersectionObserver reports crossings of element area ratios. For tall
+// content, also register the exact ratio that fills the required viewport
+// height. A fixed list of percentages can miss that crossing on scroll.
+window.lwcObserveVisiblePortion = (targets, { ratio, viewportRatio, header }, onVisible) => {
+    const heights = new Map();
+    let observer;
+    const observe = () => {
+        const required = innerHeight * viewportRatio;
+        const thresholds = new Set([ratio]);
+        for (const target of targets) {
+            const height = heights.get(target);
+            if (height * ratio > required) thresholds.add(required / height);
+        }
+        observer?.disconnect();
+        observer = new IntersectionObserver((entries, source) => {
+            for (const entry of entries) {
+                if (source !== observer) return;
+                if (entry.isIntersecting && (entry.intersectionRatio >= ratio ||
+                    entry.intersectionRect.height >= innerHeight * viewportRatio)) onVisible(entry.target);
+            }
+        }, { threshold: [...thresholds], rootMargin: `-${heights.get(header) || 0}px 0px 0px` });
+        for (const target of targets) observer.observe(target);
+    };
+    const sizes = new ResizeObserver(entries => {
+        for (const entry of entries) heights.set(entry.target, entry.borderBoxSize[0].blockSize);
+        observe();
+    });
+    if (header) sizes.observe(header, { box: 'border-box' });
+    for (const target of targets) sizes.observe(target, { box: 'border-box' });
+    window.addEventListener('resize', observe);
+    return {
+        disconnect() {
+            window.removeEventListener('resize', observe);
+            sizes.disconnect();
+            observer?.disconnect();
+            observer = null;
+        }
+    };
+};
+
+// Viewport units can shrink a list before its resize handler runs. Retain
+// the last revealed option while the reader hasn't scrolled away from it.
+const revealedOptions = new WeakMap();
+window.lwcVisibleOption = (list, option = list.querySelector('[role="option"][aria-selected="true"]')) => {
     if (!option) return null;
+    const last = revealedOptions.get(list);
+    if (last?.option === option && last.top === list.scrollTop) return option;
     const box = option.getBoundingClientRect();
     const top = list.getBoundingClientRect().top + list.clientTop;
     return box.top >= top - 1 && box.bottom <= top + list.clientHeight + 1 ? option : null;
@@ -94,7 +136,13 @@ window.lwcVisibleOption = list => {
 // Comboboxes keep DOM focus in the input. Scroll only the panel, even
 // when its keyboard selection is an active descendant.
 window.lwcKeepPanelFocusVisible = (panel, active = document.activeElement) => {
-    if (!active || !panel.contains(active) || active === panel || panel.scrollHeight <= panel.clientHeight) return;
+    if (!active || !panel.contains(active) || active === panel) return;
+    if (panel.scrollHeight > panel.clientHeight) revealPanelItem(panel, active);
+    if (active.getAttribute('role') === 'option') {
+        revealedOptions.set(panel, { option: active, top: panel.scrollTop });
+    }
+};
+function revealPanelItem(panel, active) {
     const bounds = panel.getBoundingClientRect();
     const item = active.getBoundingClientRect();
     const top = bounds.top + panel.clientTop + 6;
@@ -104,7 +152,7 @@ window.lwcKeepPanelFocusVisible = (panel, active = document.activeElement) => {
     const delta = item.height > bottom - top ? (item.top + item.bottom - top - bottom) / 2
         : item.top < top ? item.top - top : Math.max(0, item.bottom - bottom);
     if (Math.abs(delta) > 1) panel.scrollBy({ top: delta, behavior: 'instant' });
-};
+}
 // Fixed sheets use layout coordinates. The keyboard can shorten or pan only the visual viewport.
 window.lwcFitSheetViewport = sheet => {
     const view = window.visualViewport;
@@ -184,6 +232,18 @@ for (const element of [mainSiteHeader, stickySiteHeader, mainSiteHeader?.querySe
     if (element) headerResizeObserver.observe(element);
 }
 window.addEventListener('resize', queueHeaderFit);
+// A resize doesn't repeat the browser's focus scroll. Let responsive rows
+// and pinned headings settle, then use their native scroll margins.
+window.addEventListener('resize', () => {
+    const active = document.activeElement;
+    if (!active?.closest('table, [role="table"], .archive-mobile-card') ||
+        active.closest('dialog, [role="dialog"]') || !active.matches(':focus-visible')) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (document.activeElement === active) {
+            active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
+    }));
+});
 window.addEventListener('pageshow', event => {
     if (event.persisted || restoringHeaderScroll || arrivedFromHistory()) {
         restoringHeaderScroll = true;
@@ -627,8 +687,7 @@ function showNextCustomAlert() {
     requestAnimationFrame(() => {
         updateCustomAlertMessageFocus();
         if (customAlertActive === entry && !customAlertDialog.hidden
-            && (document.activeElement === activeElement || document.activeElement === document.body
-                || customAlertDialog.contains(document.activeElement))) {
+            && (document.activeElement === activeElement || document.activeElement === document.body)) {
             customAlertCloseButton.focus({ preventScroll: true });
         }
     });

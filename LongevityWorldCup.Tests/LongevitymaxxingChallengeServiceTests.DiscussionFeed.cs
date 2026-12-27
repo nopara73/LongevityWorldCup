@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Business.IndexNow;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -13,7 +14,12 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var now = DateTimeOffset.Parse("2026-06-30T12:00:00.1234567Z");
         var participantId = fixture.Service.GetParticipantState(token, now).Participant.Id;
         SeedDiscussionFeed(fixture, participantId);
-        Assert.Equal(100, fixture.Service.GetPublicState(now).Notes.Count);
+        var initial = fixture.Service.GetPublicState(now);
+        Assert.Equal(100, initial.Notes.Count);
+        var snapshot = initial.DiscussionSnapshot!;
+        var hash = IndexNowContentSnapshot.ChallengeFingerprint(initial);
+        Assert.Equal(hash, IndexNowContentSnapshot.ChallengeFingerprint(fixture.Service.GetPublicState(now.AddSeconds(10))));
+        Assert.NotEqual(hash, IndexNowContentSnapshot.ChallengeFingerprint(initial with { DiscussionSnapshot = snapshot with { NextCursor = null } }));
 
         LongevitymaxxingDiscussionFeedCursor? cursor = null;
         var threads = new List<LongevitymaxxingDiscussionThread>();

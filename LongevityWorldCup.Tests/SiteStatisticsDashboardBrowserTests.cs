@@ -18,6 +18,38 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     protected override bool UseIsolatedApplicationPerTest => true;
 
     [Fact]
+    public async Task Dashboard_LateCopiesCannotReplaceNewerFeedbackOrReportTheWrongFilters()
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await RoutePagedDashboardAsync(page, []);
+        await page.GotoAsync("/internal/site-statistics.html?tab=Onboarding+Diagnostics");
+        var status = page.Locator("#statsStatus");
+        await Assertions.Expect(page.Locator("#statsExport")).ToBeEnabledAsync();
+        await page.EvaluateAsync("""
+            () => {
+                window.copies = [];
+                Object.defineProperty(navigator, 'clipboard', { value: {
+                    writeText: () => new Promise((resolve, reject) => copies.push({ resolve, reject }))
+                }});
+            }
+            """);
+        var copy = page.Locator("#copyLink");
+        await copy.ClickAsync();
+        await copy.ClickAsync();
+        await page.EvaluateAsync("copies[1].resolve()");
+        await page.EvaluateAsync("copies[0].reject()");
+        await Assertions.Expect(status).ToHaveTextAsync("Copied dashboard link.");
+        await copy.ClickAsync();
+        await page.Locator("#statsRange").SelectOptionAsync("30d");
+        await Assertions.Expect(status).ToContainTextAsync("30 days diagnostic windows loaded");
+        var report = await status.InnerTextAsync();
+        await page.EvaluateAsync("copies[2].resolve()");
+        Assert.Equal(report, await status.InnerTextAsync());
+    }
+
+    [Fact]
     public async Task Dashboard_DefaultUrlStaysCleanAndOnlyChangedFiltersRoundTrip()
     {
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
@@ -121,6 +153,24 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await Assertions.Expect(page.Locator("#trafficDayDetail")).ToHaveTextAsync("Oct 14 · 5 sessions · 8 page views");
         await page.Locator(".traffic-quality-panel > summary").ClickAsync();
         await Assertions.Expect(page.Locator(".traffic-measurement")).ToContainTextAsync("3 distinct sessions");
+        var tables = page.Locator(".traffic-measurement .table-scroll");
+        await tables.First.FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(tables.Last).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        foreach (var width in new[] { 390, 1440 })
+        {
+            await page.SetViewportSizeAsync(width, 390);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(tables.First).ToBeFocusedAsync();
+            await Assertions.Expect(tables.First).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            Assert.True(await tables.First.EvaluateAsync<bool>("""
+                table => {
+                    const bar = document.querySelector(innerWidth <= 900 ? '#statsTabs' : '.stats-header');
+                    return table.getBoundingClientRect().top >= bar.getBoundingClientRect().bottom;
+                }
+                """));
+        }
         await page.Locator(".traffic-quality-panel > summary").ClickAsync();
 
         var screenshots = Environment.GetEnvironmentVariable("LWC_STATS_SCREENSHOTS");

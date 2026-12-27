@@ -36,7 +36,8 @@ public class SlackWebhookClient
         var payload = JsonSerializer.Serialize(body);
         using var req = new HttpRequestMessage(HttpMethod.Post, _webhookUrl);
         req.Content = new StringContent(payload, Encoding.UTF8, "application/json");
-        var res = await _http.SendAsync(req);
-        res.EnsureSuccessStatusCode();
+        using var res = await _http.SendAsync(req);
+        if (!res.IsSuccessStatusCode)
+            throw new HttpRequestException($"Slack webhook returned HTTP {(int)res.StatusCode}.", null, res.StatusCode);
     }
 }
