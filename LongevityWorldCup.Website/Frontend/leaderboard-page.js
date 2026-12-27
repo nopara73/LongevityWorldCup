@@ -2492,10 +2492,13 @@ function containAthleteModalFocus(event) {
     const active = event.target.ownerDocument.activeElement;
     const first = controls[0];
     const last = controls[controls.length - 1];
+    // Focusing the inline close button scrolls the profile to the top. Until
+    // the next frame the pinned controls can still precede it in the tab order.
+    const atEdge = event.shiftKey ? active === first || active === closeBtn : active === last;
     if (!first) {
         event.preventDefault();
         modal.focus({ preventScroll: true });
-    } else if (!controls.includes(active) || (event.shiftKey ? active === first : active === last)) {
+    } else if (!controls.includes(active) || atEdge) {
         event.preventDefault();
         (event.shiftKey ? last : first).focus();
     }
@@ -2885,6 +2888,17 @@ function initializeScrollProgress(modalContent) {
             modalContent.style.setProperty('--athlete-header-clearance', inset);
         }
         if (stickyHeader && stickyHeader.classList.contains('visible') !== visible) {
+            // Move focus before hiding its owner. Otherwise the browser drops
+            // it on the page body when a reader scrolls back to the top.
+            const active = document.activeElement;
+            if (!visible && stickyHeader.contains(active)) {
+                const selector = active.matches('.athlete-step') ? `.athlete-step[data-step="${active.dataset.step}"]`
+                    : active.matches('.athlete-return') ? '.athlete-return'
+                    : active.id === 'stickyAthleteName' ? '.athlete-find' : null;
+                const inline = selector && modalContent.querySelector(`:scope > .athlete-steps ${selector}:enabled:not([hidden])`);
+                (inline || closeBtn).focus({ preventScroll: true });
+            }
+            stickyHeader.inert = !visible;
             stickyHeader.classList.toggle('visible', visible);
             window.dispatchEvent(new Event('lwc:sticky-header-change'));
         }
