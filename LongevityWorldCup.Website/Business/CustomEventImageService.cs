@@ -46,29 +46,21 @@ public sealed class CustomEventImageService
 
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<CustomEventImageService> _log;
-    private readonly FontCollection _fonts = new();
+    private readonly SocialCardFonts _fonts;
     private readonly SemaphoreSlim _renderLock = new(1, 1);
     private readonly string _templatePath;
-    private readonly string _regularFontPath;
-    private readonly string _boldFontPath;
     private readonly string _outputDir;
-    private FontFamily? _regularFamily;
-    private FontFamily? _boldFamily;
 
     public CustomEventImageService(IWebHostEnvironment env, ILogger<CustomEventImageService> log)
     {
         _env = env;
         _log = log;
         _templatePath = IOPath.Combine(_env.WebRootPath, "assets", "custom_event.png");
-        _regularFontPath = IOPath.Combine(_env.WebRootPath, "assets", "fonts", "Poppins-Regular.ttf");
-        _boldFontPath = IOPath.Combine(_env.WebRootPath, "assets", "fonts", "Poppins-Bold.ttf");
+        _fonts = new SocialCardFonts(env.WebRootPath);
         _outputDir = IOPath.Combine(_env.WebRootPath, "generated", "custom-events");
     }
 
-    public bool IsConfigured =>
-        File.Exists(_templatePath) &&
-        File.Exists(_regularFontPath) &&
-        File.Exists(_boldFontPath);
+    public bool IsConfigured => File.Exists(_templatePath) && _fonts.Exist;
 
     public async Task<(string FullPath, string PublicUrl)?> RenderAsync(string eventId, string rawText, Func<string, string>? mentionResolver = null, CancellationToken ct = default, bool useLinkedArtwork = false)
     {
@@ -79,7 +71,6 @@ public sealed class CustomEventImageService
         try
         {
             Directory.CreateDirectory(_outputDir);
-            EnsureFontsLoaded();
 
             // Different channels may resolve mentions differently for the same event.
             // Publish the finished PNG atomically so a delayed fetch always gets its own rendition.
@@ -123,7 +114,6 @@ public sealed class CustomEventImageService
         await _renderLock.WaitAsync(ct);
         try
         {
-            EnsureFontsLoaded();
             using var image = await BuildImageAsync(rawText, mentionResolver, ct, useLinkedArtwork);
             var stream = new MemoryStream();
             await image.SaveAsPngAsync(stream, ct);
@@ -213,14 +203,14 @@ public sealed class CustomEventImageService
 
     private static int MaxLines(float lineHeight) => (int)((CardMaxHeight - VerticalPadding * 2 + 0.5f) / lineHeight);
 
-    private static LayoutResult LimitToCard(LayoutResult layout)
+    private LayoutResult LimitToCard(LayoutResult layout)
     {
         var lineHeight = LineHeightFor(layout.FontSize);
         var lines = layout.Lines.Take(MaxLines(lineHeight)).ToArray();
         var last = lines[^1].Runs.ToList();
         var maxWidth = layout.CardWidth - (HorizontalPadding + HorizontalTextSafetyInset) * 2;
         var marker = new WrappedRun("…", CustomEventTextStyle.Regular,
-            TextMeasurer.MeasureSize("…", new RichTextOptions(layout.RegularFont)).Width);
+            TextMeasurer.MeasureSize("…", _fonts.Text(layout.RegularFont)).Width);
         var width = last.Sum(run => run.Width);
         while (last.Count > 0 && (last[^1].IsWhitespace || width + marker.Width > maxWidth))
         {
@@ -240,11 +230,9 @@ public sealed class CustomEventImageService
 
     private IReadOnlyList<LayoutResult> BuildLayouts(IReadOnlyList<CustomEventSegment> tokens, float fontSize, CancellationToken ct)
     {
-        var regularFamily = _regularFamily ?? throw new InvalidOperationException("Regular font was not loaded.");
-        var boldFamily = _boldFamily ?? throw new InvalidOperationException("Bold font was not loaded.");
-        var regularFont = regularFamily.CreateFont(fontSize, FontStyle.Regular);
-        var boldFont = boldFamily.CreateFont(fontSize, FontStyle.Bold);
-        var measurements = new RunMeasurements(regularFont, boldFont, ct);
+        var regularFont = _fonts.Regular.CreateFont(fontSize, FontStyle.Regular);
+        var boldFont = _fonts.Bold.CreateFont(fontSize, FontStyle.Bold);
+        var measurements = new RunMeasurements(_fonts, regularFont, boldFont, ct);
         var layouts = new List<LayoutResult>();
 
         for (var cardWidth = CardMinWidth; cardWidth <= CardMaxWidth; cardWidth += CardWidthStep)
@@ -315,8 +303,10 @@ public sealed class CustomEventImageService
 
     // Measurements and word breaks are valid for every candidate width at
     // this font size. Discard them when the layout moves to a smaller font.
-    private sealed class RunMeasurements(Font regular, Font bold, CancellationToken ct)
+    private sealed class RunMeasurements(SocialCardFonts fonts, Font regular, Font bold, CancellationToken ct)
     {
+        private readonly RichTextOptions _regular = fonts.Text(regular);
+        private readonly RichTextOptions _bold = fonts.Text(bold);
         private readonly Dictionary<(string, CustomEventTextStyle), WrappedRun> _runs = new();
         private readonly Dictionary<string, int[]> _breaks = new(StringComparer.Ordinal);
         public float LineHeight { get; } = LineHeightFor(regular.Size);
@@ -326,8 +316,8 @@ public sealed class CustomEventImageService
             if (_runs.TryGetValue((text, style), out var run)) return run;
 
             ct.ThrowIfCancellationRequested();
-            var font = style == CustomEventTextStyle.Regular ? regular : bold;
-            var width = text == "\n" ? 0f : TextMeasurer.MeasureSize(text, new RichTextOptions(font)).Width;
+            var options = style == CustomEventTextStyle.Regular ? _regular : _bold;
+            var width = text == "\n" ? 0f : TextMeasurer.MeasureSize(text, options).Width;
             run = new WrappedRun(text, style, width);
             _runs.Add((text, style), run);
             return run;
@@ -501,7 +491,8 @@ public sealed class CustomEventImageService
 
                 var font = run.Style == CustomEventTextStyle.Regular ? layout.RegularFont : layout.BoldFont;
                 var color = run.Style == CustomEventTextStyle.Strong ? StrongTextColor : RegularTextColor;
-                image.Mutate(ctx => ctx.DrawText(run.Text, font, color, new PointF(cursorX, textY)));
+                var options = _fonts.Text(font, new PointF(cursorX, textY));
+                image.Mutate(ctx => ctx.DrawText(options, run.Text, color));
                 cursorX += run.Width;
             }
 
@@ -686,15 +677,6 @@ public sealed class CustomEventImageService
         var dx = sampleX - cx;
         var dy = sampleY - cy;
         return (dx * dx) + (dy * dy) <= clampedRadius * clampedRadius;
-    }
-
-    private void EnsureFontsLoaded()
-    {
-        if (_regularFamily is not null && _boldFamily is not null)
-            return;
-
-        _regularFamily = _fonts.Add(_regularFontPath);
-        _boldFamily = _fonts.Add(_boldFontPath);
     }
 
     private static string SanitizeFileName(string value)

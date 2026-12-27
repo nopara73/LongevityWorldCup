@@ -84,17 +84,17 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     {
         var images = sharedFactory.Services.GetRequiredService<CustomEventImageService>();
         var id = Guid.NewGuid().ToString("N");
-        // The headline must stay visible even when only an excerpt of the caption fits.
+        // Only the surname changes. It must render distinctly even when the caption overflows.
         var announcement = "[mention](test_athlete)\n\n" + string.Join("\n", Enumerable.Repeat("A new result on the leaderboard.", 23));
-        var first = await images.RenderAsync(id, announcement, _ => "Sample Athlete");
+        var first = await images.RenderAsync(id, announcement, _ => "王小明");
         Assert.NotNull(first);
         var original = await File.ReadAllBytesAsync(first.Value.FullPath);
-        var next = await images.RenderAsync(id, announcement, _ => "@sample");
+        var next = await images.RenderAsync(id, announcement, _ => "李小明");
         Assert.NotNull(next);
         Assert.NotEqual(first.Value.PublicUrl, next.Value.PublicUrl);
         Assert.Equal(original, await File.ReadAllBytesAsync(first.Value.FullPath));
         var withTrailingSpaces = announcement.Replace(".\n", ".  \n");
-        Assert.Equal(first, await images.RenderAsync(id, withTrailingSpaces, _ => "Sample Athlete"));
+        Assert.Equal(first, await images.RenderAsync(id, withTrailingSpaces, _ => "王小明"));
 
         using var client = sharedFactory.CreateClient();
         foreach (var asset in new[] { first.Value, next.Value })
