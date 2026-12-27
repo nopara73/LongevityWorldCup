@@ -17,7 +17,16 @@ public sealed class ApplicationPaymentReconciler(
         foreach (var order in store.GetDueOrders(timeProvider.GetUtcNow()))
         {
             ct.ThrowIfCancellationRequested();
-            var lease = store.TryClaim(order, timeProvider.GetUtcNow());
+            ApplicationPaymentLease? lease;
+            try
+            {
+                lease = store.TryClaim(order, timeProvider.GetUtcNow());
+            }
+            catch (InvalidDataException)
+            {
+                logger.LogError("Unreadable application payment. OrderId={OrderId}", order);
+                continue;
+            }
             if (lease is null) continue;
             await ReconcileAsync(lease, ct);
         }

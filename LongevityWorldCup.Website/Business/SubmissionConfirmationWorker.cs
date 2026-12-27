@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using LongevityWorldCup.Website.Tools;
 using MailKit.Net.Smtp;
 using MailKit.Security;
@@ -56,10 +55,9 @@ public sealed class SubmissionConfirmationDispatcher(SubmissionConfirmationStore
             {
                 lease = store.TryClaim(key, clock.GetUtcNow());
             }
-            catch (Exception ex) when (ex is InvalidDataException or JsonException)
+            catch (InvalidDataException)
             {
-                logger.LogError("Unreadable submission confirmation. ReceiptKey={ReceiptKey} ExceptionType={ExceptionType}",
-                    key, ex.GetType().Name);
+                logger.LogError("Unreadable submission confirmation. ReceiptKey={ReceiptKey}", key);
                 continue;
             }
             if (lease is null) continue;

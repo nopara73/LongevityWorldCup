@@ -24,14 +24,6 @@ internal sealed class SubmissionRecoveryException(Exception cause)
 
 public sealed class ApplicationSubmissionRetryStore
 {
-    // Missing payment decisions must not deserialize as a free application.
-    internal static readonly JsonSerializerOptions StoredJson = new()
-    {
-        RespectRequiredConstructorParameters = true,
-        RespectNullableAnnotations = true,
-        AllowDuplicateProperties = false
-    };
-
     internal static readonly TimeSpan CompletedSubmissionLifetime =
         TimeSpan.FromMinutes(BtcpayInvoiceClient.MaximumInvoiceExpirationMinutes);
     private const string CacheKeyPrefix = "application-submission:";
@@ -197,7 +189,7 @@ public sealed class ApplicationSubmissionRetryStore
             if (receipt is not null && receipt.ExpiresAtUtc > _timeProvider.GetUtcNow())
                 completed = new(receipt.RequestFingerprint, receipt.Response, receipt.ExpiresAtUtc);
         }
-        catch (Exception ex) when (ex is SqliteException or JsonException or InvalidDataException)
+        catch (Exception ex) when (ex is SqliteException or InvalidDataException)
         {
             failure = ex;
             _logger.LogWarning("Could not read a submission confirmation. ExceptionType={ExceptionType}", ex.GetType().Name);
@@ -229,7 +221,7 @@ public sealed class ApplicationSubmissionRetryStore
         {
             await using var stream = new FileStream(
                 path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true);
-            completed = await JsonSerializer.DeserializeAsync<CompletedSubmission>(stream, StoredJson, ct)
+            completed = await JsonSerializer.DeserializeAsync<CompletedSubmission>(stream, ApplicationRecordJson.Options, ct)
                 .ConfigureAwait(false) ?? throw new JsonException("Missing application response.");
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
@@ -344,7 +336,7 @@ public sealed class ApplicationSubmissionRetryStore
                     // A restored file can have an older timestamp than its contents.
                     // Use mtime only to skip recent files, never to authorize deletion.
                     if (File.GetLastWriteTimeUtc(path) > oldestRetainedWriteTime) continue;
-                    var saved = JsonSerializer.Deserialize<CompletedSubmission>(File.ReadAllBytes(path), StoredJson);
+                    var saved = JsonSerializer.Deserialize<CompletedSubmission>(File.ReadAllBytes(path), ApplicationRecordJson.Options);
                     if (saved is not null && saved.ExpiresAtUtc <= now)
                         File.Delete(path);
                 }

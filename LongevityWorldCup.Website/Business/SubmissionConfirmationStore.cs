@@ -136,13 +136,10 @@ public sealed class SubmissionConfirmationStore
     {
         using var reader = command.ExecuteReader();
         if (!reader.Read()) return null;
-        if (reader.GetValue(0) is not string state || reader.GetValue(1) is not string json)
-            throw new InvalidDataException("Missing submission confirmation data.");
-
-        var receipt = JsonSerializer.Deserialize<SubmissionConfirmation>(json, ApplicationSubmissionRetryStore.StoredJson);
+        var receipt = ApplicationRecordJson.Read<SubmissionConfirmation>(reader["Data"]);
         // Do not serve a different applicant's response, or replay an ambiguous send
         // if the saved envelope disagrees with the delivery queue.
-        if (receipt is null || receipt.SubmissionKey != key || receipt.State != state)
+        if (receipt.SubmissionKey != key || !receipt.State.Equals(reader["State"]))
             throw new InvalidDataException("Inconsistent submission confirmation record.");
         return receipt;
     }

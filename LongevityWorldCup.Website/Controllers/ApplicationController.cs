@@ -1706,7 +1706,7 @@ namespace LongevityWorldCup.Website.Controllers
             // Browser callbacks only report status. The durable worker owns all notifications,
             // including when the applicant never comes back. Client-supplied names/emails cannot
             // enqueue historical invoices or alter the notification identity.
-            var alreadyNotified = _applicationPayments.GetByInvoice(request.InvoiceId.Trim())?.State == "Sent"
+            var alreadyNotified = _applicationPayments.HasSentNotification(request.InvoiceId.Trim())
                 || await ApplicationPaymentStore.WasLegacyNotificationSentAsync(_environment.ContentRootPath, request.InvoiceId.Trim(), ct);
 
             return Ok(new
