@@ -283,52 +283,52 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton(appConfig);
             builder.Logging.AddProvider(new DailyFileLoggerProvider());
             builder.Logging.AddProvider(new SlackErrorLoggerProvider(appConfig.SlackErrorWebhookUrl));
-            builder.Services.AddHttpClient<SlackWebhookClient>();
+            // Webhook paths, invoice IDs and profile hashes identify private requests.
+            // Credentials and POST bodies must stay with the configured provider.
+            static void ConfigurePrivateClient(IHttpClientBuilder client, bool allowRedirects = false) =>
+                client.RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+                {
+                    AllowAutoRedirect = allowRedirects,
+                    UseCookies = false,
+                    ActivityHeadersPropagator = null
+                });
+
+            ConfigurePrivateClient(builder.Services.AddHttpClient<SlackWebhookClient>());
             builder.Services.AddSingleton<SlackEventService>();
             builder.Services.AddSingleton<XDevPreviewService>();
-            builder.Services.AddHttpClient<XApiClient>();
+            ConfigurePrivateClient(builder.Services.AddHttpClient<XApiClient>());
             builder.Services.AddSingleton<XEventService>();
-            builder.Services.AddHttpClient<ThreadsApiClient>();
-            builder.Services.AddHttpClient<FacebookApiClient>();
+            ConfigurePrivateClient(builder.Services.AddHttpClient<ThreadsApiClient>());
+            ConfigurePrivateClient(builder.Services.AddHttpClient<FacebookApiClient>());
             builder.Services.AddSingleton<ThreadsEventService>();
             builder.Services.AddSingleton<FacebookEventService>();
-            builder.Services.AddHttpClient(nameof(MastodonApiClient), client => client.Timeout = TimeSpan.FromSeconds(30))
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(MastodonApiClient),
+                client => client.Timeout = TimeSpan.FromSeconds(30)));
             builder.Services.AddSingleton<MastodonApiClient>();
-            builder.Services.AddHttpClient(nameof(BlueskyApiClient), client => client.Timeout = TimeSpan.FromSeconds(30))
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(BlueskyApiClient),
+                client => client.Timeout = TimeSpan.FromSeconds(30)));
             builder.Services.AddSingleton<BlueskyApiClient>();
             builder.Services.AddSingleton<BlueskyAnnouncementService>();
             builder.Services.AddSingleton<SocialDeliveryStore>();
-            builder.Services.AddHttpClient(nameof(WebPushTransport), client => client.Timeout = TimeSpan.FromSeconds(15))
-                .RemoveAllLoggers()
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(WebPushTransport),
+                client => client.Timeout = TimeSpan.FromSeconds(15)));
             builder.Services.AddSingleton<WebPushTransport>();
             builder.Services.AddSingleton<WebPushStore>();
             builder.Services.AddSingleton<WebPushAnnouncementService>();
             builder.Services.AddSingleton<MastodonAnnouncementService>();
-            builder.Services.AddHttpClient(nameof(InstagramApiClient), client => client.Timeout = TimeSpan.FromSeconds(30))
-                .RemoveAllLoggers()
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(InstagramApiClient),
+                client => client.Timeout = TimeSpan.FromSeconds(30)));
             builder.Services.AddSingleton<InstagramApiClient>();
             builder.Services.AddSingleton<InstagramPublishingStore>();
             builder.Services.AddSingleton<InstagramPublisher>();
             builder.Services.AddSingleton<InstagramImageService>();
             builder.Services.AddSingleton<InstagramAnnouncementImageService>();
             builder.Services.AddSingleton<InstagramAnnouncementService>();
-            builder.Services.AddHttpClient(nameof(TelegramApiClient), client =>
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(TelegramApiClient), client =>
             {
                 client.BaseAddress = new Uri("https://api.telegram.org/");
                 client.Timeout = TimeSpan.FromSeconds(20);
-            })
-                // The Bot API token is part of the request path.
-                .RemoveAllLoggers()
-                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-                {
-                    AllowAutoRedirect = false,
-                    UseCookies = false,
-                    ActivityHeadersPropagator = null
-                });
+            }));
             builder.Services.AddSingleton<TelegramApiClient>();
             builder.Services.AddSingleton<TelegramAnnouncementService>();
             builder.Services.AddSingleton<INostrRelayTransport, NostrRelayTransport>();
@@ -336,25 +336,20 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<NostrAnnouncementService>();
             builder.Services.AddSingleton<RedditDeliveryStore>();
             builder.Services.AddSingleton<RedditAnnouncementService>();
-            builder.Services.AddHttpClient(nameof(RedditIftttPublisher), client =>
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(RedditIftttPublisher), client =>
             {
                 client.BaseAddress = new Uri("https://maker.ifttt.com/");
                 client.Timeout = TimeSpan.FromSeconds(20);
-            })
-                // The Webhooks key is part of the request path.
-                .RemoveAllLoggers()
-                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-                {
-                    AllowAutoRedirect = false,
-                    UseCookies = false,
-                    ActivityHeadersPropagator = null
-                });
+            }));
             builder.Services.AddSingleton<RedditIftttPublisher>();
             builder.Services.AddSingleton<XFillerPostLogService>();
             builder.Services.AddSingleton<ThreadsFillerPostLogService>();
             builder.Services.AddSingleton<FacebookFillerPostLogService>();
             builder.Services.AddSingleton<ILongevitymaxxingEmailSender, SmtpLongevitymaxxingEmailSender>();
+            // Gravatar can redirect the public picture to its CDN.
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(LongevitymaxxingChallengeService)), allowRedirects: true);
             builder.Services.AddSingleton<LongevitymaxxingChallengeService>();
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(BtcpayInvoiceClient)));
             builder.Services.AddSingleton<IBtcpayInvoiceClient, BtcpayInvoiceClient>();
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<ApplicationPaymentStore>();

@@ -8,7 +8,7 @@ public class ThreadsApiClient
     private const string CreateThreadEndpoint = "https://graph.threads.net/me/threads";
     private const string PublishThreadEndpoint = "https://graph.threads.net/me/threads_publish";
     private const string RefreshAccessTokenEndpoint = "https://graph.threads.net/refresh_access_token";
-    private const string ContainerFields = "id,status,error_message";
+    private const string ContainerFields = "id,status";
     private const int MaxTextLength = 500;
     private const int MaxContainerAttempts = 2;
     private const int ContainerCreationRetryDelayMs = 1000;
@@ -114,7 +114,7 @@ public class ThreadsApiClient
             async currentToken =>
             {
                 var creation = await CreateImageContainerAsync(text, imageUrl, currentToken);
-                if (creation.Success && !string.IsNullOrWhiteSpace(creation.Id))
+                if (!string.IsNullOrWhiteSpace(creation.Id))
                 {
                     _log.LogInformation(
                         "Threads image container created successfully with creationId {CreationId}, textLength {TextLength}, imageUrl {ImageUrl}",
@@ -130,13 +130,13 @@ public class ThreadsApiClient
 
     private async Task<string?> CreateAndPublishAsync(
         string token,
-        Func<string, Task<ContainerCreationResult>> createContainer,
+        Func<string, Task<ContainerResult>> createContainer,
         string postKind)
     {
         for (var attempt = 1; attempt <= MaxContainerAttempts; attempt++)
         {
             var creation = await createContainer(token);
-            if (!creation.Success || string.IsNullOrWhiteSpace(creation.Id))
+            if (string.IsNullOrWhiteSpace(creation.Id))
             {
                 if (creation.FailureKind == ThreadsFailureKind.RefreshToken && attempt < MaxContainerAttempts)
                 {
@@ -155,10 +155,10 @@ public class ThreadsApiClient
                 if (creation.FailureKind == ThreadsFailureKind.Transient && attempt < MaxContainerAttempts)
                 {
                     _log.LogWarning(
-                        "Threads {PostKind} container creation transiently failed: {StatusCode} {Body}. Retrying in {DelayMs}ms.",
+                        "Threads {PostKind} container creation transiently failed: {StatusCode} ({FailureKind}). Retrying in {DelayMs}ms.",
                         postKind,
                         creation.StatusCode,
-                        creation.ErrorBody,
+                        creation.FailureKind,
                         ContainerCreationRetryDelayMs);
                     await Task.Delay(ContainerCreationRetryDelayMs);
                     continue;
@@ -167,17 +167,17 @@ public class ThreadsApiClient
                 if (creation.StatusCode.HasValue)
                 {
                     _log.LogError(
-                        "Threads {PostKind} container creation failed: {StatusCode} {Body}",
+                        "Threads {PostKind} container creation failed: {StatusCode} ({FailureKind})",
                         postKind,
                         creation.StatusCode,
-                        creation.ErrorBody);
+                        creation.FailureKind);
                 }
 
                 return null;
             }
 
             var publish = await PublishCreatedContainerAsync(creation.Id, token);
-            if (publish.Success && !string.IsNullOrWhiteSpace(publish.Id))
+            if (!string.IsNullOrWhiteSpace(publish.Id))
                 return publish.Id;
 
             if (publish.FailureKind == ThreadsFailureKind.RefreshToken && attempt < MaxContainerAttempts)
@@ -197,22 +197,22 @@ public class ThreadsApiClient
             if (publish.FailureKind == ThreadsFailureKind.ContainerMissing && attempt < MaxContainerAttempts)
             {
                 _log.LogWarning(
-                    "Threads {PostKind} container {CreationId} disappeared during publishing: {StatusCode} {Body}. Creating a replacement container.",
+                    "Threads {PostKind} container {CreationId} disappeared during publishing: {StatusCode} ({FailureKind}). Creating a replacement container.",
                     postKind,
                     creation.Id,
                     publish.StatusCode,
-                    publish.ErrorBody);
+                    publish.FailureKind);
                 continue;
             }
 
             if (publish.StatusCode.HasValue)
             {
                 _log.LogError(
-                    "Threads {PostKind} publish failed for creationId {CreationId}: {StatusCode} {Body}",
+                    "Threads {PostKind} publish failed for creationId {CreationId}: {StatusCode} ({FailureKind})",
                     postKind,
                     creation.Id,
                     publish.StatusCode,
-                    publish.ErrorBody);
+                    publish.FailureKind);
             }
 
             return null;
@@ -221,103 +221,58 @@ public class ThreadsApiClient
         return null;
     }
 
-    private async Task<ContainerCreationResult> CreateTextContainerAsync(string text, string token)
+    private Task<ContainerResult> CreateTextContainerAsync(string text, string token) =>
+        SendFormAsync(CreateThreadEndpoint, token, new() { ["media_type"] = "TEXT", ["text"] = text });
+
+    private Task<ContainerResult> CreateImageContainerAsync(string text, string imageUrl, string token) =>
+        SendFormAsync(CreateThreadEndpoint, token, new() { ["media_type"] = "IMAGE", ["image_url"] = imageUrl, ["text"] = text });
+
+    private Task<ContainerResult> PublishContainerAsync(string creationId, string token) =>
+        SendFormAsync(PublishThreadEndpoint, token, new() { ["creation_id"] = creationId });
+
+    private async Task<ContainerResult> SendFormAsync(string endpoint, string token, Dictionary<string, string> fields)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Post, CreateThreadEndpoint);
-        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-        req.Content = new FormUrlEncodedContent(new[]
-        {
-            new KeyValuePair<string, string>("media_type", "TEXT"),
-            new KeyValuePair<string, string>("text", text)
-        });
-
-        var res = await _http.SendAsync(req);
-        var json = await res.Content.ReadAsStringAsync();
-
-        if (!res.IsSuccessStatusCode)
-        {
-            return new(
-                false,
-                null,
-                ClassifyThreadsFailure(res.StatusCode, json),
-                res.StatusCode,
-                json);
-        }
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        request.Content = new FormUrlEncodedContent(fields);
+        using var response = await _http.SendAsync(request);
+        var json = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+            return new(null, ClassifyThreadsFailure(response.StatusCode, json), response.StatusCode);
 
         try
         {
             using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.TryGetProperty("id", out var idEl))
-                return new(true, idEl.GetString(), ThreadsFailureKind.None, null, null);
+            if (doc.RootElement.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } value)
+                return new(value);
+            _log.LogWarning("Threads request returned no id.");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            _log.LogError(ex, "Threads create container response parse failed: {Json}", json);
-            return new(false, null, ThreadsFailureKind.Permanent, null, json);
+            _log.LogError("Threads response parse failed ({ErrorType}).", ex.GetType().Name);
         }
 
-        _log.LogWarning("Threads create container returned no id.");
-        return new(false, null, ThreadsFailureKind.Permanent, null, json);
+        return new(null, ThreadsFailureKind.Permanent);
     }
 
-    private async Task<ContainerCreationResult> CreateImageContainerAsync(string text, string imageUrl, string token)
-    {
-        using var req = new HttpRequestMessage(HttpMethod.Post, CreateThreadEndpoint);
-        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-        req.Content = new FormUrlEncodedContent(new[]
-        {
-            new KeyValuePair<string, string>("media_type", "IMAGE"),
-            new KeyValuePair<string, string>("image_url", imageUrl),
-            new KeyValuePair<string, string>("text", text)
-        });
-
-        var res = await _http.SendAsync(req);
-        var json = await res.Content.ReadAsStringAsync();
-
-        if (!res.IsSuccessStatusCode)
-        {
-            return new(
-                false,
-                null,
-                ClassifyThreadsFailure(res.StatusCode, json),
-                res.StatusCode,
-                json);
-        }
-
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.TryGetProperty("id", out var idEl))
-                return new(true, idEl.GetString(), ThreadsFailureKind.None, null, null);
-        }
-        catch (Exception ex)
-        {
-            _log.LogError(ex, "Threads create image container response parse failed: {Json}", json);
-            return new(false, null, ThreadsFailureKind.Permanent, null, json);
-        }
-
-        _log.LogWarning("Threads create image container returned no id.");
-        return new(false, null, ThreadsFailureKind.Permanent, null, json);
-    }
-
-    private async Task<ContainerPublishResult> PublishCreatedContainerAsync(string creationId, string token)
+    private async Task<ContainerResult> PublishCreatedContainerAsync(string creationId, string token)
     {
         var ready = await WaitForContainerReadyAsync(creationId, token);
         if (!ready.IsReady)
         {
             if (ready.ShouldRefreshToken)
-                return new(false, null, ThreadsFailureKind.RefreshToken, null, null);
+                return new(null, ThreadsFailureKind.RefreshToken);
 
             if (ready.IsMissingContainer)
-                return new(false, null, ThreadsFailureKind.ContainerMissing, null, null);
+                return new(null, ThreadsFailureKind.ContainerMissing);
 
-            return new(false, null, ThreadsFailureKind.Permanent, null, null);
+            return new(null, ThreadsFailureKind.Permanent);
         }
 
         for (var attempt = 0; attempt <= PublishRetryDelaysMs.Length; attempt++)
         {
             var publish = await PublishContainerAsync(creationId, token);
-            if (publish.Success && !string.IsNullOrWhiteSpace(publish.Id))
+            if (!string.IsNullOrWhiteSpace(publish.Id))
                 return publish;
 
             if (publish.FailureKind is ThreadsFailureKind.RefreshToken or ThreadsFailureKind.ContainerMissing)
@@ -327,10 +282,10 @@ public class ThreadsApiClient
             {
                 var delayMs = PublishRetryDelaysMs[attempt];
                 _log.LogWarning(
-                    "Threads publish transient failure for creationId {CreationId}: {StatusCode} {Body}. Retrying in {DelayMs}ms.",
+                    "Threads publish transient failure for creationId {CreationId}: {StatusCode} ({FailureKind}). Retrying in {DelayMs}ms.",
                     creationId,
                     publish.StatusCode,
-                    publish.ErrorBody,
+                    publish.FailureKind,
                     delayMs);
                 await Task.Delay(delayMs);
                 continue;
@@ -339,7 +294,7 @@ public class ThreadsApiClient
             return publish;
         }
 
-        return new(false, null, ThreadsFailureKind.Permanent, null, null);
+        return new(null, ThreadsFailureKind.Permanent);
     }
 
     private async Task<(bool IsReady, bool ShouldRefreshToken, bool IsMissingContainer)> WaitForContainerReadyAsync(string creationId, string token)
@@ -359,20 +314,18 @@ public class ThreadsApiClient
             if (status.IsError)
             {
                 _log.LogError(
-                    "Threads container {CreationId} entered error state before publish. Status={Status} ErrorMessage={ErrorMessage}",
+                    "Threads container {CreationId} entered error state before publish. Status={Status}",
                     creationId,
-                    status.Status,
-                    status.ErrorMessage);
+                    status.Status);
                 return (false, false, false);
             }
 
             if (attempt >= ContainerReadyPollDelaysMs.Length)
             {
                 _log.LogError(
-                    "Threads container {CreationId} did not reach FINISHED before timeout. LastStatus={Status} ErrorMessage={ErrorMessage}",
+                    "Threads container {CreationId} did not reach FINISHED before timeout. LastStatus={Status}",
                     creationId,
-                    status.Status,
-                    status.ErrorMessage);
+                    status.Status);
                 return (false, false, false);
             }
 
@@ -388,51 +341,13 @@ public class ThreadsApiClient
         return (false, false, false);
     }
 
-    private async Task<ContainerPublishResult> PublishContainerAsync(string creationId, string token)
-    {
-        using var req = new HttpRequestMessage(HttpMethod.Post, PublishThreadEndpoint);
-        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-        req.Content = new FormUrlEncodedContent(new[]
-        {
-            new KeyValuePair<string, string>("creation_id", creationId)
-        });
-
-        var res = await _http.SendAsync(req);
-        var json = await res.Content.ReadAsStringAsync();
-
-        if (!res.IsSuccessStatusCode)
-        {
-            return new(
-                false,
-                null,
-                ClassifyThreadsFailure(res.StatusCode, json),
-                res.StatusCode,
-                json);
-        }
-
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.TryGetProperty("id", out var idEl))
-                return new(true, idEl.GetString(), ThreadsFailureKind.None, null, null);
-        }
-        catch (Exception ex)
-        {
-            _log.LogError(ex, "Threads publish response parse failed: {Json}", json);
-            return new(false, null, ThreadsFailureKind.Permanent, null, json);
-        }
-
-        _log.LogWarning("Threads publish returned no id.");
-        return new(false, null, ThreadsFailureKind.Permanent, null, json);
-    }
-
-    private async Task<(bool IsFinished, bool IsError, bool ShouldRefreshToken, bool IsMissingContainer, string? Status, string? ErrorMessage)> GetContainerStatusAsync(string creationId, string token)
+    private async Task<(bool IsFinished, bool IsError, bool ShouldRefreshToken, bool IsMissingContainer, string Status)> GetContainerStatusAsync(string creationId, string token)
     {
         var url = $"https://graph.threads.net/{Uri.EscapeDataString(creationId)}?fields={Uri.EscapeDataString(ContainerFields)}";
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
 
-        var res = await _http.SendAsync(req);
+        using var res = await _http.SendAsync(req);
         var json = await res.Content.ReadAsStringAsync();
 
         if (!res.IsSuccessStatusCode)
@@ -441,18 +356,18 @@ public class ThreadsApiClient
             if (failure == ThreadsFailureKind.ContainerMissing)
             {
                 _log.LogWarning(
-                    "Threads container {CreationId} disappeared before its status could be checked: {StatusCode} {Body}",
+                    "Threads container {CreationId} disappeared before its status could be checked: {StatusCode} ({FailureKind})",
                     creationId,
                     res.StatusCode,
-                    json);
+                    failure);
             }
             else if (failure == ThreadsFailureKind.Transient)
             {
                 _log.LogWarning(
-                    "Threads container status check transiently failed for creationId {CreationId}: {StatusCode} {Body}",
+                    "Threads container status check transiently failed for creationId {CreationId}: {StatusCode} ({FailureKind})",
                     creationId,
                     res.StatusCode,
-                    json);
+                    failure);
             }
 
             return (
@@ -460,8 +375,7 @@ public class ThreadsApiClient
                 failure == ThreadsFailureKind.Permanent,
                 failure == ThreadsFailureKind.RefreshToken,
                 failure == ThreadsFailureKind.ContainerMissing,
-                "STATUS_CHECK_FAILED",
-                json);
+                $"HTTP {(int)res.StatusCode}");
         }
 
         try
@@ -469,27 +383,19 @@ public class ThreadsApiClient
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             var status = root.TryGetProperty("status", out var statusEl) ? statusEl.GetString() : null;
-            var errorMessage = root.TryGetProperty("error_message", out var errorEl) ? errorEl.GetString() : null;
-
-            var normalizedStatus = (status ?? "").Trim();
-
-            var isFinished = string.Equals(normalizedStatus, "FINISHED", StringComparison.OrdinalIgnoreCase);
-
-            var isError =
-                string.Equals(normalizedStatus, "ERROR", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(normalizedStatus, "EXPIRED", StringComparison.OrdinalIgnoreCase);
-
-            return (isFinished, isError, false, false, status, errorMessage);
+            // Ignore arbitrary status text, including anything returned in error_message.
+            return status?.Trim().ToUpperInvariant() switch
+            {
+                "FINISHED" => (true, false, false, false, "FINISHED"),
+                "ERROR" => (false, true, false, false, "ERROR"),
+                "EXPIRED" => (false, true, false, false, "EXPIRED"),
+                "IN_PROGRESS" => (false, false, false, false, "IN_PROGRESS"),
+                _ => (false, false, false, false, "UNKNOWN")
+            };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            return (
-                false,
-                true,
-                false,
-                false,
-                "INVALID_STATUS_RESPONSE",
-                $"{ex.GetType().Name}: {json}");
+            return (false, true, false, false, "INVALID_STATUS_RESPONSE");
         }
     }
 
@@ -521,12 +427,12 @@ public class ThreadsApiClient
             var url = $"{RefreshAccessTokenEndpoint}?grant_type=th_refresh_token&access_token={Uri.EscapeDataString(currentToken)}";
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
 
-            var res = await _http.SendAsync(req, ct);
+            using var res = await _http.SendAsync(req, ct);
             var json = await res.Content.ReadAsStringAsync(ct);
 
             if (!res.IsSuccessStatusCode)
             {
-                _log.LogError("Threads token refresh failed: {StatusCode} {Body}", res.StatusCode, json);
+                _log.LogError("Threads token refresh failed: {StatusCode}", res.StatusCode);
                 await SaveConfigAsync();
                 return false;
             }
@@ -543,7 +449,7 @@ public class ThreadsApiClient
             }
             catch (Exception ex)
             {
-                _log.LogError(ex, "Threads token refresh response parse failed: {Json}", json);
+                _log.LogError("Threads token refresh response parse failed ({ErrorType}).", ex.GetType().Name);
                 await SaveConfigAsync();
                 return false;
             }
@@ -687,19 +593,11 @@ public class ThreadsApiClient
         return value.UtcDateTime.ToString("O");
     }
 
-    private readonly record struct ContainerCreationResult(
-        bool Success,
+    // Raw provider responses can echo access tokens. Only carry the information needed for retries.
+    private readonly record struct ContainerResult(
         string? Id,
-        ThreadsFailureKind FailureKind,
-        HttpStatusCode? StatusCode,
-        string? ErrorBody);
-
-    private readonly record struct ContainerPublishResult(
-        bool Success,
-        string? Id,
-        ThreadsFailureKind FailureKind,
-        HttpStatusCode? StatusCode,
-        string? ErrorBody);
+        ThreadsFailureKind FailureKind = ThreadsFailureKind.None,
+        HttpStatusCode? StatusCode = null);
 
     private readonly record struct ThreadsGraphError(
         int? Code,
