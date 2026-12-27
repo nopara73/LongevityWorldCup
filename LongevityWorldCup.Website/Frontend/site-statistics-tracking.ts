@@ -92,26 +92,35 @@
         return sessionId = id;
     }
 
-    function route(): string {
-        return analyticsRoute(window.location.href);
-    }
+    const calculatorPrefillKeys = new Set([
+        "year", "month", "day", "date", "albgl", "alpul", "creatumoll", "crpmgl", "glummoll", "lympc", "mcvfl", "rdwpc",
+        "wbc1000cellsul", "neutrophilpc", "monocytepc", "rbc10e12l", "mchpg", "altul", "ggtul", "ureammoll",
+        "cystatincmgl", "hba1cmmolmol", "cholesterolmmoll", "apoa1gl", "shbgnmoll", "vitamindnmoll"
+    ]);
 
-    function analyticsRoute(value: string): string {
-        const url = new URL(value, window.location.origin);
-        if (/@|%40/i.test(url.pathname) || url.pathname.length > 160) return "";
+    function analyticsRoute(url: URL): string {
+        const path = url.pathname;
+        if (/@|%40/i.test(path) || path.length > 160) return "";
         // Keep entry-mode diagnostics, never transmit calculator values or arbitrary query strings.
-        if (/\/(?:pheno|bortz)-age(?:\.html)?$/i.test(url.pathname)) {
-            const params = new URLSearchParams(Array.from(url.searchParams, ([key, val]) => [key.toLowerCase(), val]));
-            for (const flag of ["fake", "update"]) {
-                const val = params.get(flag);
-                if (val !== null && !["0", "false"].includes(val.toLowerCase())) return `${url.pathname}?${flag}=1`;
-            }
-            if (params.has("discount") || params.has("freepass")) return `${url.pathname}?discount=present`;
-            if (Array.from(params.keys()).some(key => /^(year|month|day|date|albgl|alpul|creatumoll|crpmgl|glummoll|lympc|mcvfl|rdwpc|wbc1000cellsul|neutrophilpc|monocytepc|rbc10e12l|mchpg|altul|ggtul|ureammoll|cystatincmgl|hba1cmmolmol|cholesterolmmoll|apoa1gl|shbgnmoll|vitamindnmoll)$/.test(key))) {
-                return `${url.pathname}?Year=present`;
-            }
+        if (!url.search || !/\/(?:pheno|bortz)-age(?:\.html)?$/i.test(path)) return path;
+
+        let fake: string | undefined;
+        let update: string | undefined;
+        let discount = false;
+        let prefilled = false;
+        for (const [name, value] of url.searchParams) {
+            const key = name.toLowerCase();
+            if (key === "fake") fake ??= value;
+            else if (key === "update") update ??= value;
+            else if (key === "discount" || key === "freepass") discount = true;
+            else if (calculatorPrefillKeys.has(key)) prefilled = true;
         }
-        return url.pathname;
+        const enabled = (value?: string) => value !== undefined && !/^(0|false)$/i.test(value);
+        if (enabled(fake)) return `${path}?fake=1`;
+        if (enabled(update)) return `${path}?update=1`;
+        if (discount) return `${path}?discount=present`;
+        if (prefilled) return `${path}?Year=present`;
+        return path;
     }
 
     function campaignToken(value: unknown): string {
@@ -120,15 +129,27 @@
         return value.trim() === cleaned ? cleaned : "";
     }
 
-    function campaignValue(name: string): string {
-        const value = safe(() => Array.from(new URLSearchParams(window.location.search))
-            .find(([key]) => key.toLowerCase() === name)?.[1]) || "";
-        return campaignToken(value);
-    }
+    const campaignKeys = new Set(["campaign", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"]);
 
-    function hasCampaignParams(): boolean {
-        return !!(campaignValue("campaign") || campaignValue("utm_source") || campaignValue("utm_medium")
-            || campaignValue("utm_campaign") || campaignValue("utm_term") || campaignValue("utm_content"));
+    function currentPage() {
+        const url = new URL(window.location.href);
+        const campaign = new Map<string, string>();
+        let hasCampaign = false;
+        // Keep the first value even when it fails validation. Later copies must not replace it.
+        for (const [name, value] of url.searchParams) {
+            const key = name.toLowerCase();
+            if (!campaignKeys.has(key) || campaign.has(key)) continue;
+            const token = campaignToken(value);
+            campaign.set(key, token);
+            if (token) hasCampaign = true;
+        }
+        const host = referrerDomain();
+        return {
+            route: analyticsRoute(url),
+            referrerDomain: host,
+            source: source(host, hasCampaign),
+            campaign
+        };
     }
 
     function flowFromPath(): string {
@@ -195,9 +216,8 @@
             || /gmail|outlook|hotmail|protonmail|proton\.me|fastmail|icloud|mail\.yahoo|yahoomail/i.test(normalizedHost);
     }
 
-    function source(): string {
-        const host = referrerDomain();
-        if (!host) return hasCampaignParams() ? "campaign" : "direct";
+    function source(host: string, hasCampaign: boolean): string {
+        if (!host) return hasCampaign ? "campaign" : "direct";
         if (isInternalReferrer(host)) return "internal";
         if (isEmailReferrer(host)) return "email";
         if (/google|bing|duckduckgo|yahoo|brave|search/i.test(host)) return "search";
@@ -215,7 +235,7 @@
         // calls. Restore only the fields we collect, including from older sessions.
         const domain = touch.firstReferrerDomain;
         return {
-            landingRoute: analyticsRoute(touch.landingRoute),
+            landingRoute: analyticsRoute(new URL(touch.landingRoute, window.location.origin)),
             firstReferrerDomain: typeof domain === "string" && /^[a-z0-9._-]{1,253}$/i.test(domain) ? domain : "",
             firstSource: campaignToken(touch.firstSource),
             firstCampaign: campaignToken(touch.firstCampaign),
@@ -227,21 +247,27 @@
         };
     }
 
+    function captureFirstTouch(): StoredFirstTouch {
+        const page = currentPage();
+        const campaign = page.campaign;
+        return {
+            landingRoute: page.route,
+            firstReferrerDomain: page.referrerDomain,
+            firstSource: page.source,
+            firstCampaign: campaign.get("campaign") || campaign.get("utm_campaign") || "",
+            firstUtmSource: campaign.get("utm_source") || "",
+            firstUtmMedium: campaign.get("utm_medium") || "",
+            firstUtmCampaign: campaign.get("utm_campaign") || "",
+            firstUtmTerm: campaign.get("utm_term") || "",
+            firstUtmContent: campaign.get("utm_content") || ""
+        };
+    }
+
     function getFirstTouch(): StoredFirstTouch {
         if (firstTouch) return firstTouch;
         const existing = safe(() => sessionStorage.getItem(firstTouchKey));
         const saved = existing ? safe(() => restoreFirstTouch(existing)) : null;
-        const touch = saved ?? {
-            landingRoute: route(),
-            firstReferrerDomain: referrerDomain(),
-            firstSource: source(),
-            firstCampaign: campaignValue("campaign") || campaignValue("utm_campaign"),
-            firstUtmSource: campaignValue("utm_source"),
-            firstUtmMedium: campaignValue("utm_medium"),
-            firstUtmCampaign: campaignValue("utm_campaign"),
-            firstUtmTerm: campaignValue("utm_term"),
-            firstUtmContent: campaignValue("utm_content")
-        };
+        const touch = saved ?? captureFirstTouch();
         safe(() => sessionStorage.setItem(firstTouchKey, JSON.stringify(touch)));
         return firstTouch = touch;
     }
@@ -264,16 +290,17 @@
             trackGoogleKeyEvent(eventName);
             if (!originalFetch) return;
             const firstTouch = getFirstTouch();
+            const page = currentPage();
             const payload = Object.assign({
                 eventName,
                 sessionId: getSessionId(),
                 flow: flowFromPath(),
-                route: route(),
+                route: page.route,
                 durationMs: Math.max(0, Math.round(now() - pageStartedAt)),
                 deviceClass: deviceClass(),
                 browserFamily: browserFamily(),
-                referrerDomain: referrerDomain(),
-                source: source(),
+                referrerDomain: page.referrerDomain,
+                source: page.source,
                 landingRoute: firstTouch.landingRoute,
                 firstReferrerDomain: firstTouch.firstReferrerDomain,
                 firstSource: firstTouch.firstSource,
