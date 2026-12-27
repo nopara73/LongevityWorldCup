@@ -210,6 +210,97 @@ public sealed class BitcoinDataServiceTests
     }
 
     [Fact]
+    public async Task DonationPoll_OnlyAnnouncesANewTransactionOnceAcrossProviders()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var fallback = false;
+        var handler = new RecordingHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsolutePath == "/q/getblockcount") return TextResponse(fallback ? "unavailable" : "200");
+            if (uri.AbsolutePath.StartsWith("/rawaddr/", StringComparison.Ordinal))
+            {
+                var address = uri.Segments[^1];
+                return JsonResponse($$"""
+                    {"txs":[
+                      {"hash":"abc","time":1700000000,"block_height":198,
+                       "out":[{"addr":"{{address}}","value":1000},{"addr":"other","value":50},{"addr":"{{address}}","value":2000}]},
+                      {"hash":"def","time":1700000050,"block_height":199,"out":[{"addr":"{{address}}","value":10}]}
+                    ]}
+                    """);
+            }
+            var destination = uri.Segments[^2].TrimEnd('/');
+            return JsonResponse($$"""
+                {"txs":[{"hash":"ABC","received":"2023-11-14T22:13:22Z","confirmations":4,
+                  "outputs":[{"addresses":["{{destination}}"],"value":1000}]}]}
+                """);
+        });
+        var service = CreateService(handler, fixture.Events);
+        Assert.Equal(1, await service.CheckDonationAddressAndCreateEventsAsync());
+        var first = Assert.Single(fixture.Events.GetEvents(type: EventType.DonationReceived));
+        Assert.Equal("tx[abc] sats[3000]", first.Text);
+        var repeated = await service.CheckDonationAddressAndCreateEventsAsync();
+
+        fallback = true;
+        var alternative = await service.CheckDonationAddressAndCreateEventsAsync();
+
+        Assert.Equal(first, Assert.Single(fixture.Events.GetEvents(type: EventType.DonationReceived)));
+        Assert.Equal(0, repeated);
+        Assert.Equal(0, alternative);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DonationPoll_IgnoresIncompleteEntriesWithoutLosingValidReceipts(bool fallback)
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var handler = new RecordingHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsolutePath == "/q/getblockcount") return TextResponse(fallback ? "unavailable" : "500");
+            if (uri.AbsolutePath.EndsWith("/full", StringComparison.Ordinal))
+            {
+                var address = uri.Segments[^2].TrimEnd('/');
+                return JsonResponse($$"""
+                    {"txs":[
+                      {"hash":"def","confirmations":8,"outputs":[{"addresses":["{{address}}"],"value":6000}]},
+                      {"hash":"feed","vout_sz":1,"confirmations":3,"received":"invalid","confirmed":"2026-02-20T07:52:11Z",
+                       "outputs":[{"addresses":["{{address}}"],"value":4000}]},
+                      {"hash":"bad","confirmations":4,"received":"07:52:12",
+                       "outputs":[{"addresses":["{{address}}"],"value":5000}]},
+                      {"hash":"ace","confirmations":5,"received":"2026-02-21T09:10:11Z","next_outputs":"/more",
+                       "outputs":[{"addresses":["{{address}}"],"value":1000}]},
+                      {"hash":"dad","confirmations":4,"received":"2026-02-20T07:52:12Z",
+                       "outputs":[{"addresses":["{{address}}"],"value":4000},{"addresses":["{{address}}"],"value":null}]}
+                    ]}
+                    """);
+            }
+            var destination = uri.Segments[^1];
+            return JsonResponse($$"""
+                {"txs":[
+                  {"hash":"abc","block_height":495,"out":[{"addr":"{{destination}}","value":6000}]},
+                  {"hash":"feed","vout_sz":1,"time":1700000000,"block_height":498,"out":[{"addr":"{{destination}}","value":4000}]},
+                  {"hash":"ace","time":1700000000,"block_height":498,"vout_sz":2,
+                   "out":[{"addr":"{{destination}}","value":1000}]},
+                  {"hash":"dad","time":1700000001,"block_height":498,
+                   "out":[{"addr":"{{destination}}","value":4000},{"addr":"{{destination}}","value":"unknown"}]}
+                ]}
+                """);
+        });
+        var service = CreateService(handler, fixture.Events);
+
+        Assert.Equal(1, await service.CheckDonationAddressAndCreateEventsAsync());
+
+        var donation = Assert.Single(fixture.Events.GetEvents(type: EventType.DonationReceived));
+        Assert.Equal("tx[feed] sats[4000]", donation.Text);
+        var timestamp = fallback ? new DateTime(2026, 2, 20, 7, 52, 11, DateTimeKind.Utc)
+            : DateTimeOffset.FromUnixTimeSeconds(1700000000).UtcDateTime;
+        Assert.Equal(timestamp, donation.OccurredAtUtc);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task DonationPoll_PropagatesCallerCancellation()
     {
         using var stop = new CancellationTokenSource();

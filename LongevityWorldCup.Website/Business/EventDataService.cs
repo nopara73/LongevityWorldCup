@@ -1115,71 +1115,50 @@ public sealed partial class EventDataService : IDisposable
         }
     }
 
-    public void CreateDonationReceivedEvents(
+    public int CreateDonationReceivedEvents(
         IEnumerable<(string TxId, DateTime OccurredAtUtc, long AmountSatoshis)> items,
         bool skipIfExists = true,
         double defaultRelevance = DefaultRelevanceDonation)
     {
-        if (items is null) throw new ArgumentNullException(nameof(items));
-
-        int created = 0;
-
-        _db.Run(sqlite =>
+        ArgumentNullException.ThrowIfNull(items);
+        var created = _db.Run(sqlite =>
         {
             using var tx = sqlite.BeginTransaction();
+            using var exists = sqlite.CreateCommand();
+            exists.Transaction = tx;
+            exists.CommandText = $"""
+                SELECT 1 FROM Events WHERE Type = {(int)EventType.DonationReceived} AND {DonationKey} = @key LIMIT 1;
+                """;
+            var key = exists.Parameters.Add("@key", SqliteType.Text);
 
-            using var existsCmd = sqlite.CreateCommand();
-            existsCmd.Transaction = tx;
-            existsCmd.CommandText = "SELECT 1 FROM Events WHERE Type=@t AND Text=@txt LIMIT 1;";
-            var exType = existsCmd.Parameters.Add("@t", SqliteType.Integer);
-            var exText = existsCmd.Parameters.Add("@txt", SqliteType.Text);
-
-            using var insertCmd = sqlite.CreateCommand();
-            insertCmd.Transaction = tx;
-            insertCmd.CommandText =
-                "INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance) " +
-                "VALUES (@id, @type, @text, @occ, @rel);";
-            var pId = insertCmd.Parameters.Add("@id", SqliteType.Text);
-            var pTyp = insertCmd.Parameters.Add("@type", SqliteType.Integer);
-            var pTxt = insertCmd.Parameters.Add("@text", SqliteType.Text);
-            var pOcc = insertCmd.Parameters.Add("@occ", SqliteType.Text);
-            var pRel = insertCmd.Parameters.Add("@rel", SqliteType.Real);
-
+            using var insert = sqlite.CreateCommand();
+            insert.Transaction = tx;
+            insert.CommandText = """
+                INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance) VALUES (@id, @type, @text, @occ, @rel);
+                """;
+            insert.Parameters.AddWithValue("@type", (int)EventType.DonationReceived);
+            insert.Parameters.AddWithValue("@rel", defaultRelevance);
+            var eventId = insert.Parameters.Add("@id", SqliteType.Text);
+            var text = insert.Parameters.Add("@text", SqliteType.Text);
+            var occurred = insert.Parameters.Add("@occ", SqliteType.Text);
+            var count = 0;
             foreach (var (txId, occurredAtUtc, amount) in items)
             {
-                if (string.IsNullOrWhiteSpace(txId)) continue;
-                if (amount <= 0) continue;
+                if (string.IsNullOrWhiteSpace(txId) || amount <= 0) continue;
+                key.Value = $"tx[{txId}]";
+                if (skipIfExists && exists.ExecuteScalar() is not null) continue;
 
-                var occurredAt = EnsureUtc(occurredAtUtc).ToString("o");
-                var text = $"tx[{txId}] sats[{amount}]";
-
-                var shouldInsert = true;
-                if (skipIfExists)
-                {
-                    exType.Value = (int)EventType.DonationReceived;
-                    exText.Value = text;
-                    shouldInsert = existsCmd.ExecuteScalar() == null;
-                }
-
-                if (!shouldInsert) continue;
-
-                pId.Value = Guid.NewGuid().ToString("N");
-                pTyp.Value = (int)EventType.DonationReceived;
-                pTxt.Value = text;
-                pOcc.Value = occurredAt;
-                pRel.Value = defaultRelevance;
-
-                insertCmd.ExecuteNonQuery();
-                created++;
+                eventId.Value = Guid.NewGuid().ToString("N");
+                text.Value = FormattableString.Invariant($"{key.Value} sats[{amount}]");
+                occurred.Value = EnsureUtc(occurredAtUtc).ToString("o");
+                count += insert.ExecuteNonQuery();
             }
-
             tx.Commit();
+            return count;
         });
 
-        if (created > 0)
-        {
-            ReloadIntoCache();
-        }
+        if (created > 0) ReloadIntoCache();
+        return created;
     }
 
     public void CreateAthleteCountMilestoneEvents(
