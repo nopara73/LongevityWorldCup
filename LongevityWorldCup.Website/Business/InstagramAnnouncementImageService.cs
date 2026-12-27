@@ -161,7 +161,7 @@ public sealed class InstagramAnnouncementImageService(
 
     private async Task<Image<Rgba32>?> LoadPlacementPhotoAsync(string? url, CancellationToken ct)
     {
-        if (ProfilePath(url) is not { } path) return null;
+        if (GeneratedImage.PublishedPortrait(environment.WebRootPath, url) is not { } path) return null;
         try { return await ImageInput.LoadAsync<Rgba32>(path, ct); }
         catch (Exception ex) when (ex is IOException or UnknownImageFormatException or InvalidImageContentException)
         {
@@ -244,7 +244,7 @@ public sealed class InstagramAnnouncementImageService(
         var field = CurrentField();
         var portraits = slugs.Distinct(StringComparer.OrdinalIgnoreCase).Take(2)
             .Select(field.FindProfile)
-            .Select(x => new { Path = ProfilePath(x?["ProfilePic"]?.GetValue<string>()),
+            .Select(x => new { Path = GeneratedImage.PublishedPortrait(environment.WebRootPath, x?["ProfilePic"]?.GetValue<string>()),
                 Name = new[] { x?["DisplayName"]?.GetValue<string>(), x?["Name"]?.GetValue<string>() }.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "" })
             .Where(x => x.Path is not null).ToArray();
         for (var index = 0; index < portraits.Length; index++)
@@ -258,18 +258,6 @@ public sealed class InstagramAnnouncementImageService(
             image.Mutate(ctx => ctx.DrawText(label, labelFont, Muted, new PointF(x, 605)));
         }
         return portraits.Length > 0;
-    }
-
-    private string? ProfilePath(string? url)
-    {
-        if (string.IsNullOrWhiteSpace(url)) return null;
-        var prefix = url.StartsWith("/generated/profiles/athletes/", StringComparison.Ordinal)
-            ? "/generated/profiles/athletes/"
-            : url.StartsWith("/athletes/", StringComparison.Ordinal) ? "/athletes/" : null;
-        if (prefix is null) return null;
-        var path = IOPath.GetFullPath(IOPath.Combine(environment.WebRootPath, url.Split('?')[0].TrimStart('/')));
-        var root = IOPath.GetFullPath(IOPath.Combine(environment.WebRootPath, prefix.Trim('/'))) + IOPath.DirectorySeparatorChar;
-        return path.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(path) ? path : null;
     }
 
     private async Task<bool> DrawVideoAsync(Image<Rgba32> image, string videoId, CancellationToken ct)

@@ -35,8 +35,7 @@ public sealed class AthleteOgImageService
     private readonly ILogger<AthleteOgImageService> _log;
     private readonly string _logoPath;
     private readonly ShareCardCanvas.Fonts _fonts;
-    private readonly string _outputDir;
-    private readonly SemaphoreSlim _renderLock = new(1, 1);
+    private readonly ShareCardCache _renders;
 
     public AthleteOgImageService(IWebHostEnvironment env, AthleteDataService athletes, ILogger<AthleteOgImageService> log)
     {
@@ -45,7 +44,7 @@ public sealed class AthleteOgImageService
         _log = log;
         _logoPath = IOPath.Combine(_env.WebRootPath, "assets", "HdLogo.png");
         _fonts = ShareCardCanvas.GetFonts(_env.WebRootPath);
-        _outputDir = IOPath.Combine(_env.WebRootPath, "generated", "og", "athlete");
+        _renders = new(IOPath.Combine(_env.WebRootPath, "generated", "og", "athlete"), log);
     }
 
     public sealed record AthleteOgPayload(
@@ -84,13 +83,7 @@ public sealed class AthleteOgImageService
         var normalized = AthleteSlug.Normalize(rawSlug);
         var leagueSlug = ResolveLeagueSlugOrDefault(rawLeagueContext);
 
-        var snapshot = field.Source;
-        var athleteJson = snapshot
-            .OfType<JsonObject>()
-            .FirstOrDefault(o => string.Equals(
-                AthleteSlug.Normalize(o["AthleteSlug"]?.GetValue<string>()),
-                normalized,
-                StringComparison.Ordinal));
+        var athleteJson = field.FindProfile(normalized);
         if (athleteJson is null)
         {
             if (field.GetArchivedProfile(normalized) is not { } profile) return false;
@@ -166,48 +159,10 @@ public sealed class AthleteOgImageService
         return $"{siteBaseUrl}/og/athlete/{payload.RouteSlug}.png?v={payload.Signature}{ctxPart}";
     }
 
-    public async Task<string?> EnsureRenderedImageAsync(AthleteOgPayload payload, CancellationToken ct = default)
-    {
-        if (!IsConfigured)
-            return null;
-
-        Directory.CreateDirectory(_outputDir);
-        var renderPrefix = BuildRenderPrefix(payload.InternalSlug, payload.LeagueSlug);
-        var outputPath = IOPath.Combine(_outputDir, $"{renderPrefix}-{payload.Signature}.png");
-        if (File.Exists(outputPath))
-        {
-            CleanupOldRenders(renderPrefix, outputPath);
-            return outputPath;
-        }
-
-        await _renderLock.WaitAsync(ct);
-        try
-        {
-            if (File.Exists(outputPath))
-            {
-                CleanupOldRenders(renderPrefix, outputPath);
-                return outputPath;
-            }
-
-            var tempPath = ImageRenderFiles.CreateTempPath(outputPath);
-            try
-            {
-                await RenderImageAsync(payload, tempPath, ct);
-                ImageRenderFiles.Publish(tempPath, outputPath);
-            }
-            finally
-            {
-                ImageRenderFiles.DeleteTemp(tempPath);
-            }
-
-            CleanupOldRenders(renderPrefix, outputPath);
-            return outputPath;
-        }
-        finally
-        {
-            _renderLock.Release();
-        }
-    }
+    public Task<string?> EnsureRenderedImageAsync(AthleteOgPayload payload, CancellationToken ct = default) =>
+        IsConfigured
+            ? _renders.GetAsync($"{payload.InternalSlug}-{payload.LeagueSlug}", payload.Signature, payload, RenderImageAsync, ct)
+            : Task.FromResult<string?>(null);
 
     private async Task RenderImageAsync(AthleteOgPayload payload, string outputPath, CancellationToken ct)
     {
@@ -225,8 +180,8 @@ public sealed class AthleteOgImageService
     {
         image.Mutate(ctx => ShareCardCanvas.DrawPortraitRing(ctx, PortraitCenterX, BodyCenterY, PortraitRadius, RankColor, PortraitRing));
 
-        var profilePath = ResolveProfilePath(payload.ProfilePicUrl);
-        if (!string.IsNullOrWhiteSpace(profilePath) && File.Exists(profilePath))
+        var profilePath = GeneratedImage.PublishedPortrait(_env.WebRootPath, payload.ProfilePicUrl);
+        if (profilePath is not null)
         {
             try
             {
@@ -336,7 +291,7 @@ public sealed class AthleteOgImageService
             description,
             profilePicUrl ?? "",
             profileImageId ?? "",
-            ImageAssetRevision.ForFile(ResolveProfilePath(profilePicUrl)),
+            ImageAssetRevision.ForFile(GeneratedImage.PublishedPortrait(_env.WebRootPath, profilePicUrl)),
             logoTicks.ToString(CultureInfo.InvariantCulture),
             _fonts.Ticks);
 
@@ -691,20 +646,6 @@ public sealed class AthleteOgImageService
         return TryGetDomainContext(context, out _, out _, out _);
     }
 
-    private string? ResolveProfilePath(string? profilePicUrl)
-    {
-        if (string.IsNullOrWhiteSpace(profilePicUrl))
-            return null;
-
-        var relativeUrl = profilePicUrl.Trim();
-        var queryStart = relativeUrl.IndexOf('?');
-        if (queryStart >= 0)
-            relativeUrl = relativeUrl[..queryStart];
-
-        var relative = relativeUrl.TrimStart('/').Replace('/', IOPath.DirectorySeparatorChar);
-        return IOPath.Combine(_env.WebRootPath, relative);
-    }
-
     private static string ResolveLeagueSlugOrDefault(string? rawLeagueContext)
     {
         return LeagueOgImageService.TryNormalizeLeagueSlug(rawLeagueContext, out var normalized)
@@ -717,39 +658,6 @@ public sealed class AthleteOgImageService
         return LeagueOgImageService.TryGetLeagueDisplayName(leagueSlug, out var displayName)
             ? displayName
             : "Ultimate League";
-    }
-
-    private static string BuildRenderPrefix(string internalSlug, string leagueSlug)
-    {
-        return $"{internalSlug}-{leagueSlug}";
-    }
-
-    private void CleanupOldRenders(string renderPrefix, string keepFullPath)
-    {
-        try
-        {
-            var prefix = $"{renderPrefix}-";
-            var keepName = IOPath.GetFileName(keepFullPath);
-            foreach (var file in Directory.EnumerateFiles(_outputDir, $"{prefix}*.png", SearchOption.TopDirectoryOnly))
-            {
-                var fileName = IOPath.GetFileName(file);
-                if (string.Equals(fileName, keepName, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                try
-                {
-                    File.Delete(file);
-                }
-                catch (Exception ex)
-                {
-                    _log.LogDebug(ex, "Failed to delete stale OG render {File}", file);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _log.LogDebug(ex, "Failed to cleanup stale OG renders for {RenderPrefix}", renderPrefix);
-        }
     }
 
     private static string NormalizeContextSlug(string? context)

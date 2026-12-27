@@ -15,10 +15,9 @@ public sealed class HighlightOgImageService(
     IWebHostEnvironment env, IAthleteSnapshotProvider athletes, DatabaseManager db, ILogger<HighlightOgImageService> log)
 {
     // The article route rechecks public visibility. Never expose these through static files.
-    private readonly string _cache = Path.Combine(Path.GetDirectoryName(db.DbPath)!, "highlight-previews");
+    private readonly ShareCardCache _renders = new(Path.Combine(Path.GetDirectoryName(db.DbPath)!, "highlight-previews"), log);
     private readonly Fonts _fonts = GetFonts(env.WebRootPath);
     private readonly string _logo = Path.Combine(env.WebRootPath, "assets", "HdLogo.png");
-    private readonly SemaphoreSlim _renderLock = new(1, 1);
     private readonly FileContentHashCache _hashes = new(StringComparer.Ordinal);
 
     private sealed record Preview(string Title, string Date, string[] Images, bool PosterPair, string Version, SharedHighlight? Event = null);
@@ -35,21 +34,10 @@ public sealed class HighlightOgImageService(
 
     private static string Version(string inputs) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(inputs)))[..24];
 
-    // Only the public snapshot's local, content-addressed portrait is eligible.
-    internal string? PublishedPortrait(string? url)
-    {
-        const string prefix = "/generated/profiles/athletes/";
-        if (url is null || !url.StartsWith(prefix, StringComparison.Ordinal)) return null;
-        var name = url[prefix.Length..].Split('?', 2)[0];
-        if (name.Length == 0 || name.Contains('\\') || Path.GetFileName(name) != name) return null;
-        var path = Path.Combine(env.WebRootPath, "generated", "profiles", "athletes", name);
-        return File.Exists(path) ? path : null;
-    }
-
     private Preview? Plan(SharedHighlight shared)
     {
         if (!_fonts.Exist || !File.Exists(_logo)) return null;
-        var portrait = PublishedPortrait(shared.Actor?.Portrait);
+        var portrait = GeneratedImage.PublishedPortrait(env.WebRootPath, shared.Actor?.Portrait);
         var title = shared.Headline;
         var date = shared.Date + " UTC";
         var inputs = string.Join('\n', "shared-event-v1", shared.Id, title, date, Path.GetFileName(portrait),
@@ -76,7 +64,7 @@ public sealed class HighlightOgImageService(
             var slug = AthleteSlug.Normalize(mention);
             if (portraits.Count == 2 || !seen.Add(slug)) return mention;
             var athlete = athletes.GetAthleteSnapshot(slug) ?? athletes.GetArchivedProfile(slug);
-            if (PublishedPortrait(athlete?["ProfilePic"]?.GetValue<string>()) is { } path) portraits.Add(path);
+            if (GeneratedImage.PublishedPortrait(env.WebRootPath, athlete?["ProfilePic"]?.GetValue<string>()) is { } path) portraits.Add(path);
             return mention;
         });
 
@@ -92,34 +80,10 @@ public sealed class HighlightOgImageService(
     internal Task<string?> EnsureRenderedImageAsync(SharedHighlight shared, CancellationToken ct) =>
         EnsureRenderedImageAsync(Plan(shared), ct);
 
-    private async Task<string?> EnsureRenderedImageAsync(Preview? preview, CancellationToken ct)
-    {
-        if (preview is null) return null;
-        var output = Path.Combine(_cache, preview.Version + ".png");
-        if (File.Exists(output)) return output;
-
-        await _renderLock.WaitAsync(ct);
-        try
-        {
-            if (File.Exists(output)) return output;
-            Directory.CreateDirectory(_cache);
-            var temp = ImageRenderFiles.CreateTempPath(output);
-            try
-            {
-                await RenderAsync(preview, temp, ct);
-                ImageRenderFiles.Publish(temp, output);
-            }
-            finally
-            {
-                ImageRenderFiles.DeleteTemp(temp);
-            }
-            return output;
-        }
-        finally
-        {
-            _renderLock.Release();
-        }
-    }
+    private Task<string?> EnsureRenderedImageAsync(Preview? preview, CancellationToken ct) =>
+        preview is null
+            ? Task.FromResult<string?>(null)
+            : _renders.GetAsync(key: null, preview.Version, preview, RenderAsync, ct);
 
     private async Task RenderAsync(Preview preview, string path, CancellationToken ct)
     {

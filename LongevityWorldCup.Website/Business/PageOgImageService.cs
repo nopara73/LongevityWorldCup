@@ -132,8 +132,7 @@ public sealed class PageOgImageService
     private readonly ILogger<PageOgImageService> _log;
     private readonly string _logoPath;
     private readonly ShareCardCanvas.Fonts _fonts;
-    private readonly string _outputDir;
-    private readonly SemaphoreSlim _renderLock = new(1, 1);
+    private readonly ShareCardCache _renders;
 
     public PageOgImageService(IWebHostEnvironment env, ILogger<PageOgImageService> log)
     {
@@ -141,7 +140,7 @@ public sealed class PageOgImageService
         _log = log;
         _logoPath = IOPath.Combine(_env.WebRootPath, "assets", "HdLogo.png");
         _fonts = ShareCardCanvas.GetFonts(_env.WebRootPath);
-        _outputDir = IOPath.Combine(_env.WebRootPath, "generated", "og", "page");
+        _renders = new(IOPath.Combine(_env.WebRootPath, "generated", "og", "page"), log);
     }
 
     public sealed record PageOgPayload(
@@ -189,47 +188,10 @@ public sealed class PageOgImageService
         return $"{siteBaseUrl}/og/page/{payload.Slug}.png?v={payload.Signature}";
     }
 
-    public async Task<string?> EnsureRenderedImageAsync(PageOgPayload payload, CancellationToken ct = default)
-    {
-        if (!IsConfigured)
-            return null;
-
-        Directory.CreateDirectory(_outputDir);
-        var outputPath = IOPath.Combine(_outputDir, $"{payload.Slug}-{payload.Signature}.png");
-        if (File.Exists(outputPath))
-        {
-            CleanupOldRenders(payload.Slug, outputPath);
-            return outputPath;
-        }
-
-        await _renderLock.WaitAsync(ct);
-        try
-        {
-            if (File.Exists(outputPath))
-            {
-                CleanupOldRenders(payload.Slug, outputPath);
-                return outputPath;
-            }
-
-            var tempPath = ImageRenderFiles.CreateTempPath(outputPath);
-            try
-            {
-                await RenderImageAsync(payload, tempPath, ct);
-                ImageRenderFiles.Publish(tempPath, outputPath);
-            }
-            finally
-            {
-                ImageRenderFiles.DeleteTemp(tempPath);
-            }
-
-            CleanupOldRenders(payload.Slug, outputPath);
-            return outputPath;
-        }
-        finally
-        {
-            _renderLock.Release();
-        }
-    }
+    public Task<string?> EnsureRenderedImageAsync(PageOgPayload payload, CancellationToken ct = default) =>
+        IsConfigured
+            ? _renders.GetAsync(payload.Slug, payload.Signature, payload, RenderImageAsync, ct)
+            : Task.FromResult<string?>(null);
 
     private async Task RenderImageAsync(PageOgPayload payload, string outputPath, CancellationToken ct)
     {
@@ -364,34 +326,6 @@ public sealed class PageOgImageService
         }
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
         return Convert.ToHexString(bytes).ToLowerInvariant()[..12];
-    }
-
-    private void CleanupOldRenders(string slug, string keepFullPath)
-    {
-        try
-        {
-            var prefix = $"{slug}-";
-            var keepName = IOPath.GetFileName(keepFullPath);
-            foreach (var file in Directory.EnumerateFiles(_outputDir, $"{prefix}*.png", SearchOption.TopDirectoryOnly))
-            {
-                var fileName = IOPath.GetFileName(file);
-                if (string.Equals(fileName, keepName, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                try
-                {
-                    File.Delete(file);
-                }
-                catch (Exception ex)
-                {
-                    _log.LogDebug(ex, "Failed to delete stale page OG render {File}", file);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _log.LogDebug(ex, "Failed to cleanup stale page OG renders for {Slug}", slug);
-        }
     }
 
     private static string NormalizeSlug(string slug)
