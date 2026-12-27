@@ -45,43 +45,85 @@ public sealed partial class LongevitymaxxingChallengeService
         update.ExecuteNonQuery();
     }
 
-    internal IReadOnlyList<(string ParticipantId, int ChallengeDay)> GetDailyReminderQueue(DateTimeOffset nowUtc)
-        => _db.Run(sqlite => DueDailyReminders(sqlite, nowUtc, participantId: null)
-            .Select(item => (item.Participant.Id, item.Status.Day)).ToList());
+    private readonly record struct ReminderSchedule(
+        string Id, string TimeZoneId, DateTimeOffset CreatedAtUtc, bool Stopped, bool Inactive);
+
+    private const string ScheduleColumns = "Id, TimeZoneId, CreatedAtUtc, StoppedEmailsAtUtc, ChallengeInactiveAtUtc";
+
+    private static ReminderSchedule ReadSchedule(SqliteDataReader reader)
+        => new(reader.GetString(0), reader.GetString(1), ParseNullableDateTimeOffset(reader.GetString(2))!.Value,
+            !reader.IsDBNull(3) && ParseNullableDateTimeOffset(reader.GetString(3)) is not null,
+            !reader.IsDBNull(4) && ParseNullableDateTimeOffset(reader.GetString(4)) is not null);
+
+    public void ApplyDailyReminderStopRules(DateTimeOffset? nowUtc = null)
+        => PrepareDailyReminderQueue(nowUtc ?? DateTimeOffset.UtcNow);
+
+    // Apply the missed-day rule and build the queue from the same local day.
+    // Only the final eligibility check before sending needs contact details.
+    internal IReadOnlyList<(string ParticipantId, int ChallengeDay)> PrepareDailyReminderQueue(DateTimeOffset nowUtc)
+    {
+        var now = EnsureUtc(nowUtc);
+        var settings = BuildSettings();
+        return _db.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = $"SELECT {ScheduleColumns} FROM LongevitymaxxingParticipants WHERE ConfirmedAtUtc IS NOT NULL;";
+            var schedules = new List<ReminderSchedule>();
+            using (var reader = cmd.ExecuteReader())
+                while (reader.Read())
+                    schedules.Add(ReadSchedule(reader));
+
+            using var query = CreateDailyReminderQuery(sqlite);
+            var queue = new List<(string, int)>();
+            foreach (var participant in schedules)
+            {
+                var status = ReadDailyReminderStatus(query, settings, participant, now);
+                if (status.Inactive && !participant.Inactive)
+                    MarkParticipantInactive(sqlite, participant.Id, now, ChallengeInactiveReasonMissedScoredDays);
+                else if (!status.Inactive && participant.Inactive)
+                    ReactivateParticipantChallenge(sqlite, participant.Id, now);
+
+                if (status.IsDue && !participant.Stopped)
+                    queue.Add((participant.Id, status.Day));
+            }
+            return queue;
+        });
+    }
 
     public IReadOnlyList<LongevitymaxxingReminderCandidate> GetDailyReminderCandidates(DateTimeOffset? nowUtc = null)
         => GetDailyReminderCandidates(nowUtc ?? DateTimeOffset.UtcNow, participantId: null);
 
     internal IReadOnlyList<LongevitymaxxingReminderCandidate> GetDailyReminderCandidates(DateTimeOffset nowUtc, string? participantId)
-        => _db.Run(sqlite => DueDailyReminders(sqlite, nowUtc, participantId)
-            .Select(item => new LongevitymaxxingReminderCandidate(
-                item.Participant.Id,
-                item.Participant.Email,
-                item.Participant.DisplayName,
-                item.Participant.TimeZoneId,
-                item.Participant.AccessToken,
-                item.Participant.StopToken,
-                item.Status.Day,
-                item.Status.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                item.Status.CountsForScore,
-                GetPendingDiscussionDigest(sqlite, item.Participant.Id)))
-            .ToList());
-
-    private IEnumerable<(ParticipantRecord Participant, DailyReminderStatus Status)> DueDailyReminders(
-        SqliteConnection sqlite, DateTimeOffset nowUtc, string? participantId)
     {
         var now = EnsureUtc(nowUtc);
         var settings = BuildSettings();
-        using var query = CreateDailyReminderQuery(sqlite);
-        foreach (var participant in GetConfirmedParticipants(sqlite, transaction: null, participantId))
+        return _db.Run(sqlite =>
         {
-            if (participant.StoppedEmailsAtUtc is not null || participant.ChallengeInactiveAtUtc is not null)
-                continue;
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = $"""
+                SELECT {ScheduleColumns}, Email, DisplayName, AccessToken, StopToken
+                FROM LongevitymaxxingParticipants
+                WHERE ConfirmedAtUtc IS NOT NULL {(participantId is null ? "" : "AND Id = @id")};
+                """;
+            if (participantId is not null)
+                Add(cmd, "@id", participantId);
 
-            var status = ReadDailyReminderStatus(query, settings, participant, now);
-            if (status.IsDue)
-                yield return (participant, status);
-        }
+            using var query = CreateDailyReminderQuery(sqlite);
+            var candidates = new List<LongevitymaxxingReminderCandidate>();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var participant = ReadSchedule(reader);
+                if (participant.Stopped || participant.Inactive) continue;
+                var status = ReadDailyReminderStatus(query, settings, participant, now);
+                if (!status.IsDue) continue;
+
+                candidates.Add(new(participant.Id, reader.GetString(5), reader.GetString(6), participant.TimeZoneId,
+                    reader.GetString(7), reader.GetString(8), status.Day, status.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    status.CountsForScore, GetPendingDiscussionDigest(sqlite, participant.Id)));
+            }
+            return candidates;
+        });
     }
 
     private readonly record struct DailyReminderStatus(
@@ -107,16 +149,17 @@ public sealed partial class LongevitymaxxingChallengeService
     }
 
     private static DailyReminderStatus ReadDailyReminderStatus(
-        SqliteCommand query, ChallengeSettings settings, ParticipantRecord participant, DateTimeOffset now)
+        SqliteCommand query, ChallengeSettings settings, ReminderSchedule participant, DateTimeOffset now)
     {
-        var localNow = TimeZoneInfo.ConvertTime(now, ResolveTimeZone(participant.TimeZoneId));
+        var zone = ResolveTimeZone(participant.TimeZoneId);
+        var localNow = TimeZoneInfo.ConvertTime(now, zone);
         var reachedReminderHour = localNow.Hour >= settings.DailyReminderHourLocal;
         // A catch-up can reactivate a participant even before the next reminder.
-        if (!reachedReminderHour && participant.ChallengeInactiveAtUtc is null)
+        if (!reachedReminderHour && !participant.Inactive)
             return default;
 
         var target = DateOnly.FromDateTime(localNow.DateTime).AddDays(-1);
-        var joined = GetJoinedLocalDate(participant);
+        var joined = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(participant.CreatedAtUtc, zone).DateTime);
         if (target < joined || DayFromDate(settings, target) is not { } day)
             return default;
 
@@ -229,24 +272,6 @@ public sealed partial class LongevitymaxxingChallengeService
             _ => throw new InvalidOperationException($"Unknown discussion activity kind '{value}'.")
         };
 
-    public void ApplyDailyReminderStopRules(DateTimeOffset? nowUtc = null)
-    {
-        var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        var settings = BuildSettings();
-        _db.Run(sqlite =>
-        {
-            using var query = CreateDailyReminderQuery(sqlite);
-            foreach (var participant in GetConfirmedParticipants(sqlite, transaction: null))
-            {
-                var status = ReadDailyReminderStatus(query, settings, participant, now);
-                if (status.Inactive && participant.ChallengeInactiveAtUtc is null)
-                    MarkParticipantInactive(sqlite, participant.Id, now, ChallengeInactiveReasonMissedScoredDays);
-                else if (!status.Inactive && participant.ChallengeInactiveAtUtc is not null)
-                    ReactivateParticipantChallenge(sqlite, participant.Id, now);
-            }
-        });
-    }
-
     private void ReactivateMissedDayInactiveParticipantIfCaughtUp(ParticipantRecord participant, DateTimeOffset now)
     {
         if (participant.ChallengeInactiveAtUtc is null)
@@ -255,7 +280,9 @@ public sealed partial class LongevitymaxxingChallengeService
         _db.Run(sqlite =>
         {
             using var query = CreateDailyReminderQuery(sqlite);
-            if (!ReadDailyReminderStatus(query, BuildSettings(), participant, now).Inactive)
+            var schedule = new ReminderSchedule(participant.Id, participant.TimeZoneId, participant.CreatedAtUtc,
+                participant.StoppedEmailsAtUtc is not null, Inactive: true);
+            if (!ReadDailyReminderStatus(query, BuildSettings(), schedule, now).Inactive)
                 ReactivateParticipantChallenge(sqlite, participant.Id, now);
         });
     }
@@ -312,7 +339,16 @@ public sealed partial class LongevitymaxxingChallengeService
     public IReadOnlyList<LongevitymaxxingChallengeStartCandidate> GetChallengeStartCandidates(DateTimeOffset? nowUtc = null)
         => GetChallengeStartCandidates(nowUtc, participantId: null);
 
+    internal IReadOnlyList<string> GetChallengeStartQueue(DateTimeOffset nowUtc)
+        => ReadChallengeStarts(nowUtc, null, "Id", reader => reader.GetString(0));
+
     internal IReadOnlyList<LongevitymaxxingChallengeStartCandidate> GetChallengeStartCandidates(DateTimeOffset? nowUtc, string? participantId)
+        => ReadChallengeStarts(nowUtc, participantId, "Id, Email, DisplayName, TimeZoneId, AccessToken, StopToken",
+            reader => new LongevitymaxxingChallengeStartCandidate(reader.GetString(0), reader.GetString(1),
+                reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5)));
+
+    private IReadOnlyList<T> ReadChallengeStarts<T>(
+        DateTimeOffset? nowUtc, string? participantId, string columns, Func<SqliteDataReader, T> read)
     {
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var settings = BuildSettings();
@@ -324,7 +360,7 @@ public sealed partial class LongevitymaxxingChallengeService
         {
             using var cmd = sqlite.CreateCommand();
             cmd.CommandText = $"""
-                SELECT Id, Email, DisplayName, TimeZoneId, AccessToken, StopToken
+                SELECT {columns}
                 FROM LongevitymaxxingParticipants p
                 WHERE ConfirmedAtUtc IS NOT NULL
                   {(participantId is null ? "" : "AND p.Id = @id")}
@@ -336,11 +372,10 @@ public sealed partial class LongevitymaxxingChallengeService
                 """;
             if (participantId is not null)
                 Add(cmd, "@id", participantId);
-            var candidates = new List<LongevitymaxxingChallengeStartCandidate>();
+            var candidates = new List<T>();
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
-                candidates.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2),
-                    reader.GetString(3), reader.GetString(4), reader.GetString(5)));
+                candidates.Add(read(reader));
             return candidates;
         });
     }

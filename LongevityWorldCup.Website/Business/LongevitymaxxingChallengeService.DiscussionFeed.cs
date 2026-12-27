@@ -22,7 +22,7 @@ public sealed partial class LongevitymaxxingChallengeService
 
         return _db.Run(sqlite =>
         {
-            var viewer = string.IsNullOrWhiteSpace(request.AccessToken) ? null : RequireParticipantByAccessToken(request.AccessToken).Id;
+            var viewer = string.IsNullOrWhiteSpace(request.AccessToken) ? null : RequireParticipantId(sqlite, request.AccessToken);
             return BuildDiscussionFeedWindow(viewer, now, DiscussionFeedPageSize, before);
         });
     }
