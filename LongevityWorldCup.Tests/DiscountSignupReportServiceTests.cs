@@ -177,6 +177,23 @@ public sealed class DiscountSignupReportServiceTests
     }
 
     [Fact]
+    public async Task AmbiguousDisplayNamesDoNotGrantAcceptanceToAnUnmatchedSignup()
+    {
+        using var fixture = DiscountReportFixture.Create();
+        foreach (var slug in new[] { "alex_one", "alex_two" })
+            fixture.Athletes.Snapshot.Add(new JsonObject { ["AthleteSlug"] = slug, ["DisplayName"] = "Alex" });
+        await fixture.Service.RecordApplicationAsync(Signup("unknown") with { DisplayName = "Alex" });
+        await fixture.Service.RecordApplicationAsync(Signup("known") with { DisplayName = "Alex", ExpectedAthleteSlug = "alex-two" });
+
+        var result = await fixture.Service.SendPreviousMonthReportAsync(Submitted.AddMonths(1));
+
+        Assert.Equal(1, result.AcceptedCount);
+        var body = Assert.Single(fixture.Email.Sent).Body;
+        Assert.Contains("accepted as alex_two", body);
+        Assert.DoesNotContain("accepted as alex_one", body);
+    }
+
+    [Fact]
     public async Task DiagnosticsExcludeInvoiceDetailsAndReportRecipients()
     {
         using var fixture = DiscountReportFixture.Create();

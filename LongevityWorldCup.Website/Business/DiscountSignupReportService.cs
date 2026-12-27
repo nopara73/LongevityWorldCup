@@ -645,7 +645,7 @@ public sealed class DiscountSignupReportService : IDisposable
 
     private static DiscountSignupReportRow BuildReportRow(
         DiscountSignupStoredApplication record,
-        IReadOnlyDictionary<string, AcceptedAthlete> acceptedIndex)
+        IReadOnlyDictionary<string, string?> acceptedIndex)
     {
         var accepted = TryFindAcceptedAthlete(record, acceptedIndex);
         var isPaid = record.PaidAtUtc.HasValue || record.PaidAmount.GetValueOrDefault() > 0m;
@@ -664,7 +664,7 @@ public sealed class DiscountSignupReportService : IDisposable
             paymentAmount,
             paymentCurrency,
             accepted is not null,
-            accepted?.Slug,
+            accepted,
             record.InvoiceStatus,
             record.InvoiceAdditionalStatus,
             record.PaymentRequired);
@@ -747,65 +747,37 @@ public sealed class DiscountSignupReportService : IDisposable
         return string.Join(", ", totals.Select(t => $"{t.Currency} {FormatDecimal(t.Amount)}"));
     }
 
-    private static IReadOnlyDictionary<string, AcceptedAthlete> BuildAcceptedAthleteIndex(JsonArray athleteSnapshot)
+    private static IReadOnlyDictionary<string, string?> BuildAcceptedAthleteIndex(JsonArray athleteSnapshot)
     {
-        var accepted = new Dictionary<string, AcceptedAthlete>(StringComparer.OrdinalIgnoreCase);
-
+        var accepted = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var athlete in athleteSnapshot.OfType<JsonObject>())
         {
-            var slug = GetString(athlete, "AthleteSlug");
-            if (string.IsNullOrWhiteSpace(slug))
-                continue;
-
-            var row = new AcceptedAthlete(slug.Trim(), GetString(athlete, "Name"), GetString(athlete, "DisplayName"));
-            AddAcceptedKey(accepted, $"slug:{NormalizeSlug(row.Slug)}", row);
-            AddAcceptedKey(accepted, $"name:{NormalizeIdentity(row.Name)}", row);
-            AddAcceptedKey(accepted, $"name:{NormalizeIdentity(row.DisplayName)}", row);
+            var slug = TrimToNull(GetString(athlete, "AthleteSlug"));
+            if (slug is null) continue;
+            Add("slug:", slug.Replace('-', '_'), slug);
+            Add("name:", GetString(athlete, "Name"), slug);
+            Add("name:", GetString(athlete, "DisplayName"), slug);
         }
-
         return accepted;
+
+        void Add(string prefix, string? identity, string slug)
+        {
+            if (string.IsNullOrWhiteSpace(identity)) return;
+            var key = prefix + identity.Trim();
+            // Never let roster order break a tie between two different people.
+            if (!accepted.TryAdd(key, slug) && accepted[key] != slug) accepted[key] = null;
+        }
     }
 
-    private static AcceptedAthlete? TryFindAcceptedAthlete(
-        DiscountSignupStoredApplication record,
-        IReadOnlyDictionary<string, AcceptedAthlete> acceptedIndex)
+    private static string? TryFindAcceptedAthlete(
+        DiscountSignupStoredApplication record, IReadOnlyDictionary<string, string?> accepted)
     {
-        var slug = NormalizeSlug(record.ExpectedAthleteSlug);
-        if (!string.IsNullOrWhiteSpace(slug) && acceptedIndex.TryGetValue($"slug:{slug}", out var bySlug))
-            return bySlug;
-
-        var name = NormalizeIdentity(record.ApplicantName);
-        if (!string.IsNullOrWhiteSpace(name) && acceptedIndex.TryGetValue($"name:{name}", out var byName))
-            return byName;
-
-        var displayName = NormalizeIdentity(record.DisplayName);
-        if (!string.IsNullOrWhiteSpace(displayName) && acceptedIndex.TryGetValue($"name:{displayName}", out var byDisplayName))
-            return byDisplayName;
-
-        return null;
-    }
-
-    private static void AddAcceptedKey(Dictionary<string, AcceptedAthlete> accepted, string key, AcceptedAthlete row)
-    {
-        if (string.IsNullOrWhiteSpace(key) || key.EndsWith(':'))
-            return;
-
-        accepted.TryAdd(key, row);
-    }
-
-    private static string NormalizeSlug(string? value)
-    {
-        return string.IsNullOrWhiteSpace(value)
-            ? ""
-            : value.Trim().Replace('-', '_').ToLowerInvariant();
-    }
-
-    private static string NormalizeIdentity(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return "";
-
-        return value.Trim().ToLowerInvariant();
+        var slug = record.ExpectedAthleteSlug?.Trim().Replace('-', '_');
+        if (accepted.TryGetValue("slug:" + slug, out var exact)) return exact;
+        var name = accepted.GetValueOrDefault("name:" + record.ApplicantName?.Trim());
+        var display = accepted.GetValueOrDefault("name:" + record.DisplayName?.Trim());
+        if (name is not null && display is not null && name != display) return null;
+        return name ?? display;
     }
 
     private static string? GetString(JsonObject obj, string propertyName)
@@ -867,8 +839,6 @@ public sealed class DiscountSignupReportService : IDisposable
     {
         cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
     }
-
-    private sealed record AcceptedAthlete(string Slug, string? Name, string? DisplayName);
 }
 
 public sealed record DiscountSignupApplication(
