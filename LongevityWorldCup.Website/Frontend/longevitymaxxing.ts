@@ -4709,7 +4709,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         tooltip.hidden = true;
         document.body.append(tooltip);
         let tooltipOwner: HTMLElement | null = null;
-        let ownerInView = false;
+        let ownerInViewAt: number | null = null;
         const hideTooltip = () => {
             tooltipResize.disconnect();
             tooltip.hidden = true;
@@ -4735,7 +4735,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (!owner) return;
             hideTooltip();
             tooltipOwner = owner;
-            ownerInView = true;
+            ownerInViewAt = window.scrollY;
             tooltip.textContent = owner.dataset.discussionExactTime || "";
             owner.setAttribute("aria-describedby", tooltip.id);
             tooltip.hidden = false;
@@ -4760,12 +4760,23 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             // Resize sees the new layout, where the date may already be off screen.
             // Preserve a visible date without undoing a deliberate scroll away.
             if (event.type === "scroll") {
-                const bounds = tooltipOwner.getBoundingClientRect();
-                ownerInView = bounds.top < innerHeight && bounds.bottom > 0;
-            } else if (ownerInView) {
-                tooltipOwner.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+                // A scroll queued by focus can arrive after resize, with the
+                // same scroll position but a different layout.
+                if (window.scrollY !== ownerInViewAt) {
+                    const bounds = tooltipOwner.getBoundingClientRect();
+                    ownerInViewAt = bounds.top < innerHeight && bounds.bottom > 0 ? window.scrollY : null;
+                }
+                placeTooltip();
+                return;
             }
-            placeTooltip();
+            // The mobile standings rebuild and pending scroll events both run
+            // after resize. Use the final layout and the reader's latest position.
+            const owner = tooltipOwner;
+            requestAnimationFrame(() => {
+                if (tooltipOwner !== owner || document.activeElement !== owner) return;
+                if (ownerInViewAt !== null) owner.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+                placeTooltip();
+            });
         };
         window.addEventListener("scroll", repositionTooltip, true);
         window.addEventListener("resize", repositionTooltip);
