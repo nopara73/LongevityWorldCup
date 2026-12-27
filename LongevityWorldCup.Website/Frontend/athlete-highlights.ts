@@ -15,6 +15,36 @@
     let generation = 0;
     let waiting: IntersectionObserver | null = null;
 
+    // The profile scrolls inside the dialog. On an uncached Back, its story
+    // is still hidden when the browser would normally restore the scroll.
+    type StoryReturn = { slug: string; href: string; more: boolean; top: number };
+
+    function readReturn(): StoryReturn | null {
+        const visit = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+        if (visit?.type !== "back_forward") return null;
+        if (history.state?.storyReturn) return history.state.storyReturn;
+        // WebKit can restore the entry without history.state. Never borrow a
+        // position from another visit, even to the same athlete.
+        const key = window.navigation?.currentEntry?.key;
+        if (!key) return null;
+        try {
+            const saved = JSON.parse(sessionStorage.getItem("athleteStoryReturn") || "null");
+            return saved?.key === key ? saved.storyReturn : null;
+        } catch { return null; }
+    }
+
+    let returning = readReturn();
+    if (returning) {
+        const controller = new AbortController();
+        const cancel = () => {
+            returning = null;
+            controller.abort();
+        };
+        for (const type of ["pointerdown", "wheel", "keydown", "touchstart", "pagehide"]) {
+            window.addEventListener(type, cancel, { capture: true, passive: true, signal: controller.signal });
+        }
+    }
+
     function section(): HTMLElement | null {
         return document.getElementById("athleteHighlights");
     }
@@ -82,7 +112,7 @@
         const scroller = host.closest<HTMLElement>(".modal-content");
         const marks = ["athlete-biomarkers", "athlete-proofs"].map(id => document.getElementById(id))
             .filter((mark): mark is HTMLElement => !!mark && mark.getClientRects().length > 0);
-        if (!marks.length || typeof IntersectionObserver !== "function") {
+        if (returning?.slug === slug || !marks.length || typeof IntersectionObserver !== "function") {
             void tell(slug, token);
             return;
         }
@@ -152,6 +182,19 @@
         const before = below?.getBoundingClientRect().top ?? 0;
         const reading = !!scroller && !!below && before < scroller.getBoundingClientRect().bottom;
         host.hidden = false;
+        if (returning?.slug === slug && scroller && !scroller.classList.contains("guess-mode")) {
+            const saved = returning;
+            returning = null;
+            const link = [...host.querySelectorAll<HTMLAnchorElement>("a[href]")].find(a =>
+                a.href === saved.href && a.classList.contains("athlete-highlights-more-link") === saved.more)
+                ?? host.querySelector<HTMLElement>(".events-recovery button, .athlete-highlights-head");
+            if (link) {
+                link.focus({ preventScroll: true });
+                scroller.scrollBy({ top: link.getBoundingClientRect().top - saved.top, behavior: "instant" });
+                link.scrollIntoView({ block: "nearest", behavior: "instant" });
+                return;
+            }
+        }
         if (scroller && below && reading) {
             const moved = below.getBoundingClientRect().top - before;
             if (Math.abs(moved) > 0.5) scroller.scrollTop += moved;
@@ -162,6 +205,20 @@
     function openMoment(event: MouseEvent): void {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.defaultPrevented) return;
         const target = event.target instanceof Element ? event.target : null;
+        const link = target?.closest<HTMLAnchorElement>("#athleteHighlights a[href^='/events?']");
+        if (link) {
+            const storyReturn: StoryReturn = {
+                slug: history.state?.athlete, href: link.href, more: link.classList.contains("athlete-highlights-more-link"),
+                top: link.getBoundingClientRect().top
+            };
+            history.replaceState({ ...history.state, storyReturn }, "");
+            const key = window.navigation?.currentEntry?.key;
+            if (key) {
+                try { sessionStorage.setItem("athleteStoryReturn", JSON.stringify({ key, storyReturn })); }
+                catch { /* The history entry is sufficient in most browsers. */ }
+            }
+            return;
+        }
         const row = target?.closest<HTMLTableRowElement>("#athleteHighlights tr.main-row");
         if (!row || target?.closest("a, button, .badge-class, .custom-event-details")) return;
         if (window.getSelection()?.toString()) return;

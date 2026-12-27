@@ -108,6 +108,26 @@ public sealed class UiInteractionBrowserTests(
         await Assertions.Expect(page.Locator("#eventsTable")).ToHaveCountAsync(1);
     }
 
+    [Theory]
+    [InlineData(390, ".event-stamp-link")]
+    [InlineData(1440, ".athlete-highlights-head")]
+    public async Task AthleteHighlights_BackRestoresTheStoryLinkInsideTheProfile(int width, string selector)
+    {
+        await using var context = await NewContextAsync(width);
+        await RouteRivalEventAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/michael-lustgarten");
+        await RevealAthleteStoryAsync(page);
+        var link = page.Locator("#athleteHighlights " + selector);
+        await link.FocusAsync();
+        await link.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#events-root tr[data-event-id=rival]")).ToBeVisibleAsync();
+
+        await page.GoBackAsync();
+        await Assertions.Expect(link).ToBeFocusedAsync();
+        await Assertions.Expect(link).ToBeInViewportAsync(new() { Ratio = 1 });
+    }
+
     [Fact]
     public async Task AthleteHighlights_TiedAwardsKeepTheirDirectionDayAndDestination()
     {
