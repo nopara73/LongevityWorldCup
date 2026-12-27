@@ -351,7 +351,8 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     let closing = false;
     function syncCollection() {
         const shelf = dialog.querySelector<HTMLElement>('.am-shelf');
-        if (!shelf || !profile) return;
+        // Forward may reopen a story from a different filter than the mounted shelf.
+        if (!shelf || !profile || shelf.dataset.format !== state?.filter) return;
         select(shelf,'.am-top p').innerHTML = progress(stories,profile.isNew);
         for (const row of shelf.querySelectorAll<HTMLElement>('.am-items button')) {
             markStory(row,list[Number(row.dataset.index)]!,profile.isNew);
@@ -729,10 +730,14 @@ function browse(root: HTMLElement, stories: Story[]) {
         const page = history.state?.mediaPage;
         const direct = location.hash.startsWith('#story/');
         const target = direct ? page?.section || '' : location.hash;
-        // Keep the original card in the DOM so closing the viewer restores focus.
-        if (section !== target) {
+        const saved = page?.section === target ? page : undefined;
+        // Back can change a search before Forward reopens a story in the same section.
+        // Keep the original card for focus only when its collection is still current.
+        const changed = saved && (saved.search !== field.value || saved.filter !== filter ||
+            saved.collection !== collection || saved.language !== language || saved.limit !== limit ||
+            saved.featured !== featured || saved.expanded !== !refine.hidden);
+        if (section !== target || changed) {
             section = target;
-            const saved = page?.section === target ? page : undefined;
             field.value = saved?.search ?? '';
             filter = saved?.filter ?? 'all';
             collection = saved?.collection ?? 'all';

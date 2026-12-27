@@ -66,6 +66,15 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(page.Locator(".am-detail .am-type")).ToHaveTextAsync("audio");
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator(".am-shelf [data-filter=listen]")).ToHaveAttributeAsync("aria-pressed", "true");
+
+        // Forward should read the audio story even though the shelf now has more rows.
+        var all = page.Locator(".am-shelf [data-filter=all]");
+        await all.ClickAsync();
+        await page.GoForwardAsync();
+        await Assertions.Expect(page.Locator(".am-detail .am-type")).ToHaveTextAsync("audio");
+        await page.GoBackAsync();
+        await Assertions.Expect(all).ToBeVisibleAsync();
+        await Assertions.Expect(all).ToHaveAttributeAsync("aria-pressed", "true");
     }
 
     [Fact]
@@ -164,6 +173,34 @@ public sealed class AthleteMediaBrowserTests(
         await page.Locator("#am-selection .am-circle").ClickAsync();
         await Assertions.Expect(search).ToHaveValueAsync("helstab");
         await Assertions.Expect(page.Locator("#am-results a")).ToHaveCountAsync(1);
+    }
+
+    [Fact]
+    public async Task ForwardReopensTheStoryAfterChangingTheSearchOnThePreviousPage()
+    {
+        await using var context = await ContextAsync(390);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/stories");
+        var search = page.Locator(".am-search input");
+        await search.FillAsync("Helstab");
+        var first = page.Locator(".am-card").First;
+        var title = await first.Locator("strong").InnerTextAsync();
+        await first.ClickAsync();
+        var heading = page.Locator(".am-detail h2");
+        await Assertions.Expect(heading).ToHaveTextAsync(title);
+        await page.GoBackAsync();
+        await Assertions.Expect(heading).ToHaveCountAsync(0);
+        await search.FillAsync("Dave Pascoe");
+        var other = await first.Locator("strong").InnerTextAsync();
+        Assert.NotEqual(title, other);
+
+        await page.GoForwardAsync();
+        await Assertions.Expect(heading).ToHaveTextAsync(title);
+        await Assertions.Expect(search).ToHaveValueAsync("Helstab");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(heading).ToHaveCountAsync(0);
+        await Assertions.Expect(search).ToHaveValueAsync("Dave Pascoe");
+        await Assertions.Expect(first.Locator("strong")).ToHaveTextAsync(other);
     }
 
     [Theory]
