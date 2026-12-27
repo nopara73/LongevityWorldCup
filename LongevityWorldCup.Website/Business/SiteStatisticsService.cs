@@ -354,7 +354,9 @@ public sealed partial class SiteStatisticsService : IHostedService
                     FirstUtmCampaign = CASE WHEN SiteStatisticSessions.FirstTouchCaptured = 0 AND excluded.FirstTouchCaptured = 1 THEN excluded.FirstUtmCampaign ELSE SiteStatisticSessions.FirstUtmCampaign END,
                     FirstUtmTerm = CASE WHEN SiteStatisticSessions.FirstTouchCaptured = 0 AND excluded.FirstTouchCaptured = 1 THEN excluded.FirstUtmTerm ELSE SiteStatisticSessions.FirstUtmTerm END,
                     FirstUtmContent = CASE WHEN SiteStatisticSessions.FirstTouchCaptured = 0 AND excluded.FirstTouchCaptured = 1 THEN excluded.FirstUtmContent ELSE SiteStatisticSessions.FirstUtmContent END,
-                    FirstTouchCaptured = max(SiteStatisticSessions.FirstTouchCaptured, excluded.FirstTouchCaptured);
+                    FirstTouchCaptured = max(SiteStatisticSessions.FirstTouchCaptured, excluded.FirstTouchCaptured)
+                WHERE excluded.FirstSeenAtUtc < SiteStatisticSessions.FirstSeenAtUtc
+                   OR (SiteStatisticSessions.FirstTouchCaptured = 0 AND excluded.FirstTouchCaptured = 1);
                 """;
             var sessionHashParam = sessionCmd.Parameters.Add("@sessionHash", SqliteType.Text);
             var firstSeenParam = sessionCmd.Parameters.Add("@firstSeen", SqliteType.Text);
@@ -403,9 +405,8 @@ public sealed partial class SiteStatisticsService : IHostedService
             var source = cmd.Parameters.Add("@source", SqliteType.Text);
             var metadata = cmd.Parameters.Add("@metadata", SqliteType.Text);
 
-            foreach (var item in events)
+            void UpdateSession(QueuedSiteStatisticEvent item)
             {
-                ct.ThrowIfCancellationRequested();
                 sessionHashParam.Value = item.SessionHash;
                 firstSeenParam.Value = item.OccurredAtUtc;
                 landingRouteParam.Value = item.LandingRoute ?? (object)DBNull.Value;
@@ -419,6 +420,21 @@ public sealed partial class SiteStatisticsService : IHostedService
                 firstUtmContentParam.Value = item.FirstUtmContent ?? (object)DBNull.Value;
                 hasExplicitFirstTouchParam.Value = item.HasExplicitFirstTouch ? 1 : 0;
                 sessionCmd.ExecuteNonQuery();
+            }
+
+            // Only earlier timestamps and the first explicit browser touch can
+            // change a session. SQLite applies the same guard across batches.
+            var written = new Dictionary<string, QueuedSiteStatisticEvent>(events.Count, StringComparer.Ordinal);
+            foreach (var item in events)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!written.TryGetValue(item.SessionHash, out var prior) ||
+                    string.CompareOrdinal(item.OccurredAtUtc, prior.OccurredAtUtc) < 0 ||
+                    (item.HasExplicitFirstTouch && !prior.HasExplicitFirstTouch))
+                {
+                    UpdateSession(item);
+                    written[item.SessionHash] = item;
+                }
 
                 id.Value = item.Id;
                 occurred.Value = item.OccurredAtUtc;
