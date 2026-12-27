@@ -10,6 +10,7 @@ public sealed class PublicContentFreshness(
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private readonly object _gate = new();
     private int _scanRequested = 1;
+    private IReadOnlyDictionary<string, string>? _observed;
     private IReadOnlyDictionary<string, DateTimeOffset?> _dates = revisions.GetChangeDates("page:");
 
     public DateTime? GetLastModifiedUtc(string path)
@@ -59,8 +60,10 @@ public sealed class PublicContentFreshness(
 
     private void RefreshCore(CancellationToken cancellationToken)
     {
-        var hashes = content.Build(cancellationToken, trackEveryPublicChange: true)
-            .ToDictionary(pair => "page:" + pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        var scan = content.Build(cancellationToken, trackEveryPublicChange: true);
+        if (ReferenceEquals(_observed, scan)) return;
+        var hashes = scan.ToDictionary(pair => "page:" + pair.Key, pair => pair.Value, StringComparer.Ordinal);
         Volatile.Write(ref _dates, revisions.Observe(hashes, _clock.GetUtcNow(), completePrefix: "page:"));
+        _observed = scan; // Only after a successful save. Failed observations must be retried.
     }
 }
