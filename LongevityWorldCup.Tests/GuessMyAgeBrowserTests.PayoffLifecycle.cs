@@ -27,6 +27,8 @@ public sealed partial class GuessMyAgePayoffBrowserTests
         await page.Clock.RunForAsync(700);
         var moving = page.Locator("#gmaRealBubble.is-travelling");
         Assert.Equal(1, await moving.CountAsync());
+        const string thumbFace = "bubble => getComputedStyle(bubble, '::before').content";
+        Assert.Equal("\"🤔\"", await moving.EvaluateAsync<string>(thumbFace));
         // Every result for 54 starts with the same downward sweep, even a bullseye.
         Assert.InRange(int.Parse(await moving.InnerTextAsync()), 19, 53);
         Assert.Equal(0, await page.Locator(".gma-miss-icon, .gma-miss-scene, .gma-reaction, .gma-pop-banner, [data-gma-reaction]").CountAsync());
@@ -37,6 +39,7 @@ public sealed partial class GuessMyAgePayoffBrowserTests
         Assert.Equal("Your guess: 54.", await page.Locator("#gmaStatus").TextContentAsync());
 
         await AdvanceRevealUntilAsync(page, "() => !!document.querySelector('#gmaRealBubble.is-settled')");
+        Assert.Equal("none", await page.Locator("#gmaRealBubble").EvaluateAsync<string>(thumbFace));
         Assert.Equal(actual.ToString(), await page.Locator("#gmaRealBubble").TextContentAsync());
         Assert.Contains($"Actual age: {actual}. Your guess: 54.", await page.Locator("#gmaStatus").TextContentAsync());
         if (reward != null)
