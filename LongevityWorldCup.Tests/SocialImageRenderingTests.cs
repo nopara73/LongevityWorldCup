@@ -59,12 +59,24 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     }
 
     [Fact]
-    public async Task CustomEventAutoposterImage_RenderAsPngCanvas()
+    public async Task CustomEventAutoposterImage_PreviewMatchesPublishedMentions()
     {
         var factory = sharedFactory;
         var images = factory.Services.GetRequiredService<CustomEventImageService>();
 
-        await AssertPngCanvasAsync(await images.RenderToStreamAsync("Season update\nLongevity World Cup athletes keep pushing biological age sport forward."));
+        var directory = factory.Services.GetRequiredService<AthleteDataService>().GetSocialDirectory();
+        var athlete = directory.Athletes.First(a => a.XHandle is not null &&
+            a.XHandle != SocialContactParser.TryBuildMention(a.MediaContact, SocialPlatform.X));
+        const string title = "Season update";
+        var content = $"[mention]({athlete.Slug}) made the podium.";
+        using var published = await images.RenderToStreamAsync($"{title}\n\n{content}", directory.NameForX);
+        Assert.NotNull(published);
+
+        using var client = factory.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/custom-event-preview/image", new { title, content, platform = "x" });
+        response.EnsureSuccessStatusCode();
+        Assert.Equal(published.ToArray(), await response.Content.ReadAsByteArrayAsync());
+        await AssertPngCanvasAsync(await response.Content.ReadAsStreamAsync());
     }
 
     [Fact]
@@ -72,15 +84,17 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     {
         var images = sharedFactory.Services.GetRequiredService<CustomEventImageService>();
         var id = Guid.NewGuid().ToString("N");
-        const string announcement = "Season update\n[mention](test_athlete) made the podium.";
-        var first = await images.RenderAsync(id, announcement, _ => "Sample Athlete");
+        // Only the surname changes. It must render distinctly even when the caption overflows.
+        var announcement = "[mention](test_athlete)\n\n" + string.Join("\n", Enumerable.Repeat("A new result on the leaderboard.", 23));
+        var first = await images.RenderAsync(id, announcement, _ => "王小明");
         Assert.NotNull(first);
         var original = await File.ReadAllBytesAsync(first.Value.FullPath);
-        var next = await images.RenderAsync(id, announcement, _ => "@sample");
+        var next = await images.RenderAsync(id, announcement, _ => "李小明");
         Assert.NotNull(next);
         Assert.NotEqual(first.Value.PublicUrl, next.Value.PublicUrl);
         Assert.Equal(original, await File.ReadAllBytesAsync(first.Value.FullPath));
-        Assert.Equal(first, await images.RenderAsync(id, announcement, _ => "Sample Athlete"));
+        var withTrailingSpaces = announcement.Replace(".\n", ".  \n");
+        Assert.Equal(first, await images.RenderAsync(id, withTrailingSpaces, _ => "王小明"));
 
         using var client = sharedFactory.CreateClient();
         foreach (var asset in new[] { first.Value, next.Value })

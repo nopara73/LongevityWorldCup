@@ -247,13 +247,14 @@ public sealed class AthletePublicationTests
         var next = tomorrow.Athletes.Single(a => a.Row.Slug == first.Row.Slug);
         Assert.True(next.Stats.ChronoAge > first.Stats.ChronoAge);
         var directory = tomorrow.Standings.SocialDirectory;
-        var social = directory.Single(row => row.Slug == first.Row.Slug);
+        var social = directory.Athletes.Single(row => row.Slug == first.Row.Slug);
         Assert.Equal(next.Row.Rank, social.CurrentRank);
         Assert.Equal(Math.Round(next.Stats.ChronoAge!.Value, 2), social.ChronoAge);
         var images = factory.Services.GetRequiredService<AthleteOgImageService>();
         Assert.True(images.TryGetCurrentPayload(tomorrow, next.Row.Slug, null, out var originalCard));
 
-        Assert.Same(directory, athletes.GetAthletesForX());
+        Assert.Same(directory, athletes.GetSocialDirectory());
+        Assert.Same(directory.Athletes, athletes.GetAthletesForX());
         athletes.UpdateAthletesJsonInPlace(row =>
         {
             if (row["AthleteSlug"]?.GetValue<string>() == first.Row.Slug) row["DisplayName"] = "Updated name";
@@ -262,7 +263,7 @@ public sealed class AthletePublicationTests
         Assert.Same(revised, source.GetLeaderboardIfChanged(tomorrow.AsOf, tag).Board);
         Assert.Equal("Updated name", revised.Athletes.Single(a => a.Row.Slug == first.Row.Slug).Row.DisplayName);
         Assert.NotEqual("Updated name", next.Source["DisplayName"]?.GetValue<string>());
-        Assert.Equal("Updated name", revised.Standings.SocialDirectory.Single(row => row.Slug == first.Row.Slug).Name);
+        Assert.Equal("Updated name", revised.Standings.SocialDirectory.DisplayName(first.Row.Slug));
         Assert.NotEqual("Updated name", social.Name);
         Assert.True(images.TryGetCurrentPayload(revised, next.Row.Slug, null, out var updatedCard));
         Assert.Equal("Updated name", updatedCard.Name);

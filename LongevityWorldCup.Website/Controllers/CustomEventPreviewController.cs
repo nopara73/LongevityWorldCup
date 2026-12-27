@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http.Timeouts;
@@ -50,22 +49,17 @@ public sealed class CustomEventPreviewController(
         var rawText = string.IsNullOrWhiteSpace(content)
             ? title
             : $"{title}\n\n{content}";
-        var plan = platform switch
+        var directory = _athletes.GetSocialDirectory();
+        Func<string, string> resolveName = platform switch
         {
-            SocialPlatform.Telegram => TelegramAnnouncementService.BuildCustomPlan(
-                new EventItem("preview", EventType.CustomEvent, rawText, DateTime.UtcNow, 15, true), slug => ResolveMention(slug, platform)),
-            SocialPlatform.X => XCustomEventPost.BuildPlan("preview", rawText, slug => ResolveMention(slug, platform)),
-            SocialPlatform.Threads => CustomEventSocialComposer.BuildThreadsPlan("preview", rawText, slug => ResolveMention(slug, platform), includeEventUrl: true),
-            _ => CustomEventSocialComposer.BuildPlan("preview", rawText, platform switch
-            {
-                SocialPlatform.Bluesky => 300,
-                SocialPlatform.Facebook => 63206,
-                _ => 500
-            })
+            SocialPlatform.X => directory.NameForX,
+            SocialPlatform.Threads => directory.NameForThreads,
+            _ => directory.DisplayName
         };
         var stream = platform == SocialPlatform.Instagram
-            ? await instagramImages.RenderAsync(InstagramVisual.ForCustom(rawText, slug => ResolveMention(slug, platform)), ct)
-            : await _images.RenderToStreamAsync(rawText, slug => ResolveMention(slug, platform), ct, useLinkedArtwork: plan.Mode == CustomEventPostMode.Artwork);
+            ? await instagramImages.RenderAsync(InstagramVisual.ForCustom(rawText, resolveName), ct)
+            : await _images.RenderToStreamAsync(rawText, resolveName, ct, useLinkedArtwork:
+                PreviewPlan(platform, rawText, resolveName).Mode == CustomEventPostMode.Artwork);
         if (stream is null)
             return StatusCode(StatusCodes.Status500InternalServerError, "Custom event image preview could not be rendered.");
 
@@ -102,53 +96,17 @@ public sealed class CustomEventPreviewController(
         };
     }
 
-    private string ResolveMention(string slug, SocialPlatform platform)
-    {
-        var normalized = slug?.Trim() ?? "";
-        if (string.IsNullOrWhiteSpace(normalized))
-            return "";
-
-        var athlete = _athletes.GetAthleteSnapshot(normalized);
-        if (athlete is not null)
+    private static CustomEventSocialPlan PreviewPlan(SocialPlatform platform, string rawText, Func<string, string> resolveName) =>
+        platform switch
         {
-            var name = FirstNonEmpty(GetString(athlete, "DisplayName"), GetString(athlete, "Name"));
-            if (platform is SocialPlatform.X or SocialPlatform.Threads)
-            {
-                var mention = SocialContactParser.TryBuildMention(GetString(athlete, "MediaContact"), platform);
-                if (!string.IsNullOrWhiteSpace(mention))
-                    return mention;
-            }
-
-            if (!string.IsNullOrWhiteSpace(name))
-                return name;
-        }
-
-        return HumanizeSlug(normalized);
-    }
-
-    private static string? GetString(JsonObject obj, string key)
-    {
-        return obj.TryGetPropertyValue(key, out var node) && node is JsonValue value && value.TryGetValue<string>(out var text)
-            ? text
-            : null;
-    }
-
-    private static string? FirstNonEmpty(params string?[] values)
-    {
-        foreach (var value in values)
-        {
-            if (!string.IsNullOrWhiteSpace(value))
-                return value;
-        }
-
-        return null;
-    }
-
-    private static string HumanizeSlug(string value)
-    {
-        var spaced = value.Replace('_', ' ').Replace('-', ' ').Trim();
-        return string.IsNullOrWhiteSpace(spaced)
-            ? value
-            : System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(spaced);
-    }
+            SocialPlatform.Telegram => TelegramAnnouncementService.BuildCustomPlan(
+                new EventItem("preview", EventType.CustomEvent, rawText, DateTime.UtcNow, 15, true), resolveName),
+            SocialPlatform.X => XCustomEventPost.BuildPlan("preview", rawText, resolveName),
+            SocialPlatform.Threads => CustomEventSocialComposer.BuildThreadsPlan("preview", rawText, resolveName, includeEventUrl: true),
+            SocialPlatform.Bluesky => CustomEventSocialComposer.BuildBlueskyPlan("preview", rawText, resolveName, includeEventUrl: true),
+            SocialPlatform.Mastodon => CustomEventSocialComposer.BuildMastodonPlan("preview", rawText, resolveName, includeEventUrl: true),
+            SocialPlatform.Nostr => CustomEventSocialComposer.BuildPlan("preview", rawText, NostrProtocol.MaxCharacters, resolveName),
+            SocialPlatform.Facebook => CustomEventSocialComposer.BuildPlan("preview", rawText, FacebookApiClient.MaxTextLength, resolveName),
+            _ => throw new ArgumentOutOfRangeException(nameof(platform))
+        };
 }
