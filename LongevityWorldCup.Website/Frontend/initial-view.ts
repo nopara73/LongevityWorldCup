@@ -5,6 +5,7 @@ interface InitialViewApi {
     fail(): void;
     reload(): void;
     run(initialize: () => void | Promise<void>): void;
+    keepsPlace(): boolean;
 }
 
 interface Window {
@@ -29,6 +30,54 @@ interface Window {
     reducedMotion.addEventListener('change', event => {
         if (event.matches) stopReveal();
     });
+
+    // A phone reloads a page it put away, and a return from another page can
+    // reload it too. The task is still hidden while its draft comes back, so
+    // the browser finds no room to restore the place. Put the visitor back at
+    // the field they left, when the restored task shows it again, unless they
+    // have already moved on. A different step opens at its top, as before.
+    interface Place { readonly id: string; readonly offset: number }
+    const placeKey = 'lwc-initial-view-place:' + location.pathname + location.search;
+    const arrival = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
+    let returnTo: Place | null = arrival === 'reload' || arrival === 'back_forward' ? readPlace() : null;
+    let keptPlace = false;
+    function readPlace(): Place | null {
+        try {
+            const place = JSON.parse(sessionStorage.getItem(placeKey) || 'null') as Partial<Place> | null;
+            return typeof place?.id === 'string' && Number.isFinite(place.offset) ? place as Place : null;
+        } catch { return null; }
+    }
+    function placeAnchor(): HTMLElement | null {
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && active.id && active.closest('.initial-view-main')) return active;
+        let element = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+        while (element && !(element instanceof HTMLElement && element.id)) element = element.parentElement;
+        return element instanceof HTMLElement && element.closest('.initial-view-main') ? element : null;
+    }
+    function savePlace(): void {
+        const anchor = window.scrollY > 0 ? placeAnchor() : null;
+        try {
+            if (anchor) sessionStorage.setItem(placeKey, JSON.stringify({ id: anchor.id, offset: Math.round(anchor.getBoundingClientRect().top) }));
+            else sessionStorage.removeItem(placeKey);
+        } catch { /* Storage is optional. */ }
+    }
+    window.addEventListener('pagehide', savePlace);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') savePlace();
+    });
+    for (const type of ['wheel', 'touchmove', 'keydown']) {
+        window.addEventListener(type, () => { returnTo = null; }, { capture: true, once: true, passive: true });
+    }
+    function restorePlace(): void {
+        const place = returnTo;
+        returnTo = null;
+        const anchor = place ? document.getElementById(place.id) : null;
+        if (!place || !anchor?.getClientRects().length) return;
+        // The hidden task keeps its layout, so it opens in place.
+        const top = Math.max(0, window.scrollY + anchor.getBoundingClientRect().top - place.offset);
+        keptPlace = top > 0;
+        window.scrollTo({ top, left: 0, behavior: 'auto' });
+    }
 
     function hold(): void {
         window.clearTimeout(deadline);
@@ -76,6 +125,7 @@ interface Window {
 
     function complete({ animate = true }: { animate?: boolean } = {}): void {
         hold();
+        restorePlace();
         if (animate && documentRoot.dataset.initialView === 'pending') reveal();
         delete documentRoot.dataset.initialView;
         document.querySelectorAll<HTMLElement>('.initial-view-main').forEach(view => {
@@ -144,5 +194,8 @@ interface Window {
         if (documentRoot.dataset.initialView === 'failed') fail();
     }, { once: true });
 
-    window.LwcInitialView = { prepare, complete, hold, fail, reload, run };
+    // Shared flow scripts discard a restored position; not one put back here.
+    const keepsPlace = (): boolean => keptPlace || returnTo !== null;
+
+    window.LwcInitialView = { prepare, complete, hold, fail, reload, run, keepsPlace };
 })();

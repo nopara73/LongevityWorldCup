@@ -291,7 +291,8 @@ function finishAbandonedProofDeletion(): void {
         // A resumed result may already have taken focus between these two
         // passes. Its own reveal owns the scroll position from then on.
         const resetScroll = () => {
-            if (reset && !window.location.hash && !document.activeElement?.matches('#phenoAgeResult, #bortzAgeResult')) {
+            if (reset && !window.location.hash && !document.activeElement?.matches('#phenoAgeResult, #bortzAgeResult')
+                && !window.LwcInitialView?.keepsPlace?.()) {
                 window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
             }
         };
