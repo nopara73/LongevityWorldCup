@@ -393,6 +393,11 @@ namespace LongevityWorldCup.Website
                     });
             });
 
+            await RunWebsiteAsync(builder, enableStartupBadgeRefresh);
+        }
+
+        internal static async Task RunWebsiteAsync(WebApplicationBuilder builder, bool enableStartupBadgeRefresh)
+        {
             // Roster and event initialization can fail before the host starts.
             // Own the app here so those failures also release watchers and SQLite.
             await using var app = builder.Build();
