@@ -204,7 +204,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     internal sealed class AthleteStories
     {
         internal List<JsonElement> Items { get; } = [];
-        internal string? Upgrade { get; set; }
+        internal (string Id, string Url)? Upgrade { get; set; }
     }
 
     private sealed record LoadedRoster(JsonArray Active, JsonArray Archived, Dictionary<string, string>? PreviewRevisions,
@@ -242,6 +242,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
             EnsureDbRowsForNewAthletes(roster.Active, publishedAtUtc);
             _eventDataService.SyncAcceptedResultEvents(roster.Active, publishedAtUtc);
+            _eventDataService.SyncAthleteMediaLinks(MediaStories(roster.Stories));
 
             var previous = (_athletes, _archivedProfiles);
             ReplaceRoster((roster.Active, roster.Archived));
@@ -472,7 +473,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     || story.GetProperty("format").GetString() != "interview"
                     || !credits.TryGetProperty(slug, out var role) || role.GetString() != "with")
                     throw new InvalidDataException($"Invalid Pro upgrade credit on story {id}.");
-                result[slug].Upgrade ??= id;
+                result[slug].Upgrade ??= (id, AthleteMediaStory.SourceUrl(story.GetProperty("url").GetString()));
             }
         }
 
@@ -548,14 +549,19 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 throw new InvalidDataException($"More than one athlete folder maps to '{slug}'.");
             athlete["AthleteSlug"] = slug;
 
-            // Both values come only from the editorial catalog. A story count
+            // These values come only from the editorial catalog. A story count
             // alone never entitles an athlete to a discount.
             athlete.Remove("ProUpgradeStoryId");
+            athlete.Remove("ProUpgradeStoryUrl");
             athlete.Remove("StoryCount");
             if (stories.TryGetValue(folderName, out var media))
             {
                 athlete["StoryCount"] = media.Items.Count;
-                if (media.Upgrade is not null) athlete["ProUpgradeStoryId"] = media.Upgrade;
+                if (media.Upgrade is { } upgrade)
+                {
+                    athlete["ProUpgradeStoryId"] = upgrade.Id;
+                    athlete["ProUpgradeStoryUrl"] = upgrade.Url;
+                }
             }
 
             var (portrait, proofUrls) = AthleteFiles.ReadMedia(folder);

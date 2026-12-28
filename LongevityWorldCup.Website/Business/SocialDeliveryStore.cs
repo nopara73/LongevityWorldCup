@@ -87,7 +87,7 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
         cmd.CommandText = $"""
             SELECT e.Id, e.Type, e.Text, e.OccurredAt, e.Relevance, e.VisibleOnWebsite,
                    COALESCE(d.AttemptCount, 0), d.RecordKey, d.RecordJson, d.FirstAttemptAtUtc,
-                   {EventDataService.HiddenForMissingAthleteSql}
+                   {EventDataService.HiddenForMissingAthleteSql}, e.MediaStoryId
             FROM Events e LEFT JOIN SocialDeliveries d ON d.EventId = e.Id AND d.Platform = @platform
             WHERE (d.Status IS NULL OR d.Status = 'pending')
               AND {EventDataService.DeliverableEvent}
@@ -117,7 +117,10 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
         while (reader.Read())
         {
             var item = new EventItem(reader.GetString(0), (EventType)reader.GetInt32(1), reader.GetString(2),
-                DateTime.Parse(reader.GetString(3), null, DateTimeStyles.RoundtripKind), reader.GetDouble(4), reader.GetInt32(5) != 0);
+                DateTime.Parse(reader.GetString(3), null, DateTimeStyles.RoundtripKind), reader.GetDouble(4), reader.GetInt32(5) != 0)
+            {
+                IsAthleteMedia = !reader.IsDBNull(11)
+            };
             pending.Add(new(item, SocialHeadline.For(item.Type, item.Text), reader.GetInt32(6),
                 reader.IsDBNull(7) ? null : reader.GetString(7), reader.IsDBNull(8) ? null : reader.GetString(8),
                 reader.IsDBNull(9) ? null : DateTimeOffset.Parse(reader.GetString(9), CultureInfo.InvariantCulture), reader.GetInt32(10) != 0));

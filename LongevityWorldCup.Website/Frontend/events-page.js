@@ -412,8 +412,8 @@ const eventsPageAssets = document.currentScript.dataset;
     }
 
     function athletePodcastUrl(athlete){
-        const id = athlete?.ProUpgradeStoryId;
-        return id ? `/stories#story/${encodeURIComponent(id)}` : '';
+        const url = athlete?.ProUpgradeStoryUrl;
+        return isSafeHttpUrl(url) ? url : '';
     }
 
     function extractSlugs(text){
@@ -679,8 +679,10 @@ const eventsPageAssets = document.currentScript.dataset;
             const occurredAt=e[map["occurredat"]]??e[map["occurredAt"]]??e["OccurredAt"]??null;
             const relevance=Number(e[map["relevance"]]??e["Relevance"]??0);
             const artwork=e[map["artwork"]]??null;
+            const media=e[map["mediaurl"]];
             const path=e[map["articlepath"]];
-            const articlePath=type === EVENT_TYPE.CustomEvent && /^\/highlights\/[a-z0-9-]+$/.test(path) ? path : null;
+            const headlineUrl=type !== EVENT_TYPE.CustomEvent ? null
+                : isSafeHttpUrl(media) ? media : /^\/highlights\/[a-z0-9-]+$/.test(path) ? path : null;
             const restorations=e[map["restorations"]]??null;
 
             const slugTokens=extractSlugs(text).map(s=>slugifyLocal(normalizeLinkId(s)));
@@ -730,7 +732,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const eventImprovement = extractFloatToken(text, "improvement");
             const eventAgeReduction = extractFloatToken(text, "ageReduction");
 
-            return { id, type, text, occurredAt, relevance, artwork, articlePath, restorations, slugs: slugTokens, primarySlug, prevSlug, prevSlugs, isSolo, badgeBurstKey, rank, sats, milestoneCount, badgeLabel, leagueCategory, leagueValue, place, resultDate, seasonId, clockId, ageDiff, challengeKey, challengeDisplayName, checkedInDays, totalPoints, challengeDays, challengeCompleted, bioAgeFrom, bioAgeTo, previousPlace, eventCrowdAge, eventCrowdCount, eventImprovement, eventAgeReduction };
+            return { id, type, text, occurredAt, relevance, artwork, headlineUrl, restorations, slugs: slugTokens, primarySlug, prevSlug, prevSlugs, isSolo, badgeBurstKey, rank, sats, milestoneCount, badgeLabel, leagueCategory, leagueValue, place, resultDate, seasonId, clockId, ageDiff, challengeKey, challengeDisplayName, checkedInDays, totalPoints, challengeDays, challengeCompleted, bioAgeFrom, bioAgeTo, previousPlace, eventCrowdAge, eventCrowdCount, eventImprovement, eventAgeReduction };
         });
     }
 
@@ -2822,14 +2824,14 @@ const eventsPageAssets = document.currentScript.dataset;
                 const titleSingle = normalizeNewlines(parts.title).replace(/\n+/g, " ").trim();
                 const hasDetails = String(parts.content || "").trim().length > 0 || isSafeHttpUrl(r.artwork?.ImageUrl);
 
-                const headline = r.articlePath
-                    ? `<a class="custom-event-headline" href="${esc(r.articlePath)}" target="_top">${esc(window.CustomEventMarkup.toPlainText(titleSingle, eventBoardMarkupOptions) || 'Longevity World Cup announcement')}</a>`
+                const headline = r.headlineUrl
+                    ? `<a class="custom-event-headline" href="${esc(r.headlineUrl)}" ${isSafeHttpUrl(r.headlineUrl) ? 'target="_blank" rel="noopener"' : 'target="_top"'}>${esc(window.CustomEventMarkup.toPlainText(titleSingle, eventBoardMarkupOptions) || 'Longevity World Cup announcement')}</a>`
                     : window.CustomEventMarkup.renderWebpageMarkup(titleSingle, eventBoardMarkupOptions);
                 msgHtml = `<span class="custom-event-title">${headline}${
                     hasDetails
                         ? `<button class="custom-event-expander" type="button" aria-expanded="false" aria-controls="${esc(detailsId)}" aria-label="Show details" title="Show details"></button>`
                         : ``
-                }${chapters && r.articlePath ? permalink(r.articlePath) : ''}</span>`;
+                }${chapters && r.headlineUrl ? permalink(r.headlineUrl) : ''}</span>`;
             } else {
                 const tokenHtml = renderTextWithSlugLinks(
                     r.text,

@@ -1155,27 +1155,38 @@ public sealed class SocialJobIntegrationTests
         var events = fixture.Events;
         var active = fixture.Athletes.GetActiveAthleteSlugs();
         var targets = new CustomEventDeliveryTargets(true, false, true, false, true, SendToBluesky: true);
-        var archive = new AthleteMediaStory("original", "Old interview", "Radio", "listen", "audio", new() { ["max"] = "with" });
+        var archive = new AthleteMediaStory("original", "Old interview", "Radio", "listen", "audio", new() { ["max"] = "with" }, "https://example.org/original");
         events.PublishNextAthleteStory([archive], active, targets);
         Assert.DoesNotContain(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
 
         var merged = archive with { Id = "full-interview", FormerIds = [archive.Id] };
-        var article = new AthleteMediaStory("training", "Training", "Magazine", "read", "article", new() { ["max"] = "by" });
+        var article = new AthleteMediaStory("training", "Training", "Magazine", "read", "article", new() { ["max"] = "by" }, "https://example.org/training");
         var panel = new AthleteMediaStory("panel", "Race day", "Immortal Combat", "watch", "panel",
-            new() { ["max"] = "with", ["benjamin_garden"] = "with" }, new DateOnly(2030, 1, 1));
+            new() { ["max"] = "with", ["benjamin_garden"] = "with" }, "https://www.youtube.com/watch?v=se17uhF1WK8&t=23", new DateOnly(2030, 1, 1));
         events.PublishNextAthleteStory([article, merged, panel], active, targets);
         var first = Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
         Assert.Contains("[mention](max), [mention](benjamin_garden)", first.Text);
-        Assert.Equal("https://longevityworldcup.com/stories#story/panel", CustomEventMarkup.GetSingleHyperlink(first.Text));
+        Assert.Equal(panel.Url, CustomEventMarkup.GetSingleHyperlink(first.Text));
+        Assert.Equal(panel.Url, first.MediaUrl);
         var deliveries = new SocialDeliveryStore(fixture.Database);
-        Assert.Equal(first.Id, Assert.Single(deliveries.GetPending(SocialDeliveryStore.Bluesky, true, clock.GetUtcNow())).Event.Id);
+        var queued = Assert.Single(deliveries.GetPending(SocialDeliveryStore.Bluesky, true, clock.GetUtcNow())).Event;
+        Assert.Equal(first.Id, queued.Id);
+        Assert.Equal(panel.Url, queued.MediaUrl);
+        Assert.EndsWith(panel.Url, RedditPost.Build(queued, "", slug => slug)!.Text);
         Assert.Empty(deliveries.GetPending(SocialDeliveryStore.WebPush, true, clock.GetUtcNow()));
         await events.DispatchPendingEventsAsync();
         await events.DispatchPendingEventsAsync();
+        var tweet = JsonNode.Parse(await Assert.Single(fixture.XRequests).Content!.ReadAsStringAsync())!["text"]!.GetValue<string>();
+        Assert.EndsWith(panel.Url, tweet);
+        Assert.DoesNotContain("/stories", tweet);
+        Assert.Contains(panel.Url, WebUtility.UrlDecode(await Assert.Single(fixture.FacebookRequests).Content!.ReadAsStringAsync()));
+
+        var edited = panel with { Title = "Race day, revisited", Url = "https://example.org/panel" };
+        events.SyncAthleteMediaLinks([edited]);
+        Assert.Equal(edited.Url, Assert.Single(events.PublicFeed.Items, e => e.Id == first.Id).MediaUrl);
+        await events.DispatchPendingEventsAsync();
         Assert.Single(fixture.XRequests);
         Assert.Single(fixture.FacebookRequests);
-
-        var edited = panel with { Title = "Race day, revisited" };
         clock.Advance(TimeSpan.FromDays(1) - TimeSpan.FromTicks(1));
         events.PublishNextAthleteStory([edited, article], active, targets);
         Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
@@ -1183,9 +1194,54 @@ public sealed class SocialJobIntegrationTests
         events.PublishNextAthleteStory([edited, article with { Title = "Training for the mile" }], active, targets);
         var second = Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent && e.Id != first.Id);
         Assert.StartsWith("Training for the mile\n\nMagazine · by [mention](max)", second.Text);
+        Assert.Equal(article.Url, second.MediaUrl);
         clock.Advance(TimeSpan.FromDays(1));
         events.PublishNextAthleteStory([merged, edited, article, archive], active, targets);
         Assert.Equal(2, events.PublicFeed.Items.Count(e => e.Type == EventType.CustomEvent));
+    }
+
+    [Fact]
+    public void OriginalMediaAnnouncementsKeepTheirIdentityAndReceiptsWhenLinksAreRepaired()
+    {
+        using var fixture = SocialJobFixture.Create();
+        const string old = "Interview\n\n[Watch the interview](https://longevityworldcup.com/stories#story/old)";
+        var published = DateTime.UtcNow.AddDays(-1);
+        var id = fixture.InsertEvent(EventType.CustomEvent, old, published);
+        var manual = fixture.InsertEvent(EventType.CustomEvent, old, published.AddSeconds(1));
+        fixture.Database.Run(db =>
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = """
+                ALTER TABLE Events DROP COLUMN MediaStoryId;
+                INSERT INTO AthleteMediaAnnouncements(StoryId,PublishedAtUtc)
+                SELECT 'old', OccurredAt FROM Events WHERE Id = @id;
+                """;
+            cmd.Parameters.AddWithValue("@id", id);
+            cmd.ExecuteNonQuery();
+            EventDataService.InitializeEventSchema(db);
+        });
+
+        var story = new AthleteMediaStory("current", "Revised title", "Radio", "listen", "audio",
+            new() { ["max"] = "with" }, "https://example.org/episode?a=1&b=2#start", FormerIds: ["old"]);
+        Assert.Throws<InvalidDataException>(() => (story with { Url = "https://longevityworldcup.com/stories#story/old" }).Announcement());
+        var events = fixture.Events;
+        events.SyncAthleteMediaLinks([story]);
+        events.SyncAthleteMediaLinks([story]);
+        var repaired = Assert.Single(events.PublicFeed.Items, item => item.Id == id);
+        Assert.Equal(published, repaired.OccurredAtUtc);
+        Assert.Equal(story.Url, repaired.MediaUrl);
+        Assert.StartsWith("Interview\n", repaired.Text);
+        Assert.Equal(old, Assert.Single(events.PublicFeed.Items, item => item.Id == manual).Text);
+        Assert.Equal((1, null), fixture.ReadPlatformState(id, "X"));
+        foreach (var atom in new[] { false, true })
+        {
+            var feed = System.Xml.Linq.XDocument.Parse(System.Text.Encoding.UTF8.GetString(
+                EventSyndication.Build([repaired], slug => slug, atom)));
+            var entry = feed.Descendants().Single(e => e.Name.LocalName == (atom ? "entry" : "item"));
+            var link = entry.Elements().Single(e => e.Name.LocalName == "link");
+            Assert.Equal(story.Url, atom ? link.Attribute("href")!.Value : link.Value);
+            Assert.EndsWith(id, entry.Elements().Single(e => e.Name.LocalName == (atom ? "id" : "guid")).Value);
+        }
     }
 
     [Fact]
@@ -1197,11 +1253,11 @@ public sealed class SocialJobIntegrationTests
         var active = new HashSet<string> { "zhivko_gichev" };
         void Sync(params AthleteMediaStory[] stories) =>
             events.PublishNextAthleteStory(stories, active, new(true, false, false, false, false));
-        var story = new AthleteMediaStory("archive", "Endurance", "Radio", "listen", "audio", new() { ["zhivko_gichev"] = "with" });
+        var story = new AthleteMediaStory("archive", "Endurance", "Radio", "listen", "audio", new() { ["zhivko_gichev"] = "with" }, "https://example.org/archive");
         Sync(story);
-        var older = story with { Id = "older" };
+        var older = story with { Id = "older", Url = "https://example.org/older" };
         var withdrawn = story with { Id = "withdrawn" };
-        var releases = Enumerable.Range(1, 4).Select(day => story with { Id = $"episode-{day}", Date = new(2030, 1, day) }).ToArray();
+        var releases = Enumerable.Range(1, 4).Select(day => story with { Id = $"episode-{day}", Url = $"https://example.org/episode-{day}", Date = new(2030, 1, day) }).ToArray();
         Sync([older, withdrawn, .. releases]);
         clock.Advance(TimeSpan.FromDays(1));
         Sync([older, .. releases]);

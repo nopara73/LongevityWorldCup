@@ -131,11 +131,14 @@ public partial class AthleteDataService
             active = ReadSlugs(_athletes);
         }
 
-        // Use the same catalog as the profile rings. Panels appear in several collections.
-        return (stories.Values.SelectMany(collection => collection.Items)
-            .DistinctBy(item => item.GetProperty("id").GetString())
-            .Select(item => item.Deserialize<AthleteMediaStory>(JsonSerializerOptions.Web)!).ToArray(), active);
+        return (MediaStories(stories).ToArray(), active);
     }
+
+    // Use the same catalog as the profile rings. Panels appear in several collections.
+    private static IEnumerable<AthleteMediaStory> MediaStories(Dictionary<string, AthleteStories> stories) =>
+        stories.Values.SelectMany(collection => collection.Items)
+            .DistinctBy(item => item.GetProperty("id").GetString())
+            .Select(item => item.Deserialize<AthleteMediaStory>(JsonSerializerOptions.Web)!);
 
     internal object? GetPlayComparison(string name)
     {

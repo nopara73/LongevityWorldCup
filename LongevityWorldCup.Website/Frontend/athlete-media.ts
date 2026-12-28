@@ -92,7 +92,12 @@ export async function loadStories(assets: DOMStringMap, roster: Athlete[],
     const [records] = await Promise.all([source, stylesheet]);
     if (profile) roster = roster.concat(profile.contributors);
     const bySlug = new Map(roster.map(a => [a.AthleteSlug, a]));
-    const safe = (address: string) => URL.canParse(address) && new URL(address).protocol === 'https:';
+    const safe = (address: string) => {
+        if (!URL.canParse(address) || /\s/.test(address)) return false;
+        const url = new URL(address);
+        return url.protocol === 'https:' && !url.username && !url.password &&
+            !(/^(www\.)?longevityworldcup\.com$/.test(url.hostname) && /^\/stories\/*$/i.test(url.pathname));
+    };
     return records.filter(entry => safe(entry.url) && (!entry.full || safe(entry.full))).map(entry => {
         const people: Contributor[] = [];
         for (const [slug, role] of Object.entries(entry.credits)) {
@@ -472,7 +477,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     async function copyLink(button: HTMLElement, story: Story) {
         const attempt = ++copyAttempt;
         const focus = document.activeElement;
-        const url = new URL(link(story), location.origin).href;
+        const url = story.url;
         const feedback = select(dialog, '.am-feedback');
         try {
             await navigator.clipboard.writeText(url);
@@ -804,6 +809,13 @@ function browse(root: HTMLElement, stories: Story[]) {
             const id = location.hash.slice('#story/'.length);
             const item = stories.find(s => s.id === id || s.formerIds?.includes(id));
             if (item) {
+                // Already shared links have only the fragment. Forward those to the
+                // catalog source while preserving the reader on reload and Back/Forward.
+                if (!viewState) {
+                    remember(item, stories);
+                    location.replace(item.url);
+                    return;
+                }
                 // A title or featured pick can change between visits. Keep the
                 // original results when possible, but always open a valid link.
                 const pool = viewState?.featured ? picks : matches;

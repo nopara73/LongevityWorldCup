@@ -1,12 +1,24 @@
+using LongevityWorldCup.Website.Tools;
 using Microsoft.Data.Sqlite;
 
 namespace LongevityWorldCup.Website.Business;
 
 internal sealed record AthleteMediaStory(
     string Id, string Title, string Source, string Kind, string Format,
-    Dictionary<string, string> Credits, DateOnly? Date = null, string[]? FormerIds = null)
+    Dictionary<string, string> Credits, string Url, DateOnly? Date = null, string[]? FormerIds = null)
 {
     internal IEnumerable<string> Ids => (FormerIds ?? []).Prepend(Id);
+
+    internal static string SourceUrl(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            uri.UserInfo.Length > 0 || url.Any(char.IsWhiteSpace) ||
+            (uri.Host is "longevityworldcup.com" or "www.longevityworldcup.com" &&
+             uri.AbsolutePath.TrimEnd('/').Equals("/stories", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("Athlete media needs a direct HTTPS source URL.");
+        // Literal parentheses delimit links in Event markup. Preserve existing escapes and query strings.
+        return url.Replace("(", "%28").Replace(")", "%29");
+    }
 
     internal string Announcement()
     {
@@ -30,13 +42,58 @@ internal sealed record AthleteMediaStory(
             "read" => "Read the story",
             _ => throw new InvalidDataException($"Unknown media kind for {Id}.")
         };
-        var url = $"{SitemapService.SiteBaseUrl}/stories#story/{Uri.EscapeDataString(Id)}";
-        return $"{Plain(Title)}\n\n{string.Join(" · ", credits)}\n[{label}]({url})";
+        return $"{Plain(Title)}\n\n{string.Join(" · ", credits)}\n[{label}]({SourceUrl(Url)})";
     }
 }
 
 public sealed partial class EventDataService
 {
+    // Roster publication runs before dispatch. Keep the original Event, timestamp,
+    // permalink and delivery receipts when an old story link or source is corrected.
+    internal void SyncAthleteMediaLinks(IEnumerable<AthleteMediaStory> stories)
+    {
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var story in stories)
+        {
+            var url = AthleteMediaStory.SourceUrl(story.Url);
+            foreach (var id in story.Ids) sources[id] = url;
+        }
+        if (sources.Count == 0) return;
+
+        var changed = _db.Run(sqlite =>
+        {
+            using var tx = sqlite.BeginTransaction();
+            using var command = sqlite.CreateCommand();
+            command.Transaction = tx;
+            command.CommandText = "SELECT Id, MediaStoryId, Text FROM Events WHERE Type=@type AND MediaStoryId IS NOT NULL;";
+            command.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
+            var corrections = new List<(string Id, string Text)>();
+            using (var rows = command.ExecuteReader())
+            {
+                while (rows.Read())
+                {
+                    if (!sources.TryGetValue(rows.GetString(1), out var url)) continue;
+                    var text = rows.GetString(2);
+                    var old = CustomEventMarkup.GetSingleHyperlink(text);
+                    if (old is not null && old != url)
+                        corrections.Add((rows.GetString(0), text.Replace($"]({old})", $"]({url})")));
+                }
+            }
+            command.CommandText = "UPDATE Events SET Text=@text WHERE Id=@id;";
+            var key = command.Parameters.Add("@id", SqliteType.Text);
+            var value = command.Parameters.Add("@text", SqliteType.Text);
+            foreach (var (id, text) in corrections)
+            {
+                key.Value = id;
+                value.Value = text;
+                command.ExecuteNonQuery();
+            }
+            tx.Commit();
+            return corrections.Count;
+        });
+        if (changed > 0) RefreshPublicEvents();
+    }
+
     internal void PublishNextAthleteStory(IReadOnlyList<AthleteMediaStory> stories, IReadOnlySet<string> active,
         CustomEventDeliveryTargets targets)
     {
@@ -118,7 +175,7 @@ public sealed partial class EventDataService
                 .ThenBy(c => c.QueuedAt).ThenByDescending(c => c.Story.Date)
                 .ThenBy(c => c.Story.Id, StringComparer.Ordinal).First().Story;
             if (!InsertCustomEvent(sqlite, tx, Guid.NewGuid().ToString("N"), next.Announcement(), now.ToString("o"),
-                    DefaultRelevanceCustomEvent, targets.ToStorageFlags(), targets))
+                    DefaultRelevanceCustomEvent, targets.ToStorageFlags(), targets, next.Id))
                 throw new InvalidOperationException($"Could not publish media story {next.Id}.");
             foreach (var id in next.Ids) Save(id, publishedAt: id == next.Id ? now : null);
             tx.Commit();
