@@ -603,8 +603,11 @@ public sealed class AthleteDialogLinkBrowserTests(
             """,
             canonicalSlug);
 
+        var requestedArchive = false;
+        page.Request += (_, request) => requestedArchive |= request.Url.Contains("/api/data/archived-athletes", StringComparison.Ordinal);
         await page.Locator("#stableCanonicalAthleteLink").ClickAsync();
         await WaitForOpenAthleteDialogAsync(page, canonicalSlug);
+        Assert.False(requestedArchive);
         Assert.StartsWith("Michael Lustgarten, PhD", await page.Locator("#athleteName").InnerTextAsync());
         var migratedGuess = await page.EvaluateAsync<GuessMigrationDiagnostics>(
             """

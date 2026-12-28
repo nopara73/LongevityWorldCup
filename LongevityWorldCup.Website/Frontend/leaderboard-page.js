@@ -36,7 +36,6 @@ const athletesBySlug = new Map();
 // The board filters public identities in its footer. Fetch full archived
 // profiles only for the dialog, and never add either to athleteResults.
 const archiveRows = [...runtimeRoot.querySelectorAll('tr[data-archive-slug]')];
-const archiveSlugs = new Set(archiveRows.map(row => normalizeAthleteSlugForLookup(row.dataset.archiveSlug)));
 let archiveEntries = [];
 let archivedProfiles = [];
 let toArchivedProfile;
@@ -48,6 +47,19 @@ const flagTeamsByField = new WeakMap();
 const flagSearchRows = new Map();
 let filterCountSections;
 const isAthleteDialogOnlyRuntime = runtimeRoot.dataset.athleteDialogOnly === 'true';
+const archiveSlugs = new Set(archiveRows.map(row => normalizeAthleteSlugForLookup(row.dataset.archiveSlug)));
+const archiveAliases = new Set();
+if (isAthleteDialogOnlyRuntime) {
+    // Articles have no archive rows. The embedded highlights already carry
+    // the names and permanent links, even when the full archive is offline.
+    const highlights = document.getElementById('events-root')
+        || getRuntimeElementById('athleteModalDeferredSectionsTemplate')?.content.getElementById('athleteHighlights');
+    for (const identity of JSON.parse(highlights?.dataset.archivedIdentities || '[]')) {
+        archiveSlugs.add(normalizeAthleteSlugForLookup(identity.AthleteSlug));
+        archiveAliases.add(normalizeAthleteSlugForLookup(identity.Name));
+        archiveAliases.add(normalizeAthleteSlugForLookup(identity.DisplayName));
+    }
+}
 let athleteResultsReady = false;
 let athleteResultsLoadPromise = null;
 let renderedLeaderboardSelection = '';
@@ -1303,14 +1315,9 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
         window.LwcTouch?.refresh();
     }
 
-    // A direct archive URL needs its result. On other pages the archive is optional and
-    // a failed request must not disable browsing the active field.
+    // Only direct archive URLs need the full archive before the first click.
     const viewingArchive = getRuntimeElementById('athleteRuling')?.hidden === false;
-    let archiveRequest = [];
-    if (viewingArchive) archiveRequest = window.getSharedArchivedAthletes();
-    else if (isAthleteDialogOnlyRuntime && !document.getElementById('athleteDashboardProfile')) {
-        archiveRequest = window.getSharedArchivedAthletes().catch(() => []);
-    }
+    const archiveRequest = viewingArchive ? window.getSharedArchivedAthletes() : [];
     const currentLoadPromise = Promise.all([window.getSharedAthletes(refresh && isAthleteDialogOnlyRuntime), archiveRequest])
         .then(async ([athletes, archive]) => {
             // A prefetched response can resolve inside DOMContentLoaded. Give the
@@ -6232,7 +6239,7 @@ window.openAthleteModalBySlug = function (athleteSlug, options) {
 
     // Once the index is loaded, an unknown profile must retain ordinary
     // anchor navigation instead of swallowing a potentially valid URL.
-    const archived = archiveSlugs.has(normalizedSlug);
+    const archived = archiveSlugs.has(normalizedSlug) || archiveAliases.has(normalizedSlug);
     if (athleteResultsReady && !archived) {
         return false;
     }
@@ -6243,7 +6250,9 @@ window.openAthleteModalBySlug = function (athleteSlug, options) {
     ensureAthleteResultsReady()
         .then(async () => {
             if (archived && !archivedProfiles.length && requestId === currentAthleteModalRequestId) {
-                archivedProfiles = (await window.getSharedArchivedAthletes()).map(toArchivedProfile);
+                const archive = await window.getSharedArchivedAthletes();
+                if (requestId !== currentAthleteModalRequestId) return;
+                archivedProfiles = archive.map(toArchivedProfile);
                 indexAthleteSlugs();
             }
             if (requestId !== currentAthleteModalRequestId) return;
