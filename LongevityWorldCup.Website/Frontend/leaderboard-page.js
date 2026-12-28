@@ -8359,6 +8359,99 @@ function createResultHistoryTable(history, measure, rules) {
     return table;
 }
 
+// Paper carries every dated result, which the screen folds away. The table is
+// built for a print and removed after it: the same rows in the same order, each
+// reading as the screen writes it, a column for each test. Long histories run
+// on in further tables so every column fits the sheet.
+const paperResultColumns = 7;
+
+function buildPaperResults() {
+    const section = getRuntimeElementById('athlete-biomarkers');
+    const history = section?._biomarkerHistory;
+    const list = section?.querySelector('#biomarkerResultList');
+    if (modal?.style.display !== 'block' || !history?.labels.length || !list || list.querySelector('.result-paper')) return;
+    const rows = [...list.querySelectorAll('.biomarker-overview-table tr.result-summary[data-measure]')];
+    if (!rows.length) return;
+    const tables = [];
+    for (let start = 0; start < history.labels.length; start += paperResultColumns) {
+        const dates = history.labels.slice(start, start + paperResultColumns);
+        const table = document.createElement('table');
+        table.className = 'result-paper';
+        // Only paper shows it, even if a browser never says the print ended.
+        table.style.display = 'none';
+        const head = table.createTHead().insertRow();
+        const result = document.createElement('th');
+        result.scope = 'col';
+        result.textContent = 'Result';
+        head.appendChild(result);
+        dates.forEach(date => {
+            const cell = document.createElement('th');
+            cell.scope = 'col';
+            const time = document.createElement('time');
+            time.dateTime = date;
+            time.textContent = formatResultDate(date);
+            cell.appendChild(time);
+            head.appendChild(cell);
+        });
+        const body = table.createTBody();
+        rows.forEach(summary => {
+            const measure = getResultSeries(history, summary.dataset.measure);
+            const button = summary.querySelector('th button');
+            const latest = measure.values.findLastIndex(isBiomarkerHistoryValue);
+            const row = body.insertRow();
+            row.className = summary.classList.contains('result-clock') ? 'result-clock' : '';
+            row.dataset.measure = summary.dataset.measure;
+            const name = document.createElement('th');
+            name.scope = 'row';
+            name.textContent = button?.firstChild?.textContent || summary.dataset.measure;
+            const unit = summary.querySelector('th .biomarker-history-unit');
+            if (unit) name.appendChild(resultUnit(unit.textContent));
+            row.appendChild(name);
+            dates.forEach((date, offset) => {
+                const index = start + offset;
+                const cell = row.insertCell();
+                cell.textContent = formatResultValue(measure, index, date);
+                cell.classList.toggle('is-latest', index === latest);
+                cell.classList.toggle('is-missing', !isBiomarkerHistoryValue(measure.values[index]));
+            });
+        });
+        tables.push(table);
+    }
+    list.append(...tables);
+}
+
+function removePaperResults() {
+    runtimeRoot.querySelectorAll('#athlete-biomarkers .result-paper').forEach(table => table.remove());
+}
+
+// Paper leaves out the controls, which drops the focus. Back on the screen the
+// focus returns to where it was, and nothing replays its way back from paper.
+let paperFocus = null;
+
+function startPaper() {
+    if (!paperFocus && modal?.contains(document.activeElement)) paperFocus = document.activeElement;
+    buildPaperResults();
+}
+
+function endPaper() {
+    removePaperResults();
+    const focus = paperFocus;
+    paperFocus = null;
+    const settle = () => {
+        if (typeof CSSTransition !== 'undefined')
+            document.getAnimations().forEach(animation => { if (animation instanceof CSSTransition) animation.finish(); });
+        if (focus?.isConnected && document.activeElement === document.body) focus.focus({ preventScroll: true });
+    };
+    settle();
+    requestAnimationFrame(() => requestAnimationFrame(settle));
+}
+
+window.addEventListener('beforeprint', startPaper);
+window.addEventListener('afterprint', endPaper);
+// Some browsers print from a share sheet without these events; the print media
+// query changes for them too.
+window.matchMedia('print').addEventListener?.('change', event => event.matches ? startPaper() : endPaper());
+
 function getResultComparisonPoints(history, measure) {
     history.comparisonHistories ||= history.sourceAthletes.map(buildBiomarkerHistory);
     const points = [];

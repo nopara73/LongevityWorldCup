@@ -141,6 +141,7 @@ public sealed partial class HtmlAssetPlaceholders(Func<string, string> appendVer
         ["{{ASSET_SITE_FOOTER_JS}}"] = "/js/site-footer.js",
         ["{{ASSET_INTEGRATION_ICONS}}"] = "/assets/integration-icons.svg",
         ["{{ASSET_LEADERBOARD_CONTENT_CSS}}"] = "/css/leaderboard-content.css",
+        ["{{ASSET_PAPER_CSS}}"] = "/css/paper.css",
         ["{{ASSET_LEADERBOARD_PAGE_JS}}"] = "/js/leaderboard-page.js",
         ["{{ASSET_ATHLETE_BROWSE_MOTION_JS}}"] = "/js/athlete-browse-motion.js",
         ["{{ASSET_LEADERBOARD_FEEL_JS}}"] = "/js/leaderboard-feel.js",
