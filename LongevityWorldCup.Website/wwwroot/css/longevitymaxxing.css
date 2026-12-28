@@ -1323,9 +1323,10 @@
 }
 
 .lmx-athlete-picker {
+    container: lmx-athlete / inline-size;
     position: relative;
     display: grid;
-    gap: 0.45rem;
+    gap: min(0.45rem, 8px);
 }
 
 .lmx-athlete-search {
@@ -1521,6 +1522,44 @@
     background: var(--lmx-surface-muted);
 }
 
+/* Leave the query and the full name room when text is enlarged in the signup rail. */
+@container lmx-athlete (max-width: 14rem) {
+    .lmx-athlete-search {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px;
+        padding-inline: 8px 2px;
+    }
+
+    .lmx-athlete-search > i {
+        display: none;
+    }
+
+    .lmx-athlete-clear {
+        width: 44px;
+        height: 44px;
+    }
+
+    .lmx-athlete-options {
+        max-height: min(14rem, var(--lmx-options-room, 60vh));
+        margin-top: 0;
+        padding: 4px;
+    }
+
+    .lmx-athlete-option,
+    .lmx-athlete-selected {
+        grid-template-columns: 32px minmax(0, 1fr);
+        gap: 6px;
+        padding: 4px;
+    }
+
+    .lmx-athlete-option img,
+    .lmx-athlete-selected img,
+    .lmx-athlete-fallback {
+        width: 32px;
+        height: 32px;
+    }
+}
+
 .lmx-athlete-option strong {
     color: var(--lmx-accent);
     font-weight: 700;
@@ -1701,6 +1740,8 @@
 
 .lmx-timezone-list {
     max-height: min(16rem, 42vh, var(--lmx-zone-room, 42vh));
+    /* The scroll limit rounds to whole pixels, while the last row can end on a fraction. */
+    padding-block-end: 1px;
     overflow-y: auto;
     display: grid;
     grid-auto-rows: max-content;
@@ -1726,6 +1767,17 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
+}
+
+@container lmx-signup-timezone (max-width: 14rem) {
+    .lmx-timezone-list {
+        max-height: min(16rem, var(--lmx-zone-room, 60vh));
+    }
+
+    .lmx-timezone-option {
+        padding: 6px;
+        gap: 4px;
+    }
 }
 
 .lmx-timezone-option:hover,
@@ -6160,6 +6212,7 @@ html[data-header-condense] .lmx-notes-header {
     }
 
     .lmx-page .lmx-action-card {
+        --lmx-pad: min(var(--lwc-space-4), 16px);
         padding-top: 0;
     }
 

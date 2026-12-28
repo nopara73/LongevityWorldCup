@@ -4421,18 +4421,41 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const view = window.visualViewport;
         const bottom = (window.lwcPopupBottom?.(list) ?? innerHeight) - 6;
         const top = Math.max(view?.offsetTop ?? 0, window.lwcPageHeaderInset?.(list) ?? 0) + 6;
-        // In landscape even 40% of the visible height can push the field under the header.
+        // The athlete field and its in-flow matches must fit together, even
+        // after the reader has scrolled the field under the sticky header.
+        const search = list.parentElement?.querySelector(".lmx-athlete-search");
+        const fieldTop = search?.getBoundingClientRect().top;
         let room = view && view.height < innerHeight - 1 ? view.height * 0.4 : null;
-        const field = document.activeElement;
-        if (room !== null && field?.id === "lmxSignupAthlete") {
-            const fieldSpace = list.getBoundingClientRect().top - field.getBoundingClientRect().top;
-            room = Math.min(room, Math.max(44, bottom - top - fieldSpace));
+        if (fieldTop !== undefined) {
+            const fieldSpace = list.getBoundingClientRect().top - fieldTop;
+            room = Math.max(44, bottom - top - fieldSpace);
         }
         list.style.setProperty("--lmx-options-room", room === null ? "" : Math.floor(room) + "px");
         if (option) window.lwcKeepPanelFocusVisible?.(list, option);
         const box = list.getBoundingClientRect();
-        const delta = box.top < top ? box.top - top : Math.max(0, box.bottom - bottom);
+        const start = fieldTop ?? box.top;
+        const delta = start < top ? start - top : Math.max(0, box.bottom - bottom);
         if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+    }
+
+    // A wrapped result can be taller than the remaining space above the keyboard.
+    // Page through its details without moving the page or changing the selection.
+    function pageThroughSuggestion(event: KeyboardEvent): boolean {
+        if ((event.key !== "PageDown" && event.key !== "PageUp") || event.altKey || event.ctrlKey
+            || event.metaKey || event.shiftKey || !(event.target instanceof HTMLInputElement)) return false;
+        const id = event.target.getAttribute("aria-activedescendant");
+        const active = id ? document.getElementById(id) : null;
+        if (!active?.parentElement) return false;
+        const list = active.parentElement;
+        const height = list.clientHeight;
+        const row = active.getBoundingClientRect();
+        if (row.height <= height) return false;
+        const top = list.getBoundingClientRect().top + list.clientTop;
+        if (row.bottom <= top || row.top >= top + height) return false;
+        const distance = event.key === "PageDown" ? Math.max(0, row.bottom - top - height) : Math.min(0, row.top - top);
+        event.preventDefault();
+        list.scrollBy({ top: Math.max(-height * 0.8, Math.min(height * 0.8, distance)), behavior: "instant" });
+        return true;
     }
 
     function refitInlineSuggestions(): void {
@@ -10377,7 +10400,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         });
 
         container?.addEventListener("keydown", event => {
-            if (event.isComposing) return;
+            if (event.isComposing || pageThroughSuggestion(event)) return;
             if (event.key === "Escape") {
                 if (document.getElementById(listId)) event.preventDefault();
                 if (event.target !== input) input.focus({ preventScroll: true });
@@ -10454,6 +10477,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             list.setAttribute("role", "listbox");
             list.setAttribute("aria-label", "Athlete suggestions");
             input.setAttribute("aria-expanded", "true");
+            if (document.activeElement === input && !pointerGesture) scheduleSuggestionRefit();
 
             const matches = athleteDirectory
                 .filter(a => {
@@ -11096,20 +11120,21 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         else close();
     }
 
+    let suggestionRefitFrame = 0;
+    function scheduleSuggestionRefit(): void {
+        if (suggestionRefitFrame || (!document.activeElement?.matches("[aria-activedescendant], #lmxSignupAthlete[aria-expanded=true]")
+            && !document.querySelector("[data-timezone-picker].open"))) return;
+        suggestionRefitFrame = requestAnimationFrame(() => {
+            suggestionRefitFrame = 0;
+            const picker = document.querySelector<HTMLElement>("[data-timezone-picker].open");
+            if (picker) fitTimeZonePicker(picker);
+            else refitInlineSuggestions();
+        });
+    }
+
     function initSuggestionPickers(): void {
-        let refitFrame = 0;
-        const scheduleRefit = () => {
-            if (refitFrame || (!document.activeElement?.matches("[aria-activedescendant], #lmxSignupAthlete[aria-expanded=true]")
-                && !document.querySelector("[data-timezone-picker].open"))) return;
-            refitFrame = requestAnimationFrame(() => {
-                refitFrame = 0;
-                const picker = document.querySelector<HTMLElement>("[data-timezone-picker].open");
-                if (picker) fitTimeZonePicker(picker);
-                else refitInlineSuggestions();
-            });
-        };
-        window.addEventListener("resize", scheduleRefit);
-        window.visualViewport?.addEventListener("resize", scheduleRefit);
+        window.addEventListener("resize", scheduleSuggestionRefit);
+        window.visualViewport?.addEventListener("resize", scheduleSuggestionRefit);
 
         document.querySelectorAll<HTMLElement>("[data-timezone-picker]").forEach(picker => {
             if (picker.dataset.wired === "true") return;
@@ -11124,7 +11149,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     if (event instanceof InputEvent && event.isComposing) return;
                     if (!picker.classList.contains("open")) return;
                     renderTimeZoneOptions(picker, input.value);
-                    scheduleRefit();
+                    scheduleSuggestionRefit();
                 };
                 input.addEventListener("input", refresh);
                 input.addEventListener("compositionend", refresh);
@@ -11283,7 +11308,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function handleTimeZonePickerKeydown(event: KeyboardEvent, picker: HTMLElement): void {
-        if (event.isComposing) return;
+        if (event.isComposing || pageThroughSuggestion(event)) return;
         const button = picker.querySelector<HTMLButtonElement>(".lmx-timezone-button");
         const input = picker.querySelector<HTMLInputElement>(".lmx-timezone-search input");
         const isArrow = event.key === "ArrowDown" || event.key === "ArrowUp";

@@ -707,7 +707,6 @@
         }
         if (panelName === 'join') {
             athleteSelection.closeAllLists();
-            void window.installPlayAssets('playSharing').catch(() => {});
             initializeJoinComparison();
             renderJoinPricing();
             showPanelByName(panelName, panelOptions);
@@ -984,6 +983,9 @@
         const panel = document.getElementById('joinTrackPanel');
         if (!panel || joinComparisonInitialized) return;
         joinComparisonInitialized = true;
+        void window.installPlayAssets('playSharing').then(() => {
+            panel.setAttribute('data-share-ready', '');
+        }).catch(() => {});
 
         panel.querySelectorAll('.play-join-biomarkers ul').forEach(list => {
             Array.from(list.children).forEach((item, index) => {

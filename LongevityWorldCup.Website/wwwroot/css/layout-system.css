@@ -17,6 +17,12 @@
    Grids prefer container-driven sizing (auto-fill + minmax) over breakpoints.
    ========================================================================== */
 
+/* Leave room for the focus ring when layout-system restores a control on resize,
+   including on pages that use native disclosures. */
+:where(details > summary, details[open] a, details[open] [tabindex], .age-clock-switch [role=tab]) {
+    scroll-margin-block-end: 8px;
+}
+
 :root {
     /* Width tiers. `page` is the rail-to-rail column the header uses. */
     --lwc-container-page: 72rem;      /* 1152px */

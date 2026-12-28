@@ -50,6 +50,17 @@ public sealed class TabsAndAccordionsBrowserTests(PlaywrightBrowserFixture brows
         await summary.PressAsync("Enter");
         await ResizeAndCheckFocusAsync(page, summary, width, 340);
         Assert.True(await summary.EvaluateAsync<bool>("s => s.parentElement.open"));
+        if (path == "/join")
+        {
+            // Intersection checks only cover the element, not its keyboard outline.
+            Assert.True(await summary.EvaluateAsync<bool>("""
+                s => {
+                    const style = getComputedStyle(s);
+                    const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+                    return s.matches(':focus-visible') && ring > 0 && s.getBoundingClientRect().bottom + ring <= innerHeight;
+                }
+                """));
+        }
     }
 
     [Theory]

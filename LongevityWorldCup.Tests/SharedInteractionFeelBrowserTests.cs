@@ -81,6 +81,12 @@ public sealed class SharedInteractionFeelBrowserTests(
     {
         await using var context = await ContextAsync();
         var page = await context.NewPageAsync();
+        var allowShareStyles = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/css/share-sheet.css*", async route =>
+        {
+            await allowShareStyles.Task;
+            await route.ContinueAsync();
+        });
         await page.GotoAsync("/play");
         await ReadyAsync(page);
         // Pause in the real event task to make the interruption deterministic,
@@ -90,8 +96,19 @@ public sealed class SharedInteractionFeelBrowserTests(
                 for (const animation of document.getElementById('joinTrackPanel').getAnimations({subtree:true})) animation.pause();
             }, {once:true})
             """);
-        await page.Locator("#newGameBtn").ClickAsync();
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        var share = page.Locator(".play-join-biomarkers-share").First;
+        try
+        {
+            await page.Locator("#newGameBtn").ClickAsync();
+            await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+            // Even the closed list can start a transition on its checkmark if the
+            // button has a layout box when the deferred stylesheet arrives.
+            Assert.True(await share.EvaluateAsync<bool>("el => !el.getClientRects().length"));
+        }
+        finally
+        {
+            allowShareStyles.SetResult();
+        }
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         Assert.True(await page.EvaluateAsync<bool>("""
             () => !document.documentElement.hasAttribute('data-flow-dock-hold')
@@ -100,6 +117,7 @@ public sealed class SharedInteractionFeelBrowserTests(
                 && document.getElementById('joinTrackPanel').getAnimations({subtree:true})
                     .every(animation => ['finished','idle'].includes(animation.playState))
             """));
+        await Assertions.Expect(share).Not.ToHaveCSSAsync("display", "none");
         await page.Locator("#joinTrackBackBtn").ClickAsync();
         await Assertions.Expect(page.Locator("#playStartPanel")).ToBeVisibleAsync();
         await page.WaitForTimeoutAsync(450);

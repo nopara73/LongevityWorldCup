@@ -3086,13 +3086,27 @@ function getAthleteFinderRow({ athlete, rank, metric }) {
 }
 
 let activeFinderRow = null;
+// Lazy rows can replace their estimated heights after a resize has already
+// positioned the highlight. Follow just that row until the reader scrolls away.
+const finderHighlight = athleteFinderList && window.IntersectionObserver && new IntersectionObserver(entries => {
+    for (const { target, intersectionRatio } of entries) {
+        if (target === activeFinderRow && intersectionRatio < 1 && isAthleteFinderOpen()
+            && window.lwcVisibleOption(athleteFinderList, target)) {
+            window.lwcKeepPanelFocusVisible(athleteFinderList, target);
+        }
+    }
+}, { root: athleteFinderList, threshold: 1 });
+
 function setActiveAthleteFinderRow(row) {
     if (row === activeFinderRow) return;
+    finderHighlight?.disconnect();
     activeFinderRow?.classList.remove('is-active');
     activeFinderRow = row;
     row?.classList.add('is-active');
-    if (row) athleteFinderSearch.setAttribute('aria-activedescendant', row.id);
-    else athleteFinderSearch.removeAttribute('aria-activedescendant');
+    if (row) {
+        athleteFinderSearch.setAttribute('aria-activedescendant', row.id);
+        finderHighlight?.observe(row);
+    } else athleteFinderSearch.removeAttribute('aria-activedescendant');
 }
 
 // The league, its ranks and the searchable directory are fixed for one opening.
