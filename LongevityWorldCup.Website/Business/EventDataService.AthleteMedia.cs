@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using LongevityWorldCup.Website.Tools;
 using Microsoft.Data.Sqlite;
 
 namespace LongevityWorldCup.Website.Business;
@@ -25,6 +26,23 @@ internal sealed record AthleteMediaStory(
         // Titles and publisher names are plain text, even if they contain Event markup.
         static string Plain(string text) => text.ReplaceLineEndings(" ").Replace('[', '(').Replace(']', ')').Trim();
 
+        static string Names(List<string> names) => names.Count == 1 ? names[0]
+            : string.Join(", ", names.SkipLast(1)) + " and " + names[^1];
+
+        // Preserve the original Podcast Event wording. Only "with" credits are guests.
+        if (Source == "Immortal Combat" && (Kind == "listen" || Kind == "watch" && Format is "interview" or "panel" or "podcast")
+            && Credits.ContainsValue("with"))
+        {
+            List<string> Mentions(string role) => Credits.Where(c => c.Value == role)
+                .Select(c => $"[mention]({c.Key})").ToList();
+
+            var guests = Mentions("with");
+            var feature = EventFeedText.PodcastFeature(Names(guests), guests.Count > 1);
+            if (Mentions("about") is { Count: > 0 } subjects) feature += $" about {Names(subjects)}";
+            if (Mentions("by") is { Count: > 0 } creators) feature += $" by {Names(creators)}";
+            return $"{feature}\n\n[{Plain(Title)} · {Plain(Source)}]({SourceUrl(Url)})";
+        }
+
         // Only the first line is visible on a collapsed Event. Keep real mentions
         // there so the board, feeds and social accounts all resolve the same credits.
         var headline = Plain(Title);
@@ -41,9 +59,6 @@ internal sealed record AthleteMediaStory(
             else
                 (role == "by" ? authors : people).Add(mention);
         }
-        static string Names(List<string> names) => names.Count == 1 ? names[0]
-            : string.Join(", ", names.SkipLast(1)) + " and " + names[^1];
-
         if (people.Count > 0) headline = $"{Names(people)} — {headline}";
         if (authors.Count > 0) headline += $" by {Names(authors)}";
 
