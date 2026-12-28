@@ -4,7 +4,7 @@ interface InitialViewApi {
     hold(): void;
     fail(): void;
     reload(): void;
-    run(initialize: () => void | Promise<void>): void;
+    run(initialize: () => void | Promise<void>): Promise<void>;
 }
 
 interface Window {
@@ -123,18 +123,23 @@ interface Window {
         });
     }
 
-    function run(initialize: () => void | Promise<void>): void {
+    async function run(initialize: () => void | Promise<void>): Promise<void> {
+        // The shared head waits for the DOM and the page's imports. Internal
+        // tools without that head already run from their own DOM listener.
+        if (window.pageReady && !await window.pageReady) {
+            // Fresh calculators have no stored content to hide at startup.
+            if (!documentRoot.hasAttribute('data-initial-view')) prepare();
+            fail();
+            return;
+        }
         document.querySelectorAll<HTMLElement>('.initial-view-main').forEach(view => {
             view.setAttribute('aria-busy', 'true');
         });
-        const onFailure = (error: unknown): void => {
+        try {
+            await initialize();
+        } catch (error) {
             console.error('Unable to initialize this view:', error);
             fail();
-        };
-        try {
-            Promise.resolve(initialize()).catch(onFailure);
-        } catch (error) {
-            onFailure(error);
         }
     }
 

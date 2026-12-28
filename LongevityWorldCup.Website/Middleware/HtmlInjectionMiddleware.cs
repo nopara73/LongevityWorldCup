@@ -159,6 +159,12 @@ namespace LongevityWorldCup.Website.Middleware
 
                     // Read only the fragments this page uses, including nested dialog content.
                     var head = await ReadPartialAsync("head.html", usesSharedHead);
+                    if (head.Contains("{{PAGE_READY_SCRIPT}}", StringComparison.Ordinal))
+                    {
+                        // The inline Back action must work before dynamic imports finish.
+                        var ready = await ReadPartialFileAsync("page-ready.js", context.RequestAborted, "js");
+                        head = head.Replace("{{PAGE_READY_SCRIPT}}", ready, StringComparison.Ordinal);
+                    }
                     var header = await ReadPartialAsync("header.html", bodyContent.Contains("<!--HEADER-->", StringComparison.Ordinal));
                     var footer = await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal));
                     if (footer.Length > 0)
@@ -529,11 +535,11 @@ namespace LongevityWorldCup.Website.Middleware
 
         // These static fragments contain ordinary HTML. Keep line breaks between
         // elements and perform this before injecting any athlete-authored content.
-        private async ValueTask<string> ReadPartialFileAsync(string name, CancellationToken cancellationToken)
+        private async ValueTask<string> ReadPartialFileAsync(string name, CancellationToken cancellationToken, string directory = "partials")
         {
             // Only the fixed set of partials is shared. Compare the bytes even
             // when an editor preserved timestamps, and never cache request data.
-            var bytes = await File.ReadAllBytesAsync(Path.Combine(_webRootPath, "partials", name), cancellationToken);
+            var bytes = await File.ReadAllBytesAsync(Path.Combine(_webRootPath, directory, name), cancellationToken);
             if (_partials.TryGetValue(name, out var partial) && bytes.AsSpan().SequenceEqual(partial.Bytes))
                 return partial.Html;
 

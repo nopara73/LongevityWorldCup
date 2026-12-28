@@ -1812,7 +1812,7 @@
         }
 
 
-        document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(function () {
+        window.LwcInitialView.run(function () {
             // Step navigation buttons
             bioageFlow.syncBiomarkerExamplePlaceholders();
 
@@ -1959,7 +1959,7 @@
             })) return;
             bioageFlow.completeInitialView();
             if (isUpdate && hasSelectedAthlete) bioageFlow.resetUpdateModeScroll();
-        }));
+        });
 
         function updateModeFormInitializerUnique() {
             if (!isUpdate) return;
@@ -2173,7 +2173,7 @@
             .forEach(id => document.getElementById(id)
                 .addEventListener('change', checkMinor)
             );
-        document.addEventListener('DOMContentLoaded', checkMinor);
+        window.pageReady.then(checkMinor);
 
         function expandFieldCard(field) {
             bioageFlow.expandBiomarkerCard(field);

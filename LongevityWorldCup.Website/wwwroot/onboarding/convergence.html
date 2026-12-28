@@ -2423,9 +2423,7 @@
         const existingAthletesByName = new Map();
         const applicationFieldValidation = new Map();
         // Flag Autocomplete Implementation
-        document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
-            await window.modulesReady;
-
+        window.LwcInitialView.run(async function () {
             // Back can reach this step after the user started an athlete update.
             // Keep that result for /proofs and the applicant's details for re-entry.
             if (!isFake && getSessionItem('biomarkerDraftKey')?.includes(':update:')) {
@@ -2607,7 +2605,7 @@
             });
             window.LwcInitialView.complete();
             window.LwcApplyFeel?.callKitStops();
-        }));
+        });
 
         // "Next" Button Click Event Handler
         document.getElementById('nextButton').addEventListener('click', async function (event) {

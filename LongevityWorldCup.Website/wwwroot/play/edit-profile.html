@@ -1557,8 +1557,7 @@
 
         setSubmitChangeRequestButton();
 
-        document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
-            await window.modulesReady;
+        window.LwcInitialView.run(async function () {
             originalAthlete = await resolveEditProfileAthlete();
             if (!isValidSelectedAthlete(originalAthlete)) {
                 window.location.replace('/select-athlete');
@@ -1882,7 +1881,7 @@
             profileEditorReady = true;
             updateSubmitButtonState();
             if (isValidSelectedAthlete(originalAthlete)) window.LwcInitialView.complete();
-        }));
+        });
 
         function setProfilePictureValue(value, onRestore) {
             const image = document.querySelector('.edit-profile-visual .illustration');

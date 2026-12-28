@@ -1028,14 +1028,6 @@
             image.src = source.trim();
         }
 
-        async function waitForPageModules() {
-            try {
-                await Promise.resolve(window.modulesReady || undefined);
-            } catch (error) {
-                console.error('Page modules failed to load:', error);
-            }
-        }
-
         function applyProofInstructionCopy() {
             const mainProofInstructions = document.getElementById('mainProofInstructions');
             if (mainProofInstructions && typeof window.getMainProofInstructionsInnerHTML === 'function') {
@@ -1072,9 +1064,7 @@
 
         setSubmitButtonLabel();
 
-        document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
-            await waitForPageModules();
-
+        window.LwcInitialView.run(async function () {
             const draftKey = getSessionItem('biomarkerDraftKey');
             if (draftKey && !draftKey.includes(':update:' + encodeURIComponent(athlete.Name) + ':')) {
                 // A new entrant's result still belongs to /apply. Only discard
@@ -1262,7 +1252,7 @@
                     first?.scrollIntoView({ block: 'center', behavior: 'instant' });
                 }
             }
-        }));
+        });
 
         function setSubmitButtonLabel() {
             const submitButton = document.getElementById('submitButton');
