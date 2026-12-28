@@ -993,7 +993,7 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
     let cancelled = reduce.matches
         || !!location.hash
         || (navigation && navigation.type === 'back_forward')
-        || ['athlete', 'filters', 'search', 'view'].some(key => query.has(key))
+        || ['athlete', 'filters', 'search', 'view', 'group', 'sort'].some(key => query.has(key))
         || document.visibilityState === 'hidden'
         || !Element.prototype.animate;
     const allowBoardTransition = !cancelled;

@@ -1074,8 +1074,18 @@
                     for (const [storage, key] of [['sessionStorage', PENDING_PAYMENT_INVOICE_KEY], ['localStorage', PENDING_PAYMENT_INVOICE_STORAGE_KEY]]) {
                         if (sameInvoice(getStorageItem(storage, key))) removeStorageItem(storage, key);
                     }
-                    if (submissionId && typeof window.clearPendingApplicationSubmission === 'function') {
-                        window.clearPendingApplicationSubmission(submissionId);
+                    if (submissionId) {
+                        if (!window.clearPendingApplicationSubmission) {
+                            // Confirmation can beat the shared module. Stop automatic recovery
+                            // even if the visitor leaves or the module fails to load.
+                            const key = 'pendingApplicationSubmission';
+                            try {
+                                if (JSON.parse(getLocalItem(key))?.submissionId === submissionId) removeLocalItem(key);
+                            } catch (_) {}
+                            // Let the shared helper also remove the matching manual retry.
+                            await window.modulesReady.catch(() => {});
+                        }
+                        window.clearPendingApplicationSubmission?.(submissionId);
                     }
                 } else if (['expired', 'invalid', 'failed', 'cancelled', 'canceled'].includes(status)) {
                     paymentCheckComplete = true;
