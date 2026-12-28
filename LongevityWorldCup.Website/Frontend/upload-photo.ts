@@ -6,6 +6,30 @@ const LwcUploadPhoto = (() => {
         return /\.(heic|heif)$/i.test(file.name) || /^image\/hei[cf](-sequence)?$/i.test(file.type);
     }
 
+    type HeicDecoder = (options: { blob: Blob; type: 'bitmap' }) => Promise<ImageBitmap>;
+    let decoderFailures = 0;
+
+    async function loadHeicDecoder(): Promise<HeicDecoder> {
+        // A pending import holds the entire photo queue. A retry needs a
+        // different URL because the browser can cache a failed module too.
+        const url = new URL(decoderUrl, document.baseURI);
+        if (decoderFailures) url.searchParams.set('retry', String(decoderFailures));
+        let timer: number | undefined;
+        try {
+            const deadline = new Promise<never>((_, reject) => {
+                timer = window.setTimeout(() => reject(new Error(recovery)), 15_000);
+            });
+            const module = await Promise.race([import(url.href), deadline]);
+            if (typeof module.heicTo !== 'function') throw new Error(recovery);
+            return module.heicTo;
+        } catch (error) {
+            decoderFailures++;
+            throw error;
+        } finally {
+            window.clearTimeout(timer);
+        }
+    }
+
     async function decode(file: File): Promise<HTMLImageElement | ImageBitmap> {
         // Even the HEIF file type box alone needs 16 bytes.
         if (file.size < 16) throw new Error(recovery);
@@ -21,9 +45,7 @@ const LwcUploadPhoto = (() => {
             URL.revokeObjectURL(url);
         }
 
-        const { heicTo } = await import(decoderUrl) as {
-            heicTo: (options: { blob: Blob; type: 'bitmap' }) => Promise<ImageBitmap>;
-        };
+        const heicTo = await loadHeicDecoder();
         return heicTo({ blob: file, type: 'bitmap' });
     }
 

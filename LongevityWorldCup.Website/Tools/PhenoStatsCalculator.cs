@@ -89,13 +89,16 @@ public static class PhenoStatsCalculator
         double? bestAlb = null, bestCreat = null, bestGlu = null, bestCrp = null, bestWbc = null, bestLym = null, bestMcv = null, bestRdw = null, bestAlp = null;
         double[]? bestBortzValues = null;
 
-        if (o["Biomarkers"] is JsonArray biomArr)
+        if (dob is { } birthDate && o["Biomarkers"] is JsonArray biomArr)
         {
             foreach (var entry in BiomarkerDraws.ForScoring(biomArr).OfType<JsonObject>())
             {
-                var entryDate = ReadTestDateUtc(entry) ?? asOf;
+                // A missing or invalid test date cannot establish the age at
+                // the draw. Never turn it into a new result on each refresh.
+                if (ReadTestDateUtc(entry) is not { } entryDate || entryDate < birthDate)
+                    continue;
 
-                var ageAtEntry = dob.HasValue ? AthleteBirthDate.AgeAt(dob.Value, entryDate) : double.NaN;
+                var ageAtEntry = AthleteBirthDate.AgeAt(birthDate, entryDate);
 
                 if ((!bortzSeasonYear.HasValue || entryDate.Year == bortzSeasonYear) &&
                     TryBuildBortzInput(entry, ageAtEntry, out var bortzInput))
@@ -124,7 +127,7 @@ public static class PhenoStatsCalculator
                     TryGetDouble(entry, "McvFL", out var mcv) &&
                     TryGetDouble(entry, "RdwPc", out var rdw) &&
                     TryGetDouble(entry, "AlpUL", out var alp) &&
-                    crpMgL > 0 && !double.IsNaN(ageAtEntry))
+                    crpMgL > 0)
                 {
                     submissionCount++;
 
@@ -269,16 +272,10 @@ public static class PhenoStatsCalculator
         }
     }
 
-    internal static DateTime? ReadTestDateUtc(JsonObject panel)
-    {
-        var text = (panel["Date"]?.GetValue<string>()).AsSpan().Trim();
-        // Stored ISO dates use the Gregorian calendar. Older local date strings
-        // retain the culture in which they were previously interpreted.
-        var culture = text.Length > 4 && text[4] == '-' && text[..4].IndexOfAnyExceptInRange('0', '9') < 0
-            ? CultureInfo.InvariantCulture : CultureInfo.CurrentCulture;
-        return DateTime.TryParse(text, culture, DateTimeStyles.RoundtripKind, out var parsed)
-            ? DateTime.SpecifyKind(parsed.Date, DateTimeKind.Utc) : null;
-    }
+    internal static DateTime? ReadTestDateUtc(JsonObject panel) =>
+        panel["Date"] is JsonValue value && value.TryGetValue<string>(out var date)
+            ? BloodDrawRules.ReportDay(date)?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
+            : null;
 
     private static bool TryBuildBortzInput(JsonObject entry, double ageAtEntry, out double[] values)
     {

@@ -57,6 +57,8 @@ public sealed class HighlightArticleBrowserTests(
         await Assertions.Expect(page.Locator($"tr[data-event-id='{other}'] .custom-event-headline")).ToBeVisibleAsync();
         await headline.ClickAsync();
         await Assertions.Expect(page.Locator("#highlight-title")).ToHaveTextAsync(title);
+        await page.GoBackAsync();
+        await Assertions.Expect(headline).ToBeFocusedAsync();
     }
 
     [Fact]

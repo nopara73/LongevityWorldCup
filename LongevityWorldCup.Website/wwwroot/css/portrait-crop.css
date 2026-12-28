@@ -487,20 +487,6 @@ body.convergence-cropping {
 
         @starting-style { opacity: 0; }
     }
-
-    #uploadPart:not([style*="none"]) > * {
-        transition:
-            opacity 260ms var(--lwc-ease-enter, ease-out),
-            translate 320ms var(--lwc-ease-enter, ease-out);
-
-        @starting-style {
-            opacity: 0;
-            translate: 0 10px;
-        }
-    }
-
-    #uploadPart:not([style*="none"]) > :nth-child(2) { transition-delay: 40ms; }
-    #uploadPart:not([style*="none"]) > :nth-child(3) { transition-delay: 80ms; }
 }
 
 /* ===== Edit-profile dialog ===== */

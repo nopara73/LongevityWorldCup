@@ -825,48 +825,6 @@
             removeSessionItem(PENDING_PAYMENT_OFFER_KEY);
         }
 
-        function hasStoredBiomarkerDates(biomarkerData) {
-            return biomarkerData
-                && Array.isArray(biomarkerData.Biomarkers)
-                && biomarkerData.Biomarkers.every(entry => hasStoredBiomarkerDate(entry && entry.Date));
-        }
-
-        function hasStoredBiomarkerValues(biomarkerData) {
-            return biomarkerData
-                && Array.isArray(biomarkerData.Biomarkers)
-                && biomarkerData.Biomarkers.every(entry => entry
-                && BORTZ_RESULT_BIOMARKER_KEYS.some(key => hasStoredBiomarkerValue(entry[key])));
-        }
-
-        const PHENO_RESULT_BIOMARKER_KEYS = ['AlbGL', 'CreatUmolL', 'GluMmolL', 'CrpMgL', 'Wbc1000cellsuL', 'LymPc', 'McvFL', 'RdwPc', 'AlpUL'];
-        const BORTZ_RESULT_BIOMARKER_KEYS = ['AlbGL', 'AlpUL', 'UreaMmolL', 'CholesterolMmolL', 'CreatUmolL', 'CystatinCMgL', 'Hba1cMmolMol', 'CrpMgL', 'GgtUL', 'Rbc10e12L', 'McvFL', 'RdwPc', 'Wbc1000cellsuL', 'MonocytePc', 'NeutrophilPc', 'LymPc', 'AltUL', 'ShbgNmolL', 'VitaminDNmolL', 'GluMmolL', 'MchPg', 'ApoA1GL'];
-
-        function hasCompleteSubmittedBiomarkerValues(biomarkerData, bioageClock) {
-            const requiredKeys = bioageClock === 'bortz'
-                ? BORTZ_RESULT_BIOMARKER_KEYS
-                : bioageClock === 'pheno'
-                    ? PHENO_RESULT_BIOMARKER_KEYS
-                    : null;
-
-            if (!requiredKeys) return hasStoredBiomarkerValues(biomarkerData);
-
-            // Proofs still cover only the new values. A score can also use
-            // approved measurements for this athlete on the exact draw date.
-            const approved = Array.isArray(athlete?.Biomarkers) ? athlete.Biomarkers : [];
-            return biomarkerData && Array.isArray(biomarkerData.Biomarkers)
-                && biomarkerData.Biomarkers.every(entry => entry && hasStoredBiomarkerDate(entry.Date)
-                    && requiredKeys.every(key => hasStoredBiomarkerValue(entry[key])
-                        || approved.some(previous => previous?.Date === entry.Date && hasStoredBiomarkerValue(previous[key]))));
-        }
-
-        function hasStoredBiomarkerValue(value) {
-            if (value === null || value === undefined) return false;
-            if (typeof value === 'boolean') return false;
-            if (typeof value !== 'number' && typeof value !== 'string') return false;
-            if (typeof value === 'string' && !value.trim()) return false;
-            return Number.isFinite(Number(value));
-        }
-
         function readStoredAgeDifference(key) {
             const value = getSessionItem(key);
             if (value === null || value === undefined) return null;
@@ -880,7 +838,7 @@
             return null;
         }
 
-        function readStoredBioageClock(biomarkerData, chronoPhenoDifference, chronoBortzDifference) {
+        function readStoredBioageClock(panel, chronoPhenoDifference, chronoBortzDifference) {
             const storedClock = getSessionItem('bioageClock');
             if (storedClock === 'pheno' || storedClock === 'bortz') return storedClock;
 
@@ -888,27 +846,15 @@
             const pendingOffer = readPendingPaymentOffer();
             if (pendingOffer?.offerType === 'pro'
                 && chronoBortzDifference !== null
-                && hasCompleteSubmittedBiomarkerValues(biomarkerData, 'bortz')) return 'bortz';
+                && panel.bortz) return 'bortz';
             if (pendingOffer?.offerType === 'amateur'
                 && chronoPhenoDifference !== null
-                && hasCompleteSubmittedBiomarkerValues(biomarkerData, 'pheno')) return 'pheno';
+                && panel.pheno) return 'pheno';
             if (chronoBortzDifference !== null
-                && hasCompleteSubmittedBiomarkerValues(biomarkerData, 'bortz')) return 'bortz';
+                && panel.bortz) return 'bortz';
             if (chronoPhenoDifference !== null
-                && hasCompleteSubmittedBiomarkerValues(biomarkerData, 'pheno')) return 'pheno';
+                && panel.pheno) return 'pheno';
             return null;
-        }
-
-        function hasStoredBiomarkerDate(value) {
-            if (typeof value !== 'string') return false;
-            const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-            if (!match) return false;
-
-            const year = Number(match[1]);
-            const month = Number(match[2]);
-            const day = Number(match[3]);
-            const parsedDate = new Date(Date.UTC(year, month - 1, day));
-            return parsedDate.getUTCFullYear() === year && parsedDate.getUTCMonth() === month - 1 && parsedDate.getUTCDate() === day;
         }
 
         function readPendingPaymentOffer() {
@@ -992,9 +938,9 @@
                 try {
                     const draws = submissionContext.draws ?? JSON.parse(getSessionItem('biomarkerData'))?.Biomarkers;
                     const clocks = [submissionContext.clock ?? getSessionItem('bioageClock')];
-                    for (const clock of ['pheno', 'bortz']) {
-                        if (hasCompleteSubmittedBiomarkerValues({ Biomarkers: draws }, clock)) clocks.push(clock);
-                    }
+                    const panel = window.getResultPanelStatus(draws, athlete.Biomarkers);
+                    if (panel.pheno) clocks.push('pheno');
+                    if (panel.bortz) clocks.push('bortz');
                     window.LwcResultWait?.remember(athlete, clocks, draws, submissionContext.submissionId, submissionContext.createdAt);
                 } catch (_) { /* A missing reminder must never interrupt a received result. */ }
             }
@@ -1082,14 +1028,6 @@
             image.src = source.trim();
         }
 
-        async function waitForPageModules() {
-            try {
-                await Promise.resolve(window.modulesReady || undefined);
-            } catch (error) {
-                console.error('Page modules failed to load:', error);
-            }
-        }
-
         function applyProofInstructionCopy() {
             const mainProofInstructions = document.getElementById('mainProofInstructions');
             if (mainProofInstructions && typeof window.getMainProofInstructionsInnerHTML === 'function') {
@@ -1126,9 +1064,7 @@
 
         setSubmitButtonLabel();
 
-        document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
-            await waitForPageModules();
-
+        window.LwcInitialView.run(async function () {
             const draftKey = getSessionItem('biomarkerDraftKey');
             if (draftKey && !draftKey.includes(':update:' + encodeURIComponent(athlete.Name) + ':')) {
                 // A new entrant's result still belongs to /apply. Only discard
@@ -1198,23 +1134,17 @@
                 } catch (_) {
                     biomarkerData = null;
                 }
-                const bioageClock = readStoredBioageClock(
-                    biomarkerData,
-                    chronoPhenoDifference,
-                    chronoBortzDifference);
-                const completeBortz = hasCompleteSubmittedBiomarkerValues(biomarkerData, 'bortz');
-                if (bioageClock === 'pheno' && !completeBortz) chronoBortzDifference = null;
+                const panel = window.getResultPanelStatus(biomarkerData?.Biomarkers, athlete.Biomarkers);
+                const bioageClock = readStoredBioageClock(panel, chronoPhenoDifference, chronoBortzDifference);
+                if (bioageClock === 'pheno' && !panel.bortz) chronoBortzDifference = null;
                 const isLegacyUnclockedResult = !bioageClock
                     && getSessionItem('bioageClock') === null
                     && chronoPhenoDifference === null
-                    && chronoBortzDifference === null
-                    && hasStoredBiomarkerValues(biomarkerData);
+                    && chronoBortzDifference === null;
                 // The source form identifies the draft. Each clock qualifies independently.
-                const scoresMatch = (chronoPhenoDifference !== null) === hasCompleteSubmittedBiomarkerValues(biomarkerData, 'pheno')
-                    && (chronoBortzDifference !== null) === completeBortz;
-                if ((!isLegacyUnclockedResult && (!bioageClock || !scoresMatch))
-                    || !biomarkerData?.Biomarkers?.length || !hasStoredBiomarkerDates(biomarkerData)
-                    || !hasStoredBiomarkerValues(biomarkerData)) {
+                const scoresMatch = (chronoPhenoDifference !== null) === panel.pheno
+                    && (chronoBortzDifference !== null) === panel.bortz;
+                if (!panel.valid || (!isLegacyUnclockedResult && (!bioageClock || !scoresMatch))) {
                     clearStoredBiomarkerHandoff();
                     customAlert('Biomarker data is missing. Please fill out the biomarker form first.')
                         .then(() => window.location.href = '/dashboard');
@@ -1322,7 +1252,7 @@
                     first?.scrollIntoView({ block: 'center', behavior: 'instant' });
                 }
             }
-        }));
+        });
 
         function setSubmitButtonLabel() {
             const submitButton = document.getElementById('submitButton');

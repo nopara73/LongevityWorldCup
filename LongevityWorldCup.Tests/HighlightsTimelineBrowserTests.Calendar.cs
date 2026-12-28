@@ -271,26 +271,48 @@ public sealed partial class HighlightsTimelineBrowserTests
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 844 }, TimezoneId = "UTC",
+            ViewportSize = new() { Width = width, Height = 844 }, TimezoneId = "UTC", Locale = "en-US",
             ReducedMotion = ReducedMotion.Reduce
         });
         await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
         {
             ContentType = "application/json",
             Body = """
-                [{"Id":"thursday","Type":6,"Text":"Thursday","OccurredAt":"2026-12-31T12:00:00Z"},
+                [{"Id":"january","Type":6,"Text":"First day","OccurredAt":"2026-01-01T12:00:00Z"},
+                 {"Id":"thursday","Type":6,"Text":"Thursday","OccurredAt":"2026-12-31T12:00:00Z"},
                  {"Id":"friday","Type":6,"Text":"Friday","OccurredAt":"2027-01-01T12:00:00Z"}]
                 """
         }));
         var page = await context.NewPageAsync();
         await page.Clock.SetFixedTimeAsync(new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc));
-        await page.GotoAsync("/events");
+        await NavigateAndSettleAsync(page, "/events");
         var calendar = page.GetByRole(AriaRole.Navigation, new() { Name = "Highlights by day" });
-        await calendar.GetByRole(AriaRole.Button, new() { Name = "2026", Exact = true }).ClickAsync();
+        // Switching from one week to a full year keeps the year controls
+        // in place and exposes the first day with Highlights.
+        var previous = calendar.GetByRole(AriaRole.Button, new() { Name = "2026", Exact = true });
+        var top = await previous.EvaluateAsync<double>("b => b.getBoundingClientRect().top");
+        await previous.ClickAsync();
+        var first = calendar.Locator("[data-day='2026-1-1']");
+        await Assertions.Expect(first).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.InRange(Math.Abs(await previous.EvaluateAsync<double>("b => b.getBoundingClientRect().top") - top), 0, 1);
+
+        // The rail puts both years before the grid. The compact card puts them after it.
+        if (width >= 1280) await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync(width >= 1280 ? "Tab" : "Shift+Tab");
+        await Assertions.Expect(first).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("End");
         var thursday = calendar.Locator("[data-day='2026-12-31']");
-        await thursday.PressAsync(nextDay);
+        await Assertions.Expect(thursday).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync(nextDay);
         var friday = calendar.Locator("[data-day='2027-1-1']");
         await Assertions.Expect(friday).ToBeFocusedAsync();
+        var label = await friday.EvaluateAsync<string>("""
+            day => innerWidth >= 1280
+                ? getComputedStyle(day.parentElement, '::before').content
+                : getComputedStyle(day, '::after').content
+            """);
+        Assert.Contains(width >= 1280 ? "January" : "Fri, Jan 1", label);
+        await Assertions.Expect(friday).ToHaveAccessibleNameAsync("Friday, January 1, 2027 · 1 highlight");
         await Assertions.Expect(calendar.GetByRole(AriaRole.Button, new() { Name = "2027", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
         await friday.PressAsync(previousWeek);
         await Assertions.Expect(thursday).ToBeFocusedAsync();
@@ -336,6 +358,18 @@ public sealed partial class HighlightsTimelineBrowserTests
         var pendingDate = start.AddDays(-3 * 145).AddHours(-8);
         await calendar.GetByRole(AriaRole.Button, new() { Name = pendingDate.Year.ToString(), Exact = true }).ClickAsync();
         var pendingDay = calendar.Locator($"button[data-day='{pendingDate.Year}-{pendingDate.Month}-{pendingDate.Day}']");
+        // Choose the oldest day first, then scroll before the next batch.
+        // The reader can still choose a different day immediately afterwards.
+        Assert.True(await pendingDay.EvaluateAsync<bool>("""
+            async button => {
+                const count = () => document.querySelectorAll('#eventsTable tr.main-row').length;
+                button.closest('.event-pulse-year').querySelector('button').click();
+                const firstBatch = count();
+                window.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
+                await scheduler.yield();
+                return firstBatch < 200 && count() === firstBatch;
+            }
+            """));
         await pendingDay.EvaluateAsync("""
             button => {
                 const count = () => document.querySelectorAll('#eventsTable tr.main-row').length;

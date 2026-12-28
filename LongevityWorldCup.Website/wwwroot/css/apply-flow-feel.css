@@ -232,7 +232,23 @@ body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-contain
 }
 
 #inputForm :is(#name, #flag, #mediaContact, #personalLink, #accountEmail):not(:placeholder-shown):not(:focus):not([aria-invalid="true"]):valid {
-    padding-right: 44px;
+    padding-right: var(--apply-check-space, 44px);
+}
+
+/* At high zoom the check sits on the corner so the flag name can use the line. */
+@container flag-picker (max-width: 13rem) {
+    #flag {
+        --apply-check-space: 3cqi;
+    }
+
+    #inputForm #flag + #flagError:empty::after {
+        right: -2px;
+        bottom: -5px;
+        width: 18px;
+        height: 18px;
+        font-size: min(0.8rem, 15px);
+        box-shadow: 0 0 0 2px var(--lwc-surface);
+    }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -532,6 +548,17 @@ body[data-convergence-stage] #biomarker-checklist .biomarker-item > span {
 
 /* Leave room between the sticky progress bar and actions for a control
    and two lines of feedback, including at enlarged text sizes. */
+@media (max-height: 480px) and (orientation: landscape) {
+    #personalDetails :is(input, select) {
+        margin-top: min(0.5rem, 8px);
+        padding-block: 6px;
+    }
+
+    #personalDetails .lwc-flag-suggestions--inline {
+        margin-top: 6px;
+    }
+}
+
 @media (max-height: 360px) and (orientation: landscape) {
     body[data-convergence-stage] > .convergence-actions.flow-action-stack--docked {
         padding-block: 6px calc(6px + env(safe-area-inset-bottom));

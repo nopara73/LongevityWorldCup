@@ -382,8 +382,18 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (event.relatedTarget instanceof Element && event.relatedTarget.closest(".leaderboard-fold[hidden]")) return;
         if (returningToBoard || !(event.target instanceof Element) || !event.target.matches(".athlete-name:focus-visible")
             || document.documentElement.dataset["lwcInput"] === "touch") return;
-        const row = event.target.closest<HTMLTableRowElement>(rowSelector);
-        if (row && row !== peekRow) showPeek(row, "keyboard");
+        const name = event.target;
+        const row = name.closest<HTMLTableRowElement>(rowSelector);
+        if (!row || row === peekRow) return;
+        // Arrow navigation focuses the name before scrolling it clear of
+        // the pinned headings. A card placed before that scroll can cover
+        // the new link until the browser delivers the scroll event.
+        const { scrollX, scrollY } = window;
+        queueMicrotask(() => {
+            if (document.activeElement === name && window.scrollX === scrollX && window.scrollY === scrollY) {
+                showPeek(row, "keyboard");
+            }
+        });
     });
     table.addEventListener("focusout", event => { if (!peekRegion.contains(event.relatedTarget as Node | null)) hidePeek(); });
     peekRegion.addEventListener("focusout", event => {

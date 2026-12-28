@@ -167,7 +167,7 @@ public sealed partial class LongevitymaxxingChallengeService
 
     public LongevitymaxxingDiscussionReadResult MarkDiscussionRead(LongevitymaxxingDiscussionReadRequest request)
         => _db.Run(sqlite => {
-            var participant = RequireParticipantByAccessToken(request.AccessToken);
+            var participantId = RequireParticipantId(sqlite, request.AccessToken);
             if (request.ObservedRevision < 0 || request.NotificationIds is null || request.NotificationIds.Count > 100 ||
                 request.NotificationIds.Any(id => !Guid.TryParseExact(id, "N", out _)))
                 throw new InvalidOperationException("That read receipt is invalid.");
@@ -188,7 +188,7 @@ public sealed partial class LongevitymaxxingChallengeService
                         SELECT ReadRevision FROM {table} WHERE Id = @id AND RecipientParticipantId = @participant
                           AND CreatedRevision <= @observed AND {(systemPost is null ? "PostParticipantId = @post AND PostChallengeDay = @day" : "PostId = @post")};
                         """;
-                    Add(command, "@id", id); Add(command, "@participant", participant.Id); Add(command, "@observed", request.ObservedRevision);
+                    Add(command, "@id", id); Add(command, "@participant", participantId); Add(command, "@observed", request.ObservedRevision);
                     Add(command, "@post", systemPost?.Id ?? key.ParticipantId); Add(command, "@day", key.ChallengeDay);
                     var read = command.ExecuteScalar();
                     if (read is null) continue;
@@ -201,7 +201,7 @@ public sealed partial class LongevitymaxxingChallengeService
                     command.ExecuteNonQuery();
                 }
             }
-            var context = BuildDiscussionReadContext(sqlite, participant.Id, [thread], transaction);
+            var context = BuildDiscussionReadContext(sqlite, participantId, [thread], transaction);
             transaction.Commit();
             return new LongevitymaxxingDiscussionReadResult(acknowledged, context);
         });

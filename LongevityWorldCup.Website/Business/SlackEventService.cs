@@ -1,7 +1,3 @@
-using System.Globalization;
-using System.Text;
-using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
@@ -17,9 +13,17 @@ public sealed class SlackEventService : IDisposable, IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private Task _pending = Task.CompletedTask;
     private Task? _shutdown;
-    private Dictionary<string, (string Name, int? Rank)> _athDir = new(StringComparer.OrdinalIgnoreCase);
-    private Dictionary<string, (double? ChronoAge, double? LowestPhenoAge, double? LowestBortzAge)> _bio = new(StringComparer.OrdinalIgnoreCase);
-    private Dictionary<string, string> _podcastBySlug = new(StringComparer.OrdinalIgnoreCase);
+    private sealed record Roster(
+        Func<string, string> Name,
+        Func<string, string?> Episode,
+        Func<string, (double? ChronoAge, double? LowestPhenoAge, double? LowestBortzAge)> Measurements)
+    {
+        public double? ChronoAge(string slug) => Measurements(slug).ChronoAge;
+        public double? PhenoAge(string slug) => Measurements(slug).LowestPhenoAge;
+        public double? BortzAge(string slug) => Measurements(slug).LowestBortzAge;
+    }
+
+    private volatile Roster _roster = new(SocialAthleteDirectory.Empty.DisplayName, _ => null, _ => default);
 
     private readonly AssetVersionProvider? _versions;
 
@@ -30,29 +34,47 @@ public sealed class SlackEventService : IDisposable, IAsyncDisposable
         _log = log;
     }
 
+    // Slack uses the unrounded scores, including before the first badge refresh.
+    // Publish them together with the names and links for the same standings.
+    internal void SetDirectory(SocialAthleteDirectory directory, IReadOnlyDictionary<string, PhenoStatsCalculator.Result>? scores)
+    {
+        (double?, double?, double?) Measurements(string slug)
+        {
+            if (scores is null)
+                return (directory.ChronoAge(slug), directory.LowestPhenoAge(slug), directory.LowestBortzAge(slug));
+
+            var stats = scores.GetValueOrDefault(slug);
+            return (stats?.ChronoAge, stats?.LowestPhenoAge, stats?.LowestBortzAge);
+        }
+        string? Episode(string slug) =>
+            directory.Podcast(slug) is { } url && !string.IsNullOrWhiteSpace(url) ? url.Trim() : null;
+
+        lock (_lockObj) _roster = new(directory.DisplayName, Episode, Measurements);
+    }
+
     public void SetAthleteDirectory(IReadOnlyList<(string Slug, string Name, int? CurrentRank)> items)
     {
-        var map = new Dictionary<string, (string Name, int? Rank)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var i in items) map[i.Slug] = (i.Name, i.CurrentRank);
-        lock (_lockObj) _athDir = map;
+        var names = new Dictionary<string, string>(items.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var i in items) names[i.Slug] = i.Name;
+        string Name(string slug) => names.TryGetValue(slug, out var name) && !string.IsNullOrWhiteSpace(name)
+            ? name : SocialAthleteDirectory.Empty.DisplayName(slug);
+
+        lock (_lockObj) _roster = _roster with { Name = Name };
     }
 
     public void SetAthleteBio(IReadOnlyList<(string Slug, double? ChronologicalAge, double? LowestPhenoAge, double? LowestBortzAge)> items)
     {
-        var map = new Dictionary<string, (double? ChronoAge, double? LowestPhenoAge, double? LowestBortzAge)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var i in items) map[i.Slug] = (i.ChronologicalAge, i.LowestPhenoAge, i.LowestBortzAge);
-        lock (_lockObj) _bio = map;
+        var bio = new Dictionary<string, (double?, double?, double?)>(items.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var i in items) bio[i.Slug] = (i.ChronologicalAge, i.LowestPhenoAge, i.LowestBortzAge);
+        lock (_lockObj) _roster = _roster with { Measurements = slug => bio.GetValueOrDefault(slug) };
     }
 
     public void SetEpisodeUrls(IReadOnlyList<(string Slug, string EpisodeUrl)> items)
     {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var urls = new Dictionary<string, string>(items.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var i in items)
-        {
-            if (!string.IsNullOrWhiteSpace(i.EpisodeUrl)) map[i.Slug] = i.EpisodeUrl.Trim();
-        }
-
-        lock (_lockObj) _podcastBySlug = map;
+            if (!string.IsNullOrWhiteSpace(i.EpisodeUrl)) urls[i.Slug] = i.EpisodeUrl.Trim();
+        lock (_lockObj) _roster = _roster with { Episode = slug => urls.GetValueOrDefault(slug) };
     }
 
     public Task SendImmediateAsync(EventType type, string rawText)
@@ -143,19 +165,7 @@ public sealed class SlackEventService : IDisposable, IAsyncDisposable
             list.Add(item);
         }
 
-        Dictionary<string, (double? ChronoAge, double? LowestPhenoAge, double? LowestBortzAge)> bio;
-        Dictionary<string, string> podcastBySlug;
-        lock (_lockObj)
-        {
-            bio = _bio;
-            podcastBySlug = _podcastBySlug;
-        }
-
-        double? GetChrono(string s) => bio.TryGetValue(s, out var v) ? v.ChronoAge : null;
-        double? GetPheno(string s) => bio.TryGetValue(s, out var v) ? v.LowestPhenoAge : null;
-        double? GetBortz(string s) => bio.TryGetValue(s, out var v) ? v.LowestBortzAge : null;
-        string? GetPodcast(string s) => podcastBySlug.TryGetValue(s, out var url) ? url : null;
-
+        var roster = _roster;
         foreach (var kv in groups)
         {
             ct.ThrowIfCancellationRequested();
@@ -166,11 +176,11 @@ public sealed class SlackEventService : IDisposable, IAsyncDisposable
             if (list.Count == 1)
             {
                 var single = list[0];
-                message = SlackMessageBuilder.ForEventText(single.Type, single.Raw, SlugToNameResolve, getEpisodeUrlForSlug: GetPodcast, getChronoAgeForSlug: GetChrono);
+                message = SlackMessageBuilder.ForEventText(single.Type, single.Raw, roster.Name, roster.Episode, roster.ChronoAge);
             }
             else
             {
-                message = SlackMessageBuilder.ForMergedGroup(list, SlugToNameResolve, GetChrono, GetPheno, GetBortz, GetPodcast);
+                message = SlackMessageBuilder.ForMergedGroup(list, roster.Name, roster.ChronoAge, roster.PhenoAge, roster.BortzAge, roster.Episode);
             }
 
             if (string.IsNullOrWhiteSpace(message)) continue;
@@ -188,34 +198,8 @@ public sealed class SlackEventService : IDisposable, IAsyncDisposable
 
     internal string BuildMessage(EventType type, string rawText)
     {
-        return SlackMessageBuilder.ForEventText(type, rawText, SlugToNameResolve, getEpisodeUrlForSlug: GetEpisodeUrlForSlug, getChronoAgeForSlug: GetChronoAgeForSlug);
-    }
-
-    private double? GetChronoAgeForSlug(string slug)
-    {
-        lock (_lockObj)
-        {
-            return _bio.TryGetValue(slug, out var v) ? v.ChronoAge : null;
-        }
-    }
-
-    private string? GetEpisodeUrlForSlug(string slug)
-    {
-        lock (_lockObj)
-        {
-            return _podcastBySlug.TryGetValue(slug, out var url) ? url : null;
-        }
-    }
-
-    private string SlugToNameResolve(string slug)
-    {
-        lock (_lockObj)
-        {
-            if (_athDir.TryGetValue(slug, out var v) && !string.IsNullOrWhiteSpace(v.Name)) return v.Name;
-        }
-
-        var spaced = slug.Replace('_', '-').Replace('-', ' ');
-        return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(spaced);
+        var roster = _roster;
+        return SlackMessageBuilder.ForEventText(type, rawText, roster.Name, roster.Episode, roster.ChronoAge);
     }
 
     public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();

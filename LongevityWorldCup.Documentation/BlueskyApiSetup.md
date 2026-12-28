@@ -35,6 +35,6 @@ To check production without exposing secrets, inspect whether the identifier and
 ## References
 
 - [Official bot tutorial](https://atproto.com/guides/bot-tutorial)
-- [Post schema](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/post.json)
+- [Post schema](https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/feed/post.json)
 - [Record key specification](https://atproto.com/specs/record-key)
 - [Create record API](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/createRecord.json)

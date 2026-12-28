@@ -22,7 +22,23 @@ public sealed class ProofUploadBrowserTests(
         };
         var page = await ProofReviewBrowserTests.PrepareAsync(context, false);
         Assert.Equal(0, decoderRequests);
-        await page.Locator("#proofPicInput").SetInputFilesAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "rotated-lab.heif"));
+        await page.Clock.InstallAsync();
+        var first = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/js/heic-to.js*", route =>
+        {
+            first.TrySetResult(route);
+            return Task.CompletedTask;
+        }, new() { Times = 1 });
+        var file = Path.Combine(AppContext.BaseDirectory, "Fixtures", "rotated-lab.heif");
+        var input = page.Locator("#proofPicInput");
+        await input.SetInputFilesAsync(file);
+        var stalled = await first.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await page.Clock.FastForwardAsync(20_000);
+        await Assertions.Expect(input).ToBeEnabledAsync();
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToBeVisibleAsync();
+
+        await input.SetInputFilesAsync(file);
+        await stalled.AbortAsync();
         var preview = page.Locator(".proof-page-preview img").Last;
         await preview.WaitForAsync();
         Assert.True(await preview.EvaluateAsync<bool>("""
@@ -39,7 +55,8 @@ public sealed class ProofUploadBrowserTests(
                 return top[0] < 45 && top[2] > top[0] + 30 && bottom[0] > 240;
             }
             """));
-        Assert.Equal(1, decoderRequests);
+        Assert.Equal(2, decoderRequests);
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToBeHiddenAsync();
     }
 
     [Fact]

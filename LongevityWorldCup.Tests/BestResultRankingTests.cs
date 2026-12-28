@@ -63,9 +63,17 @@ public sealed class BestResultRankingTests
         incomplete.Remove("CrpMgL");
         var invalid = RedemptionArcTests.Panel("2026-11-02", 0);
         invalid["CrpMgL"] = 0;
-        athlete["Biomarkers"]!.AsArray().Add(incomplete);
-        athlete["Biomarkers"]!.AsArray().Add(invalid);
+        var panels = athlete["Biomarkers"]!.AsArray();
+        panels.Add(incomplete);
+        panels.Add(invalid);
+        panels.Add(RedemptionArcTests.Panel("2026-02-30", 0));
+        panels.Add(RedemptionArcTests.Panel("1800-01-01", 0));
+        panels.Add(RedemptionArcTests.Panel("", 0));
+        panels.Add(RedemptionArcTests.Panel("12:00", 0));
+        panels.Add(RedemptionArcTests.Panel("2026-04", 0));
+        panels.Add(RedemptionArcTests.Panel("2026-11-03T02:00:00+16:00", 0));
         var actual = PhenoStatsCalculator.Compute(athlete, RedemptionArcTests.AsOf);
+        Assert.Equal(expected.SubmissionCount, actual.SubmissionCount);
         Assert.Equal(expected.PhenoRankResult, actual.PhenoRankResult);
         Assert.Equal(expected.BortzRankResult, actual.BortzRankResult);
     }

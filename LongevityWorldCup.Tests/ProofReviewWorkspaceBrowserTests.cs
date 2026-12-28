@@ -107,6 +107,21 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
             }
             """), $"{scenario}: the upload notice should rest above the action dock while the pages run past it.");
 
+        // Tab into the grid while the duplicate notice is on screen.
+        await page.Locator("#uploadProofButton").FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".proof-page-preview").First).ToBeFocusedAsync();
+        Assert.True(await page.Locator(".proof-page-card").First.EvaluateAsync<bool>("""
+            card => {
+                const top = window.lwcPageHeaderInset(card);
+                const bottom = Math.min(window.lwcPopupBottom(card),
+                    document.querySelector('.proof-review-feedback').getBoundingClientRect().top);
+                const tile = card.getBoundingClientRect();
+                const target = tile.height + 16 <= bottom - top ? tile : document.activeElement.getBoundingClientRect();
+                return target.top >= top - 1 && target.bottom <= bottom + 1;
+            }
+            """), $"{scenario}: the focused preview and its caption should clear the notice whenever they fit.");
+
         // Confirm the tracker's last item: its band and meter stay on screen above the items.
         await page.Locator("#biomarker-checklist .biomarker-checkbox").Last.CheckAsync();
         Assert.True(await page.Locator("#biomarker-checklist .proof-tracker-head").EvaluateAsync<bool>("""

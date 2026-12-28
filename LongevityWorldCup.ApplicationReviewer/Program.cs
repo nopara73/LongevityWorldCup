@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Business;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Diagnostics;
@@ -110,14 +111,14 @@ internal class Program
                     reason = "Missing athlete.json.";
                     return false;
                 }
-                incoming = JObject.Parse(File.ReadAllText(incomingPath));
+                incoming = ParseAthlete(File.ReadAllText(incomingPath));
             }
             catch (InvalidDataException)
             {
                 reason = "Unreadable application ZIP.";
                 return false;
             }
-            catch (Newtonsoft.Json.JsonException)
+            catch (JsonException)
             {
                 reason = "Unreadable athlete.json.";
                 return false;
@@ -134,7 +135,7 @@ internal class Program
 
             var approvedPath = Path.Combine(athleteFolder, "athlete.json");
             var existingFolder = Directory.Exists(athleteFolder);
-            var approved = File.Exists(approvedPath) ? JObject.Parse(File.ReadAllText(approvedPath)) : null;
+            var approved = File.Exists(approvedPath) ? ParseAthlete(File.ReadAllText(approvedPath)) : null;
             var previous = incoming["Biomarkers"] is JArray { Count: > 0 }
                 ? approved?["Biomarkers"]?.ToObject<Differential[]>() : null;
             reason = CheckDraws(incoming, previous);
@@ -163,6 +164,12 @@ internal class Program
         }
     }
 
+    // Do not convert report timestamps to the reviewer's time zone on
+    // import or rewrite them when another field is approved.
+    private static JObject ParseAthlete(string json) =>
+        JsonConvert.DeserializeObject<JObject>(json, new JsonSerializerSettings { DateParseHandling = DateParseHandling.None })
+        ?? throw new JsonException("Missing athlete data.");
+
     private sealed record Differential(string? Date, double? LymPc, double? NeutrophilPc, double? MonocytePc);
 
     private static void FlagPendingUpdates(string root, string name, Differential[] previous,
@@ -181,11 +188,11 @@ internal class Program
                 using var archive = ZipFile.OpenRead(path);
                 var entry = archive.GetEntry("athlete.json") ?? throw new InvalidDataException();
                 using var reader = new StreamReader(entry.Open());
-                var pending = JObject.Parse(reader.ReadToEnd());
+                var pending = ParseAthlete(reader.ReadToEnd());
                 if (CheckDraws(pending, previous) is not null && CheckDraws(pending, current) is null)
                     notices.WriteLine($"WBC check passed. Pending update ready for manual review — {path}");
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Newtonsoft.Json.JsonException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
             {
                 notices.WriteLine($"Could not check pending update — {path}");
             }
@@ -198,7 +205,7 @@ internal class Program
         if (incoming["Biomarkers"] is not JArray panels) return "Invalid biomarker records.";
         Differential[] submitted;
         try { submitted = panels.ToObject<Differential[]>()!; }
-        catch (Newtonsoft.Json.JsonException) { return "Invalid biomarker records."; }
+        catch (JsonException) { return "Invalid biomarker records."; }
         if (submitted.Any(panel => !BloodDrawRules.HasDate(panel?.Date)))
             return "Missing or invalid blood draw date.";
 

@@ -692,12 +692,14 @@ public sealed partial class EventDataService : BackgroundService
     }
 
     public void SetAthletesForX(IReadOnlyList<AthleteForX> items)
+        => SetSocialDirectory(new(items));
+
+    internal void SetSocialDirectory(SocialAthleteDirectory directory, IReadOnlyDictionary<string, PhenoStatsCalculator.Result>? scores = null)
     {
-        _xEvents.SetAthletesForX(items);
-        _threadsEvents.SetAthletesForThreads(items);
-        _facebookEvents.SetAthletesForFacebook(items);
-        _slackEvents.SetAthleteDirectory(items.Select(a => (a.Slug, a.Name, a.CurrentRank)).ToList());
-        _slackEvents.SetEpisodeUrls(items.Where(a => !string.IsNullOrWhiteSpace(a.EpisodeUrl)).Select(a => (a.Slug, a.EpisodeUrl!)).ToList());
+        _xEvents.SetDirectory(directory);
+        _threadsEvents.SetDirectory(directory);
+        _facebookEvents.SetDirectory(directory);
+        _slackEvents.SetDirectory(directory, scores);
     }
 
     public void SetAthleteBio(IReadOnlyList<(string Slug, double? ChronologicalAge, double? LowestPhenoAge, double? LowestBortzAge)> items)

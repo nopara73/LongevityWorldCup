@@ -85,13 +85,16 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
             """);
         await SubmitAndSettleAsync(page);
         await page.Clock.RunForAsync(100);
-        // Playwright's clock controls rAF but CSS animations still use compositor
-        // time. pause() schedules a compositor task; ready must resolve before
-        // the mocked rAF samples the pose or it can retain a mask for the old pose.
+        // The test clock drives the mask, but CSS uses compositor time. Seek to the
+        // current pose to complete each pause before another frame can cancel it.
         await page.EvaluateAsync("""
             async () => {
                 const animations = document.getAnimations();
-                animations.forEach(animation => animation.pause());
+                for (const animation of animations) {
+                    const pose = animation.currentTime;
+                    animation.pause();
+                    if (pose !== null) animation.currentTime = pose;
+                }
                 await Promise.all(animations.map(animation => animation.ready));
             }
             """);

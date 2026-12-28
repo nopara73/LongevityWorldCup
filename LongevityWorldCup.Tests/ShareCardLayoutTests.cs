@@ -83,6 +83,11 @@ public sealed class ShareCardLayoutTests(TestWebApplicationFactory factory)
         var boundaries = StringInfo.ParseCombiningCharacters(text);
         for (var width = 70; width < 320; width += 11)
         {
+            var firstLine = ImageTextLayout.FittingPrefix(text, fonts.Text(font), width);
+            Assert.StartsWith(firstLine, text);
+            if (firstLine != text) Assert.Contains(firstLine.Length, boundaries);
+            Assert.True(TextMeasurer.MeasureSize(firstLine, fonts.Text(font)).Width <= width + 1);
+
             var result = ImageTextLayout.EllipsizeToWidth(text, font, width, fonts.Fallbacks);
             if (result == text) continue;
             Assert.EndsWith("...", result);

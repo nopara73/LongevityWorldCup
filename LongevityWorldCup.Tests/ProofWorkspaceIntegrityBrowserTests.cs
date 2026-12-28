@@ -57,9 +57,10 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OverlappingFileSelections_ArePreparedInOrderWithoutAReadyGap(bool onboarding)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task OverlappingFileSelections_ArePreparedInOrderWithoutAReadyGap(bool onboarding, bool duringSave)
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await PrepareAsync(context, onboarding);
@@ -67,14 +68,22 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
         await UploadAsync(page, [files[0]]);
         var original = await SourcesAsync(page);
         await page.EvaluateAsync("""
-            () => {
+            duringSave => {
                 window.__proofWaiters = [];
+                const pause = () => new Promise(resolve => window.__proofWaiters.push(resolve));
                 window.optimizeImageClient = async raw => {
-                    await new Promise(resolve => window.__proofWaiters.push(resolve));
+                    if (!duringSave) await pause();
                     return {dataUrl: raw};
                 };
+                if (duringSave) {
+                    const keep = window.keepProofPages;
+                    window.keepProofPages = async (...args) => {
+                        await pause();
+                        return keep(...args);
+                    };
+                }
             }
-            """);
+            """, duringSave);
         await page.Locator("#proofPicInput").SetInputFilesAsync(files[1]);
         await page.WaitForFunctionAsync("() => window.__proofWaiters.length === 1");
         // File selection APIs can deliver a second change while the input is disabled.
