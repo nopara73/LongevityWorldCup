@@ -237,6 +237,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         let composing = false;
         let clearanceFrame = 0;
         const geometryObserver = new ResizeObserver(resizeList);
+        let flagObserver: IntersectionObserver | undefined;
         input.setAttribute("role", "combobox");
         input.setAttribute("aria-autocomplete", "list");
         input.setAttribute("aria-controls", listId);
@@ -311,6 +312,8 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         placeSlot();
 
         function close(): void {
+            flagObserver?.disconnect();
+            flagObserver = undefined;
             geometryObserver.disconnect();
             if (clearanceFrame) window.cancelAnimationFrame(clearanceFrame);
             clearanceFrame = 0;
@@ -521,6 +524,19 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             }
             const activeList = list!;
             activeList.style.height = "";
+            // Keep the whole list searchable. Load the first screen immediately,
+            // then fetch flags up to two more screens ahead of a scroll.
+            const initialRows = 6;
+            flagObserver?.disconnect();
+            if (matches.length > initialRows && typeof IntersectionObserver === "function") {
+                flagObserver ??= new IntersectionObserver((entries, observer) => {
+                    for (const entry of entries) {
+                        if (!entry.isIntersecting) continue;
+                        entry.target.classList.remove("lwc-flag-pending");
+                        observer.unobserve(entry.target);
+                    }
+                }, { root: activeList, rootMargin: "440px 0px" });
+            }
             const busiest = Math.max(1, ...available.map(option => option.count));
             matches.forEach((option, index) => {
                 const item = document.createElement("div");
@@ -533,6 +549,10 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 item.innerHTML = renderFlagTile(option.name)
                     + `<span class="lwc-flag-name">${renderHighlightedFlagName(getCanonicalFlagName(option.name), query)}</span>`
                     + (option.count > 0 ? `<span class="lwc-flag-share" aria-hidden="true"></span>` : "");
+                if (flagObserver && index >= initialRows) {
+                    item.classList.add("lwc-flag-pending");
+                    flagObserver.observe(item);
+                }
                 item.addEventListener("mousedown", event => {
                     event.preventDefault();
                     const tileBox = item.querySelector(".lwc-flag-tile")?.getBoundingClientRect();

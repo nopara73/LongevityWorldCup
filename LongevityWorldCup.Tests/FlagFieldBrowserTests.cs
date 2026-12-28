@@ -114,6 +114,16 @@ public sealed class FlagFieldBrowserTests(
         await ime.SendAsync("Input.insertText", new() { ["text"] = "Japan" });
         await Assertions.Expect(page.Locator(".lwc-flag-slot .fi-jp")).ToBeVisibleAsync();
         await ime.DetachAsync();
+
+        if (path == "/apply")
+        {
+            // The full list starts at Argentina. Jump straight to the other end.
+            await input.FillAsync("");
+            var last = page.Locator("#flag-autocomplete-list .fi-us");
+            await Assertions.Expect(last).ToHaveCSSAsync("background-image", "none");
+            await input.PressAsync("ArrowUp");
+            await Assertions.Expect(last).ToHaveCSSAsync("background-image", new Regex(@"/flags/4x3/us\.svg"));
+        }
     }
 
     [Theory]
