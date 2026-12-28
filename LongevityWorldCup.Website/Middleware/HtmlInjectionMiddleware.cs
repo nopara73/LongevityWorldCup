@@ -945,7 +945,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                && !context.Request.Query.ContainsKey("filters")
                && !context.Request.Query.ContainsKey("search")
                && !context.Request.Query.ContainsKey("view")
-               && !context.Request.Query.ContainsKey("group");
+               && !context.Request.Query.ContainsKey("group")
+               && !context.Request.Query.ContainsKey("sort");
 
         private static string RemoveHeaderTagline(string html)
             => Regex.Replace(
