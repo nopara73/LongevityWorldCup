@@ -217,6 +217,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         const rowBox = row.getBoundingClientRect();
         const nameBox = (row.querySelector(".athlete-name") ?? row).getBoundingClientRect();
         const x = clientX ?? nameBox.right;
+        const score = clientX === undefined ? null : row.querySelector(".age-reduction")?.getBoundingClientRect();
         // Leave the pointer's column clear to scan vertically in either direction.
         const viewportWidth = document.documentElement.clientWidth;
         const roomRight = viewportWidth - x - 24;
@@ -230,11 +231,22 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         peek.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
         peek.style.maxWidth = "";
         const preferred = peek.offsetWidth;
-        const right = roomRight >= preferred || (roomLeft < preferred && roomRight >= roomLeft);
-        const room = clientX === undefined ? viewportWidth - 24 : right ? roomRight : roomLeft;
+        let right = roomRight >= preferred || (roomLeft < preferred && roomRight >= roomLeft);
+        let room = clientX === undefined ? viewportWidth - 24 : right ? roomRight : roomLeft;
+        // Leave the scores and their heading visible. Use the gap beside the name
+        // if we can do so without narrowing the card by more than 30%.
+        let edge = x;
+        const readable = preferred * .7;
+        if (score && x >= score.left && x <= score.right && score.left - 24 >= readable) {
+            right = false;
+            const label = table.tHead?.querySelector("#leaderboardMetricHeader")?.getBoundingClientRect();
+            edge = Math.max(readable + 24, Math.min(label?.left || score.left, score.left));
+            const gap = edge - nameBox.right - 24;
+            room = gap >= readable ? gap : edge - 24;
+        }
         if (room < preferred) peek.style.maxWidth = `${Math.max(0, room)}px`;
         const width = peek.offsetWidth;
-        const left = Math.max(12, Math.min(viewportWidth - width - 12, right ? x + 12 : x - 12 - width));
+        const left = Math.max(12, Math.min(viewportWidth - width - 12, right ? x + 12 : edge - 12 - width));
         let height = peek.offsetHeight;
         const stickyTop = parseFloat(getComputedStyle(main).getPropertyValue("--site-sticky-height")) || 52;
         const above = rowBox.top - 8 - topEdge;
@@ -257,6 +269,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (scrollTop) peek.scrollTop = scrollTop;
         peekRegion.classList.toggle("to-right", right);
         peekRegion.classList.toggle("below", placeBelow);
+        peekRegion.style.setProperty("--peek-bridge", `${x - edge + 8}px`);
         peekRegion.style.left = left + "px";
         peekRegion.style.top = Math.max(topEdge, Math.min(bottomEdge - height, top)) + "px";
     }

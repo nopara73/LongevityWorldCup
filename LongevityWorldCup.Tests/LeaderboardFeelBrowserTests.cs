@@ -380,9 +380,12 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         var scoreBox = (await score.BoundingBoxAsync())!;
         var cardBox = (await peek.BoundingBoxAsync())!;
         var pointerX = scoreBox.X + scoreBox.Width / 2;
-        var gap = Math.Max(cardBox.X - pointerX, pointerX - (cardBox.X + cardBox.Width));
-        Assert.InRange(gap, 10, 14);
-        var scanX = pointerX + (cardBox.X > pointerX ? 3 : -3);
+        // The card leaves this score and the next one available for comparison.
+        var cardRight = cardBox.X + cardBox.Width;
+        var heading = (await page.Locator("#leaderboardMetricHeader").BoundingBoxAsync())!;
+        Assert.InRange(Math.Min(scoreBox.X, heading.X) - cardRight, 10, 14);
+        Assert.True(cardRight < (await first.Locator(".age-reduction").BoundingBoxAsync())!.X);
+        var scanX = pointerX - 3;
         Assert.False(await page.EvaluateAsync<bool>(
             "([x, y]) => !!document.elementFromPoint(x, y)?.closest('.lb-peek-region')",
             new double[] { scanX, cardBox.Y + cardBox.Height / 2 }));
@@ -390,9 +393,8 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
 
         // Pause between the row and the card for longer than its dismissal delay.
         var rowBox = (await second.BoundingBoxAsync())!;
-        var edgeX = cardBox.X > pointerX ? cardBox.X : cardBox.X + cardBox.Width;
         var gapY = cardBox.Y < rowBox.Y ? rowBox.Y - 4 : rowBox.Y + rowBox.Height + 4;
-        await page.Mouse.MoveAsync((pointerX + edgeX) / 2, gapY);
+        await page.Mouse.MoveAsync((pointerX + cardRight) / 2, gapY);
         await page.Clock.RunForAsync(500);
         await Assertions.Expect(peek).ToBeVisibleAsync();
         await Assertions.Expect(name).ToHaveTextAsync(await second.Locator(".athlete-name").InnerTextAsync());
