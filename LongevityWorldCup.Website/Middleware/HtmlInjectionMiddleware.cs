@@ -367,13 +367,8 @@ namespace LongevityWorldCup.Website.Middleware
                     leaderboardContent = Regex.Replace(leaderboardContent, @"<!--(?:LEADERBOARD|ATHLETE-DIALOG|ORDER)-[A-Z-]+-->", string.Empty);
 
                     var preview = await ReadPartialAsync("home-preview.html", championPortrait is not null);
-                    // Recover the preview's byte cost from indentation in the static
-                    // head and markup between tags in the homepage template.
                     if (championPortrait is not null)
-                    {
-                        head = Regex.Replace(head, @"(?m)^[ \t]+", string.Empty);
-                        bodyContent = CompactStaticMarkup(bodyContent);
-                    }
+                        head = CompactStaticMarkup(head);
 
                     bodyContent = TemplateSlot().Replace(bodyContent, slot => slot.Value switch
                     {
@@ -600,15 +595,19 @@ namespace LongevityWorldCup.Website.Middleware
             var html = reader.ReadToEnd();
             if (isPage)
                 html = PreparePageTitle(html);
-            else if (Path.GetFileName(path) is "leaderboard-content.html" or "footer.html" or "homepage-merch.html" or "homepage-merch-carousel.html")
+
+            // Strip indentation once, before inserting versioned assets, search terms
+            // or athlete data. Only these templates have no significant indentation.
+            if (isPage ? path == Path.Combine(_webRootPath, "index.html")
+                : Path.GetFileName(path) is "leaderboard-content.html" or "footer.html" or "home-preview.html"
+                    or "homepage-merch.html" or "homepage-merch-carousel.html" or "guess-my-age.html" or "age-visualization.html")
                 html = CompactStaticMarkup(html);
             _templates[path] = new(bytes, html);
             return html;
         }
 
-        // These static fragments contain ordinary HTML. Keep line breaks between
-        // elements and perform this before injecting any athlete-authored content.
-        private static string CompactStaticMarkup(string html) => Regex.Replace(html, @"(?m)^[ \t]+(?=<)", string.Empty);
+        // Keep line breaks between words, attributes and script statements.
+        private static string CompactStaticMarkup(string html) => Regex.Replace(html, @"(?m)^[ \t]+", string.Empty);
 
         private static bool TryBuildAthleteDialogRuntime(string leaderboardContent, out string runtime)
         {
