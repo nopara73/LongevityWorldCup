@@ -4863,6 +4863,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         document.body.append(tooltip);
         let tooltipOwner: HTMLElement | null = null;
         let ownerInViewAt: number | null = null;
+        let pendingFocus: { min: number; max: number } | null = null;
         const hideTooltip = () => {
             tooltipResize.disconnect();
             tooltip.hidden = true;
@@ -4879,22 +4880,39 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const preferred = above >= topEdge ? above : bounds.bottom + 8;
             tooltip.style.left = `${Math.max(12, Math.min(bounds.left, document.documentElement.clientWidth - width - 12))}px`;
             tooltip.style.top = `${Math.max(topEdge, Math.min(preferred, bottomEdge - height))}px`;
+            return bounds;
         };
         // A font swap can resize the tooltip or move its anchor as the rest of
         // the page reflows after the viewport event.
         const tooltipResize = new ResizeObserver(placeTooltip);
+        const rememberTooltipScroll = () => {
+            // The focus scroll can arrive after a resize with the same scroll
+            // position but a different layout.
+            const y = window.scrollY;
+            if (!tooltipOwner || y === ownerInViewAt) return;
+            const bounds = tooltipOwner.getBoundingClientRect();
+            const focusScroll = pendingFocus && y > pendingFocus.min && y < pendingFocus.max;
+            pendingFocus = null;
+            ownerInViewAt = focusScroll || (bounds.top < innerHeight && bounds.bottom > 0) ? y : null;
+        };
         const showTooltip = (target: EventTarget | null) => {
             const owner = target instanceof Element ? target.closest<HTMLElement>("[data-discussion-exact-time]") : null;
             if (!owner) return;
             hideTooltip();
             tooltipOwner = owner;
-            ownerInViewAt = window.scrollY;
             tooltip.textContent = owner.dataset.discussionExactTime || "";
             owner.setAttribute("aria-describedby", tooltip.id);
             tooltip.hidden = false;
             tooltipResize.observe(tooltip);
             tooltipResize.observe(document.body);
-            placeTooltip();
+            // WebKit can focus an offscreen link before scrolling to it. If a
+            // resize intervenes, recognize that scroll in the original layout.
+            const bounds = placeTooltip();
+            const y = window.scrollY;
+            pendingFocus = bounds && document.activeElement === owner && (bounds.bottom <= 0 || bounds.top >= innerHeight)
+                ? { min: y + bounds.top - innerHeight, max: y + bounds.bottom }
+                : null;
+            ownerInViewAt = pendingFocus ? null : y;
         };
         document.addEventListener("mouseover", event => showTooltip(event.target));
         document.addEventListener("focusin", event => showTooltip(event.target));
@@ -4913,12 +4931,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             // Resize sees the new layout, where the date may already be off screen.
             // Preserve a visible date without undoing a deliberate scroll away.
             if (event.type === "scroll") {
-                // A scroll queued by focus can arrive after resize, with the
-                // same scroll position but a different layout.
-                if (window.scrollY !== ownerInViewAt) {
-                    const bounds = tooltipOwner.getBoundingClientRect();
-                    ownerInViewAt = bounds.top < innerHeight && bounds.bottom > 0 ? window.scrollY : null;
-                }
+                rememberTooltipScroll();
                 placeTooltip();
                 return;
             }
@@ -4927,6 +4940,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const owner = tooltipOwner;
             requestAnimationFrame(() => {
                 if (tooltipOwner !== owner || document.activeElement !== owner) return;
+                // A deliberate scroll may still be waiting to deliver its event.
+                rememberTooltipScroll();
                 if (ownerInViewAt !== null) owner.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
                 placeTooltip();
             });
