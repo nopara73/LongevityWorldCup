@@ -4,6 +4,7 @@ interface InitialViewApi {
     hold(): void;
     fail(): void;
     reload(): void;
+    cameFrom(path: string | null): boolean;
     run(initialize: () => void | Promise<void>): Promise<void>;
     keepsPlace(): boolean;
 }
@@ -227,8 +228,19 @@ interface Window {
         if (documentRoot.dataset.initialView === 'failed') fail();
     }, { once: true });
 
+    // A loading view can return immediately to its actual source. Use only
+    // same-origin history, never a saved address as a new destination.
+    function cameFrom(path: string | null): boolean {
+        if (!path?.startsWith('/')) return false;
+        const navigation = window.navigation;
+        const previous = navigation?.entries().find(entry =>
+            entry.index === (navigation.currentEntry?.index ?? 0) - 1);
+        const url = navigation ? previous?.url : history.length > 1 ? document.referrer : '';
+        return url === location.origin + path;
+    }
+
     // Shared flow scripts discard a restored position; not one put back here.
     const keepsPlace = (): boolean => keptPlace || returnTo !== null;
 
-    window.LwcInitialView = { prepare, complete, hold, fail, reload, run, keepsPlace };
+    window.LwcInitialView = { prepare, complete, hold, fail, reload, cameFrom, run, keepsPlace };
 })();

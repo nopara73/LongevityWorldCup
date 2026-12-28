@@ -31,8 +31,13 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
                 await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
                 foreach (var condition in conditions)
                 {
-                    Assert.Equal("proof-desk", condition.Name);
                     Assert.Equal("rem", condition.Unit);
+                    if (condition.Name == "proof-list")
+                    {
+                        await AssertTrackerBoundaryAsync(page, condition, fontSize);
+                        continue;
+                    }
+                    Assert.Equal("proof-desk", condition.Name);
                     Assert.Contains(condition.Value, new[] { 14d, 48d, 54d });
                     Assert.Equal(condition.Value == 54 ? "min" : "max", condition.Bound);
                     var threshold = condition.Value * fontSize;
@@ -77,21 +82,94 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
         }
     }
 
+    private static async Task AssertTrackerBoundaryAsync(IPage page, ResponsiveContainerCondition condition, int fontSize)
+    {
+        Assert.Equal("max", condition.Bound);
+        Assert.Equal(12.5d, condition.Value);
+        var threshold = fontSize * condition.Value;
+        var tracker = page.Locator("#biomarker-checklist");
+        foreach (var delta in condition.BoundaryOffsets)
+        {
+            var width = threshold + delta;
+            var result = await tracker.EvaluateAsync<double[]>("""
+                (list, width) => {
+                    const original = list.style.cssText;
+                    Object.assign(list.style, { boxSizing: 'content-box', width: width + 'px', flex: 'none',
+                        minWidth: '0', maxWidth: 'none', overflow: 'clip' });
+                    const row = list.querySelector('.biomarker-item');
+                    const stacked = getComputedStyle(row).display === 'flow-root';
+                    const result = [parseFloat(getComputedStyle(list).width), stacked ? 1 : 0, list.scrollWidth - list.clientWidth];
+                    list.style.cssText = original;
+                    return result;
+                }
+                """, width);
+            Assert.Equal(width, result[0], 1);
+            Assert.Equal(width <= threshold, result[1] == 1);
+            Assert.True(result[2] <= 1, $"Tracker overflowed at {width}px with {fontSize}px text.");
+        }
+    }
+
     [Theory]
-    [InlineData(320, 200)]
-    [InlineData(187, 100)]
-    public async Task NarrowText_KeepsUploadAndBiomarkerWordsIntact(int width, int textPercent)
+    [InlineData(320, 200, false)]
+    [InlineData(187, 100, false)]
+    [InlineData(320, 200, true)]
+    public async Task NarrowText_KeepsUploadAndBiomarkerWordsIntact(int width, int textPercent, bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
         });
-        await context.AddInitScriptAsync(AthleteState);
-        var page = await OpenAsync(context);
+        await context.AddInitScriptAsync("""
+            sessionStorage.setItem('biomarkerSheet', JSON.stringify({
+                date: '2026-06-19', fields: { AltUL: '20 U/L', Hba1cMmolMol: '35.5 mmol/mol (IFCC)' }
+            }));
+            """);
+        var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding, fullTracker: true);
         await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
         await page.Locator("#proofPicInput").SetInputFilesAsync(await CreateProofImagesAsync(context, 1));
         await page.WaitForFunctionAsync("() => !document.getElementById('proofPicInput').disabled");
+        await Assertions.Expect(page.Locator(".proof-tracker-value")).ToContainTextAsync(["20 U/L", "35.5 mmol/mol (IFCC)"]);
         await AssertWordsFitAsync(page, "#uploadProofButton .flow-action__label, .biomarker-item > span");
+        Assert.True(await page.Locator(".biomarker-item").EvaluateAllAsync<bool>("""
+            rows => rows.every(row => {
+                const box = row.querySelector('input').getBoundingClientRect();
+                const name = row.querySelector('span').getClientRects()[0];
+                return box.top < name.bottom && box.bottom > name.top;
+            })
+            """));
+
+        // Start at the last page, then follow the real tab order into the tracker.
+        await page.Locator(".proof-page-remove").Last.FocusAsync();
+        foreach (var checkbox in await page.Locator(".biomarker-checkbox").AllAsync())
+        {
+            await page.Keyboard.PressAsync("Tab");
+            Assert.True(await checkbox.EvaluateAsync<bool>("""
+                box => {
+                    const head = document.querySelector('.proof-tracker-head').getBoundingClientRect();
+                    const top = Math.max(head.bottom, window.lwcPageHeaderInset(box));
+                    const bottom = window.lwcPopupBottom(box);
+                    const row = box.closest('label').getBoundingClientRect();
+                    const target = row.height <= bottom - top ? row : box.getBoundingClientRect();
+                    return box === document.activeElement && target.top >= top - 1 && target.bottom <= bottom + 1;
+                }
+                """), "The focused measurement should clear the tracker heading and the action bar.");
+        }
+
+        // A visible line at the edge is already reachable. The browser must not recenter it on click.
+        var item = page.Locator(".biomarker-item").Nth(11);
+        var point = await item.EvaluateAsync<float[]>("""
+            row => {
+                const name = document.createRange();
+                name.selectNodeContents(row.querySelector('span'));
+                const distance = name.getClientRects()[0].bottom - window.lwcPopupBottom(row) + 6;
+                window.scrollBy({ top: distance, behavior: 'instant' });
+                const line = name.getClientRects()[0];
+                return [line.left + line.width / 2, line.top + line.height / 2, scrollY];
+            }
+            """);
+        await page.Mouse.ClickAsync(point[0], point[1]);
+        await Assertions.Expect(item.Locator("input")).ToBeCheckedAsync();
+        Assert.Equal(point[2], await page.EvaluateAsync<float>("scrollY"));
     }
 
     private static async Task AssertWordsFitAsync(IPage page, string selector)
@@ -185,10 +263,11 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
             () => new Promise(resolve => {
                 const samples = [];
                 const sample = () => {
+                    const sheet = document.querySelector('.proof-page-preview img').getBoundingClientRect();
                     samples.push(['.proof-upload-start', '#uploadProofButton', '#proofImageContainer'].flatMap(selector => {
                         const r = document.querySelector(selector).getBoundingClientRect();
                         return [r.x, r.y, r.width, r.height];
-                    }));
+                    }).concat(sheet.left + sheet.width / 2));
                     if (samples.length < 24) requestAnimationFrame(sample); else resolve(samples);
                 };
                 sample();
@@ -197,7 +276,12 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
         for (var dimension = 0; dimension < positions[0].Length; dimension++)
             Assert.InRange(positions.Max(sample => sample[dimension]) - positions.Min(sample => sample[dimension]), 0, 1);
         if (reducedMotion)
+        {
             Assert.Empty(await page.EvaluateAsync<string[]>("() => document.getAnimations().filter(a => a.effect?.target?.closest('.proof-upload-main')).map(a => a.playState)"));
+            // Restoring motion should not scan an already visible page again.
+            await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+            Assert.Equal(0, await page.Locator(".proof-page-preview img").EvaluateAsync<int>("img => img.getAnimations().length"));
+        }
 
         var original = await page.EvaluateAsync<string[]>("proofPics");
         await DropAsync(page, new() { Name = "not-a-proof.txt", MimeType = "text/plain", Buffer = "not an image"u8.ToArray() });
@@ -315,6 +399,25 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
         await page.WaitForFunctionAsync("() => getComputedStyle(document.getElementById('submitButton')).display !== 'none'");
         var desk = await page.EvaluateAsync<double[]>(card);
         Assert.Equal(new double[] { 1, 1, 1, 1, 1, 1, 1 }, desk);
+
+        // At doubled text the caption and rocket still share the button without overlapping.
+        await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
+        var actions = page.Locator(".proof-upload-final-actions.flow-action-stack--docked");
+        await Assertions.Expect(actions).ToBeVisibleAsync();
+        Assert.True(await actions.EvaluateAsync<bool>("""
+            foot => {
+                const box = selector => foot.querySelector(selector).getBoundingClientRect();
+                const back = box('.back-button'), submit = box('#submitButton'), icon = box('#submitButton > i');
+                const text = document.createRange();
+                text.selectNodeContents(foot.querySelector('#submitButton .flow-action__label'));
+                return Math.abs(back.top - submit.top) <= 1 && back.right < submit.left
+                    && Math.abs(back.height - submit.height) <= 1 && icon.width > 0
+                    && [...text.getClientRects()].every(line => line.right < icon.left)
+                    && foot.getBoundingClientRect().height <= innerHeight / 5;
+            }
+            """), "The enlarged proof actions should leave room to read the report.");
+        await page.EvaluateAsync("() => document.documentElement.style.fontSize = ''");
+
         if (!phone)
         {
             // A tall window puts the actions back in the card, where CSS order
@@ -430,8 +533,21 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
                 """, ending);
             Assert.False(await page.Locator("body").EvaluateAsync<bool>("e => e.classList.contains('proof-desk-dragging')"));
         }
+        var remove = page.Locator(".proof-page-remove").First;
+        await remove.FocusAsync();
         await DropAsync(page, files[1]);
         await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        await Assertions.Expect(remove).ToBeEnabledAsync();
+        await Assertions.Expect(remove).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(320, 410);
+        await page.WaitForFunctionAsync("""
+            () => {
+                const button = document.querySelector('.proof-page-remove');
+                const { left, width, top, bottom } = button.getBoundingClientRect();
+                return document.activeElement === button && [top + 2, bottom - 2].every(y =>
+                    button.contains(document.elementFromPoint(left + width / 2, y)));
+            }
+            """);
     }
 
     private static async Task DropAsync(IPage page, FilePayload file)

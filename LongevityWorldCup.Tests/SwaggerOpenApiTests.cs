@@ -217,7 +217,7 @@ public sealed class SwaggerOpenApiTests(TestWebApplicationFactory sharedFactory)
         var eventSchema = schemas.GetProperty("PublicEventApiDocument");
         var properties = eventSchema.GetProperty("properties");
         string[] fields = ["Id", "Type", "Text", "OccurredAt", "Relevance", "VisibleOnWebsite"];
-        Assert.Equal(fields.Append("Artwork").Append("Restorations").Append("ArticlePath").Order(), properties.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(fields.Append("Artwork").Append("Restorations").Append("ArticlePath").Append("MediaUrl").Order(), properties.EnumerateObject().Select(p => p.Name).Order());
         var changes = properties.GetProperty("Restorations");
         Assert.Equal("array", changes.GetProperty("type").GetString());
         AssertSchemaReferences(changes.GetProperty("items"), "Restoration");

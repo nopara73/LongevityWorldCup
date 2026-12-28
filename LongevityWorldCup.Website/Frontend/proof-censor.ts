@@ -21,7 +21,7 @@ const dialog = document.querySelector('dialog')!, preview = dialog.querySelector
 dialog.addEventListener('keydown', wrapProofDialogTab);
 window.addEventListener('resize', () => {
     const active = document.activeElement;
-    if (active?.matches('aside summary:focus-visible') && active.getBoundingClientRect().bottom > innerHeight) {
+    if (active?.matches(':is(#choose, aside summary, .proof-edit-stage):focus-visible')) {
         active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
 });
@@ -93,6 +93,8 @@ async function run(action: (signal: AbortSignal) => Promise<void>): Promise<void
     if (pending) return;
     pending = new AbortController();
     const { signal } = pending;
+    const revealPage = !picker.hidden || !!work.querySelector('.censor-pager :focus-visible');
+    const pickerFocused = document.activeElement === choose;
     work.inert = clear.disabled = choose.disabled = true;
     status.textContent = 'Preparing page…';
     try {
@@ -102,11 +104,13 @@ async function run(action: (signal: AbortSignal) => Promise<void>): Promise<void
         releasePreview();
         if (!editor?.ready) reset();
         status.textContent = 'Unable to prepare this page. Try a smaller image or an unlocked PDF.';
+        if (pickerFocused && !picker.hidden && document.activeElement === document.body) choose.focus();
     } finally {
         if (!signal.aborted) {
             pending = undefined;
             work.inert = clear.disabled = choose.disabled = false;
-            if (!dialog.open) editor?.element.focus({ preventScroll: true });
+            // Show the new page for keyboard navigation, but keep the view steady during edits.
+            if (!dialog.open && editor) editor.element.focus({ preventScroll: !revealPage });
         }
     }
 }
@@ -311,6 +315,20 @@ viewport.onkeydown = event => {
     event.preventDefault();
     if (!event.repeat) viewport.click();
 };
+// The action row sits outside the zoomable page. Let the preview itself
+// scroll natively and keep keyboard focus on the action when paging from it.
+dialog.querySelector('footer')!.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        event.isComposing || !preview.classList.contains('full')) return;
+    const { key } = event;
+    if (!['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) return;
+    event.preventDefault();
+    const direction = key === 'Home' || key.endsWith('Up') || key === 'ArrowLeft' ? -1 : 1;
+    const distance = key.startsWith('Page') ? viewport.clientHeight * .875
+        : key.startsWith('Arrow') ? 40 : viewport.scrollHeight;
+    const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+    viewport.scrollBy(horizontal ? direction * distance : 0, horizontal ? 0 : direction * distance);
+});
 button('edit').onclick = () => dialog.close();
 dialog.onclose = () => {
     if (dialog.open) return;

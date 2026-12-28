@@ -37,6 +37,7 @@ public sealed class AthleteMediaBrowserTests(
         else await badge.ClickAsync();
         var list = page.Locator(".am-items button");
         await Assertions.Expect(page.Locator(".am-shelf h2")).ToHaveTextAsync("Martin Helstáb");
+        Assert.True(await page.Locator(".am-dialog[open]").EvaluateAsync<bool>("e => e.scrollHeight <= e.clientHeight"));
         var count = await list.CountAsync();
         Assert.True(count > 2);
         Assert.Equal($"{count} stories", total);
@@ -123,13 +124,19 @@ public sealed class AthleteMediaBrowserTests(
         await page.GotoAsync("/athlete/dave-pascoe");
         await page.Locator(".am-badge").ClickAsync();
         await page.Locator(".am-items button").Filter(new() { HasText = "Four sleep trackers" }).ClickAsync();
-        await page.Locator(".am-credits a[href='/athlete/siim-land']").ClickAsync();
+        var guest = page.Locator(".am-credits a[href='/athlete/siim-land']");
+        await guest.ClickAsync();
         await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync("Siim Land");
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator(".am-detail h2")).ToContainTextAsync("Four sleep trackers");
+        await Assertions.Expect(guest).ToBeFocusedAsync();
+        await Assertions.Expect(guest).ToBeInViewportAsync();
         await page.Locator(".am-detail [data-close]").ClickAsync();
         await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "Inside Dave Pascoe" })).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "basement herb garden" })).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "Four sleep trackers" })).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator(".am-ring")).ToBeFocusedAsync();
     }
 
     [Theory]
@@ -147,7 +154,9 @@ public sealed class AthleteMediaBrowserTests(
             """);
         var page = await context.NewPageAsync();
         await page.Clock.InstallAsync();
-        await page.GotoAsync("/stories#story/inside-maxs-protocol");
+        await page.GotoAsync("/stories");
+        await page.Locator(".am-search input").FillAsync("Inside Max");
+        await page.Locator(".am-card").Filter(new() { HasText = "Inside Max’s protocol" }).ClickAsync();
         var copy = page.Locator(".am-detail [data-copy]");
         await copy.WaitForAsync();
         await page.EvaluateAsync("delay => window.delayCopy = delay", !firstCopyFinished);
@@ -162,26 +171,22 @@ public sealed class AthleteMediaBrowserTests(
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         await Assertions.Expect(manual).ToBeFocusedAsync();
         Assert.True(await manual.EvaluateAsync<bool>("e => e.selectionStart === 0 && e.selectionEnd === e.value.length"));
-        Assert.EndsWith("/stories#story/inside-maxs-protocol", await manual.InputValueAsync());
+        Assert.Equal("https://www.youtube.com/watch?v=P0H3XvBUte0", await manual.InputValueAsync());
         await manual.PressAsync("ArrowRight");
         await Assertions.Expect(manual).ToBeFocusedAsync();
         Assert.True(await manual.EvaluateAsync<bool>("e => e.selectionStart === e.value.length"));
     }
 
     [Fact]
-    public async Task SharedExcerptLinksOpenTheOriginalStoryAndUseItsCanonicalLink()
+    public async Task SharedExcerptLinksGoStraightToTheOriginalPublication()
     {
         await using var context = await ContextAsync(390);
         var page = await context.NewPageAsync();
+        await page.RouteAsync("https://www.youtube.com/watch*", route => route.FulfillAsync(new() { Body = "Video" }));
         await page.GotoAsync("/stories#story/what-max-noticed-about-his-sleep");
-        await Assertions.Expect(page.Locator(".am-detail h2")).ToHaveTextAsync("Inside Max’s protocol");
-        await Assertions.Expect(page.Locator(".am-detail .am-action")).ToHaveAttributeAsync("href", "https://www.youtube.com/watch?v=P0H3XvBUte0");
-        Assert.EndsWith("/stories#story/inside-maxs-protocol", page.Url);
-        await page.Locator(".am-detail [data-close]").TapAsync();
-        await Assertions.Expect(page.Locator(".am-dialog")).ToBeHiddenAsync();
+        await Assertions.Expect(page).ToHaveURLAsync("https://www.youtube.com/watch?v=P0H3XvBUte0");
         await page.GotoAsync("/stories#story/where-zdenek-shares-his-protocol");
-        await Assertions.Expect(page.Locator(".am-full")).ToHaveAttributeAsync("href", "https://www.youtube.com/watch?v=Ma13R7YRcho");
-        Assert.EndsWith("/stories#story/the-teacher-who-walks-everywhere", page.Url);
+        await Assertions.Expect(page).ToHaveURLAsync("https://www.youtube.com/watch?v=LuHSmLFjWHU");
     }
 
     [Theory]
@@ -203,11 +208,10 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(page.Locator(".am-detail h2")).ToHaveTextAsync(title);
         Assert.Contains("/stories#story/", page.Url);
         var shared = await context.NewPageAsync();
+        var source = await page.Locator(".am-detail .am-action").GetAttributeAsync("href");
+        await shared.RouteAsync(source!, route => route.FulfillAsync(new() { Body = "Publication" }));
         await shared.GotoAsync(page.Url);
-        await Assertions.Expect(shared.Locator(".am-detail h2")).ToHaveTextAsync(title);
-        await shared.Keyboard.PressAsync("Escape");
-        await Assertions.Expect(shared.Locator(".am-dialog")).ToBeHiddenAsync();
-        await Assertions.Expect(shared.Locator(".am-lead")).ToBeVisibleAsync();
+        await Assertions.Expect(shared).ToHaveURLAsync(source!);
         await page.Locator(".am-detail [data-close]").ClickAsync();
         await Assertions.Expect(card.Locator(".am-viewed")).ToBeVisibleAsync();
         await page.Locator("#am-selection .am-circle").ClickAsync();
@@ -248,6 +252,58 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(search).ToHaveValueAsync("Original");
         await page.GoForwardAsync();
         await Assertions.Expect(heading).ToHaveTextAsync("Revised");
+    }
+
+    [Fact]
+    public async Task ShortVideo_LeavesTheGuestAndBothWatchLinksInView()
+    {
+        await using var context = await ContextAsync(320);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/stories");
+        await page.Locator(".am-search input").FillAsync("The teacher who walks everywhere");
+        await page.Locator(".am-card").First.PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".am-full")).ToBeVisibleAsync();
+        await page.Locator(".am-detail [data-close]").PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".am-credits a")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".am-detail .am-action")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".am-full")).ToBeFocusedAsync();
+        foreach (var (width, height) in new[] { (320, 568), (844, 345), (844, 320) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            var reader = page.Locator(width == 320 ? ".am-reader" : ".am-copy");
+            Assert.True(await reader.EvaluateAsync<bool>("e => e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth"));
+            await Assertions.Expect(page.Locator(".am-credits a")).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            await Assertions.Expect(page.Locator(".am-detail .am-action")).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            await Assertions.Expect(page.Locator(".am-full")).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        }
+    }
+
+    [Fact]
+    public async Task Watch_RotationKeepsTheReaderScrollableAndReturnsToTheOriginalCard()
+    {
+        await using var context = await ContextAsync(390);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/stories");
+        await page.Locator("#am-filters [data-filter=watch]").ClickAsync();
+        var card = page.Locator("#am-results .am-card").Nth(9);
+        await card.PressAsync("Enter");
+        var detail = page.Locator(".am-detail");
+        await Assertions.Expect(detail.Locator("[data-close]")).ToBeFocusedAsync();
+        // Switch to a longer description. Escape still belongs to the original card.
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.SetViewportSizeAsync(844, 280);
+        var watch = detail.Locator(".am-action");
+        await watch.FocusAsync();
+        await page.Keyboard.PressAsync("PageDown");
+        await Assertions.Expect(detail.Locator(".am-copy")).Not.ToHaveJSPropertyAsync("scrollTop", 0);
+        await Assertions.Expect(watch).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(844, 390);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(card).ToBeFocusedAsync();
+        await Assertions.Expect(card).ToBeInViewportAsync(new() { Ratio = 0.99f });
     }
 
     [Fact]
@@ -342,6 +398,7 @@ public sealed class AthleteMediaBrowserTests(
                     const guest = price.components.find(c => c.kind === 'proUpgradeStory');
                     if ('PodcastLink' in athlete || athlete.Badges?.some(b => (b.Label ?? b.BadgeLabel) === 'Podcast')
                         || (athlete.StoryCount ?? 0) !== entries.length || (athlete.ProUpgradeStoryId ?? null) !== (credit?.id ?? null)
+                        || (athlete.ProUpgradeStoryUrl ?? null) !== (credit?.url ?? null)
                         || (credit ? guest?.percent !== 100 || price.finalPriceUsd !== 0 : !!guest)) failed.push(slug);
                 }
                 return failed;

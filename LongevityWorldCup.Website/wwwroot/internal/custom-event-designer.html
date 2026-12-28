@@ -71,7 +71,7 @@
         }
 
         :focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
-        input, textarea, button, summary { scroll-margin-block: 6px; }
+        input, textarea, button, summary, .check { scroll-margin-block: 6px; }
 
         .page {
             max-width: 1380px;
@@ -1014,9 +1014,10 @@
            switch, a keyboard focus ring or a queue receipt. */
         @media (min-width: 1081px) {
             .editor-panel {
+                --panel-top: max(24px, var(--keyboard-top, 0px));
                 position: sticky;
-                top: 24px;
-                max-height: calc(100dvh - 48px);
+                top: var(--panel-top);
+                max-height: min(calc(100dvh - 48px), calc(var(--keyboard-bottom, 100dvh) - var(--panel-top)));
                 overflow-y: auto;
                 scroll-padding-block: 8px;
                 scrollbar-width: thin;
@@ -1255,6 +1256,7 @@
         const SECRET_HASH_SALT_BYTES = 16;
         const SECRET_HASH_BYTES = 32;
         const SEND_TO_STORAGE_KEY = "customEventDesigner.sendTo";
+        const editorPanel = document.querySelector(".editor-panel");
         const titleInput = document.getElementById("titleInput");
         const contentInput = document.getElementById("contentInput");
         const sendWebpage = document.getElementById("sendWebpage");
@@ -1976,6 +1978,7 @@
             if (!mentionSuggestions.hidden) {
                 mentionSuggestions.hidden = true;
                 mentionSuggestions.replaceChildren();
+                fitDraftHeight();
             }
             activeMentionContext = null;
             activeMentionIndex = 0;
@@ -2035,30 +2038,45 @@
             revealMention(activeButton);
         }
 
-        function revealEditorControl(control) {
-            control.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
-            // scrollIntoView can leave the control behind the phone keyboard.
+        function revealEditorControl(control, field = control) {
             const view = window.visualViewport;
-            if (!view || view.scale > 1 || view.height >= innerHeight - 1) return;
-            const box = control.getBoundingClientRect();
-            const top = view.offsetTop + 5;
-            const delta = box.top < top ? box.top - top : Math.max(0, box.bottom - view.offsetTop - view.height + 5);
-            if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+            const keyboard = view && view.scale <= 1 && view.height < innerHeight - 1;
+            const panel = field.closest(".editor-panel");
+            const scroller = panel && panel.scrollHeight > panel.clientHeight ? panel : window;
+            const frame = scroller === panel ? panel.getBoundingClientRect() : null;
+            const top = Math.max(frame?.top ?? 0, keyboard ? view.offsetTop : 0) + 5;
+            const bottom = Math.min(frame?.bottom ?? innerHeight, keyboard ? view.offsetTop + view.height : innerHeight) - 5;
+            if (field === contentInput && control !== field) {
+                // Leave room for the matches and the gap after the draft.
+                fitDraftHeight(Math.max(48, Math.floor(bottom - top - mentionSuggestions.offsetHeight - 12)));
+            }
+            control.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+            if (!keyboard && control === field) return;
+            const start = field.getBoundingClientRect().top;
+            const delta = start < top ? start - top : Math.max(0, control.getBoundingClientRect().bottom - bottom);
+            if (Math.abs(delta) > 1) scroller.scrollBy({ top: delta, behavior: "instant" });
         }
+
+        // The visible choice includes the channel name, which can wrap.
+        document.querySelector(".checks").addEventListener("focusin", event => {
+            if (event.target.matches(":focus-visible")) {
+                event.target.closest(".check").scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+            }
+        });
 
         function revealMention(button) {
             const view = window.visualViewport;
             const shortened = view && view.height < innerHeight - 1;
             mentionSuggestions.style.setProperty("--mention-room", shortened ? Math.floor(view.height * 0.4) + "px" : "");
-            revealEditorControl(button);
+            revealEditorControl(button, activeMentionContext.target);
             mentionScrollTop = mentionSuggestions.scrollTop;
         }
 
-        function refitEditor() {
+        function fitDraftHeight(room = null) {
             const view = window.visualViewport;
-            const keyboard = view && view.scale <= 1 && view.height < innerHeight - 1;
-            // In landscape the keyboard can leave less than the textarea's usual minimum.
-            const room = keyboard ? Math.floor(view.height - 10) : null;
+            if (room === null && view && view.scale <= 1 && view.height < innerHeight - 1) {
+                room = Math.floor(view.height - 10);
+            }
             // Keep a visible last line in view without undoing a manual scroll up the draft.
             const atEnd = room !== null && document.activeElement === contentInput
                 && room < contentInput.offsetHeight && contentInput.selectionEnd === contentInput.value.length
@@ -2066,14 +2084,24 @@
                     < parseFloat(getComputedStyle(contentInput).lineHeight);
             contentInput.style.setProperty("--editor-room", room === null ? "" : room + "px");
             if (atEnd) contentInput.scrollTop = contentInput.scrollHeight;
+        }
+
+        function refitEditor() {
+            // A sticky panel taller than the visual viewport can run out of
+            // scroll range before the active suggestion clears the keyboard.
+            const view = window.visualViewport;
+            const keyboard = view && view.scale <= 1 && view.height < innerHeight - 1;
+            editorPanel.style.setProperty("--keyboard-top", keyboard ? view.offsetTop + "px" : "");
+            editorPanel.style.setProperty("--keyboard-bottom", keyboard ? view.offsetTop + view.height + "px" : "");
             if (!mentionSuggestions.hidden) {
                 if (mentionSuggestions.scrollTop !== mentionScrollTop) return;
                 const active = mentionSuggestions.querySelector(".is-active");
                 if (active) revealMention(active);
                 return;
             }
+            fitDraftHeight();
             const focused = document.activeElement;
-            if (focused?.closest(".page") && !(view?.scale > 1)) revealEditorControl(focused);
+            if (focused?.closest(".page") && !(view?.scale > 1)) revealEditorControl(focused.closest(".check") || focused);
         }
         window.addEventListener("resize", refitEditor);
         window.visualViewport?.addEventListener("resize", refitEditor);

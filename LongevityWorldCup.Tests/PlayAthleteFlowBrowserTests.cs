@@ -115,7 +115,7 @@ public sealed class PlayAthleteFlowBrowserTests(
                 return decode.call(this);
             };
             """);
-        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        await page.RouteAsync("**/api/data/athletes**", route => route.FulfillAsync(new()
         {
             ContentType = "application/json",
             Body = """
@@ -162,7 +162,7 @@ public sealed class PlayAthleteFlowBrowserTests(
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
         await page.AddInitScriptAsync("localStorage.selectedAthleteName = 'Former'");
-        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = athletes }));
+        await page.RouteAsync("**/api/data/athletes**", route => route.FulfillAsync(new() { ContentType = "application/json", Body = athletes }));
         await page.GotoAsync("/play");
         await page.EvaluateAsync("() => window.modulesReady");
         await page.Locator("#continueGameBtn").ClickAsync();
@@ -183,7 +183,7 @@ public sealed class PlayAthleteFlowBrowserTests(
             sessionStorage.selectedAthlete = JSON.stringify({Name: "Former"});
             """);
         var directory = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await page.RouteAsync("**/api/data/athletes", async route =>
+        await page.RouteAsync("**/api/data/athletes**", async route =>
         {
             await directory.Task;
             await route.FulfillAsync(new()
@@ -1128,21 +1128,24 @@ public sealed class PlayAthleteFlowBrowserTests(
         };
         page.PageError += (_, error) => errors.Add(error);
 
+        await page.Clock.InstallAsync();
         await page.GotoAsync("/play", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await ExpectActivePlayPanelAsync(page, "playStartPanel");
 
+        // Keep Back between the loading card at 450 ms and the preview deadline
+        // at 1 s, even if the renderer stalls between assertions.
+        await PauseBrowserClockAsync(page);
         await page.Locator("#continueGameBtn").ClickAsync();
         await page.WaitForFunctionAsync("() => window.location.pathname === '/select-athlete'");
         await athleteRequestReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await ExpectActivePlayPanelAsync(page, "playStartPanel");
-        // Fast in-flow preparation keeps the previous screen available. A
-        // genuinely delayed request must still reach the loading state.
-        await page.WaitForFunctionAsync("() => document.body.classList.contains('play-route-hydrating')");
+        await page.Clock.RunForAsync(500);
         Assert.True(await page.Locator("body").EvaluateAsync<bool>(
             "body => body.classList.contains('play-route-hydrating') && body.getAttribute('aria-busy') === 'true'"));
         Assert.False(await page.Locator("#newGameBtn").IsVisibleAsync());
 
         await page.GoBackAsync();
+        await page.Clock.ResumeAsync();
         await page.WaitForFunctionAsync("() => window.location.pathname === '/play'");
         await ExpectActivePlayPanelAsync(page, "playStartPanel");
 

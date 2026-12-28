@@ -201,7 +201,15 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         _reloadWorkerTask = ProcessReloadRequestsAsync(failedThumbnails, _reloadWorkerCts.Token);
     }
 
-    private sealed record LoadedRoster(JsonArray Active, JsonArray Archived, Dictionary<string, string>? PreviewRevisions);
+    internal sealed class AthleteStories
+    {
+        internal List<JsonElement> Items { get; } = [];
+        internal (string Id, string Url)? Upgrade { get; set; }
+    }
+
+    private sealed record LoadedRoster(JsonArray Active, JsonArray Archived, Dictionary<string, string>? PreviewRevisions,
+        Dictionary<string, AthleteStories> Stories);
+    private Dictionary<string, AthleteStories> _stories = [];
     private Dictionary<string, string>? _previewRevisions;
 
     internal string? GetPreviewRevision(string slug)
@@ -222,6 +230,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             {
                 ReplaceRoster((roster.Active, roster.Archived));
                 _previewRevisions = roster.PreviewRevisions;
+                _stories = roster.Stories;
             }
             PushAthleteDirectoryToEvents(new ScoredRoster([], publishedAtUtc));
             _logger?.LogError("No athlete files found. Preserving saved competition results until the next reload.");
@@ -243,11 +252,13 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 var revision = ReadRosterRevision();
                 var (joinDates, pendingJoins) = ReadAthleteJoins();
                 standings = RefreshStandings(joinDates, publishedAtUtc, revision);
+                _eventDataService.SyncAthleteMediaAnnouncements(MediaStories(roster.Stories), standings.SocialDirectory.DisplayName);
                 // A file may have been removed or archived between attempts.
                 pendingJoins.IntersectWith(standings.Scores.Keys);
                 SyncCompetitionEvents(standings, pendingJoins, joinDates, publishedAtUtc);
                 DetectAndEmitAthleteCountMilestones(joinDates);
                 _previewRevisions = roster.PreviewRevisions;
+                _stories = roster.Stories;
             }
             catch
             {
@@ -434,20 +445,23 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
     }
 
-    private static Dictionary<string, (int Count, string? Upgrade)> ReadStoryIndex(string webRoot)
+    private static Dictionary<string, AthleteStories> ReadStoryIndex(string webRoot)
     {
-        var result = new Dictionary<string, (int Count, string? Upgrade)>(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, AthleteStories>(StringComparer.OrdinalIgnoreCase);
         var path = Path.Combine(webRoot, "assets", "athlete-media.json");
         if (!File.Exists(path)) return result;
 
         using var catalog = JsonDocument.Parse(File.ReadAllBytes(path));
         foreach (var story in catalog.RootElement.EnumerateArray())
         {
+            var url = AthleteMediaStory.SourceUrl(story.GetProperty("url").GetString());
             var credits = story.GetProperty("credits");
+            var entry = story.Clone();
             foreach (var credit in credits.EnumerateObject())
             {
-                var (count, upgrade) = result.GetValueOrDefault(credit.Name);
-                result[credit.Name] = (count + 1, upgrade);
+                if (!result.TryGetValue(credit.Name, out var list))
+                    result[credit.Name] = list = new();
+                list.Items.Add(entry);
             }
 
             if (!story.TryGetProperty("proUpgradeFor", out var guests)) continue;
@@ -460,8 +474,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     || story.GetProperty("format").GetString() != "interview"
                     || !credits.TryGetProperty(slug, out var role) || role.GetString() != "with")
                     throw new InvalidDataException($"Invalid Pro upgrade credit on story {id}.");
-                var current = result[slug];
-                result[slug] = (current.Count, current.Upgrade ?? id);
+                result[slug].Upgrade ??= (id, url);
             }
         }
 
@@ -503,7 +516,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         var previewRevisions = _env.IsDevelopment() ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : null;
         var portraitTime = new Stopwatch();
         // Each image is published before the next athlete reuses this scan's buffer.
-        using var portraitBuffer = new MemoryStream();
+        var portraitBuffer = new PortraitBuffer(_largestPortraitBytes);
         var activeGeneratedProfileAssets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var stories = ReadStoryIndex(_env.WebRootPath);
         var athletesDir = Path.Combine(_env.WebRootPath, "athletes");
@@ -537,14 +550,19 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 throw new InvalidDataException($"More than one athlete folder maps to '{slug}'.");
             athlete["AthleteSlug"] = slug;
 
-            // Both values come only from the editorial catalog. A story count
+            // These values come only from the editorial catalog. A story count
             // alone never entitles an athlete to a discount.
             athlete.Remove("ProUpgradeStoryId");
+            athlete.Remove("ProUpgradeStoryUrl");
             athlete.Remove("StoryCount");
             if (stories.TryGetValue(folderName, out var media))
             {
-                athlete["StoryCount"] = media.Count;
-                if (media.Upgrade is not null) athlete["ProUpgradeStoryId"] = media.Upgrade;
+                athlete["StoryCount"] = media.Items.Count;
+                if (media.Upgrade is { } upgrade)
+                {
+                    athlete["ProUpgradeStoryId"] = upgrade.Id;
+                    athlete["ProUpgradeStoryUrl"] = upgrade.Url;
+                }
             }
 
             var (portrait, proofUrls) = AthleteFiles.ReadMedia(folder);
@@ -573,11 +591,12 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         cancellationToken.ThrowIfCancellationRequested();
         portraitTime.Start();
+        _largestPortraitBytes = portraitBuffer.LargestRead;
         PruneStaleGeneratedProfileAssets(activeGeneratedProfileAssets, cancellationToken);
         portraitTime.Stop();
         _logger?.LogInformation("Checked portraits for {AthleteCount} athletes in {PortraitElapsedMs} ms.",
             athletesRoot.Count, portraitTime.ElapsedMilliseconds);
-        return new(athletesRoot, archived, previewRevisions);
+        return new(athletesRoot, archived, previewRevisions, stories);
     }
 
     private void DebounceReload()

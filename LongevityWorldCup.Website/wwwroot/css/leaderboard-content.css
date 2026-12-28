@@ -6062,7 +6062,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 @container finder (max-width:17em){
     #detailsModal .athlete-finder-row{ grid-template-columns:auto 40px 1fr; gap:4px 10px; padding:8px; contain-intrinsic-block-size:auto 7em; }
     #detailsModal .athlete-finder-text{ grid-column:1 / -1; }
-    #detailsModal .athlete-finder-field{ padding-inline:6px; gap:4px; }
+    #detailsModal .athlete-finder-field{ padding:max(6px, env(safe-area-inset-top)) 6px 6px; gap:4px; }
     #detailsModal #athleteFinderSearch{ padding-inline:8px; }
 }
 @media (prefers-reduced-motion:no-preference){

@@ -45,12 +45,11 @@ internal sealed class ScoredRoster
 
             var stats = Scores[slug];
             var name = athlete["DisplayName"]?.GetValue<string>();
-            var storyId = athlete["ProUpgradeStoryId"]?.GetValue<string>();
             directory[rank - 1] = new AthleteForX(slug,
                 Trimmed(name) ?? stats.Name, rank,
                 Rounded(stats.LowestPhenoAge ?? stats.ChronoAge), Rounded(stats.LowestBortzAge), Rounded(stats.ChronoAge),
                 Rounded(stats.PhenoAgeDiffFromBaseline), Rounded(stats.BortzAgeDiffFromBaseline),
-                string.IsNullOrWhiteSpace(storyId) ? null : "https://longevityworldcup.com/stories#story/" + Uri.EscapeDataString(storyId),
+                Trimmed(athlete["ProUpgradeStoryUrl"]?.GetValue<string>()),
                 AthleteSocialProfiles.ResolveMention(athlete, SocialPlatform.X),
                 Trimmed(athlete["MediaContact"]?.GetValue<string>()),
                 AthleteSocialProfiles.ResolveMention(athlete, SocialPlatform.Threads),

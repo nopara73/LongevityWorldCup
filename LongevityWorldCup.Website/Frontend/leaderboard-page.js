@@ -203,7 +203,8 @@ function compareBestRankCandidates(a, b) {
 
 function assignRankedBestCandidates(athletes, league) {
     athletes.forEach((athlete, index) => {
-        addBestRankCandidate(athlete, { ...league, rank: index + 1 });
+        const rank = athlete.playComparison ? athlete.playComparison.ranks[league.leagueType] : index + 1;
+        addBestRankCandidate(athlete, { ...league, rank });
     });
 }
 
@@ -339,7 +340,8 @@ function assignBestRankCandidates(athletes) {
                 league = { rank: 0, details: describe(athlete, key) };
                 leagues.set(key, league);
             }
-            const rank = ++league.rank;
+            const rank = athlete.playComparison ? athlete.playComparison.ranks[league.details.leagueType] : ++league.rank;
+            if (!rank) continue;
             athlete.ranks[key] = rank;
             addBestRankCandidate(athlete, { ...league.details, rank });
         }
@@ -1352,7 +1354,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
     // Only direct archive URLs need the full archive before the first click.
     const viewingArchive = getRuntimeElementById('athleteRuling')?.hidden === false;
     const archiveRequest = viewingArchive ? window.getSharedArchivedAthletes() : [];
-    athleteResultsSource = window.getSharedAthletes();
+    athleteResultsSource = window.getPlayProfile?.() ?? window.getSharedAthletes();
     const currentLoadPromise = Promise.all([athleteResultsSource, archiveRequest])
         .then(async ([athletes, archive]) => {
             // A prefetched response can resolve inside DOMContentLoaded. Give the
@@ -1412,6 +1414,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
 
                 const result = {
                     name: athlete.Name,
+                    playComparison: athlete.playComparison,
                     displayName: displayName,
                     athleteSlug: athlete.AthleteSlug,
                     mediaContact: athlete.MediaContact,
@@ -1491,7 +1494,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
 
             athleteResults.sort(window.compareAthleteRank);
             athleteResults.forEach((athlete, index) => {
-                athlete.rank = index + 1;
+                athlete.rank = athlete.playComparison ? athlete.playComparison.ranks.ultimate : index + 1;
             });
             assignBestRankCandidates(athleteResults);
             athleteResultsReady = true;
@@ -2012,6 +2015,17 @@ function restoreEnlargedViewFromHistory(state) {
 function openEnlargedView(imgElement, settings) {
     const owner = getRuntimeElementById('detailsModal');
     if (!owner || owner.style.display !== 'block') return;
+    if (!window.LwcImageViewer && window.installPlayAssets) {
+        if (imgElement.hasAttribute('aria-busy')) return;
+        const request = currentAthleteModalRequestId;
+        imgElement.setAttribute('aria-busy', 'true');
+        void window.installPlayAssets('playViewer').then(() => {
+            if (request === currentAthleteModalRequestId && imgElement.isConnected && window.LwcImageViewer) {
+                openEnlargedView(imgElement, settings);
+            }
+        }).catch(() => {}).finally(() => imgElement.removeAttribute('aria-busy'));
+        return;
+    }
     const gallery = imgElement.closest('.proofs-gallery');
     void window.LwcImageViewer?.open(imgElement, {
         images: gallery ? Array.from(gallery.querySelectorAll('.proof-item img')) : [imgElement],
@@ -2327,6 +2341,9 @@ window.ensureChartJs = window.ensureChartJs || function () {
         return window.__chartJsPromise;
     }
 
+    // The result is readable before the canvas is requested. Load PLAY's
+    // chart controls in parallel with Chart.js, after that first paint.
+    const controls = window.installPlayAssets?.('playCharts').catch(() => {});
     window.__chartJsPromise = new Promise(resolve => {
         const script = document.createElement('script');
         script.src = chartJsSrc;
@@ -2342,7 +2359,7 @@ window.ensureChartJs = window.ensureChartJs || function () {
         if (!loaded) {
             window.__chartJsPromise = null;
         }
-        return adoptSharedCharts(loaded);
+        return controls ? controls.then(() => adoptSharedCharts(loaded)) : adoptSharedCharts(loaded);
     });
 
     return window.__chartJsPromise;
@@ -2406,9 +2423,11 @@ function ensureAthleteModalDeferredSections() {
 // must never decorate a different athlete after paging or closing.
 let removeStoryRing;
 async function attachStoryRing(athletes, slug, requestId) {
+    const profile = athletes[0]?.playComparison;
+    if (profile && !profile.media) return;
     try {
         const media = await import(leaderboardPageAssets.media);
-        const stories = await media.loadStories(leaderboardPageAssets, athletes);
+        const stories = await media.loadStories(leaderboardPageAssets, athletes, profile?.media);
         if (requestId !== currentAthleteModalRequestId) return;
         removeStoryRing = media.mountProfile(modal, stories, slug);
     } catch (error) {
@@ -2816,7 +2835,10 @@ function focusAvailableAthleteStep(neighbours, group) {
 }
 
 function updateAthleteDialogSteps() {
-    const neighbours = getAthleteDialogNeighbours();
+    const current = athleteResults[0];
+    const neighbours = current?.playComparison
+        ? { previous: current.rank > 1, next: current.rank < current.playComparison.count }
+        : getAthleteDialogNeighbours();
     focusAvailableAthleteStep(neighbours);
     const available = !!(neighbours.previous || neighbours.next);
     modal.querySelectorAll('.athlete-steps').forEach(group => {
@@ -2854,9 +2876,29 @@ function canLeaveAthleteProfile(modalContent) {
         || (window.LwcImageViewer?.isOpen() || modal.querySelector('#athleteShareMenu:not([hidden])')));
 }
 
+// The comparison has no other identities or portraits. Fetch the directory
+// only when the visitor actually asks to browse beyond the selected athlete.
+let browsingAthletes = null;
+function browseAthletes(then) {
+    if (!athleteResults[0]?.playComparison) return false;
+    if (browsingAthletes) return true;
+    const request = currentAthleteModalRequestId;
+    const selected = window.getPlayProfile;
+    delete window.getPlayProfile;
+    browsingAthletes = ensureAthleteResultsReady(true).then(() => {
+        if (request !== currentAthleteModalRequestId || window.getPlayProfile) return;
+        updateAthleteDialogSteps();
+        then();
+    }, () => {
+        window.getPlayProfile ??= selected;
+    }).finally(() => { browsingAthletes = null; });
+    return true;
+}
+
 function stepAthleteDialog(direction) {
     const modalContent = modal.querySelector('.modal-content');
     if (!canLeaveAthleteProfile(modalContent)) return false;
+    if (browseAthletes(() => stepAthleteDialog(direction))) return true;
     const target = getAthleteDialogNeighbours()[direction];
     if (!target) return false;
     // Paging returns to the top, where the main buttons take over from the sticky header.
@@ -3044,13 +3086,35 @@ function getAthleteFinderRow({ athlete, rank, metric }) {
 }
 
 let activeFinderRow = null;
+// Lazy rows can replace their estimated heights after a resize has already
+// positioned the highlight. Follow just that row until the reader scrolls away.
+const finderHighlight = athleteFinderList && window.IntersectionObserver && new IntersectionObserver(entries => {
+    for (const { target, intersectionRatio } of entries) {
+        if (target === activeFinderRow && intersectionRatio < 1 && isAthleteFinderOpen()
+            && window.lwcVisibleOption(athleteFinderList, target)) {
+            const before = athleteFinderList.scrollTop;
+            window.lwcKeepPanelFocusVisible(athleteFinderList, target);
+            // Another lazy row may resize before the highlight has painted
+            // fully in view. Recheck after a correction even if the ratio
+            // stays below the observer threshold across both frames.
+            if (athleteFinderList.scrollTop !== before) {
+                finderHighlight.unobserve(target);
+                finderHighlight.observe(target);
+            }
+        }
+    }
+}, { root: athleteFinderList, threshold: 1 });
+
 function setActiveAthleteFinderRow(row) {
     if (row === activeFinderRow) return;
+    finderHighlight?.disconnect();
     activeFinderRow?.classList.remove('is-active');
     activeFinderRow = row;
     row?.classList.add('is-active');
-    if (row) athleteFinderSearch.setAttribute('aria-activedescendant', row.id);
-    else athleteFinderSearch.removeAttribute('aria-activedescendant');
+    if (row) {
+        athleteFinderSearch.setAttribute('aria-activedescendant', row.id);
+        finderHighlight?.observe(row);
+    } else athleteFinderSearch.removeAttribute('aria-activedescendant');
 }
 
 // The league, its ranks and the searchable directory are fixed for one opening.
@@ -3156,6 +3220,7 @@ if (athleteFinder) {
     const openers = [find, name];
     const openAthleteFinder = opener => {
         if (!canLeaveAthleteProfile(modal.querySelector('.modal-content'))) return;
+        if (browseAthletes(() => openAthleteFinder(opener))) return;
         prepareAthleteFinder();
         athleteFinderSearch.value = '';
         placeAthleteFinder();
@@ -3816,6 +3881,7 @@ function updateFullLeaderboardLink() {
     const url = window.getFullLeaderboardUrlWithCurrentState();
     viewAll.href = url;
     document.getElementById('homeStandings')?.setAttribute('href', url);
+    document.querySelectorAll('.home-standings-link').forEach(link => { link.href = url; });
 }
 
 function getLeaderboardSelectionKey(state = getSelectedLeaderboardState()) {
@@ -4486,11 +4552,13 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const phoneSearch = searchOnly && !includePodiumGlobal && phoneRows.matches;
     const rowMotion = renderedLeaderboardSelection && !phoneSearch ? captureLeaderboardRowMotion() : null;
     const selectedState = getSelectedLeaderboardState();
-    const query = resetSearch ? '' : window.normalizeString(searchInput.value.trim().toLowerCase());
+    // Keep the visitor's spelling in history. Only matching ignores case and accents.
+    const search = resetSearch ? '' : searchInput.value.trim();
+    const query = window.normalizeString(search);
     // Chromium reads scroll geometry when it updates history. Clearing the
     // field first would lay out the old results with an empty input, then
     // lay out the restored rankings again.
-    if (updateUrl) writeLeaderboardUrl(selectedState, query);
+    if (updateUrl) writeLeaderboardUrl(selectedState, search);
     if (resetSearch && searchInput.value) searchInput.value = '';
     const filterKey = JSON.stringify({ ...selectedState, ordering: undefined, search: searchInput.value });
     const podium = includePodiumGlobal && runtimeRoot.querySelector('.podium');
@@ -6067,7 +6135,7 @@ function indexAthleteSlugs() {
         const slug = normalizeAthleteSlugForLookup(athlete.athleteSlug);
         if (slug) athletesBySlug.set(slug, athlete);
     }
-    window.LwcGuessState?.setAthleteSlugs([...athletesBySlug.keys(), ...archiveSlugs]);
+    if (!window.getPlayProfile) window.LwcGuessState?.setAthleteSlugs([...athletesBySlug.keys(), ...archiveSlugs]);
 }
 
 function findAthleteDataBySlug(slug) {
@@ -6130,7 +6198,7 @@ window.openAthleteModalBySlug = function (athleteSlug, options) {
     // PLAY can refresh the shared roster while the dialog is closed. Rebuild
     // its profile index on demand from that same request, without fetching again.
     const refresh = isAthleteDialogOnlyRuntime && athleteResultsSource !== null
-        && athleteResultsSource !== window.__sharedAthletesRequest;
+        && athleteResultsSource !== (window.getPlayProfile?.() ?? window.__sharedAthletesRequest);
     const athleteData = refresh ? null : findAthleteDataBySlug(normalizedSlug);
     if (athleteData) {
         fetchFullAthleteData(athleteData, options);
@@ -6886,13 +6954,15 @@ function fetchFullAthleteData(athleteData, options) {
 
     const athleteSlug = normalizeAthleteSlugForLookup(athleteData.athleteSlug || athleteData.name);
     const suppressGuessMyAge = !!(options && options.suppressGuessMyAge);
+    const game = !suppressGuessMyAge && document.getElementById('playGuess')
+        ? window.installPlayAssets('playGuess') : null;
     const requestId = ++currentAthleteModalRequestId;
     syncAthleteDialogHistory(athleteSlug, options);
     const modalContent = resetModalForLoading(athleteSlug, options?.historyMode === 'step');
     if (boardArrival?.pending) followSharedProfile(athleteData);
     if (modalContent && options?.historyMode !== 'step') delete modalContent.dataset.athleteStep;
 
-    const athletesRequest = window.getSharedAthletes();
+    const athletesRequest = window.getPlayProfile?.() ?? window.getSharedAthletes();
     const hydrate = athletes => {
             if (requestId !== currentAthleteModalRequestId) return;
             const fullAthleteData = athleteData.archivedProfile || findFullAthleteBySlug(athletes, athleteSlug);
@@ -6964,7 +7034,7 @@ function fetchFullAthleteData(athleteData, options) {
 
             // Commit result text and controls with this identity. Only the
             // canvas dependency and construction wait until after its first paint.
-            generateAgeVisualization(bioAge, chronoAge, athleteData, athleteResults, biomarkerHistory.clockResults,
+            generateAgeVisualization(bioAge, chronoAge, athleteData, athleteData.playComparison?.peers.map(radarSample) ?? athleteResults, biomarkerHistory.clockResults,
                 () => window.ensureChartJs(), bloodworkMatchClock(athleteData));
             if (!modalContent) {
                 console.error('Modal content element not found');
@@ -6999,7 +7069,7 @@ function fetchFullAthleteData(athleteData, options) {
 
             // always reset the Guess-My-Age UI first:
             modalContent.classList.remove('guess-mode', 'gma-fast', 'gma-result-ready');
-            gmaCard.classList.remove('gma-done');
+            gmaCard?.classList.remove('gma-done');
             const athleteGuessState = window.LwcGuessState?.get(guessStateIdentity);
             // check if the user has hit “Skip All”
             const skipAll = window.LwcGuessState?.shouldSkipAll();
@@ -7007,11 +7077,11 @@ function fetchFullAthleteData(athleteData, options) {
             const seen = window.LwcGuessState?.hasSeenPrompt();
 
             if (fullAthleteData.Disqualification) {
-                gmaCard.classList.add('gma-done');
+                gmaCard?.classList.add('gma-done');
             } else if (suppressGuessMyAge) {
                 markAthleteSkippedForGuessMyAge(guessStateIdentity);
                 modalContent.classList.remove('guess-mode');
-                gmaCard.classList.add('gma-done');
+                gmaCard?.classList.add('gma-done');
             } else if (!profileImageId) {
                 // The game cannot safely accept a guess unless it can prove
                 // which portrait the visitor saw.
@@ -7076,12 +7146,13 @@ function fetchFullAthleteData(athleteData, options) {
     // image-identity updates replace that promise, so they cannot reuse stale
     // data. Cached steps commit in one turn instead of exposing a reset state
     // to mutation observers before an already-resolved promise resumes.
-    if (athleteDialogSnapshotRequest === athletesRequest && athleteDialogSnapshot) {
+    if (!game && athleteDialogSnapshotRequest === athletesRequest && athleteDialogSnapshot) {
         try { hydrate(athleteDialogSnapshot); }
         catch (error) { failed(error); }
         return Promise.resolve();
     }
-    return athletesRequest.then(athletes => {
+    const ready = game ? Promise.all([athletesRequest, game]).then(([athletes]) => athletes) : athletesRequest;
+    return ready.then(athletes => {
         if (requestId !== currentAthleteModalRequestId) return;
         athleteDialogSnapshotRequest = athletesRequest;
         athleteDialogSnapshot = athletes;
@@ -7948,6 +8019,17 @@ function createResultScoreGuide(measure, rules) {
 }
 
 function toggleResultDetail(history, measure, row, detail, button) {
+    if (history.sourceAthletes[0]?.playComparison) {
+        const request = currentAthleteModalRequestId;
+        history.pendingComparison = button;
+        window.getSharedAthletes().then(field => {
+            if (request !== currentAthleteModalRequestId || history.pendingComparison !== button || !button.isConnected) return;
+            history.pendingComparison = null;
+            history.sourceAthletes = field;
+            toggleResultDetail(history, measure, row, detail, button);
+        }, () => { history.pendingComparison = null; });
+        return;
+    }
     const previous = history.expanded;
     // Switching details removes height above the row. Reopening one can also
     // move the row when the browser anchors to content below the chart.
@@ -8577,13 +8659,30 @@ function resultPlotBounds(points, measure, ticks, ages, caps) {
     return { min: Number(min.toFixed(10)), max: Number(max.toFixed(10)), step };
 }
 
+// Apply exactly the same conversions as a full profile. A one-bit difference
+// can put an athlete ahead of their own reading in a percentile comparison.
+const logCrp = value => Math.log(value / 10);
+const cellCount = (wbc, percent) => wbc * percent / 100;
+
+function radarSample({ age, pheno, bortz, wbc }) {
+    if (pheno) {
+        const values = pheno.slice();
+        values[4] = logCrp(pheno[4]);
+        return { chronoAtLowestPhenoAge: age, bestBiomarkerValues: values };
+    }
+    const values = bortz.slice();
+    values[13] = cellCount(wbc, bortz[13]);
+    values[14] = cellCount(wbc, bortz[14]);
+    return { chronoAtLowestBortzAge: age, bestBortzValues: values };
+}
+
 function prepareBiomarkerValues(entry, ageAtEntry) {
     return [
         ageAtEntry,
         entry.AlbGL,
         entry.CreatUmolL,
         entry.GluMmolL,
-        Math.log(entry.CrpMgL / 10),
+        logCrp(entry.CrpMgL),
         entry.Wbc1000cellsuL,
         entry.LymPc,
         entry.McvFL,
@@ -8607,8 +8706,8 @@ function prepareBortzValues(entry, ageAtEntry) {
         entry.Rbc10e12L,
         entry.McvFL,
         entry.RdwPc,
-        entry.Wbc1000cellsuL * entry.MonocytePc / 100,
-        entry.Wbc1000cellsuL * entry.NeutrophilPc / 100,
+        cellCount(entry.Wbc1000cellsuL, entry.MonocytePc),
+        cellCount(entry.Wbc1000cellsuL, entry.NeutrophilPc),
         entry.LymPc,
         entry.AltUL,
         entry.ShbgNmolL,
@@ -9552,10 +9651,9 @@ if (hasLeaderboardSidebar) {
         const tile = active.closest('label') || active;
         if (isMobileDrawerViewport()) {
             if (!list.contains(active)) return;
-            // A larger viewport can clamp the old position. Respect deliberate scrolling.
-            if (active === revealedFilter?.active && list.scrollTop !== Math.min(revealedFilter.top, list.scrollHeight - list.clientHeight)) return;
+            if (revealedFilter?.active === active && revealedFilter.scrolled) return;
             window.lwcKeepPanelFocusVisible(list, tile);
-            revealedFilter = { active, top: list.scrollTop };
+            revealedFilter = { active, top: list.scrollTop, width: window.innerWidth };
         } else {
             revealedFilter = null;
             tile.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
@@ -9564,10 +9662,22 @@ if (hasLeaderboardSidebar) {
     const scheduleFilterReveal = () => {
         if (!revealFrame && sidebarPanel.contains(document.activeElement)) revealFrame = requestAnimationFrame(revealFilter);
     };
-    list.addEventListener('focusin', () => {
+    // A change in the number of columns can move the browser's scroll anchor
+    // before resize runs. Only a scroll in the settled layout overrides focus.
+    const rememberFilterScroll = () => {
+        if (!revealFrame && revealedFilter?.width === window.innerWidth && list.scrollTop !== revealedFilter.top) {
+            revealedFilter.scrolled = true;
+        }
+    };
+    list.addEventListener('scroll', rememberFilterScroll);
+    const revealChosenFilter = () => {
         revealedFilter = null;
         scheduleFilterReveal();
-    });
+    };
+    list.addEventListener('focusin', revealChosenFilter);
+    // Selecting a tile makes its name bold and can add another line.
+    // Catch it before the individual filter handlers stop propagation.
+    list.addEventListener('change', revealChosenFilter, { capture: true });
     // CSS can hide the old control before the resize listener runs.
     const transferHiddenFocus = control => {
         if (control === sidebarResults && !isMobileDrawerViewport() && sidebar.classList.contains('expanded')) {
@@ -9586,8 +9696,12 @@ if (hasLeaderboardSidebar) {
     const refitFilterSheet = () => {
         if (sidebar.classList.contains('expanded') && isMobileDrawerViewport()) window.lwcFitSheetViewport?.(sidebar);
     };
-    window.visualViewport?.addEventListener('resize', refitFilterSheet);
-    window.visualViewport?.addEventListener('resize', scheduleFilterReveal);
+    window.visualViewport?.addEventListener('resize', () => {
+        // A scroll can precede the keyboard resize but deliver its event after the refit.
+        rememberFilterScroll();
+        refitFilterSheet();
+        scheduleFilterReveal();
+    });
     window.visualViewport?.addEventListener('scroll', refitFilterSheet);
     installLeaderboardTableHeightObserver(() => {
         if (!isMobileDrawerViewport() && list.contains(document.activeElement)) scheduleFilterReveal();

@@ -9,6 +9,8 @@ using SixLabors.Fonts.Unicode;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Drawing;
 using SixLabors.ImageSharp.Drawing.Processing;
+using SixLabors.ImageSharp.Formats;
+using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
 using DrawingPath = SixLabors.ImageSharp.Drawing.Path;
@@ -31,8 +33,10 @@ public sealed class InstagramAnnouncementImageService(
 
     public bool IsConfigured => _fonts.Exist && File.Exists(Asset("HdLogo.png"));
 
-    internal async Task<MemoryStream> RenderAsync(InstagramVisual visual, CancellationToken ct = default, string? artworkPath = null)
+    internal async Task<MemoryStream> RenderAsync(InstagramVisual visual, CancellationToken ct = default,
+        string? artworkPath = null, IImageEncoder? encoder = null)
     {
+        encoder ??= new PngEncoder();
         await _gate.WaitAsync(ct);
         try
         {
@@ -41,15 +45,15 @@ public sealed class InstagramAnnouncementImageService(
                 using var portrait = await ImageInput.LoadAsync<Rgba32>(IOPath.Combine(environment.WebRootPath, portraitAsset), ct);
                 if (portrait.Width != Width || portrait.Height != Height)
                     throw new InvalidOperationException("Prepared Instagram artwork must be 1080 by 1350 pixels.");
-                return await EncodePngAsync(portrait, ct);
+                return await EncodeAsync(portrait, encoder, ct);
             }
             if (visual.IndividualResult is { } result)
-                return await RenderCardAsync(result, ct);
+                return await RenderCardAsync(result, encoder, ct);
             if (visual.Placement is { } placement)
             {
                 var card = AthleteCard(visual.AthleteSlugs[0], placement, visual.Headline)
                     ?? throw new InvalidOperationException("An Instagram placement needs a featured athlete.");
-                return await RenderCardAsync(card, ct);
+                return await RenderCardAsync(card, encoder, ct);
             }
             artworkPath ??= visual.Artwork?.FullPath(environment.WebRootPath);
             using var image = new Image<Rgba32>(Width, Height, Ink);
@@ -114,15 +118,15 @@ public sealed class InstagramAnnouncementImageService(
                 qr.Mutate(x => x.Resize(164, 164, KnownResamplers.NearestNeighbor));
                 image.Mutate(x => x.DrawImage(qr, new Point(Width - 244, Height - 206), 1f));
             }
-            return await EncodePngAsync(image, ct);
+            return await EncodeAsync(image, encoder, ct);
         }
         finally { _gate.Release(); }
     }
 
-    private static async Task<MemoryStream> EncodePngAsync(Image<Rgba32> image, CancellationToken ct)
+    private static async Task<MemoryStream> EncodeAsync(Image<Rgba32> image, IImageEncoder encoder, CancellationToken ct)
     {
         var stream = new MemoryStream();
-        await image.SaveAsPngAsync(stream, ct);
+        await image.SaveAsync(stream, encoder, ct);
         stream.Position = 0;
         return stream;
     }
@@ -134,7 +138,7 @@ public sealed class InstagramAnnouncementImageService(
         {
             var placement = podiumRank is int rank ? new InstagramPlacement(rank, InstagramPlacement.Overall) : null;
             var card = AthleteCard(resultSlug, placement);
-            return card is null ? null : await RenderCardAsync(card, ct);
+            return card is null ? null : await RenderCardAsync(card, new PngEncoder(), ct);
         }
         finally { _gate.Release(); }
     }
@@ -145,13 +149,13 @@ public sealed class InstagramAnnouncementImageService(
     private InstagramAthleteCard? AthleteCard(string? slug, InstagramPlacement? placement, string? name = null) =>
         InstagramAthleteCard.Create(CurrentField(), slug, placement, name);
 
-    private async Task<MemoryStream> RenderCardAsync(InstagramAthleteCard card, CancellationToken ct)
+    private async Task<MemoryStream> RenderCardAsync(InstagramAthleteCard card, IImageEncoder encoder, CancellationToken ct)
     {
         var renderer = new InstagramAthleteCardRenderer(ShareCardCanvas.GetFonts(environment.WebRootPath), LoadPlacementPhotoAsync);
         using var image = new Image<Rgba32>(Width, Height);
         var logo = Asset("HdLogo_thumb_sm.png");
         await renderer.DrawAsync(image, card, File.Exists(logo) ? logo : Asset("HdLogo.png"), ct);
-        return await EncodePngAsync(image, ct);
+        return await EncodeAsync(image, encoder, ct);
     }
 
     private async Task<Image<Rgba32>?> LoadPlacementPhotoAsync(string? url, CancellationToken ct)

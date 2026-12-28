@@ -94,7 +94,10 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
         Assert.NotEqual(first.Value.PublicUrl, next.Value.PublicUrl);
         Assert.Equal(original, await File.ReadAllBytesAsync(first.Value.FullPath));
         var withTrailingSpaces = announcement.Replace(".\n", ".  \n");
+        // Simulate damaged storage without changing the size or the requested URL.
+        await File.WriteAllBytesAsync(first.Value.FullPath, new byte[original.Length]);
         Assert.Equal(first, await images.RenderAsync(id, withTrailingSpaces, _ => "王小明"));
+        Assert.Equal(original, await File.ReadAllBytesAsync(first.Value.FullPath));
 
         using var client = sharedFactory.CreateClient();
         foreach (var asset in new[] { first.Value, next.Value })
@@ -109,16 +112,23 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     [Fact]
     public async Task InstagramImages_AreImmutableJpegsWithinThePublishingLimits()
     {
-        var images = sharedFactory.Services.GetRequiredService<InstagramImageService>();
-        var environment = sharedFactory.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>();
+        // Exercise cache repair in an isolated output directory.
+        var cards = sharedFactory.Services.GetRequiredService<InstagramAnnouncementImageService>();
+        var environment = new SocialJobIntegrationTests.TestWebHostEnvironment(sharedFactory.WorkingDirectory);
+        var images = new InstagramImageService(environment, cards);
         const string announcement = "[strong](A sport for time) 🏆\n\nLongevity World Cup announcements now have an image and a caption.";
         var url = await images.RenderAsync(announcement, null, null);
-        Assert.Equal(url, await images.RenderAsync(announcement, null, null));
         Assert.Matches(@"^https://longevityworldcup\.com/generated/instagram/[a-f0-9]{64}\.jpg$", url);
         var path = Path.Combine(environment.WebRootPath, "generated", "instagram", Path.GetFileName(new Uri(url).LocalPath));
         var bytes = await File.ReadAllBytesAsync(path);
         Assert.InRange(bytes.Length, 1, 8_000_000);
         Assert.Equal("JPEG", Image.DetectFormat(bytes).Name);
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), Path.GetFileNameWithoutExtension(path));
+
+        await File.WriteAllBytesAsync(path, bytes[..32]);
+        Assert.Equal(url, await images.RenderAsync(announcement, null, null));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+
         using var image = Image.Load(bytes);
         Assert.Equal(1080, image.Width);
         Assert.Equal(1350, image.Height);

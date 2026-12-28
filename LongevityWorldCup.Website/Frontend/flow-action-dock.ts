@@ -1,6 +1,7 @@
 interface FlowActionDockEnsureClearOptions {
     feedback?: HTMLElement;
     context?: Element | null;
+    stickyFooter?: HTMLElement | null;
     followingVisibleSiblingCount?: number;
     includeNextVisibleSibling?: boolean;
     margin?: number;
@@ -150,15 +151,23 @@ interface FlowActionDockApi {
         document.body.style.setProperty('--flow-input-keyboard-occlusion', occlusionValue);
     }
 
+    function needsViewportClearance(control: Element | null, layoutResized: boolean): boolean {
+        // Upload actions need clearance after a reflow without counting as
+        // editing controls when we estimate the on-screen keyboard height.
+        if (layoutResized && control instanceof HTMLButtonElement &&
+            control.matches(':focus-visible:is(.result-import > button, .flow-action-stack:has(> input[type=file]) > button)')) return true;
+        return (isKeyboardOpen || layoutResized) && isKeyboardEditingControl(control);
+    }
+
     function keepFocusedControlInVisualViewport(layoutResized: boolean): void {
-        if ((!isKeyboardOpen && !layoutResized) || !isKeyboardEditingControl(document.activeElement)) return;
+        if (!needsViewportClearance(document.activeElement, layoutResized)) return;
         if (keyboardClearFrame) window.cancelAnimationFrame(keyboardClearFrame);
 
         keyboardClearFrame = window.requestAnimationFrame(() => {
             keyboardClearFrame = 0;
             if (heldAction) return;
             const control = document.activeElement;
-            if ((!isKeyboardOpen && !layoutResized) || !isKeyboardEditingControl(control) || !isVisible(control)
+            if (!needsViewportClearance(control, layoutResized) || !isVisible(control)
                 || control.closest('[hidden], [inert], [aria-hidden="true"]')) return;
 
             const viewport = getInputViewportBounds();
@@ -588,8 +597,13 @@ interface FlowActionDockApi {
         if (!isVisible(element)) return null;
         refreshImmediately();
 
-        const dockHeight = parseFloat(getComputedStyle(document.documentElement)
+        let dockHeight = parseFloat(getComputedStyle(document.documentElement)
             .getPropertyValue('--flow-action-dock-height')) || 0;
+        // A sticky message above the actions can wrap to several lines at text zoom.
+        const footer = options.stickyFooter;
+        if (hasLayoutBox(footer) && getComputedStyle(footer).position === 'sticky') {
+            dockHeight += footer.getBoundingClientRect().height;
+        }
         if (!dockHeight && !isKeyboardOpen && !options.feedback && !options.context) return null;
 
         const requestedMargin = options.margin;

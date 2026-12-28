@@ -48,7 +48,7 @@ public class ApplicationImageOptimizationTests
     [Fact]
     public void BoundedProofPngPassesThroughWithoutReencoding()
     {
-        using var image = new Image<Rgba32>(32, 24, new Rgba32(255, 255, 255));
+        using var image = new Image<Rgba32>(320, 8, new Rgba32(255, 255, 255));
         using var stream = new MemoryStream();
         image.SaveAsPng(stream);
         var bytes = stream.ToArray();
@@ -57,6 +57,22 @@ public class ApplicationImageOptimizationTests
         Assert.NotNull(result);
         Assert.Equal("png", result.Extension);
         Assert.Same(bytes, result.Bytes);
+
+        var cleaned = _images.OptimizeProof([.. bytes, .. "extra"u8], "test-submission", 1);
+        Assert.NotNull(cleaned);
+        Assert.Same(WebpFormat.Instance, Image.DetectFormat(cleaned.Bytes));
+        Assert.False(cleaned.Bytes.AsSpan().EndsWith("extra"u8));
+    }
+
+    [Fact]
+    public void PlaceholderPngIsTooSmallForBothAnAthletePortraitAndProof()
+    {
+        using var image = new Image<Rgba32>(2, 2);
+        using var stream = new MemoryStream();
+        image.SaveAsPng(stream);
+        var bytes = stream.ToArray();
+        Assert.Null(_images.OptimizeProfile(bytes, "test-submission"));
+        Assert.Null(_images.OptimizeProof(bytes, "test-submission", 1));
     }
 
     [Fact]

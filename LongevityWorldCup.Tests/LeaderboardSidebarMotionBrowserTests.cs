@@ -114,6 +114,7 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
     [Theory]
     [InlineData(390, 844)]
     [InlineData(844, 390)]
+    [InlineData(280, 640)]
     public async Task MobileClose_PreservesTheDrawerUntilItsExitAndCanBeReversed(int width, int height)
     {
         await using var context = await NewContextAsync(Browser, App, new()

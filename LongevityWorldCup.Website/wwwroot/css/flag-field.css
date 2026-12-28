@@ -3,9 +3,7 @@
  * Field: the current flag sits in a slot at the start of the input and turns
  *   over when the value lands on a different flag; custom flags get a
  *   monogram tile of the same size, an empty field a dashed tile.
- * Suggestions: every row starts with a tile, so names line up; one highlight
- *   glides between rows; a hairline at the row's foot shows how many athletes
- *   already fly that flag. Rows that still match glide when the query changes.
+ * Suggestions keep the active accent on the row as names wrap or filter.
  * Pick: the chosen tile flies into the slot and the field's underline sweeps. */
 
 /* ===== Tiles ===== */
@@ -128,10 +126,14 @@ input.lwc-flag-input.lwc-flag-input--landed {
     margin-top: 0.1rem;
 }
 
-.autocomplete-items.lwc-flag-suggestions > .autocomplete-item:hover,
-.autocomplete-items.lwc-flag-suggestions > .autocomplete-item.autocomplete-active {
+.autocomplete-items.lwc-flag-suggestions > .autocomplete-item:hover {
     background: transparent;
     box-shadow: none;
+}
+
+.autocomplete-items.lwc-flag-suggestions > .autocomplete-item.autocomplete-active {
+    background: var(--lwc-accent-soft);
+    box-shadow: inset 3px 0 var(--lwc-accent);
 }
 
 /* Reveal a keyboard jump immediately, even before the scroll is observed. */
@@ -178,24 +180,6 @@ input.lwc-flag-input.lwc-flag-input--landed {
     opacity: 1;
 }
 
-.lwc-flag-glider {
-    position: absolute;
-    top: 0;
-    left: 0.3rem;
-    right: 0.3rem;
-    z-index: -1;
-    height: 46px;
-    border-radius: var(--lwc-radius-sm, 6px);
-    background: var(--lwc-accent-soft);
-    box-shadow: inset 3px 0 var(--lwc-accent);
-    opacity: 0;
-    pointer-events: none;
-    transition:
-        transform 180ms var(--lwc-ease-standard, ease),
-        height 180ms var(--lwc-ease-standard, ease),
-        opacity 120ms ease;
-}
-
 /* Leave room for the name as text grows. Size the tile and its gutters
    from the field width, keeping the 4:3 flag beside the text in both lists. */
 @container flag-picker (max-width: 13rem) {
@@ -220,10 +204,6 @@ input.lwc-flag-input.lwc-flag-input--landed {
 
     .autocomplete-items.lwc-flag-suggestions {
         padding: 4px;
-    }
-
-    .lwc-flag-glider {
-        inset-inline: 4px;
     }
 
     .autocomplete-items.lwc-flag-suggestions > .autocomplete-item {
@@ -257,23 +237,17 @@ input.lwc-flag-input.lwc-flag-input--landed {
 }
 
 /* ===== Flight ===== */
-.lwc-flag-flight {
-    position: absolute;
-    z-index: 10050;
-    display: grid;
-    pointer-events: none;
-    will-change: transform;
+.lwc-flag-slot:has(.lwc-flag-flight) {
+    z-index: 4; /* Pass above the fading suggestions, below the pinned controls. */
 }
 
 .lwc-flag-flight > .lwc-flag-tile {
-    width: 100%;
-    height: 100%;
     box-shadow:
         0 0 0 1px color-mix(in srgb, var(--lwc-ink, #17212b) 14%, transparent),
         0 8px 18px rgb(0 0 0 / 0.28);
 }
 
-:root[data-lwc-motion="off"] .lwc-flag-glider,
+:root[data-lwc-motion="off"] .autocomplete-items.lwc-flag-suggestions > .autocomplete-item,
 :root[data-lwc-motion="off"] .autocomplete-items.lwc-flag-suggestions .lwc-flag-tile,
 :root[data-lwc-motion="off"] .autocomplete-items.lwc-flag-suggestions .lwc-flag-share {
     transition: none;
@@ -289,7 +263,7 @@ input.lwc-flag-input.lwc-flag-input--landed {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .lwc-flag-glider,
+    .autocomplete-items.lwc-flag-suggestions > .autocomplete-item,
     .autocomplete-items.lwc-flag-suggestions .lwc-flag-tile,
     .autocomplete-items.lwc-flag-suggestions .lwc-flag-share {
         transition: none;

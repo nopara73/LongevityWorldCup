@@ -1334,10 +1334,7 @@
             const hasDetails = Object.values(fields).some(value => value.length > 0);
             try {
                 if (hasDetails) {
-                    sessionStorage.setItem(APPLICATION_DRAFT_KEY, JSON.stringify({
-                        fields,
-                        emailFromMediaContact: document.getElementById('accountEmail').dataset.prefilledFrom === 'mediaContact'
-                    }));
+                    sessionStorage.setItem(APPLICATION_DRAFT_KEY, JSON.stringify({ fields }));
                 } else {
                     sessionStorage.removeItem(APPLICATION_DRAFT_KEY);
                 }
@@ -1365,9 +1362,8 @@
                         if (id === 'division') applicationDraftDivision = value;
                         else document.getElementById(id).value = value;
                     });
-                    if (draft.emailFromMediaContact === true) {
-                        document.getElementById('accountEmail').dataset.prefilledFrom = 'mediaContact';
-                    }
+                    // Older drafts marked addresses copied from the public contact.
+                    if (draft.emailFromMediaContact === true) document.getElementById('accountEmail').value = '';
                 }
             } catch (_) {
                 removeSessionItem(APPLICATION_DRAFT_KEY);
@@ -1602,28 +1598,6 @@
                 return `https://${trimmed}`;
             }
             return trimmed;
-        }
-
-        function prefillAccountEmailFromMediaContact() {
-            const accountEmailInput = document.getElementById('accountEmail');
-            const mediaContactInput = document.getElementById('mediaContact');
-            if (!accountEmailInput || !mediaContactInput) return;
-            if (accountEmailInput.value.trim() && accountEmailInput.dataset.prefilledFrom !== 'mediaContact') return;
-
-            const mediaContact = normalizeContactEmail(mediaContactInput.value);
-            if (mediaContact) {
-                accountEmailInput.value = mediaContact;
-                accountEmailInput.dataset.prefilledFrom = 'mediaContact';
-            } else if (accountEmailInput.dataset.prefilledFrom === 'mediaContact') {
-                accountEmailInput.value = '';
-                delete accountEmailInput.dataset.prefilledFrom;
-            }
-        }
-
-        function handleAccountEmailInput() {
-            const accountEmailInput = document.getElementById('accountEmail');
-            delete accountEmailInput.dataset.prefilledFrom;
-            checkFormValidityStage7();
         }
 
         function getProfilePictureFileExtension(file) {
@@ -2336,8 +2310,7 @@
                     setNextButtonToApply();
 
                     const accountEmailInput = document.getElementById('accountEmail');
-                    prefillAccountEmailFromMediaContact();
-                    addStageListenerOnce(accountEmailInput, 'input', handleAccountEmailInput, 'stage7ValidityListener');
+                    addStageListenerOnce(accountEmailInput, 'input', checkFormValidityStage7, 'stage7ValidityListener');
 
                     // Run checkFormValidityStage7 initially
                     updateFinalDetailsReadiness();
@@ -3172,7 +3145,6 @@
             if (!mediaContactInput) return;
 
             mediaContactInput.value = normalizeMediaContact(mediaContactInput.value);
-            prefillAccountEmailFromMediaContact();
             checkFormValidityStage6();
         }
 

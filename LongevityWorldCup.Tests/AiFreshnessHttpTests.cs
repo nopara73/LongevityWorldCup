@@ -141,17 +141,20 @@ public sealed class AiFreshnessHttpTests
     public async Task BackgroundObservationRefreshesRequestedPages()
     {
         var source = new MutableAthleteSnapshot(AiSummaryTests.Athletes());
-        var clock = new SummaryClock();
+        var clock = new ScheduledTimeProvider(new SummaryClock().GetUtcNow());
         await using var factory = CreateFactory(source, clock);
         using var client = factory.CreateClient();
         var freshness = factory.Services.GetRequiredService<PublicContentFreshness>();
+        var alarm = await clock.Scheduled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(TimeSpan.FromSeconds(10), alarm.Delay);
         freshness.Refresh();
         Assert.Null(freshness.GetLastModifiedUtc("/"));
         source.Data[0]!["CrowdCount"] = 101;
-        clock.Advance(TimeSpan.FromMinutes(1));
-        var deadline = DateTime.UtcNow.AddSeconds(25);
-        while (freshness.GetLastModifiedUtc("/") is null && DateTime.UtcNow < deadline)
-            await Task.Delay(200);
+        clock.Advance(alarm.Delay);
+        alarm.Wake();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (freshness.GetLastModifiedUtc("/") is null)
+            await Task.Delay(20, timeout.Token);
         Assert.Equal(clock.GetUtcNow().UtcDateTime, freshness.GetLastModifiedUtc("/"));
         Assert.Equal(clock.GetUtcNow().ToString("yyyy-MM-ddTHH:mm:ss'Z'"), Modified(await client.GetStringAsync("/")));
     }
@@ -201,12 +204,12 @@ public sealed class AiFreshnessHttpTests
         }
     }
 
-    private static TestWebApplicationFactory CreateFactory(MutableAthleteSnapshot source, SummaryClock clock) =>
+    private static TestWebApplicationFactory CreateFactory(MutableAthleteSnapshot source, TimeProvider clock) =>
         new(builder => builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IAthleteSnapshotProvider>();
             services.AddSingleton<IAthleteSnapshotProvider>(source);
-            services.AddSingleton<TimeProvider>(clock);
+            services.AddSingleton(clock);
         }));
 
     private static Dictionary<string, string?> Dates(string xml)
