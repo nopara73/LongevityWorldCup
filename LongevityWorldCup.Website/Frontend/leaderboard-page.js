@@ -4551,11 +4551,13 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const phoneSearch = searchOnly && !includePodiumGlobal && phoneRows.matches;
     const rowMotion = renderedLeaderboardSelection && !phoneSearch ? captureLeaderboardRowMotion() : null;
     const selectedState = getSelectedLeaderboardState();
-    const query = resetSearch ? '' : window.normalizeString(searchInput.value.trim().toLowerCase());
+    // Keep the visitor's spelling in history. Only matching ignores case and accents.
+    const search = resetSearch ? '' : searchInput.value.trim();
+    const query = window.normalizeString(search);
     // Chromium reads scroll geometry when it updates history. Clearing the
     // field first would lay out the old results with an empty input, then
     // lay out the restored rankings again.
-    if (updateUrl) writeLeaderboardUrl(selectedState, query);
+    if (updateUrl) writeLeaderboardUrl(selectedState, search);
     if (resetSearch && searchInput.value) searchInput.value = '';
     const filterKey = JSON.stringify({ ...selectedState, ordering: undefined, search: searchInput.value });
     const podium = includePodiumGlobal && runtimeRoot.querySelector('.podium');
