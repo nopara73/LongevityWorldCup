@@ -359,6 +359,7 @@ interface BadgeAthlete extends AgeVisualizationAthlete {
     readonly slug?: unknown;
     readonly DisplayName?: unknown;
     readonly ProUpgradeStoryId?: string;
+    readonly ProUpgradeStoryUrl?: string;
     readonly BestBortzValues?: readonly number[];
     readonly BestMarkerValues?: readonly number[];
     readonly ChronoAge?: unknown;

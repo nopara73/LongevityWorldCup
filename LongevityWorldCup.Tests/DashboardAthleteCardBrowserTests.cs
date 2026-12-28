@@ -11,6 +11,55 @@ public sealed class DashboardAthleteCardBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Fact]
+    public async Task Dashboard_UsesTheSamePercentileTiesAsTheFullLeaderboard()
+    {
+        // Both clocks have a tie here that is sensitive to the last bit of
+        // the log or white cell calculation. Compare with the real field.
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("localStorage.selectedAthleteName = 'Todd Cus'");
+        await page.GotoAsync("/play");
+        await page.WaitForSelectorAsync(".play-crest-portrait[data-athlete]");
+        await page.Locator("#continueGameBtn").ClickAsync();
+        await page.Locator("#athleteDashboardProfile").ClickAsync();
+        var dashboard = await ReadCharts();
+        await page.ReloadAsync();
+        Assert.Equal(dashboard, await ReadCharts());
+
+        async Task<string[]> ReadCharts()
+        {
+            await page.WaitForSelectorAsync("#ageRadarChart[data-clock][aria-label]", new() { State = WaitForSelectorState.Attached });
+            return await page.EvaluateAsync<string[]>("""
+                () => ['Bortz', 'Pheno'].map(clock => {
+                    document.getElementById('ageTab' + clock).click();
+                    const canvas = document.getElementById('ageRadarChart');
+                    if (canvas.dataset.clock !== clock.toLowerCase()) throw Error(clock);
+                    return canvas.getAttribute('aria-label');
+                })
+                """);
+        }
+    }
+
+    [Fact]
+    public async Task Dashboard_SharedStoryKeepsItsCreditsWithoutLoadingTheDirectory()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("localStorage.selectedAthleteName = 'Benjamin Garden'");
+        await page.GotoAsync("/play");
+        await page.WaitForSelectorAsync(".play-crest-portrait[data-athlete]");
+        await page.Locator("#continueGameBtn").ClickAsync();
+        await page.Locator("#athleteDashboardProfile").ClickAsync();
+        await page.Locator("#athlete-profile .am-badge").ClickAsync();
+        await page.Locator(".am-items button").Filter(new() { HasText = "Ben Garden with Klaus Townsend" }).ClickAsync();
+        await Assertions.Expect(page.Locator(".am-credits a[href='/athlete/klaus-townsend']")).ToBeVisibleAsync();
+        Assert.False(await page.EvaluateAsync<bool>("""
+            () => performance.getEntriesByType('resource').some(entry =>
+                ['/api/data/athletes', '/assets/athlete-media.json'].includes(new URL(entry.name).pathname))
+            """));
+    }
+
+    [Fact]
     public async Task Dashboard_OpensItsOwnProfileAndKeepsTheRankAndReviewSeparate()
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -28,7 +77,7 @@ public sealed class DashboardAthleteCardBrowserTests(
         await page.WaitForSelectorAsync(".play-crest-portrait[data-athlete]");
         const string dialogResources = """
             () => performance.getEntriesByType('resource').some(r =>
-                /\/js\/(leaderboard-page|age-visualization)\.js|\/css\/athlete-dialog\//.test(r.name))
+                /\/js\/(leaderboard-page|age-visualization|proof-helpers|pheno-age|bortz-age|flags)\.js|\/css\/athlete-dialog\/|\/(image-viewer|share-sheet|charts|disclosure)\.(js|css)|flag-icons\.min\.css|\/api\/data\/athlete-comparison/.test(r.name))
             """;
         Assert.False(await page.EvaluateAsync<bool>(dialogResources));
         await page.Locator("#continueGameBtn").ClickAsync();
@@ -40,15 +89,22 @@ public sealed class DashboardAthleteCardBrowserTests(
         await Assertions.Expect(rank).ToHaveAttributeAsync("href", $"/leaderboard#rank-{number}");
         Assert.False(await page.EvaluateAsync<bool>(dialogResources));
         await Assertions.Expect(page.Locator("#detailsModal")).ToHaveCountAsync(0);
-        Assert.Equal(1, await page.EvaluateAsync<int>("""
-            () => performance.getEntriesByType('resource').filter(r => new URL(r.name).pathname === '/api/data/athletes').length
-            """));
+        const string onlySelectedAthlete = """
+            () => performance.getEntriesByType('resource')
+                .map(r => new URL(r.name)).filter(url => url.pathname.startsWith('/api/data/athletes'))
+                .map(url => url.pathname === '/api/data/athletes/selected' ? url.searchParams.get('name') : url.pathname)
+            """;
+        Assert.Equal(["Michael Lustgarten"], await page.EvaluateAsync<string[]>(onlySelectedAthlete));
         // A second row of commands changes the dock height once the fonts settle.
         await page.EvaluateAsync("async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }");
         Assert.True(await rank.EvaluateAsync<bool>("""
             link => {
                 const b = link.getBoundingClientRect();
-                return b.height >= 44 && b.width >= 44 && document.elementFromPoint(b.left + b.width/2, b.top + b.height/2) === link;
+                const name = document.createRange();
+                name.selectNodeContents(link.parentElement.firstChild);
+                const clearsName = Array.from(name.getClientRects()).every(line =>
+                    b.left - line.right >= 6 || b.top - line.bottom >= 6);
+                return clearsName && b.height >= 44 && b.width >= 44 && document.elementFromPoint(b.left + b.width/2, b.top + b.height/2) === link;
             }
             """));
         await rank.FocusAsync();
@@ -81,8 +137,13 @@ public sealed class DashboardAthleteCardBrowserTests(
         }
         await Assertions.Expect(page.Locator("#detailsModal .modal-content:not(.is-loading) #athleteName")).ToContainTextAsync("Michael Lustgarten");
         Assert.True(await page.EvaluateAsync<bool>(dialogResources));
+        Assert.Empty(await page.EvaluateAsync<string[]>("""
+            () => performance.getEntriesByType('resource').map(r => new URL(r.name).pathname)
+                .filter(path => /\/(guess-my-age|image-viewer|proof-helpers|disclosure)\.(js|css)$/.test(path))
+            """));
+        Assert.Equal(["Michael Lustgarten"], await page.EvaluateAsync<string[]>(onlySelectedAthlete));
         Assert.Equal(1, await page.EvaluateAsync<int>("""
-            () => performance.getEntriesByType('resource').filter(r => new URL(r.name).pathname === '/api/data/athletes').length
+            () => performance.getEntriesByType('resource').filter(r => new URL(r.name).pathname === '/api/data/athlete-comparison').length
             """));
         Assert.Equal("/athlete/michael-lustgarten", new Uri(page.Url).AbsolutePath);
         Assert.True(await page.EvaluateAsync<bool>("""

@@ -43,13 +43,21 @@ public sealed class SubmissionConfirmationTests
         f.Provider.Unavailable = payment == "unavailable";
         var controller = f.Controller(archive);
         var submitted = Applicant(kind, payment);
+        submitted.AccountEmail = "athlete@example.test";
         var originalJson = JsonSerializer.Serialize(submitted); // Controller normalizes its working DTO.
         var response = Assert.IsType<ApplicationSubmissionResponse>(Assert.IsType<OkObjectResult>(
             await controller.Application(submitted, CancellationToken.None)).Value);
         Assert.True(response.Success);
         Assert.Equal(payment != "free", response.PaymentRequired);
         Assert.Equal(payment == "unavailable" ? true : (bool?)null, response.PaymentUnavailable);
+        Assert.Equal(payment == "paid" ? "fixture-invoice" : null, response.InvoiceId);
+        Assert.Equal(payment == "paid" ? "https://pay.example.test/i/fixture" : null, response.CheckoutLink);
         Assert.Equal(archive ? 1 : 0, controller.Archives);
+        Assert.Equal(response, controller.ResponseAtSuccessReport);
+        Assert.NotNull(controller.SuccessMetadata);
+        Assert.Equal(!archive, controller.SuccessMetadata["auditEmailDelivered"]);
+        Assert.Equal(archive, controller.SuccessMetadata["archivedFallback"]);
+        if (payment == "unavailable") Assert.Equal("unavailable", controller.SuccessMetadata["paymentState"]);
         Assert.Equal("applicant_ada.zip", controller.AttachmentName);
         if (archive)
             Assert.Equal(await File.ReadAllBytesAsync(Path.Combine(f.Environment.ContentRootPath, "saved.zip")), controller.AttachmentBytes);
@@ -106,8 +114,47 @@ public sealed class SubmissionConfirmationTests
     }
 
     [Theory]
+    [InlineData("application", true)]
+    [InlineData("result", false)]
+    [InlineData("result", true)]
+    [InlineData("edit", false)]
+    [InlineData("edit", true)]
+    public async Task OnlyNewApplicationsSubscribeReceiptAddresses(string kind, bool submitEmail)
+    {
+        const string email = "athlete@example.test";
+        using var f = new Fixture(email);
+        if (kind != "application")
+        {
+            Assert.Null(await NewsletterService.SubscribeAsync(email, f.Log, f.Environment));
+            Assert.Null(await NewsletterService.UnsubscribeAsync(email, f.Log, f.Environment));
+        }
+
+        var request = Applicant(kind, "free");
+        request.AccountEmail = submitEmail ? email : null;
+        Assert.IsType<OkObjectResult>(await f.Controller().Application(request, CancellationToken.None));
+        Assert.Equal(submitEmail ? "Pending" : "Skipped", f.Store.Get("submission-1")!.State);
+        var path = Path.Combine(f.Environment.ContentRootPath, "AppData", "subscriptions.txt");
+        var subscriptions = await File.ReadAllLinesAsync(path);
+        if (kind == "application") Assert.Equal(email, Assert.Single(subscriptions));
+        else Assert.Empty(subscriptions);
+    }
+
+    [Fact]
+    public async Task RejectedApplicationDoesNotSubscribeTheApplicant()
+    {
+        using var f = new Fixture();
+        // Both the operator email and the fallback archive are unavailable.
+        Directory.CreateDirectory(Path.Combine(f.Environment.ContentRootPath, "saved.zip"));
+        var result = await f.Controller(archive: true).Application(Applicant("application", "free"), CancellationToken.None);
+        Assert.Equal(500, Assert.IsType<ObjectResult>(result).StatusCode);
+        Assert.Null(f.Store.Get("submission-1"));
+        Assert.False(File.Exists(Path.Combine(f.Environment.ContentRootPath, "AppData", "subscriptions.txt")));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("https://example.test/contact")]
+    [InlineData("press@example.test")]
     public async Task NoTrustworthyExistingAddress_SavesResponseWithoutQueuingOrGuessing(string? contact)
     {
         using var f = new Fixture(contact);
@@ -519,6 +566,20 @@ public sealed class SubmissionConfirmationTests
         Assert.DoesNotContain(report, data.RootElement.GetRawText());
     }
 
+    [Fact]
+    public async Task ApplicationReviewLinkUsesTheArchiveNameEvenWithAdjacentSeparators()
+    {
+        using var fixture = new Fixture();
+        var applicant = Applicant("application", "free");
+        applicant.Name = "François - Li";
+
+        var controller = fixture.Controller();
+        Assert.IsType<OkObjectResult>(await controller.Application(applicant, CancellationToken.None));
+        Assert.Equal("francois_-_li.zip", controller.AttachmentName);
+        Assert.Contains("/athlete/francois---li", controller.AuditBody!);
+        Assert.Contains("Profile slug: francois---li", controller.AuditBody!);
+    }
+
     [Theory]
     [InlineData("applicant-ada")]
     [InlineData("original_folder")]
@@ -534,6 +595,7 @@ public sealed class SubmissionConfirmationTests
         var controller = fixture.Controller(archive: true);
         Assert.IsType<OkObjectResult>(await controller.Application(applicant, CancellationToken.None));
         Assert.Equal(folder + ".zip", controller.AttachmentName);
+        Assert.Contains("/athlete/" + folder.Replace('_', '-'), controller.AuditBody!);
         var archive = Path.Combine(fixture.Environment.ContentRootPath, "saved.zip");
         Assert.True(LongevityWorldCup.ApplicationReviewer.Program.TryApplyApplication(
             fixture.Environment.ContentRootPath, archive, original, out var reason), reason);
@@ -566,7 +628,7 @@ public sealed class SubmissionConfirmationTests
 
     private static ApplicantData Applicant(string kind, string payment)
     {
-        using var image = new Image<Rgb24>(2, 2);
+        using var image = new Image<Rgb24>(32, 32);
         using var output = new MemoryStream();
         image.SaveAsPng(output);
         var picture = "data:image/png;base64," + Convert.ToBase64String(output.ToArray());
@@ -651,10 +713,18 @@ public sealed class SubmissionConfirmationTests
         public int AuditAttempts;
         public int Archives;
         public bool CancelSuccessReport;
+        public ApplicationSubmissionResponse? ResponseAtSuccessReport;
+        public IReadOnlyDictionary<string, object?>? SuccessMetadata;
         internal override Task TrackApplicationEventAsync(string eventName, string component, string step,
             string outcome, string? errorCode, long? durationMs, IReadOnlyDictionary<string, object?>? metadata, CancellationToken ct)
-            => CancelSuccessReport && eventName == "application_submit_succeeded"
+        {
+            if (eventName != "application_submit_succeeded") return Task.CompletedTask;
+            ResponseAtSuccessReport = f.Store.Get("submission-1")?.Response;
+            SuccessMetadata = metadata;
+            return CancelSuccessReport
                 ? Task.FromException(new OperationCanceledException("optional reporting canceled")) : Task.CompletedTask;
+        }
+
         public Exception? ConfigFailure;
         internal override Task<Config> LoadSubmissionConfigAsync()
             => ConfigFailure is null ? Task.FromResult(f.Config) : Task.FromException<Config>(ConfigFailure);

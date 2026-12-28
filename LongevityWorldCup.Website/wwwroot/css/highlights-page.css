@@ -1333,8 +1333,10 @@ main.event-board-page {
 .event-pulse-drop[hidden] { display: none; }
 /* On short screens leave the full seven-day column and year controls side by side. */
 @media (max-height: 380px) and (min-width: 460px) {
-    .event-pulse-drop { padding-block: 4px; }
-    .event-pulse-drop .event-pulse { flex-direction: row; align-items: center; }
+    .event-pulse-drop { display: flex; flex-direction: column; padding-block: 0; }
+    /* Give up the outer spacing before scrolling the seven weekdays. */
+    .event-pulse-drop::before, .event-pulse-drop::after { content: ''; height: 4px; }
+    .event-pulse-drop .event-pulse { flex: none; flex-direction: row; align-items: center; }
     .event-pulse-drop .event-pulse-grid { min-width: 0; }
     .event-pulse-drop .event-pulse-years {
         max-width: 35%;
@@ -1650,6 +1652,7 @@ main.event-board-page { position: relative; }
 @media (max-width: 1279.98px) {
     .event-pulse-grid:has(> .event-pulse-year[data-dated]:not([hidden])) { width: 100%; }
     .event-pulse-slot .event-pulse-grid { margin-inline: auto; }
+    .event-pulse-slot button { scroll-margin-block: calc(var(--site-sticky-height, 3.25rem) + 6px) 6px; }
     .event-pulse-year[data-dated] { flex: 1 0 auto; justify-content: center; }
     .event-pulse-year[data-dated]::before {
         content: attr(data-dated);

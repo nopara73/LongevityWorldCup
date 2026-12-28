@@ -95,9 +95,28 @@ internal static class GeneratedImage
     }
 
     internal static Task SaveWebpAsync(string path, Image image, int quality, CancellationToken ct) =>
-        PublishAsync(path, pending => image.SaveAsync(pending,
-            new WebpEncoder { FileFormat = WebpFileFormatType.Lossy, Quality = quality }, ct),
-            () => HasCompleteWebp(path), ct);
+        PublishAsync(path, pending => EncodeWebpAsync(pending, image, quality, ct), () => HasCompleteWebp(path), ct);
+
+    // A complete cached thumbnail can win a race, but a previous upload
+    // at the same path must never count as a successful replacement.
+    internal static Task SaveUploadedWebpAsync(string path, Image image, int quality, CancellationToken ct) =>
+        PublishAsync(path, pending => EncodeWebpAsync(pending, image, quality, ct), static () => false, ct);
+
+    private static Task EncodeWebpAsync(string path, Image image, int quality, CancellationToken ct)
+    {
+        // Callers have already applied the camera orientation. Preserve color
+        // profiles, but drop personal metadata before publishing the image.
+        image.Metadata.ExifProfile = null;
+        image.Metadata.IptcProfile = null;
+        image.Metadata.XmpProfile = null;
+        foreach (var frame in image.Frames)
+        {
+            frame.Metadata.ExifProfile = null;
+            frame.Metadata.IptcProfile = null;
+            frame.Metadata.XmpProfile = null;
+        }
+        return image.SaveAsync(path, new WebpEncoder { FileFormat = WebpFileFormatType.Lossy, Quality = quality }, ct);
+    }
 
     private static async Task PublishAsync(string path, Func<string, Task> write, Func<bool> published, CancellationToken ct)
     {

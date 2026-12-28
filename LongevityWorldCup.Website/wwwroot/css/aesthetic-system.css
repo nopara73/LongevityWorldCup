@@ -1272,7 +1272,7 @@ html body #biomarker-checklist .proof-tracker-head h4 {
 @keyframes proof-bar-creep { from { transform: scaleX(var(--proof-to, 0)); } to { transform: scaleX(var(--proof-creep, 0)); } }
 @keyframes proof-bar-shimmer { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 @keyframes proof-bar-sweep { from { background-position: 130% 0; } to { background-position: -30% 0; } }
-@keyframes proof-card-arrive { from { opacity: 0; transform: translateY(10px) scale(0.94); } }
+@keyframes proof-card-arrive { from { opacity: 0; transform: translate(-50%, 10px) scale(0.94); } }
 .proof-page-exit {
     position: fixed;
     z-index: 100;
@@ -1349,14 +1349,19 @@ html body #biomarker-checklist.proof-tracker > p {
     line-height: 1.45;
 }
 .proof-tracker-items { min-width: 0; margin: 0; padding: 0; border: 0; }
+/* The card changes margin when pages arrive. Keeping the query on the inner
+   list prevents Chromium from collapsing its contents during that change. */
+.proof-tracker-list { container: proof-list / inline-size; }
 .proof-tracker-group { padding: var(--lwc-space-1) var(--lwc-space-2); }
 .proof-tracker-group:last-child { padding-bottom: var(--lwc-space-2); }
 .proof-tracker-group + .proof-tracker-group { border-top: 1px solid var(--lwc-border); }
 html body #biomarker-checklist .proof-tracker-group > div + div { border-top: 0; }
 html body #biomarker-checklist .biomarker-item {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--lwc-space-3);
+    gap: 2px var(--lwc-space-3);
+    min-width: 0;
     min-height: 44px;
     margin: 0;
     padding: var(--lwc-space-1) var(--lwc-space-2);
@@ -1370,17 +1375,22 @@ html body #biomarker-checklist .biomarker-item {
 }
 html body #biomarker-checklist .biomarker-item:has(:disabled),
 html body #biomarker-checklist .biomarker-checkbox:disabled { cursor: default; }
-html body #biomarker-checklist .biomarker-item:hover:has(:enabled) { background: var(--lwc-accent-soft); }
+html body #biomarker-checklist .biomarker-item:hover:has(:enabled),
+html body #biomarker-checklist .biomarker-item:has(.biomarker-checkbox:focus-visible) { background-color: var(--lwc-accent-soft); }
 html body #biomarker-checklist .biomarker-item:has(.biomarker-checkbox:checked) { background: var(--lwc-success-soft); }
 /* The entered value closes its row in figures that line up down the list, so
    the report is read against it line by line. Confirming darkens it to ink. */
-html body #biomarker-checklist .biomarker-item > span {
+html body #biomarker-checklist .biomarker-item > span:not(.proof-tracker-value) {
+    /* Move the value to its own line before splitting a marker name mid-word. */
+    flex: 1 1 min-content;
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 }
 html body #biomarker-checklist .proof-tracker-value {
     flex: 0 0 auto;
-    max-width: 48%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     margin-left: auto;
     color: var(--lwc-muted);
     font-variant-numeric: tabular-nums;
@@ -1399,6 +1409,25 @@ html body #biomarker-checklist .biomarker-checkbox {
 }
 html body #biomarker-checklist .biomarker-checkbox:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
 
+/* On a narrow sheet the checkbox shares the first line. Subsequent lines
+   can use the whole width, including for names like aminotransferase. */
+@container proof-list (max-width: 12.5rem) {
+    .proof-tracker-group { padding-inline: 3px; }
+    html body #biomarker-checklist .proof-tracker-group > div + div { border-top: 1px solid var(--lwc-border); }
+    html body #biomarker-checklist .biomarker-item {
+        display: flow-root;
+        padding: 8px 3px;
+        /* Below 10em, tighten the spacing just enough to fit the longest names. */
+        letter-spacing: clamp(var(--lwc-tracking-display), 1cqi - 0.1em, 0px);
+    }
+    html body #biomarker-checklist .biomarker-checkbox {
+        float: left;
+        font-size: inherit;
+        margin: calc(.65em - 10px) 8px 0 0;
+    }
+    html body #biomarker-checklist .proof-tracker-value { display: block; }
+}
+
 /* Status stays in view in both flows. While a card runs past the screen edge,
    the notice footer rests above the action dock and the
    tracker band keeps its meter at the top, below the flow's progress strip. */
@@ -1415,7 +1444,6 @@ html body #biomarker-checklist .biomarker-checkbox:focus-visible { outline: 3px 
     }
     /* #site-sticky-progress is 44px tall while it shows. */
     html.sticky-progress-visible body #biomarker-checklist .proof-tracker-head { top: 44px; }
-    html body #biomarker-checklist .biomarker-checkbox { scroll-margin-top: 4rem; }
 }
 
 .proof-file-dialog {

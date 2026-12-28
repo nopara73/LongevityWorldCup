@@ -124,6 +124,7 @@ body.censor-dragging .censor-symbol svg { animation: censor-bob 700ms var(--lwc-
 #surface {
     border-top: 1px solid var(--lwc-border); display: flex; flex-direction: column; min-width: 0;
     height: clamp(420px, 100dvh - 12.75rem, 1400px);
+    max-height: calc(100dvh - 16px);
 }
 #surface.cropping rect[data-area] { fill: var(--lwc-accent); fill-opacity: .22; }
 #caption {

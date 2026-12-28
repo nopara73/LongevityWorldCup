@@ -215,6 +215,13 @@ declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly Challe
         latestKnownReplyCount: number;
     }
 
+    interface PendingPhotoPreview {
+        file: File;
+        figure: HTMLElement;
+        remove: HTMLButtonElement;
+        url: string;
+    }
+
     interface DiscussionDraft {
         key: string;
         participantId: string;
@@ -228,7 +235,7 @@ declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly Challe
         photoUploads?: EditPhotoUpload[];
         removedPhotoNames?: string[];
         photos?: File[];
-        photoUrls?: string[];
+        photoPreviews?: PendingPhotoPreview[];
         needsPhotos?: boolean;
         submittedPhotoSignature?: string;
         recoveringAdvicePhotos?: boolean;
@@ -758,7 +765,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     let signupSubmitted = false;
     let selectedCheckInDay: number | null = null;
     const pendingNotePhotos = new Map<string, File[]>();
-    const pendingNotePhotoUrls = new Map<string, string[]>();
+    const pendingNotePreviews = new Map<string, PendingPhotoPreview[]>();
     const preparedDiscussionPhotos = new WeakMap<File, Promise<File>>();
     const youtubePreviews = new Map<string, { preview?: YouTubePreview | null; expiresAt: number; promise: Promise<YouTubePreview | null> }>();
     const checkInDrafts = new Map<string, Partial<CheckInFormDraft>>();
@@ -964,7 +971,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (header) observer.observe(header);
         window.addEventListener("resize", () => {
             fit();
-            revealActionCardFocus(card);
+            const composer = document.activeElement?.closest<HTMLElement>("[data-discussion-draft]");
+            revealActionCardFocus(composer || card);
         });
         fit();
     }
@@ -3214,7 +3222,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         // appearance must not resize the list under a press as the keyboard closes.
         const height = entries.find(entry => entry.target === fields)?.borderBoxSize[0]?.blockSize;
         if (height) {
-            fields.querySelector<HTMLElement>(".lmx-mention-field")?.style.setProperty("--lmx-fields-height", height + "px");
+            fields.style.setProperty("--lmx-fields-height", height + "px");
         }
         // A new line can grow the note without changing the surrounding panel.
         if (fields.contains(document.activeElement)) {
@@ -4169,7 +4177,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const previousForm = container.querySelector<HTMLFormElement>(".lmx-checkin-card");
         if (!days.length) {
             checkInFieldsResize.disconnect();
-            if (previousForm) revokePendingNotePhotoUrls(checkInDayKey(previousForm));
+            if (previousForm) clearPendingNotePreviews(checkInDayKey(previousForm));
             container.innerHTML = emptyCheckInHtml();
             return;
         }
@@ -4191,7 +4199,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             }
         } else {
             checkInFieldsResize.disconnect();
-            if (previousForm) revokePendingNotePhotoUrls(checkInDayKey(previousForm));
+            if (previousForm) clearPendingNotePreviews(checkInDayKey(previousForm));
             container.innerHTML = checkInSwitcherHtml(orderedDays, activeDay) + checkInCardHtml(activeDay);
             if (container.closest(".lmx-checkin-dialog-panel")) observeCheckInFields(container);
         }
@@ -4421,18 +4429,44 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const view = window.visualViewport;
         const bottom = (window.lwcPopupBottom?.(list) ?? innerHeight) - 6;
         const top = Math.max(view?.offsetTop ?? 0, window.lwcPageHeaderInset?.(list) ?? 0) + 6;
-        // In landscape even 40% of the visible height can push the field under the header.
+        // The athlete field and its in-flow matches must fit together, even
+        // after the reader has scrolled the field under the sticky header.
+        const search = list.parentElement?.querySelector(".lmx-athlete-search");
+        const fieldTop = search?.getBoundingClientRect().top;
         let room = view && view.height < innerHeight - 1 ? view.height * 0.4 : null;
-        const field = document.activeElement;
-        if (room !== null && field?.id === "lmxSignupAthlete") {
-            const fieldSpace = list.getBoundingClientRect().top - field.getBoundingClientRect().top;
-            room = Math.min(room, Math.max(44, bottom - top - fieldSpace));
+        if (fieldTop !== undefined) {
+            const fieldSpace = list.getBoundingClientRect().top - fieldTop;
+            room = Math.max(44, bottom - top - fieldSpace);
         }
         list.style.setProperty("--lmx-options-room", room === null ? "" : Math.floor(room) + "px");
         if (option) window.lwcKeepPanelFocusVisible?.(list, option);
         const box = list.getBoundingClientRect();
-        const delta = box.top < top ? box.top - top : Math.max(0, box.bottom - bottom);
+        const start = fieldTop ?? box.top;
+        const delta = start < top ? start - top : Math.max(0, box.bottom - bottom);
         if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+    }
+
+    // A wrapped result can be taller than the remaining space above the keyboard.
+    // Page through its details without moving the page or changing the selection.
+    function pageThroughSuggestion(event: KeyboardEvent): boolean {
+        if ((event.key !== "PageDown" && event.key !== "PageUp") || event.altKey || event.ctrlKey
+            || event.metaKey || event.shiftKey || !(event.target instanceof HTMLInputElement)) return false;
+        const id = event.target.getAttribute("aria-activedescendant");
+        const active = id ? document.getElementById(id) : null;
+        if (!active?.parentElement) return false;
+        const list = active.parentElement;
+        const height = list.clientHeight;
+        const row = active.getBoundingClientRect();
+        if (row.height <= height) return false;
+        const top = list.getBoundingClientRect().top + list.clientTop;
+        if (row.bottom <= top || row.top >= top + height) return false;
+        // Scroll far enough to expose the final fractional pixel of a wrapped row.
+        const distance = event.key === "PageDown"
+            ? Math.max(0, Math.ceil(row.bottom - top - height))
+            : Math.min(0, Math.floor(row.top - top));
+        event.preventDefault();
+        list.scrollBy({ top: Math.max(-height * 0.8, Math.min(height * 0.8, distance)), behavior: "instant" });
+        return true;
     }
 
     function refitInlineSuggestions(): void {
@@ -6201,8 +6235,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const refresh = () => { renderSelectedNotePhotoPreviews(form, changed); changed(); };
         const add = (files: File[]) => {
             if (!enabled()) return;
+            const active = document.activeElement;
             setPendingNotePhotos(form, files);
             refresh();
+            if (active?.matches("[data-photo-button]:disabled")) focusPhotoAction(form);
         };
         wireSavedPhotoButtons(form, refresh);
         const input = form.querySelector<HTMLInputElement>("[data-note-photos]");
@@ -6318,7 +6354,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (checkInSaving?.key === key) return;
         const slots = checkInPhotoSlots(form);
         const { photos, feedback: message } = selectDiscussionPhotos(getPendingNotePhotos(form), files, slots);
-        revokePendingNotePhotoUrls(key);
         if (photos.length) pendingNotePhotos.set(key, photos);
         else pendingNotePhotos.delete(key);
         const feedback = form.querySelector<HTMLElement>("[data-photo-feedback]");
@@ -6392,7 +6427,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const key = checkInDayKey(form);
         if (checkInSaving?.key === key) return;
         const photos = getPendingNotePhotos(form).filter((_, photoIndex) => photoIndex !== index);
-        revokePendingNotePhotoUrls(key);
         if (photos.length) pendingNotePhotos.set(key, photos);
         else pendingNotePhotos.delete(key);
         const input = form.querySelector<HTMLInputElement>("input[data-note-photos]");
@@ -6401,8 +6435,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (feedback) feedback.textContent = "";
         renderSelectedNotePhotoPreviews(form, changed);
         changed();
-        const remainingButtons = form.querySelectorAll<HTMLButtonElement>("[data-remove-photo]");
-        (remainingButtons[Math.min(index, remainingButtons.length - 1)] || form.querySelector<HTMLButtonElement>("[data-photo-button]"))?.focus({ preventScroll: true });
+        focusPhotoAction(form, index);
+    }
+
+    // A full picker disables Add. Keep focus within this composer, as on removal.
+    function focusPhotoAction(composer: HTMLElement, index = MAX_NOTE_PHOTOS): void {
+        const remaining = composer.querySelectorAll<HTMLButtonElement>("[data-remove-photo], [data-remove-reply-photo]");
+        const target = remaining[Math.min(index, remaining.length - 1)] || composer.querySelector<HTMLButtonElement>(".lmx-discussion-add-photo");
+        target?.focus();
     }
 
     function renderSelectedNotePhotoPreviews(form: HTMLFormElement, changed = () => updateCheckInSaveState(form)): void {
@@ -6413,13 +6453,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const key = checkInDayKey(form);
         const photos = getPendingNotePhotos(form);
         const slots = checkInPhotoSlots(form);
-        revokePendingNotePhotoUrls(key);
-        const urls = renderPendingPhotoPreviews(previews, photos, "data-remove-photo");
-        if (urls.length) pendingNotePhotoUrls.set(key, urls);
-
-        previews.querySelectorAll<HTMLElement>("[data-remove-photo]").forEach(button => {
-            button.addEventListener("click", () => removePendingNotePhoto(form, Number(button.dataset.removePhoto), changed));
-        });
+        const items = renderPendingPhotoPreviews(previews, photos, pendingNotePreviews.get(key),
+            "data-remove-photo", index => removePendingNotePhoto(form, index, changed));
+        if (items.length) pendingNotePreviews.set(key, items);
+        else pendingNotePreviews.delete(key);
 
         if (count) {
             const remaining = Math.max(0, slots - photos.length);
@@ -6433,13 +6470,18 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function clearPendingNotePhotos(key: string): void {
-        revokePendingNotePhotoUrls(key);
+        clearPendingNotePreviews(key);
         pendingNotePhotos.delete(key);
     }
 
-    function revokePendingNotePhotoUrls(key: string): void {
-        (pendingNotePhotoUrls.get(key) || []).forEach(url => URL.revokeObjectURL(url));
-        pendingNotePhotoUrls.delete(key);
+    function disposePhotoPreview(item: PendingPhotoPreview): void {
+        item.figure.remove();
+        if (item.url) URL.revokeObjectURL(item.url);
+    }
+
+    function clearPendingNotePreviews(key: string): void {
+        pendingNotePreviews.get(key)?.forEach(disposePhotoPreview);
+        pendingNotePreviews.delete(key);
     }
 
     function getPendingNotePhotos(form: HTMLFormElement): File[] {
@@ -8235,7 +8277,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         try {
             const drafts = Array.from(discussionDrafts.values()).filter(draft => draft.participantId === owner &&
                 (discussionDraftHasChanges(draft) || !!draft.error || discussionMutation === draft.key))
-                .map(({ photos, photoUrls: _urls, ...draft }) => ({ ...draft, hadPhotos: !!photos?.length || !!draft.needsPhotos }));
+                .map(({ photos, photoPreviews: _previews, ...draft }) => ({ ...draft, hadPhotos: !!photos?.length || !!draft.needsPhotos }));
             const key = `lmx-discussion-drafts:${owner}`;
             if (drafts.length) sessionStorage.setItem(key, JSON.stringify({ version: 1, drafts, active: activeDiscussionDraft?.key || null }));
             else sessionStorage.removeItem(key);
@@ -8479,62 +8521,71 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             (discussionDraftHasChanges(draft) || discussionMutation === draft.key));
     }
 
-    function renderPendingPhotoPreviews(previews: Element, photos: File[], removeAttribute: string): string[] {
-        const urls = photos.map(photo => LwcUploadPhoto.isHeic(photo) ? "" : URL.createObjectURL(photo));
-        previews.innerHTML = photos.map((photo, index) => `<figure class="lmx-pending-photo">
-            <div class="lmx-pending-photo-frame">
-                <button class="lmx-note-photo is-local-photo" type="button" ${urls[index] ? `data-photo-src="${escAttr(urls[index])}"` : 'disabled aria-busy="true"'}
+    function renderPendingPhotoPreviews(
+        previews: Element, photos: File[], previous: PendingPhotoPreview[] = [],
+        removeAttribute: string, removePhoto: (index: number) => void
+    ): PendingPhotoPreview[] {
+        // Selections append in order. Keep surviving buttons, decodes and object
+        // URLs intact, even when the drop adds only duplicates.
+        for (const item of previous) {
+            if (item.figure.parentElement === previews && photos.includes(item.file)) continue;
+            disposePhotoPreview(item);
+        }
+
+        return photos.map((photo, index) => {
+            const kept = previous.find(item => item.file === photo && item.figure.parentElement === previews);
+            if (kept) {
+                if (kept.remove.getAttribute(removeAttribute) !== String(index)) kept.remove.setAttribute(removeAttribute, String(index));
+                return kept;
+            }
+            const url = LwcUploadPhoto.isHeic(photo) ? "" : URL.createObjectURL(photo);
+            const figure = document.createElement("figure");
+            figure.className = "lmx-pending-photo";
+            figure.innerHTML = `<div class="lmx-pending-photo-frame">
+                <button class="lmx-note-photo is-local-photo" type="button" ${url ? `data-photo-src="${escAttr(url)}"` : 'disabled aria-busy="true"'}
                     aria-label="${escAttr(`Preview ${photo.name}`)}" title="${escAttr(photo.name)}">
-                    <img ${urls[index] ? `src="${escAttr(urls[index])}"` : ""} alt="" decoding="async">
+                    <img ${url ? `src="${escAttr(url)}"` : ""} alt="" decoding="async">
                 </button>
                 <button type="button" class="lmx-note-photo-remove" ${removeAttribute}="${index}" title="Remove photo" aria-label="${escAttr(`Remove ${photo.name}`)}">
                     <i class="fas fa-xmark" aria-hidden="true"></i>
                 </button>
             </div>
-            <figcaption>${esc(photo.name)}</figcaption>
-        </figure>`).join("");
-
-        previews.querySelectorAll<HTMLButtonElement>(".is-local-photo").forEach((button, index) => {
-            if (!button.disabled) return;
-            const figure = button.closest("figure")!;
-            const photo = photos[index]!;
+            <figcaption>${esc(photo.name)}</figcaption>`;
+            const remove = figure.querySelector<HTMLButtonElement>(".lmx-note-photo-remove")!;
+            remove.addEventListener("click", () => removePhoto(Number(remove.getAttribute(removeAttribute))));
+            previews.append(figure);
+            const item = { file: photo, figure, remove, url };
+            if (url) return item;
+            const button = figure.querySelector<HTMLButtonElement>(".is-local-photo")!;
             void prepareNotePhotoFile(photo).then(prepared => {
-                // A removal, re-render or closed draft can retire this preview during decode.
+                // Earlier photos can be removed while this file is decoding.
                 if (!button.isConnected) return;
-                const url = URL.createObjectURL(prepared);
-                urls[index] = url;
-                button.querySelector("img")!.src = url;
-                button.dataset.photoSrc = url;
+                item.url = URL.createObjectURL(prepared);
+                button.querySelector("img")!.src = item.url;
+                button.dataset.photoSrc = item.url;
                 button.disabled = false;
             }).catch(() => {
                 figure.querySelector("figcaption")!.textContent = `${photo.name} · ${LwcUploadPhoto.recovery}`;
             }).finally(() => button.removeAttribute("aria-busy"));
+            return item;
         });
-        return urls;
     }
 
     function revokeDiscussionPhotoPreviews(draft: DiscussionDraft): void {
-        draft.photoUrls?.forEach(url => URL.revokeObjectURL(url));
-        draft.photoUrls = [];
+        draft.photoPreviews?.forEach(disposePhotoPreview);
+        draft.photoPreviews = [];
     }
 
     function renderDiscussionPhotoPreviews(composer: HTMLElement, draft: DiscussionDraft): void {
         const previews = composer.querySelector<HTMLElement>("[data-reply-photo-previews]");
         if (!previews) return;
-        revokeDiscussionPhotoPreviews(draft);
-        const photos = draft.photos || [];
-        draft.photoUrls = renderPendingPhotoPreviews(previews, photos, "data-remove-reply-photo");
-        previews.querySelectorAll<HTMLButtonElement>("[data-remove-reply-photo]").forEach(button => {
-            button.addEventListener("click", () => {
-                if (discussionMutation === draft.key) return;
-                const index = Number(button.dataset.removeReplyPhoto);
-                draft.photos = photos.filter((_, position) => position !== index);
-                composer.querySelector<HTMLElement>("[data-reply-photo-feedback]")!.textContent = "";
-                renderDiscussionPhotoPreviews(composer, draft);
-                updateDiscussionDraftControls();
-                const remaining = previews.querySelectorAll<HTMLButtonElement>("[data-remove-reply-photo]");
-                (remaining[Math.min(index, remaining.length - 1)] || composer.querySelector<HTMLButtonElement>("[data-reply-photo-button]"))?.focus({ preventScroll: true });
-            });
+        draft.photoPreviews = renderPendingPhotoPreviews(previews, draft.photos || [], draft.photoPreviews, "data-remove-reply-photo", index => {
+            if (discussionMutation === draft.key) return;
+            draft.photos = (draft.photos || []).filter((_, position) => position !== index);
+            composer.querySelector<HTMLElement>("[data-reply-photo-feedback]")!.textContent = "";
+            renderDiscussionPhotoPreviews(composer, draft);
+            updateDiscussionDraftControls();
+            focusPhotoAction(composer, index);
         });
     }
 
@@ -8542,15 +8593,30 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const input = composer.querySelector<HTMLInputElement>("[data-reply-photos]")!;
         const add = (files: File[]) => {
             if (discussionMutation === draft.key) return;
+            const active = document.activeElement;
             const selection = selectDiscussionPhotos(draft.photos || [], files, MAX_NOTE_PHOTOS - keptReplyPhotos(draft).length);
             draft.photos = selection.photos;
             if (draft.photos.length) draft.needsPhotos = false;
             composer.querySelector<HTMLElement>("[data-reply-photo-feedback]")!.textContent = selection.feedback;
             renderDiscussionPhotoPreviews(composer, draft);
             updateDiscussionDraftControls();
+            if (active?.matches("[data-reply-photo-button]:disabled")) focusPhotoAction(composer);
+            else revealActionCardFocus(composer);
         };
         composer.querySelector("[data-reply-photo-button]")!.addEventListener("click", () => input.click());
         input.addEventListener("change", () => { add(Array.from(input.files || [])); input.value = ""; });
+        // Enlarging text can move an open reply below the viewport without a
+        // window resize. Watch just the focused caption, never the thread.
+        const caption = composer.querySelector("textarea")!;
+        const resize = new ResizeObserver(() => {
+            if (document.activeElement === caption) revealActionCardFocus(composer);
+        });
+        caption.addEventListener("focus", () => resize.observe(caption));
+        caption.addEventListener("blur", () => resize.disconnect());
+        composer.addEventListener("focusin", event => {
+            if (event.target instanceof HTMLButtonElement &&
+                event.target.matches(".lmx-note-photo-remove, .lmx-note-photo, .lmx-discussion-add-photo")) revealActionCardFocus(composer);
+        });
         wireDiscussionPhotoTransfer(composer, add, () => discussionMutation !== draft.key);
         renderDiscussionPhotoPreviews(composer, draft);
     }
@@ -10377,7 +10443,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         });
 
         container?.addEventListener("keydown", event => {
-            if (event.isComposing) return;
+            if (event.isComposing || pageThroughSuggestion(event)) return;
             if (event.key === "Escape") {
                 if (document.getElementById(listId)) event.preventDefault();
                 if (event.target !== input) input.focus({ preventScroll: true });
@@ -10454,6 +10520,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             list.setAttribute("role", "listbox");
             list.setAttribute("aria-label", "Athlete suggestions");
             input.setAttribute("aria-expanded", "true");
+            if (document.activeElement === input && !pointerGesture) scheduleSuggestionRefit();
 
             const matches = athleteDirectory
                 .filter(a => {
@@ -11096,20 +11163,21 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         else close();
     }
 
+    let suggestionRefitFrame = 0;
+    function scheduleSuggestionRefit(): void {
+        if (suggestionRefitFrame || (!document.activeElement?.matches("[aria-activedescendant], #lmxSignupAthlete[aria-expanded=true]")
+            && !document.querySelector("[data-timezone-picker].open"))) return;
+        suggestionRefitFrame = requestAnimationFrame(() => {
+            suggestionRefitFrame = 0;
+            const picker = document.querySelector<HTMLElement>("[data-timezone-picker].open");
+            if (picker) fitTimeZonePicker(picker);
+            else refitInlineSuggestions();
+        });
+    }
+
     function initSuggestionPickers(): void {
-        let refitFrame = 0;
-        const scheduleRefit = () => {
-            if (refitFrame || (!document.activeElement?.matches("[aria-activedescendant], #lmxSignupAthlete[aria-expanded=true]")
-                && !document.querySelector("[data-timezone-picker].open"))) return;
-            refitFrame = requestAnimationFrame(() => {
-                refitFrame = 0;
-                const picker = document.querySelector<HTMLElement>("[data-timezone-picker].open");
-                if (picker) fitTimeZonePicker(picker);
-                else refitInlineSuggestions();
-            });
-        };
-        window.addEventListener("resize", scheduleRefit);
-        window.visualViewport?.addEventListener("resize", scheduleRefit);
+        window.addEventListener("resize", scheduleSuggestionRefit);
+        window.visualViewport?.addEventListener("resize", scheduleSuggestionRefit);
 
         document.querySelectorAll<HTMLElement>("[data-timezone-picker]").forEach(picker => {
             if (picker.dataset.wired === "true") return;
@@ -11124,7 +11192,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     if (event instanceof InputEvent && event.isComposing) return;
                     if (!picker.classList.contains("open")) return;
                     renderTimeZoneOptions(picker, input.value);
-                    scheduleRefit();
+                    scheduleSuggestionRefit();
                 };
                 input.addEventListener("input", refresh);
                 input.addEventListener("compositionend", refresh);
@@ -11283,7 +11351,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function handleTimeZonePickerKeydown(event: KeyboardEvent, picker: HTMLElement): void {
-        if (event.isComposing) return;
+        if (event.isComposing || pageThroughSuggestion(event)) return;
         const button = picker.querySelector<HTMLButtonElement>(".lmx-timezone-button");
         const input = picker.querySelector<HTMLInputElement>(".lmx-timezone-search input");
         const isArrow = event.key === "ArrowDown" || event.key === "ArrowUp";

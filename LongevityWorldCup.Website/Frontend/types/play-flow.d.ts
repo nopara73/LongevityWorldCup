@@ -134,6 +134,8 @@ interface Window {
     modulesReady?: Promise<unknown[]>;
     playAthleteFlow: PlayAthleteFlowApi;
     __sharedAthletesRequest?: Promise<PlayAthlete[]>;
+    installPlayAssets(id: "playFlags" | "playSharing" | "playViewer" | "playCharts" | "playGuess"): Promise<void>;
+    getPlayProfile?: () => Promise<PlayAthlete[]>;
     athleteDialogModulesReady?: Promise<unknown[]>;
     addActiveDiscountMetadataToPaymentOffer?: (offer: PendingPaymentOffer) => unknown;
     applyPaymentAdjustmentsToPaymentOffer?: (offer: unknown) => unknown;

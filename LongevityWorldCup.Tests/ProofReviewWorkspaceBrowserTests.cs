@@ -553,8 +553,10 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
 
     internal static async Task UploadAsync(IPage page, FilePayload[] files)
     {
-        await page.Locator("#proofPicInput").SetInputFilesAsync(files);
-        await page.WaitForFunctionAsync("() => !document.querySelector('#proofPicInput').disabled");
+        // The document can finish loading before draft restoration attaches the change handler.
+        var picker = page.Locator("#proofPicInput[data-listener]");
+        await picker.SetInputFilesAsync(files);
+        await Assertions.Expect(picker).ToBeEnabledAsync();
     }
 
     // Portrait report pages, distinct so duplicate detection keeps each one.

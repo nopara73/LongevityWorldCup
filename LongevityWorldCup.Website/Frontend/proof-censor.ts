@@ -21,7 +21,7 @@ const dialog = document.querySelector('dialog')!, preview = dialog.querySelector
 dialog.addEventListener('keydown', wrapProofDialogTab);
 window.addEventListener('resize', () => {
     const active = document.activeElement;
-    if (active?.matches('aside summary:focus-visible') && active.getBoundingClientRect().bottom > innerHeight) {
+    if (active?.matches(':is(#choose, aside summary, .proof-edit-stage):focus-visible')) {
         active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
 });
@@ -93,6 +93,8 @@ async function run(action: (signal: AbortSignal) => Promise<void>): Promise<void
     if (pending) return;
     pending = new AbortController();
     const { signal } = pending;
+    const opening = !picker.hidden;
+    const pickerFocused = document.activeElement === choose;
     work.inert = clear.disabled = choose.disabled = true;
     status.textContent = 'Preparing page…';
     try {
@@ -102,11 +104,13 @@ async function run(action: (signal: AbortSignal) => Promise<void>): Promise<void
         releasePreview();
         if (!editor?.ready) reset();
         status.textContent = 'Unable to prepare this page. Try a smaller image or an unlocked PDF.';
+        if (pickerFocused && !picker.hidden && document.activeElement === document.body) choose.focus();
     } finally {
         if (!signal.aborted) {
             pending = undefined;
             work.inert = clear.disabled = choose.disabled = false;
-            if (!dialog.open) editor?.element.focus({ preventScroll: true });
+            // Reveal the initial page, but keep the reader's position during edits.
+            if (!dialog.open && editor) editor.element.focus({ preventScroll: !opening });
         }
     }
 }

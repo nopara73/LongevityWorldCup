@@ -1,3 +1,5 @@
+import { PROOF_CHECKLIST_ORDER, hasFiniteBiomarkerValue, isProofObject } from './athlete-status.js';
+
 interface ResultProofReturn {
     labels: string[];
     checked: string[];
@@ -99,10 +101,6 @@ declare global {
     }
 }
 
-function isProofObject(value: unknown): value is object {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 window.getMainProofInstructionsInnerHTML = function (): string {
     return "Upload <strong>proofs</strong> showing each submitted biomarker, the collection date, and the lab or report source (e.g., screenshots of PDF results or photos of physical documents)";
 }
@@ -110,13 +108,6 @@ window.getMainProofInstructionsInnerHTML = function (): string {
 window.getSubProofInstructionsInnerHTML = function (): string {
     return "If your upload shows your name, it stays visible on the <strong>public</strong> proof. We hide personal addresses. We may use the payer’s name and address privately for a required invoice if they are visible on your upload. You can cover personal details before uploading.";
 }
-
-// Canonical display order: matches bortz-age.html UI (card order in DOM). Pheno-age-only users see the same order for their 9 biomarkers.
-var PROOF_CHECKLIST_ORDER = [
-    'Wbc1000cellsuL', 'LymPc', 'NeutrophilPc', 'MonocytePc', 'Rbc10e12L', 'McvFL', 'MchPg', 'RdwPc',
-    'AlbGL', 'AltUL', 'AlpUL', 'GgtUL', 'UreaMmolL', 'CreatUmolL', 'CystatinCMgL', 'GluMmolL',
-    'Hba1cMmolMol', 'CholesterolMmolL', 'ApoA1GL', 'CrpMgL', 'ShbgNmolL', 'VitaminDNmolL'
-] as const;
 
 type ProofBiomarkerKey = typeof PROOF_CHECKLIST_ORDER[number];
 
@@ -180,26 +171,6 @@ window.getResultPanelStatus = function (draws, approved) {
     }
     return { valid: true, pheno, bortz };
 };
-
-// A later partial draw does not change an athlete's existing Pro status.
-window.isAthletePro = function (athlete: unknown): boolean {
-    if (!isProofObject(athlete)) return false;
-    const biomarkers = Reflect.get(athlete, 'Biomarkers');
-    return (Array.isArray(biomarkers) && biomarkers.some((entry: unknown) =>
-        isProofObject(entry) && PROOF_CHECKLIST_ORDER.every(key => hasFiniteBiomarkerValue(Reflect.get(entry, key)))))
-        || ['LowestBortzAge', 'BortzAgeDifference', 'BortzAgeDiffFromBaseline']
-            .some(key => hasFiniteBiomarkerValue(Reflect.get(athlete, key)));
-};
-
-function hasFiniteBiomarkerValue(value: unknown): boolean {
-    if (value === null || value === undefined || typeof value === 'boolean') return false;
-    if (typeof value === 'number') return Number.isFinite(value);
-    if (typeof value === 'string') {
-        var trimmed = value.trim();
-        return trimmed !== '' && Number.isFinite(Number(trimmed));
-    }
-    return false;
-}
 
 function getProofSessionItem(key: string): string | null {
     try {
@@ -2038,8 +2009,19 @@ class ProofReview {
         card.className = 'proof-page-card';
         if (!this.shown.has(source)) {
             this.shown.add(source);
-            card.classList.add('is-arriving');
-            card.style.setProperty('--proof-elapsed', `${elapsed}ms`);
+            if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                card.classList.add('is-arriving');
+                card.style.setProperty('--proof-elapsed', `${elapsed}ms`);
+                // The page is already here when the media preference or visibility changes later.
+                const finish = (event: AnimationEvent) => {
+                    if (event.animationName !== 'proof-sheet-scan') return;
+                    card.classList.remove('is-arriving');
+                    card.removeEventListener('animationend', finish);
+                    card.removeEventListener('animationcancel', finish);
+                };
+                card.addEventListener('animationend', finish);
+                card.addEventListener('animationcancel', finish);
+            }
         }
         const preview = this.button('', 'proof-page-preview', () => {
             if (this.progress) {
@@ -2106,31 +2088,10 @@ class ProofReview {
             exit.addEventListener('cancel', () => sheet.remove(), { once: true });
         });
         remove.addEventListener('keydown', preventRepeatedProofAction);
-        card.addEventListener('focusin', event => {
-            const control = event.target;
-            if (control instanceof HTMLElement && control.matches(':focus-visible')) this.keepClear(control, card, preview);
-        });
+        card.addEventListener('focusin', () => revealProofPage(document.activeElement));
         // Remove sits over the page, so it is read and tabbed to before the caption's grip.
         card.append(preview, remove, caption);
         return { source, card, preview, image, title, remove, move };
-    }
-
-    // Keep the page number and filename beside the keyboard focus when they fit.
-    private keepClear(control: HTMLElement, card: HTMLElement, preview: HTMLElement): void {
-        const footer = this.container.querySelector<HTMLElement>('.proof-review-feedback');
-        const margin = 8;
-        if (footer) {
-            const top = window.lwcPageHeaderInset?.(control) ?? 0;
-            const bottom = window.lwcPopupBottom?.(control) ?? window.innerHeight;
-            // Give the preview priority when a pinned notice would cover it.
-            if (preview.offsetHeight + footer.offsetHeight + 2 * margin > bottom - top) {
-                footer.style.position = 'static';
-                control.addEventListener('blur', () => footer.style.removeProperty('position'), { once: true });
-            }
-        }
-        window.LwcFlowActionDock?.ensureClear?.(control, {
-            context: card, stickyFooter: footer, margin, behavior: 'instant'
-        });
     }
 
     // Pages are submitted in this order, so a retaken page can go back where
@@ -2177,7 +2138,7 @@ class ProofReview {
         moved.move.focus({ preventScroll: true });
         moved.move.scrollIntoView({ block: 'nearest' });
         // The grip never lost focus, so the card's own focus handling has not run.
-        this.keepClear(moved.move, moved.card, moved.preview);
+        revealProofPage(moved.move);
         void this.changed();
     }
 
@@ -3051,6 +3012,8 @@ window.setupProofUploadHTML = function (
         if (!selected.length) return;
         queuedProofSelections.push({ files: selected, retryButton });
         if (isProofUploadProcessing) return;
+        // Processing a drop temporarily disables Remove and the camera too.
+        const before = document.activeElement;
         isProofUploadProcessing = true;
         updateProcessing();
         fileProblems = null;
@@ -3070,7 +3033,12 @@ window.setupProofUploadHTML = function (
             updateProcessing();
             // A picker or password dialog can return focus while the upload button is disabled.
             if (document.activeElement === document.body && options?.isActive?.() !== false) {
-                uploadProofButton.focus({ preventScroll: true });
+                const target = before instanceof HTMLButtonElement && before.isConnected && !before.disabled &&
+                    (before === cameraButton || proofImageContainer.contains(before)) ? before : uploadProofButton;
+                target.focus({ preventScroll: true });
+                if (before !== document.body && target.matches(':focus-visible') && !proofImageContainer.contains(target)) {
+                    window.LwcFlowActionDock?.ensureClear?.(target, { context: target, behavior: 'instant' });
+                }
             }
             void showFileProblems();
         }
@@ -3373,6 +3341,72 @@ window.updateProofUploadButtons = function (
     }
 }
 
+// Keep the page number and filename beside keyboard focus when they fit.
+function revealProofPage(control: Element | null): void {
+    if (!control?.matches(':focus-visible')) return;
+    const card = control.closest<HTMLElement>('.proof-page-card');
+    if (!card) return;
+    const footer = card.closest('.proof-review-panel')?.querySelector<HTMLElement>('.proof-review-feedback');
+    const margin = 8;
+    if (footer && !footer.style.position) {
+        const top = window.lwcPageHeaderInset?.(control) ?? 0;
+        const bottom = window.lwcPopupBottom?.(control) ?? window.innerHeight;
+        const preview = card.querySelector<HTMLElement>('.proof-page-preview')!;
+        // Give the preview priority when a pinned notice would cover it.
+        if (preview.offsetHeight + footer.offsetHeight + 2 * margin > bottom - top) {
+            footer.style.position = 'static';
+            control.addEventListener('blur', () => footer.style.removeProperty('position'), { once: true });
+        }
+    }
+    window.LwcFlowActionDock?.ensureClear?.(control, {
+        context: card, stickyFooter: footer ?? null, margin, behavior: 'instant'
+    });
+}
+
+function revealProofCheckbox(box: Element | null): void {
+    if (!(box instanceof HTMLInputElement) || !box.matches('.biomarker-checkbox:focus-visible')) return;
+    const row = box.closest('label');
+    const panel = box.closest<HTMLElement>('.proof-tracker');
+    const head = panel?.querySelector<HTMLElement>('.proof-tracker-head');
+    if (!row || !panel || !head) return;
+
+    const header = getComputedStyle(head).position === 'sticky' ? head.offsetHeight : 0;
+    const top = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(box) ?? 0) + header;
+    const bottom = window.lwcPopupBottom?.(box) ?? window.innerHeight;
+    const label = row.getBoundingClientRect();
+    // On a short screen keep the box visible even if the whole row cannot fit.
+    const offset = (start: number, end: number, shift = 0): number => {
+        const target = label.height <= end - start ? label : box.getBoundingClientRect();
+        const margin = Math.max(0, Math.min(6, (end - start - target.height) / 2));
+        return Math.round(target.bottom - shift > end - margin
+            ? target.bottom - shift - end + margin
+            : Math.min(0, target.top - shift - start - margin));
+    };
+    // On desktop the tracker scrolls independently. Account for the movement
+    // available inside it before scrolling the page, using the same layout.
+    let inside = 0;
+    if (getComputedStyle(panel).overflowY === 'auto') {
+        const start = panel.getBoundingClientRect().top + panel.clientTop;
+        const delta = offset(start + header, start + panel.clientHeight);
+        inside = Math.max(-panel.scrollTop, Math.min(delta, panel.scrollHeight - panel.clientHeight - panel.scrollTop));
+    }
+    const outside = offset(top, bottom, inside);
+    if (inside) panel.scrollBy({ top: inside, behavior: 'instant' });
+    if (outside) window.scrollBy({ top: outside, behavior: 'instant' });
+}
+
+// A breakpoint can transfer scrolling from the tracker to the page without
+// another focus event. Allow the action dock to settle before measuring.
+window.addEventListener('resize', () => {
+    const control = document.activeElement;
+    if (!control?.matches(':focus-visible:is(.biomarker-checkbox, .proof-page-preview, .proof-page-remove, .proof-page-move)')) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (document.activeElement !== control) return;
+        if (control instanceof HTMLInputElement) revealProofCheckbox(control);
+        else revealProofPage(control);
+    }));
+});
+
 function generateBiomarkerChecklist(
     biomarkerChecklistContainer: HTMLElement | null,
     biomarkers: readonly string[],
@@ -3411,7 +3445,11 @@ function generateBiomarkerChecklist(
     items.setAttribute('aria-labelledby', title.id);
     items.disabled = true;
     biomarkerChecklistContainer.appendChild(items);
+    items.addEventListener('focusin', () => revealProofCheckbox(document.activeElement));
     const entered = readProofChecklistValues();
+    const list = document.createElement('div');
+    list.className = 'proof-tracker-list';
+    items.appendChild(list);
     const groups = new Map<boolean, HTMLElement>();
     const groupFor = (isContext: boolean): HTMLElement => {
         let group = groups.get(isContext);
@@ -3419,7 +3457,7 @@ function generateBiomarkerChecklist(
             group = document.createElement('div');
             group.className = isContext ? 'proof-tracker-group proof-tracker-group--context' : 'proof-tracker-group';
             groups.set(isContext, group);
-            items.appendChild(group);
+            list.appendChild(group);
         }
         return group;
     };
@@ -3449,6 +3487,12 @@ function generateBiomarkerChecklist(
         const span = document.createElement('span');
         span.textContent = name;
 
+        // Focus before the label activates its checkbox so the browser doesn't recenter the page.
+        label.addEventListener('click', event => {
+            if (event.detail && event.target !== input && !event.defaultPrevented) {
+                input.focus({ preventScroll: true, focusVisible: false });
+            }
+        });
         label.appendChild(input);
         label.appendChild(span);
         const value = entered.get(name);

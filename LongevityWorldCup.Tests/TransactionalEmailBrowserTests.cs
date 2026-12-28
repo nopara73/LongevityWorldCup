@@ -119,7 +119,7 @@ public sealed class TransactionalEmailBrowserTests(
             [new(LongevitymaxxingDiscussionActivityKind.Mention, 2, "2026-10-19", 1, [name])], ["n1"]);
         foreach (var html in new[]
         {
-            TransactionalEmailFamilyTests.SubmissionHtml(name),
+            TransactionalEmailFamilyTests.Submission(name).Html,
             SmtpLongevitymaxxingEmailSender.BuildAccessLinkEmailContent(name, url).HtmlBody,
             SmtpLongevitymaxxingEmailSender.BuildDailyReminderEmailContent(
                 TransactionalEmailFamilyTests.Reminder(digest: digest), url, TransactionalEmailFamilyTests.StopUrl).HtmlBody
@@ -215,7 +215,7 @@ public sealed class TransactionalEmailBrowserTests(
         });
         await context.RouteAsync("https://**/*", route => route.AbortAsync());
         var page = await context.NewPageAsync();
-        await page.SetContentAsync(TransactionalEmailFamilyTests.SubmissionHtml(checkoutLink: TransactionalEmailFamilyTests.CheckoutUrl, isPro: true));
+        await page.SetContentAsync(TransactionalEmailFamilyTests.Submission(checkoutLink: TransactionalEmailFamilyTests.CheckoutUrl, isPro: true).Html);
 
         var button = page.Locator(".lwc-email-action-cell");
         await button.ScrollIntoViewIfNeededAsync();
@@ -241,7 +241,7 @@ public sealed class TransactionalEmailBrowserTests(
         });
         await context.RouteAsync("https://longevityworldcup.com/**", route => route.AbortAsync());
         var page = await context.NewPageAsync();
-        await page.SetContentAsync(TransactionalEmailFamilyTests.SubmissionHtml(checkoutLink: TransactionalEmailFamilyTests.CheckoutUrl, isPro: true));
+        await page.SetContentAsync(TransactionalEmailFamilyTests.Submission(checkoutLink: TransactionalEmailFamilyTests.CheckoutUrl, isPro: true).Html);
         if (filterMotion)
             await page.EvaluateAsync("() => { for (const style of document.querySelectorAll('style')) if (style.textContent.includes('@keyframes')) style.remove(); }");
 

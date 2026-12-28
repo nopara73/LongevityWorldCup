@@ -149,7 +149,10 @@ function revealPanelItem(panel, active) {
     const bottom = top + panel.clientHeight - 12;
     // At high zoom a tile can be taller than the entire panel. Repeated
     // layout passes must not alternate between its two edges.
-    const delta = item.height > bottom - top ? (item.top + item.bottom - top - bottom) / 2
+    // Start an oversized suggestion at its name, not halfway through its details.
+    const showStart = item.height > panel.clientHeight && active.getAttribute('role') === 'option';
+    const delta = showStart ? item.top - top
+        : item.height > bottom - top ? (item.top + item.bottom - top - bottom) / 2
         : item.top < top ? item.top - top : Math.max(0, item.bottom - bottom);
     if (Math.abs(delta) > 1) panel.scrollBy({ top: delta, behavior: 'instant' });
 }

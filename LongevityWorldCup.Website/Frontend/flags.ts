@@ -233,7 +233,6 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
     function bindAutocomplete(input: HTMLInputElement, options: FlagAutocompleteOptions): { refresh(): void } {
         const listId = input.id + "-autocomplete-list";
         let list: HTMLDivElement | null = null;
-        let glider: HTMLSpanElement | null = null;
         let currentFocus = -1;
         let wantsSuggestions = false;
         let choosing = false;
@@ -372,7 +371,6 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 closing?.remove();
             }
             list = null;
-            glider = null;
             currentFocus = -1;
             input.setAttribute("aria-expanded", "false");
             input.removeAttribute("aria-activedescendant");
@@ -486,28 +484,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 list.style.bottom = bottom;
             }
             list.style.height = room < preferredHeight ? room + "px" : "";
-            if (active) {
-                moveGlider(active);
-                window.lwcKeepPanelFocusVisible?.(list, active);
-            }
-        }
-
-        // One highlight glides between rows instead of each row lighting up.
-        function moveGlider(row: HTMLElement | undefined): void {
-            if (!glider) return;
-            if (!row) {
-                glider.style.opacity = "0";
-                return;
-            }
-            const wasHidden = glider.style.opacity !== "1";
-            if (wasHidden) glider.style.transition = "none";
-            glider.style.transform = `translateY(${row.offsetTop}px)`;
-            glider.style.height = row.offsetHeight + "px";
-            glider.style.opacity = "1";
-            if (wasHidden) {
-                void glider.offsetWidth;
-                glider.style.transition = "";
-            }
+            if (active) window.lwcKeepPanelFocusVisible?.(list, active);
         }
 
         function setActive(index: number, scroll = true): void {
@@ -521,7 +498,6 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             previous?.setAttribute("aria-selected", "false");
             activeItem.classList.add("autocomplete-active");
             activeItem.setAttribute("aria-selected", "true");
-            moveGlider(activeItem);
             input.setAttribute("aria-activedescendant", activeItem.id);
             if (scroll) window.lwcKeepPanelFocusVisible?.(list, activeItem);
         }
@@ -546,7 +522,6 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 optionRows().forEach(row => row.remove());
                 currentFocus = -1;
                 input.removeAttribute("aria-activedescendant");
-                moveGlider(undefined);
             } else {
                 close();
                 list = document.createElement("div");
@@ -555,13 +530,6 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 if (options.inline) list.classList.add("lwc-flag-suggestions--inline");
                 list.setAttribute("role", "listbox");
                 list.setAttribute("aria-label", "Flag suggestions");
-                glider = document.createElement("span");
-                glider.className = "lwc-flag-glider";
-                glider.setAttribute("aria-hidden", "true");
-                list.appendChild(glider);
-                list.addEventListener("pointerleave", () => {
-                    if (currentFocus >= 0) moveGlider(optionRows()[currentFocus]);
-                });
             }
             const activeList = list!;
             activeList.style.height = "";
@@ -614,6 +582,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 activeList.appendChild(item);
             });
             if (!reuse) input.parentElement.appendChild(activeList);
+            else activeList.scrollTop = 0;
             input.setAttribute("aria-expanded", "true");
             positionList();
             if (options.inline) scheduleClearance();

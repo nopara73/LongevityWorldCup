@@ -147,7 +147,9 @@ public sealed class AthleteMediaBrowserTests(
             """);
         var page = await context.NewPageAsync();
         await page.Clock.InstallAsync();
-        await page.GotoAsync("/stories#story/inside-maxs-protocol");
+        await page.GotoAsync("/stories");
+        await page.Locator(".am-search input").FillAsync("Inside Max");
+        await page.Locator(".am-card").Filter(new() { HasText = "Inside Max’s protocol" }).ClickAsync();
         var copy = page.Locator(".am-detail [data-copy]");
         await copy.WaitForAsync();
         await page.EvaluateAsync("delay => window.delayCopy = delay", !firstCopyFinished);
@@ -162,26 +164,22 @@ public sealed class AthleteMediaBrowserTests(
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         await Assertions.Expect(manual).ToBeFocusedAsync();
         Assert.True(await manual.EvaluateAsync<bool>("e => e.selectionStart === 0 && e.selectionEnd === e.value.length"));
-        Assert.EndsWith("/stories#story/inside-maxs-protocol", await manual.InputValueAsync());
+        Assert.Equal("https://www.youtube.com/watch?v=P0H3XvBUte0", await manual.InputValueAsync());
         await manual.PressAsync("ArrowRight");
         await Assertions.Expect(manual).ToBeFocusedAsync();
         Assert.True(await manual.EvaluateAsync<bool>("e => e.selectionStart === e.value.length"));
     }
 
     [Fact]
-    public async Task SharedExcerptLinksOpenTheOriginalStoryAndUseItsCanonicalLink()
+    public async Task SharedExcerptLinksGoStraightToTheOriginalPublication()
     {
         await using var context = await ContextAsync(390);
         var page = await context.NewPageAsync();
+        await page.RouteAsync("https://www.youtube.com/watch*", route => route.FulfillAsync(new() { Body = "Video" }));
         await page.GotoAsync("/stories#story/what-max-noticed-about-his-sleep");
-        await Assertions.Expect(page.Locator(".am-detail h2")).ToHaveTextAsync("Inside Max’s protocol");
-        await Assertions.Expect(page.Locator(".am-detail .am-action")).ToHaveAttributeAsync("href", "https://www.youtube.com/watch?v=P0H3XvBUte0");
-        Assert.EndsWith("/stories#story/inside-maxs-protocol", page.Url);
-        await page.Locator(".am-detail [data-close]").TapAsync();
-        await Assertions.Expect(page.Locator(".am-dialog")).ToBeHiddenAsync();
+        await Assertions.Expect(page).ToHaveURLAsync("https://www.youtube.com/watch?v=P0H3XvBUte0");
         await page.GotoAsync("/stories#story/where-zdenek-shares-his-protocol");
-        await Assertions.Expect(page.Locator(".am-full")).ToHaveAttributeAsync("href", "https://www.youtube.com/watch?v=Ma13R7YRcho");
-        Assert.EndsWith("/stories#story/the-teacher-who-walks-everywhere", page.Url);
+        await Assertions.Expect(page).ToHaveURLAsync("https://www.youtube.com/watch?v=LuHSmLFjWHU");
     }
 
     [Theory]
@@ -203,11 +201,10 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(page.Locator(".am-detail h2")).ToHaveTextAsync(title);
         Assert.Contains("/stories#story/", page.Url);
         var shared = await context.NewPageAsync();
+        var source = await page.Locator(".am-detail .am-action").GetAttributeAsync("href");
+        await shared.RouteAsync(source!, route => route.FulfillAsync(new() { Body = "Publication" }));
         await shared.GotoAsync(page.Url);
-        await Assertions.Expect(shared.Locator(".am-detail h2")).ToHaveTextAsync(title);
-        await shared.Keyboard.PressAsync("Escape");
-        await Assertions.Expect(shared.Locator(".am-dialog")).ToBeHiddenAsync();
-        await Assertions.Expect(shared.Locator(".am-lead")).ToBeVisibleAsync();
+        await Assertions.Expect(shared).ToHaveURLAsync(source!);
         await page.Locator(".am-detail [data-close]").ClickAsync();
         await Assertions.Expect(card.Locator(".am-viewed")).ToBeVisibleAsync();
         await page.Locator("#am-selection .am-circle").ClickAsync();
@@ -342,6 +339,7 @@ public sealed class AthleteMediaBrowserTests(
                     const guest = price.components.find(c => c.kind === 'proUpgradeStory');
                     if ('PodcastLink' in athlete || athlete.Badges?.some(b => (b.Label ?? b.BadgeLabel) === 'Podcast')
                         || (athlete.StoryCount ?? 0) !== entries.length || (athlete.ProUpgradeStoryId ?? null) !== (credit?.id ?? null)
+                        || (athlete.ProUpgradeStoryUrl ?? null) !== (credit?.url ?? null)
                         || (credit ? guest?.percent !== 100 || price.finalPriceUsd !== 0 : !!guest)) failed.push(slug);
                 }
                 return failed;

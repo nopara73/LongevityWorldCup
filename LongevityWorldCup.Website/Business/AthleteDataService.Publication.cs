@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.Data.Sqlite;
@@ -100,6 +101,57 @@ public partial class AthleteDataService
             var tag = GetAthletesJson().ETag;
             return (tag, tag == knownETag ? null : GetAthletesSnapshot());
         }
+    }
+
+    // Match a confirmed canonical name, or check a pending portrait without
+    // transmitting the applicant's name. Never publish a partial directory as the roster.
+    internal PublicJsonSnapshot GetSelectedAthlete(string? name, string? portrait)
+    {
+        JsonArray result = [];
+        lock (_athletesJsonLock)
+        {
+            var profiles = _athletes.OfType<JsonObject>();
+            var matches = profiles.Where(a => portrait is not null
+                ? a["ProfileImageId"]?.GetValue<string>() == portrait
+                : a["Name"]?.GetValue<string>() == name).Take(2).ToArray();
+            if (matches is [var match] && match["Disqualification"] is null &&
+                (portrait is null || profiles.Count(a => a["Name"]?.GetValue<string>() == match["Name"]?.GetValue<string>()) == 1))
+                result.Add(match.DeepClone());
+        }
+        return new(result);
+    }
+
+    internal (AthleteMediaStory[] Stories, IReadOnlySet<string> Active) GetMediaForAnnouncements()
+    {
+        Dictionary<string, AthleteStories> stories;
+        IReadOnlySet<string> active;
+        lock (_athletesJsonLock)
+        {
+            stories = _stories;
+            active = ReadSlugs(_athletes);
+        }
+
+        return (MediaStories(stories).ToArray(), active);
+    }
+
+    // Use the same catalog as the profile rings. Panels appear in several collections.
+    private static IEnumerable<AthleteMediaStory> MediaStories(Dictionary<string, AthleteStories> stories) =>
+        stories.Values.SelectMany(collection => collection.Items)
+            .DistinctBy(item => item.GetProperty("id").GetString())
+            .Select(item => item.Deserialize<AthleteMediaStory>(JsonSerializerOptions.Web)!);
+
+    internal object? GetPlayComparison(string name)
+    {
+        Lazy<PublicLeaderboardSnapshot> snapshot;
+        Dictionary<string, AthleteStories> stories;
+        lock (_athletesJsonLock)
+        {
+            snapshot = PublishedLeaderboardLocked(_clock.GetUtcNow().UtcDateTime.Date);
+            stories = _stories;
+        }
+        var board = snapshot.Value;
+        var matches = board.Athletes.Where(a => a.Stats.Name == name).Take(2).ToArray();
+        return matches is [var athlete] ? PlayProfile.Comparison(board, athlete, stories) : null;
     }
 
     internal PublicJsonSnapshot GetAthletesJson(bool archived = false)

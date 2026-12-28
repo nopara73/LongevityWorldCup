@@ -182,16 +182,18 @@ public sealed partial class NewAthleteOnboardingBrowserTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ApplicationDraft_ContactDetailsKeepExplicitEmailOrFollowMediaPrefill(bool explicitEmail)
+    public async Task ApplicationDraft_OnlyRestoresExplicitAccountEmail(bool explicitEmail)
     {
         await RunOnboardingBrowserAsync(async (page, errors) =>
         {
+            await page.SetViewportSizeAsync(explicitEmail ? 1280 : 390, 850);
             await page.GotoAsync("/apply");
             await FillApplicationIdentityDraftAsync(page);
             await page.EvaluateAsync("() => { currentStage = 6; goToStage(6); }");
             await page.Locator("#personalLink").FillAsync("example.com/alex");
             await page.Locator("#mediaContact").FillAsync("media@example.com");
             await page.Locator("#nextButton").ClickAsync();
+            await Assertions.Expect(page.Locator("#accountEmail")).ToHaveValueAsync("");
             if (explicitEmail) await page.Locator("#accountEmail").FillAsync("private@example.com");
             await page.ReloadAsync();
             await AssertApplicationIdentityDraftAsync(page);
@@ -199,7 +201,7 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await page.EvaluateAsync("() => { currentStage = 6; goToStage(6); }");
             await page.Locator("#mediaContact").FillAsync("new-media@example.com");
             await page.Locator("#nextButton").ClickAsync();
-            await Assertions.Expect(page.Locator("#accountEmail")).ToHaveValueAsync(explicitEmail ? "private@example.com" : "new-media@example.com");
+            await Assertions.Expect(page.Locator("#accountEmail")).ToHaveValueAsync(explicitEmail ? "private@example.com" : "");
             Assert.Empty(errors);
         });
     }
