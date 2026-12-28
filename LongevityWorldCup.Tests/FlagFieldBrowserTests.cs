@@ -153,6 +153,10 @@ public sealed class FlagFieldBrowserTests(
         await Assertions.Expect(input).ToHaveValueAsync("United Kingdom");
         await Assertions.Expect(input).ToBeFocusedAsync();
         await Assertions.Expect(input).ToHaveAttributeAsync("aria-expanded", "false");
+        // A field restore supersedes the animation immediately, even mid-flight.
+        await input.EvaluateAsync("field => { field.value = 'Japan'; }");
+        Assert.Equal(0, await page.Locator(".lwc-flag-flight, .lwc-flag-input--landed").CountAsync());
+        await Assertions.Expect(page.Locator(".lwc-flag-slot .fi-jp")).ToHaveCountAsync(1);
         await Assertions.Expect(page.Locator(".lwc-flag-flight, .lwc-flag-suggestions--leaving")).ToHaveCountAsync(0);
     }
 

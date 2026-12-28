@@ -257,17 +257,11 @@ input.lwc-flag-input.lwc-flag-input--landed {
 }
 
 /* ===== Flight ===== */
-.lwc-flag-flight {
-    position: absolute;
-    z-index: 10050;
-    display: grid;
-    pointer-events: none;
-    will-change: transform;
+.lwc-flag-slot:has(.lwc-flag-flight) {
+    z-index: 4; /* Pass above the fading suggestions, below the pinned controls. */
 }
 
 .lwc-flag-flight > .lwc-flag-tile {
-    width: 100%;
-    height: 100%;
     box-shadow:
         0 0 0 1px color-mix(in srgb, var(--lwc-ink, #17212b) 14%, transparent),
         0 8px 18px rgb(0 0 0 / 0.28);
