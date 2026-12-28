@@ -3069,6 +3069,36 @@ public sealed class AestheticSystemBrowserTests(
                 await AssertUnavailableDiscussionContextBoundaryAsync(page, condition, thresholdPixels);
                 continue;
             }
+            if (condition.Name == "lmx-profile-upload")
+            {
+                // Bring the actual control out of the signed-in panel for the probe.
+                var upload = page.Locator(".lmx-profile-upload");
+                await upload.EvaluateAsync("e => document.querySelector('main').append(e)");
+                foreach (var delta in condition.BoundaryOffsets)
+                {
+                    var inlineSize = thresholdPixels + delta;
+                    var diagnostics = await upload.EvaluateAsync<ContainerQueryDiagnostics>(
+                        """
+                        (upload, width) => {
+                            upload.style.boxSizing = 'content-box';
+                            upload.style.inlineSize = `${width}px`;
+                            const preview = upload.querySelector('.lmx-profile-preview').getBoundingClientRect();
+                            const actions = upload.querySelector('.lmx-profile-upload-actions').getBoundingClientRect();
+                            return {
+                                ContainerWidth: parseFloat(getComputedStyle(upload).width),
+                                IsCompact: actions.top >= preview.bottom,
+                                HorizontalOverflow: Math.max(0, upload.scrollWidth - upload.clientWidth)
+                            };
+                        }
+                        """, inlineSize);
+                    Assert.Equal(inlineSize, diagnostics.ContainerWidth, 1);
+                    Assert.Equal(inlineSize <= thresholdPixels, diagnostics.IsCompact);
+                    Assert.True(diagnostics.HorizontalOverflow <= 1,
+                        $"Profile upload overflowed by {diagnostics.HorizontalOverflow}px at {inlineSize}px.");
+                }
+                await upload.EvaluateAsync("e => { e.removeAttribute('style'); document.getElementById('lmxProfilePictureField').append(e); }");
+                continue;
+            }
             if (condition.Name == "lmx-checkin")
             {
                 foreach (var delta in condition.BoundaryOffsets)
