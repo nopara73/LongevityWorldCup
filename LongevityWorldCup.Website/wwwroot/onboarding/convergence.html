@@ -98,7 +98,9 @@
         }
 
         .lwc-flag-suggestions--inline {
-            position: static;
+            /* An inline list already follows the input. A percentage offset in the
+               short desktop grid would move it down again by its own row height. */
+            top: auto;
             /* Keep the focused field visible above the list at enlarged text sizes. */
             max-height: min(14rem, 42vh, max(48px, calc(100dvh - var(--flow-action-dock-height, 0px) - 6rem)));
         }
@@ -724,6 +726,9 @@
                 #inputForm #personalDetails {
                     display: grid;
                     grid-template-columns: repeat(3, minmax(0, 1fr));
+                    /* Let the suggestions grow below the input row so the name
+                       check and any feedback stay with their fields. */
+                    grid-template-rows: auto auto 1fr;
                     grid-template-areas:
                         "name-label division-label flag-label"
                         "name-input division-input flag-input"
