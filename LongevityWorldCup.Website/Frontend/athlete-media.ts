@@ -562,22 +562,30 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     dialog.addEventListener('cancel', e => { e.preventDefault(); exit(); });
     dialog.addEventListener('focusin', e => {
         if (!(e.target instanceof HTMLElement)) return;
-        const copy = e.target.closest<HTMLElement>('.am-copy');
-        const reader = copy?.closest<HTMLElement>('.am-reader');
-        if (!copy || !reader) return;
+        const panel = e.target.closest<HTMLElement>('.am-items, .am-copy');
+        if (!panel || panel === e.target) return;
+        const reader = panel.closest<HTMLElement>('.am-reader');
+        // Leave a partially visible row under the pointer until the click finishes.
+        if (!reader && !e.target.matches(':focus-visible')) return;
         // Landscape scrolls the copy alone. Portrait scrolls the cover with it.
         const resize = new ResizeObserver(() => {
-            api.lwcKeepPanelFocusVisible?.(reader.clientHeight ? reader : copy);
+            api.lwcKeepPanelFocusVisible?.(reader?.clientHeight ? reader : panel);
         });
-        resize.observe(copy);
-        resize.observe(reader);
+        resize.observe(panel);
+        resize.observe(e.target);
+        if (reader) resize.observe(reader);
         e.target.addEventListener('blur', () => resize.disconnect(), { once: true });
     });
     dialog.addEventListener('keydown', e => {
         // The shared keyboard layer handles the scrollable story list.
         if (e.key === 'Home' || e.key === 'End') return;
         e.stopPropagation();
-        if (e.key === 'Tab') return api.trapFocusWithin(dialog, e);
+        if (e.key === 'Tab') {
+            // Firefox can tab to a scrollable pane between controls. Let Tab continue
+            // from there to the links and rows inside it.
+            if (e.target instanceof Element && e.target.matches('.am-reader, .am-copy, .am-items')) return;
+            return api.trapFocusWithin(dialog, e);
+        }
         // Keep the cursor in the manual copy field when clipboard access is unavailable.
         if (e.target instanceof HTMLInputElement || e.altKey || e.ctrlKey || e.metaKey || index < 0) return;
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
