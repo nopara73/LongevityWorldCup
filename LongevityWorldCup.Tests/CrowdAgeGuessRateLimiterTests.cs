@@ -54,6 +54,21 @@ public class CrowdAgeGuessRateLimiterTests
     }
 
     [Fact]
+    public void FinishingAnEarlierReservationDoesNotReleaseItsReplacement()
+    {
+        var limiter = new CrowdAgeGuessRateLimiter();
+        var now = DateTimeOffset.Parse("2026-05-31T10:00:00Z");
+        const string client = "203.0.113.4";
+        using var first = limiter.TryReserve(client, "athlete-one", ImageA, now, out _);
+        Assert.NotNull(first);
+
+        Assert.True(limiter.TryAccept(client, "athlete_one", ImageA, now.AddMinutes(15), out _));
+        first.Commit();
+        Assert.False(limiter.TryAccept(client, "Athlete-One", ImageA, now.AddMinutes(16), out var retry));
+        Assert.Equal(TimeSpan.FromMinutes(14), retry);
+    }
+
+    [Fact]
     public void TryAccept_RejectsMissingProfileImageId()
     {
         var limiter = new CrowdAgeGuessRateLimiter(TimeSpan.FromMinutes(15));
