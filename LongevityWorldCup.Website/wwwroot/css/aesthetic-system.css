@@ -1709,6 +1709,13 @@ main[data-leaderboard-page="full"] .leaderboard-masthead-row > h1 {
     font-size: clamp(1.6rem, 3vw, 2rem);
     text-align: left;
 }
+/* On portrait phones the page already leaves space below the header. */
+@media (max-width: 480px) and (orientation: portrait) {
+    main[data-leaderboard-page="full"]:not([data-league]) > .leaderboard-masthead {
+        padding-top: 0;
+        margin-bottom: var(--lwc-space-3);
+    }
+}
 /* A phone on its side keeps the title's compact line. */
 @media (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
     main[data-leaderboard-page="full"] > .leaderboard-masthead {
