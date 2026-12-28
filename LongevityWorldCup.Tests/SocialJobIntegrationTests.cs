@@ -155,7 +155,7 @@ public sealed class SocialJobIntegrationTests
     public async Task BlueskyDonation_FailedSendRetriesAndCompletesExactlyOnce()
     {
         using var fixture = SocialJobFixture.Create();
-        var time = new AnnouncementTimeProvider(DateTimeOffset.UtcNow);
+        var time = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
         var succeeds = false;
         var writes = new List<JsonObject>();
         var service = fixture.CreateBlueskyService(time, request =>
@@ -236,35 +236,6 @@ public sealed class SocialJobIntegrationTests
             ["uri"] = $"at://did:plc:lwc-test/app.bsky.feed.post/{body["rkey"]!.GetValue<string>()}", ["cid"] = "bafy-post"
         }.ToJsonString())
     };
-
-    private sealed class AnnouncementTimeProvider(DateTimeOffset now) : TimeProvider
-    {
-        private long _utcTicks = now.UtcTicks;
-        public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _utcTicks), TimeSpan.Zero);
-        public void Advance(TimeSpan duration) => Interlocked.Add(ref _utcTicks, duration.Ticks);
-
-        public TaskCompletionSource<(TimeSpan Delay, Action Wake)> Scheduled { get; } =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new Alarm(delay => Scheduled.TrySetResult((delay, () => callback(state))));
-            timer.Change(dueTime, period);
-            return timer;
-        }
-
-        private sealed class Alarm(Action<TimeSpan> schedule) : ITimer
-        {
-            public bool Change(TimeSpan dueTime, TimeSpan period)
-            {
-                if (dueTime != Timeout.InfiniteTimeSpan) schedule(dueTime);
-                return true;
-            }
-
-            public void Dispose() { }
-            public ValueTask DisposeAsync() => default;
-        }
-    }
 
     [Fact]
     public async Task NostrCustomOnly_PreservesLongTextHumanNamesAndIndependentDestinations()
@@ -1120,7 +1091,7 @@ public sealed class SocialJobIntegrationTests
     [Fact]
     public async Task ImmediateDispatch_SchedulesItsOwnWakeupForAFutureArticle()
     {
-        var clock = new AnnouncementTimeProvider(DateTimeOffset.UtcNow);
+        var clock = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
         var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var fixture = SocialJobFixture.Create(clock: clock, enableEventDispatch: true,
             onFacebookRequest: () => { sent.TrySetResult(); return Task.CompletedTask; });
@@ -1150,7 +1121,7 @@ public sealed class SocialJobIntegrationTests
     [Fact]
     public async Task AthleteMediaStartsQuietlyAndPublishesOneSharedStoryAcrossTheSelectedQueues()
     {
-        var clock = new AnnouncementTimeProvider(new DateTimeOffset(2030, 1, 1, 23, 55, 0, TimeSpan.Zero));
+        var clock = new ScheduledTimeProvider(new DateTimeOffset(2030, 1, 1, 23, 55, 0, TimeSpan.Zero));
         using var fixture = SocialJobFixture.Create(clock: clock, enableEventDispatch: true, seedLeaderboardAssets: true);
         var events = fixture.Events;
         var active = fixture.Athletes.GetActiveAthleteSlugs();
@@ -1247,7 +1218,7 @@ public sealed class SocialJobIntegrationTests
     [Fact]
     public void AthleteMediaMakesRoomForOlderStoriesAndNeverCatchesUpInABurst()
     {
-        var clock = new AnnouncementTimeProvider(new DateTimeOffset(2030, 1, 1, 8, 0, 0, TimeSpan.Zero));
+        var clock = new ScheduledTimeProvider(new DateTimeOffset(2030, 1, 1, 8, 0, 0, TimeSpan.Zero));
         using var fixture = SocialJobFixture.Create(clock: clock, enableEventDispatch: true);
         var events = fixture.Events;
         var active = new HashSet<string> { "zhivko_gichev" };
@@ -1275,7 +1246,7 @@ public sealed class SocialJobIntegrationTests
     [Fact]
     public async Task ScheduledArticleStaysPendingAcrossDeliveryQueuesUntilItIsPublic()
     {
-        var clock = new AnnouncementTimeProvider(new DateTimeOffset(2030, 1, 1, 8, 0, 0, TimeSpan.Zero));
+        var clock = new ScheduledTimeProvider(new DateTimeOffset(2030, 1, 1, 8, 0, 0, TimeSpan.Zero));
         using var fixture = SocialJobFixture.Create(clock: clock);
         var events = fixture.Events;
         var deliveries = new SocialDeliveryStore(fixture.Database);
