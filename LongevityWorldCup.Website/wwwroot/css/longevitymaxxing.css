@@ -1740,6 +1740,8 @@
 
 .lmx-timezone-list {
     max-height: min(16rem, 42vh, var(--lmx-zone-room, 42vh));
+    /* The scroll limit rounds to whole pixels, while the last row can end on a fraction. */
+    padding-block-end: 1px;
     overflow-y: auto;
     display: grid;
     grid-auto-rows: max-content;

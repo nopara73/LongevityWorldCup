@@ -3006,36 +3006,50 @@ public sealed class AestheticSystemBrowserTests(
             var thresholdPixels = condition.Unit == "rem"
                 ? condition.Value * rootFontSize
                 : condition.Value;
-            if (condition.Name == "lmx-signup-timezone")
+            if (condition.Name is "lmx-signup-timezone" or "lmx-athlete")
             {
-                await Assertions.Expect(page.Locator("[data-select-id='lmxSignupTimeZone']"))
-                    .ToHaveAttributeAsync("data-wired", "true");
+                var athlete = condition.Name == "lmx-athlete";
+                var options = !athlete && condition.Value == 14;
+                var zone = page.Locator("[data-select-id='lmxSignupTimeZone']");
+                await Assertions.Expect(zone).ToHaveAttributeAsync("data-wired", "true");
                 // Wiring precedes public-state loading; hidden containers do not evaluate their queries.
-                await Assertions.Expect(page.Locator("#lmxSignupTimeZoneButton")).ToBeVisibleAsync();
+                var button = page.Locator("#lmxSignupTimeZoneButton");
+                await Assertions.Expect(button).ToBeVisibleAsync();
+                var picker = athlete ? page.Locator("#lmxSignupAthleteField .lmx-athlete-picker") : zone;
+                if (athlete)
+                    await page.Locator(".lmx-identity-options label").Filter(new() { HasText = "Yes" }).ClickAsync();
+                if (options) await button.ClickAsync();
+                await Assertions.Expect(picker).ToBeVisibleAsync();
                 foreach (var delta in condition.BoundaryOffsets)
                 {
                     var inlineSize = thresholdPixels + delta;
-                    var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
+                    var diagnostics = await picker.EvaluateAsync<ContainerQueryDiagnostics>(
                         """
-                        async inlineSize => {
-                            const picker = document.querySelector('[data-select-id="lmxSignupTimeZone"]');
+                        async (picker, { inlineSize, athlete, options }) => {
                             picker.style.boxSizing = 'content-box';
                             picker.style.inlineSize = `${inlineSize}px`;
                             picker.style.maxInlineSize = 'none';
                             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                             return {
                                 ContainerWidth: parseFloat(getComputedStyle(picker).width),
-                                IsCompact: getComputedStyle(picker.querySelector('[data-timezone-display]')).whiteSpace === 'normal',
+                                IsCompact: athlete
+                                    ? getComputedStyle(picker.querySelector('.lmx-athlete-search > i')).display === 'none'
+                                    : options
+                                        ? getComputedStyle(picker.querySelector('.lmx-timezone-option')).paddingInlineStart === '6px'
+                                        : getComputedStyle(picker.querySelector('[data-timezone-display]')).whiteSpace === 'normal',
                                 HorizontalOverflow: Math.max(0, picker.scrollWidth - picker.clientWidth)
                             };
                         }
-                        """, inlineSize);
+                        """, new { inlineSize, athlete, options });
                     Assert.Equal(inlineSize, diagnostics.ContainerWidth, 1);
                     Assert.Equal(inlineSize <= thresholdPixels, diagnostics.IsCompact);
                     Assert.True(diagnostics.HorizontalOverflow <= 1,
-                        $"Signup timezone overflowed by {diagnostics.HorizontalOverflow}px at {inlineSize}px.");
+                        $"{condition.Name} overflowed by {diagnostics.HorizontalOverflow}px at {inlineSize}px.");
                 }
-                await page.Locator("[data-select-id='lmxSignupTimeZone']").EvaluateAsync("e => e.removeAttribute('style')");
+                await picker.EvaluateAsync("e => e.removeAttribute('style')");
+                if (options) await page.Keyboard.PressAsync("Escape");
+                if (athlete)
+                    await page.Locator(".lmx-identity-options label").Filter(new() { HasText = "No" }).ClickAsync();
                 continue;
             }
             if (condition.Name is null && condition.Unit == "rem" && condition.Value == 16)

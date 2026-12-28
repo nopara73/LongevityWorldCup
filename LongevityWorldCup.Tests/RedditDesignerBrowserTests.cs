@@ -15,6 +15,7 @@ public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserF
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         await context.RouteAsync("**/api/custom-event-preview/**", route => route.FulfillAsync(new() { Status = 503 }));
         var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
         await page.GotoAsync("/internal/custom-event-designer.html");
         await page.EvaluateAsync("""
             () => Object.defineProperty(navigator, 'clipboard', { value: {
@@ -42,10 +43,13 @@ public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserF
             """), "Four short lines should fit without a scrollbar or a large empty area.");
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(copy).ToBeFocusedAsync();
+        await PauseBrowserClockAsync(page);
         await copy.ClickAsync();
         await Assertions.Expect(copy).ToHaveTextAsync("Copied");
         Assert.Equal(selected, await page.EvaluateAsync<string>("() => window.copiedText"));
         await Assertions.Expect(manual).ToBeHiddenAsync();
+        await page.Clock.RunForAsync(1400);
+        await Assertions.Expect(copy).ToHaveTextAsync("Copy Text");
     }
 
     [Theory]
@@ -57,6 +61,7 @@ public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserF
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         await context.RouteAsync("**/api/**", route => route.FulfillAsync(new() { Status = 503 }));
         var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
         await page.GotoAsync("/internal/custom-event-designer.html");
         await page.EvaluateAsync("""
             () => Object.defineProperty(navigator, 'clipboard', { value: {
@@ -73,10 +78,13 @@ public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserF
         await content.FillAsync("Meet at 12");
         if (retry)
         {
+            // Hold the timer so only the next edit can clear the newer confirmation.
+            await PauseBrowserClockAsync(page);
             await copy.ClickAsync();
             await Assertions.Expect(copy).ToHaveTextAsync("Copied");
             Assert.Contains("Meet at 12", await page.EvaluateAsync<string>("window.copied"));
             await page.EvaluateAsync("window.firstCopy.reject()");
+            await Assertions.Expect(copy).ToHaveTextAsync("Copied");
             await Assertions.Expect(page.Locator("#manualCopyDialog")).ToBeHiddenAsync();
             await content.FillAsync("Meet at 13");
         }
