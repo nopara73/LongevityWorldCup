@@ -123,13 +123,19 @@ public sealed class AthleteMediaBrowserTests(
         await page.GotoAsync("/athlete/dave-pascoe");
         await page.Locator(".am-badge").ClickAsync();
         await page.Locator(".am-items button").Filter(new() { HasText = "Four sleep trackers" }).ClickAsync();
-        await page.Locator(".am-credits a[href='/athlete/siim-land']").ClickAsync();
+        var guest = page.Locator(".am-credits a[href='/athlete/siim-land']");
+        await guest.ClickAsync();
         await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync("Siim Land");
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator(".am-detail h2")).ToContainTextAsync("Four sleep trackers");
+        await Assertions.Expect(guest).ToBeFocusedAsync();
+        await Assertions.Expect(guest).ToBeInViewportAsync();
         await page.Locator(".am-detail [data-close]").ClickAsync();
         await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "Inside Dave Pascoe" })).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "basement herb garden" })).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "Four sleep trackers" })).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator(".am-ring")).ToBeFocusedAsync();
     }
 
     [Theory]

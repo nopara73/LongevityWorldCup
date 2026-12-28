@@ -336,6 +336,7 @@ dialog.am-dialog .am-adjacent strong {
 .am-search:focus-within { border-color:var(--am-teal); box-shadow:0 0 0 2px #59dede50; }
 #athlete-media .am-search input { min-width:0; height:44px; width:100%; padding:0; color:white; border:none; background:none; font:inherit; outline:none; box-shadow:none; }
 #athlete-media .am-search input::placeholder { color:#bccbd2; }
+#athlete-media :is(.am-lead,.am-card) { scroll-margin-block:8px; }
 #am-feature { position:relative; background:#06141c; border-radius:17px; isolation:isolate; margin-bottom:24px; }
 #athlete-media .am-lead { position:relative; display:flex; justify-content:flex-start; overflow:hidden; width:100%; min-height:340px; border-radius:inherit; isolation:isolate; }
 .am-lead .am-art { left:32%; z-index:-2; }

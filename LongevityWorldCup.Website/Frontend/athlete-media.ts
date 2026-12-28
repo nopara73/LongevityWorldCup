@@ -370,7 +370,22 @@ function collection(stories: Story[], person: Contributor, filter: Filter) {
     </section>`;
 }
 
-type View = { owner: string; filter: Filter; storyId?: string; url?: string; scroll: number; featured?: boolean; direct?: boolean };
+type View = {
+    owner: string;
+    filter: Filter;
+    storyId?: string;
+    url?: string;
+    scroll: number;
+    featured?: boolean;
+    direct?: boolean;
+    openerId?: string;
+    credit?: { path: string; offset: number; focusVisible: boolean };
+};
+
+function creditScroller(credit: HTMLElement) {
+    const reader = credit.closest<HTMLElement>('.am-reader')!;
+    return reader.clientHeight ? reader : credit.closest<HTMLElement>('.am-copy')!;
+}
 
 // One history entry per layer. Moving between stories stays on that layer,
 // so a trip to a panel guest's profile and Back restores the very same story.
@@ -409,6 +424,21 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         if (dialog.open) dialog.close();
         dialog.replaceChildren();
         state = undefined;
+    }
+    // Back from a guest can rebuild the page. Give the dialog its original opener again.
+    function restoreOpener(view: View) {
+        const opener = list.findIndex(story => story.id === view.openerId);
+        const selector = profile ? '.am-ring'
+            : view.featured ? '.am-lead'
+            : `.am-card[data-index="${opener >= 0 ? opener : index}"]`;
+        const trigger = parent.querySelector<HTMLElement>(selector);
+        if (!trigger) return;
+        trigger.focus({ preventScroll: true });
+        dialog.addEventListener('close', () => {
+            // The restored scroll position can predate a screen rotation.
+            if (trigger === document.activeElement)
+                trigger.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }, { once: true });
     }
     function render() {
         closing = false;
@@ -454,8 +484,24 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         const title = select(dialog, item ? '.am-detail h2' : '.am-shelf h2');
         title.id = item ? 'am-story-title' : 'am-dialog-title';
         dialog.setAttribute('aria-labelledby',title.id);
-        if (!wasOpen) dialog.showModal();
+        if (!wasOpen) {
+            if (next.credit && !next.direct) restoreOpener(next);
+            dialog.showModal();
+        }
         let focus = select(dialog, item ? '.am-detail [data-close]' : '.am-shelf [data-close]');
+        if (item && next.credit) {
+            const { path, offset } = next.credit;
+            const credit = [...dialog.querySelectorAll<HTMLAnchorElement>('.am-credits a')]
+                .find(link => link.pathname === path);
+            if (credit) {
+                const panel = creditScroller(credit);
+                const rect = credit.getBoundingClientRect();
+                const target = Math.max(6, Math.min(offset, panel.clientHeight - rect.height - 6));
+                panel.scrollTop += rect.top - panel.getBoundingClientRect().top - target;
+                credit.focus({ preventScroll: true, focusVisible: next.credit.focusVisible });
+                return;
+            }
+        }
         if (!item) {
             const rows = select(dialog,'.am-items');
             rows.scrollTop = next.scroll;
@@ -513,14 +559,22 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     function open(item?: Story, filtered = stories, featured = false, replace = false) {
         pool = filtered;
         lastStory = '';
-        const direct = replace && (history.state?.mediaView?.direct ?? true);
-        navigate({ owner, filter: 'all', scroll: 0, featured, direct, ...(item && { url: item.url }) }, replace);
+        const prior: View | undefined = replace ? history.state?.mediaView : undefined;
+        const direct = replace && (prior?.direct ?? true);
+        const view: View = { owner, filter: 'all', scroll: 0, featured, direct };
+        if (item) {
+            view.url = item.url;
+            view.openerId = prior?.openerId ?? item.id;
+            if (prior?.credit && prior.storyId === item.id) view.credit = prior.credit;
+        }
+        navigate(view, replace);
     }
     function move(by: number) {
         if (closing || !state || index < 0 || list.length < 2) return;
         const item = list[index + by];
         if (!item) return;
-        navigate({ ...state, url: item.url }, true);
+        const { credit, ...view } = state;
+        navigate({ ...view, url: item.url }, true);
         const control = dialog.querySelector<HTMLElement>(`[data-move="${by}"]`);
         if (control) control.focus({preventScroll:true});
         else {
@@ -545,7 +599,14 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         if (closing || !state || !(event.target instanceof Element)) return;
         const button = event.target.closest('button');
         if (event.target === dialog || button?.hasAttribute('data-close')) return exit();
-        if (!button) return;
+        if (!button) {
+            const link = event.target.closest<HTMLAnchorElement>('.am-credits a');
+            if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            const offset = link.getBoundingClientRect().top - creditScroller(link).getBoundingClientRect().top;
+            const credit = { path: link.pathname, offset, focusVisible: link.matches(':focus-visible') };
+            history.replaceState({ ...history.state, mediaView: { ...state, credit } }, '');
+            return;
+        }
         const { index: row, filter, move: step } = button.dataset;
         const currentStory = list[index];
         if (button.hasAttribute('data-copy') && currentStory) void copyLink(button, currentStory);
