@@ -7799,11 +7799,15 @@ function addResultUnitSwitch(history, heading, button, measure) {
     history.unitObserver.observe(button);
 }
 
+// A two-state switch: on reads US lab units, named for what it turns on.
 function labelResultUnitSwitch({ measure, control }) {
+    const units = window.LwcResultUnits;
     const field = resultBiomarkers[measure.key]?.field;
-    const other = window.LwcResultUnits.other(field, measure.key.slice(measure.key.lastIndexOf(' (') + 2, -1));
-    control.title = other;
-    control.setAttribute('aria-label', `${measure.unit}, show results in ${other}`);
+    const stored = measure.key.slice(measure.key.lastIndexOf(' (') + 2, -1);
+    control.title = units.other(field, stored);
+    control.setAttribute('role', 'switch');
+    control.setAttribute('aria-checked', String(units.system() === 'us'));
+    control.setAttribute('aria-label', `${measure.name} in ${units.as('us', () => units.unit(field, stored))}`);
 }
 
 function placeResultUnitSwitches(history) {
@@ -7811,8 +7815,13 @@ function placeResultUnitSwitches(history) {
         const target = slot.getBoundingClientRect();
         const current = control.firstChild.getBoundingClientRect();
         if (!target.height || !current.height) continue;
+        // A press scales the switch about its centre for a moment; place it as unpressed.
+        const box = control.getBoundingClientRect();
+        const scale = parseFloat(getComputedStyle(control).scale) || 1;
+        const left = box.left + box.width / 2 + (current.left - box.left - box.width / 2) / scale;
+        const top = box.top + box.height / 2 + (current.top - box.top - box.height / 2) / scale;
         const [x = 0, y = 0] = (control.style.translate || '0px 0px').split(' ').map(parseFloat);
-        control.style.translate = `${x + target.left - current.left}px ${y + target.top - current.top}px`;
+        control.style.translate = `${x + target.left - left}px ${y + target.top - top}px`;
     }
 }
 

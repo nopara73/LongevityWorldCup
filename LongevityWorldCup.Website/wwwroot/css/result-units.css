@@ -1,7 +1,8 @@
 /* A reader's lab units (Frontend/result-units.ts). A unit some labs print
    differently is pressed to read every result in the other unit. The switch
    is laid over the label's own unit, which keeps its place in the label. */
-#detailsModal .result-summary .biomarker-history-unit.result-unit-slot{ visibility:hidden; }
+/* Unseen but still read, so the label's name keeps its unit. */
+#detailsModal .result-summary .biomarker-history-unit.result-unit-slot{ opacity:0; }
 
 #detailsModal .result-summary:not(.result-clock) > th > button.result-unit-switch{
     position:absolute;
