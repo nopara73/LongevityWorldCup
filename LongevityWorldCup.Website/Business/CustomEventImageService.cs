@@ -192,8 +192,12 @@ public sealed class CustomEventImageService
     private LayoutResult FindBestLayout(IReadOnlyList<CustomEventSegment> segments, CancellationToken ct)
     {
         var tokens = Tokenize(segments);
+        var breaks = tokens.Count(token => token.Text == "\n");
         for (var fontSize = FontMax; ; fontSize -= 1f)
         {
+            // Even the widest card must keep every explicit line break.
+            // The smallest font still needs its layout for the ellipsis.
+            if (fontSize > FontMin && breaks > MaxLines(LineHeightFor(fontSize))) continue;
             var layouts = BuildLayouts(tokens, fontSize, ct);
             var bestFit = layouts.Where(x => x.Fits).MaxBy(ScoreLayout);
             if (bestFit is not null)
