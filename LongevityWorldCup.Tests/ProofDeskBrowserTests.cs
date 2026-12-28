@@ -377,6 +377,25 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
         await page.WaitForFunctionAsync("() => getComputedStyle(document.getElementById('submitButton')).display !== 'none'");
         var desk = await page.EvaluateAsync<double[]>(card);
         Assert.Equal(new double[] { 1, 1, 1, 1, 1, 1, 1 }, desk);
+
+        // At doubled text the caption and rocket still share the button without overlapping.
+        await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
+        var actions = page.Locator(".proof-upload-final-actions.flow-action-stack--docked");
+        await Assertions.Expect(actions).ToBeVisibleAsync();
+        Assert.True(await actions.EvaluateAsync<bool>("""
+            foot => {
+                const box = selector => foot.querySelector(selector).getBoundingClientRect();
+                const back = box('.back-button'), submit = box('#submitButton'), icon = box('#submitButton > i');
+                const text = document.createRange();
+                text.selectNodeContents(foot.querySelector('#submitButton .flow-action__label'));
+                return Math.abs(back.top - submit.top) <= 1 && back.right < submit.left
+                    && Math.abs(back.height - submit.height) <= 1 && icon.width > 0
+                    && [...text.getClientRects()].every(line => line.right < icon.left)
+                    && foot.getBoundingClientRect().height <= innerHeight / 5;
+            }
+            """), "The enlarged proof actions should leave room to read the report.");
+        await page.EvaluateAsync("() => document.documentElement.style.fontSize = ''");
+
         if (!phone)
         {
             // A tall window puts the actions back in the card, where CSS order

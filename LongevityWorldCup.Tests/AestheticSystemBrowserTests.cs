@@ -3298,7 +3298,7 @@ public sealed class AestheticSystemBrowserTests(
             || normalized.Contains("flow-controls")
             || normalized.Contains("flow-action-dock")) return "/apply";
         if (normalized.Contains("application-review")) return "/review";
-        if (normalized.Contains("proof-upload")) return "/proofs";
+        if (normalized.Contains("proof-upload") || normalized.Contains("proof-desk")) return "/proofs";
         if (normalized.Contains("edit-profile")) return "/edit-profile";
         if (normalized.Contains("pheno-age")) return "/pheno-age";
         if (normalized.Contains("bortz-age")) return "/bortz-age";

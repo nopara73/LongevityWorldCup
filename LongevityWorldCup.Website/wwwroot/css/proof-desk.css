@@ -368,6 +368,30 @@
     }
 }
 
+@media (min-height: 481px) {
+    /* Keep the enlarged actions together when there's room for both labels. */
+    body > .proof-upload-final-actions.flow-action-stack--docked.flow-action-stack--back-primary-action {
+        gap: min(0.55rem, 10px);
+        padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+        padding-block: min(0.5rem, 10px) calc(min(0.5rem, 10px) + env(safe-area-inset-bottom));
+    }
+
+    body > .proof-upload-final-actions.flow-action-stack--docked.flow-action-stack--back-primary-action > .option-button.flow-action {
+        min-width: 0;
+        padding: min(0.55rem, 10px) clamp(10px, 1.8vw, 1rem);
+        gap: min(0.5em, 8px);
+        align-self: stretch;
+        text-wrap: balance;
+    }
+
+    body > .proof-upload-final-actions.flow-action-stack--docked #submitButton > i {
+        position: static;
+        width: auto;
+        flex: none;
+        transform: none;
+    }
+}
+
 @media (max-width: 600px) and (min-height: 481px) {
     :root body.play-flow-route .proof-upload-main {
         margin-top: 0.75rem;
