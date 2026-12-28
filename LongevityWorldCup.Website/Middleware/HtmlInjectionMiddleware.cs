@@ -159,6 +159,12 @@ namespace LongevityWorldCup.Website.Middleware
 
                     // Read only the fragments this page uses, including nested dialog content.
                     var head = await ReadPartialAsync("head.html", usesSharedHead);
+                    if (head.Contains("{{PAGE_READY_SCRIPT}}", StringComparison.Ordinal))
+                    {
+                        // The inline Back action must work before dynamic imports finish.
+                        var ready = await ReadPartialFileAsync("page-ready.js", context.RequestAborted, "js");
+                        head = head.Replace("{{PAGE_READY_SCRIPT}}", ready, StringComparison.Ordinal);
+                    }
                     var header = await ReadPartialAsync("header.html", bodyContent.Contains("<!--HEADER-->", StringComparison.Ordinal));
                     var footer = await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal));
                     if (footer.Length > 0)
@@ -270,7 +276,10 @@ namespace LongevityWorldCup.Website.Middleware
 
                     // Replace placeholders within leaderboardContent first (since it contains nested placeholders)
                     leaderboardContent = leaderboardContent.Replace("<!--AGE-VISUALIZATION-->", ageVisualization);
-                    leaderboardContent = leaderboardContent.Replace("<!--GUESS-MY-AGE-->", guessMyAge);
+                    // PLAY opens the selected profile with guessing suppressed. Keep the
+                    // game available for an ordinary profile visit without starting it here.
+                    leaderboardContent = leaderboardContent.Replace("<!--GUESS-MY-AGE-->", path is not null && IsPlayMenu(path)
+                        ? $"<template id=\"playGuess\">{guessMyAge}</template>" : guessMyAge);
                     string? championPortrait = null;
                     string? rows = null;
                     string? flagRows = null;
@@ -296,7 +305,32 @@ namespace LongevityWorldCup.Website.Middleware
                         if (TryBuildAthleteDialogRuntime(leaderboardContent, out var athleteDialogRuntime))
                         {
                             // The dialog picks its own stylesheets before versioning.
-                            bodyContent = InjectBeforeClosingBody(bodyContent, AddArchivedIdentities(assets.Replace(athleteDialogRuntime)));
+                            var runtime = AddArchivedIdentities(assets.Replace(athleteDialogRuntime));
+                            var calculator = CalculatorPages.ContainsKey(seo.CanonicalPath);
+                            if (path is not null && (IsPlayMenu(path) || calculator))
+                            {
+                                // Keep the profile assets inert until a link is used.
+                                var bootstrap = BuildAthleteDialogModules(GetHeadAssetConfig(path), startDuringParsing: true);
+                                var loader = await ReadPartialFileAsync("athlete-dialog-loader.js", context.RequestAborted, "js");
+                                var panels = "";
+                                if (!calculator)
+                                {
+                                    // The picker needs flags and the join comparison needs sharing.
+                                    var flagStyle = assets.Replace("<link rel=\"stylesheet\" href=\"{{ASSET_FLAG_ICONS_CSS}}\">");
+                                    head = head.Replace(flagStyle, "", StringComparison.Ordinal);
+                                    var flags = _assetVersionProvider.AppendVersion("/js/flags.js");
+                                    panels = $"<template id=\"playFlags\">{flagStyle}<script type=\"module\" data-src=\"{flags}\"></script></template>"
+                                        + $"<template id=\"playSharing\">{ShareAssets()}</template>"
+                                        + $"<template id=\"playViewer\">{ImageViewerAssets()}</template>"
+                                        + $"<template id=\"playCharts\">{ChartAssets()}</template>";
+                                }
+                                // Firefox speculatively loads src and href even inside a template.
+                                static string Defer(string html) => html.Replace("<script src=", "<script data-src=", StringComparison.Ordinal)
+                                    .Replace("<link rel=\"stylesheet\" href=", "<link rel=\"stylesheet\" data-href=", StringComparison.Ordinal);
+                                var trigger = calculator ? " data-calculator" : "";
+                                runtime = $"{Defer(panels)}<template id=\"athleteDialogTemplate\"{trigger}>{bootstrap}{Defer(runtime)}</template><script>{loader}</script>";
+                            }
+                            bodyContent = InjectBeforeClosingBody(bodyContent, runtime);
                         }
                         else
                         {
@@ -360,7 +394,7 @@ namespace LongevityWorldCup.Website.Middleware
                     bodyContent = ReplacePageTitle(bodyContent, seo.PageTitle);
                     if (usesSharedHead || optsIntoSharedAestheticSystem)
                     {
-                        bodyContent = InjectSharedHeadAssets(bodyContent, championPortrait is not null);
+                        bodyContent = InjectSharedHeadAssets(bodyContent, championPortrait is not null, path is not null && IsPlayMenu(path));
                     }
 
                     if (championPortrait is not null)
@@ -430,15 +464,9 @@ namespace LongevityWorldCup.Website.Middleware
             var pageDataPrefetch = BuildPageDataPrefetch(path);
             var usesSharedPageData = pageDataPrefetch.Length > 0;
             var modulesBootstrap = BuildModulesBootstrap(config.ModulePaths, "modulesReady", usesSharedPageData);
-            if (ShouldInjectAthleteDialogRuntime(path))
+            if (ShouldInjectAthleteDialogRuntime(path) && !IsPlayMenu(path) && !CalculatorPages.ContainsKey(seo.CanonicalPath))
             {
-                var athleteDialogModules = AthleteDialogModulePaths
-                    .Except(config.ModulePaths, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-                var athleteDialogModulesBootstrap = BuildModulesBootstrap(
-                    athleteDialogModules,
-                    "athleteDialogModulesReady",
-                    usesSharedPageData);
+                var athleteDialogModulesBootstrap = BuildAthleteDialogModules(config, usesSharedPageData);
                 modulesBootstrap = string.Join(
                     Environment.NewLine,
                     new[] { modulesBootstrap, athleteDialogModulesBootstrap }
@@ -496,6 +524,14 @@ namespace LongevityWorldCup.Website.Middleware
                 : string.Empty;
         }
 
+        private static bool IsPlayMenu(string path) => path.Equals("/play/menu.html", StringComparison.OrdinalIgnoreCase);
+
+        private string BuildAthleteDialogModules(HeadAssetConfig config, bool startDuringParsing) =>
+            BuildModulesBootstrap(
+                AthleteDialogModulePaths.Except(config.ModulePaths, StringComparer.OrdinalIgnoreCase).ToArray(),
+                "athleteDialogModulesReady",
+                startDuringParsing);
+
         private static bool ShouldInjectAthleteDialogRuntime(string? path)
         {
             return path?.ToLowerInvariant() switch
@@ -511,18 +547,19 @@ namespace LongevityWorldCup.Website.Middleware
                 "/pheno-age" or
                 "/onboarding/pheno-age.html" or
                 "/bortz-age" or
-                "/onboarding/bortz-age.html" => true,
+                "/onboarding/bortz-age.html" or
+                "/play/menu.html" => true,
                 _ => false
             };
         }
 
         // These static fragments contain ordinary HTML. Keep line breaks between
         // elements and perform this before injecting any athlete-authored content.
-        private async ValueTask<string> ReadPartialFileAsync(string name, CancellationToken cancellationToken)
+        private async ValueTask<string> ReadPartialFileAsync(string name, CancellationToken cancellationToken, string directory = "partials")
         {
             // Only the fixed set of partials is shared. Compare the bytes even
             // when an editor preserved timestamps, and never cache request data.
-            var bytes = await File.ReadAllBytesAsync(Path.Combine(_webRootPath, "partials", name), cancellationToken);
+            var bytes = await File.ReadAllBytesAsync(Path.Combine(_webRootPath, directory, name), cancellationToken);
             if (_partials.TryGetValue(name, out var partial) && bytes.AsSpan().SequenceEqual(partial.Bytes))
                 return partial.Html;
 
@@ -874,7 +911,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             return Path.Combine(environment.ContentRootPath, "wwwroot");
         }
 
-        private string InjectSharedHeadAssets(string html, bool hasHomepagePodium)
+        private string InjectSharedHeadAssets(string html, bool hasHomepagePodium, bool play)
         {
             var headEnd = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
             if (headEnd < 0) return html;
@@ -884,12 +921,12 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             var startup = hasHomepagePodium
                 ? html.IndexOf("<script id=\"homepage-startup\">", 0, headEnd, StringComparison.Ordinal)
                 : -1;
-            var assets = PortraitAssets() + TouchAssets() + PointerAssets() + AestheticAssets()
-                + DepthAssets() + ScrollAssets() + ImageViewerAssets() + DisclosureAssets();
+            var assets = PortraitAssets() + TouchAssets() + PointerAssets() + AestheticAssets(play)
+                + DepthAssets() + ScrollAssets() + (play ? "" : ImageViewerAssets() + DisclosureAssets());
             return html.Insert(startup >= 0 ? startup : headEnd, assets);
         }
 
-        private string AestheticAssets()
+        private string AestheticAssets(bool play)
         {
             // Shared interaction and type styles precede the palette, dark
             // lighting and the final depth scale. Component states retain priority.
@@ -900,16 +937,21 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/empty-state.js")}\" defer></script>{Environment.NewLine}"
                 + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/form-controls.js")}\" defer></script>{Environment.NewLine}"
                 + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/form-controls.css")}\">{Environment.NewLine}"
-                + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/share-sheet.js")}\" defer></script>{Environment.NewLine}"
-                + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/share-sheet.css")}\">{Environment.NewLine}"
-                + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/charts.css")}\">{Environment.NewLine}"
-                + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/charts.js")}\" defer></script>{Environment.NewLine}"
+                + (play ? "" : ShareAssets() + ChartAssets())
                 + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/type-system.css")}\">{Environment.NewLine}"
                 + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/aesthetic-system.css")}\">{Environment.NewLine}"
                 + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/dark-system.css")}\">{Environment.NewLine}"
                 + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/layout-system.css")}\">{Environment.NewLine}"
                 + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/layout-system.js")}\" defer></script>{Environment.NewLine}";
         }
+
+        private string ShareAssets() =>
+            $"<script src=\"{_assetVersionProvider.AppendVersion("/js/share-sheet.js")}\" defer></script>{Environment.NewLine}"
+                + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/share-sheet.css")}\">{Environment.NewLine}";
+
+        private string ChartAssets() =>
+            $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/charts.css")}\">{Environment.NewLine}"
+                + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/charts.js")}\" defer></script>{Environment.NewLine}";
 
         // The touch layer goes in ahead of motion and the aesthetic system, which keep the final say.
         private string TouchAssets()
@@ -1081,11 +1123,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     [
                         "/js/play-athlete-flow.js",
                         "/js/misc.js",
-                        "/js/flags.js",
-                        "/js/pheno-age.js",
-                        "/js/bortz-age.js",
                         "/js/badges.js",
-                        "/js/proof-helpers.js",
+                        "/js/athlete-status.js",
                         "/js/pro-discounts.js",
                         "/js/play-menu.js"
                     ],

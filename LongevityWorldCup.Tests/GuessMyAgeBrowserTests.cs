@@ -717,7 +717,9 @@ public sealed class GuessMyAgeBrowserTests(
                         return Number.parseFloat(getComputedStyle(element).opacity);
                     };
                     const result = [duration, readAt(0), readAt(duration / 2), readAt(duration)];
-                    animation.finish();
+                    // Release the effect we paused to sample. In WebKit a finished
+                    // animation can keep the next round's buttons hidden.
+                    animation.cancel();
                     return result;
                 }
                 """);

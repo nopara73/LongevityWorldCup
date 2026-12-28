@@ -97,6 +97,15 @@ public sealed class AthleteSocialProfilesTests
             resolveAthlete: _ => alice.MentionFor(SocialPlatform.Instagram)!));
         // Other announcement destinations reuse the copy but supply names.
         Assert.StartsWith("Alice went Pro.", fixture.ThreadsEvents.TryBuildMessage(EventType.BecamePro, "slug[alice_one]", resolveAthlete: _ => alice.Name));
+
+        const string award = "slug[alice_one] badge[Pheno Age – lowest] cat[Global] val[] place[1]";
+        var message = fixture.ThreadsEvents.TryBuildMessage(EventType.BadgeAward, award, resolveAthlete: _ =>
+        {
+            fixture.ThreadsEvents.SetAthletesForThreads([alice with { LowestPhenoAge = 49 }, namesake]);
+            return alice.Name;
+        });
+        Assert.Contains("30 years", message);
+        Assert.Contains("49 years", fixture.ThreadsEvents.TryBuildMessage(EventType.BadgeAward, award));
         Assert.Empty(fixture.XRequests);
         Assert.Empty(fixture.ThreadsRequests);
         Assert.Empty(fixture.FacebookRequests);

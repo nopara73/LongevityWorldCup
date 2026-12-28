@@ -5,6 +5,7 @@ type Filter = Kind | 'all' | 'recent' | 'by' | 'combat';
 interface RecordEntry {
     id: string;
     formerIds?: string[];
+    alternates?: string[];
     title: string;
     source: string;
     url: string;
@@ -26,6 +27,7 @@ interface RecordEntry {
 interface Athlete {
     AthleteSlug: string;
     Name: string;
+    OlderStoryIds?: string[];
     DisplayName?: string;
     ProfilePicThumb?: string;
     ProfilePicLeaderboardThumb?: string;
@@ -36,6 +38,7 @@ interface Contributor {
     name: string;
     slug: string;
     role: Role;
+    olderStoryIds?: string[] | undefined;
     picture: string;
     thumb: string;
     large: string;
@@ -79,13 +82,15 @@ function loadStyle(url: string) {
 
 // Use current public names and portraits. A withdrawn profile cannot leave a
 // broken profile link in a panel, even with an older cached catalog.
-export async function loadStories(assets: DOMStringMap, roster: Athlete[]): Promise<Story[]> {
+export async function loadStories(assets: DOMStringMap, roster: Athlete[],
+    profile?: { stories: RecordEntry[]; contributors: Athlete[] }): Promise<Story[]> {
     if (assets.mediaStyle) stylesheet ??= loadStyle(assets.mediaStyle);
-    catalog ??= api.fetchPublicJson(assets.catalog!).catch(error => {
+    const source = profile?.stories ?? (catalog ??= api.fetchPublicJson(assets.catalog!).catch(error => {
         catalog = undefined;
         throw error;
-    });
-    const [records] = await Promise.all([catalog, stylesheet]);
+    }));
+    const [records] = await Promise.all([source, stylesheet]);
+    if (profile) roster = roster.concat(profile.contributors);
     const bySlug = new Map(roster.map(a => [a.AthleteSlug, a]));
     const safe = (address: string) => URL.canParse(address) && new URL(address).protocol === 'https:';
     return records.filter(entry => safe(entry.url) && (!entry.full || safe(entry.full))).map(entry => {
@@ -94,7 +99,7 @@ export async function loadStories(assets: DOMStringMap, roster: Athlete[]): Prom
             const athlete = bySlug.get(slug);
             if (!athlete) continue;
             const picture = athlete.ProfilePicLeaderboardThumb || athlete.ProfilePic || '';
-            people.push({ slug, role, name: athlete.DisplayName?.trim() || athlete.Name,
+            people.push({ slug, role, name: athlete.DisplayName?.trim() || athlete.Name, olderStoryIds: athlete.OlderStoryIds,
                 picture, thumb: athlete.ProfilePicThumb || picture, large: athlete.ProfilePic || picture });
         }
         return { ...entry, people };
@@ -244,55 +249,92 @@ function detail(story: Story, index: number, list: Story[]) {
 // Dismiss the older back catalog per athlete. Only an actual open counts
 // across profiles when several athletes appear in the same piece.
 const opened = new Set<string>();
+const unsavedOpens = new Set<string>();
 const storageKey = 'lwc.athlete-media.v1';
-function readHistory() {
+const storyKey = (story: Story) => story.id || story.url;
+
+function saveHistory(key: string, entries: Set<string>) {
     try {
-        const seen: unknown = JSON.parse(localStorage.getItem(storageKey) || '[]');
-        if (Array.isArray(seen)) for (const url of seen) if (typeof url === 'string') opened.add(url);
-    } catch { /* Browsing still works without local storage. */ }
-}
-function remember(story: Story, catalog: Story[]) {
-    readHistory();
-    if (opened.has(story.url)) return;
-    opened.add(story.url);
-    // A story opened via a shared link counts on each guest's first visit, too.
-    for (const { slug } of story.people) initialArchive(slug, catalog.filter(s => slug in s.credits));
-    try {
-        localStorage.setItem(storageKey, JSON.stringify([...opened]));
-    } catch { /* Session only. */ }
+        localStorage.setItem(key, JSON.stringify([...entries]));
+        return true;
+    } catch { return false; }
 }
 
-function initialArchive(slug: string, items: Story[]): Set<string> {
-    const key = storageKey + '.' + slug;
-    const older = items.slice(2).map(s => s.url);
+// Earlier versions saved source URLs. Carry both opened and archived stories
+// over to the stable ID while the catalog still recognizes the old link.
+function readHistory(items: Story[], entries: Set<string>, key: string) {
+    let saved: unknown;
     try {
-        const saved: unknown = JSON.parse(localStorage.getItem(key) || 'null');
-        if (Array.isArray(saved)) return new Set(saved);
-        localStorage.setItem(key, JSON.stringify(older));
-    } catch { /* The ring still works for this visit. */ }
-    return new Set(older);
+        const raw = localStorage.getItem(key);
+        entries.clear();
+        saved = JSON.parse(raw || 'null');
+    } catch { return false; }
+    if (!Array.isArray(saved)) return false;
+    for (const value of saved) if (typeof value === 'string') entries.add(value);
+
+    const before = entries.size;
+    for (const item of items) {
+        if (!item.id || entries.has(item.id)) continue;
+        if (entries.has(item.url) || item.alternates?.some(url => entries.has(url))
+            || item.formerIds?.some(id => entries.has(id))) entries.add(item.id);
+    }
+    if (entries.size > before) saveHistory(key, entries);
+    return true;
+}
+
+// A tab must not write cleared history back on the next open. Only retain
+// unsaved visits across reads when the browser refused a write.
+function syncOpened(items: Story[], event?: Event) {
+    if (event instanceof StorageEvent) {
+        if (event.key !== null && event.key !== storageKey) return false;
+        if (event.newValue === null) unsavedOpens.clear();
+    }
+    readHistory(items, opened, storageKey);
+    for (const id of unsavedOpens) opened.add(id);
+    return true;
+}
+
+function remember(story: Story, catalog: Story[]) {
+    syncOpened(catalog);
+    const id = storyKey(story);
+    if (opened.has(id)) return;
+    opened.add(id);
+    // A story opened via a shared link counts on each guest's first visit, too.
+    for (const { slug, olderStoryIds } of story.people) initialArchive(slug, catalog.filter(s => slug in s.credits), olderStoryIds);
+    if (saveHistory(storageKey, opened)) unsavedOpens.clear();
+    else unsavedOpens.add(id);
+}
+
+function initialArchive(slug: string, items: Story[], olderStoryIds?: string[]): Set<string> {
+    const key = storageKey + '.' + slug;
+    const archive = new Set<string>();
+    if (!readHistory(items, archive, key)) {
+        for (const id of olderStoryIds ?? items.slice(2).map(storyKey)) archive.add(id);
+        saveHistory(key, archive);
+    }
+    return archive;
 }
 
 type IsNew = (story: Story) => boolean;
 
 function prepareCollection(slug: string, items: Story[]) {
-    readHistory();
+    syncOpened(items);
     const archive = initialArchive(slug,items);
-    const isNew = (s: Story) => !opened.has(s.url) && !archive.has(s.url);
+    const isNew = (s: Story) => !opened.has(storyKey(s)) && !archive.has(storyKey(s));
     // Only order on entry. A story stays in its original row while reading.
     items.sort((a,b) => Number(isNew(b)) - Number(isNew(a)));
     return isNew;
 }
 
 function progress(items: Story[], isNew: IsNew) {
-    const viewed = items.filter(s => opened.has(s.url)).length;
+    const viewed = items.filter(s => opened.has(storyKey(s))).length;
     const count = items.filter(isNew).length;
     const total = viewed ? `${viewed} of ${items.length} viewed` : storiesLabel(items.length);
     return count ? `${total} · <b>${count} new</b>` : total;
 }
 
 function markStory(button: HTMLElement, story: Story, isNew?: IsNew) {
-    const viewed = opened.has(story.url);
+    const viewed = opened.has(storyKey(story));
     const fresh = !!isNew?.(story);
     if (button.hasAttribute('data-viewed') === viewed && button.hasAttribute('data-new') === fresh) return;
     button.toggleAttribute('data-viewed', viewed);
@@ -323,7 +365,7 @@ function collection(stories: Story[], person: Contributor, filter: Filter) {
     </section>`;
 }
 
-type View = { owner: string; filter: Filter; url?: string; scroll: number; featured?: boolean; direct?: boolean };
+type View = { owner: string; filter: Filter; storyId?: string; url?: string; scroll: number; featured?: boolean; direct?: boolean };
 
 // One history entry per layer. Moving between stories stays on that layer,
 // so a trip to a panel guest's profile and Back restores the very same story.
@@ -358,18 +400,22 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             markStory(row,list[Number(row.dataset.index)]!,profile.isNew);
         }
     }
+    function close() {
+        if (dialog.open) dialog.close();
+        dialog.replaceChildren();
+        state = undefined;
+    }
     function render() {
         closing = false;
         const next: View | undefined = history.state?.mediaView;
-        if (!next || next.owner !== owner) {
-            if (dialog.open) dialog.close();
-            dialog.replaceChildren();
-            state = undefined;
-            return;
-        }
+        if (!next || next.owner !== owner) return close();
         state = next;
         list = filterStories(pool, next.filter);
-        index = list.findIndex(s => s.url === next.url);
+        // Older history entries only have a URL. A stable ID survives link corrections.
+        const { storyId, url } = next;
+        index = list.findIndex(s => storyId
+            ? s.id === storyId || s.formerIds?.includes(storyId)
+            : s.url === url || (url && s.alternates?.includes(url)));
         const item = list[index];
         const wasOpen = dialog.open;
         if (item) {
@@ -452,17 +498,18 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         }
     }
     function navigate(view: View, replace = false) {
-        const snapshot = { ...history.state, mediaView: view };
-        const story = !person && view.url && pool.find(s => s.url === view.url);
-        const href = story && story.id ? link(story) : location.href;
+        const story = view.url && pool.find(s => s.url === view.url);
+        const snapshot = { ...history.state, mediaView: story ? { ...view, storyId: story.id } : view };
+        const href = !person && story && story.id ? link(story) : location.href;
         if (replace) history.replaceState(snapshot, '', href);
         else history.pushState(snapshot, '', href);
         render();
     }
-    function open(item?: Story, filtered = stories, featured = false, direct = false) {
+    function open(item?: Story, filtered = stories, featured = false, replace = false) {
         pool = filtered;
         lastStory = '';
-        navigate({ owner, filter: 'all', scroll: 0, featured, direct, ...(item && { url: item.url }) }, direct);
+        const direct = replace && (history.state?.mediaView?.direct ?? true);
+        navigate({ owner, filter: 'all', scroll: 0, featured, direct, ...(item && { url: item.url }) }, replace);
     }
     function move(by: number) {
         if (closing || !state || index < 0 || list.length < 2) return;
@@ -526,7 +573,8 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         if (e.key === 'Home' || e.key === 'End') return;
         e.stopPropagation();
         if (e.key === 'Tab') return api.trapFocusWithin(dialog, e);
-        if (e.altKey || e.ctrlKey || e.metaKey || index < 0) return;
+        // Keep the cursor in the manual copy field when clipboard access is unavailable.
+        if (e.target instanceof HTMLInputElement || e.altKey || e.ctrlKey || e.metaKey || index < 0) return;
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             e.preventDefault();
             move(e.key === 'ArrowLeft' ? -1 : 1);
@@ -537,10 +585,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         window.addEventListener('popstate',render);
         render();
     }
-    return { open, restore(items: Story[]) {
-        pool = items;
-        render();
-    }, sync: syncCollection, dispose() {
+    return { open, close, sync: syncCollection, dispose() {
         window.removeEventListener('popstate',render);
         dialog.close();
         dialog.remove();
@@ -560,7 +605,7 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     function refresh() {
         const n = items.filter(isNew).length;
         button.classList.toggle('am-caught', !n);
-        const viewed = items.filter(s => opened.has(s.url)).length;
+        const viewed = items.filter(s => opened.has(storyKey(s))).length;
         button.setAttribute('aria-label', `Open ${storiesLabel(items.length)}, ${viewed} viewed, ${n ? n + ' new' : 'no new stories'}`);
         const segments = Math.min(items.length, Math.max(2, n), 12);
         const arc = 360 / segments;
@@ -575,8 +620,7 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     const view = viewer(modal,items,{person, catalog: stories, isNew, refresh});
     button.onclick = () => view.open(items.length === 1 ? items[0] : undefined);
     function sync(event: Event) {
-        if (event instanceof StorageEvent && event.key !== storageKey) return;
-        readHistory();
+        if (!syncOpened(stories, event)) return;
         refresh();
         view.sync();
     }
@@ -659,8 +703,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         <span>${byline(s)}</span>
     </button>`;
     function syncViewed(event?: Event) {
-        if (event instanceof StorageEvent && event.key !== storageKey) return;
-        readHistory();
+        if (!syncOpened(stories, event)) return;
         for (const button of results.querySelectorAll<HTMLElement>('.am-card')) {
             const story = matches[Number(button.dataset.index)];
             if (story) markStory(button, story, isNew);
@@ -760,11 +803,16 @@ function browse(root: HTMLElement, stories: Story[]) {
         if (direct) {
             const id = location.hash.slice('#story/'.length);
             const item = stories.find(s => s.id === id || s.formerIds?.includes(id));
-            // A reloaded tab can still have the retired recording in history.
-            if (item && item.url !== viewState?.url) return view.open(item,stories,false,true);
-            if (!item) status.textContent = 'Story unavailable. Browse the collection below.';
+            if (item) {
+                // A title or featured pick can change between visits. Keep the
+                // original results when possible, but always open a valid link.
+                const pool = viewState?.featured ? picks : matches;
+                const keep = viewState && !viewState.direct && pool.includes(item);
+                return view.open(item, keep ? pool : stories, keep && viewState.featured, true);
+            }
+            status.textContent = 'Story unavailable. Browse the collection below.';
         }
-        view.restore(viewState?.direct ? stories : viewState?.featured ? picks : matches);
+        view.close();
     }
     window.addEventListener('popstate',restore);
     window.addEventListener('pageshow',syncViewed);

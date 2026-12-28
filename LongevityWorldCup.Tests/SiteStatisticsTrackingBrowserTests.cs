@@ -208,7 +208,7 @@ public sealed class SiteStatisticsTrackingBrowserTests(
             submissionSession.TrySetResult(await route.Request.HeaderValueAsync("X-LWC-Stats-Session"));
             await route.FulfillAsync(new() { Status = 200, ContentType = "application/json", Body = "{}" });
         });
-        await page.GotoAsync("/join?utm_source=newsletter&utm_campaign=storage-fallback");
+        await page.GotoAsync("/join?utm_source=newsletter&UTM_SOURCE=ignored&utm_campaign=storage-fallback");
         var recorded = page.WaitForResponseAsync(response =>
             response.Url.EndsWith("/api/site-statistics/event", StringComparison.Ordinal) &&
             (response.Request.PostData?.Contains("\"eventName\":\"acquisition_test\"", StringComparison.Ordinal) ?? false) &&
@@ -224,6 +224,40 @@ public sealed class SiteStatisticsTrackingBrowserTests(
         Assert.Equal(await submissionSession.Task, payload.RootElement.GetProperty("sessionId").GetString());
         Assert.Equal("storage-fallback", payload.RootElement.GetProperty("firstCampaign").GetString());
         Assert.Equal("newsletter", payload.RootElement.GetProperty("firstUtmSource").GetString());
+    }
+
+    [Fact]
+    public async Task Tracker_ReportsOnlyTheFailedApiActionAndPublicErrorKinds()
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        var page = await context.NewPageAsync();
+        await page.RouteAsync("**/tracking-probe", route => route.FulfillAsync(new()
+        {
+            ContentType = "text/html",
+            Body = """
+                <script>window.fetch = async () => new Response(null, {status: 503});</script>
+                <script src="/js/site-statistics-tracking.js"></script>
+                """
+        }));
+        await page.GotoAsync("/tracking-probe");
+        var events = await page.EvaluateAsync<string[]>("""
+            async () => {
+                const reports = [];
+                navigator.sendBeacon = (_, body) => { reports.push(body.text()); return true; };
+                await fetch("/api/longevitymaxxing/check-in/receipt");
+                await fetch("/api/other?next=/api/longevitymaxxing/check-in");
+                await fetch("https://example.test/api/longevitymaxxing/check-in");
+                await fetch("/api/longevitymaxxing/check-in?from=today", {method: "POST"});
+                const message = "Private form value 49.8765";
+                window.dispatchEvent(new ErrorEvent("error", {message, error: new TypeError(message)}));
+                window.dispatchEvent(new ErrorEvent("error", {message, error: {name: message}}));
+                return (await Promise.all(reports)).map(body => {
+                    const {eventName, errorCode} = JSON.parse(body);
+                    return eventName + "/" + errorCode;
+                });
+            }
+            """);
+        Assert.Equal(["api_request_failed/http_503", "client_error_observed/TypeError", "client_error_observed/error"], events);
     }
 
     [Fact]

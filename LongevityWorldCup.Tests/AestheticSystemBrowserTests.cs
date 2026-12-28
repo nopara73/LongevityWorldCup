@@ -1225,6 +1225,8 @@ public sealed class AestheticSystemBrowserTests(
                 => condition with { Source = "misc-pages/history.html" },
             "css/homepage-first-screen.css" => condition with { Source = "css/leaderboard-podium.css" },
             "css/lmx-discussion.css" => condition with { Source = "css/longevitymaxxing.css" },
+            "css/flag-field.css" => condition with { Source = "play/edit-profile.html" },
+            "css/apply-flow-feel.css" => condition with { Source = "onboarding/convergence.html" },
             _ => condition
         });
         foreach (var source in renderedConditions.Distinct().GroupBy(condition => condition.Source))
@@ -1273,9 +1275,9 @@ public sealed class AestheticSystemBrowserTests(
                     break;
                 case "css/play-menu.css":
                     await AssertJoinContainerBoundariesAsync(page,
-                        source.Where(condition => condition.Name != "play-player-card").ToArray());
+                        source.Where(condition => condition.Name is not ("play-player-card" or "play-portrait")).ToArray());
                     await AssertPlayerCardContainerBoundariesAsync(page,
-                        source.Where(condition => condition.Name == "play-player-card").ToArray());
+                        source.Where(condition => condition.Name is "play-player-card" or "play-portrait").ToArray());
                     break;
                 case "css/homepage.css":
                     await AssertNewsletterContainerBoundariesAsync(page, source.ToArray());
@@ -1581,6 +1583,71 @@ public sealed class AestheticSystemBrowserTests(
         }
     }
 
+    private static async Task AssertFormControlBoundariesAsync(
+        IPage page, ResponsiveContainerCondition[] conditions, bool editProfile)
+    {
+        var actionName = editProfile ? "profile-actions" : "application-actions";
+        var controls = conditions.Where(c => c.Name == actionName || c.Name == "flag-picker").ToArray();
+        Assert.Equal(13, Assert.Single(controls, c => c.Name == "flag-picker").Value);
+        var actionWidths = controls.Where(c => c.Name == actionName).Select(c => c.Value).Order();
+        Assert.Equal(editProfile ? new[] { 15d } : new[] { 12d, 16d }, actionWidths);
+
+        // Only the phone dock uses the compact application actions. Expose the
+        // profile's primary action by making a reversible edit.
+        var viewport = page.ViewportSize!;
+        await page.SetViewportSizeAsync(720, 480);
+        var field = page.Locator(editProfile ? "#flagDisplayInput" : "#flag");
+        var original = await field.InputValueAsync();
+        await field.FillAsync("Japan");
+        await field.BlurAsync();
+        await page.Locator(".flow-action-stack--docked").WaitForAsync();
+        foreach (var size in new[] { 16, 32 })
+        {
+            await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", size);
+            foreach (var condition in controls)
+            {
+                Assert.Equal("max", condition.Bound);
+                Assert.Equal("rem", condition.Unit);
+                foreach (var delta in condition.BoundaryOffsets)
+                {
+                    var width = condition.Value * size + delta;
+                    var layout = await field.EvaluateAsync<double[]>("""
+                        (field, { width, rule }) => {
+                            const picker = rule === 13;
+                            const box = picker ? field.parentElement : document.querySelector('.flow-action-stack--docked');
+                            const original = box.style.cssText;
+                            try {
+                                box.style.setProperty('box-sizing', 'content-box', 'important');
+                                box.style.setProperty('width', width + 'px', 'important');
+                                box.style.setProperty('max-width', 'none', 'important');
+                                const icon = box.querySelector(':is(#nextButton, #submitButton) > i');
+                                const compact = picker ? getComputedStyle(field).textOverflow === 'ellipsis'
+                                    : rule === 16 ? getComputedStyle(icon).position === 'static'
+                                    : getComputedStyle(icon).display === 'none';
+                                const content = picker ? field : box;
+                                return [parseFloat(getComputedStyle(box).width), compact ? 1 : 0,
+                                    Math.max(0, content.scrollWidth - content.clientWidth),
+                                    parseFloat(getComputedStyle(field).paddingRight)];
+                            } finally { box.style.cssText = original; }
+                        }
+                        """, new { width, rule = condition.Value });
+                    Assert.Equal(width, layout[0], 1);
+                    Assert.Equal(delta <= 0 ? 1 : 0, layout[1]);
+                    Assert.True(layout[2] <= 1, $"{condition.Name} overflowed at {width}px.");
+                    if (condition.Name == "flag-picker" && !editProfile)
+                    {
+                        var padding = delta <= 0 ? width * 0.03 : 44;
+                        Assert.InRange(layout[3], padding - 0.1, padding + 0.1);
+                    }
+                }
+            }
+        }
+        await page.EvaluateAsync("document.documentElement.style.removeProperty('font-size')");
+        await field.FillAsync(original);
+        await field.BlurAsync();
+        await page.SetViewportSizeAsync(viewport.Width, viewport.Height);
+    }
+
     private static async Task AssertEditProfileContainerBoundariesAsync(
         IPage page, ResponsiveContainerCondition[] conditions)
     {
@@ -1600,6 +1667,7 @@ public sealed class AestheticSystemBrowserTests(
                 """);
             await NavigateAndSettleAsync(page, "/edit-profile");
             await page.WaitForFunctionAsync("() => !document.documentElement.hasAttribute('data-initial-view')");
+            await AssertFormControlBoundariesAsync(page, conditions, editProfile: true);
             // Keep the real card ancestry and CSS, isolating this width probe
             // from the editor's draft/dock observers. Expose both touch sources.
             await page.EvaluateAsync("""
@@ -1615,7 +1683,7 @@ public sealed class AestheticSystemBrowserTests(
             foreach (var fontSize in new[] { 16, 32 })
             {
                 await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
-                foreach (var condition in conditions)
+                foreach (var condition in conditions.Where(c => c.Name is not ("profile-actions" or "flag-picker")))
                 {
                     Assert.Equal("edit-profile-card", condition.Name);
                     Assert.Equal("max", condition.Bound);
@@ -1750,12 +1818,13 @@ public sealed class AestheticSystemBrowserTests(
     {
         await page.SetViewportSizeAsync(1920, 720);
         await NavigateAndSettleAsync(page, "/apply");
+        await AssertFormControlBoundariesAsync(page, conditions, editProfile: false);
         var normalFontSize = await page.EvaluateAsync<double>(
             "() => parseFloat(getComputedStyle(document.documentElement).fontSize)");
         foreach (var fontSize in new[] { normalFontSize, normalFontSize * 2 })
         {
             await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
-            foreach (var condition in conditions)
+            foreach (var condition in conditions.Where(c => c.Name is not ("application-actions" or "flag-picker")))
             {
                 Assert.Null(condition.Name);
                 Assert.Equal("min", condition.Bound);
@@ -2042,13 +2111,14 @@ public sealed class AestheticSystemBrowserTests(
             "() => [sessionStorage.getItem('selectedAthlete'), localStorage.getItem('selectedAthleteName')]");
         foreach (var condition in conditions)
         {
-            Assert.Equal("play-player-card", condition.Name);
+            var portrait = condition.Name == "play-portrait";
+            if (!portrait) Assert.Equal("play-player-card", condition.Name);
             Assert.Equal("max", condition.Bound);
-            Assert.Equal(20, condition.Value);
+            Assert.Equal(portrait ? 14 : 20, condition.Value);
             Assert.Equal("em", condition.Unit);
-            foreach (var route in new[] { "/select-athlete", "/dashboard" })
+            foreach (var route in portrait ? new[] { "/dashboard" } : new[] { "/select-athlete", "/dashboard" })
             {
-                await page.SetViewportSizeAsync(1280, 900);
+                await page.SetViewportSizeAsync(portrait ? 390 : 1280, portrait ? 844 : 900);
                 await NavigateAndSettleAsync(page, "/select-athlete");
                 await page.EvaluateAsync("""
                     () => sessionStorage.setItem('selectedAthlete', JSON.stringify({
@@ -2074,20 +2144,22 @@ public sealed class AestheticSystemBrowserTests(
                 {
                     var width = threshold + delta;
                     var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
-                        async width => {
+                        async ([width, portrait]) => {
                             const card = document.querySelector('[data-player-card-boundary-probe]');
                             Object.assign(card.style, { boxSizing: 'content-box', inlineSize: `${width}px`,
                                 width: `${width}px`, maxWidth: 'none', maxInlineSize: 'none' });
                             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                             const frame = card.querySelector('.athlete-picture-frame').getBoundingClientRect();
-                            const caption = card.querySelector('h1').getBoundingClientRect();
+                            const caption = card.querySelector('h1');
                             return {
                                 ContainerWidth: parseFloat(getComputedStyle(card).width),
-                                IsCompact: caption.top >= frame.bottom - 1,
+                                IsCompact: portrait
+                                    ? Math.abs(parseFloat(getComputedStyle(caption).marginTop) - width * 0.8) <= 1
+                                    : caption.getBoundingClientRect().top >= frame.bottom - 1,
                                 HorizontalOverflow: Math.max(0, card.scrollWidth - card.clientWidth)
                             };
                         }
-                        """, width);
+                        """, new object[] { width, portrait });
                     Assert.Equal(width, diagnostics.ContainerWidth, 1);
                     Assert.Equal(width <= threshold, diagnostics.IsCompact);
                     Assert.True(diagnostics.HorizontalOverflow <= 1, $"{route} player card overflowed at {width}px.");

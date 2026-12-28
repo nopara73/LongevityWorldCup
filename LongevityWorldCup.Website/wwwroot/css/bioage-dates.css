@@ -137,13 +137,19 @@ html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1.lwc-s
 }
 html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 .blood-draw-date-control input { min-height: 48px; font-weight: 600; }
 
-/* The chosen date as a small calendar page (an aria-hidden echo of the value). */
-html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal {
-    position: relative;
+/* Keep the native picker's label in place while its page flips. */
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 .bioage-cal {
     display: grid;
-    grid-template-rows: auto 1fr;
     width: 3.6rem;
     height: 3.9rem;
+    margin: 0;
+    line-height: inherit;
+    cursor: pointer;
+    user-select: none;
+}
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal-page {
+    display: grid;
+    grid-template-rows: auto 1fr;
     border-radius: var(--lwc-radius-sm, 8px);
     background: var(--lwc-surface, #fff);
     box-shadow: inset 0 0 0 1px var(--bioage-hairline), 0 6px 14px -10px rgba(0, 0, 0, .5);
@@ -151,7 +157,7 @@ html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal {
     text-align: center;
     transform-origin: center top;
 }
-html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal-month {
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 .bioage-cal-month {
     padding: .2rem 0 .15rem;
     background: var(--lwc-accent, #087685);
     color: var(--lwc-on-accent, #fff);
@@ -161,17 +167,21 @@ html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal-month
     text-transform: uppercase;
     min-height: 1rem;
 }
-html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal-day {
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 .bioage-cal-day {
     display: grid;
     place-items: center;
     color: var(--lwc-ink, #17212b);
     font: 800 1.45rem/1 Orbitron, Roboto, sans-serif;
     font-variant-numeric: tabular-nums;
 }
-html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal-ring { display: none; }
+@media (hover: hover) {
+    html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal:hover .bioage-cal-page {
+        background-color: var(--lwc-surface-accent, #e7f7f8);
+    }
+}
 html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal.is-empty { visibility: hidden; }
 @media (scripting: none) {
-    html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal { display: none; }
+    html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 .bioage-cal { display: none; }
 }
 html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal.is-empty .bioage-cal-month { background: var(--lwc-border-strong, #71808d); }
 

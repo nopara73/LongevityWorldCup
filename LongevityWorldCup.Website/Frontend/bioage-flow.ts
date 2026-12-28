@@ -133,7 +133,23 @@ interface BioageCrpEntry {
     unit: string;
 }
 
+interface BioageLabOffer {
+    href: string;
+    linkLabel: string;
+    descriptionHtml: string;
+    unknownRegionDescriptionHtml?: string;
+}
+
+interface BioageLabLocation {
+    countryCode: string;
+    regionCode?: string;
+}
+
 interface LwcBioageFlowApi {
+    bindLabAccess: (clock: BioageClock, requestCountry: string, offers: Record<string, BioageLabOffer>) => {
+        refresh: () => Promise<void>;
+        clearCache: () => void;
+    };
     readCrpEntry: () => BioageCrpEntry;
     restoreReportedCrp: (report: unknown) => void;
     beginCalculation: () => void;
@@ -263,6 +279,126 @@ interface Window {
     function getLocalItem(key: string): string | null { return getBrowserStorageItem('localStorage', key); }
     function removeLocalItem(key: string): void { removeBrowserStorageItem('localStorage', key); }
 
+    function localLabPreview(): BioageLabLocation | undefined {
+        if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) return;
+        const override = new URLSearchParams(location.search).get('labGeo')?.trim().toUpperCase();
+        const match = override?.match(/^([A-Z]{2})(?:-([A-Z0-9]{2,3}))?$/);
+        return match?.[1] ? { countryCode: match[1], regionCode: match[2] ?? '' } : undefined;
+    }
+
+    function browserLabLocation(clock: BioageClock): BioageLabLocation | undefined {
+        try {
+            const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+            if (zone === 'Pacific/Auckland' || zone === 'Pacific/Chatham') return { countryCode: 'NZ' };
+            if (zone?.startsWith('Australia/')) return { countryCode: 'AU' };
+            // The US panel needs a region. Don't infer eligibility from en-US
+            // when the browser already has a time zone.
+            if (clock === 'bortz' && zone) {
+                return zone === 'Pacific/Honolulu' ? { countryCode: 'US', regionCode: 'HI' } : undefined;
+            }
+        } catch { /* The browser may withhold its time zone. */ }
+        try {
+            for (const language of [...(navigator.languages ?? []), navigator.language]) {
+                const countryCode = language?.trim().toUpperCase().match(/[-_]([A-Z]{2})(?:\b|$)/)?.[1];
+                if (countryCode === 'NZ' || countryCode === 'AU' || (clock === 'bortz' && countryCode === 'US')) {
+                    return { countryCode };
+                }
+            }
+        } catch { /* Continue with the saved lookup. */ }
+        return undefined;
+    }
+
+    function bindLabAccess(clock: BioageClock, requestCountry: string, offers: Record<string, BioageLabOffer>) {
+        const panel = document.getElementById(clock + 'LabAccessPanel');
+        const description = document.getElementById(clock + 'LabAccessDescription');
+        const link = document.getElementById(clock + 'LabAccessLink');
+        const key = clock + 'LabGeoEligibility';
+        const blockedStates = new Set(['HI', 'NY', 'NJ', 'RI']);
+        const code = (value: unknown) => typeof value === 'string' ? value.trim().toUpperCase() : '';
+        const country = code(requestCountry);
+        let shown: string | undefined;
+        let current: AbortController | undefined;
+        let timer = 0;
+
+        function render(location: BioageLabLocation, fromLookup = false): void {
+            if (!panel || !description || !(link instanceof HTMLAnchorElement)) return;
+            let selected = code(location.countryCode);
+            let region = code(location.regionCode);
+            // A cached lookup and its original response must agree. Only an
+            // inconclusive lookup can fall back to a US request without a state.
+            if (fromLookup && country === 'US' && selected !== 'NZ' && selected !== 'AU' && selected !== 'US') {
+                selected = 'US';
+                region = '';
+            }
+            const offer = selected === 'AU' || selected === 'NZ' || (selected === 'US' && !blockedStates.has(region))
+                ? offers[selected] : undefined;
+            panel.hidden = !offer;
+            if (!offer) return;
+            const html = (!region && offer.unknownRegionDescriptionHtml) || offer.descriptionHtml;
+            // Keep a focused profile link and any pending activation intact.
+            if (shown === html) return;
+            shown = html;
+            description.innerHTML = html;
+            link.href = offer.href;
+            link.innerHTML = offer.linkLabel + '&nbsp;<i class="fas fa-external-link-alt" aria-hidden="true"></i>';
+        }
+
+        function cachedLocation(): BioageLabLocation | undefined {
+            try {
+                const cached = JSON.parse(getLocalItem(key) ?? 'null');
+                const age = Date.now() - cached?.timestamp;
+                if (typeof cached?.countryCode === 'string' && age >= 0 && age <= 86400000) return cached;
+            } catch { /* Discard an unreadable entry. */ }
+            return undefined;
+        }
+
+        function cancel(): void {
+            window.clearTimeout(timer);
+            current?.abort();
+            current = undefined;
+        }
+
+        async function lookup(): Promise<void> {
+            const request = new AbortController();
+            current = request;
+            // Cover the body too. A slow or superseded response must never
+            // replace a newer decision or refill a cleared cache.
+            timer = window.setTimeout(() => {
+                cancel();
+                render({ countryCode: '' }, true);
+            }, 3500);
+            let result: BioageLabLocation | undefined;
+            try {
+                const response = await fetch('https://ipapi.co/json/', { cache: 'no-store', signal: request.signal });
+                const data = response.ok ? await response.json() : null;
+                if (data) {
+                    result = { countryCode: code(data.country_code || data.country) };
+                    if (clock === 'bortz') result.regionCode = code(data.region_code);
+                }
+            } catch { /* Use the request country if the lookup fails. */ }
+            if (request !== current) return;
+            window.clearTimeout(timer);
+            current = undefined;
+            if (result) setLocalItem(key, JSON.stringify({ ...result, timestamp: Date.now() }));
+            render(result ?? { countryCode: '' }, true);
+        }
+
+        async function refresh(): Promise<void> {
+            cancel();
+            if (!panel || !description || !link) return;
+            const direct = localLabPreview() ?? (country === 'NZ' || country === 'AU'
+                ? { countryCode: country } : browserLabLocation(clock));
+            if (direct) return render(direct);
+            const cached = cachedLocation();
+            if (cached) return render(cached, true);
+            panel.hidden = true;
+            await lookup();
+        }
+
+        void refresh();
+        return { refresh, clearCache() { cancel(); removeLocalItem(key); } };
+    }
+
     const biomarkerExamplePlaceholders = {
         albumin: { 'g/L': '44', 'g/dL': '4.4' },
         alt: { 'U/L': '22', 'µkat/L': '0.37' },
@@ -335,8 +471,8 @@ interface Window {
         if (!Array.isArray(athlete?.Biomarkers)) return draws;
         for (const entry of athlete.Biomarkers) {
             if (!isObject(entry)) continue;
-            const date = Reflect.get(entry, 'Date');
-            if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+            const date = window.biomarkerTestDay(Reflect.get(entry, 'Date'));
+            if (!date) continue;
             const values = draws.get(date) ?? {};
             for (const key of Object.keys(bortzFields)) {
                 const value = readBiomarkerValue(entry, key);
@@ -1788,8 +1924,22 @@ interface Window {
     function watchSectionBandOffset(): void {
         if (document.documentElement.dataset.bioageBandOffset === 'true') return;
         document.documentElement.dataset.bioageBandOffset = 'true';
+        let resized = false;
         const schedule = () => {
-            if (!sectionBandOffsetFrame) sectionBandOffsetFrame = window.requestAnimationFrame(syncSectionBandOffset);
+            if (sectionBandOffsetFrame) return;
+            sectionBandOffsetFrame = window.requestAnimationFrame(() => {
+                syncSectionBandOffset();
+                // Refit a date after the dock settles, never while the reader scrolls.
+                if (resized) {
+                    resized = false;
+                    const input = document.activeElement;
+                    if (isDateControl(input)) ensureBioageControlVisible(input);
+                }
+            });
+        };
+        const resize = () => {
+            resized = true;
+            schedule();
         };
         const bars = ['site-sticky-header', 'site-sticky-progress']
             .map(id => document.getElementById(id))
@@ -1809,8 +1959,8 @@ interface Window {
             document.querySelectorAll('form.bioageform, #phenoAgeResult, #bortzAgeResult, #continueButton')
                 .forEach(element => sizeObserver.observe(element));
             window.addEventListener('scroll', schedule, { passive: true });
-            window.addEventListener('resize', schedule, { passive: true });
-            window.visualViewport?.addEventListener('resize', schedule);
+            window.addEventListener('resize', resize, { passive: true });
+            window.visualViewport?.addEventListener('resize', resize);
             schedule();
         };
         const stop = () => {
@@ -1818,8 +1968,8 @@ interface Window {
             sizeObserver.disconnect();
             visibilityObserver.disconnect();
             window.removeEventListener('scroll', schedule);
-            window.removeEventListener('resize', schedule);
-            window.visualViewport?.removeEventListener('resize', schedule);
+            window.removeEventListener('resize', resize);
+            window.visualViewport?.removeEventListener('resize', resize);
             window.cancelAnimationFrame(sectionBandOffsetFrame);
             sectionBandOffsetFrame = 0;
         };
@@ -1839,7 +1989,8 @@ interface Window {
                 window.cancelAnimationFrame(sectionBandOffsetFrame);
                 syncSectionBandOffset();
             }
-            const error = input.closest('.biomarker-card')?.querySelector<HTMLElement>('.bioage-biomarker-error:not([hidden])');
+            const card = input.closest('.biomarker-card');
+            const error = card?.querySelector<HTMLElement>('.bioage-biomarker-error:not([hidden])');
             dock?.ensureClear?.(error || input, { margin: 16, behavior: immediate ? 'instant' : 'auto' });
 
             const visualViewport = window.visualViewport;
@@ -1852,18 +2003,21 @@ interface Window {
             const fixedBottom = parseFloat(rootStyle.getPropertyValue('--bioage-band-top')) || 0;
             const clearTop = Math.max(top, fixedBottom) + bandHeight + 16;
             const dockHeight = parseFloat(rootStyle.getPropertyValue('--flow-action-dock-height')) || 0;
-            const clearBottom = bottom - (immediate ? dockHeight : 0) - 16;
+            const clearBottom = bottom - dockHeight - 16;
             const rect = input.getBoundingClientRect();
-            const label = immediate ? input.labels?.item(0) : null;
+            const label = card?.querySelector('.biomarker-card-header') ?? input.labels?.item(0);
             const labelRect = label?.getBoundingClientRect();
-            // Keep the date caption with its control when the pair fits. Very
-            // tall labels stay reachable in the surrounding scroll surface.
-            const includeLabel = labelRect && labelRect.bottom <= rect.top + 1
-                && rect.bottom - labelRect.top <= clearBottom - clearTop;
-            const upperEdge = includeLabel ? Math.min(rect.top, labelRect.top) : rect.top;
-            if (upperEdge < clearTop) {
+            let upperEdge = rect.top;
+            if (labelRect && labelRect.bottom <= rect.top + 1) {
+                // Show as much of a stacked caption as fits without hiding
+                // the focused control or its feedback behind the action bar.
+                const feedbackBottom = error?.getBoundingClientRect().bottom ?? rect.bottom;
+                const availableHeight = clearBottom - clearTop;
+                upperEdge = Math.min(rect.top, Math.max(labelRect.top, feedbackBottom - availableHeight));
+            }
+            if (upperEdge < clearTop - 1) {
                 window.scrollBy({ top: Math.floor(upperEdge - clearTop), behavior: immediate ? 'instant' : 'auto' });
-            } else if (rect.bottom > clearBottom) {
+            } else if (rect.bottom > clearBottom + 1) {
                 input.scrollIntoView({
                     block: 'center',
                     inline: 'nearest',
@@ -2016,7 +2170,8 @@ interface Window {
     function focusBiomarkerInput(input: HTMLInputElement): void {
         expandBiomarkerCard(input);
         input.focus();
-        ensureBioageControlVisible(input);
+        // Correct native centering before the first paint on a short screen.
+        ensureBioageControlVisible(input, true);
     }
 
     function getFollowingBiomarkerInput(
@@ -2129,6 +2284,12 @@ interface Window {
             else scheduleBioageDraftSave(controller);
         };
 
+        function releaseEditSpace(): void {
+            const focused = document.activeElement;
+            if (focused instanceof HTMLInputElement && controller.inputs.includes(focused)) return;
+            document.documentElement.style.removeProperty('min-height');
+        }
+
         controller.inputs.forEach(input => {
             syncFixedUnitPresentation(input);
             getOrCreateBiomarkerError(input);
@@ -2167,14 +2328,18 @@ interface Window {
                 }
             });
             input.addEventListener('blur', () => {
-                if (!controller.isUpdate) document.documentElement.style.removeProperty('min-height');
+                if (!controller.isUpdate) {
+                    // Releasing the scroll range at pointerdown can move the
+                    // pressed field before its native click reaches it.
+                    const press = window.LwcTouch?.waitForPress?.();
+                    if (press) void press.then(releaseEditSpace);
+                    else releaseEditSpace();
+                }
                 scheduleBioageDraftSave(controller);
             });
             input.addEventListener('keydown', event => {
-                if (event.isComposing) return;
-                if (!bioageMobileMedia.matches
-                    && !(event.key === 'Enter' && isLiveInstrumentBound() && isLivePanelReady(controller))) return;
-                if (event.key === 'Tab' && !event.shiftKey) {
+                if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+                if (event.key === 'Tab' && !event.shiftKey && bioageMobileMedia.matches) {
                     // Keep the unit and its confirmation in keyboard order on phones too.
                     if (input.parentElement?.querySelector('.bioage-unit-suggestion:not([hidden])')) return;
                     const nextInput = getFollowingBiomarkerInput(controller, input);
@@ -2183,8 +2348,15 @@ interface Window {
                     focusBiomarkerInput(nextInput);
                     return;
                 }
-                if (event.key !== 'Enter') return;
+                if (event.key !== 'Enter' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                if (!bioageMobileMedia.matches) {
+                    // Desktop Tab visits units. Enter follows the remaining readings,
+                    // leaving optional updates and invalid dates to the form.
+                    if (!isLiveInstrumentBound()) return;
+                    if (!controller.nextInput && !isLivePanelReady(controller)) return;
+                }
                 event.preventDefault();
+                if (event.repeat) return;
                 if (controller.isUpdate && input.value.trim() === '') {
                     moveToNextBiomarker(controller, input);
                     return;
@@ -2327,14 +2499,23 @@ interface Window {
             timer = window.setTimeout(refreshClock, next - now.getTime());
         };
         const openPicker = () => {
-            if (typeof input.showPicker === 'function' && !input.disabled) {
-                try { input.showPicker(); } catch (_) { }
+            if (typeof input.showPicker !== 'function' || input.disabled) return false;
+            try {
+                input.showPicker();
+                return true;
+            } catch {
+                return false;
             }
         };
 
         input.addEventListener('input', sync);
         input.addEventListener('change', sync);
         input.addEventListener('click', openPicker);
+        // Some browsers scroll a page instead of opening the calendar on a long form.
+        input.addEventListener('keydown', event => {
+            if (event.key === 'ArrowDown' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+                && openPicker()) event.preventDefault();
+        });
         window.addEventListener('pageshow', refreshClock);
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) refreshClock();
@@ -3817,17 +3998,30 @@ interface Window {
         });
     }
 
+    // When the keyboard displaces the action bar after focus settles, the
+    // measurement name can slip behind its section heading.
+    window.addEventListener('lwc:flow-dock-change', () => {
+        if (!document.documentElement.classList.contains('flow-input-keyboard-open')) return;
+        const input = document.activeElement;
+        if (input instanceof HTMLInputElement && input.closest('.biomarker-card')) {
+            ensureBioageControlVisible(input);
+        }
+    });
+
+    function isDateControl(input: EventTarget | null): input is HTMLInputElement | HTMLSelectElement {
+        return (input instanceof HTMLInputElement || input instanceof HTMLSelectElement)
+            && input.matches('#dob-year, #dob-month, #dob-day, #blood-draw-date')
+            && !!input.closest('form.bioageform');
+    }
+
     // This module blocks parsing before the form. Capture date focus from the
     // first interactive frame, independently of the later instrument setup.
     document.addEventListener('focus', event => {
-        const input = event.target;
-        if (!(input instanceof HTMLInputElement || input instanceof HTMLSelectElement)
-            || !input.matches('#dob-year, #dob-month, #dob-day, #blood-draw-date')
-            || !input.closest('form.bioageform')) return;
-        ensureBioageControlVisible(input, true);
+        if (isDateControl(event.target)) ensureBioageControlVisible(event.target, true);
     }, true);
 
     window.LwcBioageFlow = {
+        bindLabAccess,
         beginCalculation,
         flushLiveInstrument,
         bindLiveInstrument,

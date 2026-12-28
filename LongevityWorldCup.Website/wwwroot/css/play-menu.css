@@ -2099,9 +2099,15 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     position: relative;
     grid-area: 1 / 1;
     align-self: end;
+    /* Give the rank its own line when its focus ring would overlap the name. */
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: max(8px, 0.25em);
     z-index: 2;
     margin: 0;
-    padding: 0.75rem 1rem;
+    padding: 0.5rem 1rem;
     border-radius: 0 0 8px 8px;
     background: linear-gradient(to top, rgba(6, 12, 18, 0.94), rgba(6, 12, 18, 0.82));
     color: #ffffff;
@@ -2123,6 +2129,138 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     margin-bottom: 1rem;
 }
 
+/* The card is the way into the athlete's own profile. Its link lies under the
+   portrait, so a mark on the picture keeps its own press; presses on the face
+   and the name pass through to it. The chevron says so where nothing hovers. */
+.play-dashboard-card > .play-dashboard-profile {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+}
+
+/* The page-level ring is disabled in forced colours. The link's own
+   outline would be clipped by the portrait, so draw above it instead. */
+:root:not([data-lwc-ring]) .play-dashboard-card:has(> .play-dashboard-profile:focus-visible)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    border-radius: inherit;
+    outline: 3px solid var(--primary-color-bright);
+    outline-offset: -4px;
+    pointer-events: none;
+}
+
+@media (forced-colors: active) {
+    :root:not([data-lwc-ring]) .play-dashboard-card:has(> .play-dashboard-profile:focus-visible)::before {
+        border: 2px solid Canvas;
+        outline-color: Highlight;
+        outline-offset: -5px;
+    }
+}
+
+.play-dashboard-profile[aria-busy] {
+    cursor: progress;
+}
+
+.play-dashboard-card:has(> .play-dashboard-profile[aria-busy]) .play-dashboard-open::before {
+    content: "\f1ce";
+}
+
+.play-dashboard-card:has(> .play-dashboard-profile[href]) > .athlete-picture-frame {
+    z-index: 1;
+    pointer-events: none;
+}
+
+.play-dashboard-title > .play-dashboard-open {
+    position: absolute;
+    top: 50%;
+    /* Inside the caption's own side padding, so the name keeps its width. */
+    right: 0.4rem;
+    font-size: 0.56em;
+    line-height: 1;
+    opacity: 0.8;
+    translate: 0 -50%;
+    pointer-events: none;
+}
+
+/* The rank in the profile's own form: a quiet scoreboard figure after the
+   name, leading to the athlete's row on the board. */
+.play-dashboard-title > .play-dashboard-rank {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: max(44px, 4.2em);
+    min-height: max(44px, 1.9em);
+    padding-inline: 0.2em;
+    border-radius: 6px;
+    color: rgba(255, 255, 255, 0.68);
+    font-family: Orbitron, Roboto, sans-serif;
+    font-size: 0.66em;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    text-decoration: none;
+    pointer-events: auto;
+}
+
+.play-dashboard-rank::before {
+    content: "(" attr(data-rank) ")";
+}
+
+.play-dashboard-rank:not([href]) {
+    visibility: hidden;
+}
+
+.play-dashboard-card > .result-wait-mark {
+    min-height: 44px;
+    max-width: calc(100% - 1.4rem);
+}
+
+.play-dashboard-card > .result-wait-mark time {
+    white-space: normal;
+}
+
+.play-dashboard-rank:is(:hover, :focus-visible) {
+    color: #ffffff;
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.25em;
+}
+
+.play-dashboard-card:has(> .play-dashboard-profile[data-lwc-pressed]) .athlete-picture-frame img {
+    filter: brightness(0.9);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    :root:not([data-lwc-input="touch"]) .play-dashboard-card:has(> .play-dashboard-profile:hover) .athlete-picture-frame img {
+        scale: 1.035;
+    }
+
+    :root:not([data-lwc-input="touch"]) .play-dashboard-card:has(> .play-dashboard-profile:hover) .play-dashboard-open {
+        opacity: 1;
+        translate: 0.25em -50%;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .play-dashboard-card:has(> .play-dashboard-profile[href]) .athlete-picture-frame img,
+    .play-dashboard-title > .play-dashboard-open {
+        transition: scale 240ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            translate 200ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            opacity 200ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            filter 90ms var(--lwc-ease-standard, ease);
+    }
+
+    :root[data-lwc-touch] .play-dashboard-card:has(> .play-dashboard-profile[data-lwc-pressed]) {
+        scale: 0.985;
+        transition: scale var(--lwc-motion-press, 90ms) var(--lwc-ease-standard, ease);
+    }
+}
+
 /* Keep "Change athlete" on one line in the inline action grid. */
 @media (min-width: 761px) {
     .play-dashboard-actions:not(.flow-action-stack--docked) #playDashboardBackBtn {
@@ -2137,7 +2275,33 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
 @media (min-width: 640px) and (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
     .play-dashboard-card .play-dashboard-title {
         font-size: 1.15rem;
-        padding: 0.55rem 0.6rem;
+    }
+}
+
+@media (max-width: 760px), (max-height: 599px) {
+    .play-dashboard-card {
+        container: play-portrait / inline-size;
+    }
+
+    .play-dashboard-card.has-result-wait .play-dashboard-title {
+        margin-top: 4.5rem;
+    }
+
+    /* Long names and enlarged text can need more than a square. Keep
+       the face at the top and let the caption extend the card. */
+    @container play-portrait (max-width: 14em) {
+        .play-dashboard-card .athlete-picture-frame {
+            min-height: 100%;
+        }
+
+        .play-dashboard-card .athlete-picture-frame img.illustration {
+            object-position: top;
+        }
+
+        .play-dashboard-card .play-dashboard-title,
+        .play-dashboard-card.has-result-wait .play-dashboard-title {
+            margin-top: max(4.5rem, 80cqw);
+        }
     }
 }
 
@@ -4045,6 +4209,13 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
    ========================================================================== */
 .play-dashboard-panel:not([hidden]) .athlete-picture-frame {
     max-height: var(--stage-fit, none);
+}
+
+/* Reserve the header and gaps above the dock, even when commands wrap. */
+@media (max-height: 480px) and (orientation: landscape) {
+    .flow-action-dock-active .play-dashboard-panel {
+        --stage-fit: max(120px, 100dvh - var(--flow-action-dock-height) - 86px);
+    }
 }
 
 .play-dashboard-panel.is-stage-fitted:not([hidden]) .athlete-picture-frame img.illustration[data-stage-square] {

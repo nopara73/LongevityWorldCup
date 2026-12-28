@@ -100,17 +100,25 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
                 scrollBy({ top: link.getBoundingClientRect().top - bottom - 28, behavior: 'instant' });
             }
             """);
-        await page.Keyboard.PressAsync("ArrowUp");
-        Assert.True(await current.EvaluateAsync<bool>("""
+        // A scroll event can dismiss a misplaced preview before Playwright
+        // regains control. Check the link at the end of keydown as well.
+        await using var check = await current.EvaluateHandleAsync("""
             from => {
-                const link = from.closest('tr').previousElementSibling.querySelector('a.athlete-name');
-                if (!link || document.activeElement !== link) return false;
-                const rect = link.getBoundingClientRect();
-                const cells = link.closest('table').querySelectorAll('thead th');
-                return Array.from(cells).every(cell => cell.getBoundingClientRect().bottom <= rect.top + 1)
-                    && link.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+                function visible() {
+                    const link = from.closest('tr').previousElementSibling.querySelector('a.athlete-name');
+                    if (!link || document.activeElement !== link) return false;
+                    const rect = link.getBoundingClientRect();
+                    const cells = link.closest('table').querySelectorAll('thead th');
+                    return Array.from(cells).every(cell => cell.getBoundingClientRect().bottom <= rect.top + 1)
+                        && link.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+                }
+                let visibleOnKey = false;
+                window.addEventListener('keydown', () => { visibleOnKey = visible(); }, { once: true });
+                return () => visibleOnKey && visible();
             }
-            """));
+            """);
+        await page.Keyboard.PressAsync("ArrowUp");
+        Assert.True(await check.EvaluateAsync<bool>("test => test()"));
     }
 
     [Fact]
@@ -517,14 +525,26 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await Assertions.Expect(row.Locator(".athlete-name")).ToBeFocusedAsync();
     }
 
-    [Fact]
-    public async Task ShortRowPreview_FitsAboveTheFocusedNameWithDoubleSizeText()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ShortRowPreview_FitsAboveTheFocusedNameWithDoubleSizeText(bool includeHistory)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 390, Height = 844 },
             HasTouch = true, IsMobile = true, ReducedMotion = ReducedMotion.Reduce
         });
+        if (includeHistory)
+        {
+            await RouteAthleteFixtureAsync(context, athletes =>
+            {
+                var athlete = athletes.Single(a => (string?)a!["Name"] == "Max")!;
+                athlete["CrowdAge"] = 41;
+                athlete["CrowdCount"] = 120;
+                athlete["Placements"] = new System.Text.Json.Nodes.JsonArray(8, 8, 8, 8);
+            });
+        }
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
@@ -539,6 +559,13 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await Assertions.Expect(name).ToBeFocusedAsync();
         var peek = page.Locator("#leaderboard-peek");
         await Assertions.Expect(peek).ToBeVisibleAsync();
+        if (includeHistory)
+        {
+            await Assertions.Expect(peek.Locator(".lb-peek-crowd")).ToBeVisibleAsync();
+            await Assertions.Expect(peek.Locator(".lb-peek-history")).ToBeVisibleAsync();
+        }
+        Assert.True(await peek.EvaluateAsync<bool>("p => [...p.querySelectorAll('a, button')].every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44)"),
+            "Every preview control needs a full touch target.");
         Assert.True(await peek.EvaluateAsync<bool>("p => p.scrollHeight <= p.clientHeight + 1 && p.scrollWidth <= p.clientWidth + 1"),
             "A short preview should fit without scrolling at twice the text size.");
     }

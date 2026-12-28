@@ -26,13 +26,10 @@ public sealed class InstagramAnnouncementImageService(
     private static readonly Color Ink = Color.ParseHex("11151b");
     private static readonly Color Teal = Color.ParseHex("2dd4bf");
     private static readonly Color Muted = Color.ParseHex("c9d1da");
-    private readonly FontCollection _fonts = new();
+    private readonly SocialCardFonts _fonts = new(environment.WebRootPath);
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private FontFamily? _bold;
-    private FontFamily? _regular;
 
-    public bool IsConfigured => File.Exists(Asset("fonts", "Poppins-Regular.ttf"))
-        && File.Exists(Asset("fonts", "Poppins-Bold.ttf")) && File.Exists(Asset("HdLogo.png"));
+    public bool IsConfigured => _fonts.Exist && File.Exists(Asset("HdLogo.png"));
 
     internal async Task<MemoryStream> RenderAsync(InstagramVisual visual, CancellationToken ct = default, string? artworkPath = null)
     {
@@ -55,8 +52,6 @@ public sealed class InstagramAnnouncementImageService(
                 return await RenderCardAsync(card, ct);
             }
             artworkPath ??= visual.Artwork?.FullPath(environment.WebRootPath);
-            _bold ??= _fonts.Add(Asset("fonts", "Poppins-Bold.ttf"));
-            _regular ??= _fonts.Add(Asset("fonts", "Poppins-Regular.ttf"));
             using var image = new Image<Rgba32>(Width, Height, Ink);
             image.Mutate(x =>
             {
@@ -68,7 +63,7 @@ public sealed class InstagramAnnouncementImageService(
             image.Mutate(x =>
             {
                 x.DrawImage(logo, new Point(80, 34), 1f);
-                x.DrawText("LONGEVITY\nWORLD CUP", _bold.Value.CreateFont(25, FontStyle.Bold), Color.White, new PointF(172, 31));
+                x.DrawText("LONGEVITY\nWORLD CUP", _fonts.Bold.CreateFont(25, FontStyle.Bold), Color.White, new PointF(172, 31));
             });
 
             var y = 240f;
@@ -92,27 +87,27 @@ public sealed class InstagramAnnouncementImageService(
             if (hasHero) y = 650f;
 
             // The headline has priority. Supporting detail can continue in the caption.
-            var headline = Fit(visual.Headline, _bold.Value, 82f, 46f, Height - y - 220f, truncate: false);
+            var headline = Fit(visual.Headline, _fonts.Bold, 82f, 46f, Height - y - 220f, truncate: false);
             if (!hasHero)
             {
                 var detailHeight = string.IsNullOrWhiteSpace(visual.Details) ? 0
-                    : Fit(visual.Details, _regular.Value, 40, 36, 360, truncate: true).Height + 44;
+                    : Fit(visual.Details, _fonts.Regular, 40, 36, 360, truncate: true).Height + 44;
                 y = Math.Max(y, (Height - headline.Height - detailHeight) / 2f);
             }
             image.Mutate(x => x.DrawText(Options(headline.Font, y), headline.Text, Color.White));
             y += headline.Height + 44f;
             if (!string.IsNullOrWhiteSpace(visual.Details) && y < Height - 250)
             {
-                var details = Fit(visual.Details, _regular.Value, 40f, 36f, Height - y - 180f, truncate: true);
+                var details = Fit(visual.Details, _fonts.Regular, 40f, 36f, Height - y - 180f, truncate: true);
                 image.Mutate(x => x.DrawText(Options(details.Font, y), details.Text, Muted));
             }
             if (!string.IsNullOrWhiteSpace(visual.Address))
             {
-                var font = _regular.Value.CreateFont(28);
-                var address = ImageTextLayout.EllipsizeToWidth(visual.Address, font, 920);
-                image.Mutate(x => x.DrawText(address, font, Teal, new PointF(80, Height - 140)));
+                var font = _fonts.Regular.CreateFont(28);
+                var address = ImageTextLayout.EllipsizeToWidth(visual.Address, font, 920, _fonts.Fallbacks);
+                image.Mutate(x => x.DrawText(_fonts.Text(font, new PointF(80, Height - 140)), address, Teal));
             }
-            image.Mutate(x => x.DrawText("longevityworldcup.com", _regular.Value.CreateFont(26), Muted, new PointF(80, Height - 70)));
+            image.Mutate(x => x.DrawText("longevityworldcup.com", _fonts.Regular.CreateFont(26), Muted, new PointF(80, Height - 70)));
             if (visual.Artwork?.QrAssetPath is { } qrAsset)
             {
                 using var qr = await ImageInput.LoadAsync<Rgba32>(IOPath.Combine(environment.WebRootPath, qrAsset), ct);
@@ -172,48 +167,101 @@ public sealed class InstagramAnnouncementImageService(
 
     private (Font Font, string Text, float Height) Fit(string text, FontFamily family, float start, float min, float maxHeight, bool truncate)
     {
-        // Do not silently clip or shrink the announcement to unreadable type.
-        text = WithoutMissingDecorations(text, family.CreateFont(start));
-        var rendered = text;
-        for (var size = start; size >= min; size -= 2)
+        var style = truncate ? FontStyle.Regular : FontStyle.Bold;
+        text = WithoutMissingDecorations(text, family.CreateFont(start, style));
+        var fallback = family.CreateFont(min, style);
+        var options = Options(fallback, 0);
+        const int excerptLimit = 400;
+
+        // Very long captions are expensive to shape. A prefix that already
+        // overflows at the smallest size rules out the entire paragraph.
+        var checkPrefix = truncate && text.Length > 2 * excerptLimit;
+        var tooTall = checkPrefix && TextMeasurer.MeasureSize(InstagramPost.Truncate(text, excerptLimit)[..^1], options).Height > maxHeight;
+        if (!tooTall)
         {
-            var font = family.CreateFont(size, truncate ? FontStyle.Regular : FontStyle.Bold);
-            var height = TextMeasurer.MeasureSize(rendered, Options(font, 0)).Height;
-            if (height <= maxHeight) return (font, rendered, height);
+            for (var size = start; size >= min; size -= 2)
+            {
+                var font = family.CreateFont(size, style);
+                var height = TextMeasurer.MeasureSize(text, Options(font, 0)).Height;
+                if (height <= maxHeight) return (font, text, height);
+            }
         }
-        var fallback = family.CreateFont(min, truncate ? FontStyle.Regular : FontStyle.Bold);
+
         if (!truncate)
             throw new InvalidOperationException("The Instagram headline needs a shorter visual summary.");
-        var limit = Math.Min(text.Length, 400);
-        do
+
+        // Search the same ten-character steps, keeping complete text elements.
+        var limit = Math.Min(text.Length, excerptLimit);
+        if (!tooTall && text.Length > limit)
         {
-            rendered = InstagramPost.Truncate(text, limit);
-            if (TextMeasurer.MeasureSize(rendered, Options(fallback, 0)).Height <= maxHeight)
-                return (fallback, rendered, TextMeasurer.MeasureSize(rendered, Options(fallback, 0)).Height);
-            limit -= 10;
-        } while (limit > 0);
-        return (fallback, "", 0);
+            var excerpt = InstagramPost.Truncate(text, limit);
+            var height = TextMeasurer.MeasureSize(excerpt, options).Height;
+            if (height <= maxHeight) return (fallback, excerpt, height);
+        }
+
+        var low = 1;
+        var high = (limit - 1) / 10;
+        var best = (fallback, "", 0f);
+        while (low <= high)
+        {
+            var step = low + (high - low) / 2;
+            var excerpt = InstagramPost.Truncate(text, limit - step * 10);
+            var height = TextMeasurer.MeasureSize(excerpt, options).Height;
+            if (height <= maxHeight)
+            {
+                best = (fallback, excerpt, height);
+                high = step - 1;
+            }
+            else low = step + 1;
+        }
+        return best;
     }
 
-    private static string WithoutMissingDecorations(string text, Font font)
+    private string WithoutMissingDecorations(string text, Font font)
     {
-        // Keep names and words intact; omit unsupported emoji rather than draw missing-glyph boxes.
-        var result = new StringBuilder();
-        foreach (var rune in text.EnumerateRunes())
+        static bool HasGlyph(Font face, Rune rune) =>
+            face.TryGetGlyphs(new CodePoint(rune.Value), out var glyphs)
+            && glyphs.Any(glyph => glyph.GlyphMetrics.GlyphId != 0);
+
+        var fallbacks = _fonts.Fallbacks.Select(family => family.CreateFont(font.Size)).ToArray();
+        var supported = new Dictionary<Rune, bool>();
+        bool MissingDecoration(ReadOnlySpan<char> element)
         {
-            if (rune.Value is 0xFE0E or 0xFE0F or 0x200D) continue;
-            var decoration = Rune.GetUnicodeCategory(rune) is UnicodeCategory.OtherSymbol or UnicodeCategory.ModifierSymbol;
-            if (decoration && (!font.TryGetGlyphs(new CodePoint(rune.Value), out var glyphs)
-                || glyphs.All(glyph => glyph.GlyphMetrics.GlyphId == 0))) continue;
-            result.Append(rune);
+            foreach (var rune in element.EnumerateRunes())
+            {
+                if (Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.OtherSymbol or UnicodeCategory.ModifierSymbol))
+                    continue;
+                if (!supported.TryGetValue(rune, out var visible))
+                    supported[rune] = visible = HasGlyph(font, rune) || fallbacks.Any(face => HasGlyph(face, rune));
+                if (!visible) return true;
+            }
+            return false;
+        }
+
+        // Keep names intact. When a decoration is missing, also omit any
+        // attached variation selector or joiner so it cannot affect adjacent text.
+        var result = new StringBuilder(text.Length);
+        for (var start = 0; start < text.Length;)
+        {
+            var length = StringInfo.GetNextTextElementLength(text, start);
+            var element = text.AsSpan(start, length);
+            start += length;
+            if (MissingDecoration(element)) continue;
+            if (element is " " && result.Length > 0 && result[^1] == ' ') continue;
+            result.Append(element);
         }
         return result.ToString().Trim();
     }
 
-    private static RichTextOptions Options(Font font, float y) => new(font)
+    private RichTextOptions Options(Font font, float y) => new(font)
     {
-        Origin = new PointF(80, y), WrappingLength = 920, LineSpacing = 1.15f,
-        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
+        Origin = new PointF(80, y),
+        WrappingLength = 920,
+        LineSpacing = 1.15f,
+        FallbackFontFamilies = _fonts.Fallbacks,
+        WordBreaking = WordBreaking.BreakWord,
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Top
     };
 
     private bool DrawPlatform(Image<Rgba32> image, string platform)
@@ -253,9 +301,9 @@ public sealed class InstagramAnnouncementImageService(
             photo.Mutate(x => x.AutoOrient().Resize(new ResizeOptions { Size = new Size(360, 360), Mode = ResizeMode.Crop }));
             var x = portraits.Length == 1 ? 360 : 160 + index * 400;
             image.Mutate(ctx => ctx.DrawImage(photo, new Point(x, 230), 1f));
-            var labelFont = _regular!.Value.CreateFont(24);
-            var label = ImageTextLayout.EllipsizeToWidth(portraits[index].Name, labelFont, 360);
-            image.Mutate(ctx => ctx.DrawText(label, labelFont, Muted, new PointF(x, 605)));
+            var labelFont = _fonts.Regular.CreateFont(24);
+            var label = ImageTextLayout.EllipsizeToWidth(portraits[index].Name, labelFont, 360, _fonts.Fallbacks);
+            image.Mutate(ctx => ctx.DrawText(_fonts.Text(labelFont, new PointF(x, 605)), label, Muted));
         }
         return portraits.Length > 0;
     }
@@ -268,8 +316,7 @@ public sealed class InstagramAnnouncementImageService(
             deadline.CancelAfter(TimeSpan.FromSeconds(8));
             using var response = await http.CreateClient().GetAsync($"https://i.ytimg.com/vi/{Uri.EscapeDataString(videoId)}/hqdefault.jpg", HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode) return false;
-            await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
-            using var thumbnail = await ImageInput.LoadAsync<Rgba32>(stream, deadline.Token);
+            using var thumbnail = await ImageInput.LoadRemoteThumbnailAsync(response.Content, deadline.Token);
             thumbnail.Mutate(x => x.Resize(new ResizeOptions { Size = new Size(760, 390), Mode = ResizeMode.Max }));
             image.Mutate(x => x.DrawImage(thumbnail, new Point((Width - thumbnail.Width) / 2, 230), 1f));
             return true;

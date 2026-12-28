@@ -68,7 +68,7 @@ public static class AiDiscoveryCatalog
             if (extended) sb.AppendLine("  " + view.Rules);
         }
         sb.AppendLine("\n## Athlete summaries and dates\n");
-        sb.AppendLine($"Each athlete in the leaderboard facts links to an individual summary at {Site}/ai/athlete/{{canonical-athlete-slug}}.md, with its canonical HTML profile, current ranks, qualification, and public test history.");
+        sb.AppendLine($"Each athlete in the [leaderboard facts]({Resources["leaderboardFacts"]}) links to an individual summary at `{Site}/ai/athlete/{{canonical-athlete-slug}}.md`, with its canonical HTML profile, current ranks, qualification, and public test history.");
         sb.AppendLine("Test dates, public announcement dates, current-age evaluation dates, and observed content-change dates have different meanings. Unknown values are explicit. Current leaders are not completed-season winners; use the historical records for those results.");
         sb.AppendLine("The public Event feed includes all website-visible history, including profile-only accepted results (Type 13). Exclude Type 13 from shared highlights. Social-only and hidden Events are omitted. OpenAPI documents every Event type, payload token, and date meaning.");
         sb.AppendLine("\n## Retrieval notes\n");

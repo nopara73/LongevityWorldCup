@@ -367,7 +367,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                 const { buildBiomarkerHistory, renderBiomarkerHistory } = window.analyticsTest;
                 const athlete = { Name: 'Synthetic history', DateOfBirth: { Year: 1980, Month: 1, Day: 1 }, Biomarkers: [
                     { Date: '2026-04-01', AlbGL: 50, GluMmolL: 5 },
-                    { Date: 'invalid', AlbGL: 999 },
+                    { Date: 'invalid', AlbGL: 999 }, { Date: '1979-12-31', AlbGL: 1001 },
                     { Date: '2026-01-01', AlbGL: 66, CrpMgL: 0 },
                     { Date: '2026-02-30', AlbGL: 1000 },
                     { Date: '2026-04-01', AlbGL: 49, GluMgDl: 180 },

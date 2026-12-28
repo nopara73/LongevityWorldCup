@@ -28,6 +28,12 @@ public static class CustomEventSocialComposer
     internal static string GetPostUrl(string eventId, string rawText, bool includeEventUrl) =>
         CustomEventMarkup.GetSingleHyperlink(rawText) ?? (includeEventUrl ? BuildEventUrl(eventId) : string.Empty);
 
+    internal static CustomEventSocialPlan BuildBlueskyPlan(string eventId, string rawText, Func<string, string> resolveName, bool includeEventUrl) =>
+        BuildPlan(eventId, rawText, BlueskyPost.MaxGraphemes, resolveName, includeEventUrl, BlueskyPost.Count, BlueskyPost.Truncate);
+
+    internal static CustomEventSocialPlan BuildMastodonPlan(string eventId, string rawText, Func<string, string> resolveName, bool includeEventUrl) =>
+        BuildPlan(eventId, rawText, MastodonPost.MaxCharacters, resolveName, includeEventUrl, MastodonPost.Count, MastodonPost.Truncate);
+
     internal static CustomEventSocialPlan BuildThreadsPlan(string eventId, string rawText, Func<string, string> resolveMention, bool includeEventUrl) =>
         BuildPlan(eventId, CustomEventArtwork.ApplyCreditMention(rawText, SocialPlatform.Threads), 500, resolveMention, includeEventUrl);
 

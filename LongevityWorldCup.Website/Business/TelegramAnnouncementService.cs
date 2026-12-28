@@ -42,11 +42,7 @@ public sealed class TelegramAnnouncementService(
         var customDue = candidates.Any(c => c.Event.Type == EventType.CustomEvent && c.FirstAttemptAtUtc is null);
         var cutoff = now - QuietPeriod;
         bool? onCooldown = null;
-        var directory = athletes.GetAthletesForX();
-        messageComposer.SetAthletesForThreads(directory);
-        var names = directory.ToDictionary(athlete => athlete.Slug, athlete => athlete.Name, StringComparer.OrdinalIgnoreCase);
-        string ResolveName(string slug) => names.TryGetValue(slug, out var name) && !string.IsNullOrWhiteSpace(name)
-            ? name : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(slug.Replace('_', ' ').Replace('-', ' '));
+        var directory = athletes.GetSocialDirectory();
 
         foreach (var candidate in candidates)
         {
@@ -91,7 +87,7 @@ public sealed class TelegramAnnouncementService(
                 var json = candidate.RecordJson;
                 if (json is null)
                 {
-                    var post = await BuildRequestAsync(item, ResolveName, ct);
+                    var post = await BuildRequestAsync(item, directory, ct);
                     if (string.IsNullOrWhiteSpace(post.Text))
                     {
                         deliveries.Skip(Platform, item.Id, SocialEventSkipReason.EmptyMessage.ToString(), now);
@@ -146,20 +142,20 @@ public sealed class TelegramAnnouncementService(
         log.LogError("Telegram Event {EventId} needs review because its delivery could not be confirmed ({Reason})", eventId, reason);
     }
 
-    private async Task<TelegramPostRequest> BuildRequestAsync(EventItem item, Func<string, string> resolveName, CancellationToken ct)
+    private async Task<TelegramPostRequest> BuildRequestAsync(EventItem item, SocialAthleteDirectory directory, CancellationToken ct)
     {
         if (item.Type == EventType.CustomEvent)
         {
-            var plan = BuildCustomPlan(item, resolveName);
+            var plan = BuildCustomPlan(item, directory.DisplayName);
             if (plan.Mode == CustomEventPostMode.Text) return new(plan.PostText);
             // Keep Telegram's image separate from other channels' mention resolution and layout.
-            var asset = await images.RenderAsync(item.Id + "-telegram", item.Text, resolveName, ct,
+            var asset = await images.RenderAsync(item.Id + "-telegram", item.Text, directory.DisplayName, ct,
                 useLinkedArtwork: plan.Mode == CustomEventPostMode.Artwork)
                 ?? throw new InvalidOperationException("Telegram announcement image rendering is unavailable.");
             return new(plan.PostText, asset.PublicUrl);
         }
 
-        var text = messageComposer.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite, resolveName) ?? "";
+        var text = messageComposer.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite, directory, directory.DisplayName) ?? "";
         if (text.Length <= CaptionLength && item.Type == EventType.AthleteCountMilestone
             && EventHelpers.TryExtractAthleteCount(item.Text, out var count) && memes.TryGetMeme(count, out var meme))
             return new(text, meme.PublicUrl);

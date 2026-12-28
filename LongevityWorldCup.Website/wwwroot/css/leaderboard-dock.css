@@ -53,13 +53,13 @@
 
 /* Native keyboard scrolling needs the same space on phones, where
    the page itself already reserves the compact toolbar's height. */
-main[data-leaderboard-page="full"] #athleteLeaderboard tbody :is(a, button, [tabindex]) {
+main[data-leaderboard-page="full"] #athleteLeaderboard :is(tbody, tfoot) :is(a, button, [tabindex]) {
     scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + var(--lb-focus-head-height, var(--leaderboard-head-height, 52px)) + 8px);
 }
 main[data-leaderboard-page="full"] #athleteLeaderboard > .flag-leaderboard :is(a, button, summary, [tabindex]) {
     scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + 8px);
 }
-main[data-leaderboard-page="full"] #athleteLeaderboard .flag-section-heading ~ * :is(a, button, summary, [tabindex]) {
+main[data-leaderboard-page="full"] #athleteLeaderboard :where(.flag-section-heading) ~ .flag-team :is(a, button, summary, [tabindex]) {
     scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + max(37px, 3.5rem) + 8px);
 }
 

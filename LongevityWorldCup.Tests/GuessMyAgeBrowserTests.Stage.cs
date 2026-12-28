@@ -772,6 +772,7 @@ public sealed class GuessMyAgeStageBrowserTests(
         if (width == 320) await entry.TapAsync();
         await page.Keyboard.TypeAsync("37");
         await page.Keyboard.PressAsync("ArrowLeft");
+        if (width == 320) await PhoneKeyboardTapBrowserTests.AssertAboveKeyboardAsync(entry);
         await page.SetViewportSizeAsync(width, shortHeight);
         await Assertions.Expect(entry).ToBeFocusedAsync();
         await Assertions.Expect(entry).ToBeInViewportAsync(new() { Ratio = 1 });

@@ -19,9 +19,12 @@
            reveal banner with their portrait on its lower edge, their name as
            the card's title, the fields, then the journey's muted foot band.
            A changed portrait or field wears the accent until it is restored. */
-        .edit-profile-main {
+        .edit-profile-main, body > .edit-profile-actions {
             --edit-page-pad: var(--space-5, 1.5rem);
             --edit-card-pad: clamp(16px, 4vw, 28px);
+        }
+
+        .edit-profile-main {
             --edit-card-radius: var(--lwc-radius-lg, 12px);
             --edit-portrait-size: 112px;
             --edit-portrait-overhang: 48px;
@@ -374,22 +377,6 @@
                 position: static;
                 transform: none;
             }
-
-            .edit-profile-main .autocomplete-items.lwc-flag-suggestions > .autocomplete-item {
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 0.35rem;
-                padding-inline: 0.35rem;
-            }
-
-            .edit-profile-main .autocomplete-items.lwc-flag-suggestions .lwc-flag-name {
-                width: 100%;
-            }
-
-            .edit-profile-main .autocomplete-items.lwc-flag-suggestions .lwc-flag-share {
-                left: 0.35rem;
-                right: 0.35rem;
-            }
         }
 
         /* Restore controls: quiet circles that return a value to its original. */
@@ -554,7 +541,7 @@
             overflow-y: auto;
             box-shadow: var(--lwc-shadow-md);
             box-sizing: border-box;
-            z-index: 9999;
+            z-index: 3; /* Above nearby fields, below the pinned commands. */
             scrollbar-width: thin;
             scrollbar-color: rgba(96, 125, 139, 0.45) transparent;
             overscroll-behavior: contain;
@@ -733,6 +720,10 @@
         .profile-draft button:focus-visible { outline: 2px solid var(--lwc-accent); outline-offset: 2px; }
         .profile-draft[hidden], .profile-draft [hidden] { display: none; }
 
+        .edit-profile-actions {
+            container: profile-actions / inline-size;
+        }
+
         .edit-profile-actions:not(.flow-action-stack--docked) {
             display: flex;
             flex-direction: row;
@@ -757,8 +748,9 @@
             flex-wrap: wrap;
             align-items: stretch;
             justify-content: space-between;
-            gap: 0.75rem;
-            padding-inline: calc(max(1rem, env(safe-area-inset-left, 0px)) + 1px + clamp(16px, 4vw, 28px));
+            gap: min(0.75rem, 8px);
+            padding-block: min(0.55rem, 10px) calc(min(0.55rem, 10px) + env(safe-area-inset-bottom));
+            padding-inline: calc(max(var(--edit-page-pad), (100% - 640px) / 2) + 1px + var(--edit-card-pad));
             border-top: 1px solid var(--lwc-border, #d7e0e6);
             background: var(--lwc-surface-muted, #eef2f5);
         }
@@ -786,14 +778,14 @@
         :is(.edit-profile-actions:not(.flow-action-stack--docked), body > .edit-profile-actions.flow-action-stack--docked, body > .edit-profile-actions.flow-action-stack.flow-action-stack--docked.flow-action-stack--back-primary-action) > .back-button.flow-action--icon-left {
             flex: 0 0 auto !important;
             order: 1;
-            width: 8.5rem !important;
+            width: var(--edit-back-width, 8.5rem) !important;
             min-width: 0 !important;
             max-width: 100% !important;
             margin: 0 !important;
             align-self: stretch;
             justify-content: center;
             gap: 0.5em;
-            padding-inline: 1.35rem !important;
+            padding-inline: var(--edit-back-pad, 1.35rem) !important;
             background: var(--lwc-surface, #fff);
         }
 
@@ -855,27 +847,47 @@
         /* Phones: the card within the page gutter; the band's actions line up
            with the fields. */
         @media (max-width: 640px) {
+            .edit-profile-main, body > .edit-profile-actions {
+                --edit-page-pad: max(min(1rem, 5vw), env(safe-area-inset-left), env(safe-area-inset-right));
+            }
+
             .edit-profile-main {
-                --edit-page-pad: max(1rem, env(safe-area-inset-left, 0px));
                 padding-top: 0.75rem;
             }
         }
 
         @media (max-width: 760px) {
-            :is(body > .edit-profile-actions.flow-action-stack.flow-action-stack--docked, body > .edit-profile-actions.flow-action-stack.flow-action-stack--docked.flow-action-stack--back-primary-action) {
-                padding-inline: calc(max(1rem, env(safe-area-inset-left, 0px)) + 1px + clamp(16px, 4vw, 28px));
+            .edit-profile-actions {
+                --edit-back-width: 6.5rem;
+                --edit-back-pad: 1rem;
             }
 
-            /* Submit takes its own row once Back would squeeze its words. */
             :is(.edit-profile-actions:not(.flow-action-stack--docked), body > .edit-profile-actions.flow-action-stack--docked, body > .edit-profile-actions.flow-action-stack.flow-action-stack--docked.flow-action-stack--back-primary-action) > .flow-action {
                 flex: 1 1 8rem;
                 min-height: 48px;
                 font-size: 1rem;
             }
+        }
 
-            :is(.edit-profile-actions:not(.flow-action-stack--docked), body > .edit-profile-actions.flow-action-stack--docked, body > .edit-profile-actions.flow-action-stack.flow-action-stack--docked.flow-action-stack--back-primary-action) > .back-button.flow-action--icon-left {
-                width: 6.5rem !important;
-                padding-inline: 1rem !important;
+        /* Let the words set the width before wrapping either action. */
+        @container profile-actions (max-width: 15rem) {
+            .edit-profile-actions > .back-button {
+                --edit-back-width: auto;
+                --edit-back-pad: 4px;
+            }
+
+            .edit-profile-actions #submitButton {
+                flex: 1 1 min-content;
+                padding: 8px 4px;
+            }
+
+            .edit-profile-actions #submitButton > i,
+            .edit-profile-actions .back-button > i {
+                display: none;
+            }
+
+            .edit-profile-actions .profile-change-count {
+                margin-left: 0;
             }
         }
 
@@ -1275,7 +1287,7 @@
                         <p id="profileDraftStatus" class="profile-draft-status" role="status" hidden></p>
                     </div>
                     <span id="profileChangesDescription" class="visually-hidden"></span>
-                    <div class="options-container edit-profile-actions flow-action-stack flow-action-stack--hide-disabled-primary" data-flow-dock="overflow" data-flow-dock-inline-back-first>
+                    <div class="options-container edit-profile-actions flow-action-stack flow-action-stack--hide-disabled-primary" data-flow-dock="overflow" data-flow-dock-max-height-ratio="0.5" data-flow-dock-inline-back-first>
                         <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" onclick="window.navigateToFlowDestination('/dashboard')">
                             <i class="fas fa-arrow-left" aria-hidden="true"></i><span class="flow-action__label">Back</span>
                         </button>
@@ -1545,8 +1557,7 @@
 
         setSubmitChangeRequestButton();
 
-        document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
-            await window.modulesReady;
+        window.LwcInitialView.run(async function () {
             originalAthlete = await resolveEditProfileAthlete();
             if (!isValidSelectedAthlete(originalAthlete)) {
                 window.location.replace('/select-athlete');
@@ -1699,7 +1710,7 @@
                 input.addEventListener('keydown', e => {
                     if (e.key === 'Enter' && !e.defaultPrevented && !e.isComposing) {
                         e.preventDefault();
-                        submitButton.click();
+                        if (!e.repeat) submitButton.click();
                     }
                 });
             });
@@ -1870,7 +1881,7 @@
             profileEditorReady = true;
             updateSubmitButtonState();
             if (isValidSelectedAthlete(originalAthlete)) window.LwcInitialView.complete();
-        }));
+        });
 
         function setProfilePictureValue(value, onRestore) {
             const image = document.querySelector('.edit-profile-visual .illustration');
