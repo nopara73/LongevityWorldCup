@@ -347,7 +347,11 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             const main = options.inline && closing ? input.closest("main") : null;
             if (closing && main && window.scrollY > 0 && window.LwcMotion?.enabled()) {
                 const sections = Array.from(main.children).filter(child => child.clientHeight && getComputedStyle(child).position !== "fixed");
-                window.LwcMotion.flip(sections, () => closing.remove());
+                window.LwcMotion.flip(sections, () => {
+                    closing.remove();
+                    // Include the action bar returning to the form in the same layout change.
+                    window.LwcFlowActionDock?.refreshNow?.();
+                });
             } else if (closing && prefersMotion() && closing.isConnected) {
                 // Fade out where it is; the id moves on so a new list can open at once.
                 closing.removeAttribute("id");
