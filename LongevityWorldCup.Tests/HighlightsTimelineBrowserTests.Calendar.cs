@@ -393,7 +393,8 @@ public sealed partial class HighlightsTimelineBrowserTests
                 button.closest('.event-pulse-year').querySelector('button').click();
                 const firstBatch = count();
                 window.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
-                await scheduler.yield();
+                // Resume after the feed's next batch would have run, including in WebKit.
+                await (window.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0)));
                 return firstBatch < 200 && count() === firstBatch;
             }
             """));
