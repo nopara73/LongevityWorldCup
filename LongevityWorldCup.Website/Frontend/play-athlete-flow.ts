@@ -1404,6 +1404,32 @@ function refreshFlowActionDock(): void {
 
 const dashboardCommandKeys = new WeakMap<HTMLElement, string>();
 
+// Back for a retest, an athlete takes the same list to the lab as a newcomer
+// on /join, for the track they compete in. The Pro list covers both clocks.
+function renderDashboardLab(isPro: boolean): void {
+    const slot = document.getElementById("athleteDashboardLab");
+    const card = isPro ? ".play-join-card--pro" : ".play-join-card:not(.play-join-card--pro)";
+    const source = document.querySelector<HTMLElement>(`#joinTrackPanel ${card} .play-join-biomarkers`);
+    if (!slot || !source) return;
+    const track = isPro ? "pro" : "amateur";
+    if (slot.dataset.track === track && slot.childElementCount) return;
+    const block = source.cloneNode(true) as HTMLElement;
+    block.querySelector("details")?.removeAttribute("open");
+    block.querySelectorAll(".is-twin-lit").forEach(item => item.classList.remove("is-twin-lit"));
+    const share = block.querySelector<HTMLElement>(".play-join-biomarkers-share");
+    if (share) {
+        const count = block.querySelector("summary")?.textContent?.trim() ?? "";
+        const names = Array.from(block.querySelectorAll("li"), item => item.textContent?.trim() ?? "");
+        share.dataset.shareTitle = count;
+        share.dataset.shareText = [count, "", ...names].join("\n");
+        share.setAttribute("aria-expanded", "false");
+    }
+    slot.dataset.track = track;
+    slot.classList.toggle("play-dashboard-lab--pro", isPro);
+    slot.replaceChildren(block);
+    slot.hidden = false;
+}
+
 function renderDashboardActions(
     athlete: PlayAthlete,
     options: AthleteDashboardActionsOptions
@@ -1418,6 +1444,7 @@ function renderDashboardActions(
         const goProDiscountResult = !isPro && typeof window.proDiscounts?.buildDiscountBreakdown === "function"
             ? window.proDiscounts.buildDiscountBreakdown(athlete, { isOnLeaderboard: true })
             : null;
+        renderDashboardLab(isPro);
         const freePass = !isPro && window.hasFreePass?.();
         // Back and reopen usually keep the same commands. Recheck the offer,
         // excluding the full athlete record repeated in each badge component.
