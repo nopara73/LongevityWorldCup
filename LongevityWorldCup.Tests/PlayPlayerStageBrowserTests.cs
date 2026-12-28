@@ -238,9 +238,12 @@ public sealed class PlayPlayerStageBrowserTests(
             const title = document.getElementById('athleteDashboardTitle').getBoundingClientRect();
             const docked = actions.classList.contains('flow-action-stack--docked');
             const fitted = panel.style.getPropertyValue('--stage-fit') !== '';
+            const lab = document.getElementById('athleteDashboardLab');
+            const labStyle = lab.hidden ? null : getComputedStyle(lab);
+            const labBlock = labStyle ? lab.offsetHeight + parseFloat(labStyle.marginTop) + parseFloat(labStyle.marginBottom) : 0;
             const inCard = !docked && panel.contains(actions)
                 && actions.getBoundingClientRect().bottom <= innerHeight - 12
-                && document.documentElement.scrollHeight <= innerHeight
+                && document.documentElement.scrollHeight <= innerHeight + labBlock
                 && frame.height >= 120 && Math.abs(title.bottom - frame.bottom) <= 2;
             if (want === 'full') return inCard && !fitted && Math.round(frame.height) === 320;
             if (want === 'docked') return docked && !fitted;

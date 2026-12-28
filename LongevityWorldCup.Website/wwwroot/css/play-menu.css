@@ -1293,21 +1293,16 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     margin-top: 0;
 }
 
-/* A returning athlete's lab list: the /join list, edge to edge with the commands. */
+/* A returning athlete's lab list: the /join list, edge to edge with the
+   commands and one section below them, so the commands keep their fit. */
 .play-dashboard-lab {
     box-sizing: border-box;
     width: 100%;
-    margin: 0 0 var(--dashboard-lab-gap, 1rem);
+    margin: var(--dashboard-lab-gap, 1rem) 0;
 }
 
 .play-dashboard-lab[hidden] {
     display: none;
-}
-
-/* The list is one more section of the card: portrait, list, perks, commands. */
-.play-dashboard-lab:not([hidden]) + .play-dashboard-discounts,
-.play-dashboard-lab:not([hidden]) ~ .play-dashboard-actions:not(.flow-action-stack--docked) {
-    margin-top: 0;
 }
 
 .pro-old-price {
@@ -2557,6 +2552,7 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
 
     .play-dashboard-panel .play-dashboard-lab {
         --dashboard-lab-gap: var(--play-card-pad);
+        margin-bottom: 0;
     }
 
     .play-athlete-panel .play-autocomplete-wrapper {

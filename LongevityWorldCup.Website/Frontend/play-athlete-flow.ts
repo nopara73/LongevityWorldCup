@@ -1764,9 +1764,21 @@ function bindPlayerStageFit(): void {
         const pageBottom = documentTop(panel) + panel.offsetHeight + parseFloat(getComputedStyle(panel).marginBottom);
         const clearance = Number(deck.dataset.flowDockGap || 12) + 4;
         const commandsBottom = commands ? documentTop(commands) + commands.offsetHeight + clearance : 0;
-        const room = visibleHeight - Math.max(pageBottom, commandsBottom);
-        const height = Math.floor(natural + Math.min(0, room));
-        let fits = natural > 0 && height >= Math.min(natural, STAGE_FLOOR_PX);
+        const stageFor = (bottom: number): number => Math.floor(natural + Math.min(0, visibleHeight - Math.max(bottom, commandsBottom)));
+        const stageFits = (stage: number): boolean => natural > 0 && stage >= Math.min(natural, STAGE_FLOOR_PX);
+        // The lab list under the commands gets the portrait's room, measured closed,
+        // only while the portrait keeps its floor. Past that it scrolls, and never
+        // docks the commands.
+        const lab = document.getElementById("athleteDashboardLab");
+        const labDetails = lab?.querySelector<HTMLDetailsElement>("details[open]");
+        const labOpening = labDetails ? labDetails.offsetHeight - (labDetails.querySelector("summary")?.offsetHeight ?? 0) : 0;
+        let height = stageFor(pageBottom - labOpening);
+        let fits = stageFits(height);
+        if (!fits && lab && !lab.hidden) {
+            const labStyle = getComputedStyle(lab);
+            height = stageFor(pageBottom - lab.offsetHeight - parseFloat(labStyle.marginTop) - parseFloat(labStyle.marginBottom));
+            fits = stageFits(height);
+        }
 
         // The dock placeholder doesn't carry every inline margin. Keep the last
         // inline decision for the same viewport and content to avoid oscillation.
