@@ -644,8 +644,12 @@ public sealed class PlayAthleteFlowBrowserTests(
             var athlete = await directory.Task;
             await route.FulfillAsync(new() { ContentType = "application/json", Body = $"[{athlete}]" });
         });
+        await page.Clock.InstallAsync();
         await page.GotoAsync("/play", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await ExpectActivePlayPanelAsync(page, "playStartPanel");
+        // Check the portrait gate before the one-second preview deadline,
+        // even when the renderer is busy between Playwright calls.
+        await PauseBrowserClockAsync(page);
         await page.Locator("#continueGameBtn").ClickAsync();
         await page.WaitForFunctionAsync("() => window.location.pathname === '/select-athlete'");
         directory.SetResult(await page.EvaluateAsync<string>("sessionStorage.selectedAthlete"));
@@ -715,12 +719,13 @@ public sealed class PlayAthleteFlowBrowserTests(
 
         await OpenStoredAthletePickerAsync(page);
         await imageRequestReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await WaitForTwoAnimationFramesAsync(page);
+        await page.Clock.RunForAsync(500);
 
         await ExpectActivePlayPanelAsync(page, "playStartPanel");
         Assert.True(await page.Locator("#athleteSelectionPanel").IsHiddenAsync());
 
         releaseImageResponse.SetResult();
+        await page.Clock.ResumeAsync();
 
         await ExpectActivePlayPanelAsync(page, "athleteSelectionPanel");
         await ExpectNoPlayPanelTransitionAsync(page);
@@ -804,13 +809,14 @@ public sealed class PlayAthleteFlowBrowserTests(
             () => window.__profilePictureDecodeCount > 0
                 || !document.getElementById('athleteSelectionPanel')?.hidden
             """);
-        await WaitForTwoAnimationFramesAsync(page);
+        await page.Clock.RunForAsync(500);
 
         Assert.True(await page.EvaluateAsync<bool>("() => window.__profilePictureDecodeCount > 0"));
         await ExpectActivePlayPanelAsync(page, "playStartPanel");
         Assert.True(await page.Locator("#athleteSelectionPanel").IsHiddenAsync());
 
         await page.EvaluateAsync("() => window.__releaseProfilePictureDecode()");
+        await page.Clock.ResumeAsync();
 
         await ExpectActivePlayPanelAsync(page, "athleteSelectionPanel");
         await ExpectNoPlayPanelTransitionAsync(page);
