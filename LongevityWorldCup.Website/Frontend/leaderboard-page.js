@@ -30,6 +30,7 @@ runtimeRoot.querySelector('.leaderboard > table')?.addEventListener('focusout', 
 });
 
 const sidebar = runtimeRoot.querySelector('.sidebar');
+const filterSearch = sidebar?.querySelector('.sidebar-finder input');
 let athleteResults = [];
 let athletesByName = new Map();
 const athletesBySlug = new Map();
@@ -1486,7 +1487,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 generateExclusiveFilters(athleteResults);
                 generateLeagueTrackFilters(athleteResults);
                 if (selectedFilters) {
-                    runtimeRoot.querySelectorAll('.sidebar input').forEach(input => {
+                    runtimeRoot.querySelectorAll('.sidebar-filter-list input').forEach(input => {
                         input.checked = selectedFilters.has(`${input.name}\n${input.value}`);
                     });
                 }
@@ -1815,6 +1816,7 @@ function setLeaderboardStatus(message, isError = false) {
     if (!status) return;
     status.setAttribute('role', isError ? 'alert' : 'status');
     status.textContent = message;
+    if (!athleteResultsReady && filterSearch?.value) filterSidebarChoices();
 }
 
 function renderLeaderboardLoadError(tableBody) {
@@ -3772,7 +3774,87 @@ function updateLeaderboardStateIndicator(state) {
     }
 }
 
+// Narrow the choices without touching the standings, checked filters or shared URL.
+// A tile can also be hidden by the active league, independently of this search.
+function filterSidebarChoices(resetScroll = false) {
+    const list = sidebar.querySelector('.sidebar-filter-list');
+    // The field is usable while flag aliases and the full list are still loading.
+    const typed = filterSearch.value.trim().replace(/['’]/g, '');
+    const query = window.LwcFlags?.getCanonicalFlagName(typed) ?? typed;
+    const matches = name => window.LwcFlags?.matchesFlagOption({ name: name.replace(/['’]/g, '') }, query);
+    let count = 0;
+    const focused = list.querySelector('input:focus-visible');
+    let firstMatch;
+    for (const section of list.querySelectorAll('.filter-section')) {
+        const all = !query || matches(section.querySelector('h3').textContent);
+        let shown = 0;
+        for (const input of section.querySelectorAll('input')) {
+            const tile = input.closest('li');
+            const name = input.name === 'agingClockView' ? tile.textContent.split('(')[0] : input.value;
+            const match = all || matches(name);
+            tile.toggleAttribute('data-filter-miss', !match && !input.checked);
+            if (!tile.hidden && (match || input.checked)) shown++;
+            if (match && !tile.hidden && !section.hidden) {
+                count++;
+                if (!input.disabled) firstMatch ??= input;
+            }
+        }
+        section.toggleAttribute('data-filter-miss', !!query && !shown);
+    }
+    const status = list.querySelector('.sidebar-finder-status');
+    status.classList.toggle('visually-hidden', !query || count > 0);
+    let message = '';
+    if (query && count) message = `${count} ${count === 1 ? 'filter' : 'filters'} found`;
+    else if (query && (athleteResultsReady || renderedLeaderboardSelection)) message = 'No matching filters';
+    else if (query) {
+        const board = getRuntimeElementById('leaderboardStatus');
+        message = board.getAttribute('role') === 'alert' ? board.textContent : 'Loading filters...';
+    }
+    updateLeaderboardText(status, message);
+    if (resetScroll) {
+        list.scrollTop = 0;
+        const flags = list.querySelector('#flag-filter-section ul');
+        flags.scrollTop = 0;
+        // Keep earlier selections in the list, but give a new match room above the keyboard.
+        if (query && firstMatch) {
+            const tile = firstMatch.closest('li');
+            window.lwcKeepPanelFocusVisible(flags, tile);
+            window.lwcKeepPanelFocusVisible(list, tile);
+        }
+    }
+    // A checked tile can disappear when unchecked during a different search.
+    if (focused?.closest('[data-filter-miss]')) (firstMatch ?? filterSearch).focus({ preventScroll: true });
+    return firstMatch;
+}
+
+function resetFilterSearch() {
+    if (!filterSearch?.value) return;
+    filterSearch.value = '';
+    filterSidebarChoices(true);
+}
+
+filterSearch?.addEventListener('input', () => filterSidebarChoices(true));
+sidebar?.querySelector('.sidebar-finder button')?.addEventListener('click', () => {
+    resetFilterSearch();
+    filterSearch.focus({ preventScroll: true });
+});
+filterSearch?.addEventListener('keydown', event => {
+    if (event.isComposing || event.keyCode === 229) {
+        if (event.key === 'Escape') event.stopPropagation();
+        return;
+    }
+    if (event.key === 'Escape' && filterSearch.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        resetFilterSearch();
+    } else if (event.key === 'Enter' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        filterSidebarChoices()?.focus({ preventScroll: true });
+    }
+});
+
 function clearSidebarFilters() {
+    resetFilterSearch();
     runtimeRoot.querySelectorAll('input[name="division"], input[name="flag"], input[name="generation"], input[name="exclusiveLeague"], input[name="leagueTrack"]').forEach(input => {
         input.checked = false;
     });
@@ -5475,6 +5557,7 @@ function updateFilterCounts(state, getMatchingEntries, currentEntries, phoneSear
             }
         }
     }
+    if (filterSearch?.value) filterSidebarChoices();
 }
 
 // Reuse the column layout, but never give this local shortcut a rank,
@@ -9617,6 +9700,7 @@ function closeSidebar(options = {}) {
         const anchor = result || sidebarToggle;
         const before = inFlow && anchor.getBoundingClientRect().top;
         sidebar.classList.remove('expanded', 'is-closing', 'docked-deck');
+        resetFilterSearch();
         sidebar.classList.add('button-collapsed');
         sidebar.setAttribute('aria-hidden', 'true');
         syncSidebarDrawerBackdrop();
