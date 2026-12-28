@@ -4770,7 +4770,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const author = preview?.authorName || "";
         // Keep timestamps on the original link; metadata is shared by video ID.
         // YouTube's external thumbnails are keyed by ID, not local asset versions.
-        return `<a class="lmx-discussion-video${preview === undefined ? " is-loading" : ""}" data-youtube-video-id="${videoId}" href="${escAttr(url.href)}" target="_blank" rel="noopener noreferrer ugc" aria-label="${escAttr(youTubePreviewLabel(preview))}">
+        return `<a class="lmx-discussion-video${preview === undefined ? " is-loading" : ""}" data-youtube-video-id="${videoId}" tabindex="0" href="${escAttr(url.href)}" target="_blank" rel="noopener noreferrer ugc" aria-label="${escAttr(youTubePreviewLabel(preview))}">
             <span class="lmx-discussion-video-details"><span class="lmx-discussion-video-provider">YouTube<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><path d="M14 4h6v6M20 4l-9 9M10 4H4v16h16v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lmx-discussion-video-title">${esc(title)}</span><span class="lmx-discussion-video-author">${esc(author)}</span></span>
             <span class="lmx-discussion-video-media"><img src="https://i.ytimg.com/vi/${videoId}/hqdefault.jpg" alt="" width="480" height="360" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="lmx-discussion-video-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></span></a>`;
     }
@@ -7976,6 +7976,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         root.querySelectorAll<HTMLAnchorElement>("[data-youtube-video-id]").forEach(card => {
             if (card.dataset.previewWired) return;
             card.dataset.previewWired = "true";
+            // Firefox can stop at the first visible line while the play button is offscreen.
+            card.addEventListener("focus", () => requestAnimationFrame(() => {
+                if (card.matches(":focus-visible")) card.scrollIntoView({ block: "nearest", behavior: "instant" });
+            }));
             void hydrateYouTubePreview(card);
         });
         root.querySelectorAll<HTMLButtonElement>("[data-discussion-quick-reply], [data-discussion-fold], [data-discussion-replies-expand], [data-discussion-replies-collapse]").forEach(button => {

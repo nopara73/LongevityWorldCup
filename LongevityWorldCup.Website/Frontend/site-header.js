@@ -257,7 +257,7 @@ window.addEventListener('resize', queueHeaderFit);
 // and pinned headings settle, then use their native scroll margins.
 window.addEventListener('resize', () => {
     const active = document.activeElement;
-    if (!active?.closest('table, [role="table"], .archive-mobile-card') ||
+    if (!active?.closest('table, [role="table"], .archive-mobile-card, .am-card, .am-lead, .lmx-discussion-video') ||
         active.closest('dialog, [role="dialog"]') || !active.matches(':focus-visible')) return;
     requestAnimationFrame(() => requestAnimationFrame(() => {
         if (document.activeElement === active) {

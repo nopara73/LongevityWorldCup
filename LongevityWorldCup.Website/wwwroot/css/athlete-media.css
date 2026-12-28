@@ -117,6 +117,8 @@ dialog.am-dialog {
     box-shadow:0 24px 75px #0108128c; overscroll-behavior:contain;
 }
 dialog.am-dialog::backdrop { background:#020c15b8; backdrop-filter:blur(7px); }
+/* Let the shelf shrink inside the border, so only its rows scroll. */
+dialog.am-dialog[open]:has(.am-shelf:only-child) { display:flex; flex-direction:column; }
 .am-shelf { display:flex; flex-direction:column; height:100%; max-height:inherit; overflow:hidden; }
 @media(min-width:761px) {
     /* Keep the filter bar and close button in place even with one matching story. */
@@ -288,7 +290,7 @@ dialog.am-dialog .am-adjacent strong {
         display:flex; flex:1; min-height:0; flex-direction:column;
         overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
     }
-    .am-visual { flex:1 0 clamp(144px,28dvh,328px); max-height:44dvh; }
+    .am-visual { flex:1 1 clamp(144px,28dvh,328px); min-height:min(120px,28dvh); max-height:44dvh; }
     .am-visual .am-cup { font-size:40px; }
     .am-copy { flex:1 0 auto; padding:20px 21px 10px; overflow:visible; }
     .am-primary { padding:10px 21px 15px; }
@@ -323,10 +325,10 @@ dialog.am-dialog .am-adjacent strong {
     .am-detail { display:grid; grid-template-columns:38% minmax(0,1fr); }
     .am-reader { display:contents; }
     .am-visual { max-height:none; }
-    .am-copy { overflow-y:auto; padding:12px 15px; }
-    dialog.am-dialog .am-copy h2 { font-size:24px; }
-    .am-people { margin:12px 0 0; }
-    dialog.am-dialog .am-summary { margin-top:12px; }
+    .am-copy { overflow-y:auto; padding:8px 15px; }
+    dialog.am-dialog .am-copy h2 { font-size:24px; margin-bottom:6px; }
+    .am-people { margin:0; }
+    dialog.am-dialog .am-summary { margin-top:8px; }
     dialog.am-dialog .am-primary a.am-action { min-height:42px; padding:9px; }
     dialog.am-dialog .am-full { min-height:29px; }
 }
@@ -346,7 +348,7 @@ dialog.am-dialog .am-adjacent strong {
 #athlete-media .am-search input::placeholder { color:#bccbd2; }
 #athlete-media :is(.am-lead,.am-card) { scroll-margin-block:8px; }
 #am-feature { position:relative; background:#06141c; border-radius:17px; isolation:isolate; margin-bottom:24px; }
-#athlete-media .am-lead { position:relative; display:flex; justify-content:flex-start; overflow:hidden; width:100%; min-height:340px; border-radius:inherit; isolation:isolate; }
+#athlete-media .am-lead { position:relative; display:flex; justify-content:flex-start; overflow:hidden; width:100%; min-height:min(340px,calc(100svh - var(--site-sticky-height, 3.25rem) - 16px)); border-radius:inherit; isolation:isolate; }
 .am-lead .am-art { left:32%; z-index:-2; }
 .am-lead::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,#08141e 32%,#08141ed6 43%,transparent 71%),linear-gradient(transparent 53%,#05141b90); z-index:-1; }
 .am-intro { width:57%; display:flex; flex-direction:column; align-items:start; padding:36px 4%; gap:16px; }
@@ -397,13 +399,17 @@ dialog.am-dialog .am-adjacent strong {
     #am-results { gap:24px 15px; }
 }
 @media(max-width:560px) {
-    #am-results { grid-template-columns:1fr; gap:0; }
+    #am-results { grid-template-columns:1fr; }
     .am-result-summary { margin-bottom:2px; }
-    #athlete-media .am-card { display:grid; grid-template-columns:min(29vw,120px) 1fr; grid-template-rows:auto auto auto; column-gap:12px; padding:13px 0; align-items:center; border-bottom:1px solid var(--am-line); border-radius:0; }
-    #athlete-media .am-card small { font-size:12px; margin:0; }
-    .am-card .am-tile { grid-row:1 / 4; width:100%; aspect-ratio:1.35; border-radius:8px; }
+    #athlete-media .am-card small { font-size:12px; }
     #athlete-media .am-card strong { font-size:17px; margin:4px 0; letter-spacing:-.2px; }
     .am-card>span:last-child { font-size:13px; }
+}
+@media(max-width:560px), (max-height:380px) {
+    #am-results { row-gap:0; }
+    #athlete-media .am-card { display:grid; grid-template-columns:min(29vw,120px) 1fr; grid-template-rows:auto auto auto; column-gap:12px; padding:13px 0; align-items:center; border-bottom:1px solid var(--am-line); border-radius:0; }
+    #athlete-media .am-card small { margin:0; }
+    .am-card .am-tile { grid-row:1 / 4; width:100%; aspect-ratio:1.35; border-radius:8px; }
     .am-card .am-tile i { padding:5px; bottom:4px; left:4px; }
 }
 /* At high browser zoom a phone can have only 160 CSS pixels across. */

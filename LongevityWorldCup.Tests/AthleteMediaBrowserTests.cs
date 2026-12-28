@@ -37,6 +37,7 @@ public sealed class AthleteMediaBrowserTests(
         else await badge.ClickAsync();
         var list = page.Locator(".am-items button");
         await Assertions.Expect(page.Locator(".am-shelf h2")).ToHaveTextAsync("Martin Helstáb");
+        Assert.True(await page.Locator(".am-dialog[open]").EvaluateAsync<bool>("e => e.scrollHeight <= e.clientHeight"));
         var count = await list.CountAsync();
         Assert.True(count > 2);
         Assert.Equal($"{count} stories", total);
@@ -251,6 +252,58 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(search).ToHaveValueAsync("Original");
         await page.GoForwardAsync();
         await Assertions.Expect(heading).ToHaveTextAsync("Revised");
+    }
+
+    [Fact]
+    public async Task ShortVideo_LeavesTheGuestAndBothWatchLinksInView()
+    {
+        await using var context = await ContextAsync(320);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/stories");
+        await page.Locator(".am-search input").FillAsync("The teacher who walks everywhere");
+        await page.Locator(".am-card").First.PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".am-full")).ToBeVisibleAsync();
+        await page.Locator(".am-detail [data-close]").PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".am-credits a")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".am-detail .am-action")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".am-full")).ToBeFocusedAsync();
+        foreach (var (width, height) in new[] { (320, 568), (844, 345), (844, 320) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            var reader = page.Locator(width == 320 ? ".am-reader" : ".am-copy");
+            Assert.True(await reader.EvaluateAsync<bool>("e => e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth"));
+            await Assertions.Expect(page.Locator(".am-credits a")).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            await Assertions.Expect(page.Locator(".am-detail .am-action")).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            await Assertions.Expect(page.Locator(".am-full")).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        }
+    }
+
+    [Fact]
+    public async Task Watch_RotationKeepsTheReaderScrollableAndReturnsToTheOriginalCard()
+    {
+        await using var context = await ContextAsync(390);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/stories");
+        await page.Locator("#am-filters [data-filter=watch]").ClickAsync();
+        var card = page.Locator("#am-results .am-card").Nth(9);
+        await card.PressAsync("Enter");
+        var detail = page.Locator(".am-detail");
+        await Assertions.Expect(detail.Locator("[data-close]")).ToBeFocusedAsync();
+        // Switch to a longer description. Escape still belongs to the original card.
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.SetViewportSizeAsync(844, 280);
+        var watch = detail.Locator(".am-action");
+        await watch.FocusAsync();
+        await page.Keyboard.PressAsync("PageDown");
+        await Assertions.Expect(detail.Locator(".am-copy")).Not.ToHaveJSPropertyAsync("scrollTop", 0);
+        await Assertions.Expect(watch).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(844, 390);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(card).ToBeFocusedAsync();
+        await Assertions.Expect(card).ToBeInViewportAsync(new() { Ratio = 0.99f });
     }
 
     [Fact]
