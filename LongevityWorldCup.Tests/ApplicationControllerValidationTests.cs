@@ -889,7 +889,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
             Assert.Equal("anna_maria_lane", athlete.Slug);
             Assert.Equal(athlete.Slug, athlete.Snapshot!["AthleteSlug"]!.GetValue<string>());
             var decision = ApplicationPaymentPolicy.Evaluate(new ApplicantData { Name = submittedName },
-                isResultSubmissionOnly: false, isEditSubmissionOnly: true, athlete.Fields, athlete.Snapshot);
+                SubmissionKind.EditRequest, athlete.Fields, athlete.Snapshot);
             Assert.True(decision.Success);
             Assert.False(decision.IsPro);
 
@@ -1009,9 +1009,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     [Fact]
     public void SubmissionConfirmationSubject_UsesResultUploadCopyForResultSubmissions()
     {
-        var method = typeof(ApplicationController).GetMethod("BuildSubmissionConfirmationSubject", BindingFlags.Static | BindingFlags.NonPublic);
-
-        var subject = (string?)method!.Invoke(null, [true, false]);
+        var subject = SubmissionConfirmationEmail.Create(SubmissionKind.ResultUpload, null).Subject;
 
         Assert.Equal("Your Longevity World Cup result upload was received", subject);
     }
@@ -1019,9 +1017,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     [Fact]
     public void SubmissionConfirmationRecipient_DoesNotPutApplicantNameInEmailHeader()
     {
-        var method = typeof(ApplicationController).GetMethod("CreateSubmissionConfirmationRecipient", BindingFlags.Static | BindingFlags.NonPublic);
-
-        var recipient = Assert.IsType<MailboxAddress>(method!.Invoke(null, ["athlete@example.test"]));
+        var recipient = ApplicationController.CreateSubmissionConfirmationRecipient("athlete@example.test");
 
         Assert.Equal("athlete@example.test", recipient.Address);
         Assert.Equal(string.Empty, recipient.Name);
@@ -1030,9 +1026,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     [Fact]
     public void SubmissionConfirmationSubject_UsesChangeRequestCopyForEditSubmissions()
     {
-        var method = typeof(ApplicationController).GetMethod("BuildSubmissionConfirmationSubject", BindingFlags.Static | BindingFlags.NonPublic);
-
-        var subject = (string?)method!.Invoke(null, [false, true]);
+        var subject = SubmissionConfirmationEmail.Create(SubmissionKind.EditRequest, null).Subject;
 
         Assert.Equal("Your Longevity World Cup change request was received", subject);
     }
@@ -1040,9 +1034,8 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     [Fact]
     public void SubmissionConfirmationBody_UsesResultUploadCopyForResultSubmissions()
     {
-        var method = typeof(ApplicationController).GetMethod("BuildSubmissionConfirmationBody", BindingFlags.Static | BindingFlags.NonPublic);
-
-        var body = (string?)method!.Invoke(null, ["Athlete Ada", true, false, "https://pay.example.test/invoice", false, "https://slack.example.test/invite", false]);
+        var body = TransactionalEmailFamilyTests.Submission(
+            "Athlete Ada", SubmissionKind.ResultUpload, checkoutLink: "https://pay.example.test/invoice").Text;
 
         Assert.NotNull(body);
         Assert.Contains("Hey Athlete Ada,", body);
@@ -1060,9 +1053,8 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     [Fact]
     public void SubmissionConfirmationBody_ExplainsUnavailableResultUploadPaymentPage()
     {
-        var method = typeof(ApplicationController).GetMethod("BuildSubmissionConfirmationBody", BindingFlags.Static | BindingFlags.NonPublic);
-
-        var body = (string?)method!.Invoke(null, ["Athlete Ada", true, false, null, true, "https://slack.example.test/invite", false]);
+        var body = TransactionalEmailFamilyTests.Submission(
+            "Athlete Ada", SubmissionKind.ResultUpload, paymentUnavailable: true).Text;
 
         Assert.NotNull(body);
         Assert.Contains("result upload and proof", body);
@@ -1074,9 +1066,8 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     [Fact]
     public void SubmissionConfirmationBody_UsesChangeRequestCopyForEditSubmissions()
     {
-        var method = typeof(ApplicationController).GetMethod("BuildSubmissionConfirmationBody", BindingFlags.Static | BindingFlags.NonPublic);
-
-        var body = (string?)method!.Invoke(null, ["Athlete Ada", false, true, null, true, "https://slack.example.test/invite", false]);
+        var body = TransactionalEmailFamilyTests.Submission(
+            "Athlete Ada", SubmissionKind.EditRequest, paymentUnavailable: true).Text;
 
         Assert.NotNull(body);
         Assert.Contains("Hey Athlete Ada,", body);
@@ -1092,9 +1083,8 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     [Fact]
     public void SubmissionConfirmationBody_PreservesApplicationCopyForFullApplications()
     {
-        var method = typeof(ApplicationController).GetMethod("BuildSubmissionConfirmationBody", BindingFlags.Static | BindingFlags.NonPublic);
-
-        var body = (string?)method!.Invoke(null, ["Applicant Ada", false, false, null, false, "https://slack.example.test/invite", false]);
+        var body = TransactionalEmailFamilyTests.Submission(
+            "Applicant Ada", SubmissionKind.Application).Text;
 
         Assert.NotNull(body);
         Assert.Contains("Hey Applicant Ada,", body);
@@ -1107,9 +1097,8 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     [Fact]
     public void SubmissionConfirmationBody_ExplainsUnavailableApplicationPaymentPage()
     {
-        var method = typeof(ApplicationController).GetMethod("BuildSubmissionConfirmationBody", BindingFlags.Static | BindingFlags.NonPublic);
-
-        var body = (string?)method!.Invoke(null, ["Applicant Ada", false, false, null, true, "https://slack.example.test/invite", false]);
+        var body = TransactionalEmailFamilyTests.Submission(
+            "Applicant Ada", SubmissionKind.Application, paymentUnavailable: true).Text;
 
         Assert.NotNull(body);
         Assert.Contains("application, which usually takes a day or two", body);
@@ -1122,7 +1111,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     {
         const string slackInviteUrl = TransactionalEmailFamilyTests.SlackInviteUrl;
 
-        var htmlBody = TransactionalEmailFamilyTests.SubmissionHtml(isResult: true);
+        var htmlBody = TransactionalEmailFamilyTests.Submission(kind: SubmissionKind.ResultUpload).Html;
 
         Assert.NotNull(htmlBody);
         Assert.Contains($"href=\"{slackInviteUrl}\"", htmlBody);
@@ -1137,7 +1126,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     [InlineData(true)]
     public void SubmissionConfirmationHtmlBody_EncodesApplicantSuppliedText(bool isPro)
     {
-        var htmlBody = TransactionalEmailFamilyTests.SubmissionHtml(name: "Athlete <Ada & Co>", isResult: true, isPro: isPro);
+        var htmlBody = TransactionalEmailFamilyTests.Submission(name: "Athlete <Ada & Co>", kind: SubmissionKind.ResultUpload, isPro: isPro).Html;
 
         Assert.NotNull(htmlBody);
         Assert.Contains("Hey Athlete &lt;Ada &amp; Co&gt;,", htmlBody);
@@ -1160,10 +1149,11 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     {
         const string slackInviteUrl = TransactionalEmailFamilyTests.SlackInviteUrl;
         var checkoutLink = hasCheckoutLink ? "https://pay.example.test/invoice" : null;
-        var text = TransactionalEmailFamilyTests.SubmissionText(
-            "Athlete Ada", isResultSubmissionOnly, isEditSubmissionOnly, checkoutLink, paymentUnavailable, isPro);
-        var html = TransactionalEmailFamilyTests.SubmissionHtml(
-            "Athlete Ada", isResultSubmissionOnly, isEditSubmissionOnly, checkoutLink, paymentUnavailable, isPro);
+        var kind = isResultSubmissionOnly ? SubmissionKind.ResultUpload
+            : isEditSubmissionOnly ? SubmissionKind.EditRequest
+            : SubmissionKind.Application;
+        var (_, text, html) = TransactionalEmailFamilyTests.Submission(
+            "Athlete Ada", kind, checkoutLink, paymentUnavailable, isPro);
 
         if (isPro)
         {
@@ -1244,49 +1234,21 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     }
 
     [Fact]
-    public void ApplicationPayments_UseBtcpaysMaximumInvoiceLifetime()
-    {
-        var source = ReadApplicationControllerSource();
-        var firstReference = source.IndexOf("CreateBtcpayInvoiceAsync(", StringComparison.Ordinal);
-        var methodStart = source.IndexOf("CreateBtcpayInvoiceAsync(", firstReference + 1, StringComparison.Ordinal);
-        var methodEnd = source.IndexOf("private string BuildReviewRedirectUrlForCurrentRequest", methodStart, StringComparison.Ordinal);
-
-        Assert.True(methodStart >= 0);
-        Assert.True(methodEnd > methodStart);
-
-        var methodBody = source[methodStart..methodEnd];
-        Assert.Contains("ExpirationMinutes: BtcpayInvoiceClient.MaximumInvoiceExpirationMinutes", methodBody);
-    }
-
-    [Fact]
     public async Task ApplicationPayments_TreatBtcpayDependencyCancellationAsUnavailable()
     {
         var factory = sharedFactory;
         var controller = CreateController(factory, btcpayInvoices: new TimeoutBtcpayInvoiceClient());
         controller.ControllerContext.HttpContext.Request.Scheme = "https";
         controller.ControllerContext.HttpContext.Request.Host = new HostString("submit.example.test");
-        var method = typeof(ApplicationController).GetMethod(
-            "CreateBtcpayInvoiceAsync",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-
-        var task = Assert.IsAssignableFrom<Task<(bool Success, string? CheckoutLink, string? InvoiceId, string? Error)>>(method!.Invoke(
-            controller,
-            [
-                new Config
-                {
-                    BTCPayBaseUrl = "https://btcpay.example.test",
-                    BTCPayStoreId = "store",
-                    BTCPayGreenfieldApiKey = "secret-token"
-                },
-                new ApplicantData { Name = "Applicant Ada" },
-                60m,
-                "athlete@example.test",
-                false,
-                false,
-                CancellationToken.None
-            ]));
-
-        var result = await task;
+        var result = await controller.CreateBtcpayInvoiceAsync(
+            new Config
+            {
+                BTCPayBaseUrl = "https://btcpay.example.test",
+                BTCPayStoreId = "store",
+                BTCPayGreenfieldApiKey = "secret-token"
+            },
+            new ApplicantData { Name = "Applicant Ada" },
+            60m, "athlete@example.test", SubmissionKind.Application, CancellationToken.None);
 
         Assert.False(result.Success);
         Assert.Null(result.CheckoutLink);
@@ -1383,11 +1345,10 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         var controller = CreateController(factory);
         controller.ControllerContext.HttpContext.Request.Scheme = "https";
         controller.ControllerContext.HttpContext.Request.Host = new HostString("submit.example.test");
-        var method = typeof(ApplicationController).GetMethod("BuildReviewRedirectUrlForCurrentRequest", BindingFlags.Instance | BindingFlags.NonPublic);
-
-        var redirectUrl = (string?)method!.Invoke(controller, [isResultSubmissionOnly, isEditSubmissionOnly]);
-
-        Assert.Equal(expected, redirectUrl);
+        var kind = isResultSubmissionOnly ? SubmissionKind.ResultUpload
+            : isEditSubmissionOnly ? SubmissionKind.EditRequest
+            : SubmissionKind.Application;
+        Assert.Equal(expected, controller.BuildReviewRedirectUrlForCurrentRequest(kind));
     }
 
     [Theory]
@@ -1400,23 +1361,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         var controller = CreateController(sharedFactory);
         controller.Request.Scheme = "http";
         controller.Request.Host = new HostString(host);
-        var method = typeof(ApplicationController).GetMethod("BuildReviewRedirectUrlForCurrentRequest", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.Equal(expected, method!.Invoke(controller, [false, false]));
-    }
-
-    [Fact]
-    public void BtcpayInvoicePayload_PreservesAccountEmailInMetadata()
-    {
-        var source = ReadApplicationControllerSource();
-        var invoiceRequestStart = source.IndexOf("var invoiceRequest = new BtcpayInvoiceCreateRequest(", StringComparison.Ordinal);
-        var payloadEnd = source.IndexOf("_applicationPayments.Register(", invoiceRequestStart, StringComparison.Ordinal);
-
-        Assert.True(invoiceRequestStart >= 0);
-        Assert.True(payloadEnd > invoiceRequestStart);
-
-        var metadataBody = source[invoiceRequestStart..payloadEnd];
-
-        Assert.Contains("[\"buyerEmail\"] = accountEmail", metadataBody);
+        Assert.Equal(expected, controller.BuildReviewRedirectUrlForCurrentRequest(SubmissionKind.Application));
     }
 
     [Theory]

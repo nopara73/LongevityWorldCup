@@ -39,15 +39,6 @@ namespace LongevityWorldCup.Website.Controllers
         private readonly ApplicationPaymentStore _applicationPayments = applicationPayments;
         private readonly SiteStatisticsService? _statistics = statistics;
         private readonly IAthleteSnapshotProvider? _athleteSnapshots = athleteSnapshots;
-        private const string DefaultCommunitySlackInviteUrl = "https://join.slack.com/t/tumblebit/shared_invite/zt-2wzmjg6tg-PRup8nbL7GxViJzofNoBFQ";
-        private const string CommunitySlackInvitationText = "Want to hang out with other longevity athletes? Join the #longevity-world-cup room on the TumbleBit Slack!";
-        private const string ProMerchCouponCode = "TR784DS7";
-        private const string ProMerchStoreUrl = "https://merch.longevityworldcup.com/";
-        private const string ProMerchCouponHeading = "Your Pro athlete perk: 10% off all merch";
-        private const string ProMerchCouponText = ProMerchCouponHeading + "\n\n" +
-            "Use " + ProMerchCouponCode + " at checkout in the Longevity World Cup merch store (" + ProMerchStoreUrl + "). The code doesn’t expire.\n\n" +
-            "Thanks to Klaus Townsend for making this possible!";
-
         private static readonly JsonSerializerOptions CachedJsonSerializerOptions = new()
         {
             WriteIndented = true,
@@ -216,30 +207,31 @@ namespace LongevityWorldCup.Website.Controllers
                 && string.IsNullOrWhiteSpace(applicantData.Why)
                 && string.IsNullOrWhiteSpace(applicantData.PersonalLink);
 
-            // Handle result submissions: only biomarkers and proofs provided
-            var isResultSubmissionOnly =
-                   hasOnlyResultSubmissionProfileFields
-                && hasSubmittedBiomarkers
-                && hasSubmittedProofs;
+            // Missing collections identify an edit. Empty collections still
+            // belong to the application validation path.
+            var kind = SubmissionKind.Application;
+            if (hasOnlyResultSubmissionProfileFields && hasSubmittedBiomarkers && hasSubmittedProofs)
+                kind = SubmissionKind.ResultUpload;
+            else if (applicantData is { Biomarkers: null, ProofPics: null, DateOfBirth: null })
+                kind = SubmissionKind.EditRequest;
 
-            // Handle edit submissions: when biomarkers and proofs are NOT provided
-            var isEditSubmissionOnly =
-                   !string.IsNullOrWhiteSpace(applicantData.Name)
-                && applicantData.Biomarkers is null
-                && applicantData.ProofPics is null
-                && applicantData.DateOfBirth is null;
-            submissionKind = GetSubmissionKind(isResultSubmissionOnly, isEditSubmissionOnly);
+            submissionKind = kind switch
+            {
+                SubmissionKind.ResultUpload => "result-upload",
+                SubmissionKind.EditRequest => "edit-request",
+                _ => "full-application"
+            };
 
             var submittedAccountEmail = applicantData.AccountEmail?.Trim();
             string? accountEmail = NormalizeOptionalAccountEmail(submittedAccountEmail);
             string? chronoPhenoDifference = applicantData.ChronoPhenoDifference?.Trim();
             string? chronoBortzDifference = applicantData.ChronoBortzDifference?.Trim();
-            if (!isEditSubmissionOnly && !string.IsNullOrWhiteSpace(submittedAccountEmail) && accountEmail is null)
+            if (kind != SubmissionKind.EditRequest && !string.IsNullOrWhiteSpace(submittedAccountEmail) && accountEmail is null)
             {
                 return await BadRequestWithStatsAsync("invalid_account_email", "Account email is invalid.").ConfigureAwait(false);
             }
 
-            if (!isResultSubmissionOnly && hasOnlyResultSubmissionProfileFields && (hasSubmittedBiomarkers || hasSubmittedProofs))
+            if (kind != SubmissionKind.ResultUpload && hasOnlyResultSubmissionProfileFields && (hasSubmittedBiomarkers || hasSubmittedProofs))
             {
                 if (!hasSubmittedBiomarkers)
                 {
@@ -252,7 +244,7 @@ namespace LongevityWorldCup.Website.Controllers
                 }
             }
 
-            if (!isResultSubmissionOnly && !isEditSubmissionOnly)
+            if (kind == SubmissionKind.Application)
             {
                 if (string.IsNullOrWhiteSpace(accountEmail))
                 {
@@ -368,7 +360,7 @@ namespace LongevityWorldCup.Website.Controllers
             try
             {
                 var requestedFolder = SanitizeFileName(applicantData.Name ?? "noname");
-                var existingAthlete = isResultSubmissionOnly || isEditSubmissionOnly
+                var existingAthlete = kind != SubmissionKind.Application
                     ? ReadExistingAthlete(_environment, requestedFolder, applicantData.Name, _athleteSnapshots)
                     : null;
                 // The reviewer uses the archive name as the destination directory.
@@ -377,7 +369,7 @@ namespace LongevityWorldCup.Website.Controllers
                 // Reconstruct the draw from this athlete's approved file. Keep
                 // applicantData.Biomarkers scoped to the new proof images.
                 var scoringPanels = BiomarkerDraws.ForSubmission(applicantData.Biomarkers ?? [],
-                    isResultSubmissionOnly ? ApplicationPaymentPolicy.ApprovedBiomarkers(existingAthleteFields) : null);
+                    kind == SubmissionKind.ResultUpload ? ApplicationPaymentPolicy.ApprovedBiomarkers(existingAthleteFields) : null);
                 if (scoringPanels.Any(BiomarkerDraws.HasExcessDifferentials))
                 {
                     return await BadRequestWithStatsAsync("invalid_differential_total", "Combined total exceeds 100% of WBC.").ConfigureAwait(false);
@@ -395,7 +387,7 @@ namespace LongevityWorldCup.Website.Controllers
                 }
 
                 var expectedAthleteSlug = existingAthlete?.Slug ?? BuildExpectedAthleteSlug(folderKey);
-                if ((isResultSubmissionOnly || isEditSubmissionOnly) && string.IsNullOrWhiteSpace(accountEmail))
+                if (kind != SubmissionKind.Application && string.IsNullOrWhiteSpace(accountEmail))
                 {
                     accountEmail = ResolveExistingAthleteContactEmail(existingAthleteFields);
                 }
@@ -407,8 +399,7 @@ namespace LongevityWorldCup.Website.Controllers
                 var submittedPaymentOffer = applicantData.PaymentOffer;
                 var paymentDecision = ApplicationPaymentPolicy.Evaluate(
                     applicantData,
-                    isResultSubmissionOnly,
-                    isEditSubmissionOnly,
+                    kind,
                     existingAthleteFields,
                     existingAthlete?.Snapshot);
                 if (!paymentDecision.Success)
@@ -470,7 +461,7 @@ namespace LongevityWorldCup.Website.Controllers
                     // Persist the existing receipt with completion, before any cache hit can
                     // bypass it. SMTP runs independently of request retries and cancellation.
                     using var confirmation = BuildSubmissionConfirmationMessage(config, accountEmail,
-                        displayNameOrName, isResultSubmissionOnly, isEditSubmissionOnly, paymentDecision.IsPro,
+                        displayNameOrName, kind, paymentDecision.IsPro,
                         response.CheckoutLink, response.PaymentUnavailable == true);
                     submissionLease.Complete(response, confirmation);
                     acceptedResponse = response;
@@ -507,11 +498,11 @@ namespace LongevityWorldCup.Website.Controllers
                 AddReplyToIfValid(message, accountEmail, displayNameOrName);
 
                 object? athleteJsonObject;
-                if (isResultSubmissionOnly)
+                if (kind == SubmissionKind.ResultUpload)
                 {
                     athleteJsonObject = new { applicantData.Name, DisplayName = trimmedDisplayName, applicantData.Biomarkers };
                 }
-                else if (isEditSubmissionOnly)
+                else if (kind == SubmissionKind.EditRequest)
                 {
                     athleteJsonObject = new
                     {
@@ -554,7 +545,7 @@ namespace LongevityWorldCup.Website.Controllers
 
                     var hasSubmittedProfileImage = ApplicationImages.IsSubmittedImageData(applicantData.ProfilePic);
                     if (!string.IsNullOrWhiteSpace(applicantData.ProfilePic) && !hasSubmittedProfileImage
-                        && (!isEditSubmissionOnly || applicantData.ProfilePic.AsSpan().TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
+                        && (kind != SubmissionKind.EditRequest || applicantData.ProfilePic.AsSpan().TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
                     {
                         _logger.LogError(
                             "Application submission rejected because profile image was present but was not image data. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
@@ -581,7 +572,7 @@ namespace LongevityWorldCup.Website.Controllers
                             return await ProfileBadRequestWithStatsAsync("profile_image_processing_failed", "The profile image could not be processed. Please upload a smaller image and try again.").ConfigureAwait(false);
 
                         // Match the published portrait after optimization, including on a recovered receipt.
-                        if (!isEditSubmissionOnly && !isResultSubmissionOnly)
+                        if (kind == SubmissionKind.Application)
                             applicationProfileImageId = Convert.ToHexStringLower(SHA256.HashData(profileImage.Bytes));
                         await profileImage.WriteAsync(archive, folderKey, ct);
                     }
@@ -656,8 +647,7 @@ namespace LongevityWorldCup.Website.Controllers
                     paymentDueText,
                     chronoPhenoDifference,
                     chronoBortzDifference,
-                    isResultSubmissionOnly,
-                    isEditSubmissionOnly,
+                    kind,
                     Request,
                     existingAthlete);
                 builder.TextBody = emailBody;
@@ -793,8 +783,7 @@ namespace LongevityWorldCup.Website.Controllers
                         applicantData,
                         requestedAmountUsd,
                         accountEmail,
-                        isResultSubmissionOnly,
-                        isEditSubmissionOnly,
+                        kind,
                         ct);
 
                     if (!invoiceResult.Success)
@@ -1278,8 +1267,7 @@ namespace LongevityWorldCup.Website.Controllers
             Config config,
             string? accountEmail,
             string? applicantName,
-            bool isResultSubmissionOnly,
-            bool isEditSubmissionOnly,
+            SubmissionKind kind,
             bool isPro,
             string? checkoutLink = null,
             bool paymentUnavailable = false)
@@ -1299,26 +1287,12 @@ namespace LongevityWorldCup.Website.Controllers
                 var message = new MimeMessage();
                 message.From.Add(CreateConfiguredFromAddress(config, "Longevity World Cup"));
                 message.To.Add(CreateSubmissionConfirmationRecipient(trimmedEmail));
-                message.Subject = BuildSubmissionConfirmationSubject(isResultSubmissionOnly, isEditSubmissionOnly);
-                var textBody = BuildSubmissionConfirmationBody(
-                    applicantName,
-                    isResultSubmissionOnly,
-                    isEditSubmissionOnly,
-                    checkoutLink,
-                    paymentUnavailable,
-                    DefaultCommunitySlackInviteUrl,
-                    isPro);
+                var content = SubmissionConfirmationEmail.Create(kind, applicantName, checkoutLink, paymentUnavailable, isPro);
+                message.Subject = content.Subject;
                 message.Body = new BodyBuilder
                 {
-                    TextBody = textBody,
-                    HtmlBody = BuildSubmissionConfirmationHtmlBody(
-                        applicantName,
-                        isResultSubmissionOnly,
-                        isEditSubmissionOnly,
-                        checkoutLink,
-                        paymentUnavailable,
-                        DefaultCommunitySlackInviteUrl,
-                        isPro)
+                    TextBody = content.Text,
+                    HtmlBody = content.Html
                 }.ToMessageBody();
 
                 return message;
@@ -1330,168 +1304,9 @@ namespace LongevityWorldCup.Website.Controllers
             }
         }
 
-        private static MailboxAddress CreateSubmissionConfirmationRecipient(string email)
+        internal static MailboxAddress CreateSubmissionConfirmationRecipient(string email)
         {
             return new MailboxAddress(string.Empty, email);
-        }
-
-        private static string BuildSubmissionConfirmationSubject(bool isResultSubmissionOnly, bool isEditSubmissionOnly)
-        {
-            if (isResultSubmissionOnly)
-                return "Your Longevity World Cup result upload was received";
-            if (isEditSubmissionOnly)
-                return "Your Longevity World Cup change request was received";
-            return "Your Longevity World Cup application was received";
-        }
-
-        private static string BuildSubmissionConfirmationBody(
-            string? applicantName,
-            bool isResultSubmissionOnly,
-            bool isEditSubmissionOnly,
-            string? checkoutLink,
-            bool paymentUnavailable,
-            string? slackInviteUrl,
-            bool isPro)
-        {
-            if (isResultSubmissionOnly)
-                return BuildResultUploadConfirmationBody(applicantName, checkoutLink, paymentUnavailable, slackInviteUrl, isPro);
-            if (isEditSubmissionOnly)
-                return BuildChangeRequestConfirmationBody(applicantName, slackInviteUrl, isPro);
-            return BuildApplicationConfirmationBody(applicantName, checkoutLink, paymentUnavailable, slackInviteUrl, isPro);
-        }
-
-        private static string BuildApplicationConfirmationBody(string? applicantName, string? checkoutLink, bool paymentUnavailable, string? slackInviteUrl, bool isPro)
-        {
-            var greetingName = string.IsNullOrWhiteSpace(applicantName) ? "there" : applicantName.Trim();
-            var lead = GetSubmissionConfirmationLeadLines(false, false);
-            var body = new StringBuilder()
-                .AppendLine($"Hey {greetingName},")
-                .AppendLine()
-                .AppendLine(lead.First)
-                .AppendLine(lead.Second);
-
-            AppendSubmissionPaymentInstructions(body, checkoutLink, paymentUnavailable);
-            return AppendSubmissionConfirmationClosing(body, slackInviteUrl, isPro).ToString();
-        }
-
-        private static string BuildResultUploadConfirmationBody(string? applicantName, string? checkoutLink, bool paymentUnavailable, string? slackInviteUrl, bool isPro)
-        {
-            var greetingName = string.IsNullOrWhiteSpace(applicantName) ? "there" : applicantName.Trim();
-            var lead = GetSubmissionConfirmationLeadLines(true, false);
-            var body = new StringBuilder()
-                .AppendLine($"Hey {greetingName},")
-                .AppendLine()
-                .AppendLine(lead.First)
-                .AppendLine(lead.Second);
-
-            AppendSubmissionPaymentInstructions(body, checkoutLink, paymentUnavailable);
-            return AppendSubmissionConfirmationClosing(body, slackInviteUrl, isPro).ToString();
-        }
-
-        private static void AppendSubmissionPaymentInstructions(StringBuilder body, string? checkoutLink, bool paymentUnavailable)
-        {
-            if (paymentUnavailable)
-            {
-                body
-                    .AppendLine()
-                    .AppendLine("Your payment link is unavailable. We'll email you the next step.");
-            }
-            else if (!string.IsNullOrWhiteSpace(checkoutLink))
-            {
-                body
-                    .AppendLine()
-                    .AppendLine("If you haven't paid yet, complete your payment here:")
-                    .AppendLine(checkoutLink.Trim());
-            }
-        }
-
-        private static string BuildChangeRequestConfirmationBody(string? applicantName, string? slackInviteUrl, bool isPro)
-        {
-            var greetingName = string.IsNullOrWhiteSpace(applicantName) ? "there" : applicantName.Trim();
-            var lead = GetSubmissionConfirmationLeadLines(false, true);
-            var body = new StringBuilder()
-                .AppendLine($"Hey {greetingName},")
-                .AppendLine()
-                .AppendLine(lead.First)
-                .AppendLine(lead.Second);
-
-            return AppendSubmissionConfirmationClosing(body, slackInviteUrl, isPro).ToString();
-        }
-
-        private static StringBuilder AppendSubmissionConfirmationClosing(StringBuilder body, string? slackInviteUrl, bool isPro)
-        {
-            if (isPro)
-                body.AppendLine().AppendLine(ProMerchCouponText);
-
-            return body
-                .AppendLine()
-                .AppendLine("Questions, concerns, or signs of aging? Reply to this email.")
-                .AppendLine()
-                .AppendLine(CommunitySlackInvitationText)
-                .AppendLine(ResolveCommunitySlackInviteUrl(slackInviteUrl))
-                .AppendLine()
-                .AppendLine("Longevity World Cup");
-        }
-
-        private static (string First, string Second) GetSubmissionConfirmationLeadLines(bool isResultSubmissionOnly, bool isEditSubmissionOnly)
-        {
-            if (isResultSubmissionOnly)
-                return ("We received your Longevity World Cup result upload and proof.",
-                    "We'll review it and update your athlete profile if the result is accepted.");
-            if (isEditSubmissionOnly)
-                return ("We received your Longevity World Cup profile change request.",
-                    "We'll review it and update your athlete profile if the changes are accepted.");
-            return ("We'll review your Longevity World Cup application, which usually takes a day or two.",
-                "We'll email you after the review.");
-        }
-
-        private static string BuildSubmissionConfirmationHtmlBody(
-            string? applicantName,
-            bool isResultSubmissionOnly,
-            bool isEditSubmissionOnly,
-            string? checkoutLink,
-            bool paymentUnavailable,
-            string? slackInviteUrl,
-            bool isPro)
-        {
-            var greetingName = string.IsNullOrWhiteSpace(applicantName) ? "there" : applicantName.Trim();
-            var (first, second) = GetSubmissionConfirmationLeadLines(isResultSubmissionOnly, isEditSubmissionOnly);
-            var email = new TransactionalEmail(BuildSubmissionConfirmationSubject(isResultSubmissionOnly, isEditSubmissionOnly))
-                .Greeting($"Hey {greetingName},")
-                .Headline(first)
-                .Paragraph(second);
-
-            if (!isEditSubmissionOnly)
-            {
-                if (paymentUnavailable)
-                    email.Notice("Your payment link is unavailable. We'll email you the next step.");
-                else if (!string.IsNullOrWhiteSpace(checkoutLink))
-                    email.Action("complete your payment here", checkoutLink.Trim(), before: "If you haven't paid yet,");
-            }
-
-            if (isPro)
-            {
-                email.Panel(ProMerchCouponHeading,
-                    TransactionalEmail.PanelParagraph(
-                        $"Use {TransactionalEmail.Code(ProMerchCouponCode)} at checkout in the " +
-                        $"{TransactionalEmail.Link(ProMerchStoreUrl, "Longevity World Cup merch store")}. The code doesn’t expire.") +
-                    TransactionalEmail.PanelParagraph("Thanks to Klaus Townsend for making this possible!", muted: true));
-            }
-
-            var linkedSlackInvitation =
-                $"Want to hang out with other longevity athletes? Join the {TransactionalEmail.Whole("#longevity-world-cup")} room on the " +
-                $"{TransactionalEmail.Link(ResolveCommunitySlackInviteUrl(slackInviteUrl), "TumbleBit Slack")}!";
-
-            return email
-                .Closing("Questions, concerns, or signs of aging? Reply to this email.", linkedSlackInvitation)
-                .Render();
-        }
-
-        private static string ResolveCommunitySlackInviteUrl(string? slackInviteUrl)
-        {
-            return string.IsNullOrWhiteSpace(slackInviteUrl)
-                ? DefaultCommunitySlackInviteUrl
-                : slackInviteUrl.Trim();
         }
 
         [HttpPost("interview-request")]
@@ -1622,13 +1437,12 @@ namespace LongevityWorldCup.Website.Controllers
             }
         }
 
-        private async Task<(bool Success, string? CheckoutLink, string? InvoiceId, string? Error)> CreateBtcpayInvoiceAsync(
+        internal async Task<(bool Success, string? CheckoutLink, string? InvoiceId, string? Error)> CreateBtcpayInvoiceAsync(
             Config config,
             ApplicantData applicantData,
             decimal requestedAmountUsd,
             string? accountEmail,
-            bool isResultSubmissionOnly,
-            bool isEditSubmissionOnly,
+            SubmissionKind kind,
             CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(config.BTCPayBaseUrl))
@@ -1662,12 +1476,17 @@ namespace LongevityWorldCup.Website.Controllers
                     ["discountCode"] = applicantData.Discount,
                     ["discountPercent"] = applicantData.PaymentOffer?.DiscountPercent,
                     ["perfectGuessDiscount"] = applicantData.PaymentOffer?.PerfectGuessDiscount is true,
-                    ["submissionType"] = isEditSubmissionOnly ? "edit" : isResultSubmissionOnly ? "result" : "application",
+                    ["submissionType"] = kind switch
+                    {
+                        SubmissionKind.EditRequest => "edit",
+                        SubmissionKind.ResultUpload => "result",
+                        _ => "application"
+                    },
                     ["submissionId"] = applicantData.SubmissionId,
                     ["athleteName"] = applicantData.Name?.Trim(),
                     ["buyerEmail"] = accountEmail
                 },
-                RedirectUrl: BuildReviewRedirectUrlForCurrentRequest(isResultSubmissionOnly, isEditSubmissionOnly),
+                RedirectUrl: BuildReviewRedirectUrlForCurrentRequest(kind),
                 RedirectAutomatically: true,
                 ExpirationMinutes: BtcpayInvoiceClient.MaximumInvoiceExpirationMinutes);
 
@@ -1689,14 +1508,14 @@ namespace LongevityWorldCup.Website.Controllers
             }
         }
 
-        private string BuildReviewRedirectUrlForCurrentRequest(bool isResultSubmissionOnly, bool isEditSubmissionOnly)
+        internal string BuildReviewRedirectUrlForCurrentRequest(SubmissionKind kind)
         {
             var publicHost = Request.Host.Host.Equals("longevityworldcup.com", StringComparison.OrdinalIgnoreCase)
                 || Request.Host.Host.Equals("www.longevityworldcup.com", StringComparison.OrdinalIgnoreCase);
             var origin = publicHost ? "https://longevityworldcup.com" : $"{Request.Scheme}://{Request.Host.Value}".TrimEnd('/');
-            if (isResultSubmissionOnly)
+            if (kind == SubmissionKind.ResultUpload)
                 return $"{origin}/review?from=proof-upload";
-            if (isEditSubmissionOnly)
+            if (kind == SubmissionKind.EditRequest)
                 return $"{origin}/review?from=edit-profile";
             return $"{origin}/review";
         }
@@ -1809,8 +1628,7 @@ namespace LongevityWorldCup.Website.Controllers
             string paymentDueText,
             string? chronoPhenoDifference,
             string? chronoBortzDifference,
-            bool isResultSubmissionOnly,
-            bool isEditSubmissionOnly,
+            SubmissionKind kind,
             HttpRequest request,
             ExistingApplicationAthlete? existingAthlete)
         {
@@ -1819,20 +1637,20 @@ namespace LongevityWorldCup.Website.Controllers
             var profileSlug = BuildExpectedAthleteSlug(folderKey).Replace('_', '-');
             var profileUrl = BuildProfileUrl(request, profileSlug);
             var submittedAtUtc = DateTimeOffset.UtcNow;
-            var updateType = isResultSubmissionOnly
-                ? "Results submission"
-                : isEditSubmissionOnly
-                    ? "Profile metadata update"
-                    : "Full athlete application";
-            var submissionKind = isResultSubmissionOnly || isEditSubmissionOnly
+            var updateType = kind switch
+            {
+                SubmissionKind.ResultUpload => "Results submission",
+                SubmissionKind.EditRequest => "Profile metadata update",
+                _ => "Full athlete application"
+            };
+            var submissionKind = kind != SubmissionKind.Application
                 ? "Update"
                 : "New submission";
 
             var changedFields = BuildChangedFieldSummary(
                 applicantData,
                 correctedPersonalLink,
-                isResultSubmissionOnly,
-                isEditSubmissionOnly,
+                kind,
                 existingAthlete?.Fields);
 
             var sb = new StringBuilder();
@@ -1842,8 +1660,7 @@ namespace LongevityWorldCup.Website.Controllers
                 paymentDueText,
                 chronoPhenoDifference,
                 chronoBortzDifference,
-                isResultSubmissionOnly,
-                isEditSubmissionOnly);
+                kind);
 
             sb.AppendLine("Audit summary")
                 .AppendLine()
@@ -1904,15 +1721,14 @@ namespace LongevityWorldCup.Website.Controllers
             string paymentDueText,
             string? chronoPhenoDifference,
             string? chronoBortzDifference,
-            bool isResultSubmissionOnly,
-            bool isEditSubmissionOnly)
+            SubmissionKind kind)
         {
-            if (isResultSubmissionOnly)
+            if (kind == SubmissionKind.ResultUpload)
             {
                 sb.AppendLine("New biological age result received.")
                     .AppendLine($"Payment due: {paymentDueText}");
             }
-            else if (isEditSubmissionOnly)
+            else if (kind == SubmissionKind.EditRequest)
             {
                 sb.AppendLine("Update profile request...");
             }
@@ -1933,13 +1749,12 @@ namespace LongevityWorldCup.Website.Controllers
         private static string BuildChangedFieldSummary(
             ApplicantData applicantData,
             string? correctedPersonalLink,
-            bool isResultSubmissionOnly,
-            bool isEditSubmissionOnly,
+            SubmissionKind kind,
             IReadOnlyDictionary<string, string?>? existing)
         {
             var fields = new List<string>();
 
-            if (isResultSubmissionOnly)
+            if (kind == SubmissionKind.ResultUpload)
             {
                 if (applicantData.Biomarkers?.Any() is true)
                     fields.Add($"- Biomarkers/results: {applicantData.Biomarkers.Count} record(s) submitted");
@@ -1950,7 +1765,7 @@ namespace LongevityWorldCup.Website.Controllers
                 if (!string.IsNullOrWhiteSpace(applicantData.ChronoBortzDifference))
                     fields.Add("- Bortz age result");
             }
-            else if (isEditSubmissionOnly)
+            else if (kind == SubmissionKind.EditRequest)
             {
                 if (ApplicationImages.IsSubmittedImageData(applicantData.ProfilePic))
                     fields.Add("- Profile picture: new image submitted");
@@ -2322,13 +2137,6 @@ namespace LongevityWorldCup.Website.Controllers
                 submittedPaymentOffer?.AmountUsd,
                 authoritativeOffer.Source,
                 authoritativeOffer.AmountUsd);
-        }
-
-        private static string GetSubmissionKind(bool isResultSubmissionOnly, bool isEditSubmissionOnly)
-        {
-            if (isResultSubmissionOnly) return "result-upload";
-            if (isEditSubmissionOnly) return "edit-request";
-            return "full-application";
         }
 
         private static IReadOnlyList<int> GetDataUrlLengths(IReadOnlyList<string>? values)

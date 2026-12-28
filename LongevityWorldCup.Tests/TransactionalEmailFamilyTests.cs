@@ -1,6 +1,4 @@
-using System.Reflection;
 using LongevityWorldCup.Website.Business;
-using LongevityWorldCup.Website.Controllers;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -11,33 +9,13 @@ public sealed class TransactionalEmailFamilyTests
     internal const string CheckoutUrl = "https://pay.example.test/i/8Hq3vXkP2mZr9TyWb4LcNd";
     internal const string StopUrl = "https://longevityworldcup.com/longevitymaxxing/stop?token=stop-token";
 
-    internal static string SubmissionHtml(
+    internal static SubmissionConfirmationEmail Submission(
         string? name = "Athlete Ada",
-        bool isResult = false,
-        bool isEdit = false,
+        SubmissionKind kind = SubmissionKind.Application,
         string? checkoutLink = null,
         bool paymentUnavailable = false,
         bool isPro = false)
-    {
-        var method = typeof(ApplicationController).GetMethod(
-            "BuildSubmissionConfirmationHtmlBody",
-            BindingFlags.Static | BindingFlags.NonPublic,
-            [typeof(string), typeof(bool), typeof(bool), typeof(string), typeof(bool), typeof(string), typeof(bool)]);
-        Assert.NotNull(method);
-        return (string)method.Invoke(null, [name, isResult, isEdit, checkoutLink, paymentUnavailable, SlackInviteUrl, isPro])!;
-    }
-
-    internal static string SubmissionText(
-        string? name = "Athlete Ada",
-        bool isResult = false,
-        bool isEdit = false,
-        string? checkoutLink = null,
-        bool paymentUnavailable = false,
-        bool isPro = false)
-    {
-        var method = typeof(ApplicationController).GetMethod("BuildSubmissionConfirmationBody", BindingFlags.Static | BindingFlags.NonPublic)!;
-        return (string)method.Invoke(null, [name, isResult, isEdit, checkoutLink, paymentUnavailable, SlackInviteUrl, isPro])!;
-    }
+        => SubmissionConfirmationEmail.Create(kind, name, checkoutLink, paymentUnavailable, isPro, SlackInviteUrl);
 
     internal static LongevitymaxxingReminderCandidate Reminder(int day = 3, bool countsForScore = true, LongevitymaxxingDiscussionDigest? digest = null)
         => new("participant", "ada@example.test", "Ada", "Europe/Budapest", "access", "stop", day, "2026-10-20", countsForScore,
@@ -53,9 +31,9 @@ public sealed class TransactionalEmailFamilyTests
     // Every message an athlete can receive, in its richest state.
     internal static IEnumerable<(string Name, string Html)> AthleteEmails()
     {
-        yield return ("application", SubmissionHtml(checkoutLink: CheckoutUrl, isPro: true));
-        yield return ("result-upload", SubmissionHtml(isResult: true, paymentUnavailable: true));
-        yield return ("change-request", SubmissionHtml(isEdit: true));
+        yield return ("application", Submission(checkoutLink: CheckoutUrl, isPro: true).Html);
+        yield return ("result-upload", Submission(kind: SubmissionKind.ResultUpload, paymentUnavailable: true).Html);
+        yield return ("change-request", Submission(kind: SubmissionKind.EditRequest).Html);
         yield return ("lmx-confirmation", LongevitymaxxingHtml(SmtpLongevitymaxxingEmailSender.BuildConfirmationEmailContent("Ada", "https://longevityworldcup.com/longevitymaxxing/confirm?token=c")));
         yield return ("lmx-access", LongevitymaxxingHtml(SmtpLongevitymaxxingEmailSender.BuildAccessLinkEmailContent("Ada", "https://longevityworldcup.com/longevitymaxxing?access=a")));
         yield return ("lmx-daily", LongevitymaxxingHtml(SmtpLongevitymaxxingEmailSender.BuildDailyReminderEmailContent(Reminder(digest: Digest()), "https://longevityworldcup.com/longevitymaxxing?access=a", StopUrl)));
@@ -99,19 +77,19 @@ public sealed class TransactionalEmailFamilyTests
     [Fact]
     public void SubmissionConfirmation_TurnsTheRawCheckoutUrlIntoOneButton()
     {
-        var html = SubmissionHtml(checkoutLink: CheckoutUrl);
+        var html = Submission(checkoutLink: CheckoutUrl).Html;
 
         Assert.Contains($"<a href=\"{CheckoutUrl}\" class=\"lwc-email-action-link\"", html);
         Assert.Contains(">If you haven&#39;t paid yet,</span> complete your payment here&nbsp;&rarr;</font></a>", html);
         Assert.DoesNotContain($">{CheckoutUrl}<", html);
         Assert.DoesNotContain($"{CheckoutUrl}<br", html);
-        Assert.Contains("If you haven't paid yet, complete your payment here:\n" + CheckoutUrl, SubmissionText(checkoutLink: CheckoutUrl).Replace("\r\n", "\n"));
+        Assert.Contains("If you haven't paid yet, complete your payment here:\n" + CheckoutUrl, Submission(checkoutLink: CheckoutUrl).Text.Replace("\r\n", "\n"));
     }
 
     [Fact]
     public void SubmissionConfirmation_ShowsAnUnavailablePaymentLinkAsANotice()
     {
-        var html = SubmissionHtml(isResult: true, paymentUnavailable: true);
+        var html = Submission(kind: SubmissionKind.ResultUpload, paymentUnavailable: true).Html;
 
         Assert.Contains("class=\"lwc-email-notice-cell\"", html);
         Assert.Contains("Your payment link is unavailable. We&#39;ll email you the next step.", html);
@@ -121,7 +99,7 @@ public sealed class TransactionalEmailFamilyTests
     [Fact]
     public void SubmissionConfirmation_KeepsChangeRequestsFreeOfPaymentSteps()
     {
-        var html = SubmissionHtml(isEdit: true, checkoutLink: CheckoutUrl, paymentUnavailable: false);
+        var html = Submission(kind: SubmissionKind.EditRequest, checkoutLink: CheckoutUrl, paymentUnavailable: false).Html;
 
         Assert.Contains("We received your Longevity World Cup profile change request.", html);
         Assert.DoesNotContain(CheckoutUrl, html);
@@ -131,7 +109,7 @@ public sealed class TransactionalEmailFamilyTests
     [Fact]
     public void SubmissionConfirmation_PutsTheProPerkInACouponPanelBeforeTheClosing()
     {
-        var html = SubmissionHtml(checkoutLink: CheckoutUrl, isPro: true);
+        var html = Submission(checkoutLink: CheckoutUrl, isPro: true).Html;
 
         var panel = html.IndexOf("class=\"lwc-email-panel\"", StringComparison.Ordinal);
         var button = html.IndexOf("class=\"lwc-email-action-link\"", StringComparison.Ordinal);
@@ -146,7 +124,7 @@ public sealed class TransactionalEmailFamilyTests
     [Fact]
     public void SubmissionConfirmation_SetsTheClosingApartWithTheExactReplyPrompt()
     {
-        var html = SubmissionHtml();
+        var html = Submission().Html;
 
         Assert.Contains("class=\"lwc-email-closing\"", html);
         Assert.Contains("class=\"lwc-email-reply lwc-email-ink\"", html);
@@ -240,7 +218,7 @@ public sealed class TransactionalEmailFamilyTests
     [Fact]
     public void AthleteEmails_EncodeParticipantSuppliedNames()
     {
-        var submission = SubmissionHtml(name: "Athlete <Ada & Co>", isPro: true);
+        var submission = Submission(name: "Athlete <Ada & Co>", isPro: true).Html;
         var lmx = SmtpLongevitymaxxingEmailSender.BuildAccessLinkEmailContent("<b>Ada</b>", "https://longevityworldcup.com/a?token=t");
 
         Assert.Contains(">Hey Athlete &lt;Ada &amp; Co&gt;,</font></p>", submission);
