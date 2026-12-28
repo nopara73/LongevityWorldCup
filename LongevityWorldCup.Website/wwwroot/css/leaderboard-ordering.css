@@ -361,3 +361,4 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     width:auto; aspect-ratio:auto; border-radius:0; background:none; box-shadow:none;
 }
 #athleteLeaderboard.leaderboard--ordered:not([data-order-metric="1"]) > table > tbody .age-reduction { color:var(--lwc-muted); font-weight:500; }
+#athleteLeaderboard.leaderboard--ordered:not([data-order-metric="1"]) > table > tbody .age-reduction::after { opacity:.45; }
