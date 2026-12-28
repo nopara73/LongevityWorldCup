@@ -442,6 +442,14 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await EditorReadyAsync(page);
         var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Hide details", Exact = true });
         await dialog.WaitForAsync();
+        if (width == 320)
+        {
+            await page.SetViewportSizeAsync(844, 320);
+            await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+            Assert.True(await dialog.EvaluateAsync<bool>("d => d.scrollHeight <= d.clientHeight"));
+            await page.EvaluateAsync("document.documentElement.style.removeProperty('font-size')");
+            await page.SetViewportSizeAsync(width, 844);
+        }
         var thumbs = dialog.Locator(".proof-review-thumb");
         await thumbs.First.FocusAsync();
         await page.Keyboard.PressAsync("ArrowRight");
@@ -831,6 +839,12 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         var password = dialog.GetByLabel("PDF password", new() { Exact = true });
         await Assertions.Expect(password).ToBeFocusedAsync();
         await DialogKeyboardBrowserTests.AssertTabLoopAsync(password, dialog.Locator("button[type=submit]"));
+        await page.SetViewportSizeAsync(320, 568);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        Assert.True(await dialog.EvaluateAsync<bool>("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight"));
+        Assert.Equal("hidden", await page.EvaluateAsync<string>("getComputedStyle(document.documentElement).overflowY"));
+        await page.SetViewportSizeAsync(844, 320);
+        Assert.True(await dialog.EvaluateAsync<bool>("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight"));
         await password.FillAsync("incorrect");
         await page.Clock.FastForwardAsync(90_000);
         await Assertions.Expect(password).ToHaveValueAsync("incorrect");
