@@ -415,7 +415,8 @@ public sealed class AthleteAgeBoardBrowserTests(
         await tile.ScrollIntoViewIfNeededAsync();
         var box = (await tile.BoundingBoxAsync())!;
         await tile.TapAsync(new() { Position = new() { X = box.Width - 10, Y = box.Height - 10 } });
-        await Assertions.Expect(page).ToHaveURLAsync(new Uri(App.BaseAddress, "/league/mens").ToString());
+        // The standing opens its board at the athlete's own row.
+        await Assertions.Expect(page).ToHaveURLAsync(new Uri(App.BaseAddress, "/league/mens#rank-1").ToString());
     }
 
     [Fact]
@@ -448,7 +449,7 @@ public sealed class AthleteAgeBoardBrowserTests(
                     && document.activeElement === link;
             }
             """));
-        await Assertions.Expect(bestLink).ToHaveAttributeAsync("href", "/league/crowd");
+        await Assertions.Expect(bestLink).ToHaveAttributeAsync("href", "/league/crowd#rank-1");
         await Assertions.Expect(bestLink).ToHaveTextAsync("Crowd Age leaderboard");
         var crowdLink = page.Locator("#athleteRankings a[data-competition='crowd']");
         await crowdLink.FocusAsync();
