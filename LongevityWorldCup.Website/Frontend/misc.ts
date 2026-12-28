@@ -1140,6 +1140,36 @@ window.showWithDelay = function (element) {
     }, 300); // Match the fade-out delay for smoothness
 }
 
+function validReportTime(time: string): boolean {
+    // Date.parse rolls 24:00 into tomorrow. Check the local time and
+    // offset separately so the result also agrees with DateTimeOffset.
+    const clock = /^T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:[.,]\d+)?)?(.*)$/.exec(time);
+    if (!clock) return false;
+    const zone = clock[1];
+    if (!zone || zone.toUpperCase() === 'Z') return true;
+
+    const offset = /^[+-](\d{1,2})(?::(\d{1,2})|(\d{2}))?$/.exec(zone);
+    if (!offset) return false;
+    const hours = Number(offset[1]);
+    const minutes = Number(offset[2] ?? offset[3] ?? 0);
+    return minutes < 60 && hours * 60 + minutes <= 14 * 60;
+}
+
+// Preserve the lab's calendar day even on timestamps with an offset.
+// Some older reports omit a leading zero. Date alone rolls February 30
+// into March, so check that the parsed day matches the one on the report.
+window.biomarkerTestDay = function (value) {
+    if (typeof value !== 'string') return null;
+    const match = /^(\d{4})-(\d{1,2})-(\d{1,2})(T.*)?$/.exec(value.trim());
+    if (!match) return null;
+    const [, year, month, date, time] = match;
+    const day = year + '-' + month!.padStart(2, '0') + '-' + date!.padStart(2, '0');
+    const parsed = new Date(day);
+    if (!(parsed.getUTCFullYear() > 0) || !parsed.toISOString().startsWith(day)) return null;
+    if (time && (match[0] !== day + time || !validReportTime(time))) return null;
+    return day;
+};
+
 // Helper function to calculate age from date of birth at a specific date
 window.calculateAgeAtDate = function (birthDate, atDate) {
     if (!(birthDate instanceof Date)) throw new Error("Invalid input: birthDate must be a Date object");
@@ -2424,7 +2454,7 @@ function panelSignature(draw: Record<string, unknown>, keys: string[]): string {
 // a single public record. Previously published identical draws don't count.
 function matchingPanels(records: unknown, date: string, keys: string[], signature: string): number {
     if (!Array.isArray(records)) return 0;
-    return records.filter(record => isRecord(record) && record.Date === date
+    return records.filter(record => isRecord(record) && window.biomarkerTestDay(record.Date) === date
         && keys.every(key => typeof record[key] === 'number' && Number.isFinite(record[key]))
         && panelSignature(record, keys) === signature).length;
 }

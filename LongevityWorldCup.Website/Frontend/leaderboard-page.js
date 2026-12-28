@@ -1350,13 +1350,14 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     athlete.DateOfBirth.Month - 1, // Months are zero-indexed in JavaScript Date
                     athlete.DateOfBirth.Day
                 );
-                const asOf = athlete.Disqualification?.AsOf;
-                const chronologicalAgeNow = window.calculateAgeAtDate(dob, asOf ? new Date(asOf) : todayUtc);
+                const asOf = window.biomarkerTestDay(athlete.Disqualification?.AsOf);
+                const chronologicalAgeNow = window.calculateAgeAtDate(dob, asOf ? new Date(asOf + 'T00:00:00') : todayUtc);
 
                 const crowdAge = athlete.CrowdAge;
                 const crowdCount = athlete.CrowdCount;
                 const crowdAgeReduction = Number.isFinite(crowdAge) ? crowdAge - chronologicalAgeNow : null;
-                const completeBiomarkerSets = athlete.Biomarkers.filter(isCompleteBiomarkerSet);
+                const draws = datedBiomarkers(athlete, dob);
+                const completeBiomarkerSets = draws.filter(draw => isCompleteBiomarkerSet(draw.entry));
 
                 // Get birth year and generation
                 const birthYear = athlete.DateOfBirth.Year;
@@ -1377,7 +1378,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     CrpMgL: null          // CRP (lower is better)
                 };
 
-                completeBiomarkerSets.forEach(biomarkerSet => {
+                completeBiomarkerSets.forEach(({ entry: biomarkerSet }) => {
                     // White blood cell count: positive coefficient means lower is better
                     if (bestBiomarkers.Wbc1000cellsuL === null || biomarkerSet.Wbc1000cellsuL < bestBiomarkers.Wbc1000cellsuL) {
                         bestBiomarkers.Wbc1000cellsuL = biomarkerSet.Wbc1000cellsuL;
@@ -1432,10 +1433,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 let chronoAtLowestPhenoAge = chronologicalAgeNow;
                 let phenoRankResult = null;
 
-                athlete.Biomarkers.forEach(entry => {
-                    const entryDate = getBiomarkerTestDate(entry.Date);
-                    const ageAtEntry = window.calculateAgeAtDate(dob, entryDate);
-
+                completeBiomarkerSets.forEach(({ entry, chrono: ageAtEntry }) => {
                     const candidateValues = prepareBiomarkerValues(entry, ageAtEntry);
 
                     // Only consider submissions with complete numeric data
@@ -1457,9 +1455,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 // Fallback: if nothing valid (should be rare), use the last submission
                 if (!Number.isFinite(lowestPhenoAge)) {
                     if (completeBiomarkerSets.length > 0) {
-                        const last = completeBiomarkerSets[completeBiomarkerSets.length - 1];
-                        const ageAtLast = window.calculateAgeAtDate(dob, getBiomarkerTestDate(last.Date));
-                        valuesForLowestPhenoAge = prepareBiomarkerValues(last, ageAtLast);
+                        const last = completeBiomarkerSets.at(-1);
+                        valuesForLowestPhenoAge = prepareBiomarkerValues(last.entry, last.chrono);
                         lowestPhenoAge = window.PhenoAge.calculatePhenoAge(valuesForLowestPhenoAge);
                     } else {
                         lowestPhenoAge = chronologicalAgeNow; // no complete data → neutral (no reduction/acceleration)
@@ -1481,10 +1478,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 if (window.BortzAge && typeof window.BortzAge.calculateBortzAge === 'function') {
                     let bortzMin = Infinity;
                     let chronoAtBortzMin = null;
-                    const completeBortzBiomarkerSets = athlete.Biomarkers.filter(isCompleteBortzBiomarkerSet);
-                    completeBortzBiomarkerSets.forEach(entry => {
-                        const entryDate = getBiomarkerTestDate(entry.Date);
-                        const ageAtEntry = window.calculateAgeAtDate(dob, entryDate);
+                    draws.forEach(({ entry, chrono: ageAtEntry }) => {
+                        if (!isCompleteBortzBiomarkerSet(entry)) return;
                         const bortzValues = prepareBortzValues(entry, ageAtEntry);
                         const bortzAge = window.BortzAge.calculateBortzAge(ageAtEntry, bortzValues);
                         if (Number.isFinite(bortzAge) && (!bortzRankResult ||
@@ -7291,9 +7286,10 @@ function computeBestLeagueRank(athleteData) {
 function getCompletedChronologicalAge(fullAthleteData, athleteData) {
     const dob = fullAthleteData && fullAthleteData.DateOfBirth;
     if (dob && typeof window.calculateCompletedYearsAtDate === 'function') {
+        const asOf = window.biomarkerTestDay(fullAthleteData.Disqualification?.AsOf);
         return window.calculateCompletedYearsAtDate(
             new Date(Date.UTC(dob.Year, dob.Month - 1, dob.Day)),
-            fullAthleteData.Disqualification?.AsOf ? new Date(fullAthleteData.Disqualification.AsOf) : new Date()
+            asOf ? new Date(asOf) : new Date()
         );
     }
 
@@ -7638,11 +7634,17 @@ function setModalBadgeExplainer(shelf, item) {
     modalBadgeExplainerObserver.observe(item);
 }
 
-function getBiomarkerTestDate(value) {
-    // Lab dates are calendar dates; ISO midnight must not become the
-    // previous day for visitors in timezones west of UTC.
-    const date = new Date(value);
-    return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+function datedBiomarkers(athlete, dob) {
+    const draws = [];
+    for (const entry of Array.isArray(athlete.Biomarkers) ? athlete.Biomarkers : []) {
+        const day = window.biomarkerTestDay(entry?.Date);
+        if (!day) continue;
+        // calculateAgeAtDate reads local calendar fields for both inputs.
+        const date = new Date(day + 'T00:00:00');
+        if (date < dob) continue;
+        draws.push({ entry, day, chrono: window.calculateAgeAtDate(dob, date) });
+    }
+    return draws;
 }
 
 // Keep raw chart units separate from the clock inputs. Bortz derives two
@@ -7681,25 +7683,20 @@ function buildBiomarkerHistory(fullAthleteData) {
         fullAthleteData.DateOfBirth.Day
     );
 
-    // Filter before sorting: a NaN comparator from an invalid date can leave
-    // valid readings out of order and change which reading is called latest.
-    const chartData = (Array.isArray(fullAthleteData.Biomarkers) ? fullAthleteData.Biomarkers : [])
-        .filter(entry => entry && Number.isFinite(biomarkerHistoryTimestamp(entry.Date)) &&
-            resultFields.some(field => isBiomarkerHistoryValue(entry[field])))
-        .sort((a, b) => biomarkerHistoryTimestamp(a.Date) - biomarkerHistoryTimestamp(b.Date));
+    const chartData = datedBiomarkers(fullAthleteData, dob)
+        .filter(({ entry }) => resultFields.some(field => isBiomarkerHistoryValue(entry[field])))
+        .sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
 
-    const labels = chartData.map(entry => entry.Date);
+    const labels = chartData.map(draw => draw.day);
     const phenoAges = [];
     const bortzAges = [];
     const chronologicalAges = [];
     const biomarkersRaw = Object.fromEntries(Object.entries(resultBiomarkers).map(([key, { field }]) =>
-        [key, chartData.map(entry => entry[field] ?? null)]));
+        [key, chartData.map(({ entry }) => entry[field] ?? null)]));
     const clockResults = { pheno: [], bortz: [] };
     const crpUpperBounds = new Set();
 
-    chartData.forEach(entry => {
-        const entryDate = getBiomarkerTestDate(entry.Date);
-        const chronoAgeAtEntry = window.calculateAgeAtDate(dob, entryDate);
+    chartData.forEach(({ entry, day, chrono: chronoAgeAtEntry }) => {
         chronologicalAges.push(chronoAgeAtEntry);
 
         const report = fullAthleteData.CrpReports?.[entry.Date];
@@ -7707,7 +7704,7 @@ function buildBiomarkerHistory(fullAthleteData) {
             const limit = /^(?:<\s*|less than )([\d.,]+)\s+mg\/(d?l)$/i.exec(report);
             if (limit) {
                 const mgL = Number(limit[1].replace(',', '.')) * (limit[2].length === 2 ? 10 : 1);
-                if (mgL > 0 && Math.abs(mgL - entry.CrpMgL) <= mgL * 1e-14) crpUpperBounds.add(entry.Date);
+                if (mgL > 0 && Math.abs(mgL - entry.CrpMgL) <= mgL * 1e-14) crpUpperBounds.add(day);
             }
         }
 
@@ -7717,7 +7714,7 @@ function buildBiomarkerHistory(fullAthleteData) {
             const computed = window.PhenoAge.calculatePhenoAge(biomarkerValues);
             if (Number.isFinite(computed)) {
                 phenoAge = computed;
-                clockResults.pheno.push({ date: entry.Date, bio: computed, chrono: chronoAgeAtEntry, values: biomarkerValues });
+                clockResults.pheno.push({ date: day, bio: computed, chrono: chronoAgeAtEntry, values: biomarkerValues });
             }
         }
         phenoAges.push(phenoAge);
@@ -7729,7 +7726,7 @@ function buildBiomarkerHistory(fullAthleteData) {
             const computed = window.BortzAge.calculateBortzAge(chronoAgeAtEntry, bortzValues);
             if (Number.isFinite(computed)) {
                 bortzAge = computed;
-                clockResults.bortz.push({ date: entry.Date, bio: computed, chrono: chronoAgeAtEntry, values: bortzValues });
+                clockResults.bortz.push({ date: day, bio: computed, chrono: chronoAgeAtEntry, values: bortzValues });
             }
         }
         bortzAges.push(bortzAge);
@@ -7744,12 +7741,8 @@ function buildBiomarkerHistory(fullAthleteData) {
 const biomarkerHistoryDateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 function biomarkerHistoryTimestamp(value) {
-    if (typeof value !== 'string') return NaN;
-    const calendarDate = /^(\d{4}-\d{2}-\d{2})(?:$|T)/.exec(value)?.[1];
-    const timestamp = Date.parse(value);
-    if (!calendarDate || !Number.isFinite(timestamp)) return NaN;
-    const midnight = Date.parse(`${calendarDate}T00:00:00Z`);
-    return Number.isFinite(midnight) && new Date(midnight).toISOString().slice(0, 10) === calendarDate ? timestamp : NaN;
+    const day = window.biomarkerTestDay(value);
+    return day ? Date.parse(day) : NaN;
 }
 
 function formatResultDate(date) {
