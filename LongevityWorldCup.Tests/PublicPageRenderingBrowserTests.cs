@@ -138,6 +138,10 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
             Assert.Equal(await ReadPodiumScoreStyles(staticPage), await ReadPodiumScoreStyles(page));
             Assert.Equal(await staticPage.Locator(".podium a.athlete-profile-link").EvaluateAllAsync<string[]>("links => links.map(link => link.getAttribute('href'))"),
                 await page.Locator(".podium a.athlete-profile-link").EvaluateAllAsync<string[]>("links => links.map(link => link.getAttribute('href'))"));
+            var flags = await staticPage.Locator(".podium-flag-link").EvaluateAllAsync<string[]>("links => links.map(link => link.pathname)");
+            Assert.NotEmpty(flags);
+            Assert.All(flags, href => Assert.StartsWith("/flag/", href));
+            Assert.Equal(flags, await page.Locator(".podium-flag-link").EvaluateAllAsync<string[]>("links => links.map(link => link.pathname)"));
             Assert.Equal(7, initial.Length);
         }
     }

@@ -2072,7 +2072,12 @@ function renderMediaContact(contact, isPodium, athleteName) {
 }
 
 function updatePodiumLinks(row, athlete) {
-    updateAthleteLinks(row, renderPersonalLink(athlete.personalLink, athlete.displayName)
+    const flag = athlete.canonicalFlag;
+    const title = escapeHtml(`${flag} leaderboard`);
+    const flagLink = getFlagRouteSlug(flag)
+        ? `<a href="${escapeHtml(buildFlagHref(flag))}" class="podium-flag-link" title="${title}" aria-label="${title}">${window.LwcFlags.renderFlagTile(flag)}<span>${escapeHtml(flag)}</span></a>`
+        : '';
+    updateAthleteLinks(row, flagLink + renderPersonalLink(athlete.personalLink, athlete.displayName)
         + renderMediaContact(athlete.mediaContact, true, athlete.displayName));
 }
 
@@ -2081,15 +2086,19 @@ function updateAthleteLinks(row, html) {
         if (html) row.innerHTML = html;
         return;
     }
-    const template = document.createElement('template');
-    template.innerHTML = html;
+    // Parse in the page's document so relative flag links resolve like the server links.
+    // A template's separate document would compare "/flag/..." to an absolute URL.
+    const container = document.createElement('div');
+    container.innerHTML = html;
 
     // Keep the original link (and keyboard focus) when the live destination agrees.
     // Only the contact glyph needs the browser's platform-specific icon.
-    const desired = [...template.content.children];
+    const desired = [...container.children];
     for (const current of [...row.children]) {
+        // The shared tooltip temporarily takes ownership of the focused link's title.
+        const title = current.getAttribute('title') ?? current.dataset.lwcTipTitle ?? '';
         const index = desired.findIndex(link =>
-            link.className === current.className && link.href === current.href && link.title === current.title &&
+            link.className === current.className && link.href === current.href && link.title === title &&
             (link.tagName === 'A' || link.textContent === current.textContent));
         if (index < 0) {
             current.remove();

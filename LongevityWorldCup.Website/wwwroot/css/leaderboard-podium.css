@@ -334,6 +334,39 @@ html body main .podium .podium-item.first img.podium-portrait{
  }
  .podium-link-row .personal-link-icon i{ width:auto; }
 
+ /* Keep the same room for flags and team initials in the compact layout. */
+ .podium-flag-link{
+     display:inline-flex; align-items:center; justify-content:center; gap:.4rem;
+     min-width:44px; min-height:44px; max-width:100%; padding:4px 6px; box-sizing:border-box;
+     color:var(--lwc-ink); font-size:var(--lwc-type-sm); font-weight:700; line-height:1.25;
+     text-decoration:none; overflow-wrap:anywhere; text-wrap:balance; border-radius:var(--lwc-radius-md);
+ }
+ .podium-flag-link .lwc-flag-tile + span{
+     text-decoration:underline; text-underline-offset:.2em;
+     text-decoration-color:color-mix(in srgb, var(--lwc-accent) 45%, transparent);
+ }
+ .podium-flag-link:is(:hover,:focus-visible){ color:var(--lwc-accent-hover); background:var(--lwc-accent-soft); }
+ .podium-flag-link:focus-visible{ outline:3px solid var(--lwc-accent); outline-offset:-3px; }
+ .podium-flag-link .lwc-flag-tile{
+     width:20px; height:15px; flex:none; margin:0; border-radius:3px;
+     background-size:cover; box-shadow:0 0 0 1px color-mix(in srgb, var(--lwc-ink) 20%, transparent);
+ }
+ /* A flag outline while the country and custom artwork sheets are in flight. */
+ :where(.podium-flag-link .fi){
+     background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 18'%3E%3Cpath d='M6 16V3q3-2 6 0t6 0v8q-3 2-6 0t-6 0' stroke='%23077c88' fill='none' stroke-width='1.5'/%3E%3C/svg%3E");
+ }
+ .podium-flag-link .lwc-flag-tile--mono{
+     display:inline-grid; place-items:center; background:var(--lwc-surface-muted); color:var(--lwc-ink);
+     line-height:1; font-size:12px;
+ }
+ @media (forced-colors:none){
+     @container podium (max-width: 50em){
+         .podium-flag-link .lwc-flag-tile{ width:24px; height:18px; }
+         .podium-flag-link .lwc-flag-tile + span{ display:none; }
+     }
+ }
+
+
  /* =========================
     Responsive layout
     ========================= */
