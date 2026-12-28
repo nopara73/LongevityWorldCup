@@ -1430,6 +1430,11 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
     text-decoration: underline;
 }
 
+:is(.bioage-rank-row-name, .lab-access-panel p) a[href^="/athlete/"][aria-busy="true"] {
+    cursor: progress;
+    text-decoration: underline dotted;
+}
+
 .bioage-rank-loading {
     color: var(--lwc-muted, #526373);
     font-size: var(--lwc-type-body);

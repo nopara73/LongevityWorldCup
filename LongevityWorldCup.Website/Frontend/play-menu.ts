@@ -45,7 +45,6 @@
     let dashboardWasShown = false;
     let dashboardStandingRun = 0;
     let dashboardRankAwaitsFocus = false;
-    let dashboardDialog: Promise<void> | null = null;
     let flow: PlayAthleteFlowApi | null = null;
     let athleteSelection: AthleteSelectionController | null = null;
     let refreshPlayStart: () => void;
@@ -800,48 +799,6 @@
         return roster;
     }
 
-    async function installDashboardDialog(): Promise<void> {
-        const template = document.getElementById('playAthleteDialog');
-        if (!(template instanceof HTMLTemplateElement)) return;
-        const fragment = document.importNode(template.content, true);
-        // Keep the dialog out of the page flow while its stylesheet downloads.
-        // The normal open handler sets display to block when it's ready.
-        fragment.getElementById('detailsModal')?.style.setProperty('display', 'none');
-        const assets = Array.from(fragment.querySelectorAll('script[src], link[rel="stylesheet"]'), asset => {
-            // Keep the classic scripts in source order while fetching in parallel.
-            if (asset instanceof HTMLScriptElement) asset.async = false;
-            return new Promise<void>((resolve, reject) => {
-                asset.addEventListener('load', () => resolve(), { once: true });
-                asset.addEventListener('error', reject, { once: true });
-            });
-        });
-        template.replaceWith(fragment);
-        await Promise.all([...assets, window.athleteDialogModulesReady]);
-    }
-
-    // Start the dialog on the first plain activation. Once installed, its
-    // normal document handler owns this link, including the replay below.
-    function waitForDashboardDialog(event: MouseEvent): void {
-        const link = event.currentTarget;
-        if (!(link instanceof HTMLAnchorElement) || event.defaultPrevented
-            || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        if (link.hasAttribute('aria-busy')) return;
-        link.setAttribute('aria-busy', 'true');
-        dashboardDialog ??= installDashboardDialog().finally(() => link.removeEventListener('click', waitForDashboardDialog));
-        const run = playPanelPreparationRunId;
-        const cancel = (key: KeyboardEvent): void => {
-            if (key.key === 'Escape') link.removeAttribute('aria-busy');
-        };
-        window.addEventListener('keydown', cancel);
-        void dashboardDialog.catch(() => {}).then(() => {
-            window.removeEventListener('keydown', cancel);
-            const pending = link.hasAttribute('aria-busy');
-            link.removeAttribute('aria-busy');
-            if (pending && run === playPanelPreparationRunId && location.pathname === '/dashboard') link.click();
-        });
-    }
-
     function refreshDashboardStanding(): void {
         if (location.pathname !== '/dashboard') return;
         const athlete = requireAthleteSelection().getCurrentAthlete();
@@ -1406,7 +1363,6 @@
             };
             document.getElementById('athleteDashboardActions')?.addEventListener('click', rememberDashboardCommand);
             document.querySelector('.play-dashboard-card')?.addEventListener('click', rememberDashboardCommand);
-            document.getElementById('athleteDashboardProfile')?.addEventListener('click', waitForDashboardDialog);
             const dashboard = document.getElementById('athleteDashboardPanel');
             window.addEventListener('lwc:refresh', refreshDashboardStanding);
             dashboard?.addEventListener('animationend', event => {

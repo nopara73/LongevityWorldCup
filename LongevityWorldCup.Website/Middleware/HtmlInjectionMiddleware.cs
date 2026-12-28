@@ -303,12 +303,17 @@ namespace LongevityWorldCup.Website.Middleware
                         {
                             // The dialog picks its own stylesheets before versioning.
                             var runtime = AddArchivedIdentities(assets.Replace(athleteDialogRuntime));
-                            if (path is not null && IsPlayMenu(path))
+                            var calculator = CalculatorPages.ContainsKey(seo.CanonicalPath);
+                            if (path is not null && (IsPlayMenu(path) || calculator))
                             {
-                                // All four PLAY panels share one document. Keep the dialog inert
-                                // until the first dashboard, including its module imports.
+                                // Keep the profile assets inert until a link is used.
                                 var bootstrap = BuildAthleteDialogModules(GetHeadAssetConfig(path), startDuringParsing: true);
-                                runtime = $"<template id=\"playAthleteDialog\">{bootstrap}{runtime}</template>";
+                                var loader = await ReadPartialFileAsync("athlete-dialog-loader.js", context.RequestAborted, "js");
+                                // Firefox speculatively loads src and href even inside a template.
+                                runtime = runtime.Replace("<script src=", "<script data-src=", StringComparison.Ordinal)
+                                    .Replace("<link rel=\"stylesheet\" href=", "<link rel=\"stylesheet\" data-href=", StringComparison.Ordinal);
+                                var trigger = calculator ? " data-calculator" : "";
+                                runtime = $"<template id=\"athleteDialogTemplate\"{trigger}>{bootstrap}{runtime}</template><script>{loader}</script>";
                             }
                             bodyContent = InjectBeforeClosingBody(bodyContent, runtime);
                         }
@@ -444,7 +449,7 @@ namespace LongevityWorldCup.Website.Middleware
             var pageDataPrefetch = BuildPageDataPrefetch(path);
             var usesSharedPageData = pageDataPrefetch.Length > 0;
             var modulesBootstrap = BuildModulesBootstrap(config.ModulePaths, "modulesReady", usesSharedPageData);
-            if (ShouldInjectAthleteDialogRuntime(path) && !IsPlayMenu(path))
+            if (ShouldInjectAthleteDialogRuntime(path) && !IsPlayMenu(path) && !CalculatorPages.ContainsKey(seo.CanonicalPath))
             {
                 var athleteDialogModulesBootstrap = BuildAthleteDialogModules(config, usesSharedPageData);
                 modulesBootstrap = string.Join(
