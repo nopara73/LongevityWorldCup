@@ -31,8 +31,13 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
                 await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
                 foreach (var condition in conditions)
                 {
-                    Assert.Equal("proof-desk", condition.Name);
                     Assert.Equal("rem", condition.Unit);
+                    if (condition.Name == "proof-list")
+                    {
+                        await AssertTrackerBoundaryAsync(page, condition, fontSize);
+                        continue;
+                    }
+                    Assert.Equal("proof-desk", condition.Name);
                     Assert.Contains(condition.Value, new[] { 14d, 48d, 54d });
                     Assert.Equal(condition.Value == 54 ? "min" : "max", condition.Bound);
                     var threshold = condition.Value * fontSize;
@@ -77,21 +82,61 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
         }
     }
 
+    private static async Task AssertTrackerBoundaryAsync(IPage page, ResponsiveContainerCondition condition, int fontSize)
+    {
+        Assert.Equal("max", condition.Bound);
+        Assert.Equal(12.5d, condition.Value);
+        var threshold = fontSize * condition.Value;
+        var tracker = page.Locator("#biomarker-checklist");
+        foreach (var delta in condition.BoundaryOffsets)
+        {
+            var width = threshold + delta;
+            var result = await tracker.EvaluateAsync<double[]>("""
+                (list, width) => {
+                    const original = list.style.cssText;
+                    Object.assign(list.style, { boxSizing: 'content-box', width: width + 'px', flex: 'none',
+                        minWidth: '0', maxWidth: 'none', overflow: 'clip' });
+                    const row = list.querySelector('.biomarker-item');
+                    const stacked = getComputedStyle(row).display === 'flow-root';
+                    const result = [parseFloat(getComputedStyle(list).width), stacked ? 1 : 0, list.scrollWidth - list.clientWidth];
+                    list.style.cssText = original;
+                    return result;
+                }
+                """, width);
+            Assert.Equal(width, result[0], 1);
+            Assert.Equal(width <= threshold, result[1] == 1);
+            Assert.True(result[2] <= 1, $"Tracker overflowed at {width}px with {fontSize}px text.");
+        }
+    }
+
     [Theory]
-    [InlineData(320, 200)]
-    [InlineData(187, 100)]
-    public async Task NarrowText_KeepsUploadAndBiomarkerWordsIntact(int width, int textPercent)
+    [InlineData(320, 200, false)]
+    [InlineData(187, 100, false)]
+    [InlineData(320, 200, true)]
+    public async Task NarrowText_KeepsUploadAndBiomarkerWordsIntact(int width, int textPercent, bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
         });
-        await context.AddInitScriptAsync(AthleteState);
-        var page = await OpenAsync(context);
+        await context.AddInitScriptAsync("""
+            sessionStorage.setItem('biomarkerSheet', JSON.stringify({
+                date: '2026-06-19', fields: { AltUL: '20 U/L', Hba1cMmolMol: '35.5 mmol/mol (IFCC)' }
+            }));
+            """);
+        var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding, fullTracker: true);
         await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
         await page.Locator("#proofPicInput").SetInputFilesAsync(await CreateProofImagesAsync(context, 1));
         await page.WaitForFunctionAsync("() => !document.getElementById('proofPicInput').disabled");
+        await Assertions.Expect(page.Locator(".proof-tracker-value")).ToContainTextAsync(["20 U/L", "35.5 mmol/mol (IFCC)"]);
         await AssertWordsFitAsync(page, "#uploadProofButton .flow-action__label, .biomarker-item > span");
+        Assert.True(await page.Locator(".biomarker-item").EvaluateAllAsync<bool>("""
+            rows => rows.every(row => {
+                const box = row.querySelector('input').getBoundingClientRect();
+                const name = row.querySelector('span').getClientRects()[0];
+                return box.top < name.bottom && box.bottom > name.top;
+            })
+            """));
     }
 
     private static async Task AssertWordsFitAsync(IPage page, string selector)

@@ -404,21 +404,6 @@
         position: static;
         transform: none;
     }
-
-    :root body #biomarker-checklist .proof-tracker-group {
-        padding-inline: 4px;
-    }
-
-    :root body #biomarker-checklist .biomarker-item {
-        flex-wrap: wrap;
-        padding-inline: 4px;
-        gap: 8px;
-    }
-
-    :root body #biomarker-checklist .biomarker-item > span {
-        flex: 1 1 12rem;
-        min-width: 0;
-    }
 }
 
 /* Wide windows pin the docked band to the card's column, so it closes the

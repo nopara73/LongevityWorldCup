@@ -1311,14 +1311,19 @@ html body #biomarker-checklist.proof-tracker > p {
     line-height: 1.45;
 }
 .proof-tracker-items { min-width: 0; margin: 0; padding: 0; border: 0; }
+/* The card changes margin when pages arrive. Keeping the query on the inner
+   list prevents Chromium from collapsing its contents during that change. */
+.proof-tracker-list { container: proof-list / inline-size; }
 .proof-tracker-group { padding: var(--lwc-space-1) var(--lwc-space-2); }
 .proof-tracker-group:last-child { padding-bottom: var(--lwc-space-2); }
 .proof-tracker-group + .proof-tracker-group { border-top: 1px solid var(--lwc-border); }
 html body #biomarker-checklist .proof-tracker-group > div + div { border-top: 0; }
 html body #biomarker-checklist .biomarker-item {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--lwc-space-3);
+    gap: 2px var(--lwc-space-3);
+    min-width: 0;
     min-height: 44px;
     margin: 0;
     padding: var(--lwc-space-1) var(--lwc-space-2);
@@ -1336,13 +1341,17 @@ html body #biomarker-checklist .biomarker-item:hover:has(:enabled) { background:
 html body #biomarker-checklist .biomarker-item:has(.biomarker-checkbox:checked) { background: var(--lwc-success-soft); }
 /* The entered value closes its row in figures that line up down the list, so
    the report is read against it line by line. Confirming darkens it to ink. */
-html body #biomarker-checklist .biomarker-item > span {
+html body #biomarker-checklist .biomarker-item > span:not(.proof-tracker-value) {
+    /* Move the value to its own line before splitting a marker name mid-word. */
+    flex: 1 1 min-content;
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 }
 html body #biomarker-checklist .proof-tracker-value {
     flex: 0 0 auto;
-    max-width: 48%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     margin-left: auto;
     color: var(--lwc-muted);
     font-variant-numeric: tabular-nums;
@@ -1360,6 +1369,25 @@ html body #biomarker-checklist .biomarker-checkbox {
     cursor: pointer;
 }
 html body #biomarker-checklist .biomarker-checkbox:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
+
+/* On a narrow sheet the checkbox shares the first line. Subsequent lines
+   can use the whole width, including for names like aminotransferase. */
+@container proof-list (max-width: 12.5rem) {
+    .proof-tracker-group { padding-inline: 3px; }
+    html body #biomarker-checklist .proof-tracker-group > div + div { border-top: 1px solid var(--lwc-border); }
+    html body #biomarker-checklist .biomarker-item {
+        display: flow-root;
+        padding: 8px 3px;
+        /* Below 10em, tighten the spacing just enough to fit the longest names. */
+        letter-spacing: clamp(var(--lwc-tracking-display), 1cqi - 0.1em, 0px);
+    }
+    html body #biomarker-checklist .biomarker-checkbox {
+        float: left;
+        font-size: inherit;
+        margin: calc(.65em - 10px) 8px 0 0;
+    }
+    html body #biomarker-checklist .proof-tracker-value { display: block; }
+}
 
 /* Status stays in view in both flows. While a card runs past the screen edge,
    the notice footer rests above the action dock and the

@@ -3203,6 +3203,9 @@ function generateBiomarkerChecklist(
     items.disabled = true;
     biomarkerChecklistContainer.appendChild(items);
     const entered = readProofChecklistValues();
+    const list = document.createElement('div');
+    list.className = 'proof-tracker-list';
+    items.appendChild(list);
     const groups = new Map<boolean, HTMLElement>();
     const groupFor = (isContext: boolean): HTMLElement => {
         let group = groups.get(isContext);
@@ -3210,7 +3213,7 @@ function generateBiomarkerChecklist(
             group = document.createElement('div');
             group.className = isContext ? 'proof-tracker-group proof-tracker-group--context' : 'proof-tracker-group';
             groups.set(isContext, group);
-            items.appendChild(group);
+            list.appendChild(group);
         }
         return group;
     };

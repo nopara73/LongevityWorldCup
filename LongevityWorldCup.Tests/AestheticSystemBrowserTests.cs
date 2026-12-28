@@ -1226,6 +1226,7 @@ public sealed class AestheticSystemBrowserTests(
             "css/homepage-first-screen.css" => condition with { Source = "css/leaderboard-podium.css" },
             "css/lmx-discussion.css" => condition with { Source = "css/longevitymaxxing.css" },
             "css/flag-field.css" => condition with { Source = "play/edit-profile.html" },
+            "css/aesthetic-system.css" when condition.Name == "proof-list" => condition with { Source = "css/proof-desk.css" },
             "css/apply-flow-feel.css" => condition with { Source = "onboarding/convergence.html" },
             _ => condition
         });
