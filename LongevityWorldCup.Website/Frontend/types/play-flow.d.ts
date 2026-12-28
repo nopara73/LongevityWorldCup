@@ -2,6 +2,7 @@ type PlayBrowserStorageName = "localStorage" | "sessionStorage";
 
 interface PlayAthlete {
     Name: string;
+    CurrentPlacement?: number | null;
     Disqualification?: unknown;
     DisplayName?: string;
     ProfilePic?: string;
@@ -134,7 +135,6 @@ interface Window {
     playAthleteFlow: PlayAthleteFlowApi;
     __sharedAthletesRequest?: Promise<PlayAthlete[]>;
     athleteDialogModulesReady?: Promise<unknown[]>;
-    loadLeaderboardStanding?: (name: string, refresh: boolean) => Promise<{ readonly rank: number | null; readonly profileHref: string } | null>;
     addActiveDiscountMetadataToPaymentOffer?: (offer: PendingPaymentOffer) => unknown;
     applyPaymentAdjustmentsToPaymentOffer?: (offer: unknown) => unknown;
     applyFreePassToPaymentOffer?: (offer: unknown) => unknown;

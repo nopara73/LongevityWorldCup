@@ -4411,32 +4411,39 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     // Inline results have two scroll boundaries: their own list and the
     // surrounding page or check-in fields. Keep the editor above the results.
-    function revealInlineSuggestion(list: HTMLElement, option: HTMLElement): void {
+    function revealInlineSuggestion(list: HTMLElement, option: HTMLElement | null): void {
         const fields = list.closest<HTMLElement>(".lmx-checkin-dialog-panel .lmx-checkin-fields");
-        const view = window.visualViewport;
-        if (!fields) {
-            // With a soft keyboard, vh still includes the obscured part of the page.
-            list.style.setProperty("--lmx-options-room", view && view.height < innerHeight - 1
-                ? Math.floor(view.height * 0.4) + "px" : "");
-        }
-        window.lwcKeepPanelFocusVisible?.(list, option);
         if (fields) {
+            if (option) window.lwcKeepPanelFocusVisible?.(list, option);
             window.lwcKeepPanelFocusVisible?.(fields, list);
             return;
         }
-        const box = list.getBoundingClientRect();
+        const view = window.visualViewport;
         const bottom = (window.lwcPopupBottom?.(list) ?? innerHeight) - 6;
         const top = Math.max(view?.offsetTop ?? 0, window.lwcPageHeaderInset?.(list) ?? 0) + 6;
+        // In landscape even 40% of the visible height can push the field under the header.
+        let room = view && view.height < innerHeight - 1 ? view.height * 0.4 : null;
+        const field = document.activeElement;
+        if (room !== null && field?.id === "lmxSignupAthlete") {
+            const fieldSpace = list.getBoundingClientRect().top - field.getBoundingClientRect().top;
+            room = Math.min(room, Math.max(44, bottom - top - fieldSpace));
+        }
+        list.style.setProperty("--lmx-options-room", room === null ? "" : Math.floor(room) + "px");
+        if (option) window.lwcKeepPanelFocusVisible?.(list, option);
+        const box = list.getBoundingClientRect();
         const delta = box.top < top ? box.top - top : Math.max(0, box.bottom - bottom);
         if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
     }
 
     function refitInlineSuggestions(): void {
-        const id = document.activeElement?.getAttribute("aria-activedescendant");
-        const option = id && document.getElementById(id);
-        const list = option && option.parentElement;
-        if (option && list && list.matches(".lmx-athlete-options, .lmx-mention-options")
-            && window.lwcVisibleOption?.(list, option)) revealInlineSuggestion(list, option);
+        const field = document.activeElement;
+        const id = field?.getAttribute("aria-activedescendant");
+        const option = id ? document.getElementById(id) : null;
+        // Opening the athlete search shows matches before the first arrow key.
+        const controls = field?.getAttribute("aria-controls");
+        const list = option?.parentElement ?? (controls ? document.getElementById(controls) : null);
+        if (list?.matches(".lmx-athlete-options, .lmx-mention-options")
+            && (!option || window.lwcVisibleOption?.(list, option))) revealInlineSuggestion(list, option);
     }
 
     function wireMentionAutocomplete(textarea: HTMLTextAreaElement, onValueChanged: () => void): void {
@@ -11092,7 +11099,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     function initSuggestionPickers(): void {
         let refitFrame = 0;
         const scheduleRefit = () => {
-            if (refitFrame || (!document.activeElement?.hasAttribute("aria-activedescendant")
+            if (refitFrame || (!document.activeElement?.matches("[aria-activedescendant], #lmxSignupAthlete[aria-expanded=true]")
                 && !document.querySelector("[data-timezone-picker].open"))) return;
             refitFrame = requestAnimationFrame(() => {
                 refitFrame = 0;

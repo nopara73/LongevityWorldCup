@@ -65,6 +65,7 @@ interface ProofHelpersWindowApi {
     getMainProofInstructionsInnerHTML: () => string;
     getSubProofInstructionsInnerHTML: () => string;
     isAthletePro: (athlete: unknown) => boolean;
+    getResultPanelStatus: (draws: unknown, approved: unknown) => ResultPanelStatus;
     getProofChecklistLabelsFromSession: () => string[];
     keepProofPages: (scope: string, pages: readonly string[], labels?: readonly string[], portrait?: string) => Promise<boolean>;
     prepareResultProofs: (name: string, images: string[], tracker: HTMLElement, submit: HTMLButtonElement) => Promise<ResultProofReturn>;
@@ -146,6 +147,39 @@ var PROOF_CHECKLIST_PROPERTY_TO_LABEL: Readonly<Record<ProofBiomarkerKey, string
 };
 
 var PROOF_CONTEXT_CHECKLIST_LABELS = ['Collection date', 'Lab/report source'];
+
+interface ResultPanelStatus {
+    valid: boolean;
+    pheno: boolean;
+    bortz: boolean;
+}
+
+const phenoKeys: readonly ProofBiomarkerKey[] = [
+    'AlbGL', 'CreatUmolL', 'GluMmolL', 'CrpMgL', 'Wbc1000cellsuL', 'LymPc', 'McvFL', 'RdwPc', 'AlpUL'
+];
+
+// Proofs must cover new measurements. For scores we can also count
+// measurements approved for this athlete on the same lab day.
+window.getResultPanelStatus = function (draws, approved) {
+    const invalid = { valid: false, pheno: false, bortz: false };
+    if (!Array.isArray(draws) || draws.length === 0) return invalid;
+    let pheno = true;
+    let bortz = true;
+    for (const entry of draws) {
+        if (!isProofObject(entry)) return invalid;
+        const date: unknown = Reflect.get(entry, 'Date');
+        if (typeof date !== 'string' || window.biomarkerTestDay(date) !== date) return invalid;
+        const submitted = (key: ProofBiomarkerKey) => hasFiniteBiomarkerValue(Reflect.get(entry, key));
+        if (!PROOF_CHECKLIST_ORDER.some(submitted)) return invalid;
+        const saved = Array.isArray(approved) ? approved.filter((previous: unknown) =>
+            isProofObject(previous) && window.biomarkerTestDay(Reflect.get(previous, 'Date')) === date) : [];
+        const available = (key: ProofBiomarkerKey) => submitted(key)
+            || saved.some((previous: object) => hasFiniteBiomarkerValue(Reflect.get(previous, key)));
+        pheno &&= phenoKeys.every(available);
+        bortz &&= pheno && PROOF_CHECKLIST_ORDER.every(available);
+    }
+    return { valid: true, pheno, bortz };
+};
 
 // A later partial draw does not change an athlete's existing Pro status.
 window.isAthletePro = function (athlete: unknown): boolean {

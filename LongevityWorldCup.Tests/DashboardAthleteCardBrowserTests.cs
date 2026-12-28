@@ -26,10 +26,11 @@ public sealed class DashboardAthleteCardBrowserTests(
         var page = await context.NewPageAsync();
         await page.GotoAsync("/play");
         await page.WaitForSelectorAsync(".play-crest-portrait[data-athlete]");
-        Assert.False(await page.EvaluateAsync<bool>("""
+        const string dialogResources = """
             () => performance.getEntriesByType('resource').some(r =>
                 /\/js\/(leaderboard-page|age-visualization)\.js|\/css\/athlete-dialog\//.test(r.name))
-            """));
+            """;
+        Assert.False(await page.EvaluateAsync<bool>(dialogResources));
         await page.Locator("#continueGameBtn").ClickAsync();
         var profile = page.Locator("#athleteDashboardProfile");
         var rank = page.Locator(".play-dashboard-rank");
@@ -37,6 +38,8 @@ public sealed class DashboardAthleteCardBrowserTests(
         await Assertions.Expect(rank).ToBeVisibleAsync();
         var number = (await rank.GetAttributeAsync("data-rank"))!.TrimStart('#');
         await Assertions.Expect(rank).ToHaveAttributeAsync("href", $"/leaderboard#rank-{number}");
+        Assert.False(await page.EvaluateAsync<bool>(dialogResources));
+        await Assertions.Expect(page.Locator("#detailsModal")).ToHaveCountAsync(0);
         Assert.Equal(1, await page.EvaluateAsync<int>("""
             () => performance.getEntriesByType('resource').filter(r => new URL(r.name).pathname === '/api/data/athletes').length
             """));
@@ -59,8 +62,28 @@ public sealed class DashboardAthleteCardBrowserTests(
                     && parseFloat(ring.width) >= link.clientWidth - 4 && parseFloat(ring.height) >= link.clientHeight - 4;
             }
             """));
-        await page.Keyboard.PressAsync("Enter");
+        var allowStyles = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/css/athlete-dialog/leaderboard-content.css*", async route =>
+        {
+            await allowStyles.Task;
+            await route.ContinueAsync();
+        });
+        try
+        {
+            await page.Keyboard.PressAsync("Enter");
+            await Assertions.Expect(profile).ToHaveAttributeAsync("aria-busy", "true");
+            await Assertions.Expect(page.Locator("#detailsModal")).ToHaveCountAsync(1);
+            Assert.False(await page.Locator("#detailsModal").IsVisibleAsync());
+        }
+        finally
+        {
+            allowStyles.SetResult();
+        }
         await Assertions.Expect(page.Locator("#detailsModal .modal-content:not(.is-loading) #athleteName")).ToContainTextAsync("Michael Lustgarten");
+        Assert.True(await page.EvaluateAsync<bool>(dialogResources));
+        Assert.Equal(1, await page.EvaluateAsync<int>("""
+            () => performance.getEntriesByType('resource').filter(r => new URL(r.name).pathname === '/api/data/athletes').length
+            """));
         Assert.Equal("/athlete/michael-lustgarten", new Uri(page.Url).AbsolutePath);
         Assert.True(await page.EvaluateAsync<bool>("""
             rank => document.querySelector('#athleteName .modal-rank-text')?.textContent.includes('(#' + rank + ')')

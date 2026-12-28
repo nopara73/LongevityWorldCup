@@ -438,6 +438,7 @@ interface GuessMyAgeStoredEntry {
 }
 
 interface LwcGuessStateApi {
+    setAthleteSlugs(slugs: readonly string[]): void;
     shouldSkipAll(): boolean;
     skipAll(): void;
     hasSeenPrompt(): boolean;
@@ -519,6 +520,7 @@ interface Window {
     compareAthleteRankCrowdAge(a: RankedAthlete, b: RankedAthlete): number;
     getGeneration(birthYear: number): string;
     showWithDelay(element: HTMLElement): void;
+    biomarkerTestDay(value: unknown): string | null;
     calculateAgeAtDate(birthDate: Date, atDate: Date): number;
     calculateCompletedYearsAtDate(birthDate: Date, atDate: Date): number;
     removeAllHighlights(root?: ParentNode): void;

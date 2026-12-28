@@ -152,12 +152,14 @@ const resetObserver = new MutationObserver(mutations => {
         gmaComposition = null;
         resetGmaEntryHistory();
         document.removeEventListener('beforeinput', keepGmaHistoryInGame);
-        window.visualViewport?.removeEventListener('resize', fitGmaStatus);
+        window.visualViewport?.removeEventListener('resize', fitGmaViewport);
+        sizeGmaDialog(null);
     }
 
     if (openedOrChangedAthlete) {
         document.addEventListener('beforeinput', keepGmaHistoryInGame);
-        window.visualViewport?.addEventListener('resize', fitGmaStatus);
+        window.visualViewport?.addEventListener('resize', fitGmaViewport);
+        sizeGmaDialog(window.visualViewport);
         // A hidden heading still names a dialog when referenced by aria-labelledby.
         modal.setAttribute('aria-labelledby', heading.id);
         cancelGmaPresentation();
@@ -337,6 +339,20 @@ function showGmaControls() {
 
 function isGmaMagnified() {
     return window.visualViewport?.scale > 1;
+}
+
+// A phone keyboard can leave the layout viewport at full height. Size the
+// existing dialog scroller to the visible area so its focus observer can help.
+function sizeGmaDialog(view) {
+    const shortened = view && view.scale <= 1 && view.height < innerHeight - 1;
+    modalContent.classList.toggle('gma-keyboard', !!shortened);
+    modalContent.style.setProperty('--gma-view-height', shortened ? `${Math.floor(view.height)}px` : '');
+    modalContent.style.setProperty('--gma-view-top', shortened ? `${view.offsetTop}px` : '');
+}
+
+function fitGmaViewport(event) {
+    sizeGmaDialog(window.visualViewport);
+    fitGmaStatus(event);
 }
 
 // A pinch changes the visible width without changing the card's layout viewport.

@@ -335,8 +335,8 @@ interface Window {
         if (!Array.isArray(athlete?.Biomarkers)) return draws;
         for (const entry of athlete.Biomarkers) {
             if (!isObject(entry)) continue;
-            const date = Reflect.get(entry, 'Date');
-            if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+            const date = window.biomarkerTestDay(Reflect.get(entry, 'Date'));
+            if (!date) continue;
             const values = draws.get(date) ?? {};
             for (const key of Object.keys(bortzFields)) {
                 const value = readBiomarkerValue(entry, key);
