@@ -11,6 +11,8 @@ namespace LongevityWorldCup.Website.Business;
 public record EventItem(string Id, EventType Type, string Text, DateTime OccurredAtUtc, double Relevance, bool VisibleOnWebsite)
 {
     internal string? RestorationsJson { get; init; }
+    internal bool IsAthleteMedia { get; init; }
+    internal string? MediaUrl => IsAthleteMedia ? CustomEventMarkup.GetSingleHyperlink(Text) : null;
 
     public JsonObject ToJson(AssetVersionProvider? assetVersions = null)
     {
@@ -25,6 +27,8 @@ public record EventItem(string Id, EventType Type, string Text, DateTime Occurre
         };
         if (RestorationsJson is not null)
             json["Restorations"] = JsonNode.Parse(RestorationsJson);
+        if (MediaUrl is { } source)
+            json["MediaUrl"] = source;
         if (Type == EventType.CustomEvent && Id == CompetitionRuling.MacLeod.Id.ToString("N"))
         {
             const string image = "/assets/content-images/macleod-amendment.png";
@@ -1447,19 +1451,20 @@ public sealed partial class EventDataService : BackgroundService
 
     private static bool InsertCustomEvent(SqliteConnection sqlite, SqliteTransaction tx, string eventId,
         string combinedRaw, string occurredAt, double relevance, CustomEventStorageFlags storageFlags,
-        CustomEventDeliveryTargets? deliveryTargets)
+        CustomEventDeliveryTargets? deliveryTargets, string? mediaStoryId = null)
     {
         using var insertCmd = sqlite.CreateCommand();
         insertCmd.Transaction = tx;
         insertCmd.CommandText =
             """
-            INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed)
-            VALUES (@id, @type, @text, @occ, @rel, @visibleOnWebsite, @slackProcessed, @xProcessed, @threadsProcessed, @facebookProcessed)
+            INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed, MediaStoryId)
+            VALUES (@id, @type, @text, @occ, @rel, @visibleOnWebsite, @slackProcessed, @xProcessed, @threadsProcessed, @facebookProcessed, @mediaStoryId)
             ON CONFLICT(Id) DO NOTHING;
             """;
         insertCmd.Parameters.AddWithValue("@id", eventId);
         insertCmd.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
         insertCmd.Parameters.AddWithValue("@text", combinedRaw);
+        insertCmd.Parameters.AddWithValue("@mediaStoryId", (object?)mediaStoryId ?? DBNull.Value);
         insertCmd.Parameters.AddWithValue("@occ", occurredAt);
         insertCmd.Parameters.AddWithValue("@rel", relevance);
         insertCmd.Parameters.AddWithValue("@visibleOnWebsite", storageFlags.VisibleOnWebsite);
@@ -1515,7 +1520,7 @@ public sealed partial class EventDataService : BackgroundService
     }
 
     private const string SelectEventRows =
-        "SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, Restorations FROM Events";
+        "SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, Restorations, MediaStoryId FROM Events";
 
     internal EventSyndication GetSyndication()
     {
@@ -1866,7 +1871,8 @@ public sealed partial class EventDataService : BackgroundService
         var type = Enum.IsDefined(typeof(EventType), typeInt) ? (EventType)typeInt : EventType.General;
         return new EventItem(id, type, text, occurred, relevance, visibleOnWebsite)
         {
-            RestorationsJson = r.IsDBNull(6) ? null : r.GetString(6)
+            RestorationsJson = r.IsDBNull(6) ? null : r.GetString(6),
+            IsAthleteMedia = !r.IsDBNull(7)
         };
     }
 

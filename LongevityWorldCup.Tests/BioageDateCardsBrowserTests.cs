@@ -137,7 +137,13 @@ public sealed class BioageDateCardsBrowserTests(PlaywrightBrowserFixture browser
         await page.WaitForSelectorAsync(".bioage-biomarker-entry-ready");
         await Assertions.Expect(page.Locator("#lwc-step-2 #blood-draw-date")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator(".bioage-cal, .bioage-date-glide")).ToHaveCountAsync(0);
-        await page.Locator("#blood-draw-date").FillAsync("2024-02-29");
+        var draw = page.Locator("#blood-draw-date");
+        await draw.FillAsync("2024-02-29");
+        await draw.PressAsync("Alt+ArrowDown");
+        await Assertions.Expect(page.Locator("#blood-draw-date:open")).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(draw).ToBeFocusedAsync();
+        await Assertions.Expect(draw).ToBeInViewportAsync(new() { Ratio = 1 });
         await page.WaitForFunctionAsync("() => Object.keys(sessionStorage).some(key => key.startsWith('bioageDraft:') && sessionStorage.getItem(key)?.includes('2024-02-29'))");
         await page.ReloadAsync();
         await page.WaitForSelectorAsync(".bioage-biomarker-entry-ready");

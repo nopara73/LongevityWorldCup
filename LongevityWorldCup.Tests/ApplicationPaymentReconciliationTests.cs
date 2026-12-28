@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Net.Http.Json;
-using System.Reflection;
 using LongevityWorldCup.Website;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Controllers;
@@ -81,6 +80,10 @@ public sealed class ApplicationPaymentReconciliationTests
         using var fixture = new Fixture();
         var created = await fixture.CreateThroughController(result);
         Assert.True(created.Success);
+        var request = Assert.IsType<BtcpayInvoiceCreateRequest>(fixture.Provider.CreatedRequest);
+        Assert.Equal(BtcpayInvoiceClient.MaximumInvoiceExpirationMinutes, request.ExpirationMinutes);
+        Assert.Equal("athlete@example.test", request.Metadata["buyerEmail"]);
+        Assert.Equal(kind, request.Metadata["submissionType"]);
         var tracked = Assert.IsType<ApplicationPayment>(fixture.Store.GetByInvoice("invoice-1"));
         Assert.Equal(kind, tracked.SubmissionType);
         Assert.Equal("Applicant Ada", tracked.ApplicantName);
@@ -548,10 +551,10 @@ public sealed class ApplicationPaymentReconciliationTests
             };
             controller.Request.Scheme = "http";
             controller.Request.Host = new HostString("longevityworldcup.com");
-            var method = typeof(ApplicationController).GetMethod("CreateBtcpayInvoiceAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            return await (Task<(bool, string?, string?, string?)>)method.Invoke(controller,
-                [Config, new ApplicantData { Name = "Applicant Ada", SubmissionId = "submission-1" }, result ? 80m : 100m,
-                    "athlete@example.test", result, false, CancellationToken.None])!;
+            return await controller.CreateBtcpayInvoiceAsync(Config,
+                new ApplicantData { Name = "Applicant Ada", SubmissionId = "submission-1" },
+                result ? 80m : 100m, "athlete@example.test",
+                result ? SubmissionKind.ResultUpload : SubmissionKind.Application, CancellationToken.None);
         }
 
         public void Dispose()

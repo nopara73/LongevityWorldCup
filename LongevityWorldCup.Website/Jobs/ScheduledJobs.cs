@@ -20,6 +20,7 @@ internal static class ScheduledJobs
         var facebookDailyPostKey = new JobKey("FacebookDailyPostJob");
         var longevitymaxxingReminderKey = new JobKey("LongevitymaxxingReminderJob");
         var crowdAgeAnnouncementKey = new JobKey("CrowdAgeAnnouncementJob");
+        var athleteMediaKey = new JobKey("AthleteMediaAnnouncementJob");
         var mastodonDailyKey = new JobKey("MastodonDailyPostJob");
         var mastodonCustomKey = new JobKey("MastodonCustomPostJob");
         var nostrDailyKey = new JobKey("NostrDailyPostJob");
@@ -99,6 +100,12 @@ internal static class ScheduledJobs
             .WithIdentity("MastodonCustomPostTrigger")
             .StartNow()
             .WithSimpleSchedule(x => x.WithInterval(TimeSpan.FromMinutes(1)).RepeatForever()));
+
+        scheduler.AddJob<AthleteMediaAnnouncementJob>(o => o.WithIdentity(athleteMediaKey));
+        scheduler.AddTrigger(t => t.ForJob(athleteMediaKey)
+            .WithIdentity("AthleteMediaAnnouncementTrigger")
+            .StartNow()
+            .WithSimpleSchedule(x => x.WithInterval(TimeSpan.FromMinutes(15)).RepeatForever()));
 
         scheduler.AddJob<CrowdAgeAnnouncementJob>(o => o.WithIdentity(crowdAgeAnnouncementKey));
         scheduler.AddTrigger(t => t.ForJob(crowdAgeAnnouncementKey)

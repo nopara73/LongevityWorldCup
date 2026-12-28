@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
@@ -7,6 +8,59 @@ namespace LongevityWorldCup.Tests;
 
 public sealed class PublicPostRateLimitingTests
 {
+    [Fact]
+    public async Task SubmissionBudgetsAreSeparateAndSignupSharesItsLimitWithResend()
+    {
+        using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        foreach (var (path, count) in new[] { ("application/application", 10), ("longevitymaxxing/signup", 8), ("longevitymaxxing/check-in", 30) })
+        {
+            for (var i = 0; i <= count; i++)
+            {
+                var url = path.EndsWith("signup") && i % 2 == 0 ? "longevitymaxxing/resend" : path;
+                using var response = await client.PostAsync("/api/" + url, new StringContent("{}", Encoding.UTF8, "application/json"));
+                if (i < count) Assert.NotEqual(HttpStatusCode.TooManyRequests, response.StatusCode);
+                else
+                {
+                    Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+                    Assert.True(response.Headers.RetryAfter?.Delta > TimeSpan.Zero);
+                }
+            }
+        }
+        using var status = await client.PostAsync("/api/application/submission-status", new StringContent("{}", Encoding.UTF8, "application/json"));
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, status.StatusCode);
+    }
+
+    [Fact]
+    public async Task RepeatedPrivateFileRequestsPauseOnlyThatClientsSubmissionsAndKeepPublicPagesOpen()
+    {
+        using var factory = new TestWebApplicationFactory();
+        async Task<int> Request(string path, bool submit = false, string ip = "192.0.2.30")
+        {
+            var result = await factory.Server.SendAsync(context =>
+            {
+                context.Connection.RemoteIpAddress = IPAddress.Parse(ip);
+                context.Request.Scheme = "https";
+                context.Request.Host = new HostString("localhost");
+                context.Request.Path = path;
+                context.Request.Method = submit ? "POST" : "GET";
+                if (submit) context.Request.ContentType = "application/json";
+            });
+            return result.Response.StatusCode;
+        }
+
+        const string submit = "/api/application/application";
+        for (var i = 0; i < 5; i++) Assert.Equal(404, await Request("/missing-public-page"));
+        Assert.Equal(400, await Request(submit, true));
+        foreach (var path in new[] { "/.env", "/.git/config", "/appsettings.json" })
+            Assert.Equal(404, await Request(path));
+        Assert.Equal(400, await Request(submit, true));
+        Assert.Equal(404, await Request("/.git/HEAD"));
+        Assert.Equal(429, await Request(submit, true));
+        Assert.Equal(200, await Request("/api/data/flags"));
+        Assert.Equal(400, await Request(submit, true, "192.0.2.31"));
+    }
+
     [Fact]
     public async Task PublicPostEndpointsAreRateLimitedPerClient()
     {

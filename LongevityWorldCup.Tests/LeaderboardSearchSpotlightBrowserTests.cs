@@ -16,6 +16,11 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
         var published = false;
+        var submitted = new string('a', 64);
+        await page.RouteAsync("**/api/data/athletes/selected?portrait=" + submitted, route => route.FulfillAsync(new()
+        {
+            Json = published ? new[] { new { Name = "Alex North", ProfileImageId = submitted } } : []
+        }));
         await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
         {
             ContentType = "application/json",

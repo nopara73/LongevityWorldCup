@@ -28,6 +28,17 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
         await Assertions.Expect(input).ToBeFocusedAsync();
         for (var i = 0; i < 15; i++) await page.Keyboard.PressAsync("ArrowDown");
         await AssertSuggestionSurvivesResizeAsync(input, page.Locator("#athleteFinderList"));
+
+        // Reflow multi-line names back to one line while the highlight is deep in the directory.
+        await page.SetViewportSizeAsync(320, 640);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        for (var i = 0; i < 15; i++) await page.Keyboard.PressAsync("ArrowDown");
+        var active = page.Locator("#" + await input.GetAttributeAsync("aria-activedescendant"));
+        await page.SetViewportSizeAsync(844, 390);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(input).ToBeFocusedAsync();
+        await Assertions.Expect(active).ToBeInViewportAsync(new() { Ratio = 1 });
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(opener).ToBeFocusedAsync();
     }

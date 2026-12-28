@@ -50,6 +50,12 @@ public sealed class CrowdAgeProfileImageTests
         var before = Assert.Single(athletes.GetAthletesSnapshot().OfType<JsonObject>());
         Assert.Equal(2, before["CrowdCount"]!.GetValue<int>());
 
+        // A response must see votes changed in SQLite even before the next roster refresh.
+        Assert.True(athletes.TryGetProfileImageId(AthleteSlug, out var portrait));
+        Execute(factory, "UPDATE Athletes SET AgeGuesses=json_remove(AgeGuesses, '$[0]');");
+        Assert.True(athletes.TryGetCrowdStatsForProfileImage(AthleteSlug, portrait, out var current));
+        Assert.Equal((42d, 1), current);
+
         factory.Services.GetRequiredService<DatabaseManager>().Run(sqlite =>
         {
             using var command = sqlite.CreateCommand();

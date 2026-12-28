@@ -30,8 +30,10 @@ for (const folder of readdirSync(join(web,'athletes'), { withFileTypes:true })) 
 // episodes in one feed or two different comments in the same discussion.
 function identity(address) {
     const url = new URL(address);
-    if (url.protocol !== 'https:' || url.username || url.password) throw Error('Invalid source ' + address);
+    if (url.protocol !== 'https:' || url.username || url.password || /\s/.test(address)) throw Error('Invalid source ' + address);
     const host = url.hostname.replace(/^(www|m)\./,'');
+    if (host === 'longevityworldcup.com' && /^\/stories\/*$/i.test(url.pathname))
+        throw Error('Use the direct publication URL instead of the Athlete media page: ' + address);
     const id = host === 'youtu.be' ? url.pathname.slice(1)
         : host === 'youtube.com' && (url.searchParams.get('v') || url.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1]);
     if (host === 'youtu.be' || host === 'youtube.com') {

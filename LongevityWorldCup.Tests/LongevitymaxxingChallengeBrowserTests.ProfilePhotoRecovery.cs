@@ -231,6 +231,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(page.Locator("#lmxProfilePictureImage")).ToHaveAttributeAsync("src", PhotoSavedUrl);
         await Assertions.Expect(page.Locator("#lmxProfilePictureButton")).ToBeFocusedAsync();
         Assert.Equal(1, requests);
+
+        await page.SetViewportSizeAsync(320, 568);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        var upload = page.Locator("#lmxProfilePictureButton");
+        await upload.ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(upload).ToBeInViewportAsync(new() { Ratio = 0.99f });
     }
 
     [Fact]

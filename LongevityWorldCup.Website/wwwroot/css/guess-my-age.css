@@ -1074,6 +1074,8 @@
 }
 
 .gma-actions.gma-actions-hide {
+    /* Keep the return transition from competing with the exit keyframes. */
+    transition: none;
     animation: fadeOutButtons var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease) both !important;
     pointer-events: none; /* ← prevent any mouse events */
     opacity: 0;

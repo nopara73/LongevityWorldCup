@@ -1,6 +1,4 @@
 using LongevityWorldCup.Website.Tools;
-using System.ComponentModel.DataAnnotations;
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -11,8 +9,6 @@ using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.AspNetCore.Http;
 using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Processing;
 
 namespace LongevityWorldCup.Website.Business;
@@ -33,7 +29,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private const int ProfilePictureSize = 512;
     private const int CheckInPhotoMaxDimension = 1600;
     private const int CheckInPhotoQuality = 82;
-    private static readonly EmailAddressAttribute EmailValidator = new();
 
     private readonly DatabaseManager _db;
     private readonly Config _config;
@@ -103,242 +98,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             window) { DiscussionSnapshot = DiscussionSnapshot(discussion) };
     }
 
-    private readonly ConcurrentDictionary<string, TaskCompletionSource> _sendingLinks = new();
-
-    private async Task<LongevitymaxxingSignupResult> SendLinkOnceAsync(
-        FormSubmission? submission, Func<CancellationToken, Task<LongevitymaxxingSignupResult>> send, CancellationToken ct)
-    {
-        if (submission is null) return await send(ct).ConfigureAwait(false);
-
-        // A retry can arrive while SMTP is still running. Wait only for this attempt,
-        // without holding the database lock or tying delivery to the browser connection.
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        while (true)
-        {
-            var active = _sendingLinks.GetOrAdd(submission.Key, done);
-            if (active == done) break;
-            await active.Task.WaitAsync(ct).ConfigureAwait(false);
-        }
-        try
-        {
-            if (_db.Run(sqlite => submission.Read(sqlite)) is string message)
-                return new LongevitymaxxingSignupResult(message);
-            ct.ThrowIfCancellationRequested();
-            using var timeout = new CancellationTokenSource(PublicRequestTimeoutPolicies.PublicWorkTimeout);
-            var result = await send(timeout.Token).ConfigureAwait(false);
-            _db.Run(sqlite => submission.Complete(sqlite, null, result.Message));
-            return result;
-        }
-        finally
-        {
-            _sendingLinks.TryRemove(submission.Key, out _);
-            done.SetResult();
-        }
-    }
-
-    public Task<LongevitymaxxingSignupResult> SignupAsync(
-        LongevitymaxxingSignupRequest request,
-        DateTimeOffset? nowUtc = null,
-        HttpContext? context = null,
-        CancellationToken ct = default,
-        Guid? submissionId = null)
-        => SendLinkOnceAsync(FormSubmission.Create("challenge-signup", submissionId, request),
-            token => SignupCoreAsync(request, nowUtc, context, token), ct);
-
-    private async Task<LongevitymaxxingSignupResult> SignupCoreAsync(
-        LongevitymaxxingSignupRequest request, DateTimeOffset? nowUtc, HttpContext? context, CancellationToken ct)
-    {
-        var startedAt = Stopwatch.GetTimestamp();
-        try
-        {
-            var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-
-            var email = NormalizeEmail(request.Email);
-            var timeZoneId = NormalizeTimeZone(request.TimeZoneId);
-            var athleteSlug = TryNormalizeAthleteSlug(request.AthleteLink);
-            var athleteProfile = ResolveAthleteProfile(athleteSlug);
-            var displayName = ResolveSignupDisplayName(request.DisplayName, athleteSlug, athleteProfile);
-            var confirmationToken = CreateToken();
-            var accessToken = CreateToken();
-            var stopToken = CreateToken();
-            var participantId = "";
-            var alreadyConfirmed = false;
-
-            _db.Run(sqlite =>
-            {
-                var existing = FindParticipantByEmail(sqlite, email);
-                if (existing is null)
-                {
-                    EnsureParticipantIdentityAvailable(sqlite, displayName, athleteSlug, null);
-                    participantId = Guid.NewGuid().ToString("N");
-                    using var insert = sqlite.CreateCommand();
-                    insert.CommandText =
-                        """
-                        INSERT INTO LongevitymaxxingParticipants
-                        (Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken, CreatedAtUtc, UpdatedAtUtc)
-                        VALUES (@id, @email, @name, @tz, @athlete, @access, @confirm, @stop, @created, @updated);
-                        """;
-                    Add(insert, "@id", participantId);
-                    Add(insert, "@email", email);
-                    Add(insert, "@name", displayName);
-                    Add(insert, "@tz", timeZoneId);
-                    Add(insert, "@athlete", athleteSlug);
-                    Add(insert, "@access", accessToken);
-                    Add(insert, "@confirm", confirmationToken);
-                    Add(insert, "@stop", stopToken);
-                    Add(insert, "@created", now.ToString("o"));
-                    Add(insert, "@updated", now.ToString("o"));
-                    insert.ExecuteNonQuery();
-                }
-                else
-                {
-                    participantId = existing.Id;
-                    alreadyConfirmed = existing.ConfirmedAtUtc is not null;
-                    confirmationToken = existing.ConfirmationToken;
-                    accessToken = existing.AccessToken;
-                    stopToken = existing.StopToken;
-                    EnsureParticipantIdentityAvailable(sqlite, displayName, athleteSlug, existing.Id);
-                    using var update = sqlite.CreateCommand();
-                    update.CommandText =
-                        """
-                        UPDATE LongevitymaxxingParticipants
-                        SET DisplayName = @name,
-                            TimeZoneId = @tz,
-                            AthleteSlug = @athlete,
-                            UpdatedAtUtc = @updated
-                        WHERE Id = @id;
-                        """;
-                    Add(update, "@name", displayName);
-                    Add(update, "@tz", timeZoneId);
-                    Add(update, "@athlete", athleteSlug);
-                    Add(update, "@updated", now.ToString("o"));
-                    Add(update, "@id", participantId);
-                    update.ExecuteNonQuery();
-                }
-            });
-
-            var url = alreadyConfirmed
-                ? BuildAccessUrl(accessToken)
-                : BuildChallengeUrl(("confirm", confirmationToken));
-
-            if (alreadyConfirmed)
-                await _email.SendAccessLinkAsync(email, displayName, url, ct).ConfigureAwait(false);
-            else
-                await _email.SendConfirmationAsync(email, displayName, url, ct).ConfigureAwait(false);
-
-            await TrackChallengeEventAsync(
-                "challenge_signup_succeeded",
-                actorId: participantId,
-                component: "signup",
-                step: "submit",
-                outcome: "succeeded",
-                errorCode: null,
-                durationMs: ElapsedMilliseconds(startedAt),
-                metadata: new Dictionary<string, object?>
-                {
-                    ["signupState"] = alreadyConfirmed ? "existing" : "new",
-                    ["athleteLinked"] = athleteSlug is not null
-                },
-                context: context,
-                ct: ct).ConfigureAwait(false);
-
-            return new LongevitymaxxingSignupResult("Check your email.");
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            await TrackChallengeEventAsync(
-                "challenge_signup_failed",
-                actorId: null,
-                component: "signup",
-                step: "submit",
-                outcome: "failed",
-                errorCode: StatsErrorCode(ex),
-                durationMs: ElapsedMilliseconds(startedAt),
-                metadata: new Dictionary<string, object?>
-                {
-                    ["athleteLinked"] = !string.IsNullOrWhiteSpace(request?.AthleteLink)
-                },
-                context: context,
-                ct: ct).ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    public async Task<LongevitymaxxingAccessResult> ConfirmAsync(string confirmationToken, DateTimeOffset? nowUtc = null, CancellationToken ct = default)
-    {
-        var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        var token = NormalizeToken(confirmationToken);
-        ParticipantRecord? participant = null;
-
-        _db.Run(sqlite =>
-        {
-            using var transaction = sqlite.BeginTransaction(deferred: false);
-            participant = FindParticipantByConfirmationToken(sqlite, token, transaction)
-                ?? throw new UnauthorizedAccessException("Invalid confirmation link.");
-
-            if (participant.ConfirmedAtUtc is null)
-            {
-                using var update = sqlite.CreateCommand();
-                update.Transaction = transaction;
-                update.CommandText =
-                    """
-                    UPDATE LongevitymaxxingParticipants
-                    SET ConfirmedAtUtc = @confirmed,
-                        UpdatedAtUtc = @updated
-                    WHERE Id = @id;
-                    """;
-                Add(update, "@confirmed", now.ToString("o"));
-                Add(update, "@updated", now.ToString("o"));
-                Add(update, "@id", participant.Id);
-                update.ExecuteNonQuery();
-                participant = participant with { ConfirmedAtUtc = now };
-                InsertParticipantJoinedDiscussionPost(sqlite, transaction, participant, now);
-            }
-
-            transaction.Commit();
-        });
-
-        try
-        {
-            var newsletterError = await NewsletterService.SubscribeAsync(participant!.Email, _logger, _environment, ct).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(newsletterError) &&
-                !newsletterError.Contains("already subscribed", StringComparison.OrdinalIgnoreCase))
-            {
-                _logger.LogWarning("Longevitymaxxing newsletter subscription returned: {Error}", newsletterError);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Longevitymaxxing newsletter subscription failed.");
-        }
-
-        return new LongevitymaxxingAccessResult(participant!.AccessToken, GetParticipantState(participant.AccessToken, now));
-    }
-
-    private static void InsertParticipantJoinedDiscussionPost(
-        SqliteConnection sqlite,
-        SqliteTransaction transaction,
-        ParticipantRecord participant,
-        DateTimeOffset occurredAtUtc)
-    {
-        var localDate = DateOnly.FromDateTime(
-            TimeZoneInfo.ConvertTime(occurredAtUtc, ResolveTimeZone(participant.TimeZoneId)).DateTime);
-        using var insert = sqlite.CreateCommand();
-        insert.Transaction = transaction;
-        insert.CommandText =
-            """
-            INSERT OR IGNORE INTO LongevitymaxxingDiscussionSystemPosts
-            (Id, Kind, ParticipantId, OccurredDate, OccurredAtUtc)
-            VALUES (@id, @kind, @participantId, @date, @occurred);
-            """;
-        Add(insert, "@id", Guid.NewGuid().ToString("N"));
-        Add(insert, "@kind", ParticipantJoinedDiscussionPostKind);
-        Add(insert, "@participantId", participant.Id);
-        Add(insert, "@date", localDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        Add(insert, "@occurred", occurredAtUtc.ToString("o"));
-        insert.ExecuteNonQuery();
-    }
-
     public LongevitymaxxingParticipantState GetParticipantState(string accessToken, DateTimeOffset? nowUtc = null)
     {
         // Keep the embedded public and participant discussion windows coherent across concurrent reply mutations.
@@ -400,31 +159,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         return new LongevitymaxxingGardenHabitState(yesCount, noCount, vitality);
     }
 
-    public Task<LongevitymaxxingSignupResult> ResendAccessLinkAsync(string email, DateTimeOffset? nowUtc = null,
-        CancellationToken ct = default, Guid? submissionId = null)
-    {
-        var normalizedEmail = NormalizeEmail(email);
-        return SendLinkOnceAsync(FormSubmission.Create("challenge-resend", submissionId, normalizedEmail),
-            token => ResendAccessLinkCoreAsync(normalizedEmail, token), ct);
-    }
-
-    private async Task<LongevitymaxxingSignupResult> ResendAccessLinkCoreAsync(string normalizedEmail, CancellationToken ct)
-    {
-        var participant = _db.Run(sqlite => FindParticipantByEmail(sqlite, normalizedEmail))
-            ?? throw new InvalidOperationException("No challenge signup was found for that email.");
-
-        var url = participant.ConfirmedAtUtc is null
-            ? BuildChallengeUrl(("confirm", participant.ConfirmationToken))
-            : BuildAccessUrl(participant.AccessToken);
-
-        if (participant.ConfirmedAtUtc is null)
-            await _email.SendConfirmationAsync(participant.Email, participant.DisplayName, url, ct).ConfigureAwait(false);
-        else
-            await _email.SendAccessLinkAsync(participant.Email, participant.DisplayName, url, ct).ConfigureAwait(false);
-
-        return new LongevitymaxxingSignupResult("Link sent.");
-    }
-
     public LongevitymaxxingParticipantState EditParticipant(LongevitymaxxingParticipantEditRequest request, DateTimeOffset? nowUtc = null)
     {
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
@@ -468,13 +202,13 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             throw new InvalidOperationException("The profile picture could not be uploaded. Choose one standard phone photo and try again.");
 
         var outputPath = GetProfilePicturePath(participant.Id);
-        var tempPath = $"{outputPath}.{Guid.NewGuid():N}.tmp";
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
         try
         {
             await using var input = profilePicture.OpenReadStream();
             using var image = await ImageInput.LoadAsync(input, ct).ConfigureAwait(false);
+            if (ImageInput.IsPlaceholder(image.Width, image.Height)) throw new InvalidDataException("Profile image is too small.");
             image.Mutate(ctx => ctx
                 .AutoOrient()
                 .Resize(new ResizeOptions
@@ -483,25 +217,16 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                     Mode = ResizeMode.Crop,
                     Position = AnchorPositionMode.Center
                 }));
-            image.Metadata.ExifProfile = null;
-
-            await image.SaveAsync(tempPath, new WebpEncoder
-            {
-                FileFormat = WebpFileFormatType.Lossy,
-                Quality = 86
-            }, ct).ConfigureAwait(false);
-
-            File.Move(tempPath, outputPath, overwrite: true);
+            await GeneratedImage.SaveUploadedWebpAsync(outputPath, image, 86, ct).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (UnknownImageFormatException ex)
         {
-            TryDeleteFile(tempPath);
             _logger.LogWarning(ex, "Longevitymaxxing profile picture upload used an unsupported image format for participant {ParticipantId}", participant.Id);
             throw new InvalidOperationException("The profile picture format is not supported. Please upload a JPG, PNG, or WebP image.", ex);
         }
         catch (Exception ex)
         {
-            TryDeleteFile(tempPath);
             _logger.LogWarning(ex, "Longevitymaxxing profile picture upload failed for participant {ParticipantId}", participant.Id);
             throw new InvalidOperationException("The profile picture could not be processed. Please try a JPG, PNG, or WebP image.", ex);
         }
@@ -2200,13 +1925,13 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
 
         var fileName = $"{participant.Id}-day{challengeDay:00}-{Guid.NewGuid():N}.webp";
         var outputPath = GetCheckInPhotoPath(fileName);
-        var tempPath = $"{outputPath}.{Guid.NewGuid():N}.tmp";
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
         try
         {
             await using var input = photo.OpenReadStream();
             using var image = await ImageInput.LoadAsync(input, ct).ConfigureAwait(false);
+            if (ImageInput.IsPlaceholder(image.Width, image.Height)) throw new InvalidDataException("Photo is too small.");
             image.Mutate(ctx => ctx
                 .AutoOrient()
                 .Resize(new ResizeOptions
@@ -2214,26 +1939,17 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                     Size = new Size(CheckInPhotoMaxDimension, CheckInPhotoMaxDimension),
                     Mode = ResizeMode.Max
                 }));
-            image.Metadata.ExifProfile = null;
-
-            await image.SaveAsync(tempPath, new WebpEncoder
-            {
-                FileFormat = WebpFileFormatType.Lossy,
-                Quality = CheckInPhotoQuality
-            }, ct).ConfigureAwait(false);
-
-            File.Move(tempPath, outputPath, overwrite: true);
+            await GeneratedImage.SaveUploadedWebpAsync(outputPath, image, CheckInPhotoQuality, ct).ConfigureAwait(false);
             return new PendingCheckInImage(fileName, outputPath, image.Width, image.Height, nowUtc);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (UnknownImageFormatException ex)
         {
-            TryDeleteFile(tempPath);
             _logger.LogWarning(ex, "Longevitymaxxing check-in photo upload used an unsupported image format for participant {ParticipantId} day {ChallengeDay}", participant.Id, challengeDay);
             throw new InvalidOperationException("That photo format is not supported. Please upload a JPG, PNG, or WebP image.", ex);
         }
         catch (Exception ex)
         {
-            TryDeleteFile(tempPath);
             _logger.LogWarning(ex, "Longevitymaxxing check-in photo upload failed for participant {ParticipantId} day {ChallengeDay}", participant.Id, challengeDay);
             throw new InvalidOperationException("That photo could not be processed. Try a normal camera photo or screenshot.", ex);
         }
@@ -2972,11 +2688,11 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         return reader.GetString(0);
     }
 
-    private const string ParticipantSelect = """
-        SELECT Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken,
-               ConfirmedAtUtc, StoppedEmailsAtUtc, ChallengeInactiveAtUtc, CreatedAtUtc
-        FROM LongevitymaxxingParticipants
+    private const string ParticipantColumns = """
+        Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken,
+        ConfirmedAtUtc, StoppedEmailsAtUtc, ChallengeInactiveAtUtc, CreatedAtUtc
         """;
+    private const string ParticipantSelect = "SELECT " + ParticipantColumns + " FROM LongevitymaxxingParticipants";
 
     private static ParticipantRecord? FindParticipantByEmail(SqliteConnection sqlite, string email)
     {
@@ -3044,28 +2760,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             return null;
 
         return date.DayNumber - settings.StartDate.DayNumber + 1;
-    }
-
-    private static string NormalizeEmail(string email)
-    {
-        var normalized = (email ?? "").Trim();
-        var bracketStart = normalized.IndexOf("<", StringComparison.Ordinal);
-        var bracketEnd = bracketStart >= 0
-            ? normalized.IndexOf(">", bracketStart + 1, StringComparison.Ordinal)
-            : -1;
-        if (bracketEnd > bracketStart)
-        {
-            normalized = normalized[(bracketStart + 1)..bracketEnd].Trim();
-        }
-
-        if (normalized.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized["mailto:".Length..].Split('?', 2)[0].Trim();
-        }
-
-        if (!EmailValidator.IsValid(normalized))
-            throw new InvalidOperationException("Valid email is required.");
-        return normalized;
     }
 
     private static string NormalizeDisplayName(string displayName)

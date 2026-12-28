@@ -22,8 +22,7 @@ public sealed class ApplicationPaymentPolicyTests
 
         var decision = ApplicationPaymentPolicy.Evaluate(
             applicant,
-            isResultSubmissionOnly: true,
-            isEditSubmissionOnly: false,
+            SubmissionKind.ResultUpload,
             existingFields,
             existingAthlete: ExistingAthlete());
 
@@ -70,8 +69,7 @@ public sealed class ApplicationPaymentPolicyTests
 
         var decision = ApplicationPaymentPolicy.Evaluate(
             applicant,
-            isResultSubmissionOnly: true,
-            isEditSubmissionOnly: false,
+            SubmissionKind.ResultUpload,
             existingFields,
             existingAthlete: ExistingAthlete(badges));
 
@@ -91,7 +89,7 @@ public sealed class ApplicationPaymentPolicyTests
         var fields = ExistingAthleteFields(personalLink: null, biomarkers: [CompletePhenoBiomarkers()]);
         var decision = ApplicationPaymentPolicy.Evaluate(
             new ApplicantData { Name = "Guest", ChronoBortzDifference = "-3", Biomarkers = [CompleteBortzBiomarkers()] },
-            isResultSubmissionOnly: upgrade, isEditSubmissionOnly: false, fields, athlete);
+            upgrade ? SubmissionKind.ResultUpload : SubmissionKind.Application, fields, athlete);
 
         Assert.True(decision.Success);
         Assert.Equal((decimal)expectedUsd, decision.PaymentOffer!.AmountUsd);
@@ -119,8 +117,7 @@ public sealed class ApplicationPaymentPolicyTests
 
         var decision = ApplicationPaymentPolicy.Evaluate(
             applicant,
-            isResultSubmissionOnly: false,
-            isEditSubmissionOnly: false,
+            SubmissionKind.Application,
             new Dictionary<string, string?>(),
             existingAthlete: null);
 
@@ -150,8 +147,7 @@ public sealed class ApplicationPaymentPolicyTests
 
         var decision = ApplicationPaymentPolicy.Evaluate(
             applicant,
-            isResultSubmissionOnly: false,
-            isEditSubmissionOnly: false,
+            SubmissionKind.Application,
             new Dictionary<string, string?>(),
             existingAthlete: null);
 
@@ -183,8 +179,7 @@ public sealed class ApplicationPaymentPolicyTests
 
         var decision = ApplicationPaymentPolicy.Evaluate(
             applicant,
-            isResultSubmissionOnly: true,
-            isEditSubmissionOnly: false,
+            SubmissionKind.ResultUpload,
             existingFields,
             existingAthlete: ExistingAthlete(lowestBortzAge: 35.4));
 
@@ -205,8 +200,7 @@ public sealed class ApplicationPaymentPolicyTests
                 ChronoPhenoDifference = "-1.0",
                 Biomarkers = [CompletePhenoBiomarkers()]
             },
-            isResultSubmissionOnly: true,
-            isEditSubmissionOnly: false,
+            SubmissionKind.ResultUpload,
             new Dictionary<string, string?>(),
             existingAthlete: null);
 
@@ -235,7 +229,8 @@ public sealed class ApplicationPaymentPolicyTests
         var fields = ExistingAthleteFields(null,
             [hasStoredBortzPanel ? CompleteBortzBiomarkers() : CompletePhenoBiomarkers()]);
 
-        var decision = ApplicationPaymentPolicy.Evaluate(applicant, isResultSubmissionOnly, !isResultSubmissionOnly,
+        var decision = ApplicationPaymentPolicy.Evaluate(applicant,
+            isResultSubmissionOnly ? SubmissionKind.ResultUpload : SubmissionKind.EditRequest,
             fields, ExistingAthlete(lowestBortzAge: hasSnapshotBortzResult ? 35.4 : null));
 
         Assert.True(decision.Success);
@@ -258,7 +253,8 @@ public sealed class ApplicationPaymentPolicyTests
         };
         var fields = isUpgrade ? ExistingAthleteFields(null, [CompletePhenoBiomarkers()]) : new Dictionary<string, string?>();
 
-        var decision = ApplicationPaymentPolicy.Evaluate(applicant, isUpgrade, false, fields, null);
+        var decision = ApplicationPaymentPolicy.Evaluate(applicant,
+            isUpgrade ? SubmissionKind.ResultUpload : SubmissionKind.Application, fields, null);
 
         Assert.True(decision.Success);
         Assert.True(decision.IsPro);
@@ -277,8 +273,7 @@ public sealed class ApplicationPaymentPolicyTests
                 ChronoPhenoDifference = "-1.0",
                 Biomarkers = [CompletePhenoBiomarkers()]
             },
-            isResultSubmissionOnly: false,
-            isEditSubmissionOnly: false,
+            SubmissionKind.Application,
             new Dictionary<string, string?>(),
             existingAthlete: null);
 
@@ -294,7 +289,7 @@ public sealed class ApplicationPaymentPolicyTests
         first.NeutrophilPc = null;
         var second = new BiomarkerData { Date = first.Date, NeutrophilPc = 57 };
         var application = new ApplicantData { Name = "Returning athlete", ChronoBortzDifference = "-2" };
-        ApplicationPaymentDecision Decision() => ApplicationPaymentPolicy.Evaluate(application, true, false,
+        ApplicationPaymentDecision Decision() => ApplicationPaymentPolicy.Evaluate(application, SubmissionKind.ResultUpload,
             ExistingAthleteFields(null, [first, second]), null);
         Assert.False(Decision().PaymentRequired);
         second.NeutrophilPc = 57.01;
@@ -318,7 +313,7 @@ public sealed class ApplicationPaymentPolicyTests
         };
         var fields = ExistingAthleteFields(null, [CompletePhenoBiomarkers(), panel]);
         Assert.False(ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicant));
-        var decision = ApplicationPaymentPolicy.Evaluate(applicant, true, false, fields, null);
+        var decision = ApplicationPaymentPolicy.Evaluate(applicant, SubmissionKind.ResultUpload, fields, null);
         Assert.True(decision.Success);
         Assert.False(decision.IsPro);
         Assert.Null(decision.PaymentOffer);
@@ -326,7 +321,7 @@ public sealed class ApplicationPaymentPolicyTests
         panel.VitaminDNmolL = 100;
         Assert.True(ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicant));
         applicant.ChronoBortzDifference = "-2.0";
-        Assert.True(ApplicationPaymentPolicy.Evaluate(applicant, true, false, fields, null).PaymentRequired);
+        Assert.True(ApplicationPaymentPolicy.Evaluate(applicant, SubmissionKind.ResultUpload, fields, null).PaymentRequired);
     }
 
     [Theory]

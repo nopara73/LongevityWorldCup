@@ -210,6 +210,59 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
     }
 
     [Fact]
+    public void BlockedNewFolderKeepsTheOriginalPackageAvailableForRetry()
+    {
+        var zip = Package("new");
+        var submitted = File.ReadAllBytes(zip);
+        File.WriteAllText(Folder, "occupied");
+
+        Assert.False(Apply(zip, out _));
+        Assert.Equal("occupied", File.ReadAllText(Folder));
+        Assert.Equal(submitted, File.ReadAllBytes(zip));
+
+        File.Delete(Folder);
+        Assert.True(Apply(zip, out var reason), reason);
+        Assert.False(File.Exists(zip));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(Folder, "proof_1.png")));
+    }
+
+    [Theory]
+    [InlineData("proof_3.png")]
+    [InlineData("z.txt")]
+    public void FailedUpdateCanBeRetriedWithoutDuplicatingPagesOrReplacingThePortrait(string blockedName)
+    {
+        Seed();
+        var original = File.ReadAllText(AthleteFile);
+        var portrait = Path.Combine(Folder, "sample.png");
+        File.WriteAllText(portrait, "previous");
+        var zip = Package("first");
+        using (var archive = ZipFile.Open(zip, ZipArchiveMode.Update))
+        {
+            using (var writer = new StreamWriter(archive.CreateEntry("proof_2.png").Open()))
+                writer.Write("second");
+            archive.CreateEntry("z.txt"); // Published after the new portrait.
+        }
+
+        var blocked = Directory.CreateDirectory(Path.Combine(Folder, blockedName));
+        Assert.False(Apply(zip, out var reason));
+        Assert.Contains("could not be applied", reason);
+        Assert.Equal(original, File.ReadAllText(AthleteFile));
+        Assert.False(File.Exists(Path.Combine(Folder, "proof_2.png")));
+        Assert.Equal("previous", File.ReadAllText(portrait));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(Folder, "sample.jpg")));
+        Assert.True(File.Exists(zip));
+        blocked.Delete();
+
+        Assert.True(Apply(zip, out var retry), retry);
+        Assert.Equal("first", File.ReadAllText(portrait));
+        Assert.False(File.Exists(Path.Combine(Folder, "sample.jpg")));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(Folder, "proof_1.png")));
+        Assert.Equal("first", File.ReadAllText(Path.Combine(Folder, "proof_2.png")));
+        Assert.Equal("second", File.ReadAllText(Path.Combine(Folder, "proof_3.png")));
+        Assert.False(File.Exists(Path.Combine(Folder, "proof_4.png")));
+    }
+
+    [Fact]
     public void ApprovedProofsAppendInPageOrderAcrossTheTenthPage()
     {
         Seed();

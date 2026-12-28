@@ -433,6 +433,61 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(composer.Locator("[data-reply-action='submit']")).ToBeEnabledAsync();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DiscussionPhotos_KeepKeyboardFocusWhenFilesArrive(bool reply)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = reply ? await OpenDiscussionPolishAsync(context) : await OpenCheckInWorkspaceAsync(context, direct: true);
+        var thread = DiscussionThread(page, "p7", 5);
+        if (reply) await thread.Locator("[data-discussion-reply]").ClickAsync();
+        var composer = reply ? thread.Locator("[data-discussion-draft]") : page.Locator(".lmx-checkin-card");
+        var remove = composer.Locator(".lmx-note-photo-remove");
+        var add = composer.Locator(".lmx-discussion-add-photo");
+        await TransferDiscussionPhotosAsync(composer, "drop", "walk.png", "lunch.png");
+        await remove.First.FocusAsync();
+        await using var first = await remove.First.ElementHandleAsync();
+        await TransferDiscussionPhotosAsync(composer, "drop", "walk.png", "trail.png");
+        Assert.True(await first!.EvaluateAsync<bool>("button => button === document.activeElement"));
+        await add.FocusAsync();
+        await TransferDiscussionPhotosAsync(composer, "drop", "fourth.png");
+        await Assertions.Expect(add).ToBeDisabledAsync();
+        await Assertions.Expect(remove.Last).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(remove).ToHaveCountAsync(3);
+        await Assertions.Expect(remove.Last).ToBeFocusedAsync();
+        await Assertions.Expect(add).ToBeEnabledAsync();
+
+        var preview = composer.Locator(".is-local-photo").First;
+        await preview.PressAsync("Enter");
+        var viewer = page.Locator("dialog.lwc-viewer");
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+        await page.WaitForFunctionAsync("""
+            () => {
+                const v = visualViewport, close = document.querySelector('.lwc-viewer-close').getBoundingClientRect();
+                return v.scale >= 1.9 && close.top >= v.offsetTop && close.right <= v.offsetLeft + v.width;
+            }
+            """);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 1 });
+        await page.SetViewportSizeAsync(320, 440);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(preview).ToBeFocusedAsync();
+        await Assertions.Expect(preview).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await Assertions.Expect(preview).ToHaveAttributeAsync("aria-label", "Preview walk.png");
+
+        await page.SetViewportSizeAsync(320, 568);
+        var target = composer.Locator(reply ? "textarea" : ".is-local-photo").First;
+        await target.FocusAsync();
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await Assertions.Expect(target).ToBeInViewportAsync(new() { Ratio = 0.99f });
+    }
+
     [Fact]
     public async Task DiscussionPhotos_CheckInSupportsTheSamePasteAndDropGestures()
     {

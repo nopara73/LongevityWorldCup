@@ -50,6 +50,25 @@ public sealed class TabsAndAccordionsBrowserTests(PlaywrightBrowserFixture brows
         await summary.PressAsync("Enter");
         await ResizeAndCheckFocusAsync(page, summary, width, 340);
         Assert.True(await summary.EvaluateAsync<bool>("s => s.parentElement.open"));
+        if (path == "/join")
+        {
+            // A fully visible control can still lose its keyboard outline at either edge.
+            const string outlineFits = """
+                el => {
+                    const style = getComputedStyle(el);
+                    const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+                    const r = el.getBoundingClientRect();
+                    return el.matches(':focus-visible') && ring > 0 && r.top >= ring && r.bottom + ring <= innerHeight;
+                }
+                """;
+            Assert.True(await summary.EvaluateAsync<bool>(outlineFits));
+            await ResizeAndCheckFocusAsync(page, summary, 844, 390);
+            Assert.True(await summary.EvaluateAsync<bool>(outlineFits));
+            await page.Keyboard.PressAsync("Tab");
+            var share = page.Locator(".play-join-card--pro .play-join-biomarkers-share");
+            await ResizeAndCheckFocusAsync(page, share, width, 340);
+            Assert.True(await share.EvaluateAsync<bool>(outlineFits));
+        }
     }
 
     [Theory]
