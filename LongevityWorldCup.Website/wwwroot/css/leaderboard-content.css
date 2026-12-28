@@ -6990,7 +6990,13 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 .lb-peek-top > img{ width:44px; height:44px; border-radius:50%; object-fit:cover; flex:none; box-shadow:0 0 0 2px var(--lwc-surface), 0 0 0 3px var(--lwc-border); }
 /* With enlarged text a name may need the full line under the portrait. */
 .lb-peek-id{ display:grid; flex:1 1 6em; min-width:0; line-height:1.2; }
-.lb-peek-rank{ color:var(--lwc-muted); font-size:var(--lwc-type-xs); font-weight:700; letter-spacing:.08em; }
+.lb-peek-standing{ display:flex; align-items:start; flex-wrap:wrap; gap:.125em .6em; color:var(--lwc-muted); font-size:var(--lwc-type-xs); }
+.lb-peek-rank{ font-weight:700; letter-spacing:.08em; }
+.lb-peek-team{ display:flex; flex:1 1 6em; align-items:center; gap:.4em; min-width:0; overflow-wrap:anywhere; }
+.lb-peek-team .lwc-flag-icon{ flex:none; margin:0; border-radius:2px; box-shadow:0 0 0 1px var(--lwc-border); }
+/* Use the space between facts before asking the visitor to scroll. */
+.lb-peek.is-compact{ gap:4px; padding:8px 12px; }
+.lb-peek.is-compact button.lb-peek-metric{ padding-bottom:6px; }
 .lb-peek-rank::before{ content:"#"; }
 .lb-peek-name{ font-weight:700; overflow-wrap:anywhere; }
 .lb-peek button{

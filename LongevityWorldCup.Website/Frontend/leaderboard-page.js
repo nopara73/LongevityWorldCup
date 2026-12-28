@@ -10064,6 +10064,7 @@ window.getLeaderboardPeek = name => {
     if (!athlete) return null;
     return Object.freeze({
         ultimateRank: athlete.rank,
+        flag: athlete.canonicalFlag,
         chronologicalAge: athlete.chronologicalAge,
         bortzRankResult: athlete.bortzRankResult,
         phenoRankResult: athlete.phenoRankResult,

@@ -654,6 +654,8 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         var ultimateRank = await page.EvaluateAsync<int>("() => window.getLeaderboardStanding('Markus Mattiasson').rank");
         await ReadFact(".lb-peek-history", $"A year ago #21 · A month ago #13 · A week ago (no record) · Yesterday #9 · Today #{ultimateRank}.");
         await Assertions.Expect(card.Locator(".lb-peek-rank")).ToHaveTextAsync(await row.Locator(".rank").InnerTextAsync());
+        await Assertions.Expect(card.Locator(".lb-peek-team")).ToHaveTextAsync("Sweden");
+        await Assertions.Expect(card.GetByRole(AriaRole.Link)).ToHaveAccessibleDescriptionAsync("Sweden");
         if (!touch)
         {
             await tip.HoverAsync();
