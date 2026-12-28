@@ -346,6 +346,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     // Only a mouse move should start a dwell and put a card beside its path.
     table.addEventListener("pointermove", event => {
         if (!finePointer.matches || event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
+        if (window.LwcPointer?.isStationary(event)) return;
         const row = event.target.closest<HTMLTableRowElement>(rowSelector);
         // Badges and contact links own their own tooltips. The spaces between them belong to the row.
         if (!row || !rowAvailable(row) || event.target.closest(".badge-class, button, .media-contact-handle, a:not(.athlete-name, .athlete-profile-link)")) {

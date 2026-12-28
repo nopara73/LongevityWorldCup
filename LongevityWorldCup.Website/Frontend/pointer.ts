@@ -20,6 +20,7 @@
 
 interface LwcPointerApi {
     readonly modality: () => "pointer" | "keyboard" | "touch";
+    readonly isStationary: (event: PointerEvent) => boolean;
     readonly refreshRing: () => void;
     readonly hideTip: () => void;
     readonly hasTextSelection: (scope: Node) => boolean;
@@ -42,6 +43,7 @@ interface Window {
     // Phones start as touch, so nothing hover-only is ever armed before the first tap.
     let modality: Modality = window.matchMedia("(hover: none)").matches ? "touch" : "pointer";
     let hoverNeedsMovement = false;
+    const stationaryMoves = new WeakSet<PointerEvent>();
     let mouseX = 0;
     let mouseY = 0;
     // Switching from typing to touch should not invalidate every table cell.
@@ -75,6 +77,8 @@ interface Window {
     document.addEventListener("pointermove", event => {
         if (event.pointerType !== "mouse") return;
         const moved = event.clientX !== mouseX || event.clientY !== mouseY || event.movementX !== 0 || event.movementY !== 0;
+        // WebKit can send pointermove when the page moves under a stationary mouse.
+        if (!moved) stationaryMoves.add(event);
         mouseX = event.clientX;
         mouseY = event.clientY;
         const fromTouch = modality === "touch";
@@ -942,6 +946,7 @@ interface Window {
 
     window.LwcPointer = {
         modality: () => modality,
+        isStationary: event => stationaryMoves.has(event),
         refreshRing,
         hideTip: () => hideTip(true),
         hasTextSelection,
