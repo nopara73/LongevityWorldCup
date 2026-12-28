@@ -1727,8 +1727,7 @@ const eventsPageAssets = document.currentScript.dataset;
         if (room > 0 && box.height) return { offset: box.top - top, room };
     }
 
-    // Save while the outgoing page still owns its history entry. By pagehide
-    // WebKit can expose the destination's state and Chromium can blur the link.
+    // Capture focus before the browser blurs the outgoing link.
     function captureFeedFocus() {
         const active = document.activeElement;
         const box = storyPosition(active);
@@ -1736,7 +1735,7 @@ const eventsPageAssets = document.currentScript.dataset;
             ? { width: innerWidth, fraction: box.offset / box.room } : null;
         return { active, position };
     }
-    window.addEventListener('onpageswap' in window ? 'pageswap' : 'pagehide', () => {
+    window.lwcReadingState?.capture('lwcEventFeeds', () => {
         const { active, position } = captureFeedFocus();
         const feeds = {};
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
@@ -1755,11 +1754,12 @@ const eventsPageAssets = document.currentScript.dataset;
                 } : null
             };
         });
-        if (Object.keys(feeds).length) history.replaceState({ ...history.state, lwcEventFeeds: feeds }, '');
+        return Object.keys(feeds).length ? feeds : null;
     });
-    if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward') {
+    const savedFeeds = window.lwcReadingState?.restored?.lwcEventFeeds;
+    if (savedFeeds) {
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
-            const saved = history.state?.lwcEventFeeds?.[historyFeedKey(table)];
+            const saved = savedFeeds[historyFeedKey(table)];
             if (saved?.height > 0) {
                 if (saved.focus) table._returnJump = watchFeedJump();
                 const board = table.closest('.events-board');
@@ -2252,8 +2252,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const eventHref = row => prefix + (row.isGroup || row.totalBadgeCount > 1 ? 'badges=' : 'event=') + encodeURIComponent(row.id);
         if (chapters) table._joinedRows = [];
         const timelineRows = [...table.querySelectorAll('tr.main-row')];
-        const restoredFeed = !profile && !timelineRows.length && performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
-            ? history.state?.lwcEventFeeds?.[historyFeedKey(table)] : null;
+        const restoredFeed = !profile && !timelineRows.length ? savedFeeds?.[historyFeedKey(table)] : null;
         const existingRows = new Map(timelineRows.map(row => [row.dataset.eventId, row]));
         const expandedEvents = new Set(timelineRows.filter(row => row.classList.contains('is-open')).map(row => row.dataset.eventId));
         restoredFeed?.expanded?.forEach(id => expandedEvents.add(id));

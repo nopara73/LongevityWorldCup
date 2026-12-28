@@ -81,8 +81,7 @@ function stabilizeHomepageFragmentTarget(initialContentReady) {
     if (!requestedHash || requestedHash === '#') return;
     // Back already has a reading position. Replaying the original fragment
     // would pull the reader away from the link they just followed.
-    if (history.state?.lwcHomepageFaq?.focus
-        && performance.getEntriesByType('navigation')[0]?.type === 'back_forward') return;
+    if (window.lwcReadingState?.restored?.lwcHomepageFaq?.focus) return;
 
     let targetId;
     try {
@@ -1340,8 +1339,7 @@ document.getElementById('hall-of-fame')?.addEventListener('focusout', event => {
     const grid = document.querySelector('.homepage-faq-grid');
     if (!grid || typeof window.matchMedia !== 'function') return;
     const phone = window.matchMedia('(max-width: 600px)');
-    const saved = performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
-        ? history.state?.lwcHomepageFaq : null;
+    const saved = window.lwcReadingState?.restored?.lwcHomepageFaq;
     const expanded = new Set(saved?.open ?? [0]);
 
     grid.querySelectorAll('.homepage-faq-item').forEach((item, index) => {
@@ -1391,13 +1389,25 @@ document.getElementById('hall-of-fame')?.addEventListener('focusout', event => {
     });
 
     const links = [...document.querySelectorAll('#hall-of-fame a, #faq a')];
-    // On Back, WebKit can already be reading the next entry during pagehide.
-    window.addEventListener('onpageswap' in window ? 'pageswap' : 'pagehide', () => {
+    window.lwcReadingState?.capture('lwcHomepageFaq', () => {
         const focus = links.includes(document.activeElement) ? document.activeElement.getAttribute('href') : null;
-        history.replaceState({ ...history.state, lwcHomepageFaq: { open: [...expanded], focus } }, '');
+        return { open: [...expanded], focus };
     });
-    if (saved?.focus) {
-        const link = links.find(a => a.getAttribute('href') === saved.focus && a.getClientRects().length);
-        if (document.activeElement === document.body) link?.focus({ preventScroll: true });
+    if (!saved?.focus || document.activeElement !== document.body) return;
+    const link = links.find(a => a.getAttribute('href') === saved.focus && a.getClientRects().length);
+    if (!link) return;
+    link.focus({ preventScroll: true });
+
+    // Firefox and WebKit can blur the link when they scroll back to #faq.
+    // Restore it only if the reader hasn't already taken control.
+    if (!location.hash || document.readyState === 'complete') return;
+    const pending = new AbortController();
+    const cancel = () => pending.abort();
+    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'focusin', 'hashchange', 'pagehide']) {
+        window.addEventListener(type, cancel, { capture: true, passive: true, signal: pending.signal });
     }
+    window.addEventListener('pageshow', () => {
+        cancel();
+        if (document.activeElement === document.body) link.focus({ preventScroll: true });
+    }, { once: true, signal: pending.signal });
 })();

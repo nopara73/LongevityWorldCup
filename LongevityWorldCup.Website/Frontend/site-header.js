@@ -36,6 +36,24 @@
     }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset'] });
 })();
 
+// Save the outgoing entry before WebKit exposes the next one at pagehide.
+// replaceState during a view transition emits a second navigation while
+// Back or Forward is still in flight. Entry state leaves the route alone.
+window.lwcReadingState = {
+    // Read once, before later edits to the URL reset navigation state.
+    restored: performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
+        ? window.navigation?.currentEntry?.getState() ?? history.state : null,
+    capture(key, read) {
+        window.addEventListener('onpageswap' in window ? 'pageswap' : 'pagehide', () => {
+            const value = read();
+            if (!value) return;
+            const entry = window.navigation?.currentEntry;
+            if (entry) window.navigation.updateCurrentEntry({ state: { ...entry.getState(), [key]: value } });
+            else history.replaceState({ ...history.state, [key]: value }, '');
+        });
+    }
+};
+
 // Linked ranks and Highlights may be ready long after the page becomes
 // interactive. A native fragment scroll is fine, but never pull the reader
 // back to the original destination after they take control.
