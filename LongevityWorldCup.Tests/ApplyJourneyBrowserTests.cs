@@ -308,16 +308,19 @@ public sealed class ApplyJourneyBrowserTests(
             IsMobile = width < 600,
             HasTouch = width < 600
         });
-        await context.RouteAsync("**/api/data/flags", route => route.FulfillAsync(new()
-        {
-            ContentType = "application/json", Body = """["United Kingdom","United States","Hungary"]"""
-        }));
+        var pending = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/data/flags", route => pending.TrySetResult(route));
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/apply");
+        await page.GotoAsync("/apply", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         var flag = page.Locator("#flag");
-        await Assertions.Expect(flag).ToHaveAttributeAsync("data-keydown-listener", "true");
         await page.Locator("#name").FillAsync("Review Athlete");
         await flag.FillAsync("United");
+        // The first query should get its matches even if it beats the directory.
+        var directory = await pending.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await directory.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """["United Kingdom","United States","Hungary"]"""
+        });
         await Assertions.Expect(page.Locator("#flag-autocomplete-list")).ToBeVisibleAsync();
         var positions = await page.EvaluateAsync<double[]>("""
             () => [document.getElementById('flag-autocomplete-list').getBoundingClientRect().top,

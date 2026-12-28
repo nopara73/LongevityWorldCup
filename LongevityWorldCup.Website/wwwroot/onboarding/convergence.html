@@ -2484,6 +2484,14 @@
                     checkFormValidityStage1();
                 });
 
+            // The field is usable before either directory arrives. Keep the
+            // current query, including a decision to dismiss the list.
+            const input = document.getElementById('flag');
+            let flagOptions = [];
+            const flagAutocomplete = window.LwcFlags.bindAutocomplete(input, {
+                getOptions: () => flagOptions,
+                inline: true
+            });
             Promise.all([
                 fetch('/api/data/flags')
                     .then(response => response.ok ? response.json() : [])
@@ -2494,12 +2502,8 @@
                 athletesPromise
             ])
                 .then(([flags, athletes]) => {
-                    const flagOptions = window.LwcFlags.buildFlagOptions(flags, athletes);
-                    const input = document.getElementById('flag');
-                    window.LwcFlags.bindAutocomplete(input, {
-                        getOptions: () => flagOptions,
-                        inline: true
-                    });
+                    flagOptions = window.LwcFlags.buildFlagOptions(flags, athletes);
+                    flagAutocomplete.refresh();
                     if (!isFake && Array.isArray(athletes) && athletes.length) {
                         window.LwcBioAgeRankPreview?.bindFlagPreview(
                             input, document.getElementById('flagImpact'), flagOptions, athletes,
