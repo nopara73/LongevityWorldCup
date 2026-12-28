@@ -3202,6 +3202,31 @@ function generateBiomarkerChecklist(
     items.setAttribute('aria-labelledby', title.id);
     items.disabled = true;
     biomarkerChecklistContainer.appendChild(items);
+    items.addEventListener('focusin', event => {
+        const box = event.target;
+        if (!(box instanceof HTMLInputElement) || !box.matches(':focus-visible')) return;
+        const row = box.closest('label');
+        if (!row) return;
+        const header = getComputedStyle(head).position === 'sticky' ? head.offsetHeight : 0;
+        const top = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(box) ?? 0) + header;
+        const bottom = window.lwcPopupBottom?.(box) ?? window.innerHeight;
+        // On a short screen keep the box visible even if the whole row cannot fit.
+        const reveal = (view: Window | HTMLElement, start: number, end: number): void => {
+            const label = row.getBoundingClientRect();
+            const target = label.height <= end - start ? label : box.getBoundingClientRect();
+            const margin = Math.max(0, Math.min(6, (end - start - target.height) / 2));
+            const offset = Math.round(target.bottom > end - margin
+                ? target.bottom - end + margin
+                : Math.min(0, target.top - start - margin));
+            if (offset) view.scrollBy({ top: offset, behavior: 'instant' });
+        };
+        // The desktop proof column has its own scroll position beneath its meter.
+        if (getComputedStyle(biomarkerChecklistContainer).overflowY === 'auto') {
+            const panelTop = biomarkerChecklistContainer.getBoundingClientRect().top + biomarkerChecklistContainer.clientTop;
+            reveal(biomarkerChecklistContainer, panelTop + header, panelTop + biomarkerChecklistContainer.clientHeight);
+        }
+        reveal(window, top, bottom);
+    });
     const entered = readProofChecklistValues();
     const list = document.createElement('div');
     list.className = 'proof-tracker-list';

@@ -1337,7 +1337,8 @@ html body #biomarker-checklist .biomarker-item {
 }
 html body #biomarker-checklist .biomarker-item:has(:disabled),
 html body #biomarker-checklist .biomarker-checkbox:disabled { cursor: default; }
-html body #biomarker-checklist .biomarker-item:hover:has(:enabled) { background: var(--lwc-accent-soft); }
+html body #biomarker-checklist .biomarker-item:hover:has(:enabled),
+html body #biomarker-checklist .biomarker-item:has(.biomarker-checkbox:focus-visible) { background-color: var(--lwc-accent-soft); }
 html body #biomarker-checklist .biomarker-item:has(.biomarker-checkbox:checked) { background: var(--lwc-success-soft); }
 /* The entered value closes its row in figures that line up down the list, so
    the report is read against it line by line. Confirming darkens it to ink. */
@@ -1405,7 +1406,6 @@ html body #biomarker-checklist .biomarker-checkbox:focus-visible { outline: 3px 
     }
     /* #site-sticky-progress is 44px tall while it shows. */
     html.sticky-progress-visible body #biomarker-checklist .proof-tracker-head { top: 44px; }
-    html body #biomarker-checklist .biomarker-checkbox { scroll-margin-top: 4rem; }
 }
 
 .proof-file-dialog {

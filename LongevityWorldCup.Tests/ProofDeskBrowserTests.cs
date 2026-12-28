@@ -137,6 +137,23 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
                 return box.top < name.bottom && box.bottom > name.top;
             })
             """));
+
+        // Start at the last page, then follow the real tab order into the tracker.
+        await page.Locator(".proof-page-remove").Last.FocusAsync();
+        foreach (var checkbox in await page.Locator(".biomarker-checkbox").AllAsync())
+        {
+            await page.Keyboard.PressAsync("Tab");
+            Assert.True(await checkbox.EvaluateAsync<bool>("""
+                box => {
+                    const head = document.querySelector('.proof-tracker-head').getBoundingClientRect();
+                    const top = Math.max(head.bottom, window.lwcPageHeaderInset(box));
+                    const bottom = window.lwcPopupBottom(box);
+                    const row = box.closest('label').getBoundingClientRect();
+                    const target = row.height <= bottom - top ? row : box.getBoundingClientRect();
+                    return box === document.activeElement && target.top >= top - 1 && target.bottom <= bottom + 1;
+                }
+                """), "The focused measurement should clear the tracker heading and the action bar.");
+        }
     }
 
     private static async Task AssertWordsFitAsync(IPage page, string selector)
