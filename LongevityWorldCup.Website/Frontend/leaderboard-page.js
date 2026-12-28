@@ -32,9 +32,11 @@ runtimeRoot.querySelector('.leaderboard > table')?.addEventListener('focusout', 
 const sidebar = runtimeRoot.querySelector('.sidebar');
 let athleteResults = [];
 let athletesByName = new Map();
+const athletesBySlug = new Map();
 // The board filters public identities in its footer. Fetch full archived
 // profiles only for the dialog, and never add either to athleteResults.
 const archiveRows = [...runtimeRoot.querySelectorAll('tr[data-archive-slug]')];
+const archiveSlugs = new Set(archiveRows.map(row => normalizeAthleteSlugForLookup(row.dataset.archiveSlug)));
 let archiveEntries = [];
 let archivedProfiles = [];
 let toArchivedProfile;
@@ -1559,6 +1561,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             athletesByName = new Map(athleteResults.map(athlete => [athlete.name, athlete]));
             toArchivedProfile = profile => ({ ...profileResult(profile), archivedProfile: profile });
             archivedProfiles = archive.map(toArchivedProfile);
+            indexAthleteSlugs();
 
             if (!isAthleteDialogOnlyRuntime) {
                 archiveEntries = archiveRows.map(row => {
@@ -1714,7 +1717,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 // A profile selected while the index was loading takes priority
                 // over the containing page's initial URL (including close/back).
                 const normalizedAthlete = normalizeAthleteSlugForLookup(athleteParam);
-                const athleteData = getAthleteData(normalizedAthlete);
+                const athleteData = findAthleteDataBySlug(normalizedAthlete);
                 if (includePodiumGlobal && Number.isFinite(maxAthletesGlobal) && !reloadedProfileReturn
                     && !athleteDialogReturnFocus && !new URLSearchParams(location.search).has('guessmyage')
                     && athleteData?.rank > 0 && athleteResults[athleteData.rank - 1] === athleteData) {
@@ -1722,7 +1725,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 }
                 if (currentAthleteModalRequestId === 0) {
                     if (athleteData) {
-                        fetchFullAthleteData(normalizedAthlete, athleteData, { historyMode: 'replace' });
+                        fetchFullAthleteData(athleteData, { historyMode: 'replace' });
                     } else {
                         // Redirect to the .NET 404 endpoint
                         window.location.href = '/error/404';
@@ -2867,11 +2870,10 @@ function getAthleteDialogBoardSequence() {
     if (getSelectedLeaderboardState().byFlag) {
         // The ordinary table is hidden in the flag view. Only the expanded,
         // filtered team links form the sequence the visitor is browsing.
-        const bySlug = new Map(athleteResults.map(athlete => [normalizeAthleteSlugForLookup(athlete.athleteSlug || athlete.name), athlete]));
         return [...document.querySelectorAll('#flagLeaderboard .flag-athlete-link')]
             .filter(link => link.checkVisibility?.() ?? (link.getClientRects().length > 0
                 && !link.closest('[hidden], details:not([open])')))
-            .map(link => bySlug.get(getAthleteSlugFromProfileLink(link)))
+            .map(link => findAthleteDataBySlug(getAthleteSlugFromProfileLink(link)))
             .filter(athlete => athlete && (!flagDialogMembers || flagDialogMembers.has(athlete)));
     }
     // Retain the selected order before the page's display limit, including
@@ -2884,7 +2886,7 @@ function getAthleteDialogNeighbours(slug = modal.querySelector('.modal-content')
     const matches = athlete => normalizeAthleteSlugForLookup(athlete.athleteSlug || athlete.name) === slug;
     if (archivedProfiles.some(matches)) {
         const visible = archiveRows.filter(row => !row.hidden)
-            .map(row => archivedProfiles.find(athlete => athlete.athleteSlug === row.dataset.archiveSlug)).filter(Boolean);
+            .map(row => athletesBySlug.get(normalizeAthleteSlugForLookup(row.dataset.archiveSlug))).filter(Boolean);
         const index = visible.findIndex(matches);
         if (index >= 0) return { previous: visible[index - 1] || null, next: visible[index + 1] || null };
     }
@@ -3001,7 +3003,7 @@ function goToAthlete(target, { direction, place, paged = false } = {}) {
     const modalContent = modal.querySelector('.modal-content');
     if (!target || !canLeaveAthleteProfile(modalContent)) return;
     if (direction) modalContent.dataset.athleteStep = direction;
-    fetchFullAthleteData(target.name, target, { suppressGuessMyAge: true, historyMode: 'step', place, paged });
+    fetchFullAthleteData(target, { suppressGuessMyAge: true, historyMode: 'step', place, paged });
 }
 
 // Arrows walk on from the current athlete. Only opening someone by choice makes
@@ -6122,29 +6124,21 @@ function handleAthleteNameClick(event) {
         return;
     }
 
-    // Get athlete's name from data attribute
-    const athleteNameText = athleteRow.getAttribute('data-athlete-name');
-
-    // Find the athlete's data from athleteResults
-    const athleteData = getAthleteData(athleteNameText);
-    if (!athleteData) {
-        console.error('Athlete data not found');
-        return;
-    }
-
     // Return to the activated control, or the name link for a row/card click.
     const returnFocusTo = event.target.closest('a.athlete-name, a.athlete-profile-link')
         || athleteRow.querySelector('a.athlete-name')
         || athleteRow.querySelector('a.athlete-profile-link');
-    fetchFullAthleteData(athleteNameText, athleteData, { returnFocusTo });
+    const slug = returnFocusTo && getAthleteSlugFromProfileLink(returnFocusTo);
+    const athleteData = athletesBySlug.get(slug) || athletesByName.get(athleteRow.dataset.athleteName);
+    if (!athleteData) {
+        console.error('Athlete data not found');
+        return;
+    }
+    fetchFullAthleteData(athleteData, { returnFocusTo });
 }
 
 function getAthleteRow(element) {
     return element.closest('tr') || element.closest('.podium-item');
-}
-
-function getAthleteData(athleteNameText) {
-    return findAthleteDataBySlug(athleteNameText);
 }
 
 function normalizeAthleteSlugForLookup(value) {
@@ -6164,19 +6158,32 @@ function normalizeAthleteSlugForLookup(value) {
         .replace(/^-|-$/g, '');
 }
 
-function findAthleteDataBySlug(athleteSlug) {
-    const normalizedSlug = normalizeAthleteSlugForLookup(athleteSlug);
-    if (!normalizedSlug) return null;
+function indexAthleteSlugs() {
+    athletesBySlug.clear();
+    for (const athlete of [...athleteResults, ...archivedProfiles]) {
+        const slug = normalizeAthleteSlugForLookup(athlete.athleteSlug);
+        if (slug) athletesBySlug.set(slug, athlete);
+    }
+    window.LwcGuessState?.setAthleteSlugs([...athletesBySlug.keys(), ...archiveSlugs]);
+}
 
-    const matches = athlete => {
-        const canonicalSlug = normalizeAthleteSlugForLookup(athlete.athleteSlug);
-        const nameSlug = normalizeAthleteSlugForLookup(athlete.name);
-        const displayNameSlug = athlete.displayName ? normalizeAthleteSlugForLookup(athlete.displayName) : '';
-        return canonicalSlug === normalizedSlug ||
-            nameSlug === normalizedSlug ||
-            displayNameSlug === normalizedSlug;
-    };
+function findAthleteDataBySlug(slug) {
+    const normalized = normalizeAthleteSlugForLookup(slug);
+    if (!normalized) return null;
+
+    // A profile link belongs to its original athlete, even when someone else
+    // now uses that name or an archived profile has yet to be fetched.
+    const profile = athletesBySlug.get(normalized);
+    if (profile || archiveSlugs.has(normalized)) return profile || null;
+
+    const matches = athlete => normalizeAthleteSlugForLookup(athlete.name) === normalized ||
+        normalizeAthleteSlugForLookup(athlete.displayName) === normalized;
     return athleteResults.find(matches) || archivedProfiles.find(matches) || null;
+}
+
+function findFullAthleteBySlug(athletes, slug) {
+    return athletes.find(athlete => normalizeAthleteSlugForLookup(athlete.AthleteSlug) === slug)
+        || athletes.find(athlete => !athlete.AthleteSlug && normalizeAthleteSlugForLookup(athlete.Name) === slug);
 }
 
 function ensureAthleteResultsReady(refresh = false) {
@@ -6219,13 +6226,13 @@ window.openAthleteModalBySlug = function (athleteSlug, options) {
 
     const athleteData = findAthleteDataBySlug(normalizedSlug);
     if (athleteData) {
-        fetchFullAthleteData(athleteData.name, athleteData, options);
+        fetchFullAthleteData(athleteData, options);
         return true;
     }
 
     // Once the index is loaded, an unknown profile must retain ordinary
     // anchor navigation instead of swallowing a potentially valid URL.
-    const archived = archiveRows.some(row => normalizeAthleteSlugForLookup(row.dataset.archiveSlug) === normalizedSlug);
+    const archived = archiveSlugs.has(normalizedSlug);
     if (athleteResultsReady && !archived) {
         return false;
     }
@@ -6237,6 +6244,7 @@ window.openAthleteModalBySlug = function (athleteSlug, options) {
         .then(async () => {
             if (archived && !archivedProfiles.length && requestId === currentAthleteModalRequestId) {
                 archivedProfiles = (await window.getSharedArchivedAthletes()).map(toArchivedProfile);
+                indexAthleteSlugs();
             }
             if (requestId !== currentAthleteModalRequestId) return;
             const loadedAthlete = findAthleteDataBySlug(normalizedSlug);
@@ -6247,7 +6255,7 @@ window.openAthleteModalBySlug = function (athleteSlug, options) {
                 }
                 throw new Error(`Athlete not found for ${normalizedSlug}.`);
             }
-            fetchFullAthleteData(loadedAthlete.name, loadedAthlete, options);
+            fetchFullAthleteData(loadedAthlete, options);
         })
         .catch(error => {
             if (requestId !== currentAthleteModalRequestId) return;
@@ -6963,13 +6971,11 @@ function syncAthleteDialogHistory(athleteSlug, options) {
 
 }
 
-function fetchFullAthleteData(athleteNameText, athleteData, options) {
+function fetchFullAthleteData(athleteData, options) {
     window.initializeSharedPageData();
     rememberAthleteModalOpener(options);
 
-    const athleteSlug = normalizeAthleteSlugForLookup(
-        athleteData?.athleteSlug || athleteNameText);
-    const normalizedAthleteName = normalizeAthleteSlugForLookup(athleteNameText);
+    const athleteSlug = normalizeAthleteSlugForLookup(athleteData.athleteSlug || athleteData.name);
     const suppressGuessMyAge = !!(options && options.suppressGuessMyAge);
     const requestId = ++currentAthleteModalRequestId;
     syncAthleteDialogHistory(athleteSlug, options);
@@ -6980,11 +6986,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
     const athletesRequest = window.getSharedAthletes();
     const hydrate = athletes => {
             if (requestId !== currentAthleteModalRequestId) return;
-            const fullAthleteData = athleteData.archivedProfile || athletes.find(a => {
-                const canonicalSlug = normalizeAthleteSlugForLookup(a.AthleteSlug);
-                const nameSlug = normalizeAthleteSlugForLookup(a.Name);
-                return canonicalSlug === athleteSlug || nameSlug === normalizedAthleteName;
-            });
+            const fullAthleteData = athleteData.archivedProfile || findFullAthleteBySlug(athletes, athleteSlug);
             if (!fullAthleteData) {
                 throw new Error(`Full athlete data not found for ${athleteSlug}`);
             }
@@ -7004,17 +7006,10 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
                 else delete modalContent.dataset.profileImageId;
             }
 
-            const canonicalGuessSlug = window.LwcGuessState?.getAthleteSlug(guessStateIdentity)
-                || athleteSlug;
-            const initialRouteMatchesGuessIdentity = [
-                canonicalGuessSlug,
-                normalizeAthleteSlugForLookup(fullAthleteData.Name),
-                normalizeAthleteSlugForLookup(fullAthleteData.DisplayName)
-            ].includes(initialAthleteSlugToSkipForGuessMyAge);
             if (fullAthleteData.Disqualification) {
                 initialAthleteSlugToSkipForGuessMyAge = '';
             } else if (initialAthleteSlugToSkipForGuessMyAge &&
-                initialRouteMatchesGuessIdentity) {
+                findAthleteDataBySlug(initialAthleteSlugToSkipForGuessMyAge) === athleteData) {
                 markAthleteSkippedForGuessMyAge(guessStateIdentity);
                 // This intent belongs only to the portrait resolved for the
                 // initial direct route, not every later image for this athlete.
@@ -7203,9 +7198,7 @@ async function refreshAthleteAfterStaleGuess(athleteSlug) {
         if (requestId !== currentAthleteModalRequestId
             || modal.style.display !== 'block' || modal.classList.contains('fade-out')) return false;
 
-        const fullAthleteData = athletes.find(athlete =>
-            normalizeAthleteSlugForLookup(athlete.AthleteSlug) === normalizedSlug ||
-            normalizeAthleteSlugForLookup(athlete.Name) === normalizedSlug);
+        const fullAthleteData = findFullAthleteBySlug(athletes, normalizedSlug);
         const athleteData = findAthleteDataBySlug(normalizedSlug);
         if (!fullAthleteData || !athleteData) return false;
 
@@ -7222,7 +7215,7 @@ async function refreshAthleteAfterStaleGuess(athleteSlug) {
             : [];
         updateAthleteCrowdAge(normalizedSlug, fullAthleteData.CrowdAge, fullAthleteData.CrowdCount);
 
-        await fetchFullAthleteData(athleteData.name, athleteData, {
+        await fetchFullAthleteData(athleteData, {
             historyMode: 'preserve'
         });
         const refreshedModalContent = runtimeRoot.querySelector('#detailsModal .modal-content');

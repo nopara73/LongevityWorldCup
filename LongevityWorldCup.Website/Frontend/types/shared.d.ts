@@ -438,6 +438,7 @@ interface GuessMyAgeStoredEntry {
 }
 
 interface LwcGuessStateApi {
+    setAthleteSlugs(slugs: readonly string[]): void;
     shouldSkipAll(): boolean;
     skipAll(): void;
     hasSeenPrompt(): boolean;

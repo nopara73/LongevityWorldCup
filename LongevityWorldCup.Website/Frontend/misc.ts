@@ -435,6 +435,7 @@ let guessStateMemoryStore: Record<string, unknown> = {};
 let guessStateStorageUnavailable = false;
 let guessSkipAll = false;
 let guessPromptSeen = false;
+let athleteSlugs = new Set<string>();
 
 interface GuessStateIdentity {
     readonly canonicalSlug: string;
@@ -623,7 +624,9 @@ function migrateGuessState(
     changed = normalizeGuessHistoryImageIds(history) || changed;
 
     for (const aliasSlug of identity.aliasSlugs) {
-        if (!hasOwn(aliasSlug)) continue;
+        // Legacy name keys can now belong to a different athlete. Never
+        // move their portrait history into the profile being opened.
+        if (athleteSlugs.has(aliasSlug) || !hasOwn(aliasSlug)) continue;
 
         const aliasHistory = createGuessHistory(store[aliasSlug], identity.profileImageId);
         changed = normalizeGuessHistoryImageIds(aliasHistory) || changed;
@@ -660,6 +663,9 @@ function readGuessStates(athletes: readonly unknown[]): (GuessMyAgeState | null)
 }
 
 window.LwcGuessState = {
+    setAthleteSlugs(slugs) {
+        athleteSlugs = new Set(slugs);
+    },
     shouldSkipAll() {
         try {
             guessSkipAll = guessSkipAll || localStorage.getItem('gmaSkipAll') === 'true';

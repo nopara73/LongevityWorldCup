@@ -570,6 +570,15 @@ public sealed class AthleteDialogLinkBrowserTests(
             michael["CrowdAge"] = 50;
             michael["CrowdCount"] = 150;
 
+            // Another athlete now uses the old name and wins the alphabetical
+            // tiebreak. The original profile still owns the canonical route.
+            var namesake = (JsonObject)michael.DeepClone();
+            namesake["AthleteSlug"] = "different_athlete";
+            namesake["Name"] = "Michael Lustgarten";
+            namesake["DisplayName"] = "Michael Lustgarten";
+            namesake["ProfileImageId"] = new string('b', 64);
+            athletes.Insert(0, namesake);
+
             await route.FulfillAsync(new RouteFulfillOptions
             {
                 Status = response.Status,
