@@ -1867,7 +1867,7 @@ interface Window {
             }
             if (upperEdge < clearTop - 1) {
                 window.scrollBy({ top: Math.floor(upperEdge - clearTop), behavior: immediate ? 'instant' : 'auto' });
-            } else if (rect.bottom > clearBottom) {
+            } else if (rect.bottom > clearBottom + 1) {
                 input.scrollIntoView({
                     block: 'center',
                     inline: 'nearest',
