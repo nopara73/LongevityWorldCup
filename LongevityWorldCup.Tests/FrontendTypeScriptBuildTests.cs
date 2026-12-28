@@ -50,6 +50,7 @@ public sealed class FrontendTypeScriptBuildTests
         "depth-system",
         "scroll-choreography",
         "image-viewer",
+        "result-visits",
         "disclosure",
         "site-statistics",
         "site-statistics-tracking"

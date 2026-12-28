@@ -265,6 +265,34 @@ canvas[data-lwc-chart="radar"][data-lwc-draw="in"] {
     background: none;
     opacity: 1;
 }
+/* Someone else's reading leads to them: the name is their profile link. It
+   keeps the line's height; the touch target reaches past the text instead. */
+.lwc-chart-readout strong a {
+    position: relative;
+    display: inline;
+    min-width: 0;
+    min-height: 0;
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-decoration-color: var(--athlete-modal-cream-border, color-mix(in srgb, currentColor 45%, transparent));
+    text-underline-offset: .22em;
+    pointer-events: auto;
+    -webkit-tap-highlight-color: transparent;
+}
+.lwc-chart-readout strong a::after {
+    content: "";
+    position: absolute;
+    inset: -14px -8px;
+}
+.lwc-chart-readout a:is(:hover, :focus-visible) {
+    text-decoration-color: currentColor;
+}
+.lwc-chart-readout a:focus-visible {
+    outline: 2px solid var(--athlete-modal-link, currentColor);
+    outline-offset: 2px;
+    border-radius: 2px;
+}
 .lwc-readout-meta {
     color: var(--lwc-chart-muted);
 }

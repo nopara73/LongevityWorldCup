@@ -177,10 +177,14 @@
             oldest.before(more);
         }
         // A story that arrives above where the reader is looking leaves them there.
+        // They read under the pinned header: one arriving lower on screen, below a
+        // result they are reading, opens beneath it.
         const scroller = host.closest<HTMLElement>(".modal-content");
         const below = host.nextElementSibling;
         const before = below?.getBoundingClientRect().top ?? 0;
-        const reading = !!scroller && !!below && before < scroller.getBoundingClientRect().bottom;
+        const line = Math.max(scroller?.getBoundingClientRect().top ?? 0,
+            scroller?.querySelector("#modalStickyHeader")?.getBoundingClientRect().bottom ?? 0);
+        const reading = !!scroller && !!below && before < line + 24;
         host.hidden = false;
         if (returning?.slug === slug && scroller && !scroller.classList.contains("guess-mode")) {
             const saved = returning;

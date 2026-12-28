@@ -2901,10 +2901,12 @@ function stepAthleteDialog(direction) {
     if (browseAthletes(() => stepAthleteDialog(direction))) return true;
     const target = getAthleteDialogNeighbours()[direction];
     if (!target) return false;
-    // Paging returns to the top, where the main buttons take over from the sticky header.
+    // Paging returns to the top, where the main buttons take over from the sticky header,
+    // unless a result is open on screen: the next athlete's then takes its place.
+    const result = getOpenResult(modalContent);
     const neighbours = getAthleteDialogNeighbours(normalizeAthleteSlugForLookup(target.athleteSlug || target.name));
-    focusAvailableAthleteStep(neighbours, modalContent.querySelector(':scope > .athlete-steps'));
-    goToAthlete(target, { direction, paged: true });
+    focusAvailableAthleteStep(neighbours, result?.offset == null ? modalContent.querySelector(':scope > .athlete-steps') : null);
+    goToAthlete(target, { direction, paged: true, result });
     return true;
 }
 
@@ -2944,11 +2946,11 @@ function getAthleteFinderField() {
     return athleteResults.map(athlete => ({ athlete, rank: athlete.rank, metric: '' }));
 }
 
-function goToAthlete(target, { direction, place, paged = false } = {}) {
+function goToAthlete(target, { direction, place, paged = false, result = null } = {}) {
     const modalContent = modal.querySelector('.modal-content');
     if (!target || !canLeaveAthleteProfile(modalContent)) return;
     if (direction) modalContent.dataset.athleteStep = direction;
-    fetchFullAthleteData(target, { suppressGuessMyAge: true, historyMode: 'step', place, paged });
+    fetchFullAthleteData(target, { suppressGuessMyAge: true, historyMode: 'step', place, paged, result });
 }
 
 // Arrows walk on from the current athlete. Only opening someone by choice makes
@@ -2983,9 +2985,11 @@ function addAthleteReturnButtons() {
         button.className = 'athlete-return';
         button.addEventListener('click', () => {
             const order = getAthleteFinderField().map(entry => entry.athlete);
+            const modalContent = modal.querySelector('.modal-content');
             goToAthlete(otherAthlete, {
                 direction: order.indexOf(otherAthlete) < order.indexOf(shownAthlete) ? 'previous' : 'next',
-                place: getAthleteReadingPlace(modal.querySelector('.modal-content'))
+                place: getAthleteReadingPlace(modalContent),
+                result: getOpenResult(modalContent, true)
             });
         });
         const container = modal.querySelector(group);
@@ -3038,6 +3042,49 @@ function getLayoutTop(element) {
     let top = 0;
     for (let node = element; node; node = node.offsetParent) top += node.offsetTop;
     return top;
+}
+
+// --- A result travels from one athlete to the next ------------------------------
+// The result open in a profile, where it sits on screen, and the last reading in
+// its chart (a press elsewhere has already let it go), so the next athlete opens
+// on the same one. Off screen it still opens, and the profile starts where it would.
+function getOpenResult(modalContent, withReading = false) {
+    const section = getRuntimeElementById('athlete-biomarkers');
+    const open = section?._biomarkerHistory?.expanded;
+    if (!open?.row.isConnected) return null;
+    const view = modalContent.getBoundingClientRect();
+    const shown = open.detail.getBoundingClientRect().bottom > view.top && open.row.getBoundingClientRect().top < view.bottom;
+    const raw = withReading ? open.chart?.tooltip?.dataPoints?.[0]?.raw : null;
+    return {
+        key: open.measure.key,
+        offset: shown ? getLayoutTop(open.row) - modalContent.scrollTop : null,
+        sectionOffset: getLayoutTop(section) - modalContent.scrollTop,
+        reading: raw?.athleteKey ? { athleteKey: raw.athleteKey, index: raw.index, date: raw.date } : null
+    };
+}
+
+// Open the carried result in the place it left. Someone without it lands on their
+// results, and the reading picked there stays read.
+function arriveAtResult(modalContent, result, fallback) {
+    const section = getRuntimeElementById('athlete-biomarkers');
+    const history = section?._biomarkerHistory;
+    const row = section?.querySelector(`.result-summary[data-measure="${CSS.escape(result.key)}"]`);
+    const button = row?.querySelector('th button');
+    const opens = !!(history && button && !button.disabled && row.getClientRects().length);
+    let place = fallback;
+    if (result.offset != null) {
+        place = opens ? { element: row, offset: result.offset }
+            : section?.getClientRects().length ? { element: section, offset: Math.max(result.sectionOffset, result.offset + 160 - section.offsetHeight) }
+            : fallback;
+    }
+    // Hold first: opening keeps the row where it is. The closed profile can be too
+    // short to scroll that far, so hold again once the detail has made room.
+    if (place?.element.getClientRects().length) holdAthleteReadingPlace(modalContent, place);
+    if (!opens) return;
+    history.arriving = result.reading && { ...result.reading, key: result.key };
+    button.click();
+    if (place?.element === row) requestAnimationFrame(() => { if (history.expanded?.row === row) holdAthleteReadingPlace(modalContent, place); });
+    if (result.visit) button.focus({ preventScroll: true, focusVisible: !!result.keyboard });
 }
 
 function placeAthleteFinder() {
@@ -3200,9 +3247,15 @@ function chooseFromAthleteFinder(row, keyboard) {
     const earlier = field.includes(target) && field.indexOf(target) < field.indexOf(shownAthlete);
     athleteFinder.hidePopover();
     if (target === shownAthlete) return;
-    goToAthlete(target, { direction: earlier ? 'previous' : 'next' });
-    // The profile starts at the top, where the pinned header is gone.
-    modal.querySelector('.modal-content > .athlete-steps .athlete-find')?.focus({ preventScroll: true, focusVisible: keyboard });
+    const result = getOpenResult(modal.querySelector('.modal-content'));
+    goToAthlete(target, { direction: earlier ? 'previous' : 'next', result });
+    // The profile starts at the top, where the pinned header is gone, unless an
+    // open result keeps its place under it.
+    const header = getRuntimeElementById('modalStickyHeader');
+    const opener = result?.offset != null && header?.classList.contains('visible')
+        ? header.querySelector('#stickyAthleteName[role="button"]')
+        : modal.querySelector('.modal-content > .athlete-steps .athlete-find');
+    opener?.focus({ preventScroll: true, focusVisible: keyboard });
 }
 
 if (athleteFinder) {
@@ -7056,7 +7109,8 @@ function fetchFullAthleteData(athleteData, options) {
             initializeScrollProgress(modalContent);
             rememberOtherAthlete(athleteData, options);
             updateAthleteDialogSteps();
-            if (options?.place?.element.getClientRects().length) {
+            if (options?.result) arriveAtResult(modalContent, options.result, options.place);
+            else if (options?.place?.element.getClientRects().length) {
                 holdAthleteReadingPlace(modalContent, options.place);
             }
 
@@ -8532,7 +8586,7 @@ function drawResultPlot(state) {
             }
         });
         if (docked) {
-            window.LwcCharts.readout(state.chart, state.head, state.controls);
+            window.LwcCharts.readout(state.chart, state.head, state.controls, connectResultVisits(state));
             addResultReadingControls(state, raised.length ? [0, 2, 1] : [0, 1]);
         }
     });
@@ -8618,6 +8672,51 @@ function addResultReadingControls({ chart, controls, measure }, datasetOrder) {
             chart.draw();
         };
         controls.appendChild(button);
+    }
+}
+
+// --- A reading is a person you can go to -----------------------------------------
+// Pressing someone else's dot, or the docked reading's name, opens them on the same
+// result in the same place, with their reading of that test read. Their portrait
+// brings you back the same way. Your own dots, and a Play comparison's field, stay
+// where they are.
+function connectResultVisits(state) {
+    const { chart, history, measure } = state;
+    const athleteOf = raw => raw?.athleteKey && !raw.isAthlete && !athleteResults[0]?.playComparison
+        ? findAthleteDataBySlug(raw.athleteKey) : null;
+    const go = (raw, keyboard) => {
+        const athlete = athleteOf(raw);
+        const modalContent = modal.querySelector('.modal-content');
+        if (!athlete || athlete === shownAthlete || history.expanded !== state || !canLeaveAthleteProfile(modalContent)) return;
+        const order = getAthleteFinderField().map(entry => entry.athlete);
+        goToAthlete(athlete, {
+            direction: order.indexOf(athlete) < order.indexOf(shownAthlete) ? 'previous' : 'next',
+            result: { ...getOpenResult(modalContent), reading: { athleteKey: raw.athleteKey, index: raw.index, date: raw.date }, visit: true, keyboard }
+        });
+    };
+    window.LwcResultVisits?.attach(chart, { reachable: raw => !!athleteOf(raw), go: raw => go(raw, false) });
+    const arriving = history.arriving;
+    if (arriving?.key === measure.key) {
+        history.arriving = null;
+        requestAnimationFrame(() => { if (history.expanded === state) readResultPoint(chart, arriving); });
+    }
+    return {
+        href: raw => { const athlete = athleteOf(raw); return athlete ? getAthleteProfileHref(athlete) : null; },
+        follow: (raw, event) => go(raw, event.detail === 0)
+    };
+}
+
+// The same reading as the reading buttons pick it.
+function readResultPoint(chart, { athleteKey, index, date }) {
+    for (const [datasetIndex, dataset] of chart.data.datasets.entries()) {
+        const at = dataset.data.findIndex(raw => raw.athleteKey === athleteKey && raw.index === index && raw.date === date);
+        if (at < 0) continue;
+        const point = { datasetIndex, index: at };
+        const position = chart.getDatasetMeta(datasetIndex).data[at];
+        chart.setActiveElements([point]);
+        chart.tooltip.setActiveElements([point], { x: position.x, y: position.y });
+        chart.draw();
+        return;
     }
 }
 
