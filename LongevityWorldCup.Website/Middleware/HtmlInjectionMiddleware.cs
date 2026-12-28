@@ -704,7 +704,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     $"{Environment.NewLine}<!--ATHLETE-DIALOG-RUNTIME-->{Environment.NewLine}");
         }
 
-        // The two links surrounding the preview must work before the directory loads.
+        // Keep the header shortcut and both preview links usable before the directory loads.
         private static string ApplyHomeStandingsLinks(string html, IQueryCollection query, string? count)
         {
             if (count is not null)
@@ -715,8 +715,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 pair.Key is "view" or "filters" or "search" or "group" or "sort" or "dir" or "then" or "thenDir" or "source" or "redact" or "redacted"));
             if (!selection.HasValue) return html;
             var href = System.Net.WebUtility.HtmlEncode("/leaderboard" + selection);
-            foreach (var id in new[] { "homeStandings", "viewAllAthletesBtn" })
-                html = html.Replace($"id=\"{id}\" href=\"/leaderboard\"", $"id=\"{id}\" href=\"{href}\"", StringComparison.Ordinal);
+            foreach (var link in new[] { "id=\"homeStandings\"", "id=\"viewAllAthletesBtn\"", "class=\"home-standings-link\"" })
+                html = html.Replace($"{link} href=\"/leaderboard\"", $"{link} href=\"{href}\"", StringComparison.Ordinal);
             return html;
         }
 

@@ -3881,6 +3881,7 @@ function updateFullLeaderboardLink() {
     const url = window.getFullLeaderboardUrlWithCurrentState();
     viewAll.href = url;
     document.getElementById('homeStandings')?.setAttribute('href', url);
+    document.querySelectorAll('.home-standings-link').forEach(link => { link.href = url; });
 }
 
 function getLeaderboardSelectionKey(state = getSelectedLeaderboardState()) {
