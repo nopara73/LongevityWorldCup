@@ -813,29 +813,7 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         var original = Assert.Single(await ReadSourcesAsync(page));
 
         await page.Clock.InstallAsync();
-        // The browser suite runs offline. Exercise the PDF.js password callback, including
-        // the worker's rejection, while processing real images on either side of the PDF.
-        await page.EvaluateAsync("""
-            window.pdfjsLib = {
-                PasswordResponses: { INCORRECT_PASSWORD: 2 },
-                getDocument() {
-                    const task = {};
-                    task.promise = new Promise((resolve, reject) => {
-                        const challenge = reason => task.onPassword(answer => {
-                            if (answer instanceof Error) reject(answer);
-                            else queueMicrotask(() => challenge(2));
-                        }, reason);
-                        queueMicrotask(() => challenge(1));
-                    });
-                    return task;
-                }
-            };
-            """);
-        await page.Locator("#proofPicInput").SetInputFilesAsync(new FilePayload[]
-        {
-            new() { Name = "protected.pdf", MimeType = "application/pdf", Buffer = [1] }, images[1]
-        });
-        var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Open protected PDF" });
+        var dialog = await OpenProtectedPdfAsync(page, images[1]);
         var password = dialog.GetByLabel("PDF password", new() { Exact = true });
         await Assertions.Expect(password).ToBeFocusedAsync();
         await DialogKeyboardBrowserTests.AssertTabLoopAsync(password, dialog.Locator("button[type=submit]"));
@@ -857,6 +835,77 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await Assertions.Expect(page.Locator("#submitButton")).ToBeEnabledAsync();
         Assert.Equal(original, (await ReadSourcesAsync(page))[0]);
         await Assertions.Expect(page.Locator("#custom-alert-message")).ToBeHiddenAsync();
+    }
+
+    private static async Task<ILocator> OpenProtectedPdfAsync(IPage page, params FilePayload[] followingFiles)
+    {
+        // The browser suite runs offline. Exercise the PDF.js password callback, including
+        // the worker's rejection, while processing real images on either side of the PDF.
+        await page.EvaluateAsync("""
+            window.pdfjsLib = {
+                PasswordResponses: { INCORRECT_PASSWORD: 2 },
+                getDocument() {
+                    const task = {};
+                    task.promise = new Promise((resolve, reject) => {
+                        const challenge = reason => task.onPassword(answer => {
+                            if (answer instanceof Error) reject(answer);
+                            else queueMicrotask(() => challenge(2));
+                        }, reason);
+                        queueMicrotask(() => challenge(1));
+                    });
+                    return task;
+                }
+            };
+            """);
+        await page.Locator("#proofPicInput").SetInputFilesAsync([
+            new FilePayload { Name = "protected.pdf", MimeType = "application/pdf", Buffer = [1] }, .. followingFiles
+        ]);
+        return page.GetByRole(AriaRole.Dialog, new() { Name = "Open protected PDF" });
+    }
+
+    internal static async Task AssertPasswordContainerBoundariesAsync(
+        IBrowser browser, BrowserTestApp app, ResponsiveContainerCondition[] conditions)
+    {
+        Assert.Equal(2, conditions.Length);
+        var narrow = Assert.Single(conditions, c => c.Bound == "max");
+        var wide = Assert.Single(conditions, c => c.Bound == "min");
+        Assert.Equal(320, narrow.Value);
+        Assert.Equal(520, wide.Value);
+        Assert.All(conditions, c =>
+        {
+            Assert.Null(c.Name);
+            Assert.Equal("px", c.Unit);
+        });
+
+        await using var context = await NewContextAsync(browser, app, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding: false);
+        var dialog = await OpenProtectedPdfAsync(page);
+        await Assertions.Expect(dialog).ToBeVisibleAsync();
+        // The two-column layout only applies on short screens.
+        foreach (var height in new[] { 500, 501 })
+        {
+            await page.SetViewportSizeAsync(844, height);
+            foreach (var condition in conditions)
+            foreach (var delta in condition.BoundaryOffsets)
+            {
+                var width = condition.Value + delta;
+                var result = await dialog.EvaluateAsync<double[]>("""
+                    (dialog, width) => {
+                        Object.assign(dialog.style, { boxSizing: 'content-box', width: width + 'px' });
+                        const icon = dialog.querySelector('.proof-password-heading i');
+                        const input = dialog.querySelector('input').getBoundingClientRect();
+                        const actions = dialog.querySelector('.proof-password-actions').getBoundingClientRect();
+                        return [dialog.querySelector('form').getBoundingClientRect().width,
+                            getComputedStyle(icon).display === 'none' ? 1 : 0,
+                            actions.left >= input.right ? 1 : 0, dialog.scrollWidth - dialog.clientWidth];
+                    }
+                    """, width);
+                Assert.Equal(width, result[0], 1);
+                Assert.Equal(width <= narrow.Value, result[1] == 1);
+                Assert.Equal(height <= 500 && width >= wide.Value, result[2] == 1);
+                Assert.InRange(result[3], 0, 1);
+            }
+        }
     }
 
     [Fact]
