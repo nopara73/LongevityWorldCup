@@ -14,20 +14,9 @@
     lane.append(reach);
     table.before(lane);
 
-    type Figure = { figure: number | null; leading: number | null };
-    const standings = window as Window & { getLeaderboardFigure?: (name: string) => Figure | null };
     const rowAt = (target: EventTarget | null): HTMLTableRowElement | null => {
         const row = target instanceof Element ? target.closest<HTMLTableRowElement>("tr[data-athlete-name]") : null;
         return row?.parentElement === body && !row.hidden && row.style.display !== "none" ? row : null;
-    };
-    const shareOf = (row: HTMLTableRowElement): number | null => {
-        if (body.dataset.serverRendered === "true") {
-            return row.dataset.reach === undefined ? null : Number(row.dataset.reach);
-        }
-        const value = standings.getLeaderboardFigure?.(row.dataset.athleteName!);
-        if (!value) return null;
-        const { figure, leading } = value;
-        return figure != null && figure < 0 && leading != null && leading < 0 ? Math.min(1, figure / leading) : 0;
     };
 
     let current: HTMLTableRowElement | null = null;
@@ -45,8 +34,8 @@
     const place = (row: HTMLTableRowElement | null, realign = false) => {
         if (!fine.matches) row = null;
         if (row === current && !realign) return;
-        const share = row && shareOf(row);
-        if (!row || share === null) {
+        const share = row?.style.getPropertyValue("--lb-reach");
+        if (!row || !share) {
             current?.classList.remove("is-laned");
             lane.classList.remove("is-on", "is-gliding");
             current = null;
@@ -64,7 +53,7 @@
         lane.style.setProperty("--lane-y", y + "px");
         lane.style.setProperty("--lane-w", width + "px");
         lane.style.setProperty("--lane-h", height + "px");
-        reach.style.setProperty("--reach", share.toFixed(3));
+        reach.style.setProperty("--reach", share);
         if (current !== row) {
             current?.classList.remove("is-laned");
             row.classList.add("is-laned");

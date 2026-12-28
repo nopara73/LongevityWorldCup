@@ -4931,7 +4931,11 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     athleteDialogBoardSequence = matchingEntries.map(entry => entry.athlete);
     const hidePodiumRowsInTable = includePodiumGlobal && selectedState.ordering.sort === 'rank' && selectedDivisions.length === 0 && selectedFlags.length === 0 && selectedGenerations.length === 0 && selectedExclusiveLeagues.length === 0 &&
         !leagueTrackFilterActive && currentLeaderboardView === 'ultimate' && uniqueSearchTerms.length === 0;
-    const board = { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly };
+    // Use the whole selected field before search or sorting. In Ultimate the
+    // largest reduction need not be first because the tracks rank separately.
+    const leading = includePodiumGlobal ? 0 : field.reduce((best, entry) =>
+        Number.isFinite(entry.metricValue) ? Math.min(best, entry.metricValue) : best, 0);
+    const board = { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly, leading };
     if (boardArrival) boardArrival.board = board;
     const { filteredAthletes, podiumItems, tableVisibleAthletes } = renderLeaderboardRows(board, preview, rowMotion);
 
@@ -5024,6 +5028,11 @@ function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMo
             const ageReductionCell = metricCell.querySelector('.age-reduction');
             const displayMetric = entry.metric;
             if (ageReductionCell && displayMetric) updateLeaderboardText(ageReductionCell, displayMetric);
+            if (!includePodiumGlobal) {
+                const share = board.leading < 0 && entry.metricValue < 0 ? entry.metricValue / board.leading : 0;
+                const reach = String(Math.round(share * 1000) / 1000);
+                if (row.style.getPropertyValue('--lb-reach') !== reach) row.style.setProperty('--lb-reach', reach);
+            }
         }
         const item = podiumByName.get(athleteName);
         if (item) {
@@ -9977,24 +9986,6 @@ window.getLeaderboardStanding = name => {
         comparable: athleteResultsReady && renderedStandingsComparable,
         flag: athlete.canonicalFlag || ''
     });
-};
-// The desktop row lane reads a row's figure and its field's leading figure.
-window.getLeaderboardFigure = name => {
-    const snapshot = leaderboardOrderingSnapshot;
-    if (!snapshot) return null;
-    // Build this only when someone compares rows. Sorting reuses the same
-    // snapshot, and searching still compares against the complete league field.
-    if (!snapshot.figures) {
-        const byName = new Map();
-        let leading = null;
-        for (const { athlete, metricValue } of snapshot.field) {
-            byName.set(athlete.name, metricValue);
-            if (Number.isFinite(metricValue) && (leading === null || metricValue < leading)) leading = metricValue;
-        }
-        snapshot.figures = { byName, leading };
-    }
-    const { byName, leading } = snapshot.figures;
-    return byName.has(name) ? Object.freeze({ figure: byName.get(name), leading }) : null;
 };
 window.openEnlargedView = openEnlargedView;
 window.closeEnlargedView = closeEnlargedView;
