@@ -133,7 +133,7 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         await page.AddStyleTagAsync(new() { Content = "html { font-size: 22px; }" });
         var rank = page.Locator("tbody tr[data-athlete-name='Wen Z'] .rank-td");
         await StickyHeaderPopupBrowserTests.PositionAsync(rank, 325);
-        await rank.TapAsync();
+        await rank.TapAsync(new() { Force = true }); // The row's name link covers the rank.
         var preview = page.Locator("#leaderboard-peek");
         await Assertions.Expect(preview).ToBeVisibleAsync();
         await AssertAboveAsync(preview, 568 - 34);
@@ -233,7 +233,7 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         var athlete = page.Locator(".leaderboard tbody .athlete-name[href='/athlete/michael-lustgarten']");
         var rank = athlete.Locator("xpath=ancestor::tr").Locator(".rank-td");
         await StickyHeaderPopupBrowserTests.PositionAsync(rank, 210);
-        await rank.TapAsync();
+        await rank.TapAsync(new() { Force = true }); // The row's name link covers the rank.
         var preview = page.Locator("#leaderboard-peek");
         await Assertions.Expect(preview).ToBeVisibleAsync();
         await AssertAboveAsync(preview, 444);

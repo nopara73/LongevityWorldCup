@@ -369,10 +369,19 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         // click. Only match that release within its original rank or score.
         touchRelease = event.pointerType === "touch" ? previewCellAt(event) : null;
     }, true);
+    // A finger on the rank or score inspects the row; it does not focus the
+    // row's link, so a re-render after the tap keeps the preview open.
+    table.addEventListener("mousedown", event => {
+        if (touchRelease && event.target instanceof Element && event.target.closest("a.athlete-name")) event.preventDefault();
+    }, true);
     table.addEventListener("click", event => {
         const released = touchRelease;
         touchRelease = null;
-        const cell = previewCellAt(event);
+        // A tap held across a viewport resize lets the layout settle before
+        // its click, so the cell under the finger is the one found on release.
+        const onLink = event.target instanceof Element ? event.target.closest("a.athlete-name") : null;
+        const cell = previewCellAt(event)
+            ?? (onLink && released?.closest(rowSelector)?.contains(onLink) ? released : null);
         if (!cell) return;
         const input = event instanceof PointerEvent && event.pointerType
             ? event.pointerType : document.documentElement.dataset["lwcInput"];

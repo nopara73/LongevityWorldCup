@@ -61,7 +61,7 @@ public sealed partial class LeaderboardFeelBrowserTests
             Assert.InRange(Math.Abs(edges.LabelCenterOffset), 0, 1);
             foreach (var y in new[] { edges.Top, edges.Bottom })
             {
-                await cell.TapAsync(new() { Position = new() { X = edges.X, Y = y } });
+                await cell.TapAsync(new() { Position = new() { X = edges.X, Y = y }, Force = true });
                 await Assertions.Expect(preview).ToBeVisibleAsync();
                 await Assertions.Expect(preview).ToHaveAccessibleNameAsync($"{displayName} leaderboard preview");
                 await Assertions.Expect(page.Locator(".lb-lane.is-on")).ToHaveCountAsync(0);
@@ -116,7 +116,7 @@ public sealed partial class LeaderboardFeelBrowserTests
             var reach = page.Locator(".lb-lane.is-on .lb-lane-reach");
             async Task HoverAndCheckReachAsync()
             {
-                await row.Locator(".age-reduction").HoverAsync();
+                await row.Locator(".age-reduction").HoverAsync(new() { Force = true });
                 await Assertions.Expect(activeRow).ToHaveCountAsync(1);
                 var drawn = await reach.EvaluateAsync<double>(
                     "el => el.getBoundingClientRect().width / el.offsetWidth");
@@ -165,7 +165,7 @@ public sealed partial class LeaderboardFeelBrowserTests
         async Task<double> ReachAsync(string name)
         {
             var row = page.Locator($"{Rows}[data-athlete-name='{name}']");
-            await row.Locator(".age-reduction").HoverAsync();
+            await row.Locator(".age-reduction").HoverAsync(new() { Force = true });
             await Assertions.Expect(page.Locator(".is-laned")).ToHaveAttributeAsync("data-athlete-name", name);
             return await page.Locator(".lb-lane-reach").EvaluateAsync<double>("el => el.getBoundingClientRect().width / el.offsetWidth");
         }
@@ -186,7 +186,7 @@ public sealed partial class LeaderboardFeelBrowserTests
         var rows = page.Locator(Rows + ":visible");
         var first = rows.Nth(4);
         var next = rows.Nth(5);
-        await first.Locator(".age-reduction").HoverAsync();
+        await first.Locator(".age-reduction").HoverAsync(new() { Force = true });
         await Assertions.Expect(page.Locator(".lb-lane.is-on")).ToHaveCountAsync(1);
         var tableBodyColor = await first.EvaluateAsync<string>("row => getComputedStyle(row.parentElement).backgroundColor");
         await Assertions.Expect(first).ToHaveCSSAsync("background-color", tableBodyColor);
