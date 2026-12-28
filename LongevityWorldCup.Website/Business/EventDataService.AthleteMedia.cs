@@ -1,4 +1,4 @@
-using LongevityWorldCup.Website.Tools;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 
 namespace LongevityWorldCup.Website.Business;
@@ -20,18 +20,32 @@ internal sealed record AthleteMediaStory(
         return url.Replace("(", "%28").Replace(")", "%29");
     }
 
-    internal string Announcement()
+    internal string Announcement(Func<string, string>? displayName = null)
     {
         // Titles and publisher names are plain text, even if they contain Event markup.
         static string Plain(string text) => text.ReplaceLineEndings(" ").Replace('[', '(').Replace(']', ')').Trim();
 
-        var credits = new List<string> { Plain(Source) };
-        foreach (var role in new[] { "by", "with", "about" })
+        // Only the first line is visible on a collapsed Event. Keep real mentions
+        // there so the board, feeds and social accounts all resolve the same credits.
+        var headline = Plain(Title);
+        var people = new List<string>();
+        var authors = new List<string>();
+        foreach (var (slug, role) in Credits)
         {
-            var names = Credits.Where(pair => pair.Value == role).Select(pair => $"[mention]({pair.Key})");
-            var mentions = string.Join(", ", names);
-            if (mentions.Length > 0) credits.Add($"{role} {mentions}");
+            var mention = $"[mention]({slug})";
+            var name = displayName?.Invoke(slug) ?? AthleteSlug.ToDisplayName(slug);
+            var match = Regex.Match(headline, $@"(?<!\w){Regex.Escape(name)}(?!\w)",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (match.Success)
+                headline = headline[..match.Index] + mention + headline[(match.Index + match.Length)..];
+            else
+                (role == "by" ? authors : people).Add(mention);
         }
+        static string Names(List<string> names) => names.Count == 1 ? names[0]
+            : string.Join(", ", names.SkipLast(1)) + " and " + names[^1];
+
+        if (people.Count > 0) headline = $"{Names(people)} — {headline}";
+        if (authors.Count > 0) headline += $" by {Names(authors)}";
 
         var label = Kind switch
         {
@@ -42,23 +56,20 @@ internal sealed record AthleteMediaStory(
             "read" => "Read the story",
             _ => throw new InvalidDataException($"Unknown media kind for {Id}.")
         };
-        return $"{Plain(Title)}\n\n{string.Join(" · ", credits)}\n[{label}]({SourceUrl(Url)})";
+        return $"{headline}\n\n{Plain(Source)}\n[{label}]({SourceUrl(Url)})";
     }
 }
 
 public sealed partial class EventDataService
 {
     // Roster publication runs before dispatch. Keep the original Event, timestamp,
-    // permalink and delivery receipts when an old story link or source is corrected.
-    internal void SyncAthleteMediaLinks(IEnumerable<AthleteMediaStory> stories)
+    // permalink and delivery receipts when a headline, credit or link is corrected.
+    internal void SyncAthleteMediaAnnouncements(IEnumerable<AthleteMediaStory> stories, Func<string, string> displayName)
     {
-        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        var catalog = new Dictionary<string, AthleteMediaStory>(StringComparer.Ordinal);
         foreach (var story in stories)
-        {
-            var url = AthleteMediaStory.SourceUrl(story.Url);
-            foreach (var id in story.Ids) sources[id] = url;
-        }
-        if (sources.Count == 0) return;
+            foreach (var id in story.Ids) catalog[id] = story;
+        if (catalog.Count == 0) return;
 
         var changed = _db.Run(sqlite =>
         {
@@ -72,11 +83,9 @@ public sealed partial class EventDataService
             {
                 while (rows.Read())
                 {
-                    if (!sources.TryGetValue(rows.GetString(1), out var url)) continue;
-                    var text = rows.GetString(2);
-                    var old = CustomEventMarkup.GetSingleHyperlink(text);
-                    if (old is not null && old != url)
-                        corrections.Add((rows.GetString(0), text.Replace($"]({old})", $"]({url})")));
+                    if (!catalog.TryGetValue(rows.GetString(1), out var story)) continue;
+                    var text = story.Announcement(displayName);
+                    if (text != rows.GetString(2)) corrections.Add((rows.GetString(0), text));
                 }
             }
             command.CommandText = "UPDATE Events SET Text=@text WHERE Id=@id;";
@@ -95,7 +104,7 @@ public sealed partial class EventDataService
     }
 
     internal void PublishNextAthleteStory(IReadOnlyList<AthleteMediaStory> stories, IReadOnlySet<string> active,
-        CustomEventDeliveryTargets targets)
+        CustomEventDeliveryTargets targets, Func<string, string>? displayName = null)
     {
         if (!_dispatchConfigured || stories.Count == 0) return;
 
@@ -174,7 +183,7 @@ public sealed partial class EventDataService
             var next = candidates.OrderByDescending(c => preferRecent && c.Story.Date >= today.AddDays(-6))
                 .ThenBy(c => c.QueuedAt).ThenByDescending(c => c.Story.Date)
                 .ThenBy(c => c.Story.Id, StringComparer.Ordinal).First().Story;
-            if (!InsertCustomEvent(sqlite, tx, Guid.NewGuid().ToString("N"), next.Announcement(), now.ToString("o"),
+            if (!InsertCustomEvent(sqlite, tx, Guid.NewGuid().ToString("N"), next.Announcement(displayName), now.ToString("o"),
                     DefaultRelevanceCustomEvent, targets.ToStorageFlags(), targets, next.Id))
                 throw new InvalidOperationException($"Could not publish media story {next.Id}.");
             foreach (var id in next.Ids) Save(id, publishedAt: id == next.Id ? now : null);

@@ -1136,7 +1136,8 @@ public sealed class SocialJobIntegrationTests
             new() { ["max"] = "with", ["benjamin_garden"] = "with" }, "https://www.youtube.com/watch?v=se17uhF1WK8&t=23", new DateOnly(2030, 1, 1));
         events.PublishNextAthleteStory([article, merged, panel], active, targets);
         var first = Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
-        Assert.Contains("[mention](max), [mention](benjamin_garden)", first.Text);
+        Assert.StartsWith("[mention](max) and [mention](benjamin_garden) — Race day\n\nImmortal Combat\n", first.Text);
+        Assert.Equal("Max and Benjamin Garden — Race day", CustomEventMarkup.ToPlainText(CustomEventMarkup.SplitTitleAndContent(first.Text).Title));
         Assert.Equal(panel.Url, CustomEventMarkup.GetSingleHyperlink(first.Text));
         Assert.Equal(panel.Url, first.MediaUrl);
         var deliveries = new SocialDeliveryStore(fixture.Database);
@@ -1153,7 +1154,7 @@ public sealed class SocialJobIntegrationTests
         Assert.Contains(panel.Url, WebUtility.UrlDecode(await Assert.Single(fixture.FacebookRequests).Content!.ReadAsStringAsync()));
 
         var edited = panel with { Title = "Race day, revisited", Url = "https://example.org/panel" };
-        events.SyncAthleteMediaLinks([edited]);
+        events.SyncAthleteMediaAnnouncements([edited], AthleteSlug.ToDisplayName);
         Assert.Equal(edited.Url, Assert.Single(events.PublicFeed.Items, e => e.Id == first.Id).MediaUrl);
         await events.DispatchPendingEventsAsync();
         Assert.Single(fixture.XRequests);
@@ -1164,7 +1165,7 @@ public sealed class SocialJobIntegrationTests
         clock.Advance(TimeSpan.FromTicks(1));
         events.PublishNextAthleteStory([edited, article with { Title = "Training for the mile" }], active, targets);
         var second = Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent && e.Id != first.Id);
-        Assert.StartsWith("Training for the mile\n\nMagazine · by [mention](max)", second.Text);
+        Assert.StartsWith("Training for the mile by [mention](max)\n\nMagazine\n", second.Text);
         Assert.Equal(article.Url, second.MediaUrl);
         clock.Advance(TimeSpan.FromDays(1));
         events.PublishNextAthleteStory([merged, edited, article, archive], active, targets);
@@ -1192,16 +1193,16 @@ public sealed class SocialJobIntegrationTests
             EventDataService.InitializeEventSchema(db);
         });
 
-        var story = new AthleteMediaStory("current", "Revised title", "Radio", "listen", "audio",
+        var story = new AthleteMediaStory("current", "M. Example — Revised title", "Radio", "listen", "audio",
             new() { ["max"] = "with" }, "https://example.org/episode?a=1&b=2#start", FormerIds: ["old"]);
         Assert.Throws<InvalidDataException>(() => (story with { Url = "https://longevityworldcup.com/stories#story/old" }).Announcement());
         var events = fixture.Events;
-        events.SyncAthleteMediaLinks([story]);
-        events.SyncAthleteMediaLinks([story]);
+        events.SyncAthleteMediaAnnouncements([story], _ => "M. Example");
+        events.SyncAthleteMediaAnnouncements([story], _ => "M. Example");
         var repaired = Assert.Single(events.PublicFeed.Items, item => item.Id == id);
         Assert.Equal(published, repaired.OccurredAtUtc);
         Assert.Equal(story.Url, repaired.MediaUrl);
-        Assert.StartsWith("Interview\n", repaired.Text);
+        Assert.StartsWith("[mention](max) — Revised title\n\nRadio\n", repaired.Text);
         Assert.Equal(old, Assert.Single(events.PublicFeed.Items, item => item.Id == manual).Text);
         Assert.Equal((1, null), fixture.ReadPlatformState(id, "X"));
         foreach (var atom in new[] { false, true })

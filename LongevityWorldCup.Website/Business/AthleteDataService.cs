@@ -242,7 +242,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
             EnsureDbRowsForNewAthletes(roster.Active, publishedAtUtc);
             _eventDataService.SyncAcceptedResultEvents(roster.Active, publishedAtUtc);
-            _eventDataService.SyncAthleteMediaLinks(MediaStories(roster.Stories));
 
             var previous = (_athletes, _archivedProfiles);
             ReplaceRoster((roster.Active, roster.Archived));
@@ -253,6 +252,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 var revision = ReadRosterRevision();
                 var (joinDates, pendingJoins) = ReadAthleteJoins();
                 standings = RefreshStandings(joinDates, publishedAtUtc, revision);
+                _eventDataService.SyncAthleteMediaAnnouncements(MediaStories(roster.Stories), standings.SocialDirectory.DisplayName);
                 // A file may have been removed or archived between attempts.
                 pendingJoins.IntersectWith(standings.Scores.Keys);
                 SyncCompetitionEvents(standings, pendingJoins, joinDates, publishedAtUtc);
@@ -454,6 +454,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         using var catalog = JsonDocument.Parse(File.ReadAllBytes(path));
         foreach (var story in catalog.RootElement.EnumerateArray())
         {
+            var url = AthleteMediaStory.SourceUrl(story.GetProperty("url").GetString());
             var credits = story.GetProperty("credits");
             var entry = story.Clone();
             foreach (var credit in credits.EnumerateObject())
@@ -473,7 +474,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     || story.GetProperty("format").GetString() != "interview"
                     || !credits.TryGetProperty(slug, out var role) || role.GetString() != "with")
                     throw new InvalidDataException($"Invalid Pro upgrade credit on story {id}.");
-                result[slug].Upgrade ??= (id, AthleteMediaStory.SourceUrl(story.GetProperty("url").GetString()));
+                result[slug].Upgrade ??= (id, url);
             }
         }
 

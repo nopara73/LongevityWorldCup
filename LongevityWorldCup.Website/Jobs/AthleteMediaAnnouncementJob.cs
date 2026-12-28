@@ -21,7 +21,8 @@ public sealed class AthleteMediaAnnouncementJob(
             SendToX: x.IsConfigured, SendToThreads: threads.IsConfigured, SendToFacebook: facebook.IsConfigured,
             SendToMastodon: mastodon.IsConfigured, SendToNostr: nostr.IsConfigured,
             SendToReddit: config.RedditDispatchEnabled && reddit.IsActive,
-            SendToBluesky: bluesky.IsConfigured, SendToInstagram: instagram.IsConfigured));
+            SendToBluesky: bluesky.IsConfigured, SendToInstagram: instagram.IsConfigured),
+            athletes.GetSocialDirectory().DisplayName);
         return ValueTask.CompletedTask;
     }
 }
