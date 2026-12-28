@@ -45,7 +45,6 @@
     let dashboardWasShown = false;
     let dashboardStandingRun = 0;
     let dashboardRankAwaitsFocus = false;
-    let dashboardDialog: Promise<void> | null = null;
     let flow: PlayAthleteFlowApi | null = null;
     let athleteSelection: AthleteSelectionController | null = null;
     let refreshPlayStart: () => void;
@@ -780,49 +779,24 @@
             .find(command => command.dataset.dashboardDestination === destination) ?? null;
     }
 
-    async function installDashboardDialog(): Promise<void> {
-        const template = document.getElementById('playAthleteDialog');
-        if (!(template instanceof HTMLTemplateElement)) return;
-        // The picker may already have the complete roster or a request in flight.
-        // The dialog's index and its full profile must read the same snapshot.
+    // The public roster includes the current Ultimate League placement. Share
+    // the picker's request with the dialog, even when a tap beats the response.
+    function dashboardRoster(refresh: boolean): Promise<PlayAthlete[]> {
+        if (refresh) {
+            const shared = window as typeof window & {
+                initializeSharedPageData(): void;
+                getSharedAthletes(refresh: boolean): Promise<PlayAthlete[]>;
+            };
+            shared.initializeSharedPageData();
+            return shared.getSharedAthletes(true);
+        }
+        if (window.__sharedAthletesRequest) return window.__sharedAthletesRequest;
         const roster = requireAthleteSelection().loadAthletes({ preload: true, savedSelectionTransition: false });
         window.__sharedAthletesRequest = roster;
         roster.catch(() => {
             if (window.__sharedAthletesRequest === roster) delete window.__sharedAthletesRequest;
         });
-        const fragment = document.importNode(template.content, true);
-        const assets = Array.from(fragment.querySelectorAll('script[src], link[rel="stylesheet"]'), asset => {
-            // Keep the classic scripts in source order while fetching in parallel.
-            if (asset instanceof HTMLScriptElement) asset.async = false;
-            return new Promise<void>((resolve, reject) => {
-                asset.addEventListener('load', () => resolve(), { once: true });
-                asset.addEventListener('error', reject, { once: true });
-            });
-        });
-        template.replaceWith(fragment);
-        await Promise.all([...assets, window.athleteDialogModulesReady]);
-    }
-
-    // A press can beat the dialog's scripts. Leave modified clicks native and
-    // replay one plain activation only if this card is still the destination.
-    function waitForDashboardDialog(event: MouseEvent): void {
-        const link = event.currentTarget;
-        if (!(link instanceof HTMLAnchorElement) || !dashboardDialog || event.defaultPrevented
-            || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        if (link.hasAttribute('aria-busy')) return;
-        link.setAttribute('aria-busy', 'true');
-        const run = playPanelPreparationRunId;
-        const cancel = (key: KeyboardEvent): void => {
-            if (key.key === 'Escape') link.removeAttribute('aria-busy');
-        };
-        window.addEventListener('keydown', cancel);
-        void dashboardDialog.catch(() => {}).then(() => {
-            window.removeEventListener('keydown', cancel);
-            const pending = link.hasAttribute('aria-busy');
-            link.removeAttribute('aria-busy');
-            if (pending && run === playPanelPreparationRunId && location.pathname === '/dashboard') link.click();
-        });
+        return roster;
     }
 
     function refreshDashboardStanding(): void {
@@ -832,17 +806,15 @@
         if (athlete && title) renderDashboardStanding(athlete, title, true);
     }
 
-    // The card opens the athlete's own profile in place. The rank by the name
-    // is the profile's own, from the same index, and leads to their row.
     function renderDashboardStanding(athlete: PlayAthlete, title: HTMLElement, refresh = false): void {
         const profile = document.getElementById('athleteDashboardProfile');
         if (!(profile instanceof HTMLAnchorElement)) return;
         const run = ++dashboardStandingRun;
-        const setProfile = (href: string): void => {
-            profile.href = href;
+        const setProfile = (record: PlayAthlete): void => {
+            profile.href = `/athlete/${encodeURIComponent(window.slugifyName(String(record.AthleteSlug || record.Name).replace(/_/g, '-'), true))}`;
             profile.dataset.dashboardDestination = new URL(profile.href).pathname;
         };
-        setProfile(`/athlete/${encodeURIComponent(window.slugifyName(String(athlete.AthleteSlug || athlete.Name).replace(/_/g, '-'), true))}`);
+        setProfile(athlete);
         profile.setAttribute('aria-label', `View stats of ${athlete.DisplayName?.trim() || athlete.Name}`);
         let open = title.querySelector<HTMLElement>(':scope > .play-dashboard-open');
         if (!open) {
@@ -868,15 +840,12 @@
             dashboardRankAwaitsFocus = false;
             link.remove();
         };
-        if (!dashboardDialog) {
-            profile.addEventListener('click', waitForDashboardDialog);
-            dashboardDialog = installDashboardDialog().finally(() => profile.removeEventListener('click', waitForDashboardDialog));
-        }
-        dashboardDialog.then(() => window.loadLeaderboardStanding?.(athlete.Name, refresh)).then(standing => {
+        dashboardRoster(refresh).then(roster => {
             if (run !== dashboardStandingRun || !link.isConnected) return;
-            if (standing?.profileHref) setProfile(standing.profileHref);
-            const rank = standing?.rank;
-            if (!rank) {
+            const current = roster.find(record => record.Name === athlete.Name && !record.Disqualification);
+            if (current) setProfile(current);
+            const rank = current?.CurrentPlacement;
+            if (!rank || !Number.isSafeInteger(rank) || rank < 1) {
                 dropRank();
                 return;
             }

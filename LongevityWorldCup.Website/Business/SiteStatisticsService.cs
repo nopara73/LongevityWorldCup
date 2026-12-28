@@ -953,7 +953,13 @@ public sealed partial class SiteStatisticsService : IHostedService
 
     private static string NormalizeSource(string? source, string? referrerDomain, string? utmSource = null)
     {
-        if (AiReferralPolicy.Classify(referrerDomain, utmSource) is not null) return "ai";
+        return AiReferralPolicy.Classify(referrerDomain, utmSource) is null
+            ? NonAiSource(source, referrerDomain)
+            : "ai";
+    }
+
+    private static string NonAiSource(string? source, string? referrerDomain)
+    {
         // Client-supplied source labels alone do not establish AI attribution.
         var label = SafeDisplayToken(source, MaxTextLength);
         if (label?.StartsWith("ai", StringComparison.OrdinalIgnoreCase) == true) label = null;

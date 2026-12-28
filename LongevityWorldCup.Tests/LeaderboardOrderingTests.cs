@@ -83,10 +83,10 @@ public sealed class LeaderboardOrderingTests
     {
         var source = Athlete("example", 1980);
         source["Biomarkers"] = JsonNode.Parse("""
-            [{"Date":"2024-02-29","AlbGL":60,"GluMmolL":0},
+            [{"Date":"2024-2-29","AlbGL":60,"GluMmolL":0},
              {"Date":"2025-03-01","AlbGL":65,"CrpMgL":0},
              {"Date":"2025-03-01","AlbGL":66},
-             {"Date":"2026-01-01","CreatUmolL":70},
+             {"Date":"2026-01-01T00:00:00+13:00","CreatUmolL":70},
              {"Date":"2026-02-30","AlbGL":100},
              {"AlbGL":101}]
             """);

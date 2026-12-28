@@ -332,6 +332,10 @@ public sealed class InternalToolsDashboardBrowserTests(
         Assert.True(await copy.EvaluateAsync<bool>("button => button.isConnected"));
         await Assertions.Expect(mastodon.Locator(".x-text")).ToContainTextAsync("Results today");
         await editor.PressAsync("Shift+ArrowLeft");
+        await page.SetViewportSizeAsync(1440, 390);
+        await Assertions.Expect(editor).ToBeInViewportAsync(new() { Ratio = 1 });
+        await page.SetViewportSizeAsync(844, 390);
+        await PhoneKeyboardTapBrowserTests.AssertAboveKeyboardAsync(editor, height: 164);
         await page.SetViewportSizeAsync(390, 844);
         await Assertions.Expect(editor).ToBeFocusedAsync();
         await Assertions.Expect(editor).ToBeInViewportAsync(new() { Ratio = 1 });

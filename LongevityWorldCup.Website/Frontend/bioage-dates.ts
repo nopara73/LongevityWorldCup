@@ -94,7 +94,14 @@ interface Window {
         }
 
         // ------------------------------------------------ calendar page
-        page.innerHTML = '<span class="bioage-cal-ring"></span><span class="bioage-cal-month"></span><span class="bioage-cal-day"></span>';
+        const sheet = document.createElement("span");
+        sheet.className = "bioage-cal-page";
+        const monthText = document.createElement("span");
+        monthText.className = "bioage-cal-month";
+        const dayText = document.createElement("span");
+        dayText.className = "bioage-cal-day";
+        sheet.append(monthText, dayText);
+        page.replaceChildren(sheet);
         const monthFmt = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { month: "short", timeZone: "UTC" });
         let shown: string | null = null;
         let flip: Animation | null = null;
@@ -108,17 +115,15 @@ interface Window {
             if (key === shown && animate) return;
             if (flip) { flip.onfinish = null; flip.cancel(); flip = null; }
             shown = key;
-            const m = page.querySelector<HTMLElement>(".bioage-cal-month")!;
-            const d = page.querySelector<HTMLElement>(".bioage-cal-day")!;
             const apply = (): void => {
-                m.textContent = valid ? monthFmt.format(date!) : "";
-                d.textContent = valid ? String(date!.getUTCDate()) : "";
+                monthText.textContent = valid ? monthFmt.format(date!) : "";
+                dayText.textContent = valid ? String(date!.getUTCDate()) : "";
             };
             if (!animate || reduced.matches || !valid) { apply(); return; }
-            const out = flip = page.animate([{ transform: "perspective(400px) rotateX(0)" }, { transform: "perspective(400px) rotateX(-88deg)" }], { duration: 130, easing: "cubic-bezier(.3,0,1,1)", fill: "forwards" });
+            const out = flip = sheet.animate([{ transform: "perspective(400px) rotateX(0)" }, { transform: "perspective(400px) rotateX(-88deg)" }], { duration: 130, easing: "cubic-bezier(.3,0,1,1)", fill: "forwards" });
             out.onfinish = () => {
                 apply();
-                flip = page.animate([{ transform: "perspective(400px) rotateX(88deg)" }, { transform: "perspective(400px) rotateX(0)" }], { duration: 260, easing: "cubic-bezier(.34,1.4,.64,1)" });
+                flip = sheet.animate([{ transform: "perspective(400px) rotateX(88deg)" }, { transform: "perspective(400px) rotateX(0)" }], { duration: 260, easing: "cubic-bezier(.34,1.4,.64,1)" });
                 // Hold the folded page until its replacement animation exists,
                 // then release the retained effect so later clears stay flat.
                 out.cancel();

@@ -550,6 +550,14 @@ textarea {
         max-height: var(--motivation-height-limit);
     }
 
+    /* Keep the counter above the actions on short desktops. The field
+       still grows as soon as the text needs another line. */
+    @media (min-width: 769px) and (max-height: 800px) {
+        #why {
+            min-height: min(calc(2lh + 1.6rem), var(--motivation-height-limit));
+        }
+    }
+
     #why {
         --motivation-counter-space: calc(max(26px, var(--lwc-type-xs, 0.75rem) + 0.4rem + 2px) + 0.45rem);
     }

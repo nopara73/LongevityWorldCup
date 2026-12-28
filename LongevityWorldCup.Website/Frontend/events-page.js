@@ -399,7 +399,7 @@ const eventsPageAssets = document.currentScript.dataset;
         if(!a) return "";
         const map=lowerKeyMap(a);
         const keys=["profilepicthumb","profilepicturethumb","thumbnail","thumb","profilepic","profilepicture","profilepictureurl","image","avatar","photo","picture","profileimage","img","imageurl","pictureurl","avatarurl","imgurl","profile_img","profile_pic_url"];
-        for(const k of keys){ if(map[k]){ const v=String(a[map[k]]).trim(); if(v) return v; } }
+        for(const k of keys){ if(map[k]){ const v=String(a[map[k]] ?? "").trim(); if(v) return v; } }
         return "";
     }
     function getCurrentPlacement(a){
@@ -2199,15 +2199,8 @@ const eventsPageAssets = document.currentScript.dataset;
             if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             if (!row.isConnected) {
-                // Stop a long reveal if the reader scrolls, chooses another destination or leaves.
-                const jump = watchFeedJump();
-                const current = () => !jump.signal.aborted && date.onclick === navigate;
-                try {
-                    await reveal(row, current);
-                    if (!current() || !row.isConnected) return;
-                } finally {
-                    jump.abort();
-                }
+                const ready = await reveal(row, () => date.onclick === navigate);
+                if (!ready) return;
             }
             const target = markSharedRow(row, id, true);
             if (!target) return;
@@ -3034,21 +3027,30 @@ const eventsPageAssets = document.currentScript.dataset;
             const reveal = async (row, isCurrent) => {
                 if (!row.isConnected) {
                     const pending = table._feedPending;
+                    window.clearTimeout(table._feedIdleTimer);
                     window.clearTimeout(table._feedMoreTimer);
                     table._feedLoadingMore = false;
-                    // Keep a long archive jump responsive to a second selection.
-                    while (pending.length && !row.isConnected && isCurrent()) {
-                        const added = pending.splice(0, FEED_CHUNK);
-                        appendFeedUnits(table, added);
-                        if (!row.isConnected && pending.length)
-                            await (window.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0)));
+                    // Both a calendar day and a shared date can be many batches
+                    // away. Let a new gesture take over between batches.
+                    const jump = watchFeedJump();
+                    try {
+                        while (pending.length && !row.isConnected && !jump.signal.aborted && isCurrent()) {
+                            appendFeedUnits(table, pending.splice(0, FEED_CHUNK));
+                            if (!row.isConnected && pending.length)
+                                await (window.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0)));
+                        }
+                        if (pending !== table._feedPending) return false;
+                        mountFeedMore(table);
+                        queueMonthHandoff();
+                        if (jump.signal.aborted) return false;
+                    } finally {
+                        jump.abort();
                     }
-                    if (pending !== table._feedPending) return;
-                    mountFeedMore(table);
-                    queueMonthHandoff();
                 }
+                if (!row.isConnected || !isCurrent()) return false;
                 // A just-mounted chapter has not received its first resize entry yet.
-                if (row.isConnected && isCurrent()) measureMonthHeading(row.parentElement.firstElementChild);
+                measureMonthHeading(row.parentElement.firstElementChild);
+                return true;
             };
             window.highlightsCalendar?.update(units, reveal);
             const linked = units[requestedIndex]?.[0];
@@ -3064,8 +3066,8 @@ const eventsPageAssets = document.currentScript.dataset;
                 const current = () => !window.lwcInitialJump?.aborted && table._feedPending === pending && table.isConnected;
                 requestAnimationFrame(async () => {
                     if (!current()) return;
-                    await reveal(linked, current);
-                    if (!current() || !linked.isConnected) return;
+                    const ready = await reveal(linked, current);
+                    if (!ready) return;
                     linked.focus({ preventScroll: true });
                     linked.scrollIntoView({ block: 'center', behavior: 'instant' });
                 });

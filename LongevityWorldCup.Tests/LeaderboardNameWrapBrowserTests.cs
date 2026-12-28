@@ -122,7 +122,7 @@ public sealed class LeaderboardNameWrapBrowserTests(
             ReducedMotion = ReducedMotion.Reduce, HasTouch = true, IsMobile = true
         });
         const string lastResort = "AbcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-        var names = new[] { "HealthOptimisers", "EatBiohackLove", "Vishwamithra Shashishekara", "Élodie-Anne Đorđević", "山田太郎", lastResort };
+        var names = new[] { "HealthOptimisers", "EatBiohackLove", "Vishwamithra Shashishekara", "Élodie-Anne Đorđević", "山田太郎", "𝐀𝐝𝐚 Jose\u0301", lastResort };
         await RouteAthleteFixtureAsync(context, athletes =>
         {
             // A compact real-data fixture covers each spelling without duplicating
@@ -140,7 +140,13 @@ public sealed class LeaderboardNameWrapBrowserTests(
             var renderedNames = await page.Locator(".leaderboard tbody tr[data-athlete-name]:visible .athlete-name").AllTextContentsAsync();
             Assert.NotEmpty(renderedNames);
             Assert.All(renderedNames, name => Assert.Contains(name, names));
-            if (path == "/leaderboard") Assert.Contains(lastResort, renderedNames);
+            if (path == "/leaderboard")
+            {
+                Assert.Contains(lastResort, renderedNames);
+                await page.Locator("#athleteSearch").FillAsync("ada jose");
+                var name = page.Locator(".leaderboard .athlete-name:visible").Filter(new() { HasText = "𝐀𝐝𝐚" }).First;
+                await Assertions.Expect(name.Locator(".highlight")).ToHaveTextAsync(["𝐀𝐝𝐚", "Jose\u0301"]);
+            }
             await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
             await page.EvaluateAsync("async () => { await document.fonts.ready; for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); }");
             foreach (var query in new[] { "", "optim", "" })

@@ -377,6 +377,12 @@ public sealed class PlayAthleteSearchLayoutBrowserTests(
         await Assertions.Expect(confirm).ToBeDisabledAsync();
         await input.PressAsync("ArrowDown");
         await Assertions.Expect(north).ToHaveAttributeAsync("aria-selected", "true");
+        // The input method can own these keys before compositionstart.
+        Assert.True(await input.EvaluateAsync<bool>("""
+            input => ['ArrowDown', 'Enter'].every(key =>
+                input.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode: 229, bubbles: true, cancelable: true })))
+            """));
+        await Assertions.Expect(input).ToBeFocusedAsync();
         await south.HoverAsync();
         await Assertions.Expect(input).ToHaveAttributeAsync("aria-activedescendant", (await south.GetAttributeAsync("id"))!);
         await input.PressAsync("ArrowDown");

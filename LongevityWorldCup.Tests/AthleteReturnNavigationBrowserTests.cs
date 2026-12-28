@@ -56,7 +56,7 @@ public sealed class AthleteReturnNavigationBrowserTests(
         Assert.Equal(filteredPaths, await links.EvaluateAllAsync<string[]>(readPaths));
 
         await page.GoBackAsync();
-        Assert.Equal("/about", new Uri(page.Url).AbsolutePath);
+        await Assertions.Expect(page).ToHaveURLAsync("/about");
     }
 
     [Theory]
@@ -217,7 +217,7 @@ public sealed class AthleteReturnNavigationBrowserTests(
         var returned = new Uri(page.Url);
         Assert.Equal(expectedReturn, returned.PathAndQuery + returned.Fragment);
         await page.GoBackAsync();
-        Assert.Equal("/about", new Uri(page.Url).AbsolutePath);
+        await Assertions.Expect(page).ToHaveURLAsync("/about");
     }
 
     [Fact]
@@ -257,7 +257,7 @@ public sealed class AthleteReturnNavigationBrowserTests(
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         Assert.Equal(FilteredPath, new Uri(page.Url).PathAndQuery);
         await page.GoBackAsync();
-        Assert.Equal("/about", new Uri(page.Url).AbsolutePath);
+        await Assertions.Expect(page).ToHaveURLAsync("/about");
     }
 
     [Fact]
@@ -350,7 +350,7 @@ public sealed class AthleteReturnNavigationBrowserTests(
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         Assert.Equal(FilteredPath, new Uri(page.Url).PathAndQuery);
         await page.GoBackAsync();
-        Assert.Equal("/about", new Uri(page.Url).AbsolutePath);
+        await Assertions.Expect(page).ToHaveURLAsync("/about");
     }
 
     [Theory]

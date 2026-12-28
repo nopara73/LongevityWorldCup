@@ -216,8 +216,8 @@ public sealed class LeaderboardFactsService(
         sb.AppendLine("| Test date | First public announcement (UTC) | Pheno age | Bortz age |");
         sb.AppendLine("| --- | --- | ---: | ---: |");
         var tests = (athlete["Biomarkers"]?.AsArray() ?? []).OfType<JsonObject>()
-            .OrderBy(test => test["Date"]?.GetValue<string>(), StringComparer.Ordinal)
-            .Select(test => (Panel: test, Date: ResultDate(test))).ToArray();
+            .Select(test => (Panel: test, Date: ResultDate(test)))
+            .OrderBy(test => test.Date, StringComparer.Ordinal).ToArray();
         var announcements = events.GetPublicResultAnnouncements(row.Slug, tests.Select(test => test.Date).OfType<string>(), _clock.GetUtcNow().UtcDateTime);
         foreach (var (test, date) in tests)
         {
@@ -280,9 +280,7 @@ public sealed class LeaderboardFactsService(
     private static string Link(string text, string url) => $"[{Text(text)}]({url})";
     private static string Value(string? value) => string.IsNullOrWhiteSpace(value) ? "Not available" : Text(value);
     private static string Date(DateTime? value) => value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "Not available";
-    internal static string? ResultDate(JsonObject test) =>
-        DateOnly.TryParse(test["Date"]?.GetValue<string>(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
-            ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
+    internal static string? ResultDate(JsonObject test) => BiomarkerDraws.DateKey(test["Date"]);
     private static string Number(double? value, bool signed = false) => value.HasValue && double.IsFinite(value.Value)
         ? value.Value.ToString(signed ? "+0.00;-0.00;0.00" : "0.00", CultureInfo.InvariantCulture) : "Not available";
     internal static string Text(string? value) => (value ?? "").Replace("\\", "\\\\", StringComparison.Ordinal)

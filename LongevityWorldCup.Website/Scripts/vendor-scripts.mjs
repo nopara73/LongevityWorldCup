@@ -4,7 +4,8 @@ export const vendorScripts = {
     "cropper.min.js": "cropperjs/dist/cropper.min.js",
     "heic-to.js": "heic-to/dist/csp/heic-to.js",
     "jszip.min.js": "jszip/dist/jszip.min.js",
-    "pdf.min.js": "pdfjs-dist/build/pdf.min.mjs",
-    "pdf.worker.min.js": "pdfjs-dist/build/pdf.worker.min.mjs",
+    // Uploads and the proof editor also run on browsers without Map.getOrInsertComputed.
+    "pdf.min.js": "pdfjs-dist/legacy/build/pdf.min.mjs",
+    "pdf.worker.min.js": "pdfjs-dist/legacy/build/pdf.worker.min.mjs",
     "validator.min.js": "validator/validator.min.js"
 };

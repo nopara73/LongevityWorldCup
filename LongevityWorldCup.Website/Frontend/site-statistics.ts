@@ -790,6 +790,16 @@
         renderTabs();
         renderPageMode();
         renderTrafficOverview();
+        decisionEvidence.clear();
+        if (state.tab === trafficOverviewTab) {
+            // Drop the previous drilldown and its event handlers. Rebuild the
+            // diagnostic panels only when the reader opens them again.
+            updateContent(el("eventSamples"), "");
+            updateContent(el("sessionTimeline"), "");
+            if (state.selectedSession) releaseMissingSession(selectedEvents());
+            updateUrl();
+            return;
+        }
         renderDataQuality();
         renderDecisionLayer();
         renderOutcomeStrip();
@@ -1243,7 +1253,6 @@
     }
 
     function renderDecisionLayer(): void {
-        decisionEvidence.clear();
         const active = decisionScopeEvents(defaultEvents());
         const previous = decisionScopeEvents(defaultPreviousEvents());
         const segments = buildSegmentRows(active, previous);
@@ -1498,18 +1507,23 @@
     }
 
     function frictionInsights(active: DashboardEvent[], previous: DashboardEvent[]): DecisionInsight[] {
-        const grouped = groupBy(frictionEvents(active), e => JSON.stringify(["friction", e.flow || "site", e.eventName, frictionStep(e)]));
-        return Array.from(grouped.entries()).map(([key, items]) => {
+        const byFlow = (e: DashboardEvent) => e.flow || "site";
+        const byStep = (e: DashboardEvent) => JSON.stringify(["friction", byFlow(e), e.eventName, frictionStep(e)]);
+        const repeated = Array.from(groupBy(frictionEvents(active), byStep)).filter(([, events]) => events.length >= 2);
+        if (!repeated.length) return [];
+
+        const flowSessions = sessionCountsBy(active, byFlow);
+        const priorFlows = sessionCountsBy(previous, byFlow);
+        const priorSteps = sessionCountsBy(frictionEvents(previous), byStep);
+        return repeated.map(([key, items]) => {
             const first = items[0]!;
-            const flow = first.flow || "site";
+            const flow = byFlow(first);
             const eventName = first.eventName;
             const step = frictionStep(first);
             const affected = uniqueSessions(items);
-            const flowSessions = uniqueSessions(active.filter(e => (e.flow || "site") === flow)) || uniqueSessions(active);
-            const matchingPrevious = frictionEvents(previous).filter(e => (e.flow || "site") === flow && e.eventName === eventName && frictionStep(e) === step);
-            const previousAffected = uniqueSessions(matchingPrevious);
-            const previousFlowSessions = uniqueSessions(previous.filter(e => (e.flow || "site") === flow));
-            const activeRate = affected / Math.max(1, flowSessions);
+            const previousAffected = priorSteps.get(key) ?? 0;
+            const previousFlowSessions = priorFlows.get(flow) ?? 0;
+            const activeRate = affected / flowSessions.get(flow)!;
             const previousRate = previousFlowSessions ? previousAffected / previousFlowSessions : null;
             const trend = trendPhrase(activeRate, previousRate, true);
             return {
@@ -1526,7 +1540,7 @@
                 score: 32 + affected * 14 + Math.min(items.length, affected * 4) * 2 + flowPriority(flow) + trendScore(trend),
                 events: items
             };
-        }).filter(item => item.events.length >= 2 || uniqueSessions(item.events) >= 2);
+        });
     }
 
     function continuationInsights(active: DashboardEvent[], previous: DashboardEvent[]): DecisionInsight[] {
@@ -1674,13 +1688,14 @@
         const rows: SegmentRow[] = [];
         dimensions.forEach(([dimension, picker]) => {
             const grouped = groupBy(active, picker);
+            // Classifying the prior window as new/returning would require a third window.
+            const priorGroups = dimension === "session" ? null : groupBy(previous, picker);
             grouped.forEach((events, segment) => {
                 const sessions = uniqueSessions(events);
                 if (sessions < 2) return;
                 const affected = uniqueSessions(frictionEvents(events));
                 const rate = affected / sessions;
-                // Classifying the prior window as new/returning would require a third window.
-                const previousMatching = dimension === "session" ? [] : previous.filter(e => picker(e) === segment);
+                const previousMatching = priorGroups?.get(segment) ?? [];
                 const previousSessionCount = uniqueSessions(previousMatching);
                 const previousRate = previousSessionCount ? frictionSessionRate(previousMatching) : null;
                 const delta = rate - overallRate;
@@ -2352,6 +2367,12 @@
         ].join(""));
     }
 
+    function releaseMissingSession(selected: DashboardEvent[]): void {
+        if (dashboardLoadState === "ready" && state.currentWindowComplete && state.selectedSession &&
+            !selected.some(event => event.sessionHash === state.selectedSession))
+            state.selectedSession = null;
+    }
+
     function renderDrilldown(explicitEvents?: DashboardEvent[]): void {
         const action = selectedDecision ? decisionEvidence.get(selectedDecision) : undefined;
         if (action) state.selectedLabel = action.label;
@@ -2362,30 +2383,28 @@
         }
         // A sample focuses the timeline and export, but the other samples stay selectable.
         const selected = explicitEvents || action?.events || selectedEvents();
-        if (dashboardLoadState === "ready" && state.currentWindowComplete && state.selectedSession &&
-            !selected.some(event => event.sessionHash === state.selectedSession))
-            state.selectedSession = null;
+        releaseMissingSession(selected);
         const session = state.selectedSession || selected[0]?.sessionHash;
         el("drilldownTitle").textContent = state.selectedLabel || "Drilldown";
         const flow = state.tab === onboardingDiagnosticsTab && !action ? state.selectedFlow : state.flow;
         el("drilldownBreadcrumb").textContent = [state.tab, flow === "all" ? "" : flowLabel(flow), state.selectedLabel || "all events"]
             .filter(Boolean).join(" / ");
-        renderSummary(selected);
-        renderSamples(selected);
+        const bursts = collapseEventBursts(selected);
+        renderSummary(selected, bursts);
+        renderSamples(selected, bursts);
         renderTimeline(session, action?.events ?? state.events);
         updateUrl();
     }
 
-    function renderSummary(events: DashboardEvent[]): void {
-        const sessions = new Set(events.map(e => e.sessionHash)).size;
+    function renderSummary(events: DashboardEvent[], bursts: BurstGroup[]): void {
         const failures = frictionEvents(events).length;
         const median = medianDuration(events);
         const quality = dataQualityStats(events, []);
-        const burstCount = collapseEventBursts(events).filter(group => group.count > 1).length;
+        const burstCount = bursts.filter(group => group.count > 1).length;
         updateContent(el("drilldownSummary"), `
             <div class="summary-grid">
                 ${summaryItem("Events", events.length)}
-                ${summaryItem("Sessions", sessions)}
+                ${summaryItem("Sessions", quality.sessions)}
                 ${summaryItem("Friction", failures)}
                 ${summaryItem("Median duration", median)}
                 ${summaryItem("Top source", mostCommon(events.map(acquisitionSource)))}
@@ -2399,9 +2418,9 @@
         `);
     }
 
-    function renderSamples(events: DashboardEvent[]): void {
+    function renderSamples(events: DashboardEvent[], bursts: BurstGroup[]): void {
         const host = el("eventSamples");
-        const rows = collapseEventBursts(events).sort((a, b) => b.lastTime - a.lastTime).slice(0, 50);
+        const rows = bursts.sort((a, b) => b.lastTime - a.lastTime).slice(0, 50);
         renderDiagnosticButtons(host, rows.map(group => ({
             key: group.key, session: group.sessionHash, className: `sample-row${state.selectedSession === group.sessionHash ? " active" : ""}`,
             html: `
@@ -2553,14 +2572,17 @@
         previousEvents: number;
         previousSessions: number;
     } {
-        const sessionGroups = Array.from(groupBy(events, e => e.sessionHash).values());
-        const sessionCounts = sessionGroups.map(items => items.length);
-        const topSessionEvents = sessionCounts.length ? Math.max(...sessionCounts) : 0;
-        const noisySessions = sessionGroups.filter(isNoisySession).length;
+        const sessionGroups = groupBy(events, e => e.sessionHash);
+        let topSessionEvents = 0;
+        let noisySessions = 0;
+        for (const items of sessionGroups.values()) {
+            topSessionEvents = Math.max(topSessionEvents, items.length);
+            if (isNoisySession(items)) noisySessions++;
+        }
         return {
             events: events.length,
-            sessions: sessionGroups.length,
-            cleanSessions: Math.max(0, sessionGroups.length - noisySessions),
+            sessions: sessionGroups.size,
+            cleanSessions: sessionGroups.size - noisySessions,
             noisySessions,
             topSessionEvents,
             topSessionShare: events.length ? topSessionEvents / events.length : 0,
@@ -2571,12 +2593,16 @@
 
     function isNoisySession(events: DashboardEvent[]): boolean {
         if (events.length < 20) return false;
-        const bursts = collapseEventBursts(events);
-        const largestBurst = bursts.length ? Math.max(...bursts.map(group => group.count)) : 0;
-        const pageViews = events.filter(isPageViewEvent).length;
-        return largestBurst >= 20 ||
-            (events.length >= 40 && largestBurst / events.length >= 0.6) ||
-            (pageViews >= 20 && pageViews / events.length >= 0.6);
+        const counts = new Map<string, number>();
+        let pageViews = 0;
+        for (const event of events) {
+            const key = burstSignature(event);
+            const count = (counts.get(key) ?? 0) + (event.collapsedCount || 1);
+            if (count >= 20) return true;
+            counts.set(key, count);
+            if (isPageViewEvent(event)) pageViews++;
+        }
+        return pageViews >= 20 && pageViews / events.length >= 0.6;
     }
 
     function isPageViewEvent(event: DashboardEvent): boolean {
@@ -3404,9 +3430,12 @@
     }
 
     function medianDuration(events: DashboardEvent[]): string {
-        const values = events.map(e => Number(e.durationMs)).filter(Number.isFinite).sort((a, b) => a - b);
+        const values = events.map(e => e.durationMs)
+            .filter((value): value is number => Number.isFinite(value))
+            .sort((a, b) => a - b);
         if (!values.length) return "-";
-        return ms(values[Math.floor(values.length / 2)] ?? 0);
+        const middle = Math.floor(values.length / 2);
+        return ms(values.length % 2 ? values[middle] : (values[middle - 1]! + values[middle]!) / 2);
     }
 
     function percent(value: number, total: number): string {
@@ -3434,6 +3463,10 @@
         const date = new Date(`${value}T00:00:00Z`);
         if (Number.isNaN(date.getTime())) return value || "-";
         return date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+    }
+
+    function sessionCountsBy(events: DashboardEvent[], key: (event: DashboardEvent) => string): Map<string, number> {
+        return new Map(Array.from(groupBy(events, key), ([label, items]) => [label, uniqueSessions(items)]));
     }
 
     function uniqueSessions(items: DashboardEvent[]): number {
