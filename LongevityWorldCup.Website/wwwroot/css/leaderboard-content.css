@@ -5605,6 +5605,14 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     font-size:.78rem;
     font-variant-numeric:tabular-nums;
 }
+/* A pace rank opens that pace's order. Its figure is small; give it a
+   finger-sized target without moving the line. */
+#detailsModal #athlete-stats .athlete-age-board .detail-value > .league-link{ position:relative; }
+#detailsModal #athlete-stats .athlete-age-board .detail-value > .league-link::after{
+    content:"";
+    position:absolute;
+    inset:-.875rem -.7rem;
+}
 #detailsModal #athlete-stats .athlete-age-board .detail-muted:has(> .detail-value:empty),
 #detailsModal #athlete-stats .athlete-age-board .age-board-share[hidden]{ display:none; }
 #detailsModal #athlete-stats .athlete-age-board .age-board-share .unit{ font-size:inherit; }

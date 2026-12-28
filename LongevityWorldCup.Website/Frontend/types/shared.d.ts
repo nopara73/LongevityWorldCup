@@ -507,6 +507,8 @@ interface Window {
     normalizeWebUrl(link: string | null | undefined): string | null;
     getIcon(link: string): string;
     slugifyName(name: string, encode?: boolean): string;
+    /** The address of an athlete's row on a board: its standing there, or on an order, the athlete. */
+    lwcBoardPlaceHref(board: string, rank: unknown, athletePath?: string): string;
     normalizeString?: ((value: string) => string) | undefined;
     /** People whose names nearly match a search that found nobody. `words` are the parts of the name it was read as. */
     findSimilarNames?: ((

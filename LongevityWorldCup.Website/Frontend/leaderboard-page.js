@@ -312,6 +312,7 @@ function assignBestRankCandidates(athletes) {
             leagueName: 'Pheno pace of aging',
             leagueLabel: 'Pheno pace of aging ranking',
             leagueType: 'pheno-pace',
+            href: '/leaderboard?sort=phenoPace',
             tiePriority: 14
         }
     );
@@ -325,6 +326,7 @@ function assignBestRankCandidates(athletes) {
             leagueName: 'Bortz pace of aging',
             leagueLabel: 'Bortz pace of aging ranking',
             leagueType: 'bortz-pace',
+            href: '/leaderboard?sort=pace',
             tiePriority: 14
         }
     );
@@ -393,7 +395,7 @@ function assignBestRankCandidates(athletes) {
     );
 }
 
-function renderBestRankLink(bestRankCandidate) {
+function renderBestRankLink(bestRankCandidate, athletePath) {
     const candidate = bestRankCandidate;
     if (!getModalRankText(candidate?.rank)) return '';
 
@@ -402,7 +404,7 @@ function renderBestRankLink(bestRankCandidate) {
     const preposition = candidate.leagueType === 'flag' ? 'for' : 'in the';
     const targetAttrs = candidate.targetBlank ? ' target="_blank" rel="noopener noreferrer"' : '';
     const league = candidate.href
-        ? `<a href="${escapeHtml(candidate.href)}" class="league-link"${targetAttrs}>${labelHtml}</a>`
+        ? `<a href="${escapeHtml(window.lwcBoardPlaceHref(candidate.href, candidate.rank, athletePath))}" class="league-link"${targetAttrs}>${labelHtml}</a>`
         : labelHtml;
     return standingMarkup(candidate.rank, `<span>${preposition} ${league}</span>`);
 }
@@ -3039,6 +3041,37 @@ function holdAthleteReadingPlace(modalContent, place) {
     modal.addEventListener('athlete-dialog-closing', release);
     inputs.forEach(type => modalContent.addEventListener(type, release, { passive: true }));
     timer = setTimeout(release, 1500);
+}
+
+// A standing leads to the athlete's row on its board. Like the flag links,
+// remember which one was followed: when Back has to load the profile again,
+// it reopens on that standing instead of the profile's top.
+const followedStandingLinks = ['athleteRankings', 'athleteRank', 'athleteDivision', 'athleteGeneration', 'athleteFlag', 'bortzPaceOfAgingRank', 'paceOfAgingRank']
+    .map(id => `#${id} a[href]`).join(', ');
+let followedStandingChecked = false;
+modal?.addEventListener('click', event => {
+    if (!isPlainLinkActivation(event)) return;
+    const link = event.target.closest?.(followedStandingLinks);
+    const modalContent = link?.closest('.modal-content');
+    if (!modalContent || link.target === '_blank') return;
+    const holder = link.parentElement.closest('[id]');
+    const standingReturn = {
+        url: location.href, id: holder.id, index: [...holder.querySelectorAll('a[href]')].indexOf(link),
+        offset: getLayoutTop(link) - modalContent.scrollTop, keyboard: event.detail === 0
+    };
+    history.replaceState({ ...history.state, standingReturn }, '');
+});
+
+function returnToFollowedStanding(modalContent) {
+    if (followedStandingChecked) return;
+    followedStandingChecked = true;
+    const saved = history.state?.standingReturn;
+    if (saved?.url !== location.href || performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') return;
+    const link = getRuntimeElementById(saved.id)?.querySelectorAll('a[href]')[saved.index];
+    if (!link?.getClientRects().length) return;
+    holdAthleteReadingPlace(modalContent, { element: link, offset: saved.offset });
+    const active = document.activeElement;
+    if (!active || active === document.body || modal.contains(active)) link.focus({ preventScroll: true, focusVisible: !!saved.keyboard });
 }
 
 // Where an element sits in the page's layout. The step's slide moves the new
@@ -5993,7 +6026,7 @@ function renderProfileRankings(athleteData, ultimateRank) {
         bestView
     ].filter(candidate => candidate?.href && getModalRankText(candidate.rank));
     updateProfileRankingMarkup(rankings, candidates.map(candidate =>
-        `<a class="league-link" data-competition="${candidate.leagueType}" href="${escapeHtml(candidate.href)}#rank-${candidate.rank}" aria-label="${escapeHtml(candidate.leagueName)}${candidate.leagueType === 'ultimate' ? '' : ' League'} rank ${candidate.rank}"><span>${escapeHtml(candidate.leagueName)}</span><strong>${getModalRankText(candidate.rank)}</strong></a>`
+        `<a class="league-link" data-competition="${candidate.leagueType}" href="${escapeHtml(window.lwcBoardPlaceHref(candidate.href, candidate.rank, getAthleteProfileHref(athleteData)))}" aria-label="${escapeHtml(candidate.leagueName)}${candidate.leagueType === 'ultimate' ? '' : ' League'} rank ${candidate.rank}"><span>${escapeHtml(candidate.leagueName)}</span><strong>${getModalRankText(candidate.rank)}</strong></a>`
     ).join(''));
     rankings.hidden = candidates.length === 0;
 }
@@ -6007,12 +6040,12 @@ function standingMarkup(rank, label) {
 
 function renderLeagueStanding(league, ranks) {
     if (!league) return '';
-    const href = `/league/${window.slugifyName(league, true)}`;
+    const href = window.lwcBoardPlaceHref(`/league/${window.slugifyName(league, true)}`, ranks?.[league]);
     return standingMarkup(ranks?.[league], `<a href="${escapeHtml(href)}" class="league-link">${escapeHtml(league)}</a>`);
 }
 
-function updateBestStanding(candidate) {
-    updateProfileRankingMarkup(getRuntimeElementById('athleteRank'), renderBestRankLink(candidate));
+function updateBestStanding(candidate, athleteData) {
+    updateProfileRankingMarkup(getRuntimeElementById('athleteRank'), renderBestRankLink(candidate, athleteData && getAthleteProfileHref(athleteData)));
 }
 
 // The flag rides on the portrait's edge, opposite the PRO badge, and leads to the flag's team.
@@ -6040,10 +6073,10 @@ function renderAthleteFlagDetail(flag, athleteData) {
     const canonicalFlag = getCanonicalFlagName(flag);
     if (!canonicalFlag) return '';
 
-    const flagHref = buildFlagHref(canonicalFlag);
     const flagRank = athleteData && athleteData.ranks
         ? athleteData.ranks[getFlagRankKey(canonicalFlag)]
         : null;
+    const flagHref = window.lwcBoardPlaceHref(buildFlagHref(canonicalFlag), flagRank);
 
     return standingMarkup(flagRank, `<a href="${escapeHtml(flagHref)}" class="league-link">${renderFlagLabel(canonicalFlag)}</a>`);
 }
@@ -7086,6 +7119,7 @@ function fetchFullAthleteData(athleteData, options) {
             if (options?.place?.element.getClientRects().length) {
                 holdAthleteReadingPlace(modalContent, options.place);
             }
+            returnToFollowedStanding(modalContent);
 
             window.LwcAthleteHighlights?.show(athleteSlug);
 
@@ -7290,13 +7324,21 @@ function getCompletedChronologicalAge(fullAthleteData, athleteData) {
     return Math.floor(athleteData.chronologicalAge);
 }
 
-function populateProfilePace(id, lowestAge, chronologicalAge, rank) {
+function populateProfilePace(id, lowestAge, chronologicalAge, standing, athletePath) {
     const pace = Number.isFinite(lowestAge) && Number.isFinite(chronologicalAge) && chronologicalAge > 0
         ? lowestAge / chronologicalAge : null;
     const available = Number.isFinite(pace);
     getRuntimeElementById(id + 'Container').hidden = !available;
     getRuntimeElementById(id).textContent = available ? pace.toFixed(2) : '';
-    getRuntimeElementById(id + 'Rank').textContent = available && rank > 0 ? '#' + rank : '';
+    // The rank opens the field in this pace's order, at the athlete's own row.
+    const rank = getRuntimeElementById(id + 'Rank');
+    if (!available || !getModalRankText(standing?.rank)) return rank.replaceChildren();
+    const link = document.createElement('a');
+    link.className = 'league-link';
+    link.href = window.lwcBoardPlaceHref(standing.href, standing.rank, athletePath);
+    link.setAttribute('aria-label', `${standing.leagueName} rank ${standing.rank}`);
+    link.textContent = getModalRankText(standing.rank);
+    rank.replaceChildren(link);
 }
 
 let profileEditTarget = null;
@@ -7391,7 +7433,7 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     athleteBio.hidden = whyStart.length === 0;
     athleteBio.toggleAttribute('data-leading-quote', /^["'“‘„«‹「『]/u.test(whyStart));
 
-    updateBestStanding(rankSummary?.bestCandidate);
+    updateBestStanding(rankSummary?.bestCandidate, athleteData);
     getRuntimeElementById('athleteDivision').innerHTML = ruling ? escapeHtml(athleteData.division) : renderLeagueStanding(athleteData.division, athleteData.ranks);
     getRuntimeElementById('athleteGeneration').innerHTML = renderLeagueStanding(athleteData.generation, athleteData.ranks);
     getRuntimeElementById('athleteGenerationContainer').hidden = !athleteData.generation;
@@ -7433,9 +7475,10 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     getRuntimeElementById('ageReductionContainer').hidden = !Number.isFinite(athleteData.ageReduction);
     getRuntimeElementById('ageReductionPercent').textContent = Number.isFinite(athleteData.ageReductionPercent) ? athleteData.ageReductionPercent.toFixed(1) : '';
     getRuntimeElementById('ageReductionPercent').parentElement.hidden = !Number.isFinite(athleteData.ageReductionPercent);
-    const paceRank = type => athleteData.bestRankCandidates?.find(candidate => candidate.leagueType === type)?.rank;
-    populateProfilePace('bortzPaceOfAging', athleteData.lowestBortzAge, athleteData.chronoAtLowestBortzAge, paceRank('bortz-pace'));
-    populateProfilePace('paceOfAging', athleteData.lowestPhenoAge, athleteData.chronoAtLowestPhenoAge, paceRank('pheno-pace'));
+    const paceStanding = type => athleteData.bestRankCandidates?.find(candidate => candidate.leagueType === type);
+    const athletePath = getAthleteProfileHref(athleteData);
+    populateProfilePace('bortzPaceOfAging', athleteData.lowestBortzAge, athleteData.chronoAtLowestBortzAge, paceStanding('bortz-pace'), athletePath);
+    populateProfilePace('paceOfAging', athleteData.lowestPhenoAge, athleteData.chronoAtLowestPhenoAge, paceStanding('pheno-pace'), athletePath);
     renderAgeLanes({
         now: athleteData.chronologicalAge,
         bortz: ageLane(athleteData.lowestBortzAge, athleteData.bortzRankResult, athleteData.chronoAtLowestBortzAge),
@@ -9866,7 +9909,7 @@ function updateAthleteCrowdAge(athleteSlug, crowdAge, crowdCount) {
     if (athleteData) {
         const rankSummary = computeBestLeagueRank(athleteData);
         renderProfileRankings(athleteData, rankSummary.ultimateRank);
-        updateBestStanding(rankSummary.bestCandidate);
+        updateBestStanding(rankSummary.bestCandidate, athleteData);
     }
 }
 

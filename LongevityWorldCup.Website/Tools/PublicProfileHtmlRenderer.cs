@@ -121,9 +121,9 @@ public static partial class PublicProfileHtmlRenderer
             fields.Show("athleteGenerationContainer");
             fields.Set("athleteGeneration", LeagueStanding(row.Generation, ahead.Count(a => a.Row.Generation == row.Generation) + 1));
         }
-        fields.Set("athleteFlag", FlagRouteCatalog.TryCreate(row.Flag, out var flag)
-            ? Standing(ahead.Count(a => FlagRouteCatalog.TryCreate(a.Row.Flag, out var other) && other.Slug == flag.Slug) + 1,
-                FlagLink(flag)) : "");
+        var flagRank = FlagRouteCatalog.TryCreate(row.Flag, out var flag)
+            ? ahead.Count(a => FlagRouteCatalog.TryCreate(a.Row.Flag, out var other) && other.Slug == flag.Slug) + 1 : 0;
+        fields.Set("athleteFlag", flagRank > 0 ? Standing(flagRank, FlagLink(flag!, flagRank)) : "");
         return html;
     }
 
@@ -144,7 +144,7 @@ public static partial class PublicProfileHtmlRenderer
             fields.Show("ageReductionContainer");
         PopulatePace(fields, "paceOfAging", stats.PhenoPaceOfAging, snapshot.Athletes
             .OrderByDescending(a => a.Stats.PhenoPaceOfAging is double pace && double.IsFinite(pace)
-                ? (1 - pace) * 100 : double.NegativeInfinity), row.Slug);
+                ? (1 - pace) * 100 : double.NegativeInfinity), row, "/leaderboard?sort=phenoPace", "Pheno pace of aging");
         var effectiveReduction = athlete.Metric("ultimate");
         foreach (var prefix in new[] { "ageRadarCenter", "ageRadarFallback" })
         {
@@ -165,7 +165,7 @@ public static partial class PublicProfileHtmlRenderer
         }
         PopulatePace(fields, "bortzPaceOfAging", stats.BortzPaceOfAging, snapshot.Athletes
             .Where(a => a.Stats.BortzPaceOfAging is double pace && double.IsFinite(pace))
-            .OrderBy(a => a.Stats.BortzPaceOfAging), row.Slug);
+            .OrderBy(a => a.Stats.BortzPaceOfAging), row, "/leaderboard?sort=pace", "Bortz pace of aging");
         if (stats.CrowdCount > 0 && stats.CrowdAge is double crowdAge && double.IsFinite(crowdAge))
         {
             fields.Show("crowdAgeContainer");
@@ -312,24 +312,38 @@ public static partial class PublicProfileHtmlRenderer
         return 0;
     }
 
-    private static void PopulatePace(ProfileFields fields, string id, double? pace, IEnumerable<PublicAthlete> order, string slug)
+    private static void PopulatePace(ProfileFields fields, string id, double? pace, IEnumerable<PublicAthlete> order, LeaderboardSnapshotRow row,
+        string board, string name)
     {
         if (pace is not double value || !double.IsFinite(value)) return;
         fields.Show(id + "Container");
         fields.Set(id, PublicHtmlFormat.Fixed(value, 2));
-        var rank = FindRank(order, slug);
-        fields.Set(id + "Rank", rank > 0 ? $"#{rank}" : "");
+        var rank = FindRank(order, row.Slug);
+        fields.Set(id + "Rank", rank > 0
+            ? $"<a class=\"league-link\" href=\"{Encode(BoardPlace(board, rank, row.AthletePath))}\" aria-label=\"{name} rank {rank}\">#{rank}</a>" : "");
     }
 
-    private static string FlagLink(FlagRouteInfo flag) => $"<a class=\"league-link\" href=\"{Encode(flag.Path)}\">{Encode(flag.Name)}</a>";
+    private static string FlagLink(FlagRouteInfo flag, int rank = 0) =>
+        $"<a class=\"league-link\" href=\"{Encode(BoardPlace(flag.Path, rank))}\">{Encode(flag.Name)}</a>";
 
     private static string LeagueStanding(string label, int rank) =>
-        string.IsNullOrWhiteSpace(label) ? "" : Standing(rank, LeagueLink(label));
+        string.IsNullOrWhiteSpace(label) ? "" : Standing(rank, LeagueLink(label, rank));
 
-    private static string LeagueLink(string label)
+    private static string LeagueLink(string label, int rank = 0)
     {
         var slug = PublicLeaderboardSnapshot.LeagueFilters.FirstOrDefault(pair => pair.Value.Equals(label, StringComparison.OrdinalIgnoreCase)).Key;
-        return slug is null ? Encode(label) : $"<a class=\"league-link\" href=\"/league/{slug}\">{Encode(label)}</a>";
+        return slug is null ? Encode(label) : $"<a class=\"league-link\" href=\"{BoardPlace($"/league/{slug}", rank)}\">{Encode(label)}</a>";
+    }
+
+    // Where a standing leads: the athlete's own row on that board, as the
+    // client's lwcBoardPlaceHref builds it. A board numbers its rows by its own
+    // standing; an order (?sort=) keeps the Ultimate numbers, so it names the athlete.
+    private static string BoardPlace(string board, int rank, string? athletePath = null)
+    {
+        if (rank < 1) return board;
+        if (!board.Contains("sort=", StringComparison.Ordinal)) return $"{board}#rank-{rank}";
+        return athletePath is { } path && path.StartsWith("/athlete/", StringComparison.Ordinal)
+            ? $"{board}#athlete-{path["/athlete/".Length..]}" : board;
     }
 
     private static string Standing(int rank, string label)
@@ -350,7 +364,7 @@ public static partial class PublicProfileHtmlRenderer
     }
 
     private static string RankingLink(string view, string name, int rank, string path) =>
-        $"<a class=\"league-link\" data-competition=\"{view}\" href=\"{path}#rank-{rank}\" aria-label=\"{Encode(name)}{(view == "ultimate" ? "" : " League")} rank {rank}\"><span>{Encode(name)}</span><strong>#{rank}</strong></a>";
+        $"<a class=\"league-link\" data-competition=\"{view}\" href=\"{BoardPlace(path, rank)}\" aria-label=\"{Encode(name)}{(view == "ultimate" ? "" : " League")} rank {rank}\"><span>{Encode(name)}</span><strong>#{rank}</strong></a>";
 
     private static string SignedProfile(double? value) => (value >= 0 ? "+" : "") + PublicHtmlFormat.Fixed(value);
     private static string Encode(string value) => WebUtility.HtmlEncode(value);
