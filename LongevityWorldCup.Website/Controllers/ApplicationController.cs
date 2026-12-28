@@ -1814,7 +1814,9 @@ namespace LongevityWorldCup.Website.Controllers
             HttpRequest request,
             ExistingApplicationAthlete? existingAthlete)
         {
-            var profileSlug = existingAthlete?.Slug.Replace('_', '-') ?? BuildProfileSlug(applicantData.Name);
+            // The reviewer publishes the ZIP's folder key. A second pass over
+            // the name can collapse separators and point to a different athlete.
+            var profileSlug = BuildExpectedAthleteSlug(folderKey).Replace('_', '-');
             var profileUrl = BuildProfileUrl(request, profileSlug);
             var submittedAtUtc = DateTimeOffset.UtcNow;
             var updateType = isResultSubmissionOnly
@@ -2214,42 +2216,6 @@ namespace LongevityWorldCup.Website.Controllers
                 return $"{request.Scheme}://{request.Host}/athlete/{profileSlug}";
 
             return $"https://www.longevityworldcup.com/athlete/{profileSlug}";
-        }
-
-        private static string BuildProfileSlug(string? name)
-        {
-            if (string.IsNullOrWhiteSpace(name))
-                return "unknown";
-
-            var normalized = name
-                .Trim()
-                .ToLowerInvariant()
-                .Normalize(NormalizationForm.FormKD);
-            var sb = new StringBuilder();
-            var previousWasHyphen = false;
-
-            foreach (var c in normalized)
-            {
-                if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark)
-                    continue;
-
-                if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9')
-                {
-                    sb.Append(c);
-                    previousWasHyphen = false;
-                }
-                else if (char.IsWhiteSpace(c) || c == '-')
-                {
-                    if (!previousWasHyphen && sb.Length > 0)
-                    {
-                        sb.Append('-');
-                        previousWasHyphen = true;
-                    }
-                }
-            }
-
-            var slug = sb.ToString().Trim('-');
-            return string.IsNullOrWhiteSpace(slug) ? "unknown" : slug;
         }
 
         private static string BuildExpectedAthleteSlug(string folderKey)

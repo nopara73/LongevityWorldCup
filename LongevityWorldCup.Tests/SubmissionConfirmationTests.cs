@@ -519,6 +519,20 @@ public sealed class SubmissionConfirmationTests
         Assert.DoesNotContain(report, data.RootElement.GetRawText());
     }
 
+    [Fact]
+    public async Task ApplicationReviewLinkUsesTheArchiveNameEvenWithAdjacentSeparators()
+    {
+        using var fixture = new Fixture();
+        var applicant = Applicant("application", "free");
+        applicant.Name = "François - Li";
+
+        var controller = fixture.Controller();
+        Assert.IsType<OkObjectResult>(await controller.Application(applicant, CancellationToken.None));
+        Assert.Equal("francois_-_li.zip", controller.AttachmentName);
+        Assert.Contains("/athlete/francois---li", controller.AuditBody!);
+        Assert.Contains("Profile slug: francois---li", controller.AuditBody!);
+    }
+
     [Theory]
     [InlineData("applicant-ada")]
     [InlineData("original_folder")]
@@ -534,6 +548,7 @@ public sealed class SubmissionConfirmationTests
         var controller = fixture.Controller(archive: true);
         Assert.IsType<OkObjectResult>(await controller.Application(applicant, CancellationToken.None));
         Assert.Equal(folder + ".zip", controller.AttachmentName);
+        Assert.Contains("/athlete/" + folder.Replace('_', '-'), controller.AuditBody!);
         var archive = Path.Combine(fixture.Environment.ContentRootPath, "saved.zip");
         Assert.True(LongevityWorldCup.ApplicationReviewer.Program.TryApplyApplication(
             fixture.Environment.ContentRootPath, archive, original, out var reason), reason);
