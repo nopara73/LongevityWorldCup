@@ -70,6 +70,8 @@ public sealed partial class HtmlAssetPlaceholders(Func<string, string> appendVer
         ["{{ASSET_LONGEVITYMAXXING_CSS}}"] = "/css/longevitymaxxing.css",
         ["{{ASSET_LEADERBOARD_LANE_CSS}}"] = "/css/leaderboard-lane.css",
         ["{{ASSET_LEADERBOARD_LANE_JS}}"] = "/js/leaderboard-lane.js",
+        ["{{ASSET_LEADERBOARD_OWN_ROW_CSS}}"] = "/css/leaderboard-own-row.css",
+        ["{{ASSET_LEADERBOARD_OWN_ROW_JS}}"] = "/js/leaderboard-own-row.js",
         ["{{ASSET_APPLY_CARD_CSS}}"] = "/css/apply-card.css",
         ["{{ASSET_LONGEVITYMAXXING_JS}}"] = "/js/longevitymaxxing.js",
         ["{{ASSET_MERCH_SHELF_CSS}}"] = "/css/merch-shelf.css",

@@ -1,0 +1,62 @@
+/* The remembered athlete's own row. Frontend/leaderboard-own-row.ts marks it
+   .lb-own and, while the full board holds it at an edge, data-own-hold
+   (top|bottom) and the board's --lb-own-top (below the sticky column heads).
+   Their portrait wears the solid ring PLAY's crest holds them in; a waiting
+   application keeps its dashed one. Only --lwc-* colours. Print gets the
+   public board. */
+@media screen {
+    #athleteLeaderboard > table > tbody > tr.lb-own img.portrait {
+        outline: 2px solid var(--lwc-accent);
+        outline-offset: 2px;
+    }
+
+    /* The real row stays at the board's edge while its place is off screen
+       and rejoins its place as it arrives. Sticky keeps its space, so nothing
+       moves when the row is found. */
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own {
+        position: sticky;
+        top: var(--lb-own-top, calc(var(--board-sticky-top, 52px) + var(--lb-focus-head-height, 52px)));
+        bottom: env(safe-area-inset-bottom, 0px);
+        content-visibility: visible;
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own[data-own-hold] {
+        z-index: 1;
+        cursor: pointer;
+        background-color: var(--lwc-surface);
+        background-image: none;
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own.tier-amateur[data-own-hold] {
+        background-image: linear-gradient(var(--tier-amateur-bg), var(--tier-amateur-bg));
+    }
+    /* Firefox paints a held table row under the rows it passes. Its cells
+       carry the row's surface in their own layer there. */
+    @supports (-moz-appearance: none) {
+        main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own[data-own-hold] > td {
+            position: relative;
+            z-index: 1;
+            background-color: var(--lwc-surface);
+        }
+        main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own.tier-amateur[data-own-hold] > td {
+            background-image: linear-gradient(var(--tier-amateur-bg), var(--tier-amateur-bg));
+        }
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own[data-own-hold="bottom"] {
+        box-shadow: 0 -1px 0 var(--lwc-border), 0 -10px 22px -16px color-mix(in srgb, var(--lwc-ink) 45%, transparent);
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own[data-own-hold="top"] {
+        box-shadow: 0 1px 0 var(--lwc-border), 0 10px 22px -16px color-mix(in srgb, var(--lwc-ink) 45%, transparent);
+    }
+    /* The lane stays with rows in their places. */
+    :root:not([data-lwc-input="touch"]) main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own.is-laned[data-own-hold][data-athlete-name]:is(:hover, :has(:focus-visible)):not(:active) {
+        background-color: color-mix(in srgb, var(--lwc-accent) 13%, var(--lwc-surface));
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard:has(> table > tbody > tr.lb-own.is-laned[data-own-hold]) > .lb-lane {
+        visibility: hidden;
+    }
+    /* The phone's rank rail keeps its marker in the column head; its jump
+       marks end short of the held row (--lb-own-rail-*). */
+    :root .lb-rail-track {
+        top: calc(12px + var(--lb-own-rail-top, 0px));
+        bottom: calc(12px + var(--lb-own-rail-bottom, 0px));
+    }
+}

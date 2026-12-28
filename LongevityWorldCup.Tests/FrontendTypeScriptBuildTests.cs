@@ -30,6 +30,7 @@ public sealed class FrontendTypeScriptBuildTests
         "leaderboard-dock",
         "leaderboard-feel",
         "leaderboard-lane",
+        "leaderboard-own-row",
         "leaderboard-podium",
         "leaderboard-row-preview",
         "layout-system",
