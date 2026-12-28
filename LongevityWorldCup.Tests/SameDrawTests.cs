@@ -59,6 +59,7 @@ public sealed class SameDrawTests
     {
         var whole = RedemptionArcTests.Panel(Date, 0);
         var first = whole.DeepClone().AsObject();
+        first["Date"] = "2026-03-01T00:00:00+13:00";
         first["LymPc"] = 20d;
         first.Remove("AlbGL");
         var second = new JsonObject { ["Date"] = Date, ["LymPc"] = 32d, ["AlbGL"] = whole["AlbGL"]!.DeepClone(), ["CrpMgL"] = null };
@@ -75,6 +76,7 @@ public sealed class SameDrawTests
         var panel = RedemptionArcTests.Panel(Date, 0).Deserialize<BiomarkerData>()!;
         var expected = SubmittedAgeDifferenceCalculator.Calculate(dob, [panel], true, true);
         var last = new BiomarkerData { Date = Date, LymPc = panel.LymPc };
+        panel.Date = "2026-3-1";
         panel.LymPc = null;
         Assert.NotNull(expected.BortzDifference);
         Assert.Equal(expected, SubmittedAgeDifferenceCalculator.Calculate(dob, [panel, last], true, true));
