@@ -2079,6 +2079,25 @@ class ProofReview {
             exit.addEventListener('cancel', () => sheet.remove(), { once: true });
         });
         remove.addEventListener('keydown', preventRepeatedProofAction);
+        // Keep the page number and filename beside the keyboard focus when they fit.
+        card.addEventListener('focusin', event => {
+            const control = event.target;
+            if (!(control instanceof HTMLElement) || !control.matches(':focus-visible')) return;
+            const footer = this.container.querySelector<HTMLElement>('.proof-review-feedback');
+            const margin = 8;
+            if (footer) {
+                const top = window.lwcPageHeaderInset?.(control) ?? 0;
+                const bottom = window.lwcPopupBottom?.(control) ?? window.innerHeight;
+                // Give the preview priority when a pinned notice would cover it.
+                if (preview.offsetHeight + footer.offsetHeight + 2 * margin > bottom - top) {
+                    footer.style.position = 'static';
+                    control.addEventListener('blur', () => footer.style.removeProperty('position'), { once: true });
+                }
+            }
+            window.LwcFlowActionDock?.ensureClear?.(control, {
+                context: card, stickyFooter: footer, margin, behavior: 'instant'
+            });
+        });
         card.append(preview, caption, remove);
         return { source, card, preview, image, title, remove };
     }

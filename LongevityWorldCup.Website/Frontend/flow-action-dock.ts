@@ -1,6 +1,7 @@
 interface FlowActionDockEnsureClearOptions {
     feedback?: HTMLElement;
     context?: Element | null;
+    stickyFooter?: HTMLElement | null;
     followingVisibleSiblingCount?: number;
     includeNextVisibleSibling?: boolean;
     margin?: number;
@@ -588,8 +589,13 @@ interface FlowActionDockApi {
         if (!isVisible(element)) return null;
         refreshImmediately();
 
-        const dockHeight = parseFloat(getComputedStyle(document.documentElement)
+        let dockHeight = parseFloat(getComputedStyle(document.documentElement)
             .getPropertyValue('--flow-action-dock-height')) || 0;
+        // A sticky message above the actions can wrap to several lines at text zoom.
+        const footer = options.stickyFooter;
+        if (hasLayoutBox(footer) && getComputedStyle(footer).position === 'sticky') {
+            dockHeight += footer.getBoundingClientRect().height;
+        }
         if (!dockHeight && !isKeyboardOpen && !options.feedback && !options.context) return null;
 
         const requestedMargin = options.margin;
