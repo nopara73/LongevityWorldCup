@@ -1174,48 +1174,81 @@ let flagDialogMembers = null;
 let flagFinderField = null;
 const CROWD_AGE_LEADERBOARD_MINIMUM_GUESS_COUNT = 100;
 
-function isCompleteBiomarkerSet(set) {
-    const values = [
-        set.Wbc1000cellsuL,
-        set.LymPc,
-        set.McvFL,
-        set.RdwPc,
-        set.AlbGL,
-        set.AlpUL,
-        set.CreatUmolL,
-        set.GluMmolL,
-        set.CrpMgL
-    ];
-    return values.every(Number.isFinite) && set.CrpMgL > 0;
+// Higher albumin and lymphocytes lower Pheno Age. The other seven
+// measurements contribute in the opposite direction.
+const higherPhenoMarkers = ['AlbGL', 'LymPc'];
+const lowerPhenoMarkers = ['CreatUmolL', 'GluMmolL', 'CrpMgL', 'Wbc1000cellsuL', 'McvFL', 'RdwPc', 'AlpUL'];
+const phenoMarkers = [...higherPhenoMarkers, ...lowerPhenoMarkers];
+const extraBortzMarkers = [
+    'UreaMmolL', 'CholesterolMmolL', 'CystatinCMgL', 'Hba1cMmolMol',
+    'GgtUL', 'Rbc10e12L', 'MonocytePc', 'NeutrophilPc', 'AltUL',
+    'ShbgNmolL', 'VitaminDNmolL', 'MchPg', 'ApoA1GL'
+];
+
+// Keep partial draws in the history. A clock needs all its inputs from
+// the same report, and only finite results can supply an age or a rank.
+function scoreBloodDraws(athlete, dob) {
+    const draws = [];
+    for (const entry of Array.isArray(athlete.Biomarkers) ? athlete.Biomarkers : []) {
+        const day = window.biomarkerTestDay(entry?.Date);
+        if (!day) continue;
+        // calculateAgeAtDate reads local calendar fields for both inputs.
+        const date = new Date(day + 'T00:00:00');
+        if (date < dob) continue;
+        const chrono = window.calculateAgeAtDate(dob, date);
+        const complete = entry.CrpMgL > 0 && phenoMarkers.every(key => Number.isFinite(entry[key]));
+        const draw = { entry, day, chrono, complete, pheno: null, bortz: null };
+        draws.push(draw);
+        if (!complete) continue;
+
+        const values = prepareBiomarkerValues(entry, chrono);
+        const bio = window.PhenoAge.calculatePhenoAge(values);
+        if (Number.isFinite(bio)) draw.pheno = { date: day, bio, chrono, values };
+
+        if (typeof window.BortzAge?.calculateBortzAge === 'function' &&
+            extraBortzMarkers.every(key => Number.isFinite(entry[key]))) {
+            const bortzValues = prepareBortzValues(entry, chrono);
+            const bortzAge = window.BortzAge.calculateBortzAge(chrono, bortzValues);
+            if (Number.isFinite(bortzAge)) draw.bortz = { date: day, bio: bortzAge, chrono, values: bortzValues };
+        }
+    }
+    return draws;
 }
 
-function isCompleteBortzBiomarkerSet(entry) {
-    if (!entry || !entry.Date) return false;
-    const values = [
-        entry.AlbGL,
-        entry.AlpUL,
-        entry.UreaMmolL,
-        entry.CholesterolMmolL,
-        entry.CreatUmolL,
-        entry.CystatinCMgL,
-        entry.Hba1cMmolMol,
-        entry.CrpMgL,
-        entry.GgtUL,
-        entry.Rbc10e12L,
-        entry.McvFL,
-        entry.RdwPc,
-        entry.Wbc1000cellsuL,
-        entry.MonocytePc,
-        entry.NeutrophilPc,
-        entry.LymPc,
-        entry.AltUL,
-        entry.ShbgNmolL,
-        entry.VitaminDNmolL,
-        entry.GluMmolL,
-        entry.MchPg,
-        entry.ApoA1GL
-    ];
-    return values.every(Number.isFinite) && entry.CrpMgL > 0;
+// The comparison chart combines the most favourable readings from different
+// tests. This composite never contributes a competition score.
+function bestPhenoMarkers(draws, age) {
+    let best = null;
+    for (const { entry, pheno } of draws) {
+        if (!pheno) continue;
+        if (!best) {
+            best = { ...entry };
+            continue;
+        }
+        for (const key of higherPhenoMarkers) best[key] = Math.max(best[key], entry[key]);
+        for (const key of lowerPhenoMarkers) best[key] = Math.min(best[key], entry[key]);
+    }
+    return best && prepareBiomarkerValues(best, age);
+}
+
+// An athlete's lowest biological age and greatest reduction can come from
+// different draws. As in PhenoStatsCalculator, the earlier draw wins a tie.
+function summarizeClock(draws, clock) {
+    let lowest = null;
+    let ranked = null;
+    let reduction = null;
+    for (const draw of draws) {
+        const result = draw[clock];
+        if (!result) continue;
+        if (!lowest || result.bio < lowest.bio) lowest = result;
+        const delta = result.bio - result.chrono;
+        if (!ranked || delta < reduction || (delta === reduction && result.chrono < ranked.chrono)) {
+            ranked = { bio: result.bio, chrono: result.chrono };
+            reduction = delta;
+        }
+    }
+    const percent = ranked?.chrono > 0 ? -100 * reduction / ranked.chrono : null;
+    return { lowest, ranked, reduction, percent };
 }
 
 function ensureRankChangeWrapper(imgEl) {
@@ -1356,150 +1389,16 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 const crowdAge = athlete.CrowdAge;
                 const crowdCount = athlete.CrowdCount;
                 const crowdAgeReduction = Number.isFinite(crowdAge) ? crowdAge - chronologicalAgeNow : null;
-                const draws = datedBiomarkers(athlete, dob);
-                const completeBiomarkerSets = draws.filter(draw => isCompleteBiomarkerSet(draw.entry));
+                const draws = scoreBloodDraws(athlete, dob);
+                const pheno = summarizeClock(draws, 'pheno');
+                const bortz = summarizeClock(draws, 'bortz');
+                const lowestPhenoAge = pheno.lowest?.bio ?? chronologicalAgeNow;
+                const chronoAtLowestPhenoAge = pheno.lowest?.chrono ?? chronologicalAgeNow;
 
                 // Get birth year and generation
                 const birthYear = athlete.DateOfBirth.Year;
                 const generation = window.getGeneration(birthYear);
                 const displayName = (athlete.DisplayName && athlete.DisplayName.trim()) ? athlete.DisplayName.trim() : athlete.Name;
-
-
-                // Create an object to store the best biomarker values from all sets
-                let bestBiomarkers = {
-                    Wbc1000cellsuL: null, // White blood cell count (lower is better)
-                    LymPc: null,          // Lymphocytes (higher is better)
-                    McvFL: null,          // Mean corpuscular volume (lower is better)
-                    RdwPc: null,          // Red cell distribution width (lower is better)
-                    AlbGL: null,          // Albumin (higher is better)
-                    AlpUL: null,          // Alkaline phosphatase (lower is better)
-                    CreatUmolL: null,     // Creatinine (lower is better)
-                    GluMmolL: null,       // Glucose (lower is better)
-                    CrpMgL: null          // CRP (lower is better)
-                };
-
-                completeBiomarkerSets.forEach(({ entry: biomarkerSet }) => {
-                    // White blood cell count: positive coefficient means lower is better
-                    if (bestBiomarkers.Wbc1000cellsuL === null || biomarkerSet.Wbc1000cellsuL < bestBiomarkers.Wbc1000cellsuL) {
-                        bestBiomarkers.Wbc1000cellsuL = biomarkerSet.Wbc1000cellsuL;
-                    }
-                    // Lymphocytes: negative coefficient means higher is better
-                    if (bestBiomarkers.LymPc === null || biomarkerSet.LymPc > bestBiomarkers.LymPc) {
-                        bestBiomarkers.LymPc = biomarkerSet.LymPc;
-                    }
-                    // Mean corpuscular volume: positive coefficient means lower is better
-                    if (bestBiomarkers.McvFL === null || biomarkerSet.McvFL < bestBiomarkers.McvFL) {
-                        bestBiomarkers.McvFL = biomarkerSet.McvFL;
-                    }
-                    // Red cell distribution width: positive coefficient means lower is better
-                    if (bestBiomarkers.RdwPc === null || biomarkerSet.RdwPc < bestBiomarkers.RdwPc) {
-                        bestBiomarkers.RdwPc = biomarkerSet.RdwPc;
-                    }
-                    // Albumin: negative coefficient means higher is better
-                    if (bestBiomarkers.AlbGL === null || biomarkerSet.AlbGL > bestBiomarkers.AlbGL) {
-                        bestBiomarkers.AlbGL = biomarkerSet.AlbGL;
-                    }
-                    // Alkaline phosphatase: positive coefficient means lower is better
-                    if (bestBiomarkers.AlpUL === null || biomarkerSet.AlpUL < bestBiomarkers.AlpUL) {
-                        bestBiomarkers.AlpUL = biomarkerSet.AlpUL;
-                    }
-                    // Creatinine: positive coefficient means lower is better
-                    if (bestBiomarkers.CreatUmolL === null || biomarkerSet.CreatUmolL < bestBiomarkers.CreatUmolL) {
-                        bestBiomarkers.CreatUmolL = biomarkerSet.CreatUmolL;
-                    }
-                    // Glucose: positive coefficient means lower is better
-                    if (bestBiomarkers.GluMmolL === null || biomarkerSet.GluMmolL < bestBiomarkers.GluMmolL) {
-                        bestBiomarkers.GluMmolL = biomarkerSet.GluMmolL;
-                    }
-                    // CRP: positive coefficient means lower is better
-                    if (bestBiomarkers.CrpMgL === null || biomarkerSet.CrpMgL < bestBiomarkers.CrpMgL) {
-                        bestBiomarkers.CrpMgL = biomarkerSet.CrpMgL;
-                    }
-                });
-
-                const submissionCount = completeBiomarkerSets.length;
-                // Prepare the biomarker values array in the order required for the PhenoAge calculation
-                const bestBiomarkerValues = [
-                    bestBiomarkers.AlbGL, bestBiomarkers.CreatUmolL, bestBiomarkers.GluMmolL,
-                    bestBiomarkers.CrpMgL, bestBiomarkers.Wbc1000cellsuL, bestBiomarkers.LymPc,
-                    bestBiomarkers.McvFL, bestBiomarkers.RdwPc, bestBiomarkers.AlpUL
-                ].every(Number.isFinite) && bestBiomarkers.CrpMgL > 0
-                    ? prepareBiomarkerValues(bestBiomarkers, chronologicalAgeNow)
-                    : null;
-
-                // Compute the actually lowest PhenoAge across real submissions
-                let lowestPhenoAge = Infinity;
-                let valuesForLowestPhenoAge = null;
-                let chronoAtLowestPhenoAge = chronologicalAgeNow;
-                let phenoRankResult = null;
-
-                completeBiomarkerSets.forEach(({ entry, chrono: ageAtEntry }) => {
-                    const candidateValues = prepareBiomarkerValues(entry, ageAtEntry);
-
-                    // Only consider submissions with complete numeric data
-                    if (candidateValues.every(Number.isFinite)) {
-                        const ph = window.PhenoAge.calculatePhenoAge(candidateValues);
-                        if (Number.isFinite(ph) && (!phenoRankResult ||
-                            ph - ageAtEntry < phenoRankResult.bio - phenoRankResult.chrono ||
-                            (ph - ageAtEntry === phenoRankResult.bio - phenoRankResult.chrono && ageAtEntry < phenoRankResult.chrono))) {
-                            phenoRankResult = { bio: ph, chrono: ageAtEntry };
-                        }
-                        if (ph < lowestPhenoAge) {
-                            lowestPhenoAge = ph;
-                            valuesForLowestPhenoAge = candidateValues;
-                            chronoAtLowestPhenoAge = ageAtEntry;
-                        }
-                    }
-                });
-
-                // Fallback: if nothing valid (should be rare), use the last submission
-                if (!Number.isFinite(lowestPhenoAge)) {
-                    if (completeBiomarkerSets.length > 0) {
-                        const last = completeBiomarkerSets.at(-1);
-                        valuesForLowestPhenoAge = prepareBiomarkerValues(last.entry, last.chrono);
-                        lowestPhenoAge = window.PhenoAge.calculatePhenoAge(valuesForLowestPhenoAge);
-                    } else {
-                        lowestPhenoAge = chronologicalAgeNow; // no complete data → neutral (no reduction/acceleration)
-                    }
-                }
-
-                // Calculate the age reduction
-                const ageReduction = phenoRankResult ? phenoRankResult.bio - phenoRankResult.chrono : 0;
-                const biologicalAgePercent = lowestPhenoAge / chronoAtLowestPhenoAge;
-                const ageReductionPercent = phenoRankResult?.chrono > 0 ? -100 * ageReduction / phenoRankResult.chrono : null;
-
-                // Lowest bortz age and bortz age reduction (only when submissions have full Bortz biomarkers)
-                let lowestBortzAge = null;
-                let chronoAtLowestBortzAge = null;
-                let bortzAgeReduction = null;
-                let bortzAgeReductionPercent = null;
-                let bestBortzValues = null;
-                let bortzRankResult = null;
-                if (window.BortzAge && typeof window.BortzAge.calculateBortzAge === 'function') {
-                    let bortzMin = Infinity;
-                    let chronoAtBortzMin = null;
-                    draws.forEach(({ entry, chrono: ageAtEntry }) => {
-                        if (!isCompleteBortzBiomarkerSet(entry)) return;
-                        const bortzValues = prepareBortzValues(entry, ageAtEntry);
-                        const bortzAge = window.BortzAge.calculateBortzAge(ageAtEntry, bortzValues);
-                        if (Number.isFinite(bortzAge) && (!bortzRankResult ||
-                            bortzAge - ageAtEntry < bortzRankResult.bio - bortzRankResult.chrono ||
-                            (bortzAge - ageAtEntry === bortzRankResult.bio - bortzRankResult.chrono && ageAtEntry < bortzRankResult.chrono))) {
-                            bortzRankResult = { bio: bortzAge, chrono: ageAtEntry };
-                        }
-                        if (Number.isFinite(bortzAge) && bortzAge < bortzMin) {
-                            bortzMin = bortzAge;
-                            chronoAtBortzMin = ageAtEntry;
-                            bestBortzValues = bortzValues;
-                        }
-                    });
-                    if (Number.isFinite(bortzMin) && chronoAtBortzMin != null) {
-                        lowestBortzAge = bortzMin;
-                        chronoAtLowestBortzAge = chronoAtBortzMin;
-                        bortzAgeReduction = bortzRankResult.bio - bortzRankResult.chrono;
-                        bortzAgeReductionPercent = bortzRankResult.chrono > 0 ? -100 * bortzAgeReduction / bortzRankResult.chrono : null;
-                    }
-                }
 
                 // Placements: [yesterday, last week, last month, last year]
                 // Store last month's rank (index 2). If missing or not a number, use null.
@@ -1521,20 +1420,20 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     crowdAge: crowdAge,
                     crowdCount: crowdCount,
                     crowdAgeReduction: crowdAgeReduction,
-                    lowestBortzAge: lowestBortzAge,
-                    chronoAtLowestBortzAge: chronoAtLowestBortzAge,
-                    bortzAgeReduction: bortzAgeReduction,
-                    bortzAgeReductionPercent: bortzAgeReductionPercent,
-                    lowestPhenoAge: lowestPhenoAge,
-                    hasPhenoRankData: Number.isFinite(lowestPhenoAge) && valuesForLowestPhenoAge != null,
-                    chronoAtLowestPhenoAge: chronoAtLowestPhenoAge,
-                    ageReduction: ageReduction,
-                    ageReductionPercent: ageReductionPercent,
-                    phenoPaceOfAging: biologicalAgePercent,
-                    bestBiomarkerValues: bestBiomarkerValues,
-                    bestBortzValues: bestBortzValues,
-                    phenoRankResult: phenoRankResult,
-                    bortzRankResult: bortzRankResult,
+                    lowestBortzAge: bortz.lowest?.bio ?? null,
+                    chronoAtLowestBortzAge: bortz.lowest?.chrono ?? null,
+                    bortzAgeReduction: bortz.reduction,
+                    bortzAgeReductionPercent: bortz.percent,
+                    lowestPhenoAge,
+                    hasPhenoRankData: pheno.ranked !== null,
+                    chronoAtLowestPhenoAge,
+                    ageReduction: pheno.reduction ?? 0,
+                    ageReductionPercent: pheno.percent,
+                    phenoPaceOfAging: chronoAtLowestPhenoAge > 0 ? lowestPhenoAge / chronoAtLowestPhenoAge : null,
+                    bestBiomarkerValues: bestPhenoMarkers(draws, chronologicalAgeNow),
+                    bestBortzValues: bortz.lowest?.values ?? null,
+                    phenoRankResult: pheno.ranked,
+                    bortzRankResult: bortz.ranked,
                     personalLink: athlete.PersonalLink,
                     profilePic: athlete.ProfilePic,
                     profilePicThumb: athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb || athlete.ProfilePic,
@@ -1546,7 +1445,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     division: athlete.Division,
                     generation: generation,
                     exclusiveLeague: athlete.ExclusiveLeague,
-                    submissionCount: submissionCount,
+                    submissionCount: draws.filter(draw => draw.complete).length,
                     phenoAgeImprovement: Number.isFinite(athlete.PhenoAgeImprovementFromWorst)
                         ? athlete.PhenoAgeImprovementFromWorst
                         : null,
@@ -7634,19 +7533,6 @@ function setModalBadgeExplainer(shelf, item) {
     modalBadgeExplainerObserver.observe(item);
 }
 
-function datedBiomarkers(athlete, dob) {
-    const draws = [];
-    for (const entry of Array.isArray(athlete.Biomarkers) ? athlete.Biomarkers : []) {
-        const day = window.biomarkerTestDay(entry?.Date);
-        if (!day) continue;
-        // calculateAgeAtDate reads local calendar fields for both inputs.
-        const date = new Date(day + 'T00:00:00');
-        if (date < dob) continue;
-        draws.push({ entry, day, chrono: window.calculateAgeAtDate(dob, date) });
-    }
-    return draws;
-}
-
 // Keep raw chart units separate from the clock inputs. Bortz derives two
 // absolute counts from the panel's WBC and the reported percentages.
 const resultBiomarkers = {
@@ -7683,7 +7569,7 @@ function buildBiomarkerHistory(fullAthleteData) {
         fullAthleteData.DateOfBirth.Day
     );
 
-    const chartData = datedBiomarkers(fullAthleteData, dob)
+    const chartData = scoreBloodDraws(fullAthleteData, dob)
         .filter(({ entry }) => resultFields.some(field => isBiomarkerHistoryValue(entry[field])))
         .sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
 
@@ -7696,8 +7582,12 @@ function buildBiomarkerHistory(fullAthleteData) {
     const clockResults = { pheno: [], bortz: [] };
     const crpUpperBounds = new Set();
 
-    chartData.forEach(({ entry, day, chrono: chronoAgeAtEntry }) => {
-        chronologicalAges.push(chronoAgeAtEntry);
+    for (const { entry, day, chrono, pheno, bortz } of chartData) {
+        chronologicalAges.push(chrono);
+        phenoAges.push(pheno?.bio ?? null);
+        bortzAges.push(bortz?.bio ?? null);
+        if (pheno) clockResults.pheno.push(pheno);
+        if (bortz) clockResults.bortz.push(bortz);
 
         const report = fullAthleteData.CrpReports?.[entry.Date];
         if (typeof report === 'string') {
@@ -7707,30 +7597,7 @@ function buildBiomarkerHistory(fullAthleteData) {
                 if (mgL > 0 && Math.abs(mgL - entry.CrpMgL) <= mgL * 1e-14) crpUpperBounds.add(day);
             }
         }
-
-        let phenoAge = null;
-        if (isCompleteBiomarkerSet(entry)) {
-            const biomarkerValues = prepareBiomarkerValues(entry, chronoAgeAtEntry);
-            const computed = window.PhenoAge.calculatePhenoAge(biomarkerValues);
-            if (Number.isFinite(computed)) {
-                phenoAge = computed;
-                clockResults.pheno.push({ date: day, bio: computed, chrono: chronoAgeAtEntry, values: biomarkerValues });
-            }
-        }
-        phenoAges.push(phenoAge);
-
-        // Bortz Age (when full Bortz set available)
-        let bortzAge = null;
-        if (window.BortzAge && typeof window.BortzAge.calculateBortzAge === 'function' && isCompleteBortzBiomarkerSet(entry)) {
-            const bortzValues = prepareBortzValues(entry, chronoAgeAtEntry);
-            const computed = window.BortzAge.calculateBortzAge(chronoAgeAtEntry, bortzValues);
-            if (Number.isFinite(computed)) {
-                bortzAge = computed;
-                clockResults.bortz.push({ date: day, bio: computed, chrono: chronoAgeAtEntry, values: bortzValues });
-            }
-        }
-        bortzAges.push(bortzAge);
-    });
+    }
 
     return { labels, phenoAges, bortzAges, chronologicalAges, biomarkersRaw, clockResults, crpUpperBounds,
         athleteKey: normalizeAthleteSlugForLookup(fullAthleteData.AthleteSlug || fullAthleteData.Name),
