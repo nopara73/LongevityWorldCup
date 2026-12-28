@@ -63,7 +63,7 @@ public class XDailyPostJob : IJob
             return;
         }
 
-        _events.SetAthletesForX(_athletes.GetAthletesForX());
+        _xEvents.SetDirectory(_athletes.GetSocialDirectory());
         var pending = _athletes.ReadPublishedEvents(() => _events.GetPendingXEvents());
         var freshCutoff = DateTime.UtcNow.AddDays(-7);
         var skippedEvents = new List<(string Id, SocialEventSkipReason Reason)>();

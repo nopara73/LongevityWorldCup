@@ -67,14 +67,16 @@ public sealed class AthleteMediaBrowserTests(
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator(".am-shelf [data-filter=listen]")).ToHaveAttributeAsync("aria-pressed", "true");
 
-        // Forward should read the audio story even though the shelf now has more rows.
         var all = page.Locator(".am-shelf [data-filter=all]");
         await all.ClickAsync();
+        // Forward reopens just the audio story after site data is cleared, even on a larger shelf.
+        await page.EvaluateAsync("localStorage.clear()");
         await page.GoForwardAsync();
         await Assertions.Expect(page.Locator(".am-detail .am-type")).ToHaveTextAsync("audio");
         await page.GoBackAsync();
         await Assertions.Expect(all).ToBeVisibleAsync();
         await Assertions.Expect(all).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(page.Locator(".am-items [data-viewed]")).ToHaveCountAsync(1);
     }
 
     [Fact]
@@ -87,12 +89,14 @@ public sealed class AthleteMediaBrowserTests(
         {
             Json = titles.Select(title => new
             {
+                id = title.ToLowerInvariant(),
                 title,
                 source = "Test",
                 format = "article",
                 kind = "read",
                 credits = new { martin_helstab = "by" },
-                url = $"https://example.org/{title}"
+                // Changing the original link must not make the story new again.
+                url = $"https://example.org/edition-{titles.Length}/{title}"
             }).ToArray()
         }));
 
@@ -159,6 +163,9 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(manual).ToBeFocusedAsync();
         Assert.True(await manual.EvaluateAsync<bool>("e => e.selectionStart === 0 && e.selectionEnd === e.value.length"));
         Assert.EndsWith("/stories#story/inside-maxs-protocol", await manual.InputValueAsync());
+        await manual.PressAsync("ArrowRight");
+        await Assertions.Expect(manual).ToBeFocusedAsync();
+        Assert.True(await manual.EvaluateAsync<bool>("e => e.selectionStart === e.value.length"));
     }
 
     [Fact]
@@ -206,6 +213,41 @@ public sealed class AthleteMediaBrowserTests(
         await page.Locator("#am-selection .am-circle").ClickAsync();
         await Assertions.Expect(search).ToHaveValueAsync("helstab");
         await Assertions.Expect(page.Locator("#am-results a")).ToHaveCountAsync(1);
+    }
+
+    [Fact]
+    public async Task ReloadKeepsTheLinkedStoryEvenWhenItsNewTitleNoLongerMatchesTheSearch()
+    {
+        await using var context = await ContextAsync(390);
+        var page = await context.NewPageAsync();
+        var title = "Original";
+        await page.RouteAsync("**/assets/athlete-media.json*", route => route.FulfillAsync(new()
+        {
+            Json = new[]
+            {
+                new
+                {
+                    id = "report", title, source = "Test", format = "article", kind = "read",
+                    credits = new { martin_helstab = "by" }, url = "https://example.org/report"
+                }
+            }
+        }));
+
+        await page.GotoAsync("/stories");
+        var search = page.Locator(".am-search input");
+        var heading = page.Locator(".am-detail h2");
+        await search.FillAsync("Original");
+        await page.Locator(".am-card").TapAsync();
+        await Assertions.Expect(heading).ToHaveTextAsync("Original");
+
+        title = "Revised";
+        await page.ReloadAsync();
+        await Assertions.Expect(heading).ToHaveTextAsync("Revised");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(heading).ToHaveCountAsync(0);
+        await Assertions.Expect(search).ToHaveValueAsync("Original");
+        await page.GoForwardAsync();
+        await Assertions.Expect(heading).ToHaveTextAsync("Revised");
     }
 
     [Fact]

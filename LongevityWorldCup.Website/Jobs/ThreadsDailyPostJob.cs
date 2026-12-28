@@ -39,7 +39,7 @@ public class ThreadsDailyPostJob : IJob
         _logger.LogInformation("ThreadsDailyPostJob {ts}", DateTime.UtcNow);
         await _threadsEvents.EnsureAccessTokenFreshAsync(cancellationToken);
 
-        _events.SetAthletesForX(_athletes.GetAthletesForX());
+        _threadsEvents.SetDirectory(_athletes.GetSocialDirectory());
         var pending = _athletes.ReadPublishedEvents(() => _events.GetPendingThreadsEvents());
         var freshCutoff = DateTime.UtcNow.AddDays(-7);
         var skippedEvents = new List<(string Id, SocialEventSkipReason Reason)>();

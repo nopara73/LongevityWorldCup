@@ -747,7 +747,7 @@
                             <input type="date" id="blood-draw-date" name="blood-draw-date" required aria-required="true" aria-label="Blood draw date" max="" onchange="calculateResultIfResultAlreadyCalculated()" autocomplete="off">
                             <span class="blood-draw-relative-label" aria-hidden="true" hidden></span>
                         </div>
-                        <span class="bioage-cal is-empty" aria-hidden="true"></span>
+                        <label class="bioage-cal is-empty" for="blood-draw-date" aria-hidden="true"></label>
                     </fieldset>
                     <div id="lwcStepOneActions" class="lwc-step-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body:not(.bioage-result-ready)">
                         <button type="button" id="lwcToStep2Btn" class="option-button green flow-action" aria-label="Continue to biomarkers">
@@ -771,10 +771,10 @@
                         <legend><i class="fas fa-virus category-icon" aria-hidden="true"></i>Immune</legend>
                         <!-- White Blood Cell Count (from pheno age page) -->
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">
+                            <label class="biomarker-card-header" for="wbc">
                                 White blood cell count (WBC)
                                 <span class="toggle-icon" aria-hidden="true"></span>
-                            </div>
+                            </label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="wbc" name="wbc" required aria-required="true" aria-label="White blood cell count (WBC)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -788,7 +788,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Lymphocytes <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="lymphocyte_percentage">Lymphocytes <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="lymphocyte_percentage" name="lymphocyte_percentage" required aria-required="true" aria-label="Lymphocytes" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -803,7 +803,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Neutrophils <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="neutrophil_percentage">Neutrophils <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="neutrophil_percentage" name="neutrophil_percentage" required aria-required="true" aria-label="Neutrophils" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -818,7 +818,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Monocytes <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="monocyte_percentage">Monocytes <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="monocyte_percentage" name="monocyte_percentage" required aria-required="true" aria-label="Monocytes" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -833,7 +833,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Red blood cell count (RBC) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="rbc">Red blood cell count (RBC) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="rbc" name="rbc" required aria-required="true" aria-label="Red blood cell count (RBC)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -847,7 +847,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Mean corpuscular volume (MCV) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="mcv">Mean corpuscular volume (MCV) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="mcv" name="mcv" required aria-required="true" aria-label="Mean corpuscular volume (MCV)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -860,7 +860,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Mean corpuscular hemoglobin (MCH) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="mch">Mean corpuscular hemoglobin (MCH) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="mch" name="mch" required aria-required="true" aria-label="Mean corpuscular hemoglobin (MCH)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -873,7 +873,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Red cell distribution width (RDW, RDW-CV) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="rdw">Red cell distribution width (RDW, RDW-CV) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="rdw" name="rdw" required aria-required="true" aria-label="Red cell distribution width (RDW, RDW-CV)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -889,7 +889,7 @@
                     <fieldset>
                         <legend><i class="fas fa-droplet category-icon" aria-hidden="true"></i>Liver</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Albumin <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="albumin">Albumin <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="albumin" name="albumin" required aria-required="true" aria-label="Albumin" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -903,7 +903,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Alanine aminotransferase (ALT, ALAT) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="alt">Alanine aminotransferase (ALT, ALAT) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="alt" name="alt" required aria-required="true" aria-label="Alanine aminotransferase (ALT, ALAT)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -917,7 +917,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Alkaline phosphatase (ALP) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="alp">Alkaline phosphatase (ALP) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="alp" name="alp" required aria-required="true" aria-label="Alkaline phosphatase (ALP)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -931,7 +931,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Gamma-glutamyl transferase (GGT) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="ggt">Gamma-glutamyl transferase (GGT) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="ggt" name="ggt" required aria-required="true" aria-label="Gamma-glutamyl transferase (GGT)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -948,7 +948,7 @@
                     <fieldset>
                         <legend><i class="fas fa-toilet category-icon" aria-hidden="true"></i>Kidney</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Urea/BUN <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="urea">Urea/BUN <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="urea" name="urea" required aria-required="true" aria-label="Urea or blood urea nitrogen (BUN)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -963,7 +963,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Creatinine <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="creatinine">Creatinine <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="creatinine" name="creatinine" required aria-required="true" aria-label="Creatinine" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -977,7 +977,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Cystatin C <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="cystatin_c">Cystatin C <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="cystatin_c" name="cystatin_c" required aria-required="true" aria-label="Cystatin C" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -994,7 +994,7 @@
                     <fieldset>
                         <legend><i class="fas fa-fire category-icon" aria-hidden="true"></i>Metabolism</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Glucose <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="glucose">Glucose <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="glucose" name="glucose" required aria-required="true" aria-label="Glucose" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1008,7 +1008,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Hemoglobin A1c (HbA1c) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="hba1c">Hemoglobin A1c (HbA1c) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="hba1c" name="hba1c" required aria-required="true" aria-label="Hemoglobin A1c (HbA1c)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1024,7 +1024,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Total cholesterol <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="cholesterol">Total cholesterol <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="cholesterol" name="cholesterol" required aria-required="true" aria-label="Total cholesterol" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1038,7 +1038,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Apolipoprotein A1 (ApoA1) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="apoa1">Apolipoprotein A1 (ApoA1) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="apoa1" name="apoa1" required aria-required="true" aria-label="Apolipoprotein A1 (ApoA1)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1055,7 +1055,7 @@
                     <fieldset>
                         <legend><i class="fas fa-temperature-three-quarters category-icon" aria-hidden="true"></i>Inflammation</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">C-reactive protein (CRP) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="crp">C-reactive protein (CRP) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="crp" name="crp" required aria-required="true" aria-label="C-reactive protein (CRP)" aria-describedby="crp-entry-help crp-score-note" inputmode="text" autocapitalize="none" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1074,7 +1074,7 @@
                     <fieldset>
                         <legend><i class="fas fa-capsules category-icon" aria-hidden="true"></i>Hormones</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Sex hormone-binding globulin (SHBG) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="shbg">Sex hormone-binding globulin (SHBG) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="shbg" name="shbg" required aria-required="true" aria-label="Sex hormone-binding globulin (SHBG)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1088,7 +1088,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Vitamin D (25-OH) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="vitamin_d">Vitamin D (25-OH) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="vitamin_d" name="vitamin_d" required aria-required="true" aria-label="Vitamin D (25-OH)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">

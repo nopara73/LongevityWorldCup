@@ -6,7 +6,12 @@
     const rail = document.querySelector('.event-pulse-rail');
     const page = calendar.closest('main');
     const wide = matchMedia('(min-width: 1280px)');
-    const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', calendar: 'gregory', timeZone: 'UTC' });
+    const dateFormat = options => new Intl.DateTimeFormat(undefined, { ...options, calendar: 'gregory', timeZone: 'UTC' });
+    const formatter = dateFormat({ dateStyle: 'full' });
+    const dayLabel = dateFormat({ weekday: 'short', month: 'short', day: 'numeric' });
+    const dayNumberLabel = new Intl.NumberFormat();
+    const monthLabel = dateFormat({ month: 'short' });
+    const railLabel = dateFormat({ month: 'long' });
     const years = document.createElement('div');
     years.className = 'event-pulse-years';
     calendar.appendChild(years);
@@ -88,6 +93,66 @@
         return block;
     }
 
+    // The first few weeks have room for dates beside the squares.
+    // Keep all seven cells per week for focus, navigation and the rail.
+    function labelShortYear(block) {
+        const weeks = block.weeks.size;
+        const month = day => new Date(day * dayMs).getUTCMonth();
+        if (weeks > 5 || (weeks > 1 && month(block.from) !== month(block.to))) {
+            delete block.element.dataset.dated;
+            return;
+        }
+        const heading = weeks === 1 ? '' : railLabel.format(block.from * dayMs);
+        const changed = block.element.dataset.dated !== heading;
+        if (changed) block.element.dataset.dated = heading;
+        for (let day = block.from; day <= block.to; day++) {
+            const start = monday(day);
+            const cell = block.weeks.get(start).children[day - start];
+            if (!changed && cell.dataset.label) continue;
+            const date = new Date(day * dayMs);
+            cell.dataset.label = weeks === 1 ? dayLabel.format(date) : dayNumberLabel.format(date.getUTCDate());
+        }
+    }
+
+    // The card reads across, the rail down from the most recent week.
+    // Label a month at the leading edge of its run in each orientation.
+    function labelMonths(block, from, to) {
+        const months = [];
+        for (let start = monday(from); start <= to; start += 7) {
+            const week = block.weeks.get(start);
+            const end = new Date(Math.min(start + 6, to) * dayMs);
+            let run = months.at(-1);
+            if (!run || run.date.getUTCMonth() !== end.getUTCMonth()) {
+                run = { date: end, name: monthLabel.format(end), first: week, count: 0 };
+                months.push(run);
+            }
+            run.last = week;
+            run.count++;
+            delete week.dataset.month;
+            delete week.dataset.latest;
+            delete week.dataset.compact;
+        }
+        for (const { date, last } of months) last.dataset.latest = railLabel.format(date);
+
+        // Omit a short opening fragment. The newest month can borrow
+        // space from its neighbour by aligning to the right.
+        if (months.length > 1 && (months[0].count < 3 || block.weeks.size < 5)) months.shift();
+        const latest = months.at(-1);
+        const previous = months.at(-2);
+        if (latest.count < 3) {
+            if (previous) latest.count = previous.count = (previous.count + latest.count) / 2;
+            else latest.count = block.weeks.size;
+        }
+        // Narrow weeks can fit month numbers even in locales with long abbreviations.
+        // Use the same scale along the whole row.
+        const compact = months.some(({ name, count }) => count < 3.5 && name.length > 4);
+        for (const { date, name, first, count } of months) {
+            first.dataset.month = name;
+            if (compact) first.dataset.compact = dayNumberLabel.format(date.getUTCMonth() + 1);
+            first.style.setProperty('--pulse-month-weeks', count);
+        }
+    }
+
     // Midnight and backfills change the ends of a year. Keep the other weeks,
     // and any focused day in them, attached.
     function fillYear(block, first, last) {
@@ -120,6 +185,7 @@
                 else week.appendChild(replacement);
             }
         }
+        labelMonths(block, from, to);
         block.from = from;
         block.to = to;
     }
@@ -155,7 +221,15 @@
         // The title card keeps its height while the calendar is out, so the page never shifts.
         if (calendar.parentElement === slot && parent === drop) slot.style.minHeight = `${slot.offsetHeight}px`;
         if (parent !== drop) slot.style.removeProperty('min-height');
+        // The rail grows with the year. Keep its year buttons at the top,
+        // in visual and keyboard order, even with only one week of dates.
+        if (parent === rail) calendar.prepend(years);
+        else if (calendar.parentElement === rail) {
+            calendar.append(years);
+            grid.style.removeProperty('max-height');
+        }
         parent.appendChild(calendar);
+        fitRail();
         focus?.focus({ preventScroll: true });
         if (parent !== drop) bringIntoView(tabStop);
     }
@@ -208,7 +282,20 @@
         }
     }
 
+    // Keep the year controls and the selected day together as the
+    // header or footer comes into view. Size just the scrollable weeks
+    // so the rest of the calendar doesn't need restyling on every scroll.
+    function fitRail() {
+        if (!wide.matches || calendar.hidden) return;
+        const { top, bottom } = rail.getBoundingClientRect();
+        const start = Math.max(top, parseFloat(getComputedStyle(calendar).top));
+        const frame = calendar.offsetHeight - grid.offsetHeight;
+        const room = Math.floor(Math.min(bottom, innerHeight) - start) - frame;
+        grid.style.maxHeight = `calc(${room}px - .75rem)`;
+    }
+
     function setReadingDay(key, inFeed = true) {
+        fitRail();
         const entry = entries.get(key);
         const cell = entry?.cell || null;
         if (cell === currentCell && inFeed === readingInFeed) return;
@@ -417,11 +504,13 @@
             if (!block.latest || entry.day > block.latest.day) block.latest = entry;
         }
         entries = next;
+        for (const block of blocks.values()) labelShortYear(block);
         if (dropBand && (!dropBand.isConnected || !next.size)) closeDrop();
         calendar.toggleAttribute('hidden', !next.size);
         slot.toggleAttribute('hidden', !next.size);
         slot.removeAttribute('data-waiting');
         rail.removeAttribute('data-waiting');
+        fitRail();
         if (!shown && next.size) openYear(blocks.get(yearOf(last)));
         if (!tabStop?.isConnected) setTabStop(shown?.latest?.cell || null);
         if (focus && !focus.isConnected) (tabStop || shown?.button)?.focus({ preventScroll: true });
@@ -473,8 +562,8 @@
         const fromBand = !!dropBand;
         closeDrop();
         const request = ++jump;
-        await revealRow(entry.row, () => request === jump);
-        if (request !== jump || !entry.row.isConnected) return;
+        const ready = await revealRow(entry.row, () => request === jump);
+        if (!ready || request !== jump || !entry.row.isConnected) return;
         if (fromBand) {
             const target = entry.row.querySelector('a[href], button:not([disabled])') || entry.row;
             if (target === entry.row) target.tabIndex = -1;

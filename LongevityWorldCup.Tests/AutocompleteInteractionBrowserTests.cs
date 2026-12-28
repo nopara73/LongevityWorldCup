@@ -34,6 +34,13 @@ public sealed class AutocompleteInteractionBrowserTests(
             """, action);
 
         await input.PressAsync("ArrowDown");
+        // The keyboard can still own these keys just after compositionend.
+        Assert.True(await input.EvaluateAsync<bool>("""
+            input => ['ArrowDown', 'Enter'].every(key =>
+                input.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode: 229, bubbles: true, cancelable: true })))
+            """));
+        Assert.Equal("United", await input.InputValueAsync());
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.__autocompleteActionClicks"));
         await input.PressAsync("Enter");
 
         Assert.Equal("United Kingdom", await input.InputValueAsync());

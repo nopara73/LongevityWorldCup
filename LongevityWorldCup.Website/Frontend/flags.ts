@@ -234,8 +234,10 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         let glider: HTMLSpanElement | null = null;
         let currentFocus = -1;
         let wantsSuggestions = false;
+        let composing = false;
         let clearanceFrame = 0;
         const geometryObserver = new ResizeObserver(resizeList);
+        let flagObserver: IntersectionObserver | undefined;
         input.setAttribute("role", "combobox");
         input.setAttribute("aria-autocomplete", "list");
         input.setAttribute("aria-controls", listId);
@@ -260,6 +262,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         }
 
         function syncSlot(): void {
+            if (composing) return;
             const value = getCanonicalFlagName(input.value);
             const code = getFlagIconCode(value);
             const key = code ? "flag:" + code : value ? "mono:" + normalizeFlagKey(value).charAt(0) : "";
@@ -296,16 +299,21 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 set(next: string) { set.call(this, next); syncSlot(); }
             });
         }
-        input.addEventListener("input", syncSlot);
         input.addEventListener("change", syncSlot);
         // Native autofill/history restoration can bypass the instance setter.
-        window.addEventListener("pageshow", () => { syncSlot(); placeSlot(); });
+        window.addEventListener("pageshow", event => {
+            if (event.persisted) composing = false;
+            syncSlot();
+            placeSlot();
+        });
         new ResizeObserver(placeSlot).observe(input);
         if (input.parentElement) new ResizeObserver(placeSlot).observe(input.parentElement);
         syncSlot();
         placeSlot();
 
         function close(): void {
+            flagObserver?.disconnect();
+            flagObserver = undefined;
             geometryObserver.disconnect();
             if (clearanceFrame) window.cancelAnimationFrame(clearanceFrame);
             clearanceFrame = 0;
@@ -516,6 +524,19 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             }
             const activeList = list!;
             activeList.style.height = "";
+            // Keep the whole list searchable. Load the first screen immediately,
+            // then fetch flags up to two more screens ahead of a scroll.
+            const initialRows = 6;
+            flagObserver?.disconnect();
+            if (matches.length > initialRows && typeof IntersectionObserver === "function") {
+                flagObserver ??= new IntersectionObserver((entries, observer) => {
+                    for (const entry of entries) {
+                        if (!entry.isIntersecting) continue;
+                        entry.target.classList.remove("lwc-flag-pending");
+                        observer.unobserve(entry.target);
+                    }
+                }, { root: activeList, rootMargin: "440px 0px" });
+            }
             const busiest = Math.max(1, ...available.map(option => option.count));
             matches.forEach((option, index) => {
                 const item = document.createElement("div");
@@ -528,6 +549,10 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 item.innerHTML = renderFlagTile(option.name)
                     + `<span class="lwc-flag-name">${renderHighlightedFlagName(getCanonicalFlagName(option.name), query)}</span>`
                     + (option.count > 0 ? `<span class="lwc-flag-share" aria-hidden="true"></span>` : "");
+                if (flagObserver && index >= initialRows) {
+                    item.classList.add("lwc-flag-pending");
+                    flagObserver.observe(item);
+                }
                 item.addEventListener("mousedown", event => {
                     event.preventDefault();
                     const tileBox = item.querySelector(".lwc-flag-tile")?.getBoundingClientRect();
@@ -557,20 +582,40 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         }
 
         function open(): void {
+            if (composing) return;
             wantsSuggestions = true;
             render();
         }
 
         input.addEventListener("focus", open);
+        // Keep the last committed flag while the keyboard is choosing a character.
+        function startComposition(): void {
+            if (composing) return;
+            composing = true;
+            dismiss();
+        }
+        function finishComposition(): void {
+            if (!composing) return;
+            composing = false;
+            syncSlot();
+        }
+        input.addEventListener("compositionstart", startComposition);
         input.addEventListener("input", event => {
-            if (!(event instanceof InputEvent && event.isComposing)) open();
+            if (event instanceof InputEvent && event.isComposing) startComposition();
+            if (composing) return;
+            syncSlot();
+            open();
         });
         input.addEventListener("compositionend", () => {
+            finishComposition();
             if (document.activeElement === input) open();
         });
-        input.addEventListener("blur", dismiss);
+        input.addEventListener("blur", () => {
+            finishComposition();
+            dismiss();
+        });
         input.addEventListener("keydown", event => {
-            if (event.isComposing) return;
+            if (composing || event.isComposing || event.keyCode === 229) return;
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 if (!list) open();
                 if (!list) return;

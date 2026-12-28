@@ -129,6 +129,11 @@ input.lwc-flag-input.lwc-flag-input--landed {
     box-shadow: none;
 }
 
+/* Reveal a keyboard jump immediately, even before the scroll is observed. */
+.lwc-flag-pending:not(.autocomplete-active) .fi {
+    background-image: none;
+}
+
 .autocomplete-items.lwc-flag-suggestions .autocomplete-item .lwc-flag-tile {
     margin: 0;
     transition: transform 200ms var(--lwc-ease-pop, ease-out);

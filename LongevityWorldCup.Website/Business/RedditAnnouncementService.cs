@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using LongevityWorldCup.Website.Tools;
 
@@ -81,12 +80,9 @@ public sealed class RedditAnnouncementService(
         var item = candidate.Event;
         var subject = Subject(item);
         if (subject is not null && deliveries.IsSubjectOnCooldown(SocialDeliveryStore.Reddit, subject, now)) return null;
-        var snapshot = athletes.GetAthletesForX();
-        var names = snapshot.ToDictionary(x => x.Slug, x => x.Name, StringComparer.OrdinalIgnoreCase);
-        string ResolveName(string slug) => names.TryGetValue(slug, out var name) && !string.IsNullOrWhiteSpace(name)
-            ? name : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(slug.Replace('_', ' ').Replace('-', ' '));
-        var ordinaryText = item.Type == EventType.CustomEvent ? "" : RedditPost.BuildLeaderText(item, snapshot) ?? "";
-        var request = RedditPost.Build(item, ordinaryText, ResolveName);
+        var directory = athletes.GetSocialDirectory();
+        var ordinaryText = item.Type == EventType.CustomEvent ? "" : RedditPost.BuildLeaderText(item, directory.Athletes) ?? "";
+        var request = RedditPost.Build(item, ordinaryText, directory.DisplayName);
         if (request is null)
         {
             reddit.SkipUnstarted(item.Id, nameof(SocialEventSkipReason.EmptyMessage), now);

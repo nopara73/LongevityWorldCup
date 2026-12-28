@@ -123,16 +123,11 @@ interface PlayAthleteFlowApi {
 
 interface LwcFlowActionDockApi {
     refreshNow?: (() => void) | undefined;
-    ensureClear?: ((element: Element | null | undefined, options?: {
-        feedback?: HTMLElement;
-        followingVisibleSiblingCount?: number;
-        includeNextVisibleSibling?: boolean;
-        margin?: number;
-        behavior?: ScrollBehavior;
-    }) => void) | undefined;
+    ensureClear?: ((element: Element | null | undefined, options?: FlowActionDockEnsureClearOptions) => void) | undefined;
 }
 
 interface Window {
+    LwcStickyProgress?: { refresh(): void };
     resolveRememberedAthlete(athletes: PlayAthlete[]): PlayAthlete | null;
     persistSelectedAthlete(athlete: PlayAthlete | null, source?: 'apply' | 'play'): boolean;
     modulesReady?: Promise<unknown[]>;

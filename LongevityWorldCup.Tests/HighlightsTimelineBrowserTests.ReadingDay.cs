@@ -43,6 +43,16 @@ public sealed partial class HighlightsTimelineBrowserTests
         await page.SetViewportSizeAsync(width == 390 ? 1440 : 390, 900);
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         await AssertReadingDayAsync(page, "reading-12");
+
+        // Text can grow at the same width while a scroll update is queued.
+        await page.EvaluateAsync("""
+            () => {
+                requestAnimationFrame(() => { document.documentElement.style.fontSize = '125%'; });
+                window.dispatchEvent(new Event('scroll'));
+            }
+            """);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await AssertReadingDayAsync(page, "reading-12");
         Assert.InRange(await story.EvaluateAsync<double>("""
             row => {
                 const band = row.parentElement.querySelector('.events-month-row');

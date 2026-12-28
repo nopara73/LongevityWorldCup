@@ -28,10 +28,11 @@ interface Window {
     // browser own its open picker, as it does for native select popups, before
     // a containing dialog's Escape handler, focus trap or shortcuts can act.
     document.addEventListener("keydown", event => {
-        // Escape belongs to the input method while choosing a character.
-        // A native search field can otherwise clear the committed prefix too.
-        if ((event.isComposing || event.keyCode === 229) && event.key === "Escape" && event.target instanceof HTMLInputElement) {
-            if (event.target.type === "search") event.preventDefault();
+        // Keep form shortcuts out of the input method's Enter and Escape.
+        // A search field can also clear the committed prefix on Escape.
+        if ((event.isComposing || event.keyCode === 229) && event.target instanceof HTMLInputElement
+            && (event.key === "Enter" || event.key === "Escape")) {
+            if (event.key === "Escape" && event.target.type === "search") event.preventDefault();
             event.stopPropagation();
             return;
         }

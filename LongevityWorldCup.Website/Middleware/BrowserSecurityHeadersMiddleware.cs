@@ -6,13 +6,13 @@ public sealed class BrowserSecurityHeadersMiddleware(RequestDelegate next)
         "default-src 'self'; " +
         "base-uri 'self'; " +
         "object-src 'none'; " +
-        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://www.googletagmanager.com; " +
-        "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; " +
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.googletagmanager.com; " +
+        "style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data: blob: https:; " +
-        "font-src 'self' data: https://cdnjs.cloudflare.com; " +
+        "font-src 'self' data:; " +
         "connect-src 'self' https:; " +
         "media-src 'self' data: blob: https:; " +
-        "worker-src 'self' blob: https://cdnjs.cloudflare.com; " +
+        "worker-src 'self' blob:; " +
         "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; " +
         "frame-ancestors 'self'; " +
         "form-action 'self'; " +

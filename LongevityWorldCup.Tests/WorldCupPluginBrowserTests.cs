@@ -426,6 +426,8 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
         await page.Locator("#file").SetInputFilesAsync(await TallReportAsync(page));
         var stage = page.Locator(".proof-edit-stage");
+        // The stage is mounted while the page decodes. It takes focus once it can accept Enter.
+        await Assertions.Expect(stage).ToBeFocusedAsync();
         await stage.PressAsync("Enter");
         await stage.PressAsync("Alt+ArrowRight");
         var unchanged = await stage.EvaluateAsync<bool>("""

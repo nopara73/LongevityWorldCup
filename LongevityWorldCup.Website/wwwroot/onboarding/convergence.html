@@ -98,7 +98,9 @@
         }
 
         .lwc-flag-suggestions--inline {
-            position: static;
+            /* An inline list already follows the input. A percentage offset in the
+               short desktop grid would move it down again by its own row height. */
+            top: auto;
             /* Keep the focused field visible above the list at enlarged text sizes. */
             max-height: min(14rem, 42vh, max(48px, calc(100dvh - var(--flow-action-dock-height, 0px) - 6rem)));
         }
@@ -724,6 +726,9 @@
                 #inputForm #personalDetails {
                     display: grid;
                     grid-template-columns: repeat(3, minmax(0, 1fr));
+                    /* Let the suggestions grow below the input row so the name
+                       check and any feedback stay with their fields. */
+                    grid-template-rows: auto auto 1fr;
                     grid-template-areas:
                         "name-label division-label flag-label"
                         "name-input division-input flag-input"
@@ -1187,7 +1192,7 @@
     
                 <p id="applicationDraftStatus" role="status" hidden></p>
                 <div class="options-container convergence-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5">
-                    <button type="button" class="option-button green flow-action" id="nextButton" aria-label="Proceed to the next stage" disabled>
+                    <button type="button" class="option-button green flow-action" id="nextButton" disabled>
                         <span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
                     </button>
                     <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" id="backButton">
@@ -1650,11 +1655,18 @@
                 currentStage = stage;
                 goToStage(stage);
             }
-            const field = document.getElementById(id);
-            field.focus();
-            // An open keyboard leaves little room: keep the reason above the actions.
-            window.LwcFlowActionDock?.ensureClear?.(field, { behavior: 'instant', feedback: document.getElementById(id + 'Error') });
+            focusApplicationField(id);
             return true;
+        }
+
+        function focusApplicationField(id) {
+            const field = document.getElementById(id);
+            field.focus({ preventScroll: true });
+            window.LwcFlowActionDock?.ensureClear?.(field, {
+                behavior: 'instant',
+                feedback: document.getElementById(id + 'Error'),
+                context: field.labels[0]
+            });
         }
 
         function clearStoredBiomarkerHandoff() {
@@ -2349,12 +2361,13 @@
                     target = cropButton.disabled ? document.querySelector('#croppingPart [role="dialog"]') : cropButton;
                 }
                 target?.focus({ preventScroll: true });
-                if (target?.id === 'uploadButton' || target?.id === 'uploadProofButton') {
-                    const feedback = document.getElementById(target.getAttribute('aria-describedby'));
-                    if (!feedback.hidden || stage === 4) {
-                        window.LwcFlowActionDock?.ensureClear?.(target, { behavior: 'instant', feedback });
-                    }
-                }
+                if (!target?.closest('main')) return; // The crop dialog has its own scroll area.
+                const feedbackId = stage === 2 ? 'whyCharCounter' : target.getAttribute('aria-describedby');
+                window.LwcFlowActionDock?.ensureClear?.(target, {
+                    behavior: 'instant',
+                    feedback: feedbackId && document.getElementById(feedbackId),
+                    context: document.getElementById(stage === 3 ? 'privacyDetails' : 'applicationStageTitle')
+                });
             }
         }
 
@@ -2483,6 +2496,14 @@
                     checkFormValidityStage1();
                 });
 
+            // The field is usable before either directory arrives. Keep the
+            // current query, including a decision to dismiss the list.
+            const input = document.getElementById('flag');
+            let flagOptions = [];
+            const flagAutocomplete = window.LwcFlags.bindAutocomplete(input, {
+                getOptions: () => flagOptions,
+                inline: true
+            });
             Promise.all([
                 fetch('/api/data/flags')
                     .then(response => response.ok ? response.json() : [])
@@ -2493,12 +2514,8 @@
                 athletesPromise
             ])
                 .then(([flags, athletes]) => {
-                    const flagOptions = window.LwcFlags.buildFlagOptions(flags, athletes);
-                    const input = document.getElementById('flag');
-                    window.LwcFlags.bindAutocomplete(input, {
-                        getOptions: () => flagOptions,
-                        inline: true
-                    });
+                    flagOptions = window.LwcFlags.buildFlagOptions(flags, athletes);
+                    flagAutocomplete.refresh();
                     if (!isFake && Array.isArray(athletes) && athletes.length) {
                         window.LwcBioAgeRankPreview?.bindFlagPreview(
                             input, document.getElementById('flagImpact'), flagOptions, athletes,
@@ -2561,14 +2578,26 @@
 
             applyProofInstructionCopy();
 
-            // Advance text fields with Enter while preserving each control's native activation.
+            // Leave native controls, flag selection and composing keyboards in charge of Enter.
             const inputForm = document.getElementById('inputForm');
             inputForm.addEventListener('keydown', function (e) {
-                if (e.key === 'Enter' && !e.defaultPrevented && !e.isComposing
-                    && !e.target.closest('button, a, textarea, select, input[type="file"], input[type="checkbox"], input[type="radio"], [role="button"]')) {
-                    e.preventDefault();                     // prevent native submit/newline
-                    document.getElementById('nextButton').click();
-                }
+                if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.keyCode === 229
+                    || !(e.target instanceof HTMLInputElement)) return;
+                const current = applicationFieldValidation.get(e.target.id);
+                if (!current) return;
+                e.preventDefault();
+                if (e.repeat || isApplicationSubmitting) return;
+
+                const next = document.getElementById('nextButton');
+                if (!next.disabled) return next.click();
+
+                // Explain a rejected answer. Move to an unanswered field quietly.
+                const missing = !current.validate() ? e.target.id : applicationDraftFields.find(id => {
+                    if (id === e.target.id || applicationFieldStages[id] !== currentStage) return false;
+                    const field = document.getElementById(id);
+                    return (field.required && !field.value.trim()) || !applicationFieldValidation.get(id).validate();
+                });
+                if (missing) focusApplicationField(missing);
             });
             window.LwcInitialView.complete();
             window.LwcApplyFeel?.callKitStops();

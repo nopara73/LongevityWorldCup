@@ -636,6 +636,9 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 }
 
 .bioageform.bioage-biomarker-entry-ready #lwc-step-2 > fieldset > legend {
+    /* Clearing a floating sticky legend in Firefox adds its scroll offset
+       to the space above the first row on each edit. */
+    float: none;
     margin-bottom: var(--lwc-space-2, 0.5rem);
 }
 
@@ -666,8 +669,10 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
     padding: 0.8rem var(--bioage-pad-x) 0;
     background: transparent;
     color: var(--lwc-ink, #17212b);
-    cursor: default !important;
-    pointer-events: none !important;
+    display: flex;
+    margin: 0;
+    cursor: text;
+    letter-spacing: inherit;
     font-size: 0.95rem;
     font-weight: 600;
     line-height: 1.4;
@@ -729,6 +734,8 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
 .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content .input-group input,
 .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content .input-group select {
+    /* Leave room for the pinned section and the name on native focus. */
+    scroll-margin-block-start: calc(44px + 2.5rem);
     min-width: 0 !important;
     width: 100% !important;
     min-height: 46px;
@@ -817,6 +824,7 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
 .crp-entry-note {
     margin: 0.4rem 0 0;
+    text-wrap: balance;
     color: var(--lwc-muted, #526373);
     font-size: var(--lwc-type-sm);
     line-height: 1.5;
@@ -828,15 +836,8 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 }
 
 #crp[data-crp-default] ~ #crpUnit,
-#crp-entry-help,
 #crp-score-note:empty {
     display: none;
-}
-
-/* The last row must keep its height while the lab result is being typed,
-   and once it is in: leaving the field must not move the result under a press. */
-.biomarker-card-content:has(#crp:focus, #crp:valid) #crp-entry-help {
-    display: block;
 }
 
 .bioage-biomarker-error {
@@ -971,6 +972,9 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
     .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-header,
     .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card.active .biomarker-card-header {
+        /* Align with the control even when a hint or error appears below it. */
+        align-self: start;
+        min-height: calc(46px + 1rem);
         padding: 0.6rem var(--lwc-space-4, 1rem) 0.6rem var(--bioage-pad-x);
         font-size: 1rem;
     }
@@ -1068,6 +1072,7 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
     .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-header,
     .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card.active .biomarker-card-header {
+        min-height: 0;
         padding: 0.8rem var(--bioage-pad-x) 0;
     }
 
@@ -1079,7 +1084,8 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
 @container bioage-form (max-width: 15rem) {
     /* Keep enlarged names and their status marks inside a narrow card. */
-    .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-header {
+    .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-header,
+    .bioageform.bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card.active .biomarker-card-header {
         display: block;
         padding-inline: 8px;
         overflow-wrap: anywhere;

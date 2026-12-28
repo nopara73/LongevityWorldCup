@@ -28,7 +28,7 @@ public class FacebookDailyPostJob : IJob
         cancellationToken.ThrowIfCancellationRequested();
 
         _logger.LogInformation("FacebookDailyPostJob {ts}", DateTime.UtcNow);
-        _facebookEvents.SetAthletesForFacebook(_athletes.GetAthletesForX());
+        _facebookEvents.SetDirectory(_athletes.GetSocialDirectory());
         var pending = _athletes.ReadPublishedEvents(() => _events.GetPendingFacebookEvents());
         var skippedEvents = new List<(string Id, SocialEventSkipReason Reason)>();
 

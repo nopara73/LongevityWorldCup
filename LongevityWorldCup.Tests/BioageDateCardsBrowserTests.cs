@@ -106,6 +106,15 @@ public sealed class BioageDateCardsBrowserTests(PlaywrightBrowserFixture browser
         await page.WaitForFunctionAsync("() => !!window.LwcBioageDates && !!document.querySelector('.bioage-cal-day')?.textContent");
         var after = await page.EvaluateAsync<int[]>(positions);
         for (var i = 0; i < before.Length; i++) Assert.InRange(Math.Abs(after[i] - before[i]), 0, 1);
+
+        // Either part of the calendar should activate the same native input.
+        var draw = page.Locator("#blood-draw-date");
+        await draw.EvaluateAsync("e => { e.openings = 0; e.showPicker = () => e.openings++; }");
+        if (width < 600) await page.Locator(".bioage-cal-day").TapAsync();
+        else await page.Locator(".bioage-cal-month").ClickAsync();
+        await Assertions.Expect(draw).ToBeFocusedAsync();
+        await Assertions.Expect(draw).ToHaveAccessibleNameAsync("Blood draw date");
+        Assert.Equal(1, await draw.EvaluateAsync<int>("e => e.openings"));
     }
 
     [Theory]
@@ -170,7 +179,7 @@ public sealed class BioageDateCardsBrowserTests(PlaywrightBrowserFixture browser
             }
             """);
         await Assertions.Expect(page.Locator(".bioage-cal-day")).ToHaveTextAsync("1");
-        Assert.Equal(0, await page.Locator(".bioage-cal").EvaluateAsync<int>("e => e.getAnimations().length"));
+        Assert.Equal(0, await page.Locator(".bioage-cal").EvaluateAsync<int>("e => e.getAnimations({ subtree: true }).length"));
         await page.Clock.RunForAsync(1000);
         await Assertions.Expect(page.Locator(".bioage-cal-day")).ToHaveTextAsync("1");
         await page.Locator("#blood-draw-date").FillAsync("");
@@ -179,7 +188,7 @@ public sealed class BioageDateCardsBrowserTests(PlaywrightBrowserFixture browser
         await page.Locator("#blood-draw-date").FillAsync("2024-02-29");
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         await Assertions.Expect(page.Locator(".bioage-cal-day")).ToHaveTextAsync("29");
-        Assert.Equal(0, await page.Locator(".bioage-cal").EvaluateAsync<int>("e => e.getAnimations().length"));
+        Assert.Equal(0, await page.Locator(".bioage-cal").EvaluateAsync<int>("e => e.getAnimations({ subtree: true }).length"));
     }
 
     [Theory]
