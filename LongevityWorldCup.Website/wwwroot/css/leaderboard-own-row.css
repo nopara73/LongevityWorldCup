@@ -53,6 +53,19 @@
     main[data-leaderboard-page="full"] #athleteLeaderboard:has(> table > tbody > tr.lb-own.is-laned[data-own-hold]) > .lb-lane {
         visibility: hidden;
     }
+    /* Focus and landings keep the row they bring clear of the held row:
+       rows after the athlete's place find it under the column heads, rows
+       before it find it at the lower edge (--lb-own-start/end include the
+       row's padding around its controls). */
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own ~ tr :is(a, button, [tabindex]) {
+        scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + var(--lb-focus-head-height, var(--leaderboard-head-height, 52px)) + 8px + var(--lb-own-start, 0px));
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own ~ tr[id^="rank-"] {
+        scroll-margin-top: calc(var(--board-head-height) + var(--rank-anchor-context, 4.5rem) + var(--lb-own-height, 0px));
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody:has(> tr.lb-own) > tr:not(.lb-own, .lb-own ~ tr) :is(a, button, [tabindex]) {
+        scroll-margin-block-end: calc(8px + var(--lb-own-end, 0px));
+    }
     /* The phone's rank rail keeps its marker in the column head; its jump
        marks end short of the held row (--lb-own-rail-*). */
     :root .lb-rail-track {

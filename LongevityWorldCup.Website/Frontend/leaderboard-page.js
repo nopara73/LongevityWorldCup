@@ -1112,7 +1112,7 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
     const box = row.getBoundingClientRect();
     const roomAbove = Math.max(0, document.documentElement.clientHeight - sitePadding - toolsHeight - headHeight - box.height);
     const contextHeight = previous ? Math.min(box.top - previous.getBoundingClientRect().top, roomAbove) : 0;
-    row.style.scrollMarginTop = `${toolsHeight + headHeight + contextHeight}px`;
+    row.style.scrollMarginTop = `${toolsHeight + headHeight + contextHeight + (window.LwcOwnRow?.clearance(row) ?? 0)}px`;
     row.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 }
 

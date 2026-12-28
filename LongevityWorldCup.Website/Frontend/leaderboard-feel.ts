@@ -402,7 +402,8 @@ function initializeLeaderboardFeel(): void {
             hideRail();
             return;
         }
-        const selected = currentIndex(line);
+        // The first rank below a held own row is the one in view.
+        const selected = currentIndex(line + (window.LwcOwnRow?.heldTop() ?? 0));
         const current = railRows[selected]!;
         const rank = rankOf(current);
         const position = selected / (railRows.length - 1);
@@ -438,7 +439,8 @@ function initializeLeaderboardFeel(): void {
         const row = railRows[Math.max(0, Math.min(railRows.length - 1, index))];
         if (!row || !row.getClientRects().length) return;
         if (scrubbing) scrubIndex = Math.max(0, Math.min(railRows.length - 1, index));
-        const offset = stickyTop() + head.getBoundingClientRect().height + (index === 0 ? 0 : 4);
+        const offset = stickyTop() + head.getBoundingClientRect().height + (index === 0 ? 0 : 4)
+            + (window.LwcOwnRow?.clearance(row) ?? 0);
         const y = row.getBoundingClientRect().top + window.scrollY - offset;
         const animate = smooth && moving();
         landing = board!.classList.contains("leaderboard--ordered") ? { row, y, offset } : null;

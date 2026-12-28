@@ -651,7 +651,8 @@ interface Window {
         // Result links reserve extra space for the pinned tools and table headings.
         const margin = parseFloat(getComputedStyle(next).scrollMarginTop) || 0;
         const top = header + Math.max(4, margin);
-        const bottom = window.innerHeight - 12;
+        // A remembered athlete's row held at the lower edge keeps its room.
+        const bottom = window.innerHeight - 12 - (window.LwcOwnRow?.clearance(next, "bottom") ?? 0);
         const behavior = reduced.matches ? "auto" : "smooth";
         if (search || next.matches(resultLink)) {
             // A name can be fully visible while its rank or score is cut off.

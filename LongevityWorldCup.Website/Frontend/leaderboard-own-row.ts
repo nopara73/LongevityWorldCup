@@ -97,6 +97,27 @@
                 board!.style.setProperty("--lb-own-top", `${edge}px`);
             }
         }
+        // Focus and landings leave this much room beside the held row. A
+        // control's margin also has to cover its row's padding.
+        let height = "", start = "", end = "";
+        if (row) {
+            const box = row.getBoundingClientRect();
+            let above = 0, below = 0;
+            for (const control of row.querySelectorAll<HTMLElement>("a, button, [tabindex]")) {
+                if (!shown(control)) continue;
+                const rect = control.getBoundingClientRect();
+                above = Math.max(above, rect.top - box.top);
+                below = Math.max(below, box.bottom - rect.bottom);
+            }
+            height = `${Math.ceil(box.height)}px`;
+            start = `${Math.ceil(box.height + Math.max(0, above - 8))}px`;
+            end = `${Math.ceil(box.height + below)}px`;
+        }
+        for (const [property, value] of [["--lb-own-height", height], ["--lb-own-start", start], ["--lb-own-end", end]] as const) {
+            if (board!.style.getPropertyValue(property) === value) continue;
+            if (value) board!.style.setProperty(property, value);
+            else board!.style.removeProperty(property);
+        }
         const rail = document.querySelector<HTMLElement>(".lb-rail");
         const track = rail && shown(rail) ? rail.getBoundingClientRect() : null;
         let railTop = "";
@@ -150,6 +171,24 @@
         const middle = top + Math.max(0, (window.innerHeight - top - height) / 2);
         window.scrollTo({ top: window.scrollY + slot - middle, behavior: reduce?.matches ? "instant" : "smooth" });
     }, true);
+
+    // A row brought under the column heads finds the own row held there when
+    // it comes after the athlete's place; one brought to the lower edge finds
+    // it there when it comes before. Judged for the target, since a jump
+    // across that place changes the held edge.
+    window.LwcOwnRow = {
+        clearance(target, edge = "top") {
+            const row = holds ? marked.find(shown) : undefined;
+            const destination = target.closest("tr");
+            if (!row || !destination || destination === row || destination.parentElement !== row.parentElement) return 0;
+            const after = !!(row.compareDocumentPosition(destination) & Node.DOCUMENT_POSITION_FOLLOWING);
+            return after === (edge === "top") ? Math.ceil(row.getBoundingClientRect().height) : 0;
+        },
+        heldTop() {
+            const row = marked.find(candidate => candidate.dataset["ownHold"] === "top");
+            return row ? Math.ceil(row.getBoundingClientRect().height) : 0;
+        }
+    };
 
     document.addEventListener("lwc:standings-ready", () => {
         if (saved() !== wanted) void resolve();
