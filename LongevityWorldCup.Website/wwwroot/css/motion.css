@@ -23,6 +23,7 @@
     --lwc-motion-move: 260ms;
     --lwc-motion-slow: 280ms;
     --lwc-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --lwc-ease-move: ease-in-out;
     --lwc-ease-enter: cubic-bezier(0, 0, 0, 1);
     --lwc-ease-exit: cubic-bezier(0.3, 0, 1, 1);
     --lwc-ease-pop: cubic-bezier(0.34, 1.4, 0.64, 1);

@@ -689,8 +689,7 @@
 /* Names in the sentence sit flush; faces in the pile overlap. */
 .events-board .event-message .event-crowd > * + :not(.event-crowd-more),
 .events-board .event-crowd-more > span{margin-inline-start:-8px}
-.events-board .event-crowd-face,
-.events-board .event-crowd-face.avatar-fallback{
+.events-board .event-crowd-face{
     display:block;
     width:32px;
     height:32px;
@@ -781,7 +780,6 @@
 
 @media (max-width:600px){
     .events-board .event-crowd-face,
-    .events-board .event-crowd-face.avatar-fallback,
     .events-board .event-crowd-more > span{width:28px;height:28px}
     .events-board .event-crowd-more > span{width:auto;min-width:28px}
     .events-board .event-crowd > :nth-child(n + 5):not(.event-crowd-more, .visually-hidden){display:none}
@@ -845,7 +843,7 @@
         font-size:var(--lwc-type-body, 1rem);
     }
     .events-board:not(.athlete-scroll) .avatar,
-    .events-board:not(.athlete-scroll) .avatar-fallback{
+    .events-board:not(.athlete-scroll) .avatar-fallback:where(:not(.event-crowd-face)){
         width:32px;
         height:32px;
     }

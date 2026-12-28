@@ -148,6 +148,30 @@ public sealed class DocumentationContentsBarBrowserTests(
     [Theory]
     [InlineData(1440, 900)]
     [InlineData(390, 844)]
+    public async Task BackFromLeague_KeepsTabInTheRestoredRule(int width, int height)
+    {
+        var phone = width == 390;
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, HasTouch = phone, IsMobile = phone,
+            ReducedMotion = phone ? ReducedMotion.NoPreference : ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset#tracks");
+        var amateur = page.Locator("#tracks-body a[href='/league/amateur']");
+        if (phone) await amateur.Locator(".rs-emblem").TapAsync();
+        else await amateur.ClickAsync();
+        await Assertions.Expect(page).ToHaveURLAsync("/league/amateur");
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#tracks")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#tracks")).ToBeInViewportAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#tracks a")).ToBeFocusedAsync();
+    }
+
+    [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
     public async Task ContentsLinks_ForwardDoesNotLeaveTabInThePreviousSection(int width, int height)
     {
         await using var context = await NewContextAsync(Browser, App, new()

@@ -83,6 +83,11 @@ public sealed class ShareCardLayoutTests(TestWebApplicationFactory factory)
         var boundaries = StringInfo.ParseCombiningCharacters(text);
         for (var width = 70; width < 320; width += 11)
         {
+            var firstLine = ImageTextLayout.FittingPrefix(text, fonts.Text(font), width);
+            Assert.StartsWith(firstLine, text);
+            if (firstLine != text) Assert.Contains(firstLine.Length, boundaries);
+            Assert.True(TextMeasurer.MeasureSize(firstLine, fonts.Text(font)).Width <= width + 1);
+
             var result = ImageTextLayout.EllipsizeToWidth(text, font, width, fonts.Fallbacks);
             if (result == text) continue;
             Assert.EndsWith("...", result);
@@ -258,7 +263,7 @@ public sealed class ShareCardLayoutTests(TestWebApplicationFactory factory)
     }
 
     [Fact]
-    public void AthleteSignature_ExpiresWhenAMissingPortraitArrives()
+    public void AthleteSignature_TracksPortraitAvailabilityAndContent()
     {
         var directory = Path.Combine(Path.GetTempPath(), "LwcSharePortrait-" + Guid.NewGuid().ToString("N"));
         try
@@ -273,6 +278,14 @@ public sealed class ShareCardLayoutTests(TestWebApplicationFactory factory)
             Assert.Equal(before.MetricValue, after.MetricValue);
             Assert.Equal(before.Rank, after.Rank);
             Assert.NotEqual(before.Signature, after.Signature);
+
+            File.SetLastWriteTimeUtc(imagePath, DateTime.UnixEpoch);
+            Assert.True(images.TryGetCurrentPayload("michael-lustgarten", out var restored));
+            Assert.Equal(after.Signature, restored.Signature);
+
+            using (var image = new Image<Rgba32>(20, 20, Color.Blue)) image.SaveAsPng(imagePath);
+            Assert.True(images.TryGetCurrentPayload("michael-lustgarten", out var changed));
+            Assert.NotEqual(restored.Signature, changed.Signature);
         }
         finally
         {

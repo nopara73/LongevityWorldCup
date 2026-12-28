@@ -372,6 +372,15 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await Assertions.Expect(name).ToBeInViewportAsync();
         var gap = await target.EvaluateAsync<double>("row => row.getBoundingClientRect().top - row.closest('table').tHead.getBoundingClientRect().bottom");
         Assert.InRange(gap, 2, 6);
+
+        // A phone toolbar resize must keep the outer edge of Rank tappable
+        // while the rows slide under the pinned headings.
+        await page.SetViewportSizeAsync(390, 780);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var rank = (await page.Locator("th[data-order-key=rank] button").BoundingBoxAsync())!;
+        await page.Touchscreen.TapAsync(rank.X + rank.Width / 2 - 20, rank.Y + rank.Height / 2);
+        await Assertions.Expect(page.Locator("th.leaderboard-order-column")).ToHaveCountAsync(0);
+        Assert.DoesNotContain("sort=", page.Url);
     }
 
     [Theory]

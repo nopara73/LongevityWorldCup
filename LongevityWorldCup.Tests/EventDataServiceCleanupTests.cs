@@ -10,7 +10,7 @@ public sealed class EventDataServiceCleanupTests(TestWebApplicationFactory share
     : IClassFixture<TestWebApplicationFactory>
 {
     [Fact]
-    public void Startup_SuppressesArchivedResultsBeforeClaimingPendingAnnouncements()
+    public async Task Startup_SuppressesArchivedResultsBeforeClaimingPendingAnnouncements()
     {
         var db = sharedFactory.Services.GetRequiredService<DatabaseManager>();
         db.Run(sqlite =>
@@ -34,8 +34,12 @@ public sealed class EventDataServiceCleanupTests(TestWebApplicationFactory share
         var active = Enumerable.Range(1, 10).Select(i => $"athlete_{i}").Append("alice").ToHashSet();
         events.CleanupEventsForMissingAthletes(active, new HashSet<string> { "connor_macleod" });
         Assert.Equal("active", Pending());
+        await events.StartAsync(default);
         events.StartEventDispatch();
-        Assert.Null(Pending());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (Pending() is not null)
+            await Task.Delay(10, timeout.Token);
+        await events.StopAsync(timeout.Token);
         Assert.Equal(2, events.GetEvents(visibleOnWebsite: true).Count);
     }
 

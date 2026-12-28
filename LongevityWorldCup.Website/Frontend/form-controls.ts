@@ -28,10 +28,11 @@ interface Window {
     // browser own its open picker, as it does for native select popups, before
     // a containing dialog's Escape handler, focus trap or shortcuts can act.
     document.addEventListener("keydown", event => {
-        // Escape belongs to the input method while choosing a character.
-        // A native search field can otherwise clear the committed prefix too.
-        if (event.isComposing && event.key === "Escape" && event.target instanceof HTMLInputElement) {
-            if (event.target.type === "search") event.preventDefault();
+        // Keep form shortcuts out of the input method's Enter and Escape.
+        // A search field can also clear the committed prefix on Escape.
+        if ((event.isComposing || event.keyCode === 229) && event.target instanceof HTMLInputElement
+            && (event.key === "Enter" || event.key === "Escape")) {
+            if (event.key === "Escape" && event.target.type === "search") event.preventDefault();
             event.stopPropagation();
             return;
         }
@@ -127,6 +128,43 @@ interface Window {
 
     document.addEventListener("focusin", refreshFocusLabels);
     document.addEventListener("focusout", () => queueMicrotask(refreshFocusLabels));
+
+    // A keyboard can shrink just the visual viewport. Native focus scrolling
+    // has already finished by then. Leave dialogs and docked flows to their owners.
+    let revealFrame = 0;
+    let extraScroll = 0;
+    function queueFieldReveal(event: Event): void {
+        if (revealFrame || (!extraScroll && !document.activeElement?.hasAttribute("data-lwc-keep-visible"))) return;
+        const view = window.visualViewport;
+        if (event.type === "focusin" && (!view || view.height >= innerHeight - 1)) return;
+        revealFrame = requestAnimationFrame(() => {
+            revealFrame = 0;
+            const keyboard = view && view.scale <= 1 && view.height < innerHeight - 1;
+            if (extraScroll && !keyboard) {
+                document.body.style.removeProperty("margin-bottom");
+                extraScroll = 0;
+            }
+            const field = document.activeElement;
+            if (!field?.hasAttribute("data-lwc-keep-visible") || (view && view.scale > 1)) return;
+            const top = Math.max(view?.offsetTop ?? 0, window.lwcPageHeaderInset?.(field) ?? 0) + 8;
+            const bottom = (window.lwcPopupBottom?.(field) ?? innerHeight) - 8;
+            const box = field.getBoundingClientRect();
+            const delta = box.top < top ? box.top - top : Math.max(0, box.bottom - bottom);
+            // Near the footer a short page can run out of scroll range before
+            // the field clears the keyboard. Release the space even if focus moves.
+            if (keyboard && delta > 1) {
+                const missing = Math.ceil(scrollY + delta + innerHeight - document.documentElement.scrollHeight);
+                if (missing > 0) {
+                    extraScroll += missing;
+                    document.body.style.marginBottom = extraScroll + "px";
+                }
+            }
+            if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+        });
+    }
+    window.addEventListener("resize", queueFieldReveal);
+    window.visualViewport?.addEventListener("resize", queueFieldReveal);
+    document.addEventListener("focusin", queueFieldReveal);
 
     // ------------------------------------------------------ segmented glide
     interface SegmentGroup {

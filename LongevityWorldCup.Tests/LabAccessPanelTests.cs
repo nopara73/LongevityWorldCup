@@ -86,17 +86,45 @@ public sealed class LabAccessPanelTests(
     }
 
     [Fact]
-    public async Task RenderedBortzPageReceivesCloudflareUsCountryHeaderForFallback()
+    public async Task BortzLab_UsesUsFallbackUntilALookupIdentifiesABlockedState()
     {
-        using var client = App.CreateClient();
-        client.DefaultRequestHeaders.Add("CF-IPCountry", "US");
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            TimezoneId = "UTC",
+            ExtraHTTPHeaders = new Dictionary<string, string> { ["CF-IPCountry"] = "US" }
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/bortz-age");
+        var panel = page.Locator("#bortzLabAccessPanel");
+        // The test location service returns a different country. Reusing its
+        // saved response must leave the same fallback available on the next visit.
+        await Assertions.Expect(panel).ToContainTextAsync("Available in most US states");
+        await page.ReloadAsync();
+        await Assertions.Expect(panel).ToContainTextAsync("Available in most US states");
 
-        var html = await client.GetStringAsync("/bortz-age");
-
-        Assert.Contains("const REQUEST_COUNTRY_CODE = 'US';", html);
-        Assert.Contains("allowUnknownUsRegion", html);
-        Assert.Contains("hasKnownBlockedUsRegion", html);
-        Assert.DoesNotContain("{{REQUEST_COUNTRY_CODE}}", html);
+        await page.EvaluateAsync("""
+            async () => {
+                const access = window.lwcBortzLabAccess;
+                access.clearCache();
+                const fetch = window.fetch;
+                let release;
+                const delayed = new Promise(resolve => { release = resolve; });
+                let count = 0;
+                try {
+                    window.fetch = (url, ...args) => url === 'https://ipapi.co/json/'
+                        ? Promise.resolve({ ok: true, json: ++count === 1 ? () => delayed
+                            : async () => ({ country_code: 'US', region_code: 'NY' }) })
+                        : fetch(url, ...args);
+                    const older = access.refresh();
+                    await access.refresh();
+                    release({ country_code: 'US', region_code: 'CA' });
+                    await older;
+                } finally { window.fetch = fetch; }
+            }
+            """);
+        await Assertions.Expect(panel).ToBeHiddenAsync();
+        await page.ReloadAsync();
+        await Assertions.Expect(panel).ToBeHiddenAsync();
     }
 
     [Fact]

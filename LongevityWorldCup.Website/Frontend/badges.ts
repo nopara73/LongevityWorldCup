@@ -355,8 +355,8 @@ function pickClickUrl(b: ServerBadge, athlete?: BadgeAthlete | null): string | n
     const record = recordBoardUrl(label, athlete);
     if (record) return record;
     // Historical podcast Events still link to the archived conversation.
-    if (label === 'Podcast' && athlete?.ProUpgradeStoryId) {
-        return `/stories#story/${encodeURIComponent(athlete.ProUpgradeStoryId)}`;
+    if (label === 'Podcast' && athlete?.ProUpgradeStoryUrl?.startsWith('https://')) {
+        return athlete.ProUpgradeStoryUrl;
     }
     return null;
 }

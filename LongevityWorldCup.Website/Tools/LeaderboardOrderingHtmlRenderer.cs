@@ -7,13 +7,8 @@ namespace LongevityWorldCup.Website.Tools;
 
 public static class LeaderboardOrderingHtmlRenderer
 {
-    public static string Apply(string html, PublicLeaderboardSelection selection, DateTime asOf)
-    {
-        var state = selection.Ordering;
-        var display = selection.DisplayOrdering;
-        html = ReplaceSection(html, "ORDER-PRIMARY", SelectedOption(state.Sort, selection.MetricLabel));
-        html = ReplaceSection(html, "ORDER-SECONDARY", SelectedOption(state.Then, selection.MetricLabel));
-        html = html.Replace("<!--ORDER-CATALOG-->", JsonSerializer.Serialize(new
+    internal static string ApplyCatalog(string html, DateTime asOf) =>
+        html.Replace("<!--ORDER-CATALOG-->", JsonSerializer.Serialize(new
         {
             asOf = asOf.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
             // Group once and omit trailing defaults to keep the shared homepage catalog small.
@@ -23,6 +18,13 @@ public static class LeaderboardOrderingHtmlRenderer
                 fields = group.Select(CatalogEntry)
             })
         }), StringComparison.Ordinal);
+
+    internal static string ApplyControls(string html, PublicLeaderboardSelection selection)
+    {
+        var state = selection.Ordering;
+        var display = selection.DisplayOrdering;
+        html = ReplaceSection(html, "ORDER-PRIMARY", SelectedOption(state.Sort, selection.MetricLabel));
+        html = ReplaceSection(html, "ORDER-SECONDARY", SelectedOption(state.Then, selection.MetricLabel));
         html = ReplaceSection(html, "ORDER-RANK-HEADER", Header("rank", "Rank", display));
         html = ReplaceSection(html, "ORDER-NAME-HEADER", Header("name", "Athlete", display));
         html = ReplaceSection(html, "ORDER-METRIC-HEADER", Header("metric", selection.MetricLabel, display));

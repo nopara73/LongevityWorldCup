@@ -331,7 +331,7 @@
  .leaderboard table tbody tr.tier-separator:hover{ transform: none; box-shadow: none; }
  .leaderboard table tbody tr.tier-separator .tier-separator-cell,
  .flag-section-heading.tier-separator-cell{
-     padding: 0.5rem 1rem;
+     padding: 0.5rem min(1rem, 16px);
      text-align: left;
      font-size: 0.8rem;
      font-weight: 600;
@@ -341,7 +341,7 @@
      border-top: 1px solid rgba(0, 0, 0, 0.06);
      border-bottom: 1px solid rgba(0, 0, 0, 0.06);
  }
- .tier-separator-label{ display: inline-flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+ .tier-separator-label{ display: inline-flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; text-wrap: balance; }
  .tier-separator-cell .tier-separator-link{
      display: inline-flex;
      align-items: center;
@@ -3324,19 +3324,24 @@
  #leaderboardResultCount[hidden] { display: none; }
  #leaderboardResultCount {
      margin-inline-end: var(--lwc-space-2); color: var(--lwc-ink); font-size: var(--lwc-type-sm); font-weight: 700;
-     font-variant-numeric: tabular-nums; white-space: nowrap;
+     /* A broad match can include both ranked and disqualified athletes. */
+     font-variant-numeric: tabular-nums; white-space: normal; text-wrap: balance; overflow-wrap: anywhere;
  }
  /* Search counts arrive with the badge index. Keep their space even when
     a short result like "1 athlete" would pull the chips onto another line. */
  .leaderboard-selection-summary:has([data-chip-key="search"]) #leaderboardResultCount {
-     min-inline-size: 10ch; min-block-size: 1lh;
+     min-inline-size: min(10ch, 100%); min-block-size: 1lh;
  }
  /* Count, chips and Clear all wrap as one line of items, in reading and tab order. */
  .leaderboard-selection-chips { display: contents; }
  @media (max-width: 768px), (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
      .leaderboard-controls { margin-top: var(--lwc-space-2); }
      .leaderboard-controls .leaderboard-toolbar { padding: var(--lwc-space-3); }
-     .leaderboard-controls-status { padding: var(--lwc-space-2) var(--lwc-space-3); }
+     .leaderboard-controls-status { padding: var(--lwc-space-2) var(--lwc-space-3); container: league-status / inline-size; }
+     .leaderboard-selection-chip[data-chip-key="search"]:only-child span:first-child {
+         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+         white-space: normal; overflow-wrap: anywhere;
+     }
      .leaderboard-identity { flex-basis: 100%; }
      .leaderboard-controls .leaderboard-selection-summary { flex: 1 1 100%; margin-inline-start: 0; }
      /* Rankings share the row by label length and wrap whole, so narrow
@@ -3360,13 +3365,22 @@
  .leaderboard-selection-chip span:last-child { flex: 0 0 auto; color: var(--lwc-accent); font-size: 1.1rem; }
  .leaderboard-clear-all { padding-inline: var(--lwc-space-2); border-color: transparent; color: var(--lwc-accent); background: transparent; }
  .leaderboard-clear-all[hidden] { display: none; }
+ /* The field and its chip both clear a lone search. Keep Clear all for a combined selection. */
+ .leaderboard-selection-summary:has([data-chip-key="search"]:only-child) > .leaderboard-clear-all { display: none; }
+ /* Keep the table in place as the count shrinks from a broad match to one athlete. */
+ .leaderboard-controls .leaderboard-selection-summary:has([data-chip-key="search"]:only-child) {
+     display: grid; grid-template-columns: fit-content(62%) minmax(0, max-content); justify-content: start;
+ }
+ .leaderboard-selection-summary:has([data-chip-key="search"]:only-child) #leaderboardResultCount {
+     margin: 0; min-inline-size: min(7ch, 100%);
+ }
+ .leaderboard-selection-chip[data-chip-key="search"]:only-child { min-inline-size: 0; padding-inline: 8px; }
  .leaderboard-selection-chip:hover,
  .leaderboard-clear-all:hover { background: var(--lwc-surface-accent); }
  .leaderboard-selection-chip:focus-visible,
  .leaderboard-clear-all:focus-visible,
  .sidebar-show-results:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
  @media (max-width: 480px) {
-     .leaderboard-controls-status { container: league-status / inline-size; }
      .leaderboard-clear-all { padding-inline: min(6px, var(--lwc-space-2)); }
      .leaderboard-controls .leaderboard-selection-summary:has(.leaderboard-selection-chip:nth-child(2)) {
          display: grid; grid-template-columns: minmax(0, 1fr) fit-content(30%); column-gap: min(8px, var(--lwc-space-2)); width: 100%; align-items: end;
@@ -3377,6 +3391,12 @@
      .leaderboard-selection-summary:has(.leaderboard-selection-chip:nth-child(2)) #leaderboardResultCount { grid-column: 1 / -1; margin: 0; }
      .leaderboard-selection-summary:has(.leaderboard-selection-chip:nth-child(2)) .leaderboard-selection-chips {
          display: flex; flex-wrap: wrap; gap: var(--lwc-space-2); min-width: 0;
+     }
+ }
+ /* When the count needs its own line, use the rest of the width for the name. */
+ @container league-status (max-width: 15rem) {
+     .leaderboard-controls .leaderboard-selection-summary:has([data-chip-key="search"]:only-child) {
+         grid-template-columns: minmax(0, 1fr); justify-items: start;
      }
  }
  /* At large type on the narrowest phones, Clear all needs its own line. */
@@ -3941,6 +3961,7 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .s
 }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher input:checked + label i{ color:var(--lwc-accent-hover); }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-toggle:is(.is-active, [aria-expanded="true"]){ border-radius:0; }
+main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls #athleteSearch:focus-visible,
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls :is(.leaderboard-order-toggle, .leaderboard-order-reset, .sidebar-toggle):focus-visible,
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher input:focus-visible + label{ z-index:2; outline:3px solid var(--lwc-accent); outline-offset:-3px; }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-toggle:disabled{ opacity:1; color:var(--lwc-muted); }
@@ -6061,7 +6082,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 @container finder (max-width:17em){
     #detailsModal .athlete-finder-row{ grid-template-columns:auto 40px 1fr; gap:4px 10px; padding:8px; contain-intrinsic-block-size:auto 7em; }
     #detailsModal .athlete-finder-text{ grid-column:1 / -1; }
-    #detailsModal .athlete-finder-field{ padding-inline:6px; gap:4px; }
+    #detailsModal .athlete-finder-field{ padding:max(6px, env(safe-area-inset-top)) 6px 6px; gap:4px; }
     #detailsModal #athleteFinderSearch{ padding-inline:8px; }
 }
 @media (prefers-reduced-motion:no-preference){
@@ -6906,7 +6927,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 .lb-peek-region.below::before{ top:-8px; bottom:auto; --bridge-y:-1; }
 .lb-peek{
     position:relative; width:min(16.5rem, calc(100vw - 24px)); box-sizing:border-box;
-    /* Enlarge the text and touch targets without doubling the surrounding space. */
+    /* Let text grow without doubling the surrounding space. */
     display:grid; gap:min(8px, var(--lwc-space-2));
     padding:min(12px, var(--lwc-space-3)) min(16px, var(--lwc-space-4));
     scroll-padding-block:6px;
@@ -6959,7 +6980,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 .lb-peek-spark circle:last-child{ stroke-width:2; }
 .lb-peek-history:is(:hover, :focus-visible) polyline{ opacity:1; }
 @media (pointer:coarse) {
-    .lb-peek button{ min-height: 2.75rem; }
+    /* Keep the touch minimum independent of text size, including on the sparkline. */
+    .lb-peek button{ min-height:44px; }
 }
 
 /* Athlete profile header and action rail. */

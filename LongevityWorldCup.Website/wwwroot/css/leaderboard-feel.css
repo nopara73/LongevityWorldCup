@@ -283,6 +283,17 @@ main[data-leaderboard-page="full"][data-league] .leaderboard-league-title{
 }
 main[data-leaderboard-page="full"][data-league] #athleteLeaderboard .collapsed-title{ display:none; }
 @media (max-width:600px){
+    /* Keep Share next to the title when both words fit beside it, even on two lines. */
+    main[data-leaderboard-page="full"]:not([data-league]) #leaderboardTitle{
+        column-gap:.5rem;
+        font-size:clamp(1.25rem, 8cqi, 1.6rem);
+    }
+    main[data-leaderboard-page="full"]:not([data-league]) #leaderboardTitle > span{
+        flex:1 1 min-content;
+        min-width:0;
+        overflow-wrap:break-word;
+        text-wrap:balance;
+    }
     main[data-leaderboard-page="full"][data-league] .league-emblem:not([hidden]){ --emblem-size:max(52px, 2rem); margin-inline-end:var(--lwc-space-3, 12px); }
     main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-mark{ font-size:1.35rem; }
     main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-mark svg{ width:1.35rem; height:1.35rem; }

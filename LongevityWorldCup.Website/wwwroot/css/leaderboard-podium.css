@@ -222,6 +222,25 @@ html body main .podium .podium-item.first img.podium-portrait{
      }
  }
 
+ /* Keep the laurels on the portrait, clear of the name and medal. */
+ @media (forced-colors:none){
+     @supports (mask:linear-gradient(black, black)){
+         .podium-item > .athlete-profile-link{ position:relative; }
+         .podium-item > .athlete-profile-link:not(:focus-visible)::before{
+             content:"";
+             position:absolute;
+             top:calc(-.06 * var(--podium-portrait-size));
+             left:calc(50% - .78 * var(--podium-portrait-size));
+             width:calc(1.56 * var(--podium-portrait-size));
+             height:calc(1.28 * var(--podium-portrait-size));
+             pointer-events:none;
+             background:linear-gradient(180deg, color-mix(in srgb, var(--podium-metal) 56%, transparent),
+                 var(--podium-metal) 57%, color-mix(in srgb, var(--podium-metal) 75%, var(--lwc-ink)));
+             mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 156 128'%3E%3Cg id='l'%3E%3Cpath d='M72.9 114.8A59 59 0 0 1 20.8 70.3' stroke='black' stroke-width='1.2' stroke-linecap='round' fill='none'/%3E%3Cpath d='M57.8 111.4Q50.8 114.6 43.9 111.7Q51 108 57.8 111.4ZM54.5 110.1Q51.7 103.7 45 101.6Q47.6 108.4 54.5 110.1ZM43.3 103.7Q35.7 104.9 29.9 100.1Q37.7 98.6 43.3 103.7ZM40.5 101.5Q39.6 94.6 33.7 90.7Q34.3 98 40.5 101.5ZM31.5 92.3Q23.9 91.3 19.6 85.2Q27.6 85.8 31.5 92.3ZM29.4 89.4Q30.4 82.5 25.8 77.2Q24.4 84.3 29.4 89.4ZM22.6 76.3Q24.4 67.7 17.3 59.4Q15.4 68 22.6 76.3Z'/%3E%3C/g%3E%3Cuse href='%23l' transform='translate(156 0) scale(-1 1)'/%3E%3C/svg%3E") center / contain no-repeat;
+         }
+     }
+ }
+
  /* A crown for the champion, numbered medals for the other placings. */
  .podium-rank{
      position:absolute; top:calc(var(--podium-portrait-size) - 18px); left:50%; z-index:2; width:32px; height:32px; margin-left:-16px; padding:0;

@@ -229,36 +229,52 @@ interface Window {
     // -------------------------------------------------------- sticky hover
     // :hover on a touch-only screen latches after a tap. Rewriting it to
     // :not(*) keeps every rule's other branches (focus, active) intact.
-    const originalSelectors = new Map<CSSStyleRule, string>();
+    // A style block can be replaced while a page is open. Keep the originals
+    // with that sheet so a detached set of rules can be collected.
+    const originals = new WeakMap<CSSStyleSheet, Map<CSSStyleRule, string>>();
 
-    function stripRules(rules: CSSRuleList): void {
-        for (const rule of Array.from(rules)) {
-            if (rule instanceof CSSStyleRule && rule.selectorText.includes(":hover")) {
-                if (!originalSelectors.has(rule)) originalSelectors.set(rule, rule.selectorText);
-                rule.selectorText = rule.selectorText.replace(/:hover\b/g, ":not(*)");
+    function stripRules(rules: CSSRuleList, saved: Map<CSSStyleRule, string>): void {
+        for (const rule of rules) {
+            if (rule instanceof CSSStyleRule) {
+                const selector = rule.selectorText;
+                if (selector.includes(":hover")) {
+                    if (!saved.has(rule)) saved.set(rule, selector);
+                    rule.selectorText = selector.replace(/:hover\b/g, ":not(*)");
+                }
             }
             if ("cssRules" in rule && (rule as CSSGroupingRule).cssRules) {
-                stripRules((rule as CSSGroupingRule).cssRules);
+                stripRules((rule as CSSGroupingRule).cssRules, saved);
             }
         }
     }
 
-    function stripHover(): void {
+    function updateSheet(sheet: CSSStyleSheet | null): void {
+        if (!sheet) return;
+        const saved = originals.get(sheet);
         if (!touchOnly.matches) {
-            originalSelectors.forEach((selector, rule) => { rule.selectorText = selector; });
-            originalSelectors.clear();
+            saved?.forEach((selector, rule) => { rule.selectorText = selector; });
+            originals.delete(sheet);
             return;
         }
-        for (const sheet of Array.from(document.styleSheets)) {
-            let rules: CSSRuleList;
-            try {
-                rules = sheet.cssRules;
-            } catch {
-                continue; // Cross-origin sheets (icon fonts) carry no hover states we own.
-            }
-            stripRules(rules);
+        let rules: CSSRuleList;
+        try {
+            rules = sheet.cssRules;
+        } catch {
+            return; // Cross-origin sheets (icon fonts) carry no hover states we own.
         }
+        const selectors = saved ?? new Map<CSSStyleRule, string>();
+        if (!saved) originals.set(sheet, selectors);
+        stripRules(rules, selectors);
     }
+
+    function refreshHover(): void {
+        for (const sheet of document.styleSheets) updateSheet(sheet);
+    }
+
+    // A stylesheet can finish loading after insertion or change its href.
+    document.addEventListener("load", event => {
+        if (event.target instanceof HTMLLinkElement) updateSheet(event.target.sheet);
+    }, true);
 
     // --------------------------------------------------------------- press
     interface Press {
@@ -526,16 +542,33 @@ interface Window {
         // Collapsed proof piles and inert backgrounds cannot receive a tap.
         // Use the same rectangle for collision checks and hit-area sizing.
         const measured: Array<{ element: HTMLElement; rect: DOMRect }> = [];
-        for (const element of scope.querySelectorAll(`${tappable}, ${smallControls}`)) {
-            if (!(element instanceof HTMLElement) || apiDocs?.contains(element) || element.closest("[hidden], [inert]")) continue;
+        function measure(element: Element): void {
+            if (!(element instanceof HTMLElement) || apiDocs?.contains(element) || element.closest("[hidden], [inert]")) return;
             // Measuring links inside a skipped row forces the browser to lay
             // out that athlete and its controls immediately after every sort.
-            if (orderedRows?.contains(element) && element.checkVisibility?.({ contentVisibilityAuto: true }) === false) continue;
+            if (orderedRows?.contains(element) && element.checkVisibility?.({ contentVisibilityAuto: true }) === false) return;
             const month = skippedMonths.size ? element.closest("tbody") : null;
-            if (month && skippedMonths.has(month)) continue;
+            if (month && skippedMonths.has(month)) return;
             const rect = element.getBoundingClientRect();
             if (rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden")
                 measured.push({ element, rect });
+        }
+
+        const controls = new Set(scope.querySelectorAll(smallControls));
+        controls.forEach(measure);
+        const candidates = measured.filter(({ rect }) => rect.width < minTarget || rect.height < minTarget);
+        if (!candidates.length) return;
+
+        // A full-height sort button grows sideways within its pinned band.
+        // The rows sliding behind it cannot compete for those taps.
+        const head = scope.querySelector('main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead');
+        const pinned = new Set(candidates.filter(({ element, rect }) =>
+            head?.contains(element) && rect.height >= minTarget && element.matches(".leaderboard-column-order"))
+            .map(({ element }) => element));
+        const inRows = (element: Element) => !!head && element.closest("tbody")?.parentElement === head.parentElement;
+        const onlyHead = pinned.size === candidates.length;
+        for (const element of scope.querySelectorAll(tappable)) {
+            if (!controls.has(element) && !(onlyHead && inRows(element))) measure(element);
         }
         // Only boxes within vertical reach can collide. Long feeds hold thousands
         // of controls, so every control is checked against its neighbours only.
@@ -551,14 +584,13 @@ interface Window {
             return low;
         };
         const extensions: Array<{ element: HTMLElement; slot: string; anchor: boolean }> = [];
-        for (const { element, rect } of measured) {
-            if (rect.width >= minTarget && rect.height >= minTarget) continue;
-            if (!element.matches(smallControls)) continue;
+        for (const { element, rect } of candidates) {
             const padX = Math.min(10, Math.max(0, (minTarget - rect.width) / 2));
             const padY = Math.min(10, Math.max(0, (minTarget - rect.height) / 2));
             const near = boxes.slice(firstFrom(rect.top - padY - 10 - tallest), firstFrom(rect.bottom + padY + 10));
             if (near.some(({ element: other, rect: box }) => {
                 if (other === element || other.contains(element) || element.contains(other)) return false;
+                if (pinned.has(element) && inRows(other)) return false;
                 const x = Math.min(10, Math.max(0, (minTarget - box.width) / 2));
                 const y = Math.min(10, Math.max(0, (minTarget - box.height) / 2));
                 return rect.left - padX < box.right + x && rect.right + padX > box.left - x
@@ -1024,12 +1056,24 @@ interface Window {
     }
 
     let pending = false;
+    let checkStyles = false;
+
     function refresh(): void {
+        checkStyles = true;
+        queueLayout();
+    }
+
+    // A phone toolbar can resize the viewport throughout a swipe.
+    // Hover rules inside inactive media queries were covered at load.
+    function queueLayout(): void {
         if (pending) return;
         pending = true;
         requestAnimationFrame(() => {
             pending = false;
-            stripHover();
+            if (checkStyles) {
+                checkStyles = false;
+                refreshHover();
+            }
             if (!supportsTouch()) return;
             growTargets();
             findScrollers(document);
@@ -1046,6 +1090,8 @@ interface Window {
         if (!supportsTouch()) return;
         let returnedCells: Set<Node> | undefined;
         for (const record of records) for (const node of record.addedNodes) {
+            // Updating style.textContent adds a text node to an existing sheet.
+            if (record.target instanceof HTMLStyleElement) updateSheet(record.target.sheet);
             // Swagger sizes its own controls. A filter or schema update
             // shouldn't schedule a new pass over every button on the page.
             if (!(node instanceof Element) || apiDocs?.contains(node)) continue;
@@ -1058,11 +1104,11 @@ interface Window {
                     target instanceof HTMLTableRowElement && target.hasAttribute("data-ranked-stripe") ? [...removedNodes] : []));
                 if (returnedCells.has(node)) continue;
             }
-            if (node.matches("link[rel=stylesheet], style") || node.querySelector("link[rel=stylesheet], style")) {
-                stripHover();
-                for (const link of [node, ...node.querySelectorAll("link[rel=stylesheet]")]) {
-                    if (link instanceof HTMLLinkElement) link.addEventListener("load", stripHover, { once: true });
-                }
+            if (node instanceof HTMLStyleElement || node instanceof HTMLLinkElement) {
+                updateSheet(node.sheet);
+            } else if (touchOnly.matches && node.childElementCount) {
+                for (const style of node.querySelectorAll<HTMLLinkElement | HTMLStyleElement>("link[rel=stylesheet], style"))
+                    updateSheet(style.sheet);
             }
             additions.add(node);
         }
@@ -1086,7 +1132,7 @@ interface Window {
         });
     });
     observer.observe(root, { childList: true, subtree: true });
-    window.addEventListener("resize", refresh, { passive: true });
+    window.addEventListener("resize", queueLayout, { passive: true });
     window.matchMedia(reduced.media).addEventListener("change", cancelGestures);
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", refresh, { once: true });

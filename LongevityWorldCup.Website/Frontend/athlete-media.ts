@@ -5,6 +5,7 @@ type Filter = Kind | 'all' | 'recent' | 'by' | 'combat';
 interface RecordEntry {
     id: string;
     formerIds?: string[];
+    alternates?: string[];
     title: string;
     source: string;
     url: string;
@@ -26,6 +27,7 @@ interface RecordEntry {
 interface Athlete {
     AthleteSlug: string;
     Name: string;
+    OlderStoryIds?: string[];
     DisplayName?: string;
     ProfilePicThumb?: string;
     ProfilePicLeaderboardThumb?: string;
@@ -36,6 +38,7 @@ interface Contributor {
     name: string;
     slug: string;
     role: Role;
+    olderStoryIds?: string[] | undefined;
     picture: string;
     thumb: string;
     large: string;
@@ -57,7 +60,8 @@ const dateLabel = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short'
 const languages = new Intl.DisplayNames(['en'], { type: 'language' });
 const storiesLabel = (n: number) => n === 1 ? '1 story' : `${n} stories`;
 const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-const external = (url: string) => `href="${escape(url)}" target="_blank" rel="noopener noreferrer"`;
+// WebKit can skip ordinary links when tabbing between the dialog buttons.
+const external = (url: string) => `href="${escape(url)}" tabindex="0" target="_blank" rel="noopener noreferrer"`;
 const select = <T extends HTMLElement = HTMLElement>(root: ParentNode, selector: string) => root.querySelector<T>(selector)!;
 
 let catalog: Promise<RecordEntry[]> | undefined;
@@ -79,22 +83,29 @@ function loadStyle(url: string) {
 
 // Use current public names and portraits. A withdrawn profile cannot leave a
 // broken profile link in a panel, even with an older cached catalog.
-export async function loadStories(assets: DOMStringMap, roster: Athlete[]): Promise<Story[]> {
+export async function loadStories(assets: DOMStringMap, roster: Athlete[],
+    profile?: { stories: RecordEntry[]; contributors: Athlete[] }): Promise<Story[]> {
     if (assets.mediaStyle) stylesheet ??= loadStyle(assets.mediaStyle);
-    catalog ??= api.fetchPublicJson(assets.catalog!).catch(error => {
+    const source = profile?.stories ?? (catalog ??= api.fetchPublicJson(assets.catalog!).catch(error => {
         catalog = undefined;
         throw error;
-    });
-    const [records] = await Promise.all([catalog, stylesheet]);
+    }));
+    const [records] = await Promise.all([source, stylesheet]);
+    if (profile) roster = roster.concat(profile.contributors);
     const bySlug = new Map(roster.map(a => [a.AthleteSlug, a]));
-    const safe = (address: string) => URL.canParse(address) && new URL(address).protocol === 'https:';
+    const safe = (address: string) => {
+        if (!URL.canParse(address) || /\s/.test(address)) return false;
+        const url = new URL(address);
+        return url.protocol === 'https:' && !url.username && !url.password &&
+            !(/^(www\.)?longevityworldcup\.com$/.test(url.hostname) && /^\/stories\/*$/i.test(url.pathname));
+    };
     return records.filter(entry => safe(entry.url) && (!entry.full || safe(entry.full))).map(entry => {
         const people: Contributor[] = [];
         for (const [slug, role] of Object.entries(entry.credits)) {
             const athlete = bySlug.get(slug);
             if (!athlete) continue;
             const picture = athlete.ProfilePicLeaderboardThumb || athlete.ProfilePic || '';
-            people.push({ slug, role, name: athlete.DisplayName?.trim() || athlete.Name,
+            people.push({ slug, role, name: athlete.DisplayName?.trim() || athlete.Name, olderStoryIds: athlete.OlderStoryIds,
                 picture, thumb: athlete.ProfilePicThumb || picture, large: athlete.ProfilePic || picture });
         }
         return { ...entry, people };
@@ -166,7 +177,7 @@ function credits(story: Story) {
     const roles: Role[] = ['by', 'with', 'about'];
     return roles.map(role => {
         const names = story.people.filter(person => person.role === role).map(person =>
-            `<a href="/athlete/${encodeURIComponent(person.slug.replaceAll('_', '-'))}">${portrait(person)}${escape(person.name)}</a>`);
+            `<a tabindex="0" href="/athlete/${encodeURIComponent(person.slug.replaceAll('_', '-'))}">${portrait(person)}${escape(person.name)}</a>`);
         if (role === 'with' && story.guests) names.push(...story.guests.map(name => `<span>${escape(name)}</span>`));
         return names.length ? `<div class="am-credits"><small>${role}</small>${names.join('')}</div>` : '';
     }).join('');
@@ -244,55 +255,92 @@ function detail(story: Story, index: number, list: Story[]) {
 // Dismiss the older back catalog per athlete. Only an actual open counts
 // across profiles when several athletes appear in the same piece.
 const opened = new Set<string>();
+const unsavedOpens = new Set<string>();
 const storageKey = 'lwc.athlete-media.v1';
-function readHistory() {
+const storyKey = (story: Story) => story.id || story.url;
+
+function saveHistory(key: string, entries: Set<string>) {
     try {
-        const seen: unknown = JSON.parse(localStorage.getItem(storageKey) || '[]');
-        if (Array.isArray(seen)) for (const url of seen) if (typeof url === 'string') opened.add(url);
-    } catch { /* Browsing still works without local storage. */ }
-}
-function remember(story: Story, catalog: Story[]) {
-    readHistory();
-    if (opened.has(story.url)) return;
-    opened.add(story.url);
-    // A story opened via a shared link counts on each guest's first visit, too.
-    for (const { slug } of story.people) initialArchive(slug, catalog.filter(s => slug in s.credits));
-    try {
-        localStorage.setItem(storageKey, JSON.stringify([...opened]));
-    } catch { /* Session only. */ }
+        localStorage.setItem(key, JSON.stringify([...entries]));
+        return true;
+    } catch { return false; }
 }
 
-function initialArchive(slug: string, items: Story[]): Set<string> {
-    const key = storageKey + '.' + slug;
-    const older = items.slice(2).map(s => s.url);
+// Earlier versions saved source URLs. Carry both opened and archived stories
+// over to the stable ID while the catalog still recognizes the old link.
+function readHistory(items: Story[], entries: Set<string>, key: string) {
+    let saved: unknown;
     try {
-        const saved: unknown = JSON.parse(localStorage.getItem(key) || 'null');
-        if (Array.isArray(saved)) return new Set(saved);
-        localStorage.setItem(key, JSON.stringify(older));
-    } catch { /* The ring still works for this visit. */ }
-    return new Set(older);
+        const raw = localStorage.getItem(key);
+        entries.clear();
+        saved = JSON.parse(raw || 'null');
+    } catch { return false; }
+    if (!Array.isArray(saved)) return false;
+    for (const value of saved) if (typeof value === 'string') entries.add(value);
+
+    const before = entries.size;
+    for (const item of items) {
+        if (!item.id || entries.has(item.id)) continue;
+        if (entries.has(item.url) || item.alternates?.some(url => entries.has(url))
+            || item.formerIds?.some(id => entries.has(id))) entries.add(item.id);
+    }
+    if (entries.size > before) saveHistory(key, entries);
+    return true;
+}
+
+// A tab must not write cleared history back on the next open. Only retain
+// unsaved visits across reads when the browser refused a write.
+function syncOpened(items: Story[], event?: Event) {
+    if (event instanceof StorageEvent) {
+        if (event.key !== null && event.key !== storageKey) return false;
+        if (event.newValue === null) unsavedOpens.clear();
+    }
+    readHistory(items, opened, storageKey);
+    for (const id of unsavedOpens) opened.add(id);
+    return true;
+}
+
+function remember(story: Story, catalog: Story[]) {
+    syncOpened(catalog);
+    const id = storyKey(story);
+    if (opened.has(id)) return;
+    opened.add(id);
+    // A story opened via a shared link counts on each guest's first visit, too.
+    for (const { slug, olderStoryIds } of story.people) initialArchive(slug, catalog.filter(s => slug in s.credits), olderStoryIds);
+    if (saveHistory(storageKey, opened)) unsavedOpens.clear();
+    else unsavedOpens.add(id);
+}
+
+function initialArchive(slug: string, items: Story[], olderStoryIds?: string[]): Set<string> {
+    const key = storageKey + '.' + slug;
+    const archive = new Set<string>();
+    if (!readHistory(items, archive, key)) {
+        for (const id of olderStoryIds ?? items.slice(2).map(storyKey)) archive.add(id);
+        saveHistory(key, archive);
+    }
+    return archive;
 }
 
 type IsNew = (story: Story) => boolean;
 
 function prepareCollection(slug: string, items: Story[]) {
-    readHistory();
+    syncOpened(items);
     const archive = initialArchive(slug,items);
-    const isNew = (s: Story) => !opened.has(s.url) && !archive.has(s.url);
+    const isNew = (s: Story) => !opened.has(storyKey(s)) && !archive.has(storyKey(s));
     // Only order on entry. A story stays in its original row while reading.
     items.sort((a,b) => Number(isNew(b)) - Number(isNew(a)));
     return isNew;
 }
 
 function progress(items: Story[], isNew: IsNew) {
-    const viewed = items.filter(s => opened.has(s.url)).length;
+    const viewed = items.filter(s => opened.has(storyKey(s))).length;
     const count = items.filter(isNew).length;
     const total = viewed ? `${viewed} of ${items.length} viewed` : storiesLabel(items.length);
     return count ? `${total} · <b>${count} new</b>` : total;
 }
 
 function markStory(button: HTMLElement, story: Story, isNew?: IsNew) {
-    const viewed = opened.has(story.url);
+    const viewed = opened.has(storyKey(story));
     const fresh = !!isNew?.(story);
     if (button.hasAttribute('data-viewed') === viewed && button.hasAttribute('data-new') === fresh) return;
     button.toggleAttribute('data-viewed', viewed);
@@ -319,11 +367,21 @@ function collection(stories: Story[], person: Contributor, filter: Filter) {
         </div><button class="am-circle" data-close aria-label="Close collection">${icon('close',22)}</button></div>
         ${multiple ? `<nav aria-label="Filter stories">${tabs(stories,filter)}</nav>` : ''}
         <div class="am-items">${items}</div>
-        <a class="am-all" href="/stories">All athlete media ${icon('right',16)}</a>
+        <a class="am-all" href="/stories" tabindex="0">All athlete media ${icon('right',16)}</a>
     </section>`;
 }
 
-type View = { owner: string; filter: Filter; url?: string; scroll: number; featured?: boolean; direct?: boolean };
+type View = {
+    owner: string;
+    filter: Filter;
+    storyId?: string;
+    url?: string;
+    scroll: number;
+    featured?: boolean;
+    direct?: boolean;
+    openerId?: string;
+    credit?: { path: string; offset: number; focusVisible: boolean };
+};
 
 // One history entry per layer. Moving between stories stays on that layer,
 // so a trip to a panel guest's profile and Back restores the very same story.
@@ -348,7 +406,11 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     let list: Story[] = [];
     let index = -1;
     let lastStory = '';
-    let closing = false;
+    let closing: FocusOptions | undefined;
+    // Portrait scrolls the cover with the story. Landscape scrolls just the copy.
+    function storyScroller(reader = select(dialog, '.am-reader')) {
+        return reader.clientHeight ? reader : select(reader, '.am-copy');
+    }
     function syncCollection() {
         const shelf = dialog.querySelector<HTMLElement>('.am-shelf');
         // Forward may reopen a story from a different filter than the mounted shelf.
@@ -358,18 +420,39 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             markStory(row,list[Number(row.dataset.index)]!,profile.isNew);
         }
     }
+    function close() {
+        if (dialog.open) dialog.close();
+        dialog.replaceChildren();
+        state = undefined;
+    }
+    // Back from a guest can rebuild the page. Give the dialog its original opener again.
+    function restoreOpener(view: View) {
+        const opener = list.findIndex(story => story.id === view.openerId);
+        const selector = profile ? '.am-ring'
+            : view.featured ? '.am-lead'
+            : `.am-card[data-index="${opener >= 0 ? opener : index}"]`;
+        const trigger = parent.querySelector<HTMLElement>(selector);
+        trigger?.focus({ preventScroll: true });
+    }
+    // Back restores the old scroll offset after popstate. By close, native
+    // focus has returned, but a rotation may have moved the card to a new row.
+    dialog.addEventListener('close', () => {
+        const trigger = document.activeElement;
+        if (trigger?.matches('.am-card, .am-lead, .am-ring') && parent.contains(trigger))
+            trigger.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    });
     function render() {
-        closing = false;
+        const returnFocus = closing;
+        closing = undefined;
         const next: View | undefined = history.state?.mediaView;
-        if (!next || next.owner !== owner) {
-            if (dialog.open) dialog.close();
-            dialog.replaceChildren();
-            state = undefined;
-            return;
-        }
+        if (!next || next.owner !== owner) return close();
         state = next;
         list = filterStories(pool, next.filter);
-        index = list.findIndex(s => s.url === next.url);
+        // Older history entries only have a URL. A stable ID survives link corrections.
+        const { storyId, url } = next;
+        index = list.findIndex(s => storyId
+            ? s.id === storyId || s.formerIds?.includes(storyId)
+            : s.url === url || (url && s.alternates?.includes(url)));
         const item = list[index];
         const wasOpen = dialog.open;
         if (item) {
@@ -403,8 +486,24 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         const title = select(dialog, item ? '.am-detail h2' : '.am-shelf h2');
         title.id = item ? 'am-story-title' : 'am-dialog-title';
         dialog.setAttribute('aria-labelledby',title.id);
-        if (!wasOpen) dialog.showModal();
+        if (!wasOpen) {
+            if (next.credit && !next.direct) restoreOpener(next);
+            dialog.showModal();
+        }
         let focus = select(dialog, item ? '.am-detail [data-close]' : '.am-shelf [data-close]');
+        if (item && next.credit) {
+            const { path, offset } = next.credit;
+            const credit = [...dialog.querySelectorAll<HTMLAnchorElement>('.am-credits a')]
+                .find(link => link.pathname === path);
+            if (credit) {
+                const panel = storyScroller();
+                const rect = credit.getBoundingClientRect();
+                const target = Math.max(6, Math.min(offset, panel.clientHeight - rect.height - 6));
+                panel.scrollTop += rect.top - panel.getBoundingClientRect().top - target;
+                credit.focus({ preventScroll: true, focusVisible: next.credit.focusVisible });
+                return;
+            }
+        }
         if (!item) {
             const rows = select(dialog,'.am-items');
             rows.scrollTop = next.scroll;
@@ -418,7 +517,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
                     row.scrollIntoView({ block: 'nearest' });
             } else if (wasOpen) focus = dialog.querySelector<HTMLElement>('[aria-pressed=true]') ?? focus;
         }
-        focus.focus({preventScroll:true});
+        focus.focus({ preventScroll: true, ...returnFocus });
     }
     const link = (story: Story) => '/stories#story/' + encodeURIComponent(story.id);
     let copyAttempt = 0;
@@ -426,7 +525,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     async function copyLink(button: HTMLElement, story: Story) {
         const attempt = ++copyAttempt;
         const focus = document.activeElement;
-        const url = new URL(link(story), location.origin).href;
+        const url = story.url;
         const feedback = select(dialog, '.am-feedback');
         try {
             await navigator.clipboard.writeText(url);
@@ -452,23 +551,32 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         }
     }
     function navigate(view: View, replace = false) {
-        const snapshot = { ...history.state, mediaView: view };
-        const story = !person && view.url && pool.find(s => s.url === view.url);
-        const href = story && story.id ? link(story) : location.href;
+        const story = view.url && pool.find(s => s.url === view.url);
+        const snapshot = { ...history.state, mediaView: story ? { ...view, storyId: story.id } : view };
+        const href = !person && story && story.id ? link(story) : location.href;
         if (replace) history.replaceState(snapshot, '', href);
         else history.pushState(snapshot, '', href);
         render();
     }
-    function open(item?: Story, filtered = stories, featured = false, direct = false) {
+    function open(item?: Story, filtered = stories, featured = false, replace = false) {
         pool = filtered;
         lastStory = '';
-        navigate({ owner, filter: 'all', scroll: 0, featured, direct, ...(item && { url: item.url }) }, direct);
+        const prior: View | undefined = replace ? history.state?.mediaView : undefined;
+        const direct = replace && (prior?.direct ?? true);
+        const view: View = { owner, filter: 'all', scroll: 0, featured, direct };
+        if (item) {
+            view.url = item.url;
+            view.openerId = prior?.openerId ?? item.id;
+            if (prior?.credit && prior.storyId === item.id) view.credit = prior.credit;
+        }
+        navigate(view, replace);
     }
     function move(by: number) {
         if (closing || !state || index < 0 || list.length < 2) return;
         const item = list[index + by];
         if (!item) return;
-        navigate({ ...state, url: item.url }, true);
+        const { credit, ...view } = state;
+        navigate({ ...view, url: item.url }, true);
         const control = dialog.querySelector<HTMLElement>(`[data-move="${by}"]`);
         if (control) control.focus({preventScroll:true});
         else {
@@ -478,9 +586,9 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             title.focus({preventScroll:true});
         }
     }
-    function exit() {
+    function exit(focusVisible: boolean) {
         if (closing) return;
-        closing = true;
+        closing = { focusVisible };
         if (state?.direct) {
             history.replaceState({ ...history.state, mediaView: undefined }, '', '/stories');
             render();
@@ -492,8 +600,15 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         event.stopPropagation();
         if (closing || !state || !(event.target instanceof Element)) return;
         const button = event.target.closest('button');
-        if (event.target === dialog || button?.hasAttribute('data-close')) return exit();
-        if (!button) return;
+        if (event.target === dialog || button?.hasAttribute('data-close')) return exit(event.detail === 0);
+        if (!button) {
+            const link = event.target.closest<HTMLAnchorElement>('.am-credits a');
+            if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            const offset = link.getBoundingClientRect().top - storyScroller().getBoundingClientRect().top;
+            const credit = { path: link.pathname, offset, focusVisible: link.matches(':focus-visible') };
+            history.replaceState({ ...history.state, mediaView: { ...state, credit } }, '');
+            return;
+        }
         const { index: row, filter, move: step } = button.dataset;
         const currentStory = list[index];
         if (button.hasAttribute('data-copy') && currentStory) void copyLink(button, currentStory);
@@ -507,29 +622,47 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             navigate({ ...current, url: list[Number(row)]!.url });
         }
     });
-    dialog.addEventListener('cancel', e => { e.preventDefault(); exit(); });
+    // Escape can be the first key after a click. Show the row we return to.
+    dialog.addEventListener('cancel', e => { e.preventDefault(); exit(true); });
     dialog.addEventListener('focusin', e => {
         if (!(e.target instanceof HTMLElement)) return;
-        const copy = e.target.closest<HTMLElement>('.am-copy');
-        const reader = copy?.closest<HTMLElement>('.am-reader');
-        if (!copy || !reader) return;
-        // Landscape scrolls the copy alone. Portrait scrolls the cover with it.
+        const panel = e.target.closest<HTMLElement>('.am-items, .am-copy');
+        if (!panel || panel === e.target) return;
+        const reader = panel.closest<HTMLElement>('.am-reader');
+        // Leave a partially visible row under the pointer until the click finishes.
+        if (!reader && !e.target.matches(':focus-visible')) return;
         const resize = new ResizeObserver(() => {
-            api.lwcKeepPanelFocusVisible?.(reader.clientHeight ? reader : copy);
+            api.lwcKeepPanelFocusVisible?.(reader ? storyScroller(reader) : panel);
         });
-        resize.observe(copy);
-        resize.observe(reader);
+        resize.observe(panel);
+        resize.observe(e.target);
+        if (reader) resize.observe(reader);
         e.target.addEventListener('blur', () => resize.disconnect(), { once: true });
     });
     dialog.addEventListener('keydown', e => {
         // The shared keyboard layer handles the scrollable story list.
-        if (e.key === 'Home' || e.key === 'End') return;
+        if (index < 0 && (e.key === 'Home' || e.key === 'End')) return;
         e.stopPropagation();
-        if (e.key === 'Tab') return api.trapFocusWithin(dialog, e);
-        if (e.altKey || e.ctrlKey || e.metaKey || index < 0) return;
+        if (e.key === 'Tab') {
+            // Firefox can tab to a scrollable pane between controls. Let Tab continue
+            // from there to the links and rows inside it.
+            if (e.target instanceof Element && e.target.matches('.am-reader, .am-copy, .am-items')) return;
+            return api.trapFocusWithin(dialog, e);
+        }
+        // Keep the cursor in the manual copy field when clipboard access is unavailable.
+        if (e.target instanceof HTMLInputElement || e.altKey || e.ctrlKey || e.metaKey || index < 0) return;
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             e.preventDefault();
             move(e.key === 'ArrowLeft' ? -1 : 1);
+        } else if (!e.shiftKey && e.target instanceof HTMLElement && !e.target.closest('.am-reader') &&
+            ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
+            // Fixed controls sit outside the scrollable story. Leave keys on
+            // links inside the reader to the browser, including text selection.
+            e.preventDefault();
+            const panel = storyScroller();
+            const distance = e.key.startsWith('Page') ? panel.clientHeight * .875
+                : e.key.startsWith('Arrow') ? 40 : panel.scrollHeight;
+            panel.scrollBy({ top: e.key.endsWith('Up') || e.key === 'Home' ? -distance : distance, behavior: 'instant' });
         }
     });
     dialog.addEventListener('error', onImageError, true);
@@ -537,10 +670,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         window.addEventListener('popstate',render);
         render();
     }
-    return { open, restore(items: Story[]) {
-        pool = items;
-        render();
-    }, sync: syncCollection, dispose() {
+    return { open, close, sync: syncCollection, dispose() {
         window.removeEventListener('popstate',render);
         dialog.close();
         dialog.remove();
@@ -560,7 +690,7 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     function refresh() {
         const n = items.filter(isNew).length;
         button.classList.toggle('am-caught', !n);
-        const viewed = items.filter(s => opened.has(s.url)).length;
+        const viewed = items.filter(s => opened.has(storyKey(s))).length;
         button.setAttribute('aria-label', `Open ${storiesLabel(items.length)}, ${viewed} viewed, ${n ? n + ' new' : 'no new stories'}`);
         const segments = Math.min(items.length, Math.max(2, n), 12);
         const arc = 360 / segments;
@@ -575,8 +705,7 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     const view = viewer(modal,items,{person, catalog: stories, isNew, refresh});
     button.onclick = () => view.open(items.length === 1 ? items[0] : undefined);
     function sync(event: Event) {
-        if (event instanceof StorageEvent && event.key !== storageKey) return;
-        readHistory();
+        if (!syncOpened(stories, event)) return;
         refresh();
         view.sync();
     }
@@ -659,8 +788,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         <span>${byline(s)}</span>
     </button>`;
     function syncViewed(event?: Event) {
-        if (event instanceof StorageEvent && event.key !== storageKey) return;
-        readHistory();
+        if (!syncOpened(stories, event)) return;
         for (const button of results.querySelectorAll<HTMLElement>('.am-card')) {
             const story = matches[Number(button.dataset.index)];
             if (story) markStory(button, story, isNew);
@@ -760,11 +888,23 @@ function browse(root: HTMLElement, stories: Story[]) {
         if (direct) {
             const id = location.hash.slice('#story/'.length);
             const item = stories.find(s => s.id === id || s.formerIds?.includes(id));
-            // A reloaded tab can still have the retired recording in history.
-            if (item && item.url !== viewState?.url) return view.open(item,stories,false,true);
-            if (!item) status.textContent = 'Story unavailable. Browse the collection below.';
+            if (item) {
+                // Already shared links have only the fragment. Forward those to the
+                // catalog source while preserving the reader on reload and Back/Forward.
+                if (!viewState) {
+                    remember(item, stories);
+                    location.replace(item.url);
+                    return;
+                }
+                // A title or featured pick can change between visits. Keep the
+                // original results when possible, but always open a valid link.
+                const pool = viewState?.featured ? picks : matches;
+                const keep = viewState && !viewState.direct && pool.includes(item);
+                return view.open(item, keep ? pool : stories, keep && viewState.featured, true);
+            }
+            status.textContent = 'Story unavailable. Browse the collection below.';
         }
-        view.restore(viewState?.direct ? stories : viewState?.featured ? picks : matches);
+        view.close();
     }
     window.addEventListener('popstate',restore);
     window.addEventListener('pageshow',syncViewed);

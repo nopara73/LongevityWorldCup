@@ -204,7 +204,7 @@ public static class LeaderboardHtmlRenderer
         if (leading.HasValue)
         {
             var reach = leading < 0 && row.EffectiveAgeReductionYears is < 0 ? row.EffectiveAgeReductionYears.Value / leading.Value : 0;
-            sb.Append(" data-reach=\"").Append(reach.ToString("0.###", CultureInfo.InvariantCulture)).Append('"');
+            sb.Append(" style=\"--lb-reach:").Append(reach.ToString("0.###", CultureInfo.InvariantCulture)).Append('"');
         }
         sb.Append('>');
         sb.Append("<td class=\"rank-td\"><span class=\"rank\"");

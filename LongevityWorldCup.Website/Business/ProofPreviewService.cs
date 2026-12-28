@@ -101,9 +101,6 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
             {
                 Size = new Size(Math.Min(640, image.Width), Math.Min(640, image.Height)), Mode = ResizeMode.Max
             }));
-            image.Metadata.ExifProfile = null;
-            image.Metadata.XmpProfile = null;
-            image.Metadata.IptcProfile = null;
             await GeneratedImage.SaveWebpAsync(path, image, 82, ct).ConfigureAwait(false);
             return true;
         }

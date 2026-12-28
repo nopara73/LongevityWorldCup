@@ -1,6 +1,6 @@
-// The frontend build versions this import and the two PDF.js URLs below.
-import { newProofEditPage, paintProofAreas, ProofRedaction, wrapProofDialogTab } from './proof-helpers.js';
-import type { PdfDocument, PdfJsLibrary, ProofEditPage } from './proof-helpers.js';
+// The frontend build versions this import after hashing its PDF.js dependencies.
+import { disposePdf, ensurePdfJsReady, newProofEditPage, paintProofAreas, ProofRedaction, renderPdfPage, waitForPdfWorker, wrapProofDialogTab } from './proof-helpers.js';
+import type { PdfDocument, ProofEditPage } from './proof-helpers.js';
 
 // This page has no draft, analytics, upload or application lifecycle. Only the
 // current page is decoded. The page map holds rectangles, never report text.
@@ -21,7 +21,7 @@ const dialog = document.querySelector('dialog')!, preview = dialog.querySelector
 dialog.addEventListener('keydown', wrapProofDialogTab);
 window.addEventListener('resize', () => {
     const active = document.activeElement;
-    if (active?.matches('aside summary:focus-visible') && active.getBoundingClientRect().bottom > innerHeight) {
+    if (active?.matches(':is(#choose, aside summary, .proof-edit-stage):focus-visible')) {
         active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
 });
@@ -61,7 +61,7 @@ function reset(): void {
     editor = page = undefined;
     image?.close();
     image = undefined;
-    void pdf?.destroy?.();
+    if (pdf) void disposePdf(pdf);
     pdf = undefined;
     marks.clear();
     suggestions = [];
@@ -93,6 +93,8 @@ async function run(action: (signal: AbortSignal) => Promise<void>): Promise<void
     if (pending) return;
     pending = new AbortController();
     const { signal } = pending;
+    const revealPage = !picker.hidden || !!work.querySelector('.censor-pager :focus-visible');
+    const pickerFocused = document.activeElement === choose;
     work.inert = clear.disabled = choose.disabled = true;
     status.textContent = 'Preparing page…';
     try {
@@ -102,11 +104,13 @@ async function run(action: (signal: AbortSignal) => Promise<void>): Promise<void
         releasePreview();
         if (!editor?.ready) reset();
         status.textContent = 'Unable to prepare this page. Try a smaller image or an unlocked PDF.';
+        if (pickerFocused && !picker.hidden && document.activeElement === document.body) choose.focus();
     } finally {
         if (!signal.aborted) {
             pending = undefined;
             work.inert = clear.disabled = choose.disabled = false;
-            if (!dialog.open) editor?.element.focus({ preventScroll: true });
+            // Show the new page for keyboard navigation, but keep the view steady during edits.
+            if (!dialog.open && editor) editor.element.focus({ preventScroll: !revealPage });
         }
     }
 }
@@ -148,13 +152,13 @@ async function findIds(sheet: Awaited<ReturnType<PdfDocument['getPage']>>, bound
 async function raster(number: number, cropMode: boolean, bounds?: Area): Promise<{ canvas: HTMLCanvasElement; suggestions: Area[] }> {
     let suggestions: Area[] = [];
     if (pdf) {
-        const sheet = await pdf.getPage(number);
+        const sheet = await waitForPdfWorker(pdf.getPage(number));
         const viewport = sheet.getViewport({ scale: 3 });
         const context = canvasFor(Math.ceil(viewport.width), Math.ceil(viewport.height));
-        await sheet.render({ canvasContext: context, viewport }).promise;
-        if (!cropMode) suggestions = await findIds(sheet, bounds ?? {
+        await renderPdfPage(sheet, context, viewport);
+        if (!cropMode) suggestions = await waitForPdfWorker(findIds(sheet, bounds ?? {
             x: 0, y: 0, width: context.canvas.width, height: context.canvas.height
-        }).catch(() => []);
+        })).catch(() => []);
         if (!bounds) return { canvas: context.canvas, suggestions };
         const cropped = canvasFor(bounds.width, bounds.height);
         cropped.drawImage(context.canvas, -bounds.x, -bounds.y);
@@ -205,18 +209,16 @@ async function show(signal: AbortSignal, number: number, cropMode = false, saved
 async function open(file: File, signal: AbortSignal): Promise<void> {
     if (file.size > 64 * 1024 * 1024) throw new Error('Unsupported size');
     if (file.type === 'application/pdf') {
-        const modulePath = './pdf.min.js';
-        const library: PdfJsLibrary = await import(modulePath);
-        library.GlobalWorkerOptions!.workerSrc = new URL('./pdf.worker.min.js', import.meta.url).href;
+        const library = await ensurePdfJsReady();
         const options = { data: await file.arrayBuffer(), useWorkerFetch: false, useWasm: false,
             isEvalSupported: false, enableXfa: false, stopAtErrors: true };
         signal.throwIfAborted();
         const task = library.getDocument(options);
         try {
-            const loaded = await task.promise;
+            const loaded = await waitForPdfWorker(task.promise);
             signal.throwIfAborted();
             pdf = loaded;
-        } catch { await task.destroy(); throw new Error('Cannot read PDF'); }
+        } catch { void disposePdf(task); throw new Error('Cannot read PDF'); }
     } else {
         if (!['image/jpeg','image/png','image/webp'].includes(file.type)) throw new Error('Unsupported format');
         const bitmap = await createImageBitmap(file);
@@ -313,6 +315,20 @@ viewport.onkeydown = event => {
     event.preventDefault();
     if (!event.repeat) viewport.click();
 };
+// The action row sits outside the zoomable page. Let the preview itself
+// scroll natively and keep keyboard focus on the action when paging from it.
+dialog.querySelector('footer')!.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        event.isComposing || !preview.classList.contains('full')) return;
+    const { key } = event;
+    if (!['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) return;
+    event.preventDefault();
+    const direction = key === 'Home' || key.endsWith('Up') || key === 'ArrowLeft' ? -1 : 1;
+    const distance = key.startsWith('Page') ? viewport.clientHeight * .875
+        : key.startsWith('Arrow') ? 40 : viewport.scrollHeight;
+    const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+    viewport.scrollBy(horizontal ? direction * distance : 0, horizontal ? 0 : direction * distance);
+});
 button('edit').onclick = () => dialog.close();
 dialog.onclose = () => {
     if (dialog.open) return;
