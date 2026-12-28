@@ -1914,6 +1914,7 @@ function updatePodiumPrizes(podium) {
     // Capture these exact panels so a late response cannot replace newer
     // cards, discard focus, or undo a leaderboard filter/refresh.
     const panels = [1, 2, 3].map(rank => ({
+        rank,
         panel: podium.querySelector(`.podium-item.${['', 'first', 'second', 'third'][rank]} .podium-item-lower`),
         share: [0, 0.6, 0.25, 0.15][rank]
     }));
@@ -1934,11 +1935,18 @@ function updatePodiumPrizes(podium) {
                 throw new Error('Prize fund is unavailable');
             }
             const prizeFundBTC = satoshis / 1e8 * 0.9;
-            panels.forEach(({ panel, share }) => {
+            panels.forEach(({ panel, rank, share }) => {
                 if (!panel?.isConnected) return;
                 const btc = prizeFundBTC * share;
-                panel.querySelector('.btc-amount').textContent = `(${btc.toFixed(8)} BTC)`;
-                panel.querySelector('.prize-money').textContent = rate === null ? '—' : `$${(btc * rate).toFixed(2)}`;
+                const bitcoin = panel.querySelector('.btc-amount');
+                const dollars = panel.querySelector('.prize-money');
+                bitcoin.textContent = `(${btc.toFixed(8)} BTC)`;
+                dollars.textContent = rate === null ? '—' : `$${(btc * rate).toFixed(2)}`;
+                panel.dataset.lwcTip = `${Math.round(share * 100)}% of the prize pool · Contribute`;
+                // The link's action has its own label. Also read the amounts as they appear.
+                bitcoin.id = `podium-btc-${rank}`;
+                dollars.id = `podium-usd-${rank}`;
+                panel.setAttribute('aria-describedby', rate === null ? bitcoin.id : `${dollars.id} ${bitcoin.id}`);
             });
         })
         .catch(error => console.error('Error fetching podium prize amounts:', error))

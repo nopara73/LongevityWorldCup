@@ -206,6 +206,17 @@ html body main .podium .podium-item.first img.podium-portrait{
  .podium-item.third .podium-item-lower{ border-radius:0 var(--radius-md, 8px) 0 0; }
  .prize-money{ max-width:100%; overflow-wrap:anywhere; font-weight:bold; font-size:1.3rem; line-height:1.2; color:var(--lwc-ink); font-variant-numeric:tabular-nums; }
  .podium-item.first .prize-money{ font-size:1.6rem; }
+ /* Match the trophy on the prize pool meter. Keep the figures as selectable text. */
+ @media (forced-colors:none){
+     .podium-item-lower[data-lwc-tip] .prize-money{
+         position:relative; padding-left:1.22em; box-sizing:border-box;
+     }
+     .podium-item-lower[data-lwc-tip] .prize-money::before{
+         content:""; position:absolute; left:0; top:.1em; width:1em; height:1em;
+         background:currentColor;
+         mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4h10v6a5 5 0 0 1-10 0zM7 6H3v1a5 5 0 0 0 5 5m9-6h4v1a5 5 0 0 1-5 5m-4 3v5m-4 0h8'/%3E%3C/svg%3E") center / contain no-repeat;
+     }
+ }
  .btc-amount{ order:1; margin-top:.15rem; font-weight:normal; font-size:.8rem; line-height:1.2; color:var(--lwc-muted); font-variant-numeric:tabular-nums; }
 
  /* Only the live amounts are pending. Match their line boxes without animating
