@@ -1460,6 +1460,28 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
     }
 
     [Fact]
+    public async Task RepeatSignupCanCorrectAPendingProfileButOnlyResendsTheLinkAfterConfirmation()
+    {
+        using var fixture = TestChallengeFixture.Create();
+        fixture.Athletes.Snapshot.Add(new JsonObject { ["AthleteSlug"] = "athlete_bea", ["Name"] = "Athlete Bea" });
+        var signup = new LongevitymaxxingSignupRequest("bea@example.com", "Another Name", "UTC", null);
+        await fixture.Service.SignupAsync(signup, DateTimeOffset.Parse("2026-06-06T11:55:00Z"));
+        var access = await fixture.ConfirmParticipantAsync("bea@example.com", "Bea", "/athlete/athlete-bea", "Europe/Budapest");
+        Assert.Equal(2, fixture.Email.Confirmations.Count);
+
+        var result = await fixture.Service.SignupAsync(signup);
+
+        Assert.Equal("Check your email.", result.Message);
+        var link = Assert.Single(fixture.Email.AccessLinks);
+        Assert.Equal("bea@example.com", link.Email);
+        Assert.Equal(access, ReadQueryToken(link.Url, "token"));
+        var participant = fixture.Service.GetParticipantState(access).Participant;
+        Assert.Equal("Athlete Bea", participant.DisplayName);
+        Assert.Equal("athlete-bea", participant.AthleteSlug);
+        Assert.Equal("Europe/Budapest", participant.TimeZoneId);
+    }
+
+    [Fact]
     public async Task EditRejectsDisplayNameChangesAfterSignup()
     {
         using var fixture = TestChallengeFixture.Create();

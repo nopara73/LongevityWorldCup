@@ -156,77 +156,12 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             var athleteSlug = TryNormalizeAthleteSlug(request.AthleteLink);
             var athleteProfile = ResolveAthleteProfile(athleteSlug);
             var displayName = ResolveSignupDisplayName(request.DisplayName, athleteSlug, athleteProfile);
-            var confirmationToken = CreateToken();
-            var accessToken = CreateToken();
-            var stopToken = CreateToken();
-            var participantId = "";
-            var alreadyConfirmed = false;
-
-            _db.Run(sqlite =>
-            {
-                var existing = FindParticipantByEmail(sqlite, email);
-                if (existing is null)
-                {
-                    EnsureParticipantIdentityAvailable(sqlite, displayName, athleteSlug, null);
-                    participantId = Guid.NewGuid().ToString("N");
-                    using var insert = sqlite.CreateCommand();
-                    insert.CommandText =
-                        """
-                        INSERT INTO LongevitymaxxingParticipants
-                        (Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken, CreatedAtUtc, UpdatedAtUtc)
-                        VALUES (@id, @email, @name, @tz, @athlete, @access, @confirm, @stop, @created, @updated);
-                        """;
-                    Add(insert, "@id", participantId);
-                    Add(insert, "@email", email);
-                    Add(insert, "@name", displayName);
-                    Add(insert, "@tz", timeZoneId);
-                    Add(insert, "@athlete", athleteSlug);
-                    Add(insert, "@access", accessToken);
-                    Add(insert, "@confirm", confirmationToken);
-                    Add(insert, "@stop", stopToken);
-                    Add(insert, "@created", now.ToString("o"));
-                    Add(insert, "@updated", now.ToString("o"));
-                    insert.ExecuteNonQuery();
-                }
-                else
-                {
-                    participantId = existing.Id;
-                    alreadyConfirmed = existing.ConfirmedAtUtc is not null;
-                    confirmationToken = existing.ConfirmationToken;
-                    accessToken = existing.AccessToken;
-                    stopToken = existing.StopToken;
-                    EnsureParticipantIdentityAvailable(sqlite, displayName, athleteSlug, existing.Id);
-                    using var update = sqlite.CreateCommand();
-                    update.CommandText =
-                        """
-                        UPDATE LongevitymaxxingParticipants
-                        SET DisplayName = @name,
-                            TimeZoneId = @tz,
-                            AthleteSlug = @athlete,
-                            UpdatedAtUtc = @updated
-                        WHERE Id = @id;
-                        """;
-                    Add(update, "@name", displayName);
-                    Add(update, "@tz", timeZoneId);
-                    Add(update, "@athlete", athleteSlug);
-                    Add(update, "@updated", now.ToString("o"));
-                    Add(update, "@id", participantId);
-                    update.ExecuteNonQuery();
-                }
-            });
-
-            var url = alreadyConfirmed
-                ? BuildAccessUrl(accessToken)
-                : BuildChallengeUrl(("confirm", confirmationToken));
-
-            if (alreadyConfirmed)
-                await _email.SendAccessLinkAsync(email, displayName, url, ct).ConfigureAwait(false);
-            else
-                await _email.SendConfirmationAsync(email, displayName, url, ct).ConfigureAwait(false);
+            var participant = _db.Run(sqlite => SaveSignup(sqlite, email, displayName, timeZoneId, athleteSlug, now));
+            await SendParticipantLinkAsync(participant, ct).ConfigureAwait(false);
 
             await TrackChallengeEventAsync(
                 "challenge_signup_succeeded",
-                actorId: participantId,
+                actorId: participant.Id,
                 component: "signup",
                 step: "submit",
                 outcome: "succeeded",
@@ -234,8 +169,8 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                 durationMs: ElapsedMilliseconds(startedAt),
                 metadata: new Dictionary<string, object?>
                 {
-                    ["signupState"] = alreadyConfirmed ? "existing" : "new",
-                    ["athleteLinked"] = athleteSlug is not null
+                    ["signupState"] = participant.ConfirmedAtUtc is not null ? "existing" : "new",
+                    ["athleteLinked"] = participant.AthleteSlug is not null
                 },
                 context: context,
                 ct: ct).ConfigureAwait(false);
@@ -261,6 +196,56 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             throw;
         }
     }
+
+    private ParticipantRecord SaveSignup(SqliteConnection sqlite, string email, string displayName,
+        string timeZoneId, string? athleteSlug, DateTimeOffset now)
+    {
+        var existing = FindParticipantByEmail(sqlite, email);
+        // Only pending signups can be corrected here. For confirmed participants
+        // the form is a link request, even if it contains a different profile.
+        if (existing?.ConfirmedAtUtc is not null) return existing;
+
+        EnsureParticipantIdentityAvailable(sqlite, displayName, athleteSlug, existing?.Id);
+        using var save = sqlite.CreateCommand();
+        if (existing is null)
+        {
+            save.CommandText =
+                $"""
+                INSERT INTO LongevitymaxxingParticipants
+                (Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken, CreatedAtUtc, UpdatedAtUtc)
+                VALUES (@id, @email, @name, @tz, @athlete, @access, @confirm, @stop, @now, @now)
+                RETURNING {ParticipantColumns};
+                """;
+            Add(save, "@email", email);
+            Add(save, "@access", CreateToken());
+            Add(save, "@confirm", CreateToken());
+            Add(save, "@stop", CreateToken());
+        }
+        else
+        {
+            save.CommandText =
+                $"""
+                UPDATE LongevitymaxxingParticipants
+                SET DisplayName = @name, TimeZoneId = @tz, AthleteSlug = @athlete, UpdatedAtUtc = @now
+                WHERE Id = @id AND ConfirmedAtUtc IS NULL
+                RETURNING {ParticipantColumns};
+                """;
+        }
+        Add(save, "@id", existing?.Id ?? Guid.NewGuid().ToString("N"));
+        Add(save, "@name", displayName);
+        Add(save, "@tz", timeZoneId);
+        Add(save, "@athlete", athleteSlug);
+        Add(save, "@now", now.ToString("o"));
+        return ReadParticipant(save) ?? FindParticipantByEmail(sqlite, email)
+            ?? throw new InvalidOperationException("No challenge signup was found for that email.");
+    }
+
+    private Task SendParticipantLinkAsync(ParticipantRecord participant, CancellationToken ct)
+        => participant.ConfirmedAtUtc is null
+            ? _email.SendConfirmationAsync(participant.Email, participant.DisplayName,
+                BuildChallengeUrl(("confirm", participant.ConfirmationToken)), ct)
+            : _email.SendAccessLinkAsync(participant.Email, participant.DisplayName,
+                BuildAccessUrl(participant.AccessToken), ct);
 
     public async Task<LongevitymaxxingAccessResult> ConfirmAsync(string confirmationToken, DateTimeOffset? nowUtc = null, CancellationToken ct = default)
     {
@@ -411,15 +396,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         var participant = _db.Run(sqlite => FindParticipantByEmail(sqlite, normalizedEmail))
             ?? throw new InvalidOperationException("No challenge signup was found for that email.");
 
-        var url = participant.ConfirmedAtUtc is null
-            ? BuildChallengeUrl(("confirm", participant.ConfirmationToken))
-            : BuildAccessUrl(participant.AccessToken);
-
-        if (participant.ConfirmedAtUtc is null)
-            await _email.SendConfirmationAsync(participant.Email, participant.DisplayName, url, ct).ConfigureAwait(false);
-        else
-            await _email.SendAccessLinkAsync(participant.Email, participant.DisplayName, url, ct).ConfigureAwait(false);
-
+        await SendParticipantLinkAsync(participant, ct).ConfigureAwait(false);
         return new LongevitymaxxingSignupResult("Link sent.");
     }
 
@@ -2950,11 +2927,11 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         return reader.GetString(0);
     }
 
-    private const string ParticipantSelect = """
-        SELECT Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken,
-               ConfirmedAtUtc, StoppedEmailsAtUtc, ChallengeInactiveAtUtc, CreatedAtUtc
-        FROM LongevitymaxxingParticipants
+    private const string ParticipantColumns = """
+        Id, Email, DisplayName, TimeZoneId, AthleteSlug, AccessToken, ConfirmationToken, StopToken,
+        ConfirmedAtUtc, StoppedEmailsAtUtc, ChallengeInactiveAtUtc, CreatedAtUtc
         """;
+    private const string ParticipantSelect = "SELECT " + ParticipantColumns + " FROM LongevitymaxxingParticipants";
 
     private static ParticipantRecord? FindParticipantByEmail(SqliteConnection sqlite, string email)
     {
