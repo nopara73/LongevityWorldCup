@@ -271,14 +271,30 @@ declare const applicationProfilePending: boolean;
             disarm();
             if (!target || !inside || !event.dataTransfer?.files.length) return;
             event.preventDefault();
-            const transfer = new DataTransfer();
-            const files = Array.from(event.dataTransfer.files);
-            for (const file of target.single ? files.slice(0, 1) : files) transfer.items.add(file);
-            target.input.files = transfer.files;
-            target.input.dispatchEvent(new Event("change", { bubbles: true }));
-            play(target.section, [{ scale: "1" }, { scale: "0.985" }, { scale: "1" }], { duration: 260, easing: standard });
+            deliver(target, Array.from(event.dataTransfer.files));
         });
         window.addEventListener("dragend", disarm);
+        // A screenshot pasted anywhere on the stage takes the same way in as a drop.
+        window.addEventListener("paste", event => {
+            if (typeof LwcUploadPhoto === "undefined") return;
+            const files = LwcUploadPhoto.pastedFiles(event);
+            const target = files.length ? dropTarget() : null;
+            if (!target) return;
+            event.preventDefault();
+            const proofs = target.single ? null : document.getElementById("proofImageContainer");
+            const control = target.section.querySelector<HTMLElement>(target.single ? "#uploadButton" : "#uploadProofButton") ?? target.section;
+            const problem = document.getElementById(target.single ? "profilePictureError" : "proofUploadError");
+            LwcUploadPhoto.showPasted(control, problem, proofs);
+            deliver(target, files);
+        });
+    }
+
+    function deliver(target: { section: HTMLElement; input: HTMLInputElement; single: boolean }, files: File[]): void {
+        const transfer = new DataTransfer();
+        for (const file of target.single ? files.slice(0, 1) : files) transfer.items.add(file);
+        target.input.files = transfer.files;
+        target.input.dispatchEvent(new Event("change", { bubbles: true }));
+        play(target.section, [{ scale: "1" }, { scale: "0.985" }, { scale: "1" }], { duration: 260, easing: standard });
     }
 
     // 4) Portrait reveal ----------------------------------------------------------------

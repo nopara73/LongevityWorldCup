@@ -13,6 +13,12 @@
         && !input.disabled && !uploadButton.disabled
         && !document.documentElement.hasAttribute('data-initial-view')
         && !document.querySelector(':modal');
+    const deliver = (files: File[]): void => {
+        const transfer = new DataTransfer();
+        files.forEach(file => transfer.items.add(file));
+        input.files = transfer.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
     let dragDepth = 0;
 
     function stopDragging(): void {
@@ -45,8 +51,16 @@
         event.preventDefault();
         stopDragging();
         if (!canAcceptFiles() || !event.dataTransfer?.files.length) return;
-        input.files = event.dataTransfer.files;
-        input.dispatchEvent(new Event('change', { bubbles: true }));
+        deliver(Array.from(event.dataTransfer.files));
+    });
+    // A screenshot pasted anywhere on the desk takes the same way in as a drop.
+    window.addEventListener('paste', event => {
+        if (typeof LwcUploadPhoto === 'undefined') return;
+        const files = LwcUploadPhoto.pastedFiles(event);
+        if (!files.length || !canAcceptFiles()) return;
+        event.preventDefault();
+        LwcUploadPhoto.showPasted(uploadButton, document.getElementById('proofUploadError'), document.getElementById('proofImageContainer'));
+        deliver(files);
     });
     window.addEventListener('blur', stopDragging);
     window.addEventListener('pagehide', stopDragging);

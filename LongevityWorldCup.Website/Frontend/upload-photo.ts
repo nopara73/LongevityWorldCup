@@ -107,5 +107,53 @@ const LwcUploadPhoto = (() => {
         });
     }
 
-    return { isHeic, withHeicImage, prepareCrop, setCropImage, read, recovery };
+    // A screenshot on the clipboard arrives like a picked or dropped file. Text
+    // stays with the field it is pasted into, even when the clipboard also holds
+    // a picture of it (spreadsheets and PDF readers copy both). A paste into an
+    // open dialog, or before the page has shown itself, is left alone too.
+    const typingField = 'textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], ' +
+        '[type="button"], [type="submit"], [type="reset"], [type="file"], [type="range"], [type="color"], [type="image"])';
+    function dialogOpen(): boolean {
+        try { return !!document.querySelector(':modal'); } catch { return !!document.querySelector('dialog[open]'); }
+    }
+    function pastedFiles(event: ClipboardEvent): File[] {
+        const data = event.clipboardData;
+        const files = Array.from(data?.files || []);
+        if (!files.length || event.defaultPrevented || dialogOpen()) return [];
+        if (document.documentElement.hasAttribute('data-initial-view')) return [];
+        const field = event.target instanceof Element && event.target.closest(typingField);
+        if (field && Array.from(data!.types).some(type => type.startsWith('text/'))) return [];
+        return files;
+    }
+
+    // The page may be scrolled away from the picker when the keys are pressed.
+    // Bring the picker and its problem message into view, then the slot of each
+    // new page as it is prepared and lands, until the reader takes over.
+    function showPasted(control: HTMLElement, feedback: HTMLElement | null, pages: Element | null): void {
+        const behavior: ScrollBehavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+        const reveal = (element: Element, note?: HTMLElement | null): void => {
+            const ensureClear = window.LwcFlowActionDock?.ensureClear;
+            if (ensureClear) ensureClear(element, { context: element, margin: 16, behavior, ...(note ? { feedback: note } : {}) });
+            else element.scrollIntoView({ block: 'nearest', behavior });
+        };
+        reveal(control, feedback);
+        if (!pages) return;
+        const slots = '.proof-page-card, .proof-page-pending';
+        const known = new Set(pages.querySelectorAll(slots));
+        const listening = new AbortController();
+        const stop = (): void => { observer.disconnect(); window.clearTimeout(timer); listening.abort(); };
+        const observer = new MutationObserver(() => {
+            const arrived = Array.from(pages.querySelectorAll(slots)).filter(card => !known.has(card));
+            arrived.forEach(card => known.add(card));
+            const last = arrived[arrived.length - 1];
+            if (last) reveal(last);
+        });
+        observer.observe(pages, { childList: true, subtree: true });
+        const timer = window.setTimeout(stop, 30_000);
+        for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const) {
+            window.addEventListener(type, stop, { passive: true, signal: listening.signal });
+        }
+    }
+
+    return { isHeic, withHeicImage, prepareCrop, setCropImage, read, recovery, pastedFiles, showPasted };
 })();
