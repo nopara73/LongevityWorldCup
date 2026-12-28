@@ -410,7 +410,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     let list: Story[] = [];
     let index = -1;
     let lastStory = '';
-    let closing = false;
+    let closing: FocusOptions | undefined;
     function syncCollection() {
         const shelf = dialog.querySelector<HTMLElement>('.am-shelf');
         // Forward may reopen a story from a different filter than the mounted shelf.
@@ -441,7 +441,8 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         }, { once: true });
     }
     function render() {
-        closing = false;
+        const returnFocus = closing;
+        closing = undefined;
         const next: View | undefined = history.state?.mediaView;
         if (!next || next.owner !== owner) return close();
         state = next;
@@ -515,7 +516,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
                     row.scrollIntoView({ block: 'nearest' });
             } else if (wasOpen) focus = dialog.querySelector<HTMLElement>('[aria-pressed=true]') ?? focus;
         }
-        focus.focus({preventScroll:true});
+        focus.focus({ preventScroll: true, ...returnFocus });
     }
     const link = (story: Story) => '/stories#story/' + encodeURIComponent(story.id);
     let copyAttempt = 0;
@@ -584,9 +585,9 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             title.focus({preventScroll:true});
         }
     }
-    function exit() {
+    function exit(focusVisible: boolean) {
         if (closing) return;
-        closing = true;
+        closing = { focusVisible };
         if (state?.direct) {
             history.replaceState({ ...history.state, mediaView: undefined }, '', '/stories');
             render();
@@ -598,7 +599,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         event.stopPropagation();
         if (closing || !state || !(event.target instanceof Element)) return;
         const button = event.target.closest('button');
-        if (event.target === dialog || button?.hasAttribute('data-close')) return exit();
+        if (event.target === dialog || button?.hasAttribute('data-close')) return exit(event.detail === 0);
         if (!button) {
             const link = event.target.closest<HTMLAnchorElement>('.am-credits a');
             if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -620,7 +621,8 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             navigate({ ...current, url: list[Number(row)]!.url });
         }
     });
-    dialog.addEventListener('cancel', e => { e.preventDefault(); exit(); });
+    // Escape can be the first key after a click. Show the row we return to.
+    dialog.addEventListener('cancel', e => { e.preventDefault(); exit(true); });
     dialog.addEventListener('focusin', e => {
         if (!(e.target instanceof HTMLElement)) return;
         const panel = e.target.closest<HTMLElement>('.am-items, .am-copy');

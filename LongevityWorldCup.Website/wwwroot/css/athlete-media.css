@@ -159,7 +159,15 @@ dialog.am-dialog nav button span { font-size:.92em; opacity:.83; font-weight:400
 }
 dialog.am-dialog .am-items button { position:relative; display:flex; height:auto; padding:14px 0; gap:14px; border-bottom:1px solid var(--am-line); min-height:104px; border-radius:0; }
 dialog.am-dialog .am-items button:hover { color:var(--am-teal); }
-dialog.am-dialog .am-items button:focus-visible { outline-offset:-2px; }
+dialog.am-dialog .am-items button:focus-visible { outline-style:none!important; }
+dialog.am-dialog .am-items button:focus-visible::before {
+    outline:3px solid; outline-color:inherit; outline-offset:-3px;
+}
+@media (forced-colors:active) {
+    dialog.am-dialog { background:Canvas; }
+    dialog.am-dialog :is(.am-adjacent button,.am-all):focus-visible { outline-offset:-3px!important; }
+    :is(.am-dialog,#athlete-media) nav button[aria-pressed=true] { text-decoration:underline 2px; text-underline-offset:3px; }
+}
 .am-caption { flex:1; min-width:0; overflow-wrap:anywhere; }
 dialog.am-dialog .am-caption strong { font-size:17px; font-weight:bold; line-height:1.24; display:block; }
 dialog.am-dialog .am-caption small { color:var(--am-muted); font-size:14px; display:block; margin-top:5px; line-height:1.35; }
