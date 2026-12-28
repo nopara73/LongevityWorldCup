@@ -12,8 +12,10 @@ namespace LongevityWorldCup.Website.Middleware
     public partial class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, BadgeBurstOgImageService badgeImages, IConfiguration configuration, WebPushTransport webPush)
     {
         private readonly RequestDelegate _next = next;
-        private sealed record Partial(byte[] Bytes, string Html);
-        private readonly ConcurrentDictionary<string, Partial> _partials = new(StringComparer.Ordinal);
+        private sealed record Template(byte[] Bytes, string Html);
+        private readonly ConcurrentDictionary<string, Template> _templates = new(StringComparer.Ordinal);
+        private static readonly HashSet<string> PageTemplates = RouteCanonicalization.Pages
+            .Select(page => page.TemplatePath.TrimStart('/')).ToHashSet(StringComparer.Ordinal);
         private readonly AthleteOgImageService _athleteOgImages = athleteOgImages;
         private readonly LeagueOgImageService _leagueOgImages = leagueOgImages;
         private readonly PageOgImageService _pageOgImages = pageOgImages;
@@ -140,8 +142,8 @@ namespace LongevityWorldCup.Website.Middleware
                 if (article is not null || File.Exists(filePath))
                 {
                     var bodyContent = article is null
-                        ? await File.ReadAllTextAsync(filePath!, context.RequestAborted)
-                        : HighlightArticleHtml.Template;
+                        ? await ReadPageAsync(templatePath!, filePath!, context.RequestAborted)
+                        : PreparePageTitle(HighlightArticleHtml.Template);
                     var usesSharedHead = bodyContent.Contains("<!--HEAD-->", StringComparison.Ordinal);
                     var optsIntoSharedAestheticSystem = bodyContent.Contains("<!--AESTHETIC-SYSTEM-->", StringComparison.Ordinal);
                     var containsLeaderboardContent = bodyContent.Contains("<!--LEADERBOARD-CONTENT-->", StringComparison.Ordinal);
@@ -217,11 +219,9 @@ namespace LongevityWorldCup.Website.Middleware
                         var flags = context.RequestServices.GetRequiredService<AthleteDataService>().GetPublicProfileFlags();
                         bodyContent = bodyContent.Replace("{{RULESET_BOARDS}}", RulesetBoards(flags), StringComparison.Ordinal);
                     }
-                    if (CalculatorPages.ContainsKey(seo.CanonicalPath))
-                    {
-                        var cards = context.RequestServices.GetRequiredService<BioageResultOgImageService>();
-                        bodyContent = bodyContent.Replace("{{BIOAGE_RESULT_VERSION}}", cards.ArtworkVersion(), StringComparison.Ordinal);
-                    }
+                    var resultVersion = CalculatorPages.ContainsKey(seo.CanonicalPath)
+                        ? context.RequestServices.GetRequiredService<BioageResultOgImageService>().ArtworkVersion()
+                        : null;
                     if (seo.SharedResult is { } result)
                     {
                         var alt = result.PhenoLine is { } pheno ? $"{result.Title} · {pheno}" : result.Title;
@@ -300,6 +300,11 @@ namespace LongevityWorldCup.Website.Middleware
                         leaderboardContent = ApplyLongevitymaxxingPromo(leaderboardContent);
                     }
 
+                    // Finish the outer template before expanding the large partials.
+                    if (usesSharedHead || optsIntoSharedAestheticSystem)
+                        bodyContent = InjectSharedHeadAssets(bodyContent, championPortrait is not null, path is not null && IsPlayMenu(path));
+
+                    var dialogRuntime = string.Empty;
                     if (needsAthleteDialogRuntime)
                     {
                         if (TryBuildAthleteDialogRuntime(leaderboardContent, out var athleteDialogRuntime))
@@ -330,7 +335,8 @@ namespace LongevityWorldCup.Website.Middleware
                                 var trigger = calculator ? " data-calculator" : "";
                                 runtime = $"{Defer(panels)}<template id=\"athleteDialogTemplate\"{trigger}>{bootstrap}{Defer(runtime)}</template><script>{loader}</script>";
                             }
-                            bodyContent = InjectBeforeClosingBody(bodyContent, runtime);
+                            dialogRuntime = runtime;
+                            bodyContent = PlaceAthleteDialog(bodyContent);
                         }
                         else
                         {
@@ -372,6 +378,11 @@ namespace LongevityWorldCup.Website.Middleware
 
                     bodyContent = TemplateSlot().Replace(bodyContent, slot => slot.Value switch
                     {
+                        "{{SEO_PAGE_TITLE}}" => EncodeMeta(seo.PageTitle),
+                        "{{BIOAGE_RESULT_VERSION}}" => resultVersion ?? slot.Value,
+                        "<!--SHARED-HIGHLIGHT-->" => context.Items[typeof(SharedHighlight)] is SharedHighlight shared
+                            ? SharedHighlightHtml.Render(shared) : string.Empty,
+                        "<!--ATHLETE-DIALOG-RUNTIME-->" => dialogRuntime,
                         "{{SEO_DESCRIPTION}}" => EncodeMeta(seo.Description),
                         "{{SEO_ROBOTS}}" => EncodeMeta(seo.Robots),
                         "{{SEO_CANONICAL_URL}}" => EncodeMeta(seo.CanonicalUrl),
@@ -391,11 +402,6 @@ namespace LongevityWorldCup.Website.Middleware
                         "<!--AESTHETIC-SYSTEM-->" => string.Empty,
                         _ => slot.Value
                     });
-                    bodyContent = ReplacePageTitle(bodyContent, seo.PageTitle);
-                    if (usesSharedHead || optsIntoSharedAestheticSystem)
-                    {
-                        bodyContent = InjectSharedHeadAssets(bodyContent, championPortrait is not null, path is not null && IsPlayMenu(path));
-                    }
 
                     if (championPortrait is not null)
                         bodyContent = HomepagePodiumAssets.PrioritizeStyles(bodyContent);
@@ -407,8 +413,6 @@ namespace LongevityWorldCup.Website.Middleware
 
                     if (article is not null)
                         bodyContent = bodyContent.Replace("<!--HIGHLIGHT-ARTICLE-->", HighlightArticleHtml.Render(article), StringComparison.Ordinal);
-                    bodyContent = bodyContent.Replace("<!--SHARED-HIGHLIGHT-->",
-                        context.Items[typeof(SharedHighlight)] is SharedHighlight shared ? SharedHighlightHtml.Render(shared) : string.Empty, StringComparison.Ordinal);
 
                     if (nearMisses is not null)
                         bodyContent = bodyContent.Replace("<!--NEAR-MISSES-->", nearMisses, StringComparison.Ordinal);
@@ -445,7 +449,7 @@ namespace LongevityWorldCup.Website.Middleware
 
             if (IsLeagueRoute(path) || IsFlagRoute(path))
             {
-                return Path.Combine("leaderboard", "leaderboard.html");
+                return "leaderboard/leaderboard.html";
             }
 
             return path?.EndsWith(".html", StringComparison.OrdinalIgnoreCase) is true
@@ -553,24 +557,38 @@ namespace LongevityWorldCup.Website.Middleware
             };
         }
 
-        // These static fragments contain ordinary HTML. Keep line breaks between
-        // elements and perform this before injecting any athlete-authored content.
-        private async ValueTask<string> ReadPartialFileAsync(string name, CancellationToken cancellationToken, string directory = "partials")
+        private async ValueTask<string> ReadPageAsync(string name, string path, CancellationToken cancellationToken)
         {
-            // Only the fixed set of partials is shared. Compare the bytes even
-            // when an editor preserved timestamps, and never cache request data.
-            var bytes = await File.ReadAllBytesAsync(Path.Combine(_webRootPath, directory, name), cancellationToken);
-            if (_partials.TryGetValue(name, out var partial) && bytes.AsSpan().SequenceEqual(partial.Bytes))
-                return partial.Html;
+            // Only retain known templates. A request path must never add an arbitrary cache key.
+            if (PageTemplates.Contains(name))
+                return await ReadTemplateAsync(path, cancellationToken, isPage: true);
+
+            return PreparePageTitle(await File.ReadAllTextAsync(path, cancellationToken));
+        }
+
+        private ValueTask<string> ReadPartialFileAsync(string name, CancellationToken cancellationToken, string directory = "partials") =>
+            ReadTemplateAsync(Path.Combine(_webRootPath, directory, name), cancellationToken);
+
+        private async ValueTask<string> ReadTemplateAsync(string path, CancellationToken cancellationToken, bool isPage = false)
+        {
+            // Compare bytes even when an editor preserved timestamps. Only share
+            // static markup, never versioned assets or request-specific content.
+            var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
+            if (_templates.TryGetValue(path, out var template) && bytes.AsSpan().SequenceEqual(template.Bytes))
+                return template.Html;
 
             using var reader = new StreamReader(new MemoryStream(bytes, writable: false));
             var html = reader.ReadToEnd();
-            if (name is "leaderboard-content.html" or "footer.html" or "homepage-merch.html" or "homepage-merch-carousel.html")
+            if (isPage)
+                html = PreparePageTitle(html);
+            else if (Path.GetFileName(path) is "leaderboard-content.html" or "footer.html" or "homepage-merch.html" or "homepage-merch-carousel.html")
                 html = CompactStaticMarkup(html);
-            _partials[name] = new(bytes, html);
+            _templates[path] = new(bytes, html);
             return html;
         }
 
+        // These static fragments contain ordinary HTML. Keep line breaks between
+        // elements and perform this before injecting any athlete-authored content.
         private static string CompactStaticMarkup(string html) => Regex.Replace(html, @"(?m)^[ \t]+(?=<)", string.Empty);
 
         private static bool TryBuildAthleteDialogRuntime(string leaderboardContent, out string runtime)
@@ -651,7 +669,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             return html;
         }
 
-        private static string InjectBeforeClosingBody(string html, string content)
+        private static string PlaceAthleteDialog(string html)
         {
             if (html.Contains($"id=\"{AthleteDialogRuntimeId}\"", StringComparison.OrdinalIgnoreCase) ||
                 html.Contains($"id='{AthleteDialogRuntimeId}'", StringComparison.OrdinalIgnoreCase))
@@ -664,7 +682,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 ? html
                 : html.Insert(
                     closingBodyIndex,
-                    $"{Environment.NewLine}{content}{Environment.NewLine}");
+                    $"{Environment.NewLine}<!--ATHLETE-DIALOG-RUNTIME-->{Environment.NewLine}");
         }
 
         // The two links surrounding the preview must work before the directory loads.
@@ -1459,7 +1477,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             return $"{SiteBaseUrl}{_assetVersionProvider.AppendVersion(assetPath)}";
         }
 
-        private static string ReplacePageTitle(string html, string title)
+        private static string PreparePageTitle(string html)
         {
             if (string.IsNullOrWhiteSpace(html))
             {
@@ -1468,7 +1486,9 @@ $@"<div id=""{AthleteDialogRuntimeId}""
 
             const string titleOpen = "<title>";
             const string titleClose = "</title>";
-            var replacement = $"<title>{EncodeMeta(title)}</title>";
+            // Insert the encoded title with the other values, so a name like
+            // {{MCP_URL}} is never interpreted as a second template.
+            const string replacement = "<title>{{SEO_PAGE_TITLE}}</title>";
 
             var start = html.IndexOf(titleOpen, StringComparison.OrdinalIgnoreCase);
             if (start < 0)
@@ -1489,7 +1509,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             }
 
             end += titleClose.Length;
-            return html.Remove(start, end - start).Insert(start, replacement);
+            return string.Concat(html.AsSpan(0, start), replacement, html.AsSpan(end));
         }
 
         private static string RemoveJoinGameButtons(string html)
