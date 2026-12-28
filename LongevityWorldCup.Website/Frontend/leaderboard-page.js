@@ -5024,7 +5024,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         !leagueTrackFilterActive && currentLeaderboardView === 'ultimate' && uniqueSearchTerms.length === 0;
     // Use the whole selected field before search or sorting. In Ultimate the
     // largest reduction need not be first because the tracks rank separately.
-    const leading = includePodiumGlobal ? 0 : field.reduce((best, entry) =>
+    const leading = field.reduce((best, entry) =>
         Number.isFinite(entry.metricValue) ? Math.min(best, entry.metricValue) : best, 0);
     const board = { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly, leading };
     if (boardArrival) boardArrival.board = board;
@@ -5119,11 +5119,9 @@ function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMo
             const ageReductionCell = metricCell.querySelector('.age-reduction');
             const displayMetric = entry.metric;
             if (ageReductionCell && displayMetric) updateLeaderboardText(ageReductionCell, displayMetric);
-            if (!includePodiumGlobal) {
-                const share = board.leading < 0 && entry.metricValue < 0 ? entry.metricValue / board.leading : 0;
-                const reach = String(Math.round(share * 1000) / 1000);
-                if (row.style.getPropertyValue('--lb-reach') !== reach) row.style.setProperty('--lb-reach', reach);
-            }
+            const share = board.leading < 0 && entry.metricValue < 0 ? entry.metricValue / board.leading : 0;
+            const reach = String(Math.round(share * 1000) / 1000);
+            if (row.style.getPropertyValue('--lb-reach') !== reach) row.style.setProperty('--lb-reach', reach);
         }
         const item = podiumByName.get(athleteName);
         if (item) {

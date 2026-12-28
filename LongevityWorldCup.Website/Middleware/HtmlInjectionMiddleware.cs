@@ -889,13 +889,13 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         {
             if (isPreview || !selection.IsDefault)
                 return LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, selection.View == "ultimate",
-                    selection.DisplayOrdering, includeLane: !isPreview && !selection.ByFlag);
+                    selection.DisplayOrdering, scoreField: selection.ByFlag ? null : selection.Snapshot);
 
             // Only the complete Ultimate field shares a row list across requests.
             // Its identity changes on every publication and at the UTC day boundary.
             var current = Volatile.Read(ref _defaultRows);
             if (ReferenceEquals(current?.Field, table.Rows)) return current.Html;
-            var html = LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, includeLane: true);
+            var html = LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, scoreField: table);
             Volatile.Write(ref _defaultRows, new DefaultRows(table.Rows, html));
             return html;
         }

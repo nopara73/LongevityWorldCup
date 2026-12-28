@@ -155,7 +155,7 @@ public static class LeaderboardHtmlRenderer
     }
 
     public static string RenderRows(LeaderboardSnapshot snapshot, string metricLabel = "Age reduction", bool separateTracks = true,
-        LeaderboardOrderState? ordering = null, bool includeLane = false)
+        LeaderboardOrderState? ordering = null, LeaderboardSnapshot? scoreField = null)
     {
         ordering ??= new();
         if (snapshot.Rows.Count == 0)
@@ -165,7 +165,8 @@ public static class LeaderboardHtmlRenderer
 
         var sb = new StringBuilder();
         var previousTier = "";
-        var leading = includeLane ? snapshot.Rows.Min(row => row.EffectiveAgeReductionYears) ?? 0 : (double?)null;
+        // The homepage omits the podium and stops at ten. Keep the same scale as the complete standings.
+        double? leading = scoreField is null ? null : scoreField.Rows.Min(row => row.EffectiveAgeReductionYears) ?? 0;
         foreach (var row in snapshot.Rows)
         {
             if (separateTracks && !ordering.IsCustom && previousTier == "pro" && row.Tier == "amateur")

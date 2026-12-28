@@ -324,7 +324,10 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
     }
 
     private static Task<string[]> ReadRows(IPage page) => page.Locator(".leaderboard table tbody tr[data-athlete-name]:visible").EvaluateAllAsync<string[]>(
-        "rows => rows.map(row => [row.id, row.dataset.athleteName, row.querySelector('.rank').textContent, row.querySelector('.age-reduction').textContent].join('|'))");
+        """
+        rows => rows.map(row => [row.id, row.dataset.athleteName, row.querySelector('.rank').textContent,
+            row.querySelector('.age-reduction').textContent, row.style.getPropertyValue('--lb-reach')].join('|'))
+        """);
 
     private static Task WaitForLocalStylesheetsAsync(IPage page) => page.WaitForFunctionAsync(
         """

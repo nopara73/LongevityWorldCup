@@ -4093,6 +4093,30 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     main[data-leaderboard-page="full"] .order-selected-value{ padding-inline:min(12px, 3cqi) calc(1rem + 8px); }
     main[data-leaderboard-page="full"] .order-select-chevron{ right:4px; }
 }
+/* Scores keep the same scale as the desktop lane, even after a search. */
+@media (forced-colors: none) {
+    #athleteLeaderboard > table > tbody > tr[data-athlete-name] .age-reduction {
+        position: relative;
+        display: inline-block;
+        min-width: min(100%, 5.25em);
+        padding-bottom: 6px;
+    }
+
+    #athleteLeaderboard > table > tbody > tr[data-athlete-name] .age-reduction::after {
+        content: "";
+        position: absolute;
+        bottom: 0;
+        right: 0;
+        width: 5.25em;
+        max-width: 100%;
+        height: 3px;
+        pointer-events: none;
+        border-radius: 3px;
+        background: linear-gradient(90deg, color-mix(in srgb, var(--lwc-accent) 65%, transparent), var(--lwc-accent))
+            left / calc(100% * var(--lb-reach, 0)) 100% no-repeat color-mix(in srgb, var(--lwc-accent) 15%, transparent);
+    }
+}
+
 /* Column heads: the site's small uppercase titles, held under the header
    while the rows scroll, so every score keeps its name. */
 main[data-leaderboard-page="full"] .leaderboard{ --leaderboard-head-height:var(--board-head-height); }
