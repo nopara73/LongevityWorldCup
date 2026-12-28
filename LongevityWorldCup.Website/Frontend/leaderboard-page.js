@@ -62,6 +62,7 @@ if (isAthleteDialogOnlyRuntime) {
 }
 let athleteResultsReady = false;
 let athleteResultsLoadPromise = null;
+let athleteResultsSource = null;
 let renderedLeaderboardSelection = '';
 let renderedLeaderboardFilterUrlKey = null;
 let pendingLeaderboardEdits = false;
@@ -1318,7 +1319,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
     // Only direct archive URLs need the full archive before the first click.
     const viewingArchive = getRuntimeElementById('athleteRuling')?.hidden === false;
     const archiveRequest = viewingArchive ? window.getSharedArchivedAthletes() : [];
-    const currentLoadPromise = Promise.all([window.getSharedAthletes(refresh && isAthleteDialogOnlyRuntime), archiveRequest])
+    athleteResultsSource = window.getSharedAthletes();
+    const currentLoadPromise = Promise.all([athleteResultsSource, archiveRequest])
         .then(async ([athletes, archive]) => {
             // A prefetched response can resolve inside DOMContentLoaded. Give the
             // already-visible links an input turn before enhancing the board.
@@ -6231,7 +6233,11 @@ window.openAthleteModalBySlug = function (athleteSlug, options) {
     if (!normalizedSlug) return false;
     rememberAthleteModalOpener(options);
 
-    const athleteData = findAthleteDataBySlug(normalizedSlug);
+    // PLAY can refresh the shared roster while the dialog is closed. Rebuild
+    // its profile index on demand from that same request, without fetching again.
+    const refresh = isAthleteDialogOnlyRuntime && athleteResultsSource !== null
+        && athleteResultsSource !== window.__sharedAthletesRequest;
+    const athleteData = refresh ? null : findAthleteDataBySlug(normalizedSlug);
     if (athleteData) {
         fetchFullAthleteData(athleteData, options);
         return true;
@@ -6240,14 +6246,14 @@ window.openAthleteModalBySlug = function (athleteSlug, options) {
     // Once the index is loaded, an unknown profile must retain ordinary
     // anchor navigation instead of swallowing a potentially valid URL.
     const archived = archiveSlugs.has(normalizedSlug) || archiveAliases.has(normalizedSlug);
-    if (athleteResultsReady && !archived) {
+    if (athleteResultsReady && !refresh && !archived) {
         return false;
     }
 
     const requestId = ++currentAthleteModalRequestId;
     const modalContent = resetModalForLoading(normalizedSlug);
 
-    ensureAthleteResultsReady()
+    ensureAthleteResultsReady(refresh)
         .then(async () => {
             if (archived && !archivedProfiles.length && requestId === currentAthleteModalRequestId) {
                 const archive = await window.getSharedArchivedAthletes();
@@ -9998,16 +10004,6 @@ window.getLeaderboardStanding = name => {
         flag: athlete.canonicalFlag || ''
     });
 };
-// PLAY's dashboard reads its athlete's rank from this index, so it always
-// matches the profile's. The profile link is the one the board uses.
-window.loadLeaderboardStanding = (name, refresh) => ensureAthleteResultsReady(refresh).then(() => {
-    const athlete = athletesByName.get(name);
-    if (!athlete) return null;
-    return Object.freeze({
-        rank: Number.isFinite(athlete.rank) ? athlete.rank : null,
-        profileHref: getAthleteProfileHref(athlete)
-    });
-});
 // The desktop row lane reads a row's figure and its field's leading figure.
 window.getLeaderboardFigure = name => {
     const snapshot = leaderboardOrderingSnapshot;
