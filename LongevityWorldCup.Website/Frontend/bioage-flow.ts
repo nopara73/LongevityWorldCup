@@ -1788,8 +1788,22 @@ interface Window {
     function watchSectionBandOffset(): void {
         if (document.documentElement.dataset.bioageBandOffset === 'true') return;
         document.documentElement.dataset.bioageBandOffset = 'true';
+        let resized = false;
         const schedule = () => {
-            if (!sectionBandOffsetFrame) sectionBandOffsetFrame = window.requestAnimationFrame(syncSectionBandOffset);
+            if (sectionBandOffsetFrame) return;
+            sectionBandOffsetFrame = window.requestAnimationFrame(() => {
+                syncSectionBandOffset();
+                // Refit a date after the dock settles, never while the reader scrolls.
+                if (resized) {
+                    resized = false;
+                    const input = document.activeElement;
+                    if (isDateControl(input)) ensureBioageControlVisible(input);
+                }
+            });
+        };
+        const resize = () => {
+            resized = true;
+            schedule();
         };
         const bars = ['site-sticky-header', 'site-sticky-progress']
             .map(id => document.getElementById(id))
@@ -1809,8 +1823,8 @@ interface Window {
             document.querySelectorAll('form.bioageform, #phenoAgeResult, #bortzAgeResult, #continueButton')
                 .forEach(element => sizeObserver.observe(element));
             window.addEventListener('scroll', schedule, { passive: true });
-            window.addEventListener('resize', schedule, { passive: true });
-            window.visualViewport?.addEventListener('resize', schedule);
+            window.addEventListener('resize', resize, { passive: true });
+            window.visualViewport?.addEventListener('resize', resize);
             schedule();
         };
         const stop = () => {
@@ -1818,8 +1832,8 @@ interface Window {
             sizeObserver.disconnect();
             visibilityObserver.disconnect();
             window.removeEventListener('scroll', schedule);
-            window.removeEventListener('resize', schedule);
-            window.visualViewport?.removeEventListener('resize', schedule);
+            window.removeEventListener('resize', resize);
+            window.visualViewport?.removeEventListener('resize', resize);
             window.cancelAnimationFrame(sectionBandOffsetFrame);
             sectionBandOffsetFrame = 0;
         };
@@ -2349,14 +2363,23 @@ interface Window {
             timer = window.setTimeout(refreshClock, next - now.getTime());
         };
         const openPicker = () => {
-            if (typeof input.showPicker === 'function' && !input.disabled) {
-                try { input.showPicker(); } catch (_) { }
+            if (typeof input.showPicker !== 'function' || input.disabled) return false;
+            try {
+                input.showPicker();
+                return true;
+            } catch {
+                return false;
             }
         };
 
         input.addEventListener('input', sync);
         input.addEventListener('change', sync);
         input.addEventListener('click', openPicker);
+        // Some browsers scroll a page instead of opening the calendar on a long form.
+        input.addEventListener('keydown', event => {
+            if (event.key === 'ArrowDown' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+                && openPicker()) event.preventDefault();
+        });
         window.addEventListener('pageshow', refreshClock);
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) refreshClock();
@@ -3849,14 +3872,16 @@ interface Window {
         }
     });
 
+    function isDateControl(input: EventTarget | null): input is HTMLInputElement | HTMLSelectElement {
+        return (input instanceof HTMLInputElement || input instanceof HTMLSelectElement)
+            && input.matches('#dob-year, #dob-month, #dob-day, #blood-draw-date')
+            && !!input.closest('form.bioageform');
+    }
+
     // This module blocks parsing before the form. Capture date focus from the
     // first interactive frame, independently of the later instrument setup.
     document.addEventListener('focus', event => {
-        const input = event.target;
-        if (!(input instanceof HTMLInputElement || input instanceof HTMLSelectElement)
-            || !input.matches('#dob-year, #dob-month, #dob-day, #blood-draw-date')
-            || !input.closest('form.bioageform')) return;
-        ensureBioageControlVisible(input, true);
+        if (isDateControl(event.target)) ensureBioageControlVisible(event.target, true);
     }, true);
 
     window.LwcBioageFlow = {

@@ -34,6 +34,13 @@ public sealed class BioageDateSheetBrowserTests(
         await page.SelectOptionAsync("#dob-year", "1980");
         await page.SelectOptionAsync("#dob-month", "6");
         await day.SelectOptionAsync("15");
+        await day.FocusAsync();
+        // Resize after the date's initial focus correction has finished.
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await page.SetViewportSizeAsync(width, 350);
+        await Assertions.Expect(day).ToBeFocusedAsync();
+        await Assertions.Expect(day).ToBeInViewportAsync(new() { Ratio = 1 });
+        await page.SetViewportSizeAsync(width, 900);
         await page.SelectOptionAsync("#dob-month", "7");
         await Assertions.Expect(day).ToHaveValueAsync("15");
         await page.SelectOptionAsync("#dob-year", "1981");
