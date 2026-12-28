@@ -161,6 +161,8 @@ public sealed partial class HtmlAssetPlaceholders(Func<string, string> appendVer
         ["{{ASSET_GUESS_MY_AGE_CSS}}"] = "/css/guess-my-age.css",
         ["{{ASSET_GUESS_MY_AGE_JS}}"] = "/js/guess-my-age.js",
         ["{{ASSET_AGE_VISUALIZATION_CSS}}"] = "/css/age-visualization.css",
+        ["{{ASSET_RESULT_UNITS_CSS}}"] = "/css/result-units.css",
+        ["{{ASSET_RESULT_UNITS_JS}}"] = "/js/result-units.js",
         ["{{ASSET_EVENT_BOARD_CSS}}"] = "/css/event-board.css",
         ["{{ASSET_HIGHLIGHTS_PAGE_CSS}}"] = "/css/highlights-page.css",
         ["{{ASSET_HIGHLIGHT_ARTICLE_CSS}}"] = "/css/highlight-article.css",
