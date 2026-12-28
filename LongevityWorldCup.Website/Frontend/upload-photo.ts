@@ -127,28 +127,45 @@ const LwcUploadPhoto = (() => {
     }
 
     // The page may be scrolled away from the picker when the keys are pressed.
-    // Bring the picker and its problem message into view, then the slot of each
-    // new page as it is prepared and lands, until the reader takes over.
+    // Bring the picker into view with as much of its pages as fits, then move
+    // only as far as each new page needs while it is prepared and lands. When
+    // the upload finishes it returns focus to its button and may scroll to it,
+    // so put the reader back where the page landed, once, unless they moved.
+    let stopShowing = (): void => {};
     function showPasted(control: HTMLElement, feedback: HTMLElement | null, pages: Element | null): void {
-        const behavior: ScrollBehavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
-        const reveal = (element: Element, note?: HTMLElement | null): void => {
+        stopShowing();
+        const clear = (element: Element, context?: Element | null, note?: HTMLElement | null): void => {
             const ensureClear = window.LwcFlowActionDock?.ensureClear;
-            if (ensureClear) ensureClear(element, { context: element, margin: 16, behavior, ...(note ? { feedback: note } : {}) });
-            else element.scrollIntoView({ block: 'nearest', behavior });
+            if (ensureClear) ensureClear(element, { margin: 16, behavior: 'instant', ...(context ? { context } : {}), ...(note ? { feedback: note } : {}) });
+            else element.scrollIntoView({ block: 'nearest', behavior: 'instant' });
         };
-        reveal(control, feedback);
+        clear(control, pages, feedback);
         if (!pages) return;
         const slots = '.proof-page-card, .proof-page-pending';
         const known = new Set(pages.querySelectorAll(slots));
+        let latest: Element | undefined;
+        let resting = window.scrollY;
+        let prepared = false;
         const listening = new AbortController();
-        const stop = (): void => { observer.disconnect(); window.clearTimeout(timer); listening.abort(); };
+        const stop = stopShowing = (): void => { observer.disconnect(); window.clearTimeout(timer); listening.abort(); };
         const observer = new MutationObserver(() => {
-            const arrived = Array.from(pages.querySelectorAll(slots)).filter(card => !known.has(card));
-            arrived.forEach(card => known.add(card));
-            const last = arrived[arrived.length - 1];
-            if (last) reveal(last);
+            const arrived = Array.from(pages.querySelectorAll(slots)).filter(slot => !known.has(slot));
+            arrived.forEach(slot => known.add(slot));
+            latest = arrived[arrived.length - 1] ?? latest;
+            if (document.body.classList.contains('proof-upload-preparing')) {
+                prepared = true;
+                if (arrived.length && latest?.isConnected) { clear(latest); resting = window.scrollY; }
+                return;
+            }
+            if (!prepared) return;
+            if (latest?.isConnected) {
+                if (Math.abs(window.scrollY - resting) > 1) window.scrollTo({ top: resting, behavior: 'instant' });
+                clear(latest);
+            }
+            stop();
         });
         observer.observe(pages, { childList: true, subtree: true });
+        observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
         const timer = window.setTimeout(stop, 30_000);
         for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const) {
             window.addEventListener(type, stop, { passive: true, signal: listening.signal });
