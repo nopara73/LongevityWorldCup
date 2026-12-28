@@ -3092,7 +3092,15 @@ const finderHighlight = athleteFinderList && window.IntersectionObserver && new 
     for (const { target, intersectionRatio } of entries) {
         if (target === activeFinderRow && intersectionRatio < 1 && isAthleteFinderOpen()
             && window.lwcVisibleOption(athleteFinderList, target)) {
+            const before = athleteFinderList.scrollTop;
             window.lwcKeepPanelFocusVisible(athleteFinderList, target);
+            // Another lazy row may resize before the highlight has painted
+            // fully in view. Recheck after a correction even if the ratio
+            // stays below the observer threshold across both frames.
+            if (athleteFinderList.scrollTop !== before) {
+                finderHighlight.unobserve(target);
+                finderHighlight.observe(target);
+            }
         }
     }
 }, { root: athleteFinderList, threshold: 1 });
