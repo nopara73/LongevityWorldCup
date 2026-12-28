@@ -9664,11 +9664,12 @@ if (hasLeaderboardSidebar) {
     };
     // A change in the number of columns can move the browser's scroll anchor
     // before resize runs. Only a scroll in the settled layout overrides focus.
-    list.addEventListener('scroll', () => {
+    const rememberFilterScroll = () => {
         if (!revealFrame && revealedFilter?.width === window.innerWidth && list.scrollTop !== revealedFilter.top) {
             revealedFilter.scrolled = true;
         }
-    });
+    };
+    list.addEventListener('scroll', rememberFilterScroll);
     const revealChosenFilter = () => {
         revealedFilter = null;
         scheduleFilterReveal();
@@ -9695,8 +9696,12 @@ if (hasLeaderboardSidebar) {
     const refitFilterSheet = () => {
         if (sidebar.classList.contains('expanded') && isMobileDrawerViewport()) window.lwcFitSheetViewport?.(sidebar);
     };
-    window.visualViewport?.addEventListener('resize', refitFilterSheet);
-    window.visualViewport?.addEventListener('resize', scheduleFilterReveal);
+    window.visualViewport?.addEventListener('resize', () => {
+        // A scroll can precede the keyboard resize but deliver its event after the refit.
+        rememberFilterScroll();
+        refitFilterSheet();
+        scheduleFilterReveal();
+    });
     window.visualViewport?.addEventListener('scroll', refitFilterSheet);
     installLeaderboardTableHeightObserver(() => {
         if (!isMobileDrawerViewport() && list.contains(document.activeElement)) scheduleFilterReveal();
