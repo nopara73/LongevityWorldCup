@@ -23,8 +23,28 @@ public partial class AthleteDataService
     private sealed record FailedThumbnail(
         JsonObject Athlete, PublishedProfileImage Source, ProfileThumbnail Thumbnail, string Path);
 
+    // Remember a size, never the photo bytes. A large or removed portrait
+    // should not keep a large buffer alive between roster changes.
+    private int _largestPortraitBytes;
+
+    private sealed class PortraitBuffer(int previousLargest)
+    {
+        private const int MaxInitialCapacity = 4 * 1024 * 1024;
+        private byte[] _bytes = GC.AllocateUninitializedArray<byte>(Math.Min(previousLargest, MaxInitialCapacity));
+
+        public int LargestRead { get; private set; }
+
+        public Memory<byte> GetMemory(int length)
+        {
+            LargestRead = Math.Max(LargestRead, length);
+            if (_bytes.Length < length)
+                _bytes = GC.AllocateUninitializedArray<byte>(length);
+            return _bytes.AsMemory(0, length);
+        }
+    }
+
     private async Task<string?> LoadPortraitAsync(
-        JsonObject athlete, string folderName, string? portrait, MemoryStream portraitBuffer,
+        JsonObject athlete, string folderName, string? portrait, PortraitBuffer portraitBuffer,
         HashSet<string> activeGeneratedProfileAssets, List<FailedThumbnail> failedThumbnails, CancellationToken cancellationToken)
     {
         var publishedProfile = portrait is null
@@ -56,9 +76,10 @@ public partial class AthleteDataService
     private async Task<PublishedProfileImage> PublishProfileImageSnapshotAsync(
         string sourcePath,
         string folderName,
-        MemoryStream portraitBuffer,
+        PortraitBuffer portraitBuffer,
         CancellationToken cancellationToken)
     {
+        Memory<byte> sourceBytes;
         for (var attempt = 0; ; attempt++)
         {
             try
@@ -68,10 +89,12 @@ public partial class AthleteDataService
                     FileMode.Open,
                     FileAccess.Read,
                     FileShare.Read | FileShare.Delete,
-                    bufferSize: 64 * 1024,
+                    bufferSize: 1,
                     options: FileOptions.Asynchronous | FileOptions.SequentialScan);
-                portraitBuffer.SetLength(0);
-                await stream.CopyToAsync(portraitBuffer, cancellationToken).ConfigureAwait(false);
+                sourceBytes = portraitBuffer.GetMemory(checked((int)stream.Length));
+                await stream.ReadExactlyAsync(sourceBytes, cancellationToken).ConfigureAwait(false);
+                if (stream.Length != sourceBytes.Length)
+                    throw new IOException("Portrait changed during read.");
                 break;
             }
             catch (IOException) when (attempt < 5)
@@ -80,7 +103,6 @@ public partial class AthleteDataService
             }
         }
 
-        var sourceBytes = portraitBuffer.GetBuffer().AsMemory(0, checked((int)portraitBuffer.Length));
         var imageId = Convert.ToHexStringLower(SHA256.HashData(sourceBytes.Span));
         var extension = Path.GetExtension(sourcePath).ToLowerInvariant();
         var publishedFileName = $"{folderName}_{imageId}{extension}";

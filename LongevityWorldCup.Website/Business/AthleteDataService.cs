@@ -503,7 +503,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         var previewRevisions = _env.IsDevelopment() ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : null;
         var portraitTime = new Stopwatch();
         // Each image is published before the next athlete reuses this scan's buffer.
-        using var portraitBuffer = new MemoryStream();
+        var portraitBuffer = new PortraitBuffer(_largestPortraitBytes);
         var activeGeneratedProfileAssets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var stories = ReadStoryIndex(_env.WebRootPath);
         var athletesDir = Path.Combine(_env.WebRootPath, "athletes");
@@ -573,6 +573,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         cancellationToken.ThrowIfCancellationRequested();
         portraitTime.Start();
+        _largestPortraitBytes = portraitBuffer.LargestRead;
         PruneStaleGeneratedProfileAssets(activeGeneratedProfileAssets, cancellationToken);
         portraitTime.Stop();
         _logger?.LogInformation("Checked portraits for {AthleteCount} athletes in {PortraitElapsedMs} ms.",
