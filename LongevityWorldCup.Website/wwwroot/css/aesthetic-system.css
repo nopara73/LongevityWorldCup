@@ -1234,7 +1234,7 @@ html body #biomarker-checklist .proof-tracker-head h4 {
 @keyframes proof-bar-creep { from { transform: scaleX(var(--proof-to, 0)); } to { transform: scaleX(var(--proof-creep, 0)); } }
 @keyframes proof-bar-shimmer { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 @keyframes proof-bar-sweep { from { background-position: 130% 0; } to { background-position: -30% 0; } }
-@keyframes proof-card-arrive { from { opacity: 0; transform: translateY(10px) scale(0.94); } }
+@keyframes proof-card-arrive { from { opacity: 0; transform: translate(-50%, 10px) scale(0.94); } }
 .proof-page-exit {
     position: fixed;
     z-index: 100;

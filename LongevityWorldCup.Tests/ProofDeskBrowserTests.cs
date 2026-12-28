@@ -263,10 +263,11 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
             () => new Promise(resolve => {
                 const samples = [];
                 const sample = () => {
+                    const sheet = document.querySelector('.proof-page-preview img').getBoundingClientRect();
                     samples.push(['.proof-upload-start', '#uploadProofButton', '#proofImageContainer'].flatMap(selector => {
                         const r = document.querySelector(selector).getBoundingClientRect();
                         return [r.x, r.y, r.width, r.height];
-                    }));
+                    }).concat(sheet.left + sheet.width / 2));
                     if (samples.length < 24) requestAnimationFrame(sample); else resolve(samples);
                 };
                 sample();
@@ -275,7 +276,12 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
         for (var dimension = 0; dimension < positions[0].Length; dimension++)
             Assert.InRange(positions.Max(sample => sample[dimension]) - positions.Min(sample => sample[dimension]), 0, 1);
         if (reducedMotion)
+        {
             Assert.Empty(await page.EvaluateAsync<string[]>("() => document.getAnimations().filter(a => a.effect?.target?.closest('.proof-upload-main')).map(a => a.playState)"));
+            // Restoring motion should not scan an already visible page again.
+            await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+            Assert.Equal(0, await page.Locator(".proof-page-preview img").EvaluateAsync<int>("img => img.getAnimations().length"));
+        }
 
         var original = await page.EvaluateAsync<string[]>("proofPics");
         await DropAsync(page, new() { Name = "not-a-proof.txt", MimeType = "text/plain", Buffer = "not an image"u8.ToArray() });

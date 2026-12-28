@@ -1990,8 +1990,19 @@ class ProofReview {
         card.className = 'proof-page-card';
         if (!this.shown.has(source)) {
             this.shown.add(source);
-            card.classList.add('is-arriving');
-            card.style.setProperty('--proof-elapsed', `${elapsed}ms`);
+            if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                card.classList.add('is-arriving');
+                card.style.setProperty('--proof-elapsed', `${elapsed}ms`);
+                // The page is already here when the media preference or visibility changes later.
+                const finish = (event: AnimationEvent) => {
+                    if (event.animationName !== 'proof-sheet-scan') return;
+                    card.classList.remove('is-arriving');
+                    card.removeEventListener('animationend', finish);
+                    card.removeEventListener('animationcancel', finish);
+                };
+                card.addEventListener('animationend', finish);
+                card.addEventListener('animationcancel', finish);
+            }
         }
         const preview = this.button('', 'proof-page-preview', () => {
             if (this.progress) {
