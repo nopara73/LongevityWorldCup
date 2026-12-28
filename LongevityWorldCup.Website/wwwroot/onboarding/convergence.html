@@ -1192,7 +1192,7 @@
     
                 <p id="applicationDraftStatus" role="status" hidden></p>
                 <div class="options-container convergence-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5">
-                    <button type="button" class="option-button green flow-action" id="nextButton" aria-label="Proceed to the next stage" disabled>
+                    <button type="button" class="option-button green flow-action" id="nextButton" disabled>
                         <span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
                     </button>
                     <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" id="backButton">
@@ -1655,11 +1655,18 @@
                 currentStage = stage;
                 goToStage(stage);
             }
-            const field = document.getElementById(id);
-            field.focus();
-            // An open keyboard leaves little room: keep the reason above the actions.
-            window.LwcFlowActionDock?.ensureClear?.(field, { behavior: 'instant', feedback: document.getElementById(id + 'Error') });
+            focusApplicationField(id);
             return true;
+        }
+
+        function focusApplicationField(id) {
+            const field = document.getElementById(id);
+            field.focus({ preventScroll: true });
+            window.LwcFlowActionDock?.ensureClear?.(field, {
+                behavior: 'instant',
+                feedback: document.getElementById(id + 'Error'),
+                context: field.labels[0]
+            });
         }
 
         function clearStoredBiomarkerHandoff() {
@@ -2571,14 +2578,26 @@
 
             applyProofInstructionCopy();
 
-            // Advance text fields with Enter while preserving each control's native activation.
+            // Leave native controls, flag selection and composing keyboards in charge of Enter.
             const inputForm = document.getElementById('inputForm');
             inputForm.addEventListener('keydown', function (e) {
-                if (e.key === 'Enter' && !e.defaultPrevented && !e.isComposing
-                    && !e.target.closest('button, a, textarea, select, input[type="file"], input[type="checkbox"], input[type="radio"], [role="button"]')) {
-                    e.preventDefault();                     // prevent native submit/newline
-                    document.getElementById('nextButton').click();
-                }
+                if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.keyCode === 229
+                    || !(e.target instanceof HTMLInputElement)) return;
+                const current = applicationFieldValidation.get(e.target.id);
+                if (!current) return;
+                e.preventDefault();
+                if (e.repeat || isApplicationSubmitting) return;
+
+                const next = document.getElementById('nextButton');
+                if (!next.disabled) return next.click();
+
+                // Explain a rejected answer. Move to an unanswered field quietly.
+                const missing = !current.validate() ? e.target.id : applicationDraftFields.find(id => {
+                    if (id === e.target.id || applicationFieldStages[id] !== currentStage) return false;
+                    const field = document.getElementById(id);
+                    return (field.required && !field.value.trim()) || !applicationFieldValidation.get(id).validate();
+                });
+                if (missing) focusApplicationField(missing);
             });
             window.LwcInitialView.complete();
             window.LwcApplyFeel?.callKitStops();
