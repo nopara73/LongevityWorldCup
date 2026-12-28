@@ -533,8 +533,21 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
                 """, ending);
             Assert.False(await page.Locator("body").EvaluateAsync<bool>("e => e.classList.contains('proof-desk-dragging')"));
         }
+        var remove = page.Locator(".proof-page-remove").First;
+        await remove.FocusAsync();
         await DropAsync(page, files[1]);
         await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        await Assertions.Expect(remove).ToBeEnabledAsync();
+        await Assertions.Expect(remove).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(320, 410);
+        await page.WaitForFunctionAsync("""
+            () => {
+                const button = document.querySelector('.proof-page-remove');
+                const { left, width, top, bottom } = button.getBoundingClientRect();
+                return document.activeElement === button && [top + 2, bottom - 2].every(y =>
+                    button.contains(document.elementFromPoint(left + width / 2, y)));
+            }
+            """);
     }
 
     private static async Task DropAsync(IPage page, FilePayload file)

@@ -2061,25 +2061,7 @@ class ProofReview {
             exit.addEventListener('cancel', () => sheet.remove(), { once: true });
         });
         remove.addEventListener('keydown', preventRepeatedProofAction);
-        // Keep the page number and filename beside the keyboard focus when they fit.
-        card.addEventListener('focusin', event => {
-            const control = event.target;
-            if (!(control instanceof HTMLElement) || !control.matches(':focus-visible')) return;
-            const footer = this.container.querySelector<HTMLElement>('.proof-review-feedback');
-            const margin = 8;
-            if (footer) {
-                const top = window.lwcPageHeaderInset?.(control) ?? 0;
-                const bottom = window.lwcPopupBottom?.(control) ?? window.innerHeight;
-                // Give the preview priority when a pinned notice would cover it.
-                if (preview.offsetHeight + footer.offsetHeight + 2 * margin > bottom - top) {
-                    footer.style.position = 'static';
-                    control.addEventListener('blur', () => footer.style.removeProperty('position'), { once: true });
-                }
-            }
-            window.LwcFlowActionDock?.ensureClear?.(control, {
-                context: card, stickyFooter: footer, margin, behavior: 'instant'
-            });
-        });
+        card.addEventListener('focusin', () => revealProofPage(document.activeElement));
         card.append(preview, caption, remove);
         return { source, card, preview, image, title, remove };
     }
@@ -2853,6 +2835,8 @@ window.setupProofUploadHTML = function (
         if (!selected.length) return;
         queuedProofSelections.push({ files: selected, retryButton });
         if (isProofUploadProcessing) return;
+        // Processing a drop temporarily disables Remove and the camera too.
+        const before = document.activeElement;
         isProofUploadProcessing = true;
         updateProcessing();
         fileProblems = null;
@@ -2872,7 +2856,12 @@ window.setupProofUploadHTML = function (
             updateProcessing();
             // A picker or password dialog can return focus while the upload button is disabled.
             if (document.activeElement === document.body && options?.isActive?.() !== false) {
-                uploadProofButton.focus({ preventScroll: true });
+                const target = before instanceof HTMLButtonElement && before.isConnected && !before.disabled &&
+                    (before === cameraButton || proofImageContainer.contains(before)) ? before : uploadProofButton;
+                target.focus({ preventScroll: true });
+                if (before !== document.body && target.matches(':focus-visible') && !proofImageContainer.contains(target)) {
+                    window.LwcFlowActionDock?.ensureClear?.(target, { context: target, behavior: 'instant' });
+                }
             }
             void showFileProblems();
         }
@@ -3175,6 +3164,28 @@ window.updateProofUploadButtons = function (
     }
 }
 
+// Keep the page number and filename beside keyboard focus when they fit.
+function revealProofPage(control: Element | null): void {
+    if (!control?.matches(':focus-visible')) return;
+    const card = control.closest<HTMLElement>('.proof-page-card');
+    if (!card) return;
+    const footer = card.closest('.proof-review-panel')?.querySelector<HTMLElement>('.proof-review-feedback');
+    const margin = 8;
+    if (footer && !footer.style.position) {
+        const top = window.lwcPageHeaderInset?.(control) ?? 0;
+        const bottom = window.lwcPopupBottom?.(control) ?? window.innerHeight;
+        const preview = card.querySelector<HTMLElement>('.proof-page-preview')!;
+        // Give the preview priority when a pinned notice would cover it.
+        if (preview.offsetHeight + footer.offsetHeight + 2 * margin > bottom - top) {
+            footer.style.position = 'static';
+            control.addEventListener('blur', () => footer.style.removeProperty('position'), { once: true });
+        }
+    }
+    window.LwcFlowActionDock?.ensureClear?.(control, {
+        context: card, stickyFooter: footer ?? null, margin, behavior: 'instant'
+    });
+}
+
 function revealProofCheckbox(box: Element | null): void {
     if (!(box instanceof HTMLInputElement) || !box.matches('.biomarker-checkbox:focus-visible')) return;
     const row = box.closest('label');
@@ -3210,10 +3221,13 @@ function revealProofCheckbox(box: Element | null): void {
 // A breakpoint can transfer scrolling from the tracker to the page without
 // another focus event. Allow the action dock to settle before measuring.
 window.addEventListener('resize', () => {
-    const box = document.activeElement;
-    if (box?.matches('.biomarker-checkbox:focus-visible')) {
-        requestAnimationFrame(() => requestAnimationFrame(() => revealProofCheckbox(box)));
-    }
+    const control = document.activeElement;
+    if (!control?.matches(':focus-visible:is(.biomarker-checkbox, .proof-page-preview, .proof-page-remove)')) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (document.activeElement !== control) return;
+        if (control instanceof HTMLInputElement) revealProofCheckbox(control);
+        else revealProofPage(control);
+    }));
 });
 
 function generateBiomarkerChecklist(

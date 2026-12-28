@@ -215,6 +215,13 @@ declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly Challe
         latestKnownReplyCount: number;
     }
 
+    interface PendingPhotoPreview {
+        file: File;
+        figure: HTMLElement;
+        remove: HTMLButtonElement;
+        url: string;
+    }
+
     interface DiscussionDraft {
         key: string;
         participantId: string;
@@ -228,7 +235,7 @@ declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly Challe
         photoUploads?: EditPhotoUpload[];
         removedPhotoNames?: string[];
         photos?: File[];
-        photoUrls?: string[];
+        photoPreviews?: PendingPhotoPreview[];
         needsPhotos?: boolean;
         submittedPhotoSignature?: string;
         recoveringAdvicePhotos?: boolean;
@@ -758,7 +765,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     let signupSubmitted = false;
     let selectedCheckInDay: number | null = null;
     const pendingNotePhotos = new Map<string, File[]>();
-    const pendingNotePhotoUrls = new Map<string, string[]>();
+    const pendingNotePreviews = new Map<string, PendingPhotoPreview[]>();
     const preparedDiscussionPhotos = new WeakMap<File, Promise<File>>();
     const youtubePreviews = new Map<string, { preview?: YouTubePreview | null; expiresAt: number; promise: Promise<YouTubePreview | null> }>();
     const checkInDrafts = new Map<string, Partial<CheckInFormDraft>>();
@@ -964,7 +971,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (header) observer.observe(header);
         window.addEventListener("resize", () => {
             fit();
-            revealActionCardFocus(card);
+            const composer = document.activeElement?.closest<HTMLElement>("[data-discussion-draft]");
+            revealActionCardFocus(composer || card);
         });
         fit();
     }
@@ -3214,7 +3222,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         // appearance must not resize the list under a press as the keyboard closes.
         const height = entries.find(entry => entry.target === fields)?.borderBoxSize[0]?.blockSize;
         if (height) {
-            fields.querySelector<HTMLElement>(".lmx-mention-field")?.style.setProperty("--lmx-fields-height", height + "px");
+            fields.style.setProperty("--lmx-fields-height", height + "px");
         }
         // A new line can grow the note without changing the surrounding panel.
         if (fields.contains(document.activeElement)) {
@@ -4169,7 +4177,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const previousForm = container.querySelector<HTMLFormElement>(".lmx-checkin-card");
         if (!days.length) {
             checkInFieldsResize.disconnect();
-            if (previousForm) revokePendingNotePhotoUrls(checkInDayKey(previousForm));
+            if (previousForm) clearPendingNotePreviews(checkInDayKey(previousForm));
             container.innerHTML = emptyCheckInHtml();
             return;
         }
@@ -4191,7 +4199,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             }
         } else {
             checkInFieldsResize.disconnect();
-            if (previousForm) revokePendingNotePhotoUrls(checkInDayKey(previousForm));
+            if (previousForm) clearPendingNotePreviews(checkInDayKey(previousForm));
             container.innerHTML = checkInSwitcherHtml(orderedDays, activeDay) + checkInCardHtml(activeDay);
             if (container.closest(".lmx-checkin-dialog-panel")) observeCheckInFields(container);
         }
@@ -6227,8 +6235,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const refresh = () => { renderSelectedNotePhotoPreviews(form, changed); changed(); };
         const add = (files: File[]) => {
             if (!enabled()) return;
+            const active = document.activeElement;
             setPendingNotePhotos(form, files);
             refresh();
+            if (active?.matches("[data-photo-button]:disabled")) focusPhotoAction(form);
         };
         wireSavedPhotoButtons(form, refresh);
         const input = form.querySelector<HTMLInputElement>("[data-note-photos]");
@@ -6344,7 +6354,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (checkInSaving?.key === key) return;
         const slots = checkInPhotoSlots(form);
         const { photos, feedback: message } = selectDiscussionPhotos(getPendingNotePhotos(form), files, slots);
-        revokePendingNotePhotoUrls(key);
         if (photos.length) pendingNotePhotos.set(key, photos);
         else pendingNotePhotos.delete(key);
         const feedback = form.querySelector<HTMLElement>("[data-photo-feedback]");
@@ -6418,7 +6427,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const key = checkInDayKey(form);
         if (checkInSaving?.key === key) return;
         const photos = getPendingNotePhotos(form).filter((_, photoIndex) => photoIndex !== index);
-        revokePendingNotePhotoUrls(key);
         if (photos.length) pendingNotePhotos.set(key, photos);
         else pendingNotePhotos.delete(key);
         const input = form.querySelector<HTMLInputElement>("input[data-note-photos]");
@@ -6427,8 +6435,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (feedback) feedback.textContent = "";
         renderSelectedNotePhotoPreviews(form, changed);
         changed();
-        const remainingButtons = form.querySelectorAll<HTMLButtonElement>("[data-remove-photo]");
-        (remainingButtons[Math.min(index, remainingButtons.length - 1)] || form.querySelector<HTMLButtonElement>("[data-photo-button]"))?.focus({ preventScroll: true });
+        focusPhotoAction(form, index);
+    }
+
+    // A full picker disables Add. Keep focus within this composer, as on removal.
+    function focusPhotoAction(composer: HTMLElement, index = MAX_NOTE_PHOTOS): void {
+        const remaining = composer.querySelectorAll<HTMLButtonElement>("[data-remove-photo], [data-remove-reply-photo]");
+        const target = remaining[Math.min(index, remaining.length - 1)] || composer.querySelector<HTMLButtonElement>(".lmx-discussion-add-photo");
+        target?.focus();
     }
 
     function renderSelectedNotePhotoPreviews(form: HTMLFormElement, changed = () => updateCheckInSaveState(form)): void {
@@ -6439,13 +6453,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const key = checkInDayKey(form);
         const photos = getPendingNotePhotos(form);
         const slots = checkInPhotoSlots(form);
-        revokePendingNotePhotoUrls(key);
-        const urls = renderPendingPhotoPreviews(previews, photos, "data-remove-photo");
-        if (urls.length) pendingNotePhotoUrls.set(key, urls);
-
-        previews.querySelectorAll<HTMLElement>("[data-remove-photo]").forEach(button => {
-            button.addEventListener("click", () => removePendingNotePhoto(form, Number(button.dataset.removePhoto), changed));
-        });
+        const items = renderPendingPhotoPreviews(previews, photos, pendingNotePreviews.get(key),
+            "data-remove-photo", index => removePendingNotePhoto(form, index, changed));
+        if (items.length) pendingNotePreviews.set(key, items);
+        else pendingNotePreviews.delete(key);
 
         if (count) {
             const remaining = Math.max(0, slots - photos.length);
@@ -6459,13 +6470,18 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function clearPendingNotePhotos(key: string): void {
-        revokePendingNotePhotoUrls(key);
+        clearPendingNotePreviews(key);
         pendingNotePhotos.delete(key);
     }
 
-    function revokePendingNotePhotoUrls(key: string): void {
-        (pendingNotePhotoUrls.get(key) || []).forEach(url => URL.revokeObjectURL(url));
-        pendingNotePhotoUrls.delete(key);
+    function disposePhotoPreview(item: PendingPhotoPreview): void {
+        item.figure.remove();
+        if (item.url) URL.revokeObjectURL(item.url);
+    }
+
+    function clearPendingNotePreviews(key: string): void {
+        pendingNotePreviews.get(key)?.forEach(disposePhotoPreview);
+        pendingNotePreviews.delete(key);
     }
 
     function getPendingNotePhotos(form: HTMLFormElement): File[] {
@@ -8261,7 +8277,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         try {
             const drafts = Array.from(discussionDrafts.values()).filter(draft => draft.participantId === owner &&
                 (discussionDraftHasChanges(draft) || !!draft.error || discussionMutation === draft.key))
-                .map(({ photos, photoUrls: _urls, ...draft }) => ({ ...draft, hadPhotos: !!photos?.length || !!draft.needsPhotos }));
+                .map(({ photos, photoPreviews: _previews, ...draft }) => ({ ...draft, hadPhotos: !!photos?.length || !!draft.needsPhotos }));
             const key = `lmx-discussion-drafts:${owner}`;
             if (drafts.length) sessionStorage.setItem(key, JSON.stringify({ version: 1, drafts, active: activeDiscussionDraft?.key || null }));
             else sessionStorage.removeItem(key);
@@ -8505,62 +8521,71 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             (discussionDraftHasChanges(draft) || discussionMutation === draft.key));
     }
 
-    function renderPendingPhotoPreviews(previews: Element, photos: File[], removeAttribute: string): string[] {
-        const urls = photos.map(photo => LwcUploadPhoto.isHeic(photo) ? "" : URL.createObjectURL(photo));
-        previews.innerHTML = photos.map((photo, index) => `<figure class="lmx-pending-photo">
-            <div class="lmx-pending-photo-frame">
-                <button class="lmx-note-photo is-local-photo" type="button" ${urls[index] ? `data-photo-src="${escAttr(urls[index])}"` : 'disabled aria-busy="true"'}
+    function renderPendingPhotoPreviews(
+        previews: Element, photos: File[], previous: PendingPhotoPreview[] = [],
+        removeAttribute: string, removePhoto: (index: number) => void
+    ): PendingPhotoPreview[] {
+        // Selections append in order. Keep surviving buttons, decodes and object
+        // URLs intact, even when the drop adds only duplicates.
+        for (const item of previous) {
+            if (item.figure.parentElement === previews && photos.includes(item.file)) continue;
+            disposePhotoPreview(item);
+        }
+
+        return photos.map((photo, index) => {
+            const kept = previous.find(item => item.file === photo && item.figure.parentElement === previews);
+            if (kept) {
+                if (kept.remove.getAttribute(removeAttribute) !== String(index)) kept.remove.setAttribute(removeAttribute, String(index));
+                return kept;
+            }
+            const url = LwcUploadPhoto.isHeic(photo) ? "" : URL.createObjectURL(photo);
+            const figure = document.createElement("figure");
+            figure.className = "lmx-pending-photo";
+            figure.innerHTML = `<div class="lmx-pending-photo-frame">
+                <button class="lmx-note-photo is-local-photo" type="button" ${url ? `data-photo-src="${escAttr(url)}"` : 'disabled aria-busy="true"'}
                     aria-label="${escAttr(`Preview ${photo.name}`)}" title="${escAttr(photo.name)}">
-                    <img ${urls[index] ? `src="${escAttr(urls[index])}"` : ""} alt="" decoding="async">
+                    <img ${url ? `src="${escAttr(url)}"` : ""} alt="" decoding="async">
                 </button>
                 <button type="button" class="lmx-note-photo-remove" ${removeAttribute}="${index}" title="Remove photo" aria-label="${escAttr(`Remove ${photo.name}`)}">
                     <i class="fas fa-xmark" aria-hidden="true"></i>
                 </button>
             </div>
-            <figcaption>${esc(photo.name)}</figcaption>
-        </figure>`).join("");
-
-        previews.querySelectorAll<HTMLButtonElement>(".is-local-photo").forEach((button, index) => {
-            if (!button.disabled) return;
-            const figure = button.closest("figure")!;
-            const photo = photos[index]!;
+            <figcaption>${esc(photo.name)}</figcaption>`;
+            const remove = figure.querySelector<HTMLButtonElement>(".lmx-note-photo-remove")!;
+            remove.addEventListener("click", () => removePhoto(Number(remove.getAttribute(removeAttribute))));
+            previews.append(figure);
+            const item = { file: photo, figure, remove, url };
+            if (url) return item;
+            const button = figure.querySelector<HTMLButtonElement>(".is-local-photo")!;
             void prepareNotePhotoFile(photo).then(prepared => {
-                // A removal, re-render or closed draft can retire this preview during decode.
+                // Earlier photos can be removed while this file is decoding.
                 if (!button.isConnected) return;
-                const url = URL.createObjectURL(prepared);
-                urls[index] = url;
-                button.querySelector("img")!.src = url;
-                button.dataset.photoSrc = url;
+                item.url = URL.createObjectURL(prepared);
+                button.querySelector("img")!.src = item.url;
+                button.dataset.photoSrc = item.url;
                 button.disabled = false;
             }).catch(() => {
                 figure.querySelector("figcaption")!.textContent = `${photo.name} · ${LwcUploadPhoto.recovery}`;
             }).finally(() => button.removeAttribute("aria-busy"));
+            return item;
         });
-        return urls;
     }
 
     function revokeDiscussionPhotoPreviews(draft: DiscussionDraft): void {
-        draft.photoUrls?.forEach(url => URL.revokeObjectURL(url));
-        draft.photoUrls = [];
+        draft.photoPreviews?.forEach(disposePhotoPreview);
+        draft.photoPreviews = [];
     }
 
     function renderDiscussionPhotoPreviews(composer: HTMLElement, draft: DiscussionDraft): void {
         const previews = composer.querySelector<HTMLElement>("[data-reply-photo-previews]");
         if (!previews) return;
-        revokeDiscussionPhotoPreviews(draft);
-        const photos = draft.photos || [];
-        draft.photoUrls = renderPendingPhotoPreviews(previews, photos, "data-remove-reply-photo");
-        previews.querySelectorAll<HTMLButtonElement>("[data-remove-reply-photo]").forEach(button => {
-            button.addEventListener("click", () => {
-                if (discussionMutation === draft.key) return;
-                const index = Number(button.dataset.removeReplyPhoto);
-                draft.photos = photos.filter((_, position) => position !== index);
-                composer.querySelector<HTMLElement>("[data-reply-photo-feedback]")!.textContent = "";
-                renderDiscussionPhotoPreviews(composer, draft);
-                updateDiscussionDraftControls();
-                const remaining = previews.querySelectorAll<HTMLButtonElement>("[data-remove-reply-photo]");
-                (remaining[Math.min(index, remaining.length - 1)] || composer.querySelector<HTMLButtonElement>("[data-reply-photo-button]"))?.focus({ preventScroll: true });
-            });
+        draft.photoPreviews = renderPendingPhotoPreviews(previews, draft.photos || [], draft.photoPreviews, "data-remove-reply-photo", index => {
+            if (discussionMutation === draft.key) return;
+            draft.photos = (draft.photos || []).filter((_, position) => position !== index);
+            composer.querySelector<HTMLElement>("[data-reply-photo-feedback]")!.textContent = "";
+            renderDiscussionPhotoPreviews(composer, draft);
+            updateDiscussionDraftControls();
+            focusPhotoAction(composer, index);
         });
     }
 
@@ -8568,15 +8593,30 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const input = composer.querySelector<HTMLInputElement>("[data-reply-photos]")!;
         const add = (files: File[]) => {
             if (discussionMutation === draft.key) return;
+            const active = document.activeElement;
             const selection = selectDiscussionPhotos(draft.photos || [], files, MAX_NOTE_PHOTOS - keptReplyPhotos(draft).length);
             draft.photos = selection.photos;
             if (draft.photos.length) draft.needsPhotos = false;
             composer.querySelector<HTMLElement>("[data-reply-photo-feedback]")!.textContent = selection.feedback;
             renderDiscussionPhotoPreviews(composer, draft);
             updateDiscussionDraftControls();
+            if (active?.matches("[data-reply-photo-button]:disabled")) focusPhotoAction(composer);
+            else revealActionCardFocus(composer);
         };
         composer.querySelector("[data-reply-photo-button]")!.addEventListener("click", () => input.click());
         input.addEventListener("change", () => { add(Array.from(input.files || [])); input.value = ""; });
+        // Enlarging text can move an open reply below the viewport without a
+        // window resize. Watch just the focused caption, never the thread.
+        const caption = composer.querySelector("textarea")!;
+        const resize = new ResizeObserver(() => {
+            if (document.activeElement === caption) revealActionCardFocus(composer);
+        });
+        caption.addEventListener("focus", () => resize.observe(caption));
+        caption.addEventListener("blur", () => resize.disconnect());
+        composer.addEventListener("focusin", event => {
+            if (event.target instanceof HTMLButtonElement &&
+                event.target.matches(".lmx-note-photo-remove, .lmx-note-photo, .lmx-discussion-add-photo")) revealActionCardFocus(composer);
+        });
         wireDiscussionPhotoTransfer(composer, add, () => discussionMutation !== draft.key);
         renderDiscussionPhotoPreviews(composer, draft);
     }

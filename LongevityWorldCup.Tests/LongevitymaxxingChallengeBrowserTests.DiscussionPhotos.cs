@@ -433,6 +433,42 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(composer.Locator("[data-reply-action='submit']")).ToBeEnabledAsync();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DiscussionPhotos_KeepKeyboardFocusWhenFilesArrive(bool reply)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = reply ? await OpenDiscussionPolishAsync(context) : await OpenCheckInWorkspaceAsync(context, direct: true);
+        var thread = DiscussionThread(page, "p7", 5);
+        if (reply) await thread.Locator("[data-discussion-reply]").ClickAsync();
+        var composer = reply ? thread.Locator("[data-discussion-draft]") : page.Locator(".lmx-checkin-card");
+        var remove = composer.Locator(".lmx-note-photo-remove");
+        var add = composer.Locator(".lmx-discussion-add-photo");
+        await TransferDiscussionPhotosAsync(composer, "drop", "walk.png", "lunch.png");
+        await remove.First.FocusAsync();
+        await using var first = await remove.First.ElementHandleAsync();
+        await TransferDiscussionPhotosAsync(composer, "drop", "walk.png", "trail.png");
+        Assert.True(await first!.EvaluateAsync<bool>("button => button === document.activeElement"));
+        await add.FocusAsync();
+        await TransferDiscussionPhotosAsync(composer, "drop", "fourth.png");
+        await Assertions.Expect(add).ToBeDisabledAsync();
+        await Assertions.Expect(remove.Last).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(remove).ToHaveCountAsync(3);
+        await Assertions.Expect(remove.Last).ToBeFocusedAsync();
+        await Assertions.Expect(add).ToBeEnabledAsync();
+
+        await page.SetViewportSizeAsync(320, 568);
+        var target = composer.Locator(reply ? "textarea" : ".is-local-photo").First;
+        await target.FocusAsync();
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await Assertions.Expect(target).ToBeInViewportAsync(new() { Ratio = 0.99f });
+    }
+
     [Fact]
     public async Task DiscussionPhotos_CheckInSupportsTheSamePasteAndDropGestures()
     {
