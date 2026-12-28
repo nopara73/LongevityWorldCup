@@ -5613,6 +5613,11 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     position:absolute;
     inset:-.875rem -.7rem;
 }
+#detailsModal #athlete-stats .athlete-age-board .detail-value > .league-link:focus-visible{
+    outline:2px solid currentColor;
+    outline-offset:2px;
+    border-radius:3px;
+}
 #detailsModal #athlete-stats .athlete-age-board .detail-muted:has(> .detail-value:empty),
 #detailsModal #athlete-stats .athlete-age-board .age-board-share[hidden]{ display:none; }
 #detailsModal #athlete-stats .athlete-age-board .age-board-share .unit{ font-size:inherit; }

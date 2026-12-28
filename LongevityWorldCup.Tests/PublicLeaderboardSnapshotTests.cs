@@ -140,7 +140,8 @@ public sealed class PublicLeaderboardSnapshotTests
         else
         {
             Assert.DoesNotContain(" hidden", html);
-            Assert.Contains($"href=\"{leaguePath}\"", html);
+            // The standing opens its board at the athlete's own row; a lone athlete is first.
+            Assert.Contains($"href=\"{leaguePath}#rank-1\"", html);
         }
     }
 
