@@ -18,13 +18,15 @@ public sealed class ProfileDraftBrowserTests(
     public async Task OneTapDashboard_PreviewsOnlyTheConfirmedAthleteAndTheirEdits()
     {
         await using var context = await CreateContextAsync(390);
-        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        var athletes = new[]
         {
-            ContentType = "application/json",
-            Body = """
-                [{"Name":"Alex Morgan","Flag":"United Kingdom","Why":"Climb higher.","Division":"Open","ProfilePic":"/assets/favicon-512x512.png","Biomarkers":[]},
-                 {"Name":"Avery West","Flag":"Canada","Why":"Hike farther.","Division":"Open","ProfilePic":"/assets/favicon-512x512.png","Biomarkers":[]}]
-                """
+            new { Name = "Alex Morgan", Flag = "United Kingdom", Why = "Climb higher.", Division = "Open", ProfilePic = "/assets/favicon-512x512.png", Biomarkers = Array.Empty<object>() },
+            new { Name = "Avery West", Flag = "Canada", Why = "Hike farther.", Division = "Open", ProfilePic = "/assets/favicon-512x512.png", Biomarkers = Array.Empty<object>() }
+        };
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { Json = athletes }));
+        await context.RouteAsync("**/api/data/athletes/selected?name=*", route => route.FulfillAsync(new()
+        {
+            Json = athletes.Where(a => new Uri(route.Request.Url).Query == "?name=" + Uri.EscapeDataString(a.Name)).ToArray()
         }));
         var page = await context.NewPageAsync();
         await page.GotoAsync("/play");
