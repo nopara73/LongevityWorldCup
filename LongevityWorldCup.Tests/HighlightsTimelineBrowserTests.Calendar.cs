@@ -109,9 +109,11 @@ public sealed partial class HighlightsTimelineBrowserTests
             await Assertions.Expect(chosen).ToBeFocusedAsync();
             await page.SetViewportSizeAsync(1440, 900);
             await Assertions.Expect(page.Locator(".event-pulse-rail button:focus")).ToHaveCountAsync(1);
+            await AssertReadingDayAsync(page, "story-25");
             await page.SetViewportSizeAsync(width, 240);
             await Assertions.Expect(chosen).ToBeFocusedAsync();
             await Assertions.Expect(chosen).ToBeInViewportAsync(new() { Ratio = 1 });
+            await AssertReadingDayAsync(page, "story-25");
             await page.Keyboard.PressAsync("ArrowDown");
             var sunday = page.Locator(".event-pulse button[data-day='2025-12-28']");
             await Assertions.Expect(sunday).ToBeFocusedAsync();

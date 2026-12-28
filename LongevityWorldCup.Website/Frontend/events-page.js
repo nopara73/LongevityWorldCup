@@ -1381,8 +1381,11 @@ const eventsPageAssets = document.currentScript.dataset;
         const { part, heading, fraction } = place;
         if (!scrollY || !part.isConnected || part.parentElement !== heading.parentElement) return false;
         const active = document.activeElement;
-        if (active !== place.active || active?.closest('dialog, [role=dialog]') ||
-            (active?.matches(':focus-visible') && !part.contains(active))) return false;
+        // A pinned story and the calendar can have different days. The calendar
+        // follows the viewport, so restoring the story won't hide its focused day.
+        if (active?.closest('dialog, [role=dialog]')) return false;
+        if (!active?.closest('.event-pulse') && (active !== place.active ||
+            (active?.matches(':focus-visible') && !part.contains(active)))) return false;
 
         // A deliberate scroll takes precedence. The browser can also
         // clamp a shorter page or keep a focused link in view.
