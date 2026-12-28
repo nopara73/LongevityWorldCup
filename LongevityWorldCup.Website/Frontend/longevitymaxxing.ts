@@ -4452,7 +4452,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (row.height <= height) return false;
         const top = list.getBoundingClientRect().top + list.clientTop;
         if (row.bottom <= top || row.top >= top + height) return false;
-        const distance = event.key === "PageDown" ? Math.max(0, row.bottom - top - height) : Math.min(0, row.top - top);
+        // Scroll far enough to expose the final fractional pixel of a wrapped row.
+        const distance = event.key === "PageDown"
+            ? Math.max(0, Math.ceil(row.bottom - top - height))
+            : Math.min(0, Math.floor(row.top - top));
         event.preventDefault();
         list.scrollBy({ top: Math.max(-height * 0.8, Math.min(height * 0.8, distance)), behavior: "instant" });
         return true;
