@@ -58,7 +58,21 @@
         }
         for (const row of rows) row.classList.add("lb-own");
         marked = rows;
+        laneWatch.disconnect();
+        if (holds) for (const row of rows) laneWatch.observe(row, { attributes: true, attributeFilter: ["class", "data-own-hold"] });
+        syncLane();
         queue();
+    }
+
+    // The lane steps aside while it would light the held row. The state sits
+    // on the lane itself: a :has() on the board would restyle every row on
+    // each press anywhere inside it.
+    const laneWatch = new MutationObserver(syncLane);
+    function syncLane(): void {
+        const lane = board!.querySelector<HTMLElement>(":scope > .lb-lane");
+        if (!lane) return;
+        const held = marked.some(row => row.classList.contains("is-laned") && row.dataset["ownHold"] !== undefined);
+        if (held !== lane.hasAttribute("data-own-hold")) lane.toggleAttribute("data-own-hold", held);
     }
 
     function queue(): void {
@@ -99,6 +113,7 @@
         }
         // Focus and landings leave this much room beside the held row. A
         // control's margin also has to cover its row's padding.
+        if (!!row !== board!.hasAttribute("data-own-row")) board!.toggleAttribute("data-own-row", !!row);
         let height = "", start = "", end = "";
         if (row) {
             const box = row.getBoundingClientRect();
