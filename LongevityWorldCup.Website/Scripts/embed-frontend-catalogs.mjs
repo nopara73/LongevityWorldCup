@@ -21,10 +21,19 @@ function prepareQuotes(catalog) {
     const quotes = {};
     for (const bucket of ["sleep", "exercise", "nutrition", "vices", "mindset"]) {
         if (!catalog[bucket]?.length) throw new Error(`Missing quotes for ${bucket}.`);
-        quotes[bucket] = catalog[bucket].map(({ athlete, story, context, text }) => {
+        quotes[bucket] = catalog[bucket].map(({ athlete, story, startSeconds, context, text }) => {
             const media = stories.find(item => item.id === story || item.formerIds?.includes(story));
-            if (!media || !Object.hasOwn(media.credits, athlete) || new URL(media.url).protocol !== "https:") {
+            if (!media || !Object.hasOwn(media.credits, athlete)) {
                 throw new Error(`Invalid quote source for ${athlete} in ${story}.`);
+            }
+            const source = new URL(media.url);
+            if (source.protocol !== "https:") throw new Error(`Invalid quote URL in ${story}.`);
+            if (startSeconds !== undefined) {
+                if (!["www.youtube.com", "youtube.com", "youtu.be"].includes(source.hostname) ||
+                    !Number.isSafeInteger(startSeconds) || startSeconds < 0) {
+                    throw new Error(`Invalid YouTube timestamp for ${athlete} in ${story}.`);
+                }
+                source.searchParams.set("t", `${startSeconds}s`);
             }
             const profile = readJson(`../wwwroot/athletes/${athlete}/athlete.json`);
             const athleteName = profile.DisplayName || profile.Name;
@@ -34,7 +43,7 @@ function prepareQuotes(catalog) {
             texts.add(text);
             return {
                 context, text, athleteName, athleteSlug: athlete,
-                sourceUrl: media.url, sourceName: media.source, kind: media.kind, format: media.format
+                sourceUrl: source.href, sourceName: media.source, kind: media.kind, format: media.format
             };
         });
     }
