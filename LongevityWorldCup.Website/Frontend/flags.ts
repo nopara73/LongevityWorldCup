@@ -392,21 +392,29 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             close();
         }
 
-        function scheduleInlineClearance(): void {
-            if (!options.inline || !list || clearanceFrame) return;
+        function scheduleClearance(): void {
+            if (!list || clearanceFrame) return;
             clearanceFrame = window.requestAnimationFrame(() => {
                 clearanceFrame = 0;
-            if (list && document.activeElement === input) {
-                // Both the text being edited and the first result must clear
-                // the sticky header, including on a short landscape screen.
-                window.LwcFlowActionDock?.ensureClear?.(list.parentElement ?? list, { margin: 8 });
+                if (list && document.activeElement === input) {
+                    // An inline list resizes its own container. Recalculate outside
+                    // the observer callback to avoid a resize loop.
+                    positionList();
+                    // A popup can switch sides on scroll. Bring its input back
+                    // first, then let the list follow it.
+                    const target = options.inline ? list.parentElement ?? list : input;
+                    window.LwcFlowActionDock?.ensureClear?.(target, {
+                        margin: 8,
+                        context: input.labels?.[0] ?? null,
+                        behavior: prefersMotion() ? "smooth" : "instant"
+                    });
                 }
             });
         }
 
         function resizeList(): void {
-            positionList();
-            scheduleInlineClearance();
+            if (options.inline) scheduleClearance();
+            else positionList();
         }
 
         function positionList(): void {
@@ -426,7 +434,13 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 const top = Math.max(viewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(input) ?? 0);
                 const bottom = window.lwcPopupBottom?.(input) ?? window.innerHeight;
                 const available = bottom - top - (list.getBoundingClientRect().top - inputBox.top) - 2 * gap;
-                room = Math.max(48, Math.min(available, (viewport?.height ?? window.innerHeight) * 0.42));
+                // Keep the label with the field if at least one result fits below it.
+                const label = input.labels?.[0]?.getBoundingClientRect();
+                const caption = label?.height ? Math.max(0, inputBox.top - label.top) : 0;
+                const first = list.querySelector<HTMLElement>('[role="option"]');
+                const minimum = (first?.offsetHeight ?? 48) + 2 * gap;
+                const height = Math.max(available - caption, Math.min(minimum, available));
+                room = Math.max(48, Math.min(height, (viewport?.height ?? window.innerHeight) * 0.42));
             } else {
                 const visibleTop = (viewport?.offsetTop ?? 0) + gap;
                 let visibleBottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - gap;
@@ -572,7 +586,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             if (!reuse) input.parentElement.appendChild(activeList);
             input.setAttribute("aria-expanded", "true");
             positionList();
-            scheduleInlineClearance();
+            if (options.inline) scheduleClearance();
             // Docking and font/layout changes can move the available space without a viewport event.
             geometryObserver.observe(input, { box: "border-box" });
             geometryObserver.observe(input.parentElement, { box: "border-box" });
@@ -624,6 +638,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                     ? (event.key === "ArrowDown" ? 0 : optionRows().length - 1)
                     : currentFocus + (event.key === "ArrowDown" ? 1 : -1);
                 setActive(next);
+                scheduleClearance();
             } else if (event.key === "Enter" && currentFocus >= 0 && list) {
                 event.preventDefault();
                 optionRows()[currentFocus]?.dispatchEvent(new MouseEvent("mousedown"));

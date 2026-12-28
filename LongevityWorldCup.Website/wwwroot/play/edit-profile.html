@@ -554,7 +554,7 @@
             overflow-y: auto;
             box-shadow: var(--lwc-shadow-md);
             box-sizing: border-box;
-            z-index: 9999;
+            z-index: 3; /* Above nearby fields, below the pinned commands. */
             scrollbar-width: thin;
             scrollbar-color: rgba(96, 125, 139, 0.45) transparent;
             overscroll-behavior: contain;
@@ -1699,7 +1699,7 @@
                 input.addEventListener('keydown', e => {
                     if (e.key === 'Enter' && !e.defaultPrevented && !e.isComposing) {
                         e.preventDefault();
-                        submitButton.click();
+                        if (!e.repeat) submitButton.click();
                     }
                 });
             });
