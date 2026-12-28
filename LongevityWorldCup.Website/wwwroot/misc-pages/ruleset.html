@@ -1113,13 +1113,6 @@
             width: 2.6rem;
         }
 
-        .ruleset-rule-title svg {
-            width: .68em;
-            height: .68em;
-            margin-left: .35em;
-            color: var(--lwc-accent);
-        }
-
         .documentation-document a.ruleset-rule-title:is(:hover, :focus-visible) {
             color: var(--lwc-accent-hover);
             text-decoration: underline;
@@ -1236,13 +1229,14 @@
             transform: rotate(-135deg);
         }
 
+        /* Colour only, so the arrival sweep can still play over a hovered or open answer. */
         .ruleset-faq-item:hover,
         .ruleset-faq-item:focus-within {
-            background: color-mix(in srgb, var(--lwc-accent-soft) 45%, transparent);
+            background-color: color-mix(in srgb, var(--lwc-accent-soft) 45%, transparent);
         }
 
         .ruleset-faq-item.is-open {
-            background: transparent;
+            background-color: transparent;
             box-shadow: inset 3px 0 0 var(--lwc-accent);
         }
 
@@ -1261,6 +1255,32 @@
             color: var(--lwc-accent-hover);
         }
 
+        /* An open answer offers its own address through the site's share button, the
+           chevron's size and on its line. The pair sits a little closer than two
+           separate buttons would, so it reads as one control and leaves the question
+           its width. Its slot is kept while the answer is closed, so opening one never
+           rewraps the question. */
+        .ruleset-faq.is-enhanced .ruleset-faq-item {
+            grid-template-columns: minmax(0, 1fr) auto auto;
+        }
+
+        .ruleset-faq.is-enhanced .ruleset-faq-item > .documentation-share {
+            grid-column: 2;
+            grid-row: 1;
+            margin: 0.35rem -0.75rem 0.35rem 0;
+        }
+
+        .ruleset-faq.is-enhanced .ruleset-faq-toggle {
+            grid-column: 3;
+        }
+
+        /* A closing answer's share fades first and leaves the keyboard order once it has. */
+        .documentation-document :is(.ruleset-faq-item:not(.is-open), .ruleset-rule.is-folded) > .documentation-share {
+            visibility: hidden;
+            opacity: 0;
+            transition-delay: 0s, var(--lwc-duration-fast, 140ms), 0s, 0s, 0s;
+        }
+
         /* Rules fold under their heading: a chevron sits at the end of the
            heading row, and a folded rule's number tile turns hollow. */
         .ruleset-rule {
@@ -1272,9 +1292,17 @@
             --rule-head-top: 0rem;
         }
 
-        /* Reserve the toggle's space on first paint so adding it cannot rewrap a title. */
+        /* Reserve the toggle's and the share button's space on first paint so adding
+           them cannot rewrap a title. The share overlaps the chevron's target as the
+           FAQ pair does, which keeps every title beside its number on a 320px phone. */
         .ruleset-document .ruleset-rule > h2 {
-            padding-right: 3.4rem;
+            padding-right: 5.9rem;
+        }
+
+        .ruleset-rule > .documentation-share {
+            position: absolute;
+            top: calc(var(--rule-head-top) - 0.075rem);
+            right: 2.15rem;
         }
 
         .ruleset-rule-body {
@@ -1407,10 +1435,15 @@
                 padding-left: 0.9rem;
             }
 
-            .ruleset-faq.is-enhanced .ruleset-faq-toggle {
+            .ruleset-faq.is-enhanced .ruleset-faq-toggle,
+            .ruleset-faq.is-enhanced .ruleset-faq-item > .documentation-share {
                 margin-right: 0.3rem;
                 max-width: 56px;
                 max-height: 56px;
+            }
+
+            .ruleset-faq.is-enhanced .ruleset-faq-item > .documentation-share {
+                margin-right: -0.75rem;
             }
         }
 
@@ -1425,7 +1458,12 @@
             }
 
             .ruleset-document .ruleset-rule > h2 {
-                padding-right: 2.6rem;
+                padding-right: 4.7rem;
+            }
+
+            .ruleset-rule > .documentation-share {
+                top: calc(var(--rule-head-top) - 0.25rem);
+                right: 1.95rem;
             }
         }
 
@@ -1471,7 +1509,7 @@
 <p class="ruleset-lede">The Longevity World Cup is a competition between longevity athletes. The goal is to improve the results of biological aging clocks.</p>
 </div>
 <section class="ruleset-section ruleset-rule">
-<h2 id="seasons--schedule"><a class="ruleset-rule-title" href="#seasons--schedule">Seasons &amp; schedule<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></svg></a></h2>
+<h2 id="seasons--schedule"><a class="ruleset-rule-title" href="#seasons--schedule">Seasons &amp; schedule</a></h2>
 <div class="ruleset-rule-body" id="seasons--schedule-body">
 <ul>
 <li>A <strong>Season</strong> is the yearly competition window for <strong>seasonal clocks</strong> (for example the Season 2026 <a href="https://www.nature.com/articles/s42003-023-05456-z" target="_blank" rel="noopener noreferrer">bortz age</a> competition).</li>
@@ -1490,7 +1528,7 @@
 </div>
 </section>
 <section class="ruleset-section ruleset-rule">
-<h2 id="tracks"><a class="ruleset-rule-title" href="#tracks">Tracks<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></svg></a></h2>
+<h2 id="tracks"><a class="ruleset-rule-title" href="#tracks">Tracks</a></h2>
 <div class="ruleset-rule-body" id="tracks-body">
 <p>The Longevity World Cup has multiple tracks: <strong>Amateur</strong> and <strong>Professional</strong>. These use different clocks and rules.</p>
 <ul>
@@ -1500,7 +1538,7 @@
 </div>
 </section>
 <section class="ruleset-section ruleset-rule">
-<h2 id="point-system-ranking"><a class="ruleset-rule-title" href="#point-system-ranking">Point system (ranking)<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></svg></a></h2>
+<h2 id="point-system-ranking"><a class="ruleset-rule-title" href="#point-system-ranking">Point system (ranking)</a></h2>
 <div class="ruleset-rule-body" id="point-system-ranking-body">
 <ul>
 <li>What counts is <strong>biological age reduction</strong>: the more your biological age is below your chronological age, the higher you rank.</li>
@@ -1526,7 +1564,7 @@
 </div>
 </section>
 <section class="ruleset-section ruleset-rule">
-<h2 id="prizes-and-payouts"><a class="ruleset-rule-title" href="#prizes-and-payouts">Prizes and payouts<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></svg></a></h2>
+<h2 id="prizes-and-payouts"><a class="ruleset-rule-title" href="#prizes-and-payouts">Prizes and payouts</a></h2>
 <div class="ruleset-rule-body" id="prizes-and-payouts-body">
 <ul>
 <li>Prize money is awarded to the top three athletes in the <a href="/leaderboard">Ultimate League</a>.</li>
@@ -1550,7 +1588,7 @@
 </div>
 </section>
 <section class="ruleset-section ruleset-rule">
-<h2 id="the-macleod-amendment"><a class="ruleset-rule-title" href="#the-macleod-amendment">The MacLeod Amendment<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></svg></a></h2>
+<h2 id="the-macleod-amendment"><a class="ruleset-rule-title" href="#the-macleod-amendment">The MacLeod Amendment</a></h2>
 <div class="ruleset-rule-body" id="the-macleod-amendment-body">
 <p>Competitors may reduce their own biological age. They may not reduce another competitor’s life expectancy.</p>
 <p>An athlete who deliberately harms another competitor, attempts to do so or sabotages their results may be disqualified and forfeit all results, badges and prizes.</p>
@@ -1839,6 +1877,8 @@
                 const body = rule.querySelector(":scope > .ruleset-rule-body");
                 const toggle = makeToggle("ruleset-rule-toggle", body, heading);
                 toggle.setAttribute("aria-expanded", "true");
+                const share = window.LwcDocumentationShare?.(heading);
+                if (share) toggle.before(share);
                 toggle.addEventListener("click", () => setRuleOpen(rule, rule.classList.contains("is-folded")));
                 // Following a link to the current hash does not fire hashchange.
                 heading.querySelector(".ruleset-rule-title")?.addEventListener("click", event => {
@@ -1853,6 +1893,21 @@
             }
 
             const items = Array.from(faq.querySelectorAll(".ruleset-faq-item"));
+            const currentId = () => {
+                try {
+                    return decodeURIComponent(window.location.hash.slice(1));
+                } catch {
+                    return "";
+                }
+            };
+            // The address follows the answer a reader opens, so a reload, a bookmark or a
+            // copied address comes back to it. Replacing the entry leaves Back as it was.
+            const showAddress = id => {
+                const hash = id ? `#${encodeURIComponent(id)}` : "";
+                if (window.location.hash !== hash) {
+                    history.replaceState(history.state, "", window.location.pathname + window.location.search + hash);
+                }
+            };
             const setOpen = (item, open, animate = true) => {
                 const answer = item.querySelector(".ruleset-faq-answer");
                 if (!open && answer.contains(document.activeElement)) {
@@ -1863,15 +1918,30 @@
                 fold(answer, open, animate);
             };
 
+            // Closing an answer clears only the address its opening wrote; another open
+            // answer takes the address over.
+            const choose = item => {
+                const open = !item.classList.contains("is-open");
+                const id = item.querySelector("h4").id;
+                setOpen(item, open);
+                if (open) {
+                    showAddress(id);
+                } else if (currentId() === id) {
+                    showAddress(items.findLast(other => other.classList.contains("is-open"))?.querySelector("h4").id);
+                }
+            };
+
             items.forEach(item => {
                 const question = item.querySelector("h4");
                 const answer = item.querySelector(".ruleset-faq-answer");
                 const toggle = makeToggle("ruleset-faq-toggle", answer, question);
-                toggle.addEventListener("click", () => setOpen(item, !item.classList.contains("is-open")));
+                const share = window.LwcDocumentationShare?.(question);
+                if (share) toggle.before(share);
+                toggle.addEventListener("click", () => choose(item));
                 question.addEventListener("click", event => {
                     if (!event.target.closest("a") && !window.getSelection()?.toString()) {
                         toggle.focus({ preventScroll: true });
-                        setOpen(item, !item.classList.contains("is-open"));
+                        choose(item);
                     }
                 });
                 // Find in page reveals a collapsed answer.
@@ -1887,30 +1957,68 @@
                 if (item) setOpen(item, true, false);
             };
 
-            // A link to a question opens its answer and lands on it.
-            const openFromHash = () => {
-                let id;
-                try {
-                    id = decodeURIComponent(window.location.hash.slice(1));
-                } catch {
+            // A link to a question opens its answer and lands on it. A reload or a
+            // history visit opens it but leaves the reader where the browser put them.
+            const restoredVisit = ["reload", "back_forward"].includes(performance.getEntriesByType("navigation")[0]?.type);
+            const openFromHash = (initial = false, traversed = false) => {
+                const id = currentId();
+                const target = id ? document.getElementById(id) : null;
+                // Back or Forward to an answer the reader still has open keeps the
+                // position the browser restored, as it did before answers had addresses.
+                if (traversed && target?.closest(".ruleset-faq-item.is-open")) {
                     return;
                 }
-                const target = id ? document.getElementById(id) : null;
                 window.LwcDocumentationRevealTarget(target);
                 const item = target?.closest(".ruleset-faq-item");
                 if (!item) {
                     return;
                 }
                 setOpen(item, true, false);
-                const stickyHeader = document.getElementById("site-sticky-header");
-                const measuredHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--site-sticky-height"));
-                const offset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--documentation-anchor-offset")) ||
-                    ((stickyHeader && stickyHeader.offsetHeight) || measuredHeight || 52) + 18;
-                window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - offset, behavior: "instant" });
-                window.LwcDocumentationArrive?.(target);
+                if (initial && restoredVisit) {
+                    return;
+                }
+                // The whole answer lands clear of the header, under its group's title
+                // when that fits, and takes the arrival emphasis as one card.
+                const land = () => {
+                    const stickyHeader = document.getElementById("site-sticky-header");
+                    const measuredHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--site-sticky-height"));
+                    const offset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--documentation-anchor-offset")) ||
+                        ((stickyHeader && stickyHeader.offsetHeight) || measuredHeight || 52) + 18;
+                    let top = item.getBoundingClientRect().top + window.scrollY - offset;
+                    const group = item.closest(".ruleset-faq-group")?.querySelector(":scope > h3");
+                    if (group) {
+                        const groupTop = group.getBoundingClientRect().top + window.scrollY - offset;
+                        const bottom = item.getBoundingClientRect().bottom + window.scrollY;
+                        if (top - groupTop < window.innerHeight * 0.3 && bottom - groupTop <= window.innerHeight - offset) top = groupTop;
+                    }
+                    window.scrollTo({ top, behavior: "instant" });
+                    window.LwcDocumentationArrive?.(item);
+                };
+                land();
+                // Until the page has loaded, the browser keeps its fragment at the top
+                // of the view. Land again once it lets go, unless the reader has moved.
+                if (initial && document.readyState !== "complete") {
+                    let moved = false;
+                    const stop = () => { moved = true; };
+                    for (const type of ["wheel", "touchstart", "keydown", "pointerdown"]) {
+                        window.addEventListener(type, stop, { once: true, passive: true });
+                    }
+                    window.addEventListener("load", () => document.fonts.ready.then(() => requestAnimationFrame(() => {
+                        if (!moved && currentId() === id && item.classList.contains("is-open")) land();
+                    })), { once: true });
+                }
             };
-            window.addEventListener("hashchange", openFromHash);
-            openFromHash();
+            // A history traversal reports popstate, with its new address, before its hashchange.
+            let traversedHash = null;
+            window.addEventListener("popstate", () => {
+                traversedHash = window.location.hash;
+            });
+            window.addEventListener("hashchange", () => {
+                const traversed = traversedHash === window.location.hash;
+                traversedHash = null;
+                openFromHash(false, traversed);
+            });
+            openFromHash(true);
         });
     </script>
     <script src="{{ASSET_RULESET_FIGURES_JS}}" data-boards="{{RULESET_BOARDS}}" defer></script>

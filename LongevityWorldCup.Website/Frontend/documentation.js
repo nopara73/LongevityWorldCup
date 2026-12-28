@@ -81,6 +81,40 @@ window.LwcDocumentationArrive = target => {
     target.lwcArriveTimer = setTimeout(() => target.classList.remove("is-arriving"), 1700);
 };
 
+// A reader can send someone one entry: the site's share button, beside the entry's
+// heading, carries that heading's own address. The ruleset places one beside each
+// chevron; a timeline entry gets one at the end of its date line.
+window.LwcDocumentationShare = heading => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "lwc-share-trigger documentation-share";
+    button.setAttribute("data-lwc-share", "");
+    button.dataset.shareUrl = `${documentationCanonicalPath || window.location.pathname}#${encodeURIComponent(heading.id)}`;
+    button.dataset.shareTitle = heading.textContent.replace(/\s+/g, " ").trim();
+    button.setAttribute("aria-label", "Share");
+    button.setAttribute("aria-describedby", heading.id);
+    button.setAttribute("aria-haspopup", "dialog");
+    button.setAttribute("aria-expanded", "false");
+    for (const name of ["fa fa-share-nodes lwc-share-trigger__share", "fa fa-check lwc-share-trigger__done"]) {
+        const icon = document.createElement("i");
+        icon.className = name;
+        icon.setAttribute("aria-hidden", "true");
+        button.append(icon);
+    }
+    window.LwcShare?.prepare(button);
+    return button;
+};
+
+function mountDocumentationTimelineShares() {
+    for (const heading of document.querySelectorAll(".documentation-timeline-entry > .documentation-timeline-heading[id]")) {
+        if (!heading.parentElement.querySelector(":scope > .documentation-share")) {
+            heading.after(window.LwcDocumentationShare(heading));
+        }
+    }
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountDocumentationTimelineShares, { once: true });
+else mountDocumentationTimelineShares();
+
 function syncDocumentationList(list, open) {
     const compact = window.matchMedia("(max-width: 900px)").matches;
     list.inert = compact && !open;
