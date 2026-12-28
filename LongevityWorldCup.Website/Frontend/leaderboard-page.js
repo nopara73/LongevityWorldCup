@@ -8397,7 +8397,7 @@ function buildPaperResults() {
         rows.forEach(summary => {
             const measure = getResultSeries(history, summary.dataset.measure);
             const button = summary.querySelector('th button');
-            const latest = measure.values.findLastIndex(isBiomarkerHistoryValue);
+            const latest = measure.values.reduce((last, value, index) => isBiomarkerHistoryValue(value) ? index : last, -1);
             const row = body.insertRow();
             row.className = summary.classList.contains('result-clock') ? 'result-clock' : '';
             row.dataset.measure = summary.dataset.measure;
