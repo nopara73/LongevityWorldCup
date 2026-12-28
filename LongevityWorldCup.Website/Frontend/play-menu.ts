@@ -707,6 +707,7 @@
         }
         if (panelName === 'join') {
             athleteSelection.closeAllLists();
+            void window.installPlayAssets('playSharing').catch(() => {});
             initializeJoinComparison();
             renderJoinPricing();
             showPanelByName(panelName, panelOptions);
@@ -715,7 +716,18 @@
 
         if (panelName === 'selection') {
             const hydrated = athleteSelection.hydrateStoredAthleteSelection(activePlayPanelName === 'start');
-            const directory = athleteSelection.loadAthletes({ savedSelectionTransition: false }).catch(() => {});
+            const flags = window.installPlayAssets('playFlags').catch(() => {});
+            const directory = athleteSelection.loadAthletes({ savedSelectionTransition: false }).then(rows => {
+                if (rows.length) {
+                    window.__sharedAthletesRequest = Promise.resolve(rows);
+                    delete window.getPlayProfile;
+                    selected = null;
+                    renderRememberedCrest();
+                }
+            }, () => {});
+            void flags.then(() => {
+                if (document.activeElement?.id === 'playAthleteInput' && !athleteSelection.getCurrentAthlete()) athleteSelection.renderAthleteMatches();
+            });
             if (activePlayPanelName !== 'dashboard' && (hydrated || athleteSelection.hasPendingSavedSelection())) {
                 // Let a quick preview settle, but never stack the list and image
                 // deadlines. A slow request can finish while the picker is usable.
@@ -779,24 +791,59 @@
             .find(command => command.dataset.dashboardDestination === destination) ?? null;
     }
 
-    // The public roster includes the current Ultimate League placement. Share
-    // the picker's request with the dialog, even when a tap beats the response.
-    function dashboardRoster(refresh: boolean): Promise<PlayAthlete[]> {
-        if (refresh) {
-            const shared = window as typeof window & {
-                initializeSharedPageData(): void;
-                getSharedAthletes(refresh: boolean): Promise<PlayAthlete[]>;
-            };
-            shared.initializeSharedPageData();
-            return shared.getSharedAthletes(true);
-        }
-        if (window.__sharedAthletesRequest) return window.__sharedAthletesRequest;
-        const roster = requireAthleteSelection().loadAthletes({ preload: true, savedSelectionTransition: false });
-        window.__sharedAthletesRequest = roster;
-        roster.catch(() => {
-            if (window.__sharedAthletesRequest === roster) delete window.__sharedAthletesRequest;
+    // Keep a confirmed athlete separate from the directory. The profile shares
+    // this read, starting its comparison alongside the dialog on first activation.
+    const publicData = window as typeof window & {
+        initializeSharedPageData(): void;
+        fetchPublicJson<T>(path: string, options?: { force: boolean }): Promise<T>;
+    };
+    interface Selection {
+        key: string;
+        request: Promise<PlayAthlete[]>;
+        rows: PlayAthlete[];
+        profile?: Promise<PlayAthlete[]>;
+    }
+    let selected: Selection | null = null;
+
+    function readSelectedAthlete(name: string, refresh = false, portrait?: string): Promise<PlayAthlete[]> {
+        if (!refresh && window.__sharedAthletesRequest) return window.__sharedAthletesRequest;
+        const key = portrait ? 'portrait=' + encodeURIComponent(portrait) : 'name=' + encodeURIComponent(name);
+        if (!refresh && selected?.key === key) return selected.request;
+        publicData.initializeSharedPageData();
+        const request = publicData.fetchPublicJson<PlayAthlete[]>('/api/data/athletes/selected?' + key, { force: refresh });
+        selected = { key, request, rows: [] };
+        request.then(rows => {
+            if (selected?.request !== request) return;
+            selected.rows = rows;
+            window.LwcApplicationWait?.reconcile(rows);
+            window.LwcResultWait?.reconcile(rows);
+            const arrived = portrait && window.resolveRememberedAthlete(rows);
+            if (arrived) selected.key = 'name=' + encodeURIComponent(arrived.Name);
+        }, () => {
+            if (selected?.request === request) selected = null;
         });
-        return roster;
+        return request;
+    }
+
+    function savedAthlete(): PlayAthlete | null {
+        return selected ? window.resolveRememberedAthlete(selected.rows) : requireAthleteSelection().getSavedAthlete();
+    }
+
+    function dashboardAthlete(name: string, refresh: boolean): Promise<PlayAthlete[]> {
+        if (refresh) delete window.__sharedAthletesRequest;
+        const request = readSelectedAthlete(name, refresh);
+        const current = selected;
+        if (current?.request === request) {
+            window.getPlayProfile = () => {
+                if (current.profile) return current.profile;
+                const comparison = publicData.fetchPublicJson('/api/data/athlete-comparison?name=' + encodeURIComponent(name), { force: refresh });
+                current.profile = Promise.all([request, comparison]).then(([rows, context]) =>
+                    rows.filter(row => row.Name === name).map(row => ({ ...row, playComparison: context })));
+                current.profile.catch(() => { delete current.profile; });
+                return current.profile;
+            };
+        } else delete window.getPlayProfile;
+        return request;
     }
 
     function refreshDashboardStanding(): void {
@@ -840,7 +887,7 @@
             dashboardRankAwaitsFocus = false;
             link.remove();
         };
-        dashboardRoster(refresh).then(roster => {
+        dashboardAthlete(athlete.Name, refresh).then(roster => {
             if (run !== dashboardStandingRun || !link.isConnected) return;
             const current = roster.find(record => record.Name === athlete.Name && !record.Disqualification);
             if (current) setProfile(current);
@@ -1142,7 +1189,7 @@
         const flow = requirePlayFlow();
         const crest = document.querySelector<HTMLElement>('.play-menu-crest');
         if (!crest || !athleteSelection) return;
-        const athlete = athleteSelection.getSavedAthlete();
+        const athlete = savedAthlete();
         const wait = athlete ? null : readCrestWait();
         if (athlete === crestAthlete && wait?.waitId === crestWait?.waitId) return;
         crestAthlete = athlete;
@@ -1175,7 +1222,7 @@
         if (athlete) portrait.dataset.athlete = name;
         portrait.src = source;
         portrait.decode().then(() => {
-            if (crestAthlete !== athlete || crestWait !== wait || (athlete && athleteSelection?.getSavedAthlete() !== athlete)
+            if (crestAthlete !== athlete || crestWait !== wait || (athlete && savedAthlete() !== athlete)
                 || crest.querySelector('.play-crest-portrait') || portrait.naturalWidth < 16 || portrait.naturalHeight < 16) return;
             crest.insertBefore(portrait, crest.querySelector('.play-crest-step'));
             crest.classList.add('is-remembered');
@@ -1192,7 +1239,7 @@
     // athlete" opens the picker. Until the athlete list is in, and for anyone
     // else, the picker opens as before, already showing the remembered athlete.
     function openRememberedDashboard(): void {
-        const rememberedAthlete = requireAthleteSelection().getSavedAthlete();
+        const rememberedAthlete = savedAthlete();
         // A fresh lab sheet needs an explicit choice even with a remembered face.
         if (!requirePlayFlow().getSessionItem('bioageForPlay')
             && rememberedAthlete && crestAthlete === rememberedAthlete && window.persistSelectedAthlete(rememberedAthlete)) {
@@ -1298,9 +1345,8 @@
                     }
                 }
                 renderRememberedCrest();
-                // The list decides whether a waiting applicant has arrived.
-                if ((rememberedName || crestWait) && !crestAthlete) {
-                    void requireAthleteSelection().loadAthletes({ preload: true, savedSelectionTransition: false })
+                if (getPlayPanelNameForPath() === 'start' && !crestAthlete && (rememberedName || crestWait?.profileImageId)) {
+                    void readSelectedAthlete(rememberedName, false, crestWait?.profileImageId ?? undefined)
                         .then(renderRememberedCrest, () => {});
                 }
             };

@@ -10,6 +10,7 @@ public sealed class NestedScriptVersionsTests(TestWebApplicationFactory factory)
     [Theory]
     [InlineData("/events", "web-push-worker.js", "/js/web-push-sync.js")]
     [InlineData("/plugin/censor", "proof-censor.js", "./proof-helpers.js")]
+    [InlineData("/apply", "proof-helpers.js", "./athlete-status.js")]
     [InlineData("/apply", "proof-helpers.js", "./pdf.min.js")]
     [InlineData("/proofs", "proof-helpers.js", "./pdf.worker.min.js")]
     public async Task ScriptAndImportEachUseTheirOwnContentHash(string page, string script, string dependency)

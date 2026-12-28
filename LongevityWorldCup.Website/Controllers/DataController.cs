@@ -71,6 +71,19 @@ namespace LongevityWorldCup.Website.Controllers
         [ProducesResponseType(StatusCodes.Status304NotModified)]
         public IActionResult GetAthletes() => AthleteSnapshot(_svc.GetAthletesJson());
 
+        [HttpGet("athletes/selected")]
+        [ApiExplorerSettings(IgnoreApi = true)]
+        public IActionResult GetSelectedAthlete(string? name, string? portrait)
+        {
+            if ((name is null) == (portrait is null)) return BadRequest();
+            return AthleteSnapshot(_svc.GetSelectedAthlete(name, portrait));
+        }
+
+        [HttpGet("athlete-comparison")]
+        [ApiExplorerSettings(IgnoreApi = true)]
+        public IActionResult GetAthleteComparison(string name) =>
+            _svc.GetPlayComparison(name) is { } profile ? Ok(profile) : NotFound();
+
         // Kept separate so callers that consume the competition field never rank archived results.
         [HttpGet("archived-athletes")]
         [ApiExplorerSettings(IgnoreApi = true)]

@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 // Hash the finished dependencies before the site hashes the importing script.
 export const scriptImports = new Map([
     ["web-push-worker.js", ["/js/web-push-sync.js"]],
-    ["proof-helpers.js", ["./pdf.min.js", "./pdf.worker.min.js"]],
+    ["proof-helpers.js", ["./athlete-status.js", "./pdf.min.js", "./pdf.worker.min.js"]],
     ["proof-censor.js", ["./proof-helpers.js"]]
 ]);
 

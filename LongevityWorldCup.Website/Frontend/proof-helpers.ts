@@ -1,3 +1,5 @@
+import { PROOF_CHECKLIST_ORDER, hasFiniteBiomarkerValue, isProofObject } from './athlete-status.js';
+
 interface ResultProofReturn {
     labels: string[];
     checked: string[];
@@ -99,10 +101,6 @@ declare global {
     }
 }
 
-function isProofObject(value: unknown): value is object {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 window.getMainProofInstructionsInnerHTML = function (): string {
     return "Upload <strong>proofs</strong> showing each submitted biomarker, the collection date, and the lab or report source (e.g., screenshots of PDF results or photos of physical documents)";
 }
@@ -110,13 +108,6 @@ window.getMainProofInstructionsInnerHTML = function (): string {
 window.getSubProofInstructionsInnerHTML = function (): string {
     return "If your upload shows your name, it stays visible on the <strong>public</strong> proof. We hide personal addresses. We may use the payer’s name and address privately for a required invoice if they are visible on your upload. You can cover personal details before uploading.";
 }
-
-// Canonical display order: matches bortz-age.html UI (card order in DOM). Pheno-age-only users see the same order for their 9 biomarkers.
-var PROOF_CHECKLIST_ORDER = [
-    'Wbc1000cellsuL', 'LymPc', 'NeutrophilPc', 'MonocytePc', 'Rbc10e12L', 'McvFL', 'MchPg', 'RdwPc',
-    'AlbGL', 'AltUL', 'AlpUL', 'GgtUL', 'UreaMmolL', 'CreatUmolL', 'CystatinCMgL', 'GluMmolL',
-    'Hba1cMmolMol', 'CholesterolMmolL', 'ApoA1GL', 'CrpMgL', 'ShbgNmolL', 'VitaminDNmolL'
-] as const;
 
 type ProofBiomarkerKey = typeof PROOF_CHECKLIST_ORDER[number];
 
@@ -180,26 +171,6 @@ window.getResultPanelStatus = function (draws, approved) {
     }
     return { valid: true, pheno, bortz };
 };
-
-// A later partial draw does not change an athlete's existing Pro status.
-window.isAthletePro = function (athlete: unknown): boolean {
-    if (!isProofObject(athlete)) return false;
-    const biomarkers = Reflect.get(athlete, 'Biomarkers');
-    return (Array.isArray(biomarkers) && biomarkers.some((entry: unknown) =>
-        isProofObject(entry) && PROOF_CHECKLIST_ORDER.every(key => hasFiniteBiomarkerValue(Reflect.get(entry, key)))))
-        || ['LowestBortzAge', 'BortzAgeDifference', 'BortzAgeDiffFromBaseline']
-            .some(key => hasFiniteBiomarkerValue(Reflect.get(athlete, key)));
-};
-
-function hasFiniteBiomarkerValue(value: unknown): boolean {
-    if (value === null || value === undefined || typeof value === 'boolean') return false;
-    if (typeof value === 'number') return Number.isFinite(value);
-    if (typeof value === 'string') {
-        var trimmed = value.trim();
-        return trimmed !== '' && Number.isFinite(Number(trimmed));
-    }
-    return false;
-}
 
 function getProofSessionItem(key: string): string | null {
     try {

@@ -27,6 +27,7 @@ interface RecordEntry {
 interface Athlete {
     AthleteSlug: string;
     Name: string;
+    OlderStoryIds?: string[];
     DisplayName?: string;
     ProfilePicThumb?: string;
     ProfilePicLeaderboardThumb?: string;
@@ -37,6 +38,7 @@ interface Contributor {
     name: string;
     slug: string;
     role: Role;
+    olderStoryIds?: string[] | undefined;
     picture: string;
     thumb: string;
     large: string;
@@ -80,13 +82,15 @@ function loadStyle(url: string) {
 
 // Use current public names and portraits. A withdrawn profile cannot leave a
 // broken profile link in a panel, even with an older cached catalog.
-export async function loadStories(assets: DOMStringMap, roster: Athlete[]): Promise<Story[]> {
+export async function loadStories(assets: DOMStringMap, roster: Athlete[],
+    profile?: { stories: RecordEntry[]; contributors: Athlete[] }): Promise<Story[]> {
     if (assets.mediaStyle) stylesheet ??= loadStyle(assets.mediaStyle);
-    catalog ??= api.fetchPublicJson(assets.catalog!).catch(error => {
+    const source = profile?.stories ?? (catalog ??= api.fetchPublicJson(assets.catalog!).catch(error => {
         catalog = undefined;
         throw error;
-    });
-    const [records] = await Promise.all([catalog, stylesheet]);
+    }));
+    const [records] = await Promise.all([source, stylesheet]);
+    if (profile) roster = roster.concat(profile.contributors);
     const bySlug = new Map(roster.map(a => [a.AthleteSlug, a]));
     const safe = (address: string) => URL.canParse(address) && new URL(address).protocol === 'https:';
     return records.filter(entry => safe(entry.url) && (!entry.full || safe(entry.full))).map(entry => {
@@ -95,7 +99,7 @@ export async function loadStories(assets: DOMStringMap, roster: Athlete[]): Prom
             const athlete = bySlug.get(slug);
             if (!athlete) continue;
             const picture = athlete.ProfilePicLeaderboardThumb || athlete.ProfilePic || '';
-            people.push({ slug, role, name: athlete.DisplayName?.trim() || athlete.Name,
+            people.push({ slug, role, name: athlete.DisplayName?.trim() || athlete.Name, olderStoryIds: athlete.OlderStoryIds,
                 picture, thumb: athlete.ProfilePicThumb || picture, large: athlete.ProfilePic || picture });
         }
         return { ...entry, people };
@@ -296,16 +300,16 @@ function remember(story: Story, catalog: Story[]) {
     if (opened.has(id)) return;
     opened.add(id);
     // A story opened via a shared link counts on each guest's first visit, too.
-    for (const { slug } of story.people) initialArchive(slug, catalog.filter(s => slug in s.credits));
+    for (const { slug, olderStoryIds } of story.people) initialArchive(slug, catalog.filter(s => slug in s.credits), olderStoryIds);
     if (saveHistory(storageKey, opened)) unsavedOpens.clear();
     else unsavedOpens.add(id);
 }
 
-function initialArchive(slug: string, items: Story[]): Set<string> {
+function initialArchive(slug: string, items: Story[], olderStoryIds?: string[]): Set<string> {
     const key = storageKey + '.' + slug;
     const archive = new Set<string>();
     if (!readHistory(items, archive, key)) {
-        for (const story of items.slice(2)) archive.add(storyKey(story));
+        for (const id of olderStoryIds ?? items.slice(2).map(storyKey)) archive.add(id);
         saveHistory(key, archive);
     }
     return archive;

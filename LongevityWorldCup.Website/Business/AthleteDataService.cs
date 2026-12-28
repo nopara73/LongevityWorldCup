@@ -201,7 +201,15 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         _reloadWorkerTask = ProcessReloadRequestsAsync(failedThumbnails, _reloadWorkerCts.Token);
     }
 
-    private sealed record LoadedRoster(JsonArray Active, JsonArray Archived, Dictionary<string, string>? PreviewRevisions);
+    internal sealed class AthleteStories
+    {
+        internal List<JsonElement> Items { get; } = [];
+        internal string? Upgrade { get; set; }
+    }
+
+    private sealed record LoadedRoster(JsonArray Active, JsonArray Archived, Dictionary<string, string>? PreviewRevisions,
+        Dictionary<string, AthleteStories> Stories);
+    private Dictionary<string, AthleteStories> _stories = [];
     private Dictionary<string, string>? _previewRevisions;
 
     internal string? GetPreviewRevision(string slug)
@@ -222,6 +230,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             {
                 ReplaceRoster((roster.Active, roster.Archived));
                 _previewRevisions = roster.PreviewRevisions;
+                _stories = roster.Stories;
             }
             PushAthleteDirectoryToEvents(new ScoredRoster([], publishedAtUtc));
             _logger?.LogError("No athlete files found. Preserving saved competition results until the next reload.");
@@ -248,6 +257,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 SyncCompetitionEvents(standings, pendingJoins, joinDates, publishedAtUtc);
                 DetectAndEmitAthleteCountMilestones(joinDates);
                 _previewRevisions = roster.PreviewRevisions;
+                _stories = roster.Stories;
             }
             catch
             {
@@ -434,9 +444,9 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
     }
 
-    private static Dictionary<string, (int Count, string? Upgrade)> ReadStoryIndex(string webRoot)
+    private static Dictionary<string, AthleteStories> ReadStoryIndex(string webRoot)
     {
-        var result = new Dictionary<string, (int Count, string? Upgrade)>(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, AthleteStories>(StringComparer.OrdinalIgnoreCase);
         var path = Path.Combine(webRoot, "assets", "athlete-media.json");
         if (!File.Exists(path)) return result;
 
@@ -444,10 +454,12 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         foreach (var story in catalog.RootElement.EnumerateArray())
         {
             var credits = story.GetProperty("credits");
+            var entry = story.Clone();
             foreach (var credit in credits.EnumerateObject())
             {
-                var (count, upgrade) = result.GetValueOrDefault(credit.Name);
-                result[credit.Name] = (count + 1, upgrade);
+                if (!result.TryGetValue(credit.Name, out var list))
+                    result[credit.Name] = list = new();
+                list.Items.Add(entry);
             }
 
             if (!story.TryGetProperty("proUpgradeFor", out var guests)) continue;
@@ -460,8 +472,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     || story.GetProperty("format").GetString() != "interview"
                     || !credits.TryGetProperty(slug, out var role) || role.GetString() != "with")
                     throw new InvalidDataException($"Invalid Pro upgrade credit on story {id}.");
-                var current = result[slug];
-                result[slug] = (current.Count, current.Upgrade ?? id);
+                result[slug].Upgrade ??= id;
             }
         }
 
@@ -543,7 +554,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             athlete.Remove("StoryCount");
             if (stories.TryGetValue(folderName, out var media))
             {
-                athlete["StoryCount"] = media.Count;
+                athlete["StoryCount"] = media.Items.Count;
                 if (media.Upgrade is not null) athlete["ProUpgradeStoryId"] = media.Upgrade;
             }
 
@@ -578,7 +589,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         portraitTime.Stop();
         _logger?.LogInformation("Checked portraits for {AthleteCount} athletes in {PortraitElapsedMs} ms.",
             athletesRoot.Count, portraitTime.ElapsedMilliseconds);
-        return new(athletesRoot, archived, previewRevisions);
+        return new(athletesRoot, archived, previewRevisions, stories);
     }
 
     private void DebounceReload()

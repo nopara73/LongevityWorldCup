@@ -115,7 +115,7 @@ public sealed class PlayAthleteFlowBrowserTests(
                 return decode.call(this);
             };
             """);
-        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        await page.RouteAsync("**/api/data/athletes**", route => route.FulfillAsync(new()
         {
             ContentType = "application/json",
             Body = """
@@ -162,7 +162,7 @@ public sealed class PlayAthleteFlowBrowserTests(
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
         await page.AddInitScriptAsync("localStorage.selectedAthleteName = 'Former'");
-        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = athletes }));
+        await page.RouteAsync("**/api/data/athletes**", route => route.FulfillAsync(new() { ContentType = "application/json", Body = athletes }));
         await page.GotoAsync("/play");
         await page.EvaluateAsync("() => window.modulesReady");
         await page.Locator("#continueGameBtn").ClickAsync();
@@ -183,7 +183,7 @@ public sealed class PlayAthleteFlowBrowserTests(
             sessionStorage.selectedAthlete = JSON.stringify({Name: "Former"});
             """);
         var directory = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await page.RouteAsync("**/api/data/athletes", async route =>
+        await page.RouteAsync("**/api/data/athletes**", async route =>
         {
             await directory.Task;
             await route.FulfillAsync(new()

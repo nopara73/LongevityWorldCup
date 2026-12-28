@@ -2099,9 +2099,15 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     position: relative;
     grid-area: 1 / 1;
     align-self: end;
+    /* Give the rank its own line when its focus ring would overlap the name. */
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: max(8px, 0.25em);
     z-index: 2;
     margin: 0;
-    padding: 0.75rem 1rem;
+    padding: 0.5rem 1rem;
     border-radius: 0 0 8px 8px;
     background: linear-gradient(to top, rgba(6, 12, 18, 0.94), rgba(6, 12, 18, 0.82));
     color: #ffffff;
@@ -2188,8 +2194,6 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     box-sizing: border-box;
     min-width: max(44px, 4.2em);
     min-height: max(44px, 1.9em);
-    margin-block: min(-0.45em, 0.5em - 22px);
-    margin-inline-start: 0.3em;
     padding-inline: 0.2em;
     border-radius: 6px;
     color: rgba(255, 255, 255, 0.68);
@@ -2200,7 +2204,6 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     letter-spacing: 0.04em;
     line-height: 1;
     text-decoration: none;
-    vertical-align: 0.14em;
     pointer-events: auto;
 }
 
@@ -2272,7 +2275,6 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
 @media (min-width: 640px) and (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
     .play-dashboard-card .play-dashboard-title {
         font-size: 1.15rem;
-        padding: 0.8rem 1rem;
     }
 }
 
