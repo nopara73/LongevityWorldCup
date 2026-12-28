@@ -928,8 +928,13 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         Assert.Equal("/athlete/momentum-alice", row.AthleteUrl);
         Assert.False(string.IsNullOrWhiteSpace(access.AccessToken));
 
-        var subscriptions = File.ReadAllText(Path.Combine(fixture.ContentRoot, "AppData", "subscriptions.txt"));
-        Assert.Contains("athlete@example.com", subscriptions);
+        var subscriptions = Path.Combine(fixture.ContentRoot, "AppData", "subscriptions.txt");
+        Assert.Contains("athlete@example.com", File.ReadAllText(subscriptions));
+
+        Assert.Null(await NewsletterService.UnsubscribeAsync("athlete@example.com", NullLogger.Instance, fixture.Environment));
+        var reopened = await fixture.Service.ConfirmAsync(confirmToken, now.AddMinutes(3));
+        Assert.Equal(access.AccessToken, reopened.AccessToken);
+        Assert.DoesNotContain("athlete@example.com", File.ReadAllText(subscriptions));
     }
 
     [Fact]

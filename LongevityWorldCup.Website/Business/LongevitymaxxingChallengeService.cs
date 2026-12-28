@@ -251,15 +251,14 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     {
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var token = NormalizeToken(confirmationToken);
-        ParticipantRecord? participant = null;
-
-        _db.Run(sqlite =>
+        var (participant, joined) = _db.Run(sqlite =>
         {
             using var transaction = sqlite.BeginTransaction(deferred: false);
-            participant = FindParticipantByConfirmationToken(sqlite, token, transaction)
+            var current = FindParticipantByConfirmationToken(sqlite, token, transaction)
                 ?? throw new UnauthorizedAccessException("Invalid confirmation link.");
 
-            if (participant.ConfirmedAtUtc is null)
+            var firstConfirmation = current.ConfirmedAtUtc is null;
+            if (firstConfirmation)
             {
                 using var update = sqlite.CreateCommand();
                 update.Transaction = transaction;
@@ -272,18 +271,29 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                     """;
                 Add(update, "@confirmed", now.ToString("o"));
                 Add(update, "@updated", now.ToString("o"));
-                Add(update, "@id", participant.Id);
+                Add(update, "@id", current.Id);
                 update.ExecuteNonQuery();
-                participant = participant with { ConfirmedAtUtc = now };
-                InsertParticipantJoinedDiscussionPost(sqlite, transaction, participant, now);
+                current = current with { ConfirmedAtUtc = now };
+                InsertParticipantJoinedDiscussionPost(sqlite, transaction, current, now);
             }
 
             transaction.Commit();
+            return (current, firstConfirmation);
         });
 
+        // A saved confirmation link still opens the participant console after
+        // an unsubscribe. Only the first confirmation requests a subscription.
+        if (joined)
+            await SubscribeNewParticipantAsync(participant.Email, ct).ConfigureAwait(false);
+
+        return new LongevitymaxxingAccessResult(participant.AccessToken, GetParticipantState(participant.AccessToken, now));
+    }
+
+    private async Task SubscribeNewParticipantAsync(string email, CancellationToken ct)
+    {
         try
         {
-            var newsletterError = await NewsletterService.SubscribeAsync(participant!.Email, _logger, _environment, ct).ConfigureAwait(false);
+            var newsletterError = await NewsletterService.SubscribeAsync(email, _logger, _environment, ct).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(newsletterError) &&
                 !newsletterError.Contains("already subscribed", StringComparison.OrdinalIgnoreCase))
             {
@@ -294,8 +304,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         {
             _logger.LogWarning(ex, "Longevitymaxxing newsletter subscription failed.");
         }
-
-        return new LongevitymaxxingAccessResult(participant!.AccessToken, GetParticipantState(participant.AccessToken, now));
     }
 
     private static void InsertParticipantJoinedDiscussionPost(
