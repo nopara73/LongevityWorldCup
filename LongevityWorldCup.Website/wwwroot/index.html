@@ -164,9 +164,17 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
     </div>
 </template>
 <script>
-    if (document.currentScript.closest('main').dataset.homepageVisitLayout === 'repeat') {
+    {
+        // Build the phone slides while the shelf is inert. Both layouts use the same cards.
         const board = document.getElementById('homepage-highlights');
-        board.replaceWith(board.content);
+        const track = board.content.querySelector('.lwc-merch-mobile-track');
+        for (const card of board.content.querySelectorAll('.lwc-merch-item')) {
+            const slide = card.cloneNode(true);
+            slide.className = 'lwc-merch-mobile-slide';
+            if (!track.firstElementChild) slide.classList.add('is-active');
+            track.append(slide);
+        }
+        if (document.currentScript.closest('main').dataset.homepageVisitLayout === 'repeat') board.replaceWith(board.content);
     }
 </script>
 <p class="game-description">
