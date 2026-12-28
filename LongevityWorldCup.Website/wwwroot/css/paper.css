@@ -171,8 +171,18 @@
             rotate: none !important;
         }
 
+        /* Paper is the profile at rest. A section still waiting for its
+           entrance, or part way through one, prints where it lands. */
+        #detailsModal,
+        #detailsModal .modal-content,
+        #detailsModal :is([data-story], [data-lwc-draw], [data-lwc-enter-state]),
+        #detailsModal [data-unlock] :is(.badge-class, .modal-badge-name) {
+            opacity: 1 !important;
+            transform: none !important;
+        }
+
         /* Sections are no longer cards: nothing rounds or clips their edges. */
-        #detailsModal :is(.athlete-profile, #athlete-stats, #modalBadgeStrip, #athlete-biomarkers, #biomarkerResultList, #athleteHighlights, .events-board) {
+        #detailsModal :is(.athlete-profile, #athlete-stats, #modalBadgeStrip, #athlete-biomarkers, #biomarkerResultList) {
             border-radius: 0 !important;
             overflow: visible !important;
             clip-path: none !important;
@@ -204,9 +214,9 @@
             .proofs-toggle,
             .biomarker-overview-arrow,
             .result-detail-row,
-            .athlete-highlights-head i,
-            .event-avatar-frame,
-            .col-avatar .event-avatar-frame
+            .athlete-portrait-motion,
+            .am-ring,
+            #athleteHighlights
         ) {
             display: none !important;
         }
@@ -380,8 +390,13 @@
         }
 
         #detailsModal .athlete-info-table tbody.athlete-info-basics {
-            grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+            display: flex !important;
             margin-top: 4mm !important;
+        }
+
+        #detailsModal .athlete-info-basics > tr {
+            flex: 1 1 0;
+            min-width: 0;
         }
 
         #detailsModal .athlete-info-table tr {
@@ -416,6 +431,15 @@
             grid-column: 1 !important;
         }
 
+        /* The first line runs the full width when the visitor has no guess. */
+        #detailsModal .athlete-age-board > #crowdAgeContainer:not([hidden]):has(+ #yourGuessContainer[hidden]) {
+            grid-column: span 2 !important;
+        }
+
+        #detailsModal .athlete-age-board > #chronologicalAgeContainer:has(+ #crowdAgeContainer[hidden] + #yourGuessContainer[hidden]) {
+            grid-column: span 3 !important;
+        }
+
         #detailsModal .athlete-info-table th,
         #detailsModal .athlete-info-table td {
             display: block !important;
@@ -426,7 +450,7 @@
         }
 
         #detailsModal .athlete-info-table th,
-        #detailsModal .athlete-info-table th strong {
+        #detailsModal .athlete-info-table th * {
             font-size: 7pt !important;
             font-weight: 700 !important;
             letter-spacing: 0.06em;
@@ -548,9 +572,14 @@
             color: var(--paper-muted) !important;
         }
 
-        /* Every result, with its history and dates. */
+        /* Every result, with its history and dates. The section is as wide as
+           its columns, so each value sits near its name and the heading's range
+           ends where the table does. */
         #detailsModal #athlete-biomarkers {
-            display: block !important;
+            container-type: normal !important;
+            display: grid !important;
+            grid-template-columns: minmax(0, max-content);
+            justify-content: start;
             width: auto !important;
             max-width: none !important;
             margin: 7mm 0 0 !important;
@@ -575,8 +604,7 @@
             break-after: avoid;
         }
 
-        #detailsModal .biomarkers-heading h3,
-        #detailsModal .athlete-highlights-head {
+        #detailsModal .biomarkers-heading h3 {
             display: block !important;
             margin: 0 !important;
             padding: 0 !important;
@@ -659,13 +687,14 @@
         }
 
         #detailsModal .result-paper :is(thead th, td):not(:first-child) {
+            width: 20mm !important;
             text-align: right !important;
             padding-left: 3mm !important;
             padding-right: 0 !important;
         }
 
         #detailsModal .result-paper tbody th {
-            width: 100% !important;
+            padding-right: 6mm !important;
             font-weight: 600 !important;
             white-space: normal;
         }
@@ -716,130 +745,6 @@
         #detailsModal .biomarker-overview-table .biomarker-overview-trend svg {
             width: 30mm !important;
             height: 7mm !important;
-        }
-
-        /* The highlights, as a dated list. */
-        #detailsModal #athleteHighlights {
-            display: block !important;
-            margin: 2mm 0 0 !important;
-            padding: 0 !important;
-            border: 0 !important;
-            break-before: auto;
-        }
-
-        #detailsModal #athleteHighlights[hidden] {
-            display: none !important;
-        }
-
-        #detailsModal #athleteHighlights .events-board {
-            max-height: none !important;
-            overflow: visible !important;
-            padding: 0 !important;
-            border: 0 !important;
-            mask: none !important;
-            -webkit-mask: none !important;
-        }
-
-        #detailsModal #athleteHighlights :is(#events-embed-root, .events-board, table, thead, tbody, th, .header-bar) {
-            display: block !important;
-            width: auto !important;
-            max-width: none !important;
-            min-height: 0 !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            border: 0 !important;
-        }
-
-        #detailsModal #athleteHighlights thead {
-            break-after: avoid;
-        }
-
-        #detailsModal #athleteHighlights table {
-            width: 100% !important;
-        }
-
-        #detailsModal #athleteHighlights thead th {
-            padding: 0 0 2mm !important;
-            border-bottom: 0.75pt solid var(--paper-rule) !important;
-            text-align: left;
-        }
-
-        #detailsModal #athleteHighlights tbody tr {
-            display: flex !important;
-            align-items: baseline;
-            gap: 4mm;
-            min-height: 0 !important;
-            margin: 0 !important;
-            padding: 1.6mm 0 !important;
-            border: 0 !important;
-            border-bottom: 0.5pt solid var(--paper-hairline) !important;
-            opacity: 1 !important;
-            transform: none !important;
-            break-inside: avoid;
-        }
-
-        #detailsModal #athleteHighlights :is(tr, td, .event-message-cell, .athlete-td)::before,
-        #detailsModal #athleteHighlights :is(tr, td, .event-message-cell, .athlete-td)::after {
-            display: none !important;
-        }
-
-        #detailsModal #athleteHighlights :is(tbody td, .event-message-cell) {
-            display: block !important;
-            width: auto !important;
-            height: auto !important;
-            min-height: 0 !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            border: 0 !important;
-        }
-
-        /* The pictures go; the screen's count of further highlights stays. */
-        #detailsModal #athleteHighlights tbody tr:not(.athlete-highlights-more) > td.col-avatar,
-        #detailsModal #athleteHighlights tbody tr.athlete-highlights-more > td:is(.col-date, .event-message) {
-            display: none !important;
-        }
-
-        #detailsModal #athleteHighlights :is(td, td *) {
-            font-size: 9pt !important;
-            line-height: 1.35 !important;
-        }
-
-        #detailsModal #athleteHighlights .event-message {
-            flex: 1 1 auto;
-        }
-
-        #detailsModal #athleteHighlights .col-date {
-            flex: 0 0 auto;
-            order: 2;
-            white-space: nowrap;
-        }
-
-        #detailsModal #athleteHighlights .col-date :is(time, span, a) {
-            display: inline !important;
-            color: var(--paper-muted) !important;
-        }
-
-        #detailsModal #athleteHighlights .athlete-highlights-more :is(*, *::before, *::after) {
-            border: 0 !important;
-        }
-
-        #detailsModal #athleteHighlights .athlete-highlights-more :is(.athlete-td, a, span) {
-            display: inline !important;
-            width: auto !important;
-            height: auto !important;
-            padding: 0 !important;
-            color: var(--paper-muted) !important;
-        }
-
-        #detailsModal #athleteHighlights img {
-            display: none !important;
-        }
-
-        #detailsModal #athleteHighlights .rank-badge,
-        #detailsModal #athleteHighlights .rank-badge * {
-            padding: 0 !important;
-            border: 0 !important;
-            font-weight: 700 !important;
         }
     }
 
