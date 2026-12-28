@@ -6873,6 +6873,42 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     }
 }
 
+/* The whole athlete row is its name's link. A modified or middle press, the
+   link menu and a long press open the profile's own address from anywhere in
+   the row. The row's own controls and tooltips keep their press above it.
+   A browser that cannot hold a link inside its table row (lb-rows-unlinked)
+   keeps the name link and the row's own press, as before. */
+:root:not(.lb-rows-unlinked) .leaderboard table tbody tr:is([data-athlete-name], .leaderboard-waiting-row) {
+    position: relative;
+    & a.athlete-name::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+    }
+    /* A pressed link's scale would make the name the link's box mid-press.
+       The row shows the press instead. */
+    & a.athlete-name {
+        scale: none;
+        translate: none;
+    }
+    & :is(.portrait-wrapper, .badge-class, .search-reason, .media-contact, .media-contact-handle, .athlete-name-links > *) {
+        position: relative;
+        z-index: 1;
+    }
+    /* One state per row: the row is the highlight, so the name drops its own
+       chip, and its focus edge runs round the row it covers. The page's
+       gliding halo takes the row's shape too (pointer.ts). */
+    & a.athlete-name:is(:hover, :focus-visible) {
+        background: none;
+        outline: none;
+    }
+    & a.athlete-name:focus-visible::after {
+        outline: 3px solid var(--lwc-ring-color, var(--lwc-accent));
+        outline-offset: -3px;
+    }
+}
+
 /* Identify the athlete immediately as a mouse moves down either standings table. */
 @media (any-hover: hover) and (any-pointer: fine) {
     :root:not([data-lwc-input="touch"]) #athleteLeaderboard > table > tbody > tr[data-athlete-name]:where(:not(.is-laned)):is(:hover, :has(.athlete-name:focus-visible)):not(:active) {

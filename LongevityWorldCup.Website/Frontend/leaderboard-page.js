@@ -15,6 +15,28 @@ function getRuntimeElementById(id) {
     return runtimeRoot.querySelector(`#${CSS.escape(id)}`);
 }
 
+// Each athlete row is its name's link, stretched over the row. Older WebKit
+// placed such a link against the table instead, where it would cover every
+// row; there the row keeps its own press and the name its own link. So does
+// a browser that cannot read the nested rule that stretches the link.
+(function checkRowLinks() {
+    if (!window.CSS?.supports?.('selector(&)')) {
+        document.documentElement.classList.add('lb-rows-unlinked');
+        return;
+    }
+    const probe = document.createElement('table');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'position:absolute;top:0;left:0;visibility:hidden;border-spacing:0;pointer-events:none';
+    probe.innerHTML = '<tbody><tr><td style="padding:0;height:7px"></td></tr><tr style="position:relative"><td style="padding:0;height:5px"><i style="position:absolute;inset:0"></i></td></tr></tbody>';
+    document.body.append(probe);
+    const row = probe.rows[1].getBoundingClientRect();
+    const link = probe.querySelector('i').getBoundingClientRect();
+    probe.remove();
+    if (Math.abs(link.top - row.top) > 0.5 || Math.abs(link.height - row.height) > 0.5) {
+        document.documentElement.classList.add('lb-rows-unlinked');
+    }
+})();
+
 // Compact rows hide badges and contact links. Stay on that athlete, or
 // on a visible column heading if the wider heading lost its action.
 runtimeRoot.querySelector('.leaderboard > table')?.addEventListener('focusout', event => {

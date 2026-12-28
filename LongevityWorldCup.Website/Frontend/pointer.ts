@@ -460,9 +460,16 @@ interface Window {
         ringFrame = 0;
     }
 
+    // A board row's name link covers its whole row, so its ring is the row's.
+    function ringShape(element: HTMLElement): HTMLElement {
+        if (root.classList.contains("lb-rows-unlinked") || !element.matches("a.athlete-name")) return element;
+        return element.closest<HTMLElement>(".leaderboard table tbody tr:is([data-athlete-name], .leaderboard-waiting-row)") ?? element;
+    }
+
     function measureRing(): boolean {
         if (!ringTarget || !ringTarget.isConnected) { hideRing(); return false; }
-        const rect = ringTarget.getBoundingClientRect();
+        const shape = ringShape(ringTarget);
+        const rect = shape.getBoundingClientRect();
         if (rect.width === 0 && rect.height === 0) { hideRing(); return false; }
         // Adjacent grid tracks can differ by a fraction of a physical pixel.
         // Give their rings the same size so gliding only changes position.
@@ -472,7 +479,8 @@ interface Window {
         const key = `${rect.left}|${rect.top}|${width}|${height}`;
         if (key === lastRect) return false;
         lastRect = key;
-        const offset = 3;
+        // A row draws its focus edge inside itself; the halo hugs it outside.
+        const offset = shape === ringTarget ? 3 : 0;
         ring.style.setProperty("--lwc-ring-x", `${rect.left - offset}px`);
         ring.style.setProperty("--lwc-ring-y", `${rect.top - offset}px`);
         ring.style.setProperty("--lwc-ring-w", `${width + offset * 2}px`);
@@ -509,7 +517,7 @@ interface Window {
         ring.classList.toggle("is-gliding", glide);
         ringTarget = element;
         lastRect = "";
-        ring.style.setProperty("--lwc-ring-radius", radiusFor(element));
+        ring.style.setProperty("--lwc-ring-radius", radiusFor(ringShape(element)));
         ring.hidden = false;
         if (!glide) {
             // Appear in place: no travel from wherever the ring last rested.

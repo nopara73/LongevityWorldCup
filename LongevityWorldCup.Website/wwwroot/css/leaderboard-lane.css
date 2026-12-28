@@ -21,6 +21,11 @@
         position: relative;
         z-index: 1;
     }
+    /* The row's name link covers its row (leaderboard-content.css), and its
+       focus ring runs round the row, so the name must not become its box. */
+    :root:not(.lb-rows-unlinked) #athleteLeaderboard tr.is-laned[data-athlete-name] a.athlete-name:focus-visible {
+        position: static;
+    }
 
     .lb-lane {
         display: block;
