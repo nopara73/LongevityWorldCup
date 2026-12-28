@@ -420,23 +420,43 @@ namespace LongevityWorldCup.Website.Middleware
                     // so names stay literal and every replacement avoids copying the full field.
                     if (flagRows is not null)
                         bodyContent = bodyContent.Replace("<!--FLAG-LEADERBOARD-->", flagRows, StringComparison.Ordinal);
-                    if (rows is not null)
-                        bodyContent = bodyContent.Replace(RenderedRowsSlot, rows, StringComparison.Ordinal);
-
-                    // Write the modified content to the response
                     context.Response.ContentType = "text/html";
                     context.Response.Headers["X-Robots-Tag"] = seo.Robots;
-                    context.Response.ContentLength = Encoding.UTF8.GetByteCount(bodyContent);
-                    if (!HttpMethods.IsHead(context.Request.Method))
-                        await context.Response.WriteAsync(bodyContent, context.RequestAborted);
-
-                    // Short-circuit the pipeline
+                    await WritePageAsync(context, bodyContent, rows);
                     return;
                 }
             }
 
             // For all other requests, continue down the pipeline
             await _next(context);
+        }
+
+        private static async Task WritePageAsync(HttpContext context, string html, string? rows)
+        {
+            var response = context.Response;
+            var slot = rows is null ? -1 : html.IndexOf(RenderedRowsSlot, StringComparison.Ordinal);
+            if (slot < 0 || rows is null)
+            {
+                response.ContentLength = Encoding.UTF8.GetByteCount(html);
+                if (!HttpMethods.IsHead(context.Request.Method))
+                    await response.WriteAsync(html, context.RequestAborted);
+                return;
+            }
+
+            // Encode the standings straight into the response. Joining the page
+            // first would copy every row, even for a HEAD request.
+            var start = html.AsMemory(0, slot);
+            var end = html.AsMemory(slot + RenderedRowsSlot.Length);
+            response.ContentLength = (long)Encoding.UTF8.GetByteCount(start.Span)
+                + Encoding.UTF8.GetByteCount(rows) + Encoding.UTF8.GetByteCount(end.Span);
+            if (HttpMethods.IsHead(context.Request.Method)) return;
+
+            await response.StartAsync(context.RequestAborted);
+            var writer = response.BodyWriter;
+            Encoding.UTF8.GetBytes(start.Span, writer);
+            Encoding.UTF8.GetBytes(rows, writer);
+            Encoding.UTF8.GetBytes(end.Span, writer);
+            await writer.FlushAsync(context.RequestAborted);
         }
 
         private static string? ResolveHtmlTemplatePath(string? path)
