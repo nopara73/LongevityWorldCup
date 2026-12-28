@@ -177,7 +177,7 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
         await page.Locator("#lwcToStep2Btn").ClickAsync();
         var input = page.Locator("#crp");
         var error = page.Locator("#crp-entry-error");
-        foreach (var raw in new[] { "1,234", ">0,15", "<0", "1,2,3", "12 mg/L" })
+        foreach (var raw in new[] { "1,234", ">0,15", "<0", "1,2,3", "12 mg" })
         {
             await PasteAsync(page, "#crp", raw);
             await Assertions.Expect(input).ToHaveValueAsync(raw);
@@ -196,6 +196,10 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
                 await CaptureAsync(page, $"{clock}-{width}-{theme}-ambiguous");
             }
         }
+        // A unit this field offers is read from the paste and selected.
+        await PasteAsync(page, "#crp", "12 mg/L");
+        await Assertions.Expect(input).ToHaveValueAsync("12");
+        await Assertions.Expect(page.Locator("#crpUnit option:checked")).ToHaveTextAsync("mg/L");
         await PasteAsync(page, "#crp", "0,15");
         await Assertions.Expect(error).ToBeHiddenAsync();
         // Text edits must preserve the caret and native undo, not rewrite the field on input.

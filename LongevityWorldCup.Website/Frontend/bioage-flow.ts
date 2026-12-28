@@ -854,6 +854,60 @@ interface Window {
         return { mgL, unit, valueWithLimit: bound[1]!, report: bound[1] + ' ' + unit };
     }
 
+    // A lab report prints a unit beside the number, and often a high or low
+    // flag. Only text the field refuses is read this way, and only a unit that
+    // names one of this field's own units is taken. Nothing else is guessed.
+    const SUPERSCRIPT_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+    function canonicalUnit(text: string): string {
+        return text.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, power => '^' + Array.from(power, digit => SUPERSCRIPT_DIGITS.indexOf(digit)).join(''))
+            .toLowerCase().replace(/[µμ]/g, 'u').replace(/\s+/g, '')
+            .replace(/^[x×*]?10(?:\^|e|\*\*)?(?=\d)/, '10^');
+    }
+
+    function unitNames(label: string): string[] {
+        const parts = /^(.*?)\s*\((.+)\)$/.exec(label.trim());
+        // "BUN (mg/dL)" also answers to "mg/dL"; "mmol/mol (IFCC)" to "mmol/mol".
+        return [label, ...(parts ? [parts[1]!, parts[2]!] : [])]
+            .filter((name, index) => index === 0 || /[/%]/.test(name))
+            .map(canonicalUnit);
+    }
+
+    function matchUnitOption(select: HTMLSelectElement, unit: string): HTMLOptionElement | null {
+        const wanted = canonicalUnit(unit);
+        // "mg/dL" names both urea units on Bortz. A name that fits two is refused.
+        const matches = Array.from(select.options).filter(option => unitNames(option.text).includes(wanted));
+        return matches.length === 1 ? matches[0]! : null;
+    }
+
+    function takeLabSpelling(input: HTMLInputElement): void {
+        const select = document.getElementById(input.id + 'Unit');
+        let text = input.value.trim();
+        if (!(select instanceof HTMLSelectElement) || !text) return;
+        if (Number.isFinite(input.id === 'crp' ? readCrpEntry().mgL : parseBiomarkerInput(text))) return;
+        const lead = /^(?:\([HL]\)|[HL])\s+/.exec(text);
+        if (lead) text = text.slice(lead[0].length);
+        const trail = /\s+(?:\([HL]\)|[HL])$/.exec(text);
+        if (trail) {
+            if (lead) return;
+            text = text.slice(0, -trail[0].length);
+        }
+        const reading = /^([+-]?(?:\d[\d.,]*|[.,]\d+))\s*(\S.*)?$/.exec(text);
+        if (!reading || !Number.isFinite(parseBiomarkerInput(reading[1]))) return;
+        const option = reading[2] ? matchUnitOption(select, reading[2]) : null;
+        if (reading[2] ? !option : !(lead || trail)) return;
+        // Replace through the editor while the field has focus, so Ctrl+Z
+        // brings back the text exactly as it was pasted.
+        const focused = document.activeElement === input;
+        if (focused) input.select();
+        if (!focused || !document.execCommand('insertText', false, reading[1]!)) input.value = reading[1]!;
+        if (!option) return;
+        explicitUnits.add(select);
+        if (option.selected) return;
+        select.selectedIndex = option.index;
+        // The change runs the same unit motion as choosing it from the list.
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
     function readCrpEntry(): BioageCrpEntry {
         const input = document.querySelector<HTMLInputElement>('#crp');
         const select = document.querySelector<HTMLSelectElement>('#crpUnit');
@@ -2090,6 +2144,10 @@ interface Window {
             if (input.id === 'crp' && /mg\/d?l\s*$/i.test(input.value)) {
                 // A complete pasted result sets the existing unit control in this same edit.
                 restoreReportedCrp(input.value);
+            }
+            // Typing is left alone. A paste, a drop or leaving the field reads the text.
+            if (event.type === 'change' || (event instanceof InputEvent && /^insert(?:From|Replacement)/.test(event.inputType))) {
+                takeLabSpelling(input);
             }
             syncBiomarkerValidity(input);
         };
