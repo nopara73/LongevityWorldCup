@@ -11,8 +11,6 @@ using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.AspNetCore.Http;
 using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Processing;
 
 namespace LongevityWorldCup.Website.Business;
@@ -468,7 +466,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             throw new InvalidOperationException("The profile picture could not be uploaded. Choose one standard phone photo and try again.");
 
         var outputPath = GetProfilePicturePath(participant.Id);
-        var tempPath = $"{outputPath}.{Guid.NewGuid():N}.tmp";
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
         try
@@ -483,25 +480,16 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                     Mode = ResizeMode.Crop,
                     Position = AnchorPositionMode.Center
                 }));
-            image.Metadata.ExifProfile = null;
-
-            await image.SaveAsync(tempPath, new WebpEncoder
-            {
-                FileFormat = WebpFileFormatType.Lossy,
-                Quality = 86
-            }, ct).ConfigureAwait(false);
-
-            File.Move(tempPath, outputPath, overwrite: true);
+            await GeneratedImage.SaveUploadedWebpAsync(outputPath, image, 86, ct).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (UnknownImageFormatException ex)
         {
-            TryDeleteFile(tempPath);
             _logger.LogWarning(ex, "Longevitymaxxing profile picture upload used an unsupported image format for participant {ParticipantId}", participant.Id);
             throw new InvalidOperationException("The profile picture format is not supported. Please upload a JPG, PNG, or WebP image.", ex);
         }
         catch (Exception ex)
         {
-            TryDeleteFile(tempPath);
             _logger.LogWarning(ex, "Longevitymaxxing profile picture upload failed for participant {ParticipantId}", participant.Id);
             throw new InvalidOperationException("The profile picture could not be processed. Please try a JPG, PNG, or WebP image.", ex);
         }
@@ -2200,7 +2188,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
 
         var fileName = $"{participant.Id}-day{challengeDay:00}-{Guid.NewGuid():N}.webp";
         var outputPath = GetCheckInPhotoPath(fileName);
-        var tempPath = $"{outputPath}.{Guid.NewGuid():N}.tmp";
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
         try
@@ -2214,26 +2201,17 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                     Size = new Size(CheckInPhotoMaxDimension, CheckInPhotoMaxDimension),
                     Mode = ResizeMode.Max
                 }));
-            image.Metadata.ExifProfile = null;
-
-            await image.SaveAsync(tempPath, new WebpEncoder
-            {
-                FileFormat = WebpFileFormatType.Lossy,
-                Quality = CheckInPhotoQuality
-            }, ct).ConfigureAwait(false);
-
-            File.Move(tempPath, outputPath, overwrite: true);
+            await GeneratedImage.SaveUploadedWebpAsync(outputPath, image, CheckInPhotoQuality, ct).ConfigureAwait(false);
             return new PendingCheckInImage(fileName, outputPath, image.Width, image.Height, nowUtc);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (UnknownImageFormatException ex)
         {
-            TryDeleteFile(tempPath);
             _logger.LogWarning(ex, "Longevitymaxxing check-in photo upload used an unsupported image format for participant {ParticipantId} day {ChallengeDay}", participant.Id, challengeDay);
             throw new InvalidOperationException("That photo format is not supported. Please upload a JPG, PNG, or WebP image.", ex);
         }
         catch (Exception ex)
         {
-            TryDeleteFile(tempPath);
             _logger.LogWarning(ex, "Longevitymaxxing check-in photo upload failed for participant {ParticipantId} day {ChallengeDay}", participant.Id, challengeDay);
             throw new InvalidOperationException("That photo could not be processed. Try a normal camera photo or screenshot.", ex);
         }

@@ -132,7 +132,6 @@ public partial class AthleteDataService
                     {
                         _original = ImageInput.Load(source.Path);
                         _original.Mutate(ctx => ctx.AutoOrient());
-                        _original.Metadata.ExifProfile = null;
                     }
                     ct.ThrowIfCancellationRequested();
                     using var resized = _original.Clone(ctx => ctx.Resize(new ResizeOptions
