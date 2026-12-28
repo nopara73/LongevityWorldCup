@@ -456,7 +456,7 @@ namespace LongevityWorldCup.Website.Controllers
                 var trimmedDisplayName = string.IsNullOrWhiteSpace(applicantData.DisplayName) ? null : applicantData.DisplayName.Trim();
                 var displayNameOrName = trimmedDisplayName ?? applicantData.Name?.Trim();
 
-                void CompleteSubmission(ApplicationSubmissionResponse response)
+                async Task CompleteSubmissionAsync(ApplicationSubmissionResponse response)
                 {
                     // Persist the existing receipt with completion, before any cache hit can
                     // bypass it. SMTP runs independently of request retries and cancellation.
@@ -465,6 +465,11 @@ namespace LongevityWorldCup.Website.Controllers
                         response.CheckoutLink, response.PaymentUnavailable == true);
                     submissionLease.Complete(response, confirmation);
                     acceptedResponse = response;
+
+                    // A returning athlete may use a remembered address or a public
+                    // media contact for receipts. Preserve their newsletter preference.
+                    if (kind == SubmissionKind.Application && accountEmail is not null)
+                        await SubscribeApplicantAsync(accountEmail, ct).ConfigureAwait(false);
                 }
 
                 var includePhenoDifference = BiomarkerPanelRequirements.HasCompletePhenoPanel(scoringPanels.LastOrDefault());
@@ -654,42 +659,6 @@ namespace LongevityWorldCup.Website.Controllers
 
                 message.Body = builder.ToMessageBody();
 
-                // Subscribe to newsletter using accountEmail
-                try
-                {
-                    if (!string.IsNullOrWhiteSpace(accountEmail))
-                    {
-                        string email = accountEmail.Trim();
-
-                        // Call the static subscription method
-                        var error = await NewsletterService.SubscribeAsync(email, _logger, _environment, ct);
-
-                        if (error != null)
-                        {
-                            if (error.Contains("already subscribed", StringComparison.OrdinalIgnoreCase))
-                            {
-                                // Explicitly ignore "already subscribed" errors
-                                _logger.LogInformation("The applicant email is already subscribed to the newsletter.");
-                            }
-                            else
-                            {
-                                // Log and ignore any other errors silently
-                                _logger.LogWarning("Failed to subscribe applicant email to the newsletter.");
-                            }
-                        }
-                        else
-                        {
-                            // Subscription successful
-                            _logger.LogInformation("Successfully subscribed applicant email to the newsletter.");
-                        }
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    // Log and ignore any other errors silently
-                    _logger.LogWarning("Failed to subscribe applicant email to the newsletter. ExceptionType={ExceptionType}", ex.GetType().Name);
-                }
-
                 var requestedAmountUsd = paymentDecision.PaymentOffer?.AmountUsd ?? 0m;
                 var paymentRequired = paymentDecision.PaymentRequired;
                 paymentRequiredForStats = paymentRequired;
@@ -736,7 +705,7 @@ namespace LongevityWorldCup.Website.Controllers
                             CheckoutLink: null,
                             InvoiceId: null,
                             ProfileImageId: applicationProfileImageId);
-                        CompleteSubmission(freeSubmissionResponse);
+                        await CompleteSubmissionAsync(freeSubmissionResponse).ConfigureAwait(false);
 
                         await TryRecordDiscountSignupAsync(
                             applicantData,
@@ -802,7 +771,7 @@ namespace LongevityWorldCup.Website.Controllers
                             InvoiceId: null,
                             PaymentUnavailable: true,
                             ProfileImageId: applicationProfileImageId);
-                        CompleteSubmission(paymentUnavailableResponse);
+                        await CompleteSubmissionAsync(paymentUnavailableResponse).ConfigureAwait(false);
 
                         await TryRecordDiscountSignupAsync(
                             applicantData,
@@ -850,7 +819,7 @@ namespace LongevityWorldCup.Website.Controllers
                         CheckoutLink: invoiceResult.CheckoutLink,
                         InvoiceId: invoiceResult.InvoiceId,
                         ProfileImageId: applicationProfileImageId);
-                    CompleteSubmission(paidSubmissionResponse);
+                    await CompleteSubmissionAsync(paidSubmissionResponse).ConfigureAwait(false);
 
                     await TryRecordDiscountSignupAsync(
                         applicantData,
@@ -1574,6 +1543,24 @@ namespace LongevityWorldCup.Website.Controllers
             var hostEnd = value.IndexOfAny(new[] { '/', '?', '#' });
             var host = hostEnd >= 0 ? value[..hostEnd] : value;
             return host.Contains('.') && !host.StartsWith('.') && !host.EndsWith('.');
+        }
+
+        private async Task SubscribeApplicantAsync(string email, CancellationToken ct)
+        {
+            try
+            {
+                var error = await NewsletterService.SubscribeAsync(email, _logger, _environment, ct).ConfigureAwait(false);
+                if (error is null)
+                    _logger.LogInformation("Successfully subscribed applicant email to the newsletter.");
+                else if (error.Contains("already subscribed", StringComparison.OrdinalIgnoreCase))
+                    _logger.LogInformation("The applicant email is already subscribed to the newsletter.");
+                else
+                    _logger.LogWarning("Failed to subscribe applicant email to the newsletter.");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning("Failed to subscribe applicant email to the newsletter. ExceptionType={ExceptionType}", ex.GetType().Name);
+            }
         }
 
         private static string? ResolveExistingAthleteContactEmail(IReadOnlyDictionary<string, string?> existingFields)

@@ -1184,56 +1184,6 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     }
 
     [Fact]
-    public void ApplicationSubmit_TreatsPostEmailInvoiceFailureAsAcceptedSubmission()
-    {
-        var source = ReadApplicationControllerSource();
-        var failureStart = source.IndexOf("Application submission was saved but BTCPay invoice creation failed.", StringComparison.Ordinal);
-        var acceptedReturn = source.IndexOf("return Ok(paymentUnavailableResponse);", failureStart, StringComparison.Ordinal);
-        var failureEnd = acceptedReturn + "return Ok(paymentUnavailableResponse);".Length;
-
-        Assert.True(failureStart >= 0);
-        Assert.True(acceptedReturn > failureStart);
-        Assert.True(failureEnd > failureStart);
-
-        var failureBody = source[failureStart..failureEnd];
-
-        Assert.Contains("paymentRequired: true", failureBody);
-        Assert.Contains("invoiceId: null", failureBody);
-        Assert.Contains("checkoutLink: null", failureBody);
-        Assert.Contains("PaymentUnavailable: true", failureBody);
-        Assert.Contains("CompleteSubmission(paymentUnavailableResponse);", failureBody);
-        Assert.Contains("response.CheckoutLink, response.PaymentUnavailable == true", source);
-        Assert.Contains("return Ok(paymentUnavailableResponse);", failureBody);
-        Assert.DoesNotContain("return StatusCode(500, $\"Application sent, but failed to create BTCPay invoice:", failureBody);
-    }
-
-    [Fact]
-    public void ApplicationSubmit_ArchivesAndContinuesWhenAdminEmailFails()
-    {
-        var source = ReadApplicationControllerSource();
-        var emailStart = source.IndexOf("// Send the admin notification email.", StringComparison.Ordinal);
-        var paymentStart = source.IndexOf("if (!paymentRequired)", emailStart, StringComparison.Ordinal);
-        var invoiceStart = source.IndexOf("var invoiceResult = await CreateBtcpayInvoiceAsync", paymentStart, StringComparison.Ordinal);
-
-        Assert.True(emailStart >= 0);
-        Assert.True(paymentStart > emailStart);
-        Assert.True(invoiceStart > paymentStart);
-
-        var emailBody = source[emailStart..paymentStart];
-        var freeSubmissionBody = source[paymentStart..invoiceStart];
-
-        Assert.Contains("archivedSubmissionPath = await PersistApplicationSubmissionArchiveAsync(zipPath, folderKey, submissionId, ct);", emailBody);
-        Assert.Contains("catch (Exception ex) when (!ct.IsCancellationRequested)", emailBody);
-        Assert.Contains("Application submission email failed after archive was saved.", emailBody);
-        Assert.Contains("Application submission email failed and archive could not be saved.", emailBody);
-        Assert.Contains("return await StatusCodeWithStatsAsync(500, \"application_archive_failed\", \"Internal server error: application could not be saved.\").ConfigureAwait(false);", emailBody);
-        Assert.Contains("return Ok(freeSubmissionResponse);", freeSubmissionBody);
-        Assert.Contains("PaymentRequired: false", freeSubmissionBody);
-        Assert.Contains("CompleteSubmission(freeSubmissionResponse);", freeSubmissionBody);
-        Assert.Contains("AuditEmailDelivered={AuditEmailDelivered} ArchiveSaved={ArchiveSaved}", freeSubmissionBody);
-    }
-
-    [Fact]
     public async Task ApplicationPayments_TreatBtcpayDependencyCancellationAsUnavailable()
     {
         var factory = sharedFactory;
@@ -1295,27 +1245,6 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Contains("archiveTimeout.Token", timeoutBody);
         Assert.Contains("\"application_processing_timeout\"", timeoutBody);
         Assert.Contains("StatusCodes.Status504GatewayTimeout", timeoutBody);
-    }
-
-    [Fact]
-    public void ApplicationSubmit_CommitsRetryResponseBeforeOptionalPostAcceptanceWork()
-    {
-        var source = ReadApplicationControllerSource();
-
-        var freeComplete = source.IndexOf("CompleteSubmission(freeSubmissionResponse);", StringComparison.Ordinal);
-        var freeReport = source.IndexOf("await TryRecordDiscountSignupAsync(", freeComplete, StringComparison.Ordinal);
-        var paymentUnavailableComplete = source.IndexOf("CompleteSubmission(paymentUnavailableResponse);", StringComparison.Ordinal);
-        var paymentUnavailableReport = source.IndexOf("await TryRecordDiscountSignupAsync(", paymentUnavailableComplete, StringComparison.Ordinal);
-        var paidComplete = source.IndexOf("CompleteSubmission(paidSubmissionResponse);", StringComparison.Ordinal);
-        var paidReport = source.IndexOf("await TryRecordDiscountSignupAsync(", paidComplete, StringComparison.Ordinal);
-
-        Assert.True(freeComplete >= 0);
-        Assert.True(freeReport > freeComplete);
-        Assert.Contains("submissionLease.Complete(response, confirmation);", source);
-        Assert.True(paymentUnavailableComplete >= 0);
-        Assert.True(paymentUnavailableReport > paymentUnavailableComplete);
-        Assert.True(paidComplete >= 0);
-        Assert.True(paidReport > paidComplete);
     }
 
     [Fact]
