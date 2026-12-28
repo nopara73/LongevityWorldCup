@@ -176,15 +176,19 @@
             more.querySelector("a")?.setAttribute("aria-label", `${hidden} more highlights`);
             oldest.before(more);
         }
-        // A story that arrives above where the reader is looking leaves them there.
-        // They read under the pinned header: one arriving lower on screen, below a
-        // result they are reading, opens beneath it.
+        // A story that arrives above where the reader is looking leaves them there:
+        // the focused control on screen, or else the line under the pinned header.
+        // One arriving below a result they are reading opens beneath it.
         const scroller = host.closest<HTMLElement>(".modal-content");
         const below = host.nextElementSibling;
         const before = below?.getBoundingClientRect().top ?? 0;
         const line = Math.max(scroller?.getBoundingClientRect().top ?? 0,
             scroller?.querySelector("#modalStickyHeader")?.getBoundingClientRect().bottom ?? 0);
-        const reading = !!scroller && !!below && before < line + 24;
+        const focused = document.activeElement;
+        const focusTop = focused instanceof HTMLElement && focused !== host && scroller?.contains(focused) && !host.contains(focused)
+            ? focused.getBoundingClientRect().top : NaN;
+        const look = focusTop >= line && focusTop < (scroller?.getBoundingClientRect().bottom ?? 0) ? focusTop : line + 24;
+        const reading = !!scroller && !!below && before <= look;
         host.hidden = false;
         if (returning?.slug === slug && scroller && !scroller.classList.contains("guess-mode")) {
             const saved = returning;

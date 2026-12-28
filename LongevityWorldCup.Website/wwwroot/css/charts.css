@@ -217,6 +217,7 @@ canvas[data-lwc-chart="radar"][data-lwc-draw="in"] {
 }
 .lwc-readout-host[data-lwc-reading] > :not(.lwc-chart-readout) {
     opacity: 0;
+    pointer-events: none;
 }
 .lwc-chart-readout {
     grid-area: 1 / 1;
@@ -265,10 +266,14 @@ canvas[data-lwc-chart="radar"][data-lwc-draw="in"] {
     background: none;
     opacity: 1;
 }
-/* Someone else's reading leads to them: the name is their profile link. It
-   keeps the line's height; the touch target reaches past the text instead. */
+/* Someone else's reading leads to them: the name is their profile link, and the
+   whole docked reading is its target. The link keeps the line's height. */
+.lwc-chart-readout:has(a) {
+    pointer-events: auto;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
 .lwc-chart-readout strong a {
-    position: relative;
     display: inline;
     min-width: 0;
     min-height: 0;
@@ -279,11 +284,6 @@ canvas[data-lwc-chart="radar"][data-lwc-draw="in"] {
     text-underline-offset: .22em;
     pointer-events: auto;
     -webkit-tap-highlight-color: transparent;
-}
-.lwc-chart-readout strong a::after {
-    content: "";
-    position: absolute;
-    inset: -14px -8px;
 }
 .lwc-chart-readout a:is(:hover, :focus-visible) {
     text-decoration-color: currentColor;

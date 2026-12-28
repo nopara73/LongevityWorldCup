@@ -629,6 +629,10 @@ interface Window {
             event.preventDefault();
             link.follow(reading, event);
         };
+        // The whole docked reading leads there, so a finger need not land on the name.
+        panel.addEventListener("click", event => {
+            if (panel.querySelector("a") && !(event.target as Element).closest?.("a")) follow(event);
+        });
         const name = (line: Element, text: string): void => {
             const href = link?.href(reading) ?? null;
             let anchor = line.querySelector("a");
