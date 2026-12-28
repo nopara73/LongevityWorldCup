@@ -148,6 +148,26 @@ public sealed class DocumentationContentsBarBrowserTests(
     [Theory]
     [InlineData(1440, 900)]
     [InlineData(390, 844)]
+    public async Task BackFromLeague_KeepsTabInTheRestoredRule(int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset#tracks");
+        await page.Locator("#tracks-body a[href='/league/amateur']").ClickAsync();
+        await page.WaitForURLAsync("**/league/amateur");
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#tracks")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#tracks")).ToBeInViewportAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#tracks a")).ToBeFocusedAsync();
+    }
+
+    [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
     public async Task ContentsLinks_ForwardDoesNotLeaveTabInThePreviousSection(int width, int height)
     {
         await using var context = await NewContextAsync(Browser, App, new()
