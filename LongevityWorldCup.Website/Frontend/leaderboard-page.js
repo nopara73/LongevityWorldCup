@@ -3641,7 +3641,7 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
     }
     const filterCount = choices.length;
     const search = getRuntimeElementById('athleteSearch');
-    if (search?.value.trim()) choices.push({ key: 'search', label: `Search: ${search.value.trim()}`, remove: () => { search.value = ''; toggleClearIcon(); } });
+    if (search?.value.trim()) choices.push({ key: 'search', label: `Search: ${search.value.trim()}` });
 
     const previous = new Map(Array.from(chips.children, chip => [chip.dataset.chipKey, chip]));
     const changed = previous.size !== choices.length || choices.some(choice => !previous.has(choice.key));
@@ -5599,12 +5599,18 @@ const clearSidebarFiltersButton = getRuntimeElementById('clearSidebarFiltersBtn'
 getRuntimeElementById('leaderboardSelectionChips')?.addEventListener('click', event => {
     const button = event.target.closest('button[data-chip-key]');
     if (!button || button.disabled) return;
-    const toggle = runtimeRoot.querySelector('.sidebar-toggle');
-    const neighbor = button.nextElementSibling || button.previousElementSibling || toggle;
-    currentSelectionChoices.find(item => item.key === button.dataset.chipKey)?.remove();
-    performFilter({ animateLeague: event.isTrusted });
-    // A collapsed masthead can move the next keyboard target out of view.
-    (neighbor?.isConnected ? neighbor : toggle)?.focus({ preventScroll: event.detail !== 0 });
+    const neighbor = button.nextElementSibling || button.previousElementSibling;
+    const removingSearch = button.dataset.chipKey === 'search';
+    if (removingSearch) {
+        clearSearch();
+    } else {
+        currentSelectionChoices.find(item => item.key === button.dataset.chipKey)?.remove();
+        performFilter({ animateLeague: event.isTrusted });
+    }
+    // With no chips left, let keyboard users type the next query. Tapping
+    // the chip should not bring up an on-screen keyboard.
+    const fallback = removingSearch && event.detail === 0 ? searchInput : sidebarToggle;
+    (neighbor?.isConnected ? neighbor : fallback)?.focus({ preventScroll: event.detail !== 0 });
 });
 getRuntimeElementById('clearLeaderboardSelection')?.addEventListener('click', event => {
     showAllAthletes();
