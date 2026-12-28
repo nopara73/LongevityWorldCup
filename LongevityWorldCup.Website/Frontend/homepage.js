@@ -1391,7 +1391,8 @@ document.getElementById('hall-of-fame')?.addEventListener('focusout', event => {
     });
 
     const links = [...document.querySelectorAll('#hall-of-fame a, #faq a')];
-    window.addEventListener('pagehide', () => {
+    // On Back, WebKit can already be reading the next entry during pagehide.
+    window.addEventListener('onpageswap' in window ? 'pageswap' : 'pagehide', () => {
         const focus = links.includes(document.activeElement) ? document.activeElement.getAttribute('href') : null;
         history.replaceState({ ...history.state, lwcHomepageFaq: { open: [...expanded], focus } }, '');
     });

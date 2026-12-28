@@ -1727,8 +1727,8 @@ const eventsPageAssets = document.currentScript.dataset;
         if (room > 0 && box.height) return { offset: box.top - top, room };
     }
 
-    // Chromium can blur the link and change the layout between pageswap
-    // and pagehide. Capture its position while the page is still visible.
+    // Save while the outgoing page still owns its history entry. By pagehide
+    // WebKit can expose the destination's state and Chromium can blur the link.
     function captureFeedFocus() {
         const active = document.activeElement;
         const box = storyPosition(active);
@@ -1736,11 +1736,8 @@ const eventsPageAssets = document.currentScript.dataset;
             ? { width: innerWidth, fraction: box.offset / box.room } : null;
         return { active, position };
     }
-    let departingFocus;
-    window.addEventListener('pageswap', () => { departingFocus = captureFeedFocus(); });
-    window.addEventListener('pagehide', () => {
-        const { active, position } = departingFocus || captureFeedFocus();
-        departingFocus = null;
+    window.addEventListener('onpageswap' in window ? 'pageswap' : 'pagehide', () => {
+        const { active, position } = captureFeedFocus();
         const feeds = {};
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
             const rows = [...table.querySelectorAll('tr.main-row')];
