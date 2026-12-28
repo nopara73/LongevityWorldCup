@@ -71,7 +71,7 @@
         }
 
         :focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
-        input, textarea, button, summary { scroll-margin-block: 6px; }
+        input, textarea, button, summary, .check { scroll-margin-block: 6px; }
 
         .page {
             max-width: 1380px;
@@ -2057,6 +2057,13 @@
             if (Math.abs(delta) > 1) scroller.scrollBy({ top: delta, behavior: "instant" });
         }
 
+        // The visible choice includes the channel name, which can wrap.
+        document.querySelector(".checks").addEventListener("focusin", event => {
+            if (event.target.matches(":focus-visible")) {
+                event.target.closest(".check").scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+            }
+        });
+
         function revealMention(button) {
             const view = window.visualViewport;
             const shortened = view && view.height < innerHeight - 1;
@@ -2094,7 +2101,7 @@
             }
             fitDraftHeight();
             const focused = document.activeElement;
-            if (focused?.closest(".page") && !(view?.scale > 1)) revealEditorControl(focused);
+            if (focused?.closest(".page") && !(view?.scale > 1)) revealEditorControl(focused.closest(".check") || focused);
         }
         window.addEventListener("resize", refitEditor);
         window.visualViewport?.addEventListener("resize", refitEditor);

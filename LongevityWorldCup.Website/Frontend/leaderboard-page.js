@@ -9648,10 +9648,9 @@ if (hasLeaderboardSidebar) {
         const tile = active.closest('label') || active;
         if (isMobileDrawerViewport()) {
             if (!list.contains(active)) return;
-            // A larger viewport can clamp the old position. Respect deliberate scrolling.
-            if (active === revealedFilter?.active && list.scrollTop !== Math.min(revealedFilter.top, list.scrollHeight - list.clientHeight)) return;
+            if (revealedFilter?.active === active && revealedFilter.scrolled) return;
             window.lwcKeepPanelFocusVisible(list, tile);
-            revealedFilter = { active, top: list.scrollTop };
+            revealedFilter = { active, top: list.scrollTop, width: window.innerWidth };
         } else {
             revealedFilter = null;
             tile.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
@@ -9660,10 +9659,21 @@ if (hasLeaderboardSidebar) {
     const scheduleFilterReveal = () => {
         if (!revealFrame && sidebarPanel.contains(document.activeElement)) revealFrame = requestAnimationFrame(revealFilter);
     };
-    list.addEventListener('focusin', () => {
+    // A change in the number of columns can move the browser's scroll anchor
+    // before resize runs. Only a scroll in the settled layout overrides focus.
+    list.addEventListener('scroll', () => {
+        if (!revealFrame && revealedFilter?.width === window.innerWidth && list.scrollTop !== revealedFilter.top) {
+            revealedFilter.scrolled = true;
+        }
+    });
+    const revealChosenFilter = () => {
         revealedFilter = null;
         scheduleFilterReveal();
-    });
+    };
+    list.addEventListener('focusin', revealChosenFilter);
+    // Selecting a tile makes its name bold and can add another line.
+    // Catch it before the individual filter handlers stop propagation.
+    list.addEventListener('change', revealChosenFilter, { capture: true });
     // CSS can hide the old control before the resize listener runs.
     const transferHiddenFocus = control => {
         if (control === sidebarResults && !isMobileDrawerViewport() && sidebar.classList.contains('expanded')) {

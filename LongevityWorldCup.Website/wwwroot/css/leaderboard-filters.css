@@ -526,9 +526,16 @@
     }
 }
 
-/* A zoomed phone can have fewer than 200 CSS pixels across. Give those
-   pixels to the labels and keep room between the heading and Show results. */
+/* On a zoomed phone both the title and the results action can wrap.
+   Use the space above the sheet for the active row. */
 @media (max-width: 300px) {
+    #athleteLeaderboard > .sidebar.expanded {
+        max-height: calc(var(--lwc-sheet-height, 100dvh) - max(8px, env(safe-area-inset-top)));
+    }
+}
+
+/* Short screens also need room for a full tile between the two actions. */
+@media (max-width: 300px), (max-width: 932px) and (max-height: 480px) {
     #athleteLeaderboard > .sidebar.expanded { padding: 16px 8px 0; scrollbar-gutter: auto; }
     #athleteLeaderboard .sidebar .sidebar-grab { height: 16px; }
     #athleteLeaderboard .sidebar .sidebar-grab::before { top: 5px; }

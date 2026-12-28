@@ -3164,6 +3164,47 @@ window.updateProofUploadButtons = function (
     }
 }
 
+function revealProofCheckbox(box: Element | null): void {
+    if (!(box instanceof HTMLInputElement) || !box.matches('.biomarker-checkbox:focus-visible')) return;
+    const row = box.closest('label');
+    const panel = box.closest<HTMLElement>('.proof-tracker');
+    const head = panel?.querySelector<HTMLElement>('.proof-tracker-head');
+    if (!row || !panel || !head) return;
+
+    const header = getComputedStyle(head).position === 'sticky' ? head.offsetHeight : 0;
+    const top = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(box) ?? 0) + header;
+    const bottom = window.lwcPopupBottom?.(box) ?? window.innerHeight;
+    const label = row.getBoundingClientRect();
+    // On a short screen keep the box visible even if the whole row cannot fit.
+    const offset = (start: number, end: number, shift = 0): number => {
+        const target = label.height <= end - start ? label : box.getBoundingClientRect();
+        const margin = Math.max(0, Math.min(6, (end - start - target.height) / 2));
+        return Math.round(target.bottom - shift > end - margin
+            ? target.bottom - shift - end + margin
+            : Math.min(0, target.top - shift - start - margin));
+    };
+    // On desktop the tracker scrolls independently. Account for the movement
+    // available inside it before scrolling the page, using the same layout.
+    let inside = 0;
+    if (getComputedStyle(panel).overflowY === 'auto') {
+        const start = panel.getBoundingClientRect().top + panel.clientTop;
+        const delta = offset(start + header, start + panel.clientHeight);
+        inside = Math.max(-panel.scrollTop, Math.min(delta, panel.scrollHeight - panel.clientHeight - panel.scrollTop));
+    }
+    const outside = offset(top, bottom, inside);
+    if (inside) panel.scrollBy({ top: inside, behavior: 'instant' });
+    if (outside) window.scrollBy({ top: outside, behavior: 'instant' });
+}
+
+// A breakpoint can transfer scrolling from the tracker to the page without
+// another focus event. Allow the action dock to settle before measuring.
+window.addEventListener('resize', () => {
+    const box = document.activeElement;
+    if (box?.matches('.biomarker-checkbox:focus-visible')) {
+        requestAnimationFrame(() => requestAnimationFrame(() => revealProofCheckbox(box)));
+    }
+});
+
 function generateBiomarkerChecklist(
     biomarkerChecklistContainer: HTMLElement | null,
     biomarkers: readonly string[],
@@ -3202,31 +3243,7 @@ function generateBiomarkerChecklist(
     items.setAttribute('aria-labelledby', title.id);
     items.disabled = true;
     biomarkerChecklistContainer.appendChild(items);
-    items.addEventListener('focusin', event => {
-        const box = event.target;
-        if (!(box instanceof HTMLInputElement) || !box.matches(':focus-visible')) return;
-        const row = box.closest('label');
-        if (!row) return;
-        const header = getComputedStyle(head).position === 'sticky' ? head.offsetHeight : 0;
-        const top = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(box) ?? 0) + header;
-        const bottom = window.lwcPopupBottom?.(box) ?? window.innerHeight;
-        // On a short screen keep the box visible even if the whole row cannot fit.
-        const reveal = (view: Window | HTMLElement, start: number, end: number): void => {
-            const label = row.getBoundingClientRect();
-            const target = label.height <= end - start ? label : box.getBoundingClientRect();
-            const margin = Math.max(0, Math.min(6, (end - start - target.height) / 2));
-            const offset = Math.round(target.bottom > end - margin
-                ? target.bottom - end + margin
-                : Math.min(0, target.top - start - margin));
-            if (offset) view.scrollBy({ top: offset, behavior: 'instant' });
-        };
-        // The desktop proof column has its own scroll position beneath its meter.
-        if (getComputedStyle(biomarkerChecklistContainer).overflowY === 'auto') {
-            const panelTop = biomarkerChecklistContainer.getBoundingClientRect().top + biomarkerChecklistContainer.clientTop;
-            reveal(biomarkerChecklistContainer, panelTop + header, panelTop + biomarkerChecklistContainer.clientHeight);
-        }
-        reveal(window, top, bottom);
-    });
+    items.addEventListener('focusin', () => revealProofCheckbox(document.activeElement));
     const entered = readProofChecklistValues();
     const list = document.createElement('div');
     list.className = 'proof-tracker-list';
