@@ -60,7 +60,8 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
     [Fact]
     public void SameDayCorrectionFlagsThePendingArchiveWithoutApplyingIt()
     {
-        var original = RedemptionArcTests.Panel(Draw, 0);
+        const string recorded = "2026-09-01T23:30:00-10:00";
+        var original = RedemptionArcTests.Panel(recorded, 0);
         original["LymPc"] = 30d;
         original["NeutrophilPc"] = 55d;
         original["MonocytePc"] = 10d;
@@ -84,7 +85,9 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
         Assert.Equal(archive, File.ReadAllBytes(held));
         Assert.Single(Directory.GetFiles(Path.GetDirectoryName(held)!));
         Assert.Equal(2, Directory.GetFiles(Folder, "proof_*").Length);
-        Assert.Equal(3, JsonNode.Parse(File.ReadAllText(AthleteFile))!["Biomarkers"]!.AsArray().Count);
+        var panels = JsonNode.Parse(File.ReadAllText(AthleteFile))!["Biomarkers"]!.AsArray();
+        Assert.Equal(3, panels.Count);
+        Assert.Equal(recorded, panels[0]!["Date"]!.GetValue<string>());
 
         // Only the explicit retry can add these measurements and their proof.
         Assert.True(Apply(held, out reason), reason);
