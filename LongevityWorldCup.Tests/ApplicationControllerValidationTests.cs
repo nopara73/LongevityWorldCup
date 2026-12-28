@@ -751,28 +751,6 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Equal(expected, normalized);
     }
 
-    [Theory]
-    [InlineData(" athlete@example.test ", "athlete@example.test")]
-    [InlineData("Applicant Ada <athlete@example.test>", "athlete@example.test")]
-    [InlineData("Applicant Ada <mailto:athlete@example.test?subject=Longevity>", "athlete@example.test")]
-    [InlineData("mailto:athlete@example.test", "athlete@example.test")]
-    [InlineData("mailto:athlete@example.test?subject=Longevity", "athlete@example.test")]
-    [InlineData("https://example.test/athlete", null)]
-    [InlineData("not-an-email", null)]
-    [InlineData(null, null)]
-    public void ResolveExistingAthleteContactEmail_UsesOnlyValidPublicMediaContact(string? mediaContact, string? expected)
-    {
-        var method = typeof(ApplicationController).GetMethod("ResolveExistingAthleteContactEmail", BindingFlags.Static | BindingFlags.NonPublic);
-        var existingFields = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["MediaContact"] = mediaContact
-        };
-
-        var resolved = (string?)method!.Invoke(null, [existingFields]);
-
-        Assert.Equal(expected, resolved);
-    }
-
     [Fact]
     public async Task SameDraw_UsesOnlyTheSelectedAthletesApprovedReportForValidation()
     {

@@ -986,14 +986,20 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         {
             ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}"""
         }));
-        await page.EvaluateAsync("sessionStorage.setItem('contactEmail', 'earlier@example.test')");
+        await page.EvaluateAsync("""
+            () => {
+                athlete.MediaContact = 'press@example.test';
+                localStorage.setItem('contactEmailFor:' + athlete.Name, athlete.MediaContact);
+                sessionStorage.setItem('contactEmail', 'earlier@example.test');
+            }
+            """);
         await UploadAsync(page, await CreatePagesAsync(1));
         var request = await page.RunAndWaitForRequestAsync(() => page.Locator("#submitButton").ClickAsync(), "**/api/application/application");
         using var payload = JsonDocument.Parse(request.PostData!);
         Assert.Null(payload.RootElement.GetProperty("accountEmail").GetString());
         await page.Locator("#custom-alert-close").ClickAsync();
         await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("the email address you provided");
-        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('contactEmailFor:Proof Review Test')"));
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('accountEmailFor:Proof Review Test')"));
     }
 
     [Theory]

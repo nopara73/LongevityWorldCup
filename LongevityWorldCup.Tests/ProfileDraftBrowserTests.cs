@@ -453,7 +453,8 @@ public sealed class ProfileDraftBrowserTests(
         await page.EvaluateAsync("""
             () => {
                 const athlete = JSON.parse(sessionStorage.selectedAthlete);
-                athlete.MediaContact = '@alex';
+                athlete.MediaContact = 'press@example.test';
+                localStorage.setItem('contactEmailFor:' + athlete.Name, athlete.MediaContact);
                 sessionStorage.selectedAthlete = JSON.stringify(athlete);
             }
             """);
@@ -465,7 +466,7 @@ public sealed class ProfileDraftBrowserTests(
         Assert.Null(payload.RootElement.GetProperty("accountEmail").GetString());
         await page.Locator("#custom-alert-close").ClickAsync();
         await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("the email address you provided");
-        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('contactEmailFor:Alex Morgan')"));
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('accountEmailFor:Alex Morgan')"));
     }
 
     [Fact]
