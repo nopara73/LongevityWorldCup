@@ -177,17 +177,22 @@
             oldest.before(more);
         }
         // A story that arrives above where the reader is looking leaves them there:
-        // the focused control on screen, or else the line under the pinned header.
-        // One arriving below a result they are reading opens beneath it.
+        // the focused control or whatever is under the mouse, or else the line under
+        // the pinned header. One arriving below a result they are reading opens beneath it.
         const scroller = host.closest<HTMLElement>(".modal-content");
         const below = host.nextElementSibling;
         const before = below?.getBoundingClientRect().top ?? 0;
         const line = Math.max(scroller?.getBoundingClientRect().top ?? 0,
             scroller?.querySelector("#modalStickyHeader")?.getBoundingClientRect().bottom ?? 0);
-        const focused = document.activeElement;
-        const focusTop = focused instanceof HTMLElement && focused !== host && scroller?.contains(focused) && !host.contains(focused)
-            ? focused.getBoundingClientRect().top : NaN;
-        const look = focusTop >= line && focusTop < (scroller?.getBoundingClientRect().bottom ?? 0) ? focusTop : line + 24;
+        const topOnScreen = (element: Element | null | undefined): number => {
+            if (!element || !scroller?.contains(element) || host.contains(element)) return 0;
+            const top = element.getBoundingClientRect().top;
+            return top >= line && top < scroller.getBoundingClientRect().bottom ? top : 0;
+        };
+        // A tap leaves :hover behind on a touchscreen; only a real pointer counts.
+        const hovered = scroller && window.matchMedia("(hover: hover)").matches
+            ? [...scroller.querySelectorAll(":hover")].at(-1) : null;
+        const look = Math.max(line + 24, topOnScreen(document.activeElement), topOnScreen(hovered));
         const reading = !!scroller && !!below && before <= look;
         host.hidden = false;
         if (returning?.slug === slug && scroller && !scroller.classList.contains("guess-mode")) {
