@@ -2485,7 +2485,7 @@ public sealed class AestheticSystemBrowserTests(
             if (historyLayout)
             {
                 var albumin = page.Locator(".result-summary[data-measure='Albumin (g/L)'] th button[aria-expanded]");
-                if (await albumin.GetAttributeAsync("aria-expanded") != "true") await albumin.ClickAsync();
+                if (await albumin.GetAttributeAsync("aria-expanded") != "true") await albumin.ClickAsync(new() { Position = new() { X = 8, Y = 12 } });
                 await page.Locator(".result-history-lane").First.WaitForAsync(new() { State = WaitForSelectorState.Attached });
             }
             if (condition.Name == "finder")

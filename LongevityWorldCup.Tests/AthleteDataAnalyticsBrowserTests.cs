@@ -84,7 +84,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         Assert.True(problems.Length == 0, $"{width}px: {string.Join("; ", problems)}");
 
         // An expanded result shows its dated readings as a banded ledger with the latest in the result colour.
-        await albumin.GetByRole(AriaRole.Button).ClickAsync();
+        await PressNameAsync(albumin.GetByRole(AriaRole.Button));
         var ledger = section.Locator(".result-detail-row:not([hidden]) .biomarker-history-table");
         await Expect(ledger.Locator("tbody td")).ToHaveTextAsync(["66", "50"]);
         var ledgerProblems = await ledger.EvaluateAsync<string[]>("""
@@ -155,7 +155,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         var page = await OpenAsync(context);
         var upper = Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button);
         var lower = Row(page, "ALT (U/L)").GetByRole(AriaRole.Button);
-        await upper.ClickAsync();
+        await PressNameAsync(upper);
         await page.WaitForFunctionAsync("() => document.querySelector('#athlete-biomarkers')._biomarkerHistory.expanded?.chart");
 
         foreach (var button in new[] { lower, upper })
@@ -1132,5 +1132,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         return athlete;
     }
 
+    // Presses a result by its name: a convertible result's printed unit is its own units switch.
+    private static Task PressNameAsync(ILocator button) => button.ClickAsync(new() { Position = new() { X = 8, Y = 12 } });
     private static ILocator Row(IPage page, string key) => page.Locator($"#athlete-biomarkers tr[data-measure='{key}']");
 }

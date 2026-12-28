@@ -38,10 +38,11 @@ public sealed class AthleteStoryBrowserTests(
         Assert.Equal(1, firstVisibleOpacity);
         await rows.Last.ScrollIntoViewIfNeededAsync();
         await rows.Nth(2).ScrollIntoViewIfNeededAsync();
-        var button = page.Locator("tr.result-summary button").Nth(2);
+        var button = page.Locator("tr.result-summary button[aria-expanded]").Nth(2);
         for (var pass = 0; pass < 4; pass++)
         {
-            await button.ClickAsync();
+            // By its name: a convertible result's printed unit is its own units switch.
+            await button.ClickAsync(new() { Position = new() { X = 8, Y = 12 } });
             await Expect(button).ToHaveAttributeAsync("aria-expanded", pass % 2 == 0 ? "true" : "false");
             await page.WaitForTimeoutAsync(200);
         }
