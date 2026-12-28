@@ -6333,8 +6333,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             onLoad(loaded) {
                 const button = loaded.closest<HTMLButtonElement>('button.lmx-note-photo');
                 if (!button) return;
-                button.classList.remove('has-error');
-                button.setAttribute('aria-label', 'Open discussion photo');
+                if (button.classList.contains('has-error')) {
+                    button.classList.remove('has-error');
+                    button.setAttribute('aria-label', button.classList.contains('is-local-photo') ? `Preview ${button.title}` : 'Open discussion photo');
+                }
                 if (!loaded.naturalWidth) loaded.src = button.dataset.photoSrc || loaded.src;
             }
         });
