@@ -434,6 +434,8 @@ public sealed class ApplyStageLifecycleBrowserTests(
     [InlineData(720, 700, 200)]
     [InlineData(160, 320, 100)]
     [InlineData(195, 422, 100)]
+    [InlineData(320, 640, 200)]
+    [InlineData(390, 400, 150)]
     public async Task DockedActions_KeepTheFieldEdgesOnTabletsAndShortWindows(int width, int height, int textPercent)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -453,7 +455,7 @@ public sealed class ApplyStageLifecycleBrowserTests(
                 const card = rect('.convergence-stage-layout'), dock = rect('.convergence-actions');
                 const field = rect('#personalLink'), back = rect('#backButton'), next = rect('#nextButton');
                 return [card.left, card.right, dock.left, dock.right, field.left, field.right,
-                    back.left, next.right, back.height, next.height, dock.height, innerHeight];
+                    back.left, next.right, back.height, next.height, dock.height, innerHeight, back.top, next.top];
             }
             """);
         if (width >= 761)
@@ -463,6 +465,7 @@ public sealed class ApplyStageLifecycleBrowserTests(
         }
         Assert.InRange(Math.Abs(edges[4] - edges[6]), 0, 1.5);
         Assert.InRange(Math.Abs(edges[5] - edges[7]), 0, 1.5);
+        Assert.InRange(Math.Abs(edges[12] - edges[13]), 0, 1.5);
         Assert.True(edges[8] >= 44 && edges[9] >= 44 && edges[10] < edges[11] / 2,
             "Both actions must stay usable without consuming the short window.");
         await page.Locator("#backButton").FocusAsync();
