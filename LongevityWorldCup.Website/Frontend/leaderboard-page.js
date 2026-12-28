@@ -7743,17 +7743,15 @@ function markResultDomain(modalContent, rows) {
     resultDomainMark = mark;
     const radar = getRuntimeElementById('ageRadarChart');
     const clock = radar?.dataset.clock === 'pheno' ? 'pheno' : 'bortz';
-    rows.forEach(row => {
-        row.style.setProperty('--result-domain-accent', `var(--athlete-modal-chart-${clock})`);
-        row.classList.add('result-domain-lit');
-    });
-    ringRadarReading(rows, radar?.dataset.resultDate?.slice(0, 10));
+    const day = radar?.dataset.resultDate?.slice(0, 10);
+    rows.forEach(row => row.style.setProperty('--result-domain-accent', `var(--athlete-modal-chart-${clock})`));
     let settled = false;
-    // The group settles once the scroll has brought it, then stays lit while it is read.
+    // The group lights as the scroll brings it, then stays lit while it is read.
     const settle = () => {
         if (settled || resultDomainMark !== mark) return;
         settled = true;
-        rows.forEach(row => row.classList.add('result-domain-arriving'));
+        rows.forEach(row => row.classList.add('result-domain-lit', 'result-domain-arriving'));
+        ringRadarReading(rows, day);
         const watch = new IntersectionObserver(entries => {
             if (entries.every(entry => !entry.isIntersecting) && rows.every(row => {
                 const box = row.getBoundingClientRect();
@@ -7765,7 +7763,7 @@ function markResultDomain(modalContent, rows) {
         mark.signal.addEventListener('abort', () => watch.disconnect(), { once: true });
     };
     modalContent.addEventListener('scrollend', settle, { once: true, signal: mark.signal });
-    const fallback = setTimeout(settle, 900);
+    const fallback = setTimeout(settle, 1500);
     mark.signal.addEventListener('abort', () => clearTimeout(fallback), { once: true });
     modalContent.addEventListener('pointerdown', event => {
         if (!rows.some(row => row.contains(event.target))) clearResultDomainMark();
