@@ -653,7 +653,7 @@
     .lwc-share *,
     .lwc-share-trigger,
     .lwc-share-trigger > i {
-        transition-duration: 1ms !important;
+        transition: none !important;
         animation: none !important;
     }
 }
