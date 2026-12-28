@@ -129,6 +129,12 @@ public sealed class AutocompleteInteractionBrowserTests(
         Assert.True(activeBox.Y >= listBox.Y && activeBox.Y + activeBox.Height <= listBox.Y + listBox.Height,
             "Keyboard selection moved outside the visible suggestion list.");
         Assert.InRange(activeBox.Y, 0, height - activeBox.Height);
+
+        // Narrowing a deeply scrolled list must not leave the old selection's scroll range.
+        await input.FillAsync("United");
+        await Assertions.Expect(list.GetByRole(AriaRole.Option)).ToHaveCountAsync(2);
+        await Assertions.Expect(list.GetByRole(AriaRole.Option).First).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.True(await list.EvaluateAsync<bool>("el => el.scrollTop === 0 && el.scrollHeight <= el.clientHeight"));
     }
 
     [Theory]
