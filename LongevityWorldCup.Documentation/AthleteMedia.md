@@ -8,6 +8,10 @@ The original 23 podcast guests keep their free Pro upgrade. Only the guest slugs
 
 ## Update the collection
 
+Adding a story also announces it. Once the catalog is deployed, the World Cup publishes a single Event with a link to the story and mentions every credited athlete. The same announcement goes to the configured social accounts and Slack. Leave the Social Post Manager for separate announcements, including any website push or Telegram broadcast.
+
+All stories appear in Athlete media immediately. Announcements are at least 24 hours apart. Two of every three picks favor releases from the past seven days. The third goes to the oldest waiting batch. Undated stories qualify too. Use the original publication date when known. Corrections and merged links keep their place without a second announcement. The catalog already present when announcements first start stays quiet.
+
 Choose standalone stories. Skip Shorts, teasers and brief highlights cut from interviews, panels or longer videos, including uploads with ordinary YouTube watch links. Check the transcript against the original when in doubt. List the full recording once. A new excerpt does not give an older recording a new publication date. An athlete’s own short video can qualify when it tells a complete, original story.
 
 Run from `LongevityWorldCup.Website` with the repository's Node version.

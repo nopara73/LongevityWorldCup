@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.Data.Sqlite;
@@ -118,6 +119,22 @@ public partial class AthleteDataService
                 result.Add(match.DeepClone());
         }
         return new(result);
+    }
+
+    internal (AthleteMediaStory[] Stories, IReadOnlySet<string> Active) GetMediaForAnnouncements()
+    {
+        Dictionary<string, AthleteStories> stories;
+        IReadOnlySet<string> active;
+        lock (_athletesJsonLock)
+        {
+            stories = _stories;
+            active = ReadSlugs(_athletes);
+        }
+
+        // Use the same catalog as the profile rings. Panels appear in several collections.
+        return (stories.Values.SelectMany(collection => collection.Items)
+            .DistinctBy(item => item.GetProperty("id").GetString())
+            .Select(item => item.Deserialize<AthleteMediaStory>(JsonSerializerOptions.Web)!).ToArray(), active);
     }
 
     internal object? GetPlayComparison(string name)

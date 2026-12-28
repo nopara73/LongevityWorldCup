@@ -1148,6 +1148,75 @@ public sealed class SocialJobIntegrationTests
     }
 
     [Fact]
+    public async Task AthleteMediaStartsQuietlyAndPublishesOneSharedStoryAcrossTheSelectedQueues()
+    {
+        var clock = new AnnouncementTimeProvider(new DateTimeOffset(2030, 1, 1, 23, 55, 0, TimeSpan.Zero));
+        using var fixture = SocialJobFixture.Create(clock: clock, enableEventDispatch: true, seedLeaderboardAssets: true);
+        var events = fixture.Events;
+        var active = fixture.Athletes.GetActiveAthleteSlugs();
+        var targets = new CustomEventDeliveryTargets(true, false, true, false, true, SendToBluesky: true);
+        var archive = new AthleteMediaStory("original", "Old interview", "Radio", "listen", "audio", new() { ["max"] = "with" });
+        events.PublishNextAthleteStory([archive], active, targets);
+        Assert.DoesNotContain(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
+
+        var merged = archive with { Id = "full-interview", FormerIds = [archive.Id] };
+        var article = new AthleteMediaStory("training", "Training", "Magazine", "read", "article", new() { ["max"] = "by" });
+        var panel = new AthleteMediaStory("panel", "Race day", "Immortal Combat", "watch", "panel",
+            new() { ["max"] = "with", ["benjamin_garden"] = "with" }, new DateOnly(2030, 1, 1));
+        events.PublishNextAthleteStory([article, merged, panel], active, targets);
+        var first = Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
+        Assert.Contains("[mention](max), [mention](benjamin_garden)", first.Text);
+        Assert.Equal("https://longevityworldcup.com/stories#story/panel", CustomEventMarkup.GetSingleHyperlink(first.Text));
+        var deliveries = new SocialDeliveryStore(fixture.Database);
+        Assert.Equal(first.Id, Assert.Single(deliveries.GetPending(SocialDeliveryStore.Bluesky, true, clock.GetUtcNow())).Event.Id);
+        Assert.Empty(deliveries.GetPending(SocialDeliveryStore.WebPush, true, clock.GetUtcNow()));
+        await events.DispatchPendingEventsAsync();
+        await events.DispatchPendingEventsAsync();
+        Assert.Single(fixture.XRequests);
+        Assert.Single(fixture.FacebookRequests);
+
+        var edited = panel with { Title = "Race day, revisited" };
+        clock.Advance(TimeSpan.FromDays(1) - TimeSpan.FromTicks(1));
+        events.PublishNextAthleteStory([edited, article], active, targets);
+        Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
+        clock.Advance(TimeSpan.FromTicks(1));
+        events.PublishNextAthleteStory([edited, article with { Title = "Training for the mile" }], active, targets);
+        var second = Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent && e.Id != first.Id);
+        Assert.StartsWith("Training for the mile\n\nMagazine · by [mention](max)", second.Text);
+        clock.Advance(TimeSpan.FromDays(1));
+        events.PublishNextAthleteStory([merged, edited, article, archive], active, targets);
+        Assert.Equal(2, events.PublicFeed.Items.Count(e => e.Type == EventType.CustomEvent));
+    }
+
+    [Fact]
+    public void AthleteMediaMakesRoomForOlderStoriesAndNeverCatchesUpInABurst()
+    {
+        var clock = new AnnouncementTimeProvider(new DateTimeOffset(2030, 1, 1, 8, 0, 0, TimeSpan.Zero));
+        using var fixture = SocialJobFixture.Create(clock: clock, enableEventDispatch: true);
+        var events = fixture.Events;
+        var active = new HashSet<string> { "zhivko_gichev" };
+        void Sync(params AthleteMediaStory[] stories) =>
+            events.PublishNextAthleteStory(stories, active, new(true, false, false, false, false));
+        var story = new AthleteMediaStory("archive", "Endurance", "Radio", "listen", "audio", new() { ["zhivko_gichev"] = "with" });
+        Sync(story);
+        var older = story with { Id = "older" };
+        var withdrawn = story with { Id = "withdrawn" };
+        var releases = Enumerable.Range(1, 4).Select(day => story with { Id = $"episode-{day}", Date = new(2030, 1, day) }).ToArray();
+        Sync([older, withdrawn, .. releases]);
+        clock.Advance(TimeSpan.FromDays(1));
+        Sync([older, .. releases]);
+        clock.Advance(TimeSpan.FromDays(1));
+        Sync([older, .. releases]);
+        var published = events.PublicFeed.Items.Where(e => e.Type == EventType.CustomEvent)
+            .OrderBy(e => e.OccurredAtUtc).Select(e => CustomEventMarkup.GetSingleHyperlink(e.Text)!.Split('/').Last());
+        Assert.Equal(["episode-1", "episode-2", "older"], published);
+        clock.Advance(TimeSpan.FromDays(10));
+        Sync([older, .. releases]);
+        Sync([older, .. releases]);
+        Assert.Equal(4, events.PublicFeed.Items.Count(e => e.Type == EventType.CustomEvent));
+    }
+
+    [Fact]
     public async Task ScheduledArticleStaysPendingAcrossDeliveryQueuesUntilItIsPublic()
     {
         var clock = new AnnouncementTimeProvider(new DateTimeOffset(2030, 1, 1, 8, 0, 0, TimeSpan.Zero));

@@ -61,6 +61,11 @@ public sealed partial class EventDataService
             CREATE TABLE IF NOT EXISTS HighlightPermalinks (
                 EventId TEXT PRIMARY KEY NOT NULL, Slug TEXT NOT NULL UNIQUE
             );
+            CREATE TABLE IF NOT EXISTS AthleteMediaAnnouncements (
+                StoryId TEXT PRIMARY KEY NOT NULL,
+                QueuedAtUtc TEXT,
+                PublishedAtUtc TEXT
+            );
             CREATE TABLE IF NOT EXISTS PublicEventFeedRevision (
                 Id INTEGER PRIMARY KEY CHECK (Id = 1), Revision INTEGER NOT NULL
             );
