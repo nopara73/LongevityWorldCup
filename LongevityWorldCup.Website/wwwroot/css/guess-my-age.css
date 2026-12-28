@@ -266,6 +266,25 @@
     overscroll-behavior: auto;
 }
 
+#detailsModal .modal-content.guess-mode.gma-keyboard {
+    box-sizing: border-box;
+    max-height: var(--gma-view-height);
+    margin-block: var(--gma-view-top) 0;
+    padding-block: 8px;
+
+    /* vh still includes the keyboard. Give the controls the space normally
+       reserved for the portrait and its surrounding gaps. */
+    & #athlete-profile {
+        --gma-portrait-min: 80px;
+        --gma-top-room: 20px;
+        --gma-bottom-room: 0px;
+    }
+    & .gma-card {
+        --gma-slider-gap: 10px;
+        padding-block: calc(var(--gma-overlap) + var(--gma-bezel-gap) + 10px) 14px;
+    }
+}
+
 /*
  * The guess stage is one object: the portrait docks onto the top edge of the game card.
  * The portrait track is the only flexible size, so the card (and its Submit button) always
