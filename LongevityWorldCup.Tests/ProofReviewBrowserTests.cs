@@ -502,7 +502,9 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await Assertions.Expect(page.Locator(".proof-page-preview").First).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Tab");
         await Assertions.Expect(page.Locator(".proof-page-remove").First).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("Enter");
+        await page.Keyboard.DownAsync("Enter");
+        await page.Keyboard.DownAsync("Enter"); // The held key now repeats on the next page.
+        await page.Keyboard.UpAsync("Enter");
         await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
         Assert.Equal(0, await page.Locator(".proof-review-dialog[open]").CountAsync());
         Assert.Equal(original.Skip(1), await ReadSourcesAsync(page));

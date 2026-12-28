@@ -1836,6 +1836,12 @@ interface ProofTile {
     remove: HTMLButtonElement;
 }
 
+// Removing a page moves focus to the next Remove button or back to Upload.
+// Only a new Enter press should activate the control that receives focus.
+function preventRepeatedProofAction(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && event.repeat) event.preventDefault();
+}
+
 class ProofReview {
     private head = document.createElement('div');
     private heading = document.createElement('h3');
@@ -2072,6 +2078,7 @@ class ProofReview {
             exit.addEventListener('finish', () => sheet.remove(), { once: true });
             exit.addEventListener('cancel', () => sheet.remove(), { once: true });
         });
+        remove.addEventListener('keydown', preventRepeatedProofAction);
         card.append(preview, caption, remove);
         return { source, card, preview, image, title, remove };
     }
@@ -2571,6 +2578,7 @@ window.setupProofUploadHTML = function (
 
     // Attach event listener to the Upload Proof button
     if (uploadProofButton && !uploadProofButton.hasAttribute('data-listener')) {
+        uploadProofButton.addEventListener('keydown', preventRepeatedProofAction);
         uploadProofButton.addEventListener('click', function () {
             if (isProofUploadProcessing || isProofEditPending) return;
             proofPicInput.click();
@@ -2579,6 +2587,7 @@ window.setupProofUploadHTML = function (
     }
 
     if (cameraButton && cameraInput && !cameraButton.hasAttribute('data-listener')) {
+        cameraButton.addEventListener('keydown', preventRepeatedProofAction);
         cameraButton.addEventListener('click', function () {
             if (isProofUploadProcessing || isProofEditPending) return;
             cameraInput.click();
