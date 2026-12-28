@@ -3268,6 +3268,12 @@ function generateBiomarkerChecklist(
         const span = document.createElement('span');
         span.textContent = name;
 
+        // Focus before the label activates its checkbox so the browser doesn't recenter the page.
+        label.addEventListener('click', event => {
+            if (event.detail && event.target !== input && !event.defaultPrevented) {
+                input.focus({ preventScroll: true, focusVisible: false });
+            }
+        });
         label.appendChild(input);
         label.appendChild(span);
         const value = entered.get(name);

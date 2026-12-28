@@ -154,6 +154,22 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
                 }
                 """), "The focused measurement should clear the tracker heading and the action bar.");
         }
+
+        // A visible line at the edge is already reachable. The browser must not recenter it on click.
+        var item = page.Locator(".biomarker-item").Nth(11);
+        var point = await item.EvaluateAsync<float[]>("""
+            row => {
+                const name = document.createRange();
+                name.selectNodeContents(row.querySelector('span'));
+                const distance = name.getClientRects()[0].bottom - window.lwcPopupBottom(row) + 6;
+                window.scrollBy({ top: distance, behavior: 'instant' });
+                const line = name.getClientRects()[0];
+                return [line.left + line.width / 2, line.top + line.height / 2, scrollY];
+            }
+            """);
+        await page.Mouse.ClickAsync(point[0], point[1]);
+        await Assertions.Expect(item.Locator("input")).ToBeCheckedAsync();
+        Assert.Equal(point[2], await page.EvaluateAsync<float>("scrollY"));
     }
 
     private static async Task AssertWordsFitAsync(IPage page, string selector)
