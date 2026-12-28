@@ -2397,10 +2397,11 @@ public sealed class AestheticSystemBrowserTests(
             Assert.Equal("lwc-bar", condition.Name);
             Assert.Equal("max", condition.Bound);
             Assert.Equal("rem", condition.Unit);
-            Assert.Contains(condition.Value, new[] { 17.5, 68.75 });
+            Assert.Contains(condition.Value, new[] { 17.5, 21.5, 68.75 });
             var stackedRanking = condition.Value == 68.75;
             await page.SetViewportSizeAsync(stackedRanking ? 2560 : 768, 1024);
-            await NavigateAndSettleAsync(page, "/leaderboard?sort=pheno&then=age");
+            // Clear ordering adds a fourth tool, so Search takes its own line sooner.
+            await NavigateAndSettleAsync(page, condition.Value == 17.5 ? "/leaderboard" : "/leaderboard?sort=pheno&then=age");
             await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
             foreach (var fontSize in new[] { 16, 32 })
             {

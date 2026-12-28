@@ -4048,6 +4048,23 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-row + .leaderboard-order-row{ grid-row:2; grid-column:2; }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls-status{ padding-inline:var(--bar-pad); }
 }
+/* With Clear ordering visible, a narrow bar leaves room for only a few
+   letters. Give Search a line and keep the four tools together below it. */
+@container lwc-bar (max-width: 21.5rem){
+    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-toolbar:has(.leaderboard-order-tools:not([hidden]) .leaderboard-order-reset:not([hidden])) {
+        grid-template-columns:repeat(4, minmax(0, 1fr)); row-gap:var(--lwc-space-1); padding-bottom:var(--lwc-space-2);
+        & .leaderboard-view-switcher { margin-bottom:var(--lwc-space-1); }
+        & .search-container { grid-column:1 / -1; }
+        & #athleteSearch { border-radius:var(--lwc-radius-md); }
+        & :is(.leaderboard-group-switcher, .leaderboard-order-toggle, .leaderboard-order-reset, .sidebar-toggle) {
+            grid-row:3; grid-column:auto; width:auto;
+        }
+        & .leaderboard-group-switcher .view-badge {
+            width:100%; margin-inline-start:0; border-radius:var(--lwc-radius-md) 0 0 var(--lwc-radius-md);
+        }
+        & .leaderboard-order-panel { grid-row:4; margin-top:var(--lwc-space-1); margin-bottom:calc(-1 * var(--lwc-space-2)); }
+    }
+}
 /* At large text sizes, share the full width under Search between the visible
    tools. Keep each one tappable as By Flag and Clear ordering change the set. */
 @container lwc-bar (max-width: 17.5rem){
