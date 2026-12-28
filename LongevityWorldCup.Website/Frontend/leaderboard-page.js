@@ -7676,6 +7676,167 @@ function buildBiomarkerHistory(fullAthleteData) {
 
 }
 
+// The radar's domains group the biomarker rows, in the radar's own order and,
+// within a domain, in this list's order (the calculators' order). The clocks
+// stay first; a biomarker no domain reads goes last.
+const resultBiomarkerOrder = Object.keys(resultBiomarkers);
+
+function orderResultsByDomain(measures) {
+    const domains = window.getResultDomains?.() || [];
+    const rank = new Map(measures.map(measure => {
+        const marker = resultBiomarkers[measure.key];
+        const index = marker ? domains.findIndex(({ ids }) => ids.includes(`bortz:${marker.bortz}`) || ids.includes(`pheno:${marker.pheno}`)) : -1;
+        return [measure, measure.clock ? -1 : index < 0 ? domains.length : index];
+    }));
+    measures.sort((a, b) => rank.get(a) - rank.get(b) || resultBiomarkerOrder.indexOf(a.key) - resultBiomarkerOrder.indexOf(b.key));
+    measures.forEach(measure => { measure.domain = domains[rank.get(measure)]?.label ?? null; });
+}
+
+// A domain pressed on the radar brings its results here, like an in-page link:
+// Back returns to the radar with that domain lit, Forward to the results again.
+let resultDomainVisit = null;
+let resultDomainMark = null;
+
+function getResultDomainRows(domain) {
+    return [...runtimeRoot.querySelectorAll('#athlete-biomarkers tr.result-summary[data-result-domain]')]
+        .filter(row => row.dataset.resultDomain === domain && row.getClientRects().length);
+}
+
+function getAthleteDialogScroller() {
+    const modalContent = modal?.querySelector('.modal-content');
+    return modal?.style.display === 'block' && modalContent && !modalContent.matches('.is-loading, .has-load-error, .guess-mode') ? modalContent : null;
+}
+
+function scrollAthleteDialog(modalContent, top) {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    modalContent.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'instant' : 'smooth' });
+}
+
+function clearResultDomainMark() {
+    resultDomainMark?.abort();
+    resultDomainMark = null;
+    runtimeRoot.querySelectorAll('#athlete-biomarkers .result-domain-lit')
+        .forEach(row => row.classList.remove('result-domain-lit', 'result-domain-arriving'));
+    runtimeRoot.querySelectorAll('#athlete-biomarkers .is-radar-reading').forEach(dot => dot.classList.remove('is-radar-reading'));
+}
+
+// The radar can read an older test than the latest figures here. Each trend in
+// the lit group then rings that test's reading, so the two never disagree unseen.
+function ringRadarReading(rows, day) {
+    const history = getRuntimeElementById('athlete-biomarkers')?._biomarkerHistory;
+    const at = history && day ? history.labels.findIndex(label => window.biomarkerTestDay(label) === day) : -1;
+    if (at < 0) return;
+    const { dates } = biomarkerTimeline(history.labels);
+    rows.forEach(row => {
+        const values = history.biomarkersRaw[row.dataset.measure];
+        if (!values) return;
+        // The trend draws one dot per measured test, in date order.
+        const measured = dates.filter(date => isBiomarkerHistoryValue(values[date.index]));
+        const dot = measured.findIndex(date => date.index === at);
+        if (dot >= 0 && dot < measured.length - 1) row.querySelectorAll('.biomarker-overview-trend circle')[dot]?.classList.add('is-radar-reading');
+    });
+}
+
+function markResultDomain(modalContent, rows) {
+    clearResultDomainMark();
+    const mark = new AbortController();
+    resultDomainMark = mark;
+    const radar = getRuntimeElementById('ageRadarChart');
+    const clock = radar?.dataset.clock === 'pheno' ? 'pheno' : 'bortz';
+    rows.forEach(row => {
+        row.style.setProperty('--result-domain-accent', `var(--athlete-modal-chart-${clock})`);
+        row.classList.add('result-domain-lit');
+    });
+    ringRadarReading(rows, radar?.dataset.resultDate?.slice(0, 10));
+    let settled = false;
+    // The group settles once the scroll has brought it, then stays lit while it is read.
+    const settle = () => {
+        if (settled || resultDomainMark !== mark) return;
+        settled = true;
+        rows.forEach(row => row.classList.add('result-domain-arriving'));
+        const watch = new IntersectionObserver(entries => {
+            if (entries.every(entry => !entry.isIntersecting) && rows.every(row => {
+                const box = row.getBoundingClientRect();
+                const view = modalContent.getBoundingClientRect();
+                return box.bottom <= view.top || box.top >= view.bottom;
+            })) clearResultDomainMark();
+        }, { root: modalContent });
+        rows.forEach(row => watch.observe(row));
+        mark.signal.addEventListener('abort', () => watch.disconnect(), { once: true });
+    };
+    modalContent.addEventListener('scrollend', settle, { once: true, signal: mark.signal });
+    const fallback = setTimeout(settle, 900);
+    mark.signal.addEventListener('abort', () => clearTimeout(fallback), { once: true });
+    modalContent.addEventListener('pointerdown', event => {
+        if (!rows.some(row => row.contains(event.target))) clearResultDomainMark();
+    }, { capture: true, signal: mark.signal });
+}
+
+function showResultDomain(domain, { keyboard = false, fromHistory = false } = {}) {
+    const modalContent = getAthleteDialogScroller();
+    const rows = getResultDomainRows(domain);
+    if (!modalContent || !rows.length) return false;
+    const slug = modalContent.dataset.athleteSlug;
+    if (!fromHistory) {
+        const radar = getRuntimeElementById('ageRadarWrapper');
+        const visit = { athlete: slug, domain, keyboard, radarOffset: radar ? getLayoutTop(radar) - modalContent.scrollTop : null };
+        const state = history.state;
+        const depth = state?.athleteDialogDepth;
+        if (state?.modal === 'details' && state.athlete === slug && Number.isInteger(depth)) {
+            // A second domain replaces the first, so Back always returns to the radar.
+            if (state.resultDomain?.athlete === slug) history.replaceState({ ...state, resultDomain: visit }, '');
+            else history.pushState({ ...state, athleteDialogDepth: depth + 1, resultDomain: visit }, '');
+        }
+        resultDomainVisit = visit;
+    }
+    // The group arrives a third of the way down the space under the pinned header.
+    const view = modalContent.getBoundingClientRect();
+    const header = getRuntimeElementById('modalStickyHeader');
+    const cover = header ? Math.max(0, header.getBoundingClientRect().height) : 0;
+    const first = rows[0].getBoundingClientRect();
+    const last = rows.at(-1);
+    const end = (last.nextElementSibling?.matches('.result-detail-row:not([hidden])') ? last.nextElementSibling : last).getBoundingClientRect();
+    const clear = modalContent.clientHeight - cover;
+    const top = first.top - view.top - modalContent.clientTop + modalContent.scrollTop;
+    scrollAthleteDialog(modalContent, top - cover - Math.max(12, (clear - (end.bottom - first.top)) / 3));
+    markResultDomain(modalContent, rows);
+    rows.map(row => row.querySelector('th button')).find(button => button && !button.disabled)
+        ?.focus({ preventScroll: true, focusVisible: keyboard });
+    return true;
+}
+
+function returnToResultDomainRadar(modalContent, visit) {
+    clearResultDomainMark();
+    const radar = getRuntimeElementById('ageRadarWrapper');
+    if (!radar?.getClientRects().length || visit.radarOffset == null) return;
+    scrollAthleteDialog(modalContent, getLayoutTop(radar) - visit.radarOffset);
+    // Focus returns with the reader, so it never stays on a result scrolled away.
+    window.markAgeRadarDomain?.(visit.domain, !!visit.keyboard);
+}
+
+window.athleteResultDomains = {
+    has: domain => !!getAthleteDialogScroller() && getResultDomainRows(domain).length > 0,
+    show: showResultDomain
+};
+
+// Registered before the dialog's own history handling, which may start
+// loading another athlete for the same entry.
+window.addEventListener('popstate', event => {
+    const modalContent = getAthleteDialogScroller();
+    const shown = modalContent?.dataset.athleteSlug;
+    const state = event.state;
+    const visit = resultDomainVisit;
+    resultDomainVisit = null;
+    if (!shown || state?.modal !== 'details' || state.athlete !== shown) {
+        clearResultDomainMark();
+        return;
+    }
+    if (state.resultDomain?.athlete === shown) {
+        resultDomainVisit = state.resultDomain;
+        showResultDomain(state.resultDomain.domain, { fromHistory: true });
+    } else if (visit?.athlete === shown) returnToResultDomainRadar(modalContent, visit);
+});
+
 const biomarkerHistoryDateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 function biomarkerHistoryTimestamp(value) {
@@ -7796,6 +7957,7 @@ function renderBiomarkerHistory(history, athletes) {
                 return { ...getResultSeries(history, label), name: label.slice(0, split), unit: label.slice(split + 2, -1) };
             })
     ].filter(measure => measure.values.some(isBiomarkerHistoryValue));
+    orderResultsByDomain(measures);
     const firstBiomarkerIndex = measures.findIndex(measure => !measure.clock);
     const rows = document.createDocumentFragment();
     let changeChars = 0;
@@ -7807,6 +7969,10 @@ function renderBiomarkerHistory(history, athletes) {
         row.className = 'result-summary' + (measure.clock ? ' result-clock'
             : measureIndex === firstBiomarkerIndex && firstBiomarkerIndex > 0 ? ' result-first-biomarker' : '');
         row.dataset.measure = measure.key;
+        if (measure.domain) row.dataset.resultDomain = measure.domain;
+        // Each domain's group starts with a rule of its own.
+        if (firstBiomarkerIndex >= 0 && measureIndex > firstBiomarkerIndex && measure.domain !== measures[measureIndex - 1].domain)
+            row.classList.add('result-domain-start');
         const accent = measure.clock === 'bortz' ? 'var(--athlete-modal-chart-bortz)' : 'var(--athlete-modal-chart-pheno)';
         row.style.setProperty('--result-accent', accent);
         const detail = document.createElement('tr');

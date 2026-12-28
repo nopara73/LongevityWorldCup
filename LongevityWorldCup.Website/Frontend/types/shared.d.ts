@@ -303,6 +303,18 @@ interface RadarCanvasPoint {
     inRange(x: number, y: number): boolean;
 }
 
+// Chart.js's own measured box for each radar axis label.
+interface RadarLabelItem {
+    readonly x: number;
+    readonly y: number;
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+    readonly textAlign?: string;
+    readonly visible?: boolean;
+}
+
 interface RadarChartInstance {
     readonly width: number;
     readonly height: number;
@@ -310,7 +322,10 @@ interface RadarChartInstance {
         labels: string[];
         datasets: Array<{ data: number[] }>;
     };
-    readonly scales: { r?: { getPointPositionForValue(index: number, value: number): { x: number; y: number } } };
+    readonly scales: { r?: {
+        readonly _pointLabelItems?: readonly RadarLabelItem[];
+        getPointPositionForValue(index: number, value: number): { x: number; y: number };
+    } };
     getDatasetMeta(index: number): { data: RadarCanvasPoint[]; dataset: { points: RadarCanvasPoint[] } };
     getActiveElements(): Array<{ index: number }>;
     setActiveElements(active: Array<{ datasetIndex: number; index: number }>): void;
@@ -604,6 +619,12 @@ interface Window {
         badgeLabel: string,
         bestBortzValues: readonly number[] | null | undefined
     ): string | null;
+    getResultDomains?(): Array<{ label: string; ids: string[] }>;
+    markAgeRadarDomain?(label: string, keyboard: boolean): boolean;
+    athleteResultDomains?: {
+        has(domain: string): boolean;
+        show(domain: string, options?: { keyboard?: boolean }): boolean;
+    };
     getActiveProDiscount?: (() => unknown) | undefined;
     proDiscounts: ProDiscountsApi;
     pickIconForServerBadge?(badge: ServerBadge): string;
