@@ -1,4 +1,3 @@
-using System.Globalization;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -10,8 +9,7 @@ public class XEventService
     private readonly ILogger<XEventService> _log;
     private readonly IServiceProvider _services;
     private readonly CustomEventImageService _customEventImages;
-    private readonly object _lockObj = new();
-    private Dictionary<string, AthleteForX> _bySlug = new(StringComparer.OrdinalIgnoreCase);
+    private volatile SocialAthleteDirectory _directory = SocialAthleteDirectory.Empty;
 
     public XEventService(XApiClient x, ILogger<XEventService> log, IServiceProvider services, CustomEventImageService customEventImages)
     {
@@ -24,14 +22,10 @@ public class XEventService
     public bool IsConfigured => _x.IsConfigured;
 
     public void SetAthletesForX(IReadOnlyList<AthleteForX> items)
-    {
-        var map = new Dictionary<string, AthleteForX>(StringComparer.OrdinalIgnoreCase);
-        foreach (var i in items)
-        {
-            if (!string.IsNullOrWhiteSpace(i.Slug)) map[i.Slug] = i;
-        }
-        lock (_lockObj) _bySlug = map;
-    }
+        => SetDirectory(new(items));
+
+    internal void SetDirectory(SocialAthleteDirectory directory)
+        => _directory = directory;
 
     public async Task SendAsync(string text)
     {
@@ -79,7 +73,7 @@ public class XEventService
             return !string.IsNullOrWhiteSpace(donationMessage) && await TrySendAsync(donationMessage);
         }
 
-        var msg = BuildMessage(type, rawText);
+        var msg = BuildMessage(type, rawText, _directory, useSampleSize: false);
         if (string.IsNullOrWhiteSpace(msg)) return false;
         return await TrySendAsync(msg);
     }
@@ -89,26 +83,16 @@ public class XEventService
         if (type == EventType.DonationReceived)
             return DonationReceivedPost.BuildText(rawText, visibleOnWebsite ? eventId : null);
 
+        var directory = _directory;
         if (type == EventType.CustomEvent)
         {
             if (string.IsNullOrWhiteSpace(eventId))
                 return null;
 
-            return XCustomEventPost.BuildPlan(eventId, rawText, ResolveMention, includeEventUrl: visibleOnWebsite).PostText;
+            return XCustomEventPost.BuildPlan(eventId, rawText, directory.NameForX, includeEventUrl: visibleOnWebsite).PostText;
         }
 
-        var message = XMessageBuilder.ForEventText(
-            type,
-            rawText,
-            SlugToName,
-            sampleForBasis: BuildSampleSize,
-            getFieldSizeForLeague: GetFieldSizeForLeague,
-            getEpisodeUrlForSlug: GetPodcast,
-            getLowestPhenoAgeForSlug: GetLowestPhenoAge,
-            getLowestBortzAgeForSlug: GetLowestBortzAge,
-            getChronoAgeForSlug: GetChronoAge,
-            getPhenoDiffForSlug: GetPhenoDiff,
-            getBortzDiffForSlug: GetBortzDiff);
+        var message = BuildMessage(type, rawText, directory, useSampleSize: true);
         if (string.IsNullOrWhiteSpace(message))
             return null;
 
@@ -118,11 +102,12 @@ public class XEventService
     public string? TryBuildFillerMessage(FillerType fillerType, string payloadText)
     {
         var athletes = GetAthletes();
+        var directory = _directory;
         var message = XMessageBuilder.ForFiller(
             fillerType,
             payloadText ?? "",
-            SlugToName,
-            sampleForBasis: BuildSampleSize,
+            directory.NameForX,
+            sampleForBasis: directory.SampleSize,
             getFieldSizeForLeague: GetFieldSizeForLeague,
             getBortzFieldSizeForLeague: GetBortzFieldSizeForLeague,
             getTop3SlugsForLeague: athletes.GetTop3SlugsForLeague,
@@ -134,19 +119,21 @@ public class XEventService
         return message;
     }
 
-    private string BuildMessage(EventType type, string rawText)
+    private string BuildMessage(EventType type, string rawText, SocialAthleteDirectory directory,
+        bool useSampleSize)
     {
         return XMessageBuilder.ForEventText(
             type,
             rawText,
-            SlugToName,
+            directory.NameForX,
+            sampleForBasis: useSampleSize ? directory.SampleSize : null,
             getFieldSizeForLeague: GetFieldSizeForLeague,
-            getEpisodeUrlForSlug: GetPodcast,
-            getLowestPhenoAgeForSlug: GetLowestPhenoAge,
-            getLowestBortzAgeForSlug: GetLowestBortzAge,
-            getChronoAgeForSlug: GetChronoAge,
-            getPhenoDiffForSlug: GetPhenoDiff,
-            getBortzDiffForSlug: GetBortzDiff);
+            getEpisodeUrlForSlug: directory.Podcast,
+            getLowestPhenoAgeForSlug: directory.LowestPhenoAge,
+            getLowestBortzAgeForSlug: directory.LowestBortzAge,
+            getChronoAgeForSlug: directory.ChronoAge,
+            getPhenoDiffForSlug: directory.PhenoDiff,
+            getBortzDiffForSlug: directory.BortzDiff);
     }
 
     private async Task<bool> TrySendCustomEventAsync(string rawText, string? eventId, bool visibleOnWebsite)
@@ -157,7 +144,8 @@ public class XEventService
             return false;
         }
 
-        var plan = XCustomEventPost.BuildPlan(eventId, rawText, ResolveMention, includeEventUrl: visibleOnWebsite);
+        var directory = _directory;
+        var plan = XCustomEventPost.BuildPlan(eventId, rawText, directory.NameForX, includeEventUrl: visibleOnWebsite);
         _log.LogInformation(
             "X custom event plan for event {EventId}: mode {Mode}, visibleOnWebsite {VisibleOnWebsite}, postLength {PostLength}, titleLength {TitleLength}, bodyLength {BodyLength}",
             eventId,
@@ -176,7 +164,7 @@ public class XEventService
             return false;
         }
 
-        using var imageStream = await _customEventImages.RenderToStreamAsync(rawText, ResolveMention, useLinkedArtwork: plan.Mode == CustomEventPostMode.Artwork);
+        using var imageStream = await _customEventImages.RenderToStreamAsync(rawText, directory.NameForX, useLinkedArtwork: plan.Mode == CustomEventPostMode.Artwork);
         if (imageStream is null)
         {
             _log.LogWarning("X custom event image render returned no stream for event {EventId}.", eventId);
@@ -206,119 +194,9 @@ public class XEventService
         return await TrySendAsync(plan.PostText, new[] { upload.MediaId });
     }
 
-    private string SlugToName(string slug)
-    {
-        lock (_lockObj)
-        {
-            if (_bySlug.TryGetValue(slug, out var a))
-            {
-                if (a.MentionFor(SocialPlatform.X) is { } mention) return mention;
-                if (!string.IsNullOrWhiteSpace(a.Name)) return a.Name;
-            }
-        }
-        var spaced = slug.Replace('_', '-').Replace('-', ' ');
-        return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(spaced);
-    }
-
-    private string ResolveMention(string slug)
-    {
-        lock (_lockObj)
-        {
-            if (_bySlug.TryGetValue(slug, out var athlete))
-            {
-                var mention = athlete.MentionFor(SocialPlatform.X);
-                if (!string.IsNullOrWhiteSpace(mention))
-                    return mention;
-
-                if (!string.IsNullOrWhiteSpace(athlete.Name))
-                    return athlete.Name;
-            }
-        }
-
-        return SlugToName(slug);
-    }
-
-    private string? GetPodcast(string slug)
-    {
-        lock (_lockObj)
-            return _bySlug.TryGetValue(slug, out var a) ? a.EpisodeUrl : null;
-    }
-
-    private double? GetLowestPhenoAge(string slug)
-    {
-        lock (_lockObj)
-            return _bySlug.TryGetValue(slug, out var a) ? a.LowestPhenoAge : null;
-    }
-
-    private double? GetChronoAge(string slug)
-    {
-        lock (_lockObj)
-            return _bySlug.TryGetValue(slug, out var a) ? a.ChronoAge : null;
-    }
-
-    private double? GetPhenoDiff(string slug)
-    {
-        lock (_lockObj)
-            return _bySlug.TryGetValue(slug, out var a) ? a.PhenoAgeDiffFromBaseline : null;
-    }
-
-    private double? GetLowestBortzAge(string slug)
-    {
-        lock (_lockObj)
-            return _bySlug.TryGetValue(slug, out var a) ? a.LowestBortzAge : null;
-    }
-
-    private double? GetBortzDiff(string slug)
-    {
-        lock (_lockObj)
-            return _bySlug.TryGetValue(slug, out var a) ? a.BortzAgeDiffFromBaseline : null;
-    }
-
     private AthleteDataService GetAthletes()
     {
         return _services.GetRequiredService<AthleteDataService>();
-    }
-
-    private XPostSampleSize BuildSampleSize(XPostSampleBasis basis)
-    {
-        var counts = GetSampleCounts();
-        var n = basis switch
-        {
-            XPostSampleBasis.PhenoAge => counts.pheno,
-            XPostSampleBasis.Bortz => counts.bortz,
-            XPostSampleBasis.Combined => counts.combined,
-            _ => counts.combined
-        };
-
-        return new XPostSampleSize(
-            Basis: basis,
-            N: n,
-            PhenoCount: counts.pheno,
-            BortzCount: counts.bortz,
-            CombinedCount: counts.combined);
-    }
-
-    private (int pheno, int bortz, int combined) GetSampleCounts()
-    {
-        AthleteForX[] snapshot;
-        lock (_lockObj)
-            snapshot = _bySlug.Values.ToArray();
-
-        var pheno = 0;
-        var bortz = 0;
-        var combined = 0;
-
-        foreach (var athlete in snapshot)
-        {
-            var hasPheno = athlete.LowestPhenoAge.HasValue;
-            var hasBortz = athlete.LowestBortzAge.HasValue;
-
-            if (hasPheno) pheno++;
-            if (hasBortz) bortz++;
-            if (hasPheno || hasBortz) combined++;
-        }
-
-        return (pheno, bortz, combined);
     }
 
     private int? GetFieldSizeForLeague(string leagueSlug)
@@ -336,5 +214,4 @@ public class XEventService
 
         return GetAthletes().GetLeagueBortzFieldSize(leagueSlug);
     }
-
 }

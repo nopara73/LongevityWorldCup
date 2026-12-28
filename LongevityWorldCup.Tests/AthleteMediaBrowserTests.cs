@@ -67,14 +67,16 @@ public sealed class AthleteMediaBrowserTests(
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator(".am-shelf [data-filter=listen]")).ToHaveAttributeAsync("aria-pressed", "true");
 
-        // Forward should read the audio story even though the shelf now has more rows.
         var all = page.Locator(".am-shelf [data-filter=all]");
         await all.ClickAsync();
+        // Forward reopens just the audio story after site data is cleared, even on a larger shelf.
+        await page.EvaluateAsync("localStorage.clear()");
         await page.GoForwardAsync();
         await Assertions.Expect(page.Locator(".am-detail .am-type")).ToHaveTextAsync("audio");
         await page.GoBackAsync();
         await Assertions.Expect(all).ToBeVisibleAsync();
         await Assertions.Expect(all).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(page.Locator(".am-items [data-viewed]")).ToHaveCountAsync(1);
     }
 
     [Fact]
@@ -87,12 +89,14 @@ public sealed class AthleteMediaBrowserTests(
         {
             Json = titles.Select(title => new
             {
+                id = title.ToLowerInvariant(),
                 title,
                 source = "Test",
                 format = "article",
                 kind = "read",
                 credits = new { martin_helstab = "by" },
-                url = $"https://example.org/{title}"
+                // Changing the original link must not make the story new again.
+                url = $"https://example.org/edition-{titles.Length}/{title}"
             }).ToArray()
         }));
 
@@ -111,23 +115,31 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(page.Locator(".am-items button").First).ToContainTextAsync("Second");
     }
 
-    [Fact]
-    public async Task SharedPanelReturnsFromGuestToTheOriginalCollection()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SharedPanelReturnsFromGuestToTheOriginalCollection(bool closeProfile)
     {
         await using var context = await ContextAsync(1100);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/athlete/dave-pascoe");
         await page.Locator(".am-badge").ClickAsync();
         await page.Locator(".am-items button").Filter(new() { HasText = "Four sleep trackers" }).ClickAsync();
-        await page.Locator(".am-credits a[href='/athlete/siim-land']").ClickAsync();
+        var guest = page.Locator(".am-credits a[href='/athlete/siim-land']");
+        await guest.ClickAsync();
         await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync("Siim Land");
         await Assertions.Expect(page.Locator("#detailsModal .am-badge")).ToBeVisibleAsync();
-        await page.Locator("#closeAthleteDetailsModal").ClickAsync();
+        if (closeProfile) await page.Locator("#closeAthleteDetailsModal").ClickAsync();
+        else await page.GoBackAsync();
         await Assertions.Expect(page.Locator(".am-detail h2")).ToContainTextAsync("Four sleep trackers");
-        await Assertions.Expect(page.Locator(".am-credits a[href='/athlete/siim-land']")).ToBeFocusedAsync();
+        await Assertions.Expect(guest).ToBeFocusedAsync();
+        await Assertions.Expect(guest).ToBeInViewportAsync();
         await page.Locator(".am-detail [data-close]").ClickAsync();
         await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "Inside Dave Pascoe" })).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "basement herb garden" })).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "Four sleep trackers" })).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator(".am-ring")).ToBeFocusedAsync();
     }
 
     [Theory]
@@ -145,7 +157,9 @@ public sealed class AthleteMediaBrowserTests(
             """);
         var page = await context.NewPageAsync();
         await page.Clock.InstallAsync();
-        await page.GotoAsync("/stories#story/inside-maxs-protocol");
+        await page.GotoAsync("/stories");
+        await page.Locator(".am-search input").FillAsync("Inside Max");
+        await page.Locator(".am-card").Filter(new() { HasText = "Inside Max’s protocol" }).ClickAsync();
         var copy = page.Locator(".am-detail [data-copy]");
         await copy.WaitForAsync();
         await page.EvaluateAsync("delay => window.delayCopy = delay", !firstCopyFinished);
@@ -160,23 +174,22 @@ public sealed class AthleteMediaBrowserTests(
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         await Assertions.Expect(manual).ToBeFocusedAsync();
         Assert.True(await manual.EvaluateAsync<bool>("e => e.selectionStart === 0 && e.selectionEnd === e.value.length"));
-        Assert.EndsWith("/stories#story/inside-maxs-protocol", await manual.InputValueAsync());
+        Assert.Equal("https://www.youtube.com/watch?v=P0H3XvBUte0", await manual.InputValueAsync());
+        await manual.PressAsync("ArrowRight");
+        await Assertions.Expect(manual).ToBeFocusedAsync();
+        Assert.True(await manual.EvaluateAsync<bool>("e => e.selectionStart === e.value.length"));
     }
 
     [Fact]
-    public async Task SharedExcerptLinksOpenTheOriginalStoryAndUseItsCanonicalLink()
+    public async Task SharedExcerptLinksGoStraightToTheOriginalPublication()
     {
         await using var context = await ContextAsync(390);
         var page = await context.NewPageAsync();
+        await page.RouteAsync("https://www.youtube.com/watch*", route => route.FulfillAsync(new() { Body = "Video" }));
         await page.GotoAsync("/stories#story/what-max-noticed-about-his-sleep");
-        await Assertions.Expect(page.Locator(".am-detail h2")).ToHaveTextAsync("Inside Max’s protocol");
-        await Assertions.Expect(page.Locator(".am-detail .am-action")).ToHaveAttributeAsync("href", "https://www.youtube.com/watch?v=P0H3XvBUte0");
-        Assert.EndsWith("/stories#story/inside-maxs-protocol", page.Url);
-        await page.Locator(".am-detail [data-close]").TapAsync();
-        await Assertions.Expect(page.Locator(".am-dialog")).ToBeHiddenAsync();
+        await Assertions.Expect(page).ToHaveURLAsync("https://www.youtube.com/watch?v=P0H3XvBUte0");
         await page.GotoAsync("/stories#story/where-zdenek-shares-his-protocol");
-        await Assertions.Expect(page.Locator(".am-full")).ToHaveAttributeAsync("href", "https://www.youtube.com/watch?v=Ma13R7YRcho");
-        Assert.EndsWith("/stories#story/the-teacher-who-walks-everywhere", page.Url);
+        await Assertions.Expect(page).ToHaveURLAsync("https://www.youtube.com/watch?v=LuHSmLFjWHU");
     }
 
     [Theory]
@@ -198,16 +211,50 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(page.Locator(".am-detail h2")).ToHaveTextAsync(title);
         Assert.Contains("/stories#story/", page.Url);
         var shared = await context.NewPageAsync();
+        var source = await page.Locator(".am-detail .am-action").GetAttributeAsync("href");
+        await shared.RouteAsync(source!, route => route.FulfillAsync(new() { Body = "Publication" }));
         await shared.GotoAsync(page.Url);
-        await Assertions.Expect(shared.Locator(".am-detail h2")).ToHaveTextAsync(title);
-        await shared.Keyboard.PressAsync("Escape");
-        await Assertions.Expect(shared.Locator(".am-dialog")).ToBeHiddenAsync();
-        await Assertions.Expect(shared.Locator(".am-lead")).ToBeVisibleAsync();
+        await Assertions.Expect(shared).ToHaveURLAsync(source!);
         await page.Locator(".am-detail [data-close]").ClickAsync();
         await Assertions.Expect(card.Locator(".am-viewed")).ToBeVisibleAsync();
         await page.Locator("#am-selection .am-circle").ClickAsync();
         await Assertions.Expect(search).ToHaveValueAsync("helstab");
         await Assertions.Expect(page.Locator("#am-results a")).ToHaveCountAsync(1);
+    }
+
+    [Fact]
+    public async Task ReloadKeepsTheLinkedStoryEvenWhenItsNewTitleNoLongerMatchesTheSearch()
+    {
+        await using var context = await ContextAsync(390);
+        var page = await context.NewPageAsync();
+        var title = "Original";
+        await page.RouteAsync("**/assets/athlete-media.json*", route => route.FulfillAsync(new()
+        {
+            Json = new[]
+            {
+                new
+                {
+                    id = "report", title, source = "Test", format = "article", kind = "read",
+                    credits = new { martin_helstab = "by" }, url = "https://example.org/report"
+                }
+            }
+        }));
+
+        await page.GotoAsync("/stories");
+        var search = page.Locator(".am-search input");
+        var heading = page.Locator(".am-detail h2");
+        await search.FillAsync("Original");
+        await page.Locator(".am-card").TapAsync();
+        await Assertions.Expect(heading).ToHaveTextAsync("Original");
+
+        title = "Revised";
+        await page.ReloadAsync();
+        await Assertions.Expect(heading).ToHaveTextAsync("Revised");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(heading).ToHaveCountAsync(0);
+        await Assertions.Expect(search).ToHaveValueAsync("Original");
+        await page.GoForwardAsync();
+        await Assertions.Expect(heading).ToHaveTextAsync("Revised");
     }
 
     [Fact]
@@ -302,6 +349,7 @@ public sealed class AthleteMediaBrowserTests(
                     const guest = price.components.find(c => c.kind === 'proUpgradeStory');
                     if ('PodcastLink' in athlete || athlete.Badges?.some(b => (b.Label ?? b.BadgeLabel) === 'Podcast')
                         || (athlete.StoryCount ?? 0) !== entries.length || (athlete.ProUpgradeStoryId ?? null) !== (credit?.id ?? null)
+                        || (athlete.ProUpgradeStoryUrl ?? null) !== (credit?.url ?? null)
                         || (credit ? guest?.percent !== 100 || price.finalPriceUsd !== 0 : !!guest)) failed.push(slug);
                 }
                 return failed;

@@ -48,7 +48,8 @@ public sealed record CompetitionRuling(
             ["SearchAliases"] = SearchAliases,
             ["Evidence"] = Evidence,
             ["Deceased"] = outcome.Deceased,
-            ["AsOf"] = profile["Biomarkers"]?.AsArray().Select(panel => panel?["Date"]?.GetValue<string>()).Max(StringComparer.Ordinal)
+            ["AsOf"] = profile["Biomarkers"]?.AsArray().OfType<JsonObject>()
+                .Select(panel => BiomarkerDraws.DateKey(panel["Date"])).Max(StringComparer.Ordinal)
         };
         return true;
     }

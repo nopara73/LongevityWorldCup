@@ -10,8 +10,9 @@ public sealed class NestedScriptVersionsTests(TestWebApplicationFactory factory)
     [Theory]
     [InlineData("/events", "web-push-worker.js", "/js/web-push-sync.js")]
     [InlineData("/plugin/censor", "proof-censor.js", "./proof-helpers.js")]
-    [InlineData("/plugin/censor", "proof-censor.js", "./pdf.min.js")]
-    [InlineData("/plugin/censor", "proof-censor.js", "./pdf.worker.min.js")]
+    [InlineData("/apply", "proof-helpers.js", "./athlete-status.js")]
+    [InlineData("/apply", "proof-helpers.js", "./pdf.min.js")]
+    [InlineData("/proofs", "proof-helpers.js", "./pdf.worker.min.js")]
     public async Task ScriptAndImportEachUseTheirOwnContentHash(string page, string script, string dependency)
     {
         using var client = factory.CreateClient();
@@ -19,8 +20,14 @@ public sealed class NestedScriptVersionsTests(TestWebApplicationFactory factory)
         var path = "/js/" + script;
         var bytes = await client.GetByteArrayAsync(path);
         var hash = SHA256.HashData(bytes);
-        var version = page == "/events" ? Convert.ToHexStringLower(hash)[..16] : WebEncoders.Base64UrlEncode(hash);
-        Assert.Contains($"{path}?v={version}\"", html);
+        var version = page == "/plugin/censor" ? WebEncoders.Base64UrlEncode(hash) : Convert.ToHexStringLower(hash)[..16];
+        var url = $"{path}?v={version}";
+        Assert.Contains(page switch
+        {
+            "/events" => $"data-worker-url=\"{url}\"",
+            "/plugin/censor" => $"src=\"{url}\"",
+            _ => $"import(`{url}`)"
+        }, html);
 
         var source = System.Text.Encoding.UTF8.GetString(bytes);
         var imported = await client.GetByteArrayAsync("/js/" + Path.GetFileName(dependency));

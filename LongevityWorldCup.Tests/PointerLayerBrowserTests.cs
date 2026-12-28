@@ -152,9 +152,14 @@ public sealed class PointerLayerBrowserTests(PlaywrightBrowserFixture browserFix
         var page = await FixtureAsync(context);
         await page.Locator("#one").HoverAsync();
         await Expect(page.Locator(".lwc-tip.is-open")).ToHaveTextAsync("First tip");
-        await page.Locator(".lwc-tip").HoverAsync();
+        await WaitForTooltipMotionAsync(page);
+        // Move through the gap so the element under it also receives pointerover.
+        var tip = await page.Locator(".lwc-tip").BoundingBoxAsync();
+        Assert.NotNull(tip);
+        await page.Mouse.MoveAsync(tip.X + tip.Width / 2, tip.Y + tip.Height / 2, new() { Steps = 8 });
         await page.WaitForTimeoutAsync(240);
-        await Expect(page.Locator(".lwc-tip.is-open")).ToBeVisibleAsync();
+        await Expect(page.Locator(".lwc-tip.is-open:hover")).ToHaveTextAsync("First tip");
+        await Expect(page.Locator("#one")).ToHaveAttributeAsync("aria-describedby", "help lwc-tip");
         await page.Locator("#one").EvaluateAsync("e => e.title = 'Updated tip'");
         await page.Keyboard.PressAsync("Escape");
         await Expect(page.Locator(".lwc-tip")).ToBeHiddenAsync();

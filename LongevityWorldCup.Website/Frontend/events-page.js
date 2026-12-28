@@ -399,7 +399,7 @@ const eventsPageAssets = document.currentScript.dataset;
         if(!a) return "";
         const map=lowerKeyMap(a);
         const keys=["profilepicthumb","profilepicturethumb","thumbnail","thumb","profilepic","profilepicture","profilepictureurl","image","avatar","photo","picture","profileimage","img","imageurl","pictureurl","avatarurl","imgurl","profile_img","profile_pic_url"];
-        for(const k of keys){ if(map[k]){ const v=String(a[map[k]]).trim(); if(v) return v; } }
+        for(const k of keys){ if(map[k]){ const v=String(a[map[k]] ?? "").trim(); if(v) return v; } }
         return "";
     }
     function getCurrentPlacement(a){
@@ -412,8 +412,8 @@ const eventsPageAssets = document.currentScript.dataset;
     }
 
     function athletePodcastUrl(athlete){
-        const id = athlete?.ProUpgradeStoryId;
-        return id ? `/stories#story/${encodeURIComponent(id)}` : '';
+        const url = athlete?.ProUpgradeStoryUrl;
+        return isSafeHttpUrl(url) ? url : '';
     }
 
     function extractSlugs(text){
@@ -679,8 +679,10 @@ const eventsPageAssets = document.currentScript.dataset;
             const occurredAt=e[map["occurredat"]]??e[map["occurredAt"]]??e["OccurredAt"]??null;
             const relevance=Number(e[map["relevance"]]??e["Relevance"]??0);
             const artwork=e[map["artwork"]]??null;
+            const media=e[map["mediaurl"]];
             const path=e[map["articlepath"]];
-            const articlePath=type === EVENT_TYPE.CustomEvent && /^\/highlights\/[a-z0-9-]+$/.test(path) ? path : null;
+            const headlineUrl=type !== EVENT_TYPE.CustomEvent ? null
+                : isSafeHttpUrl(media) ? media : /^\/highlights\/[a-z0-9-]+$/.test(path) ? path : null;
             const restorations=e[map["restorations"]]??null;
 
             const slugTokens=extractSlugs(text).map(s=>slugifyLocal(normalizeLinkId(s)));
@@ -730,7 +732,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const eventImprovement = extractFloatToken(text, "improvement");
             const eventAgeReduction = extractFloatToken(text, "ageReduction");
 
-            return { id, type, text, occurredAt, relevance, artwork, articlePath, restorations, slugs: slugTokens, primarySlug, prevSlug, prevSlugs, isSolo, badgeBurstKey, rank, sats, milestoneCount, badgeLabel, leagueCategory, leagueValue, place, resultDate, seasonId, clockId, ageDiff, challengeKey, challengeDisplayName, checkedInDays, totalPoints, challengeDays, challengeCompleted, bioAgeFrom, bioAgeTo, previousPlace, eventCrowdAge, eventCrowdCount, eventImprovement, eventAgeReduction };
+            return { id, type, text, occurredAt, relevance, artwork, headlineUrl, restorations, slugs: slugTokens, primarySlug, prevSlug, prevSlugs, isSolo, badgeBurstKey, rank, sats, milestoneCount, badgeLabel, leagueCategory, leagueValue, place, resultDate, seasonId, clockId, ageDiff, challengeKey, challengeDisplayName, checkedInDays, totalPoints, challengeDays, challengeCompleted, bioAgeFrom, bioAgeTo, previousPlace, eventCrowdAge, eventCrowdCount, eventImprovement, eventAgeReduction };
         });
     }
 
@@ -1346,14 +1348,62 @@ const eventsPageAssets = document.currentScript.dataset;
     let monthHandoffWatching = false;
     let queueMonthHandoff = () => {};
     // The end of each chapter (and each story inside it) increases down the page.
-    function firstEndingAfter(items, line, endOf) {
-        let low = 0, high = items.length;
+    function firstEndingAfter(items, line) {
+        let low = 0, high = items.length, match;
         while (low < high) {
             const mid = Math.floor((low + high) / 2);
-            if (endOf(items[mid]) > line) high = mid;
-            else low = mid + 1;
+            const item = items[mid];
+            const part = item._feedDetails && item.classList.contains('is-open') ? item._feedDetails : item;
+            const box = part.getBoundingClientRect();
+            if (box.bottom > line) {
+                match = { item, part, box };
+                high = mid;
+            } else low = mid + 1;
         }
-        return items[low];
+        return match;
+    }
+
+    function readingPlace(story, heading, bandBottom, lineHeight, stickyTop) {
+        if (!story) return null;
+        // Reuse the measured end unless the reader is still on the title.
+        // The title and the text below it wrap by different amounts.
+        let { part, box } = story;
+        if (part !== story.item && box.top > bandBottom + lineHeight) {
+            part = story.item;
+            box = part.getBoundingClientRect();
+        }
+        if (!box.height) return null;
+        return {
+            part, heading, scrollY, innerWidth, lineHeight, stickyTop,
+            active: document.activeElement, fraction: (bandBottom - box.top) / box.height
+        };
+    }
+
+    function restoreReadingPlace(place, stickyTop, lineHeight) {
+        const { part, heading, fraction } = place;
+        if (!scrollY || !part.isConnected || part.parentElement !== heading.parentElement) return false;
+        const active = document.activeElement;
+        // A pinned story and the calendar can have different days. The calendar
+        // follows the viewport, so restoring the story won't hide its focused day.
+        if (active?.closest('dialog, [role=dialog]')) return false;
+        if (!active?.closest('.event-pulse') && (active !== place.active ||
+            (active?.matches(':focus-visible') && !part.contains(active)))) return false;
+
+        // A deliberate scroll takes precedence. The browser can also
+        // clamp a shorter page or keep a focused link in view.
+        if (place.scrollY !== scrollY && place.innerWidth === innerWidth) {
+            const clamped = scrollY < place.scrollY && scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+            if (!clamped && !part.contains(active)) return false;
+        }
+        const box = part.getBoundingClientRect();
+        if (!box.height) return false;
+        // Keep the reading line inside the same story even if it got shorter.
+        const offset = Math.max(1 - lineHeight, Math.min(box.height * fraction, box.height - lineHeight - 1));
+        const delta = box.top + offset - stickyTop - heading.getBoundingClientRect().height;
+        if (Math.abs(delta) <= 1) return false;
+        const before = scrollY;
+        window.scrollBy({ top: delta, behavior: 'instant' });
+        return scrollY !== before;
     }
 
     function watchMonthHandoff(table){
@@ -1363,24 +1413,35 @@ const eventsPageAssets = document.currentScript.dataset;
         let lastRow = null;
         let lastHeading = null;
         let readingLink = false;
+        let place = null;
+        let resized = false;
         const update = () => {
             frame = 0;
             const first = table.tBodies[0]?.firstElementChild;
             const monthStyle = first?.classList.contains('events-month-row') ? getComputedStyle(first) : null;
             const stickyTop = parseFloat(monthStyle?.top) || 0;
-            const group = firstEndingAfter(table.tBodies, stickyTop, body => body.getBoundingClientRect().bottom);
-            const bounds = group?.getBoundingClientRect();
+            const lineHeight = parseFloat(monthStyle?.lineHeight) || 1;
+            // A queued update can see the new text size before the resize
+            // observer runs. The site header can finish fitting a frame later.
+            if (place && !readingLink && (resized || place.innerWidth !== innerWidth ||
+                place.lineHeight !== lineHeight || place.stickyTop !== stickyTop) &&
+                restoreReadingPlace(place, stickyTop, lineHeight)) {
+                place.scrollY = scrollY;
+                queue();
+                return;
+            }
+            resized = false;
+            const month = firstEndingAfter(table.tBodies, stickyTop);
+            const group = month?.item;
+            const bounds = month?.box;
             const heading = bounds?.top <= stickyTop && group.firstElementChild?.classList.contains('events-month-row')
                 ? group.firstElementChild : null;
             const band = heading?.getBoundingClientRect();
             // Once less than a line remains below the band, follow the next
             // readable story. An open story includes its expanded details.
-            const lineHeight = parseFloat(monthStyle?.lineHeight) || 1;
-            const current = band ? firstEndingAfter(group._readingRows, band.bottom + lineHeight, row => {
-                const end = row.classList.contains('is-open') && row.nextElementSibling?.classList.contains('details-row')
-                    ? row.nextElementSibling : row;
-                return end.getBoundingClientRect().bottom;
-            }) ?? group._readingRows.at(-1) : null;
+            const story = band && firstEndingAfter(group._readingRows, band.bottom + lineHeight);
+            const current = band ? story?.item ?? group._readingRows.at(-1) : null;
+            place = readingPlace(story, heading, band?.bottom, lineHeight, stickyTop);
             // The card and its focused target can be months away from the first
             // readable row, especially when the jump leaves neighbours in view.
             const atTop = !heading && group === table.tBodies[0];
@@ -1437,16 +1498,29 @@ const eventsPageAssets = document.currentScript.dataset;
         const stop = () => {
             cancelAnimationFrame(frame);
             frame = 0;
+            place = null;
             document.querySelectorAll('.events-day-chip').forEach(chip => chip.getAnimations({ subtree: true }).forEach(animation => animation.cancel()));
         };
         queueMonthHandoff = queue;
         window.addEventListener('scroll', queue, { passive: true });
-        window.addEventListener('resize', queue, { passive: true });
+        window.addEventListener('resize', () => {
+            // The browser may adjust scrollY when the viewport narrows.
+            // Use that position as the baseline for any later navigation.
+            if (place && place.innerWidth !== innerWidth) {
+                place.innerWidth = innerWidth;
+                place.scrollY = scrollY;
+                resized = true;
+            }
+            queue();
+        }, { passive: true });
         window.addEventListener('pagehide', stop);
         window.addEventListener('pageshow', queue);
         document.addEventListener('visibilitychange', () => document.hidden ? stop() : queue());
         if (typeof ResizeObserver === 'function') {
-            const observer = new ResizeObserver(queue);
+            const observer = new ResizeObserver(() => {
+                resized = true;
+                queue();
+            });
             document.querySelectorAll('.event-board-page .events-board').forEach(board => observer.observe(board));
         }
         queue();
@@ -1629,16 +1703,44 @@ const eventsPageAssets = document.currentScript.dataset;
         else { startFeedClocks(); refreshLiveFeeds(); }
     });
     window.addEventListener('pagehide', stopFeedClocks);
-    // Store presentation in this history entry, leaving native scroll restoration
-    // in charge. A cold Back needs the same open stories and mounted extent as
-    // the page it left; otherwise the browser can only restore into a short feed.
+
+    // A delayed return or a long reveal must yield to a new choice.
+    function watchFeedJump() {
+        const jump = new AbortController();
+        for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate', 'pagehide'])
+            window.addEventListener(type, () => jump.abort(), { passive: true, capture: true, signal: jump.signal });
+        return jump;
+    }
+
+    // A cold Back needs the same open stories and mounted extent as the
+    // page it left so native scroll restoration has room to work.
     const historyFeedKey = table => table.closest('#events-root-index') ? 'home'
         : table.closest('.event-board-page') ? 'events' : null;
-    window.addEventListener('pagehide', () => {
+
+    // The pinned month and the site header take part of the viewport.
+    function storyPosition(link) {
+        const band = link?.closest('.event-board-page tbody')?.firstElementChild;
+        if (!band?.classList.contains('events-month-row')) return;
+        const top = parseFloat(getComputedStyle(band).top) + band.getBoundingClientRect().height;
+        const box = link.getBoundingClientRect();
+        const room = innerHeight - top - box.height;
+        if (room > 0 && box.height) return { offset: box.top - top, room };
+    }
+
+    // Save while the outgoing page still owns its history entry. By pagehide
+    // WebKit can expose the destination's state and Chromium can blur the link.
+    function captureFeedFocus() {
+        const active = document.activeElement;
+        const box = storyPosition(active);
+        const position = box && box.offset >= 0 && box.offset <= box.room
+            ? { width: innerWidth, fraction: box.offset / box.room } : null;
+        return { active, position };
+    }
+    window.addEventListener('onpageswap' in window ? 'pageswap' : 'pagehide', () => {
+        const { active, position } = captureFeedFocus();
         const feeds = {};
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
             const rows = [...table.querySelectorAll('tr.main-row')];
-            const active = document.activeElement;
             const focusedRow = active?.closest('tr');
             const mainRow = focusedRow?.classList.contains('details-row') ? focusedRow.previousElementSibling : focusedRow;
             feeds[historyFeedKey(table)] = {
@@ -1648,6 +1750,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 focus: rows.includes(mainRow) ? {
                     eventId: mainRow.dataset.eventId, details: focusedRow !== mainRow,
                     href: active.getAttribute('href'), label: active.getAttribute('aria-label') || active.textContent,
+                    position,
                     index: [...focusedRow.querySelectorAll('a, button')].indexOf(active)
                 } : null
             };
@@ -1656,10 +1759,11 @@ const eventsPageAssets = document.currentScript.dataset;
     });
     if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward') {
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
-            const height = history.state?.lwcEventFeeds?.[historyFeedKey(table)]?.height;
-            if (height > 0) {
+            const saved = history.state?.lwcEventFeeds?.[historyFeedKey(table)];
+            if (saved?.height > 0) {
+                if (saved.focus) table._returnJump = watchFeedJump();
                 const board = table.closest('.events-board');
-                board.style.minHeight = `${height}px`;
+                board.style.minHeight = `${saved.height}px`;
                 board.setAttribute('data-history-loading', '');
             }
         });
@@ -2097,17 +2201,8 @@ const eventsPageAssets = document.currentScript.dataset;
             if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             if (!row.isConnected) {
-                // Stop a long reveal if the reader scrolls, chooses another destination or leaves.
-                const jump = new AbortController();
-                const current = () => !jump.signal.aborted && date.onclick === navigate;
-                for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate', 'pagehide'])
-                    window.addEventListener(type, () => jump.abort(), { passive: true, capture: true, signal: jump.signal });
-                try {
-                    await reveal(row, current);
-                    if (!current() || !row.isConnected) return;
-                } finally {
-                    jump.abort();
-                }
+                const ready = await reveal(row, () => date.onclick === navigate);
+                if (!ready) return;
             }
             const target = markSharedRow(row, id, true);
             if (!target) return;
@@ -2171,7 +2266,8 @@ const eventsPageAssets = document.currentScript.dataset;
             href: active.getAttribute('href'),
             label: active.getAttribute('aria-label') || active.textContent,
             index: [...focusedRow.querySelectorAll('a, button')].indexOf(active)
-        } : (!active || active === document.body) ? restoredFeed?.focus : null;
+        } : (!active || active === document.body) && !table._returnJump?.signal.aborted ? restoredFeed?.focus : null;
+        if (restoredFeed) table._returnJump?.abort();
         const nextIds = new Set((Array.isArray(rows) ? rows : []).map(r => r && r.id ? String(r.id) : '').filter(Boolean));
         const previousFeed = captureFeedRows(table, nextIds, !options?.layoutOnly);
         if (chapters) {
@@ -2725,14 +2821,14 @@ const eventsPageAssets = document.currentScript.dataset;
                 const titleSingle = normalizeNewlines(parts.title).replace(/\n+/g, " ").trim();
                 const hasDetails = String(parts.content || "").trim().length > 0 || isSafeHttpUrl(r.artwork?.ImageUrl);
 
-                const headline = r.articlePath
-                    ? `<a class="custom-event-headline" href="${esc(r.articlePath)}" target="_top">${esc(window.CustomEventMarkup.toPlainText(titleSingle, eventBoardMarkupOptions) || 'Longevity World Cup announcement')}</a>`
+                const headline = r.headlineUrl
+                    ? `<a class="custom-event-headline" href="${esc(r.headlineUrl)}" ${isSafeHttpUrl(r.headlineUrl) ? 'target="_blank" rel="noopener"' : 'target="_top"'}>${esc(window.CustomEventMarkup.toPlainText(titleSingle, eventBoardMarkupOptions) || 'Longevity World Cup announcement')}</a>`
                     : window.CustomEventMarkup.renderWebpageMarkup(titleSingle, eventBoardMarkupOptions);
                 msgHtml = `<span class="custom-event-title">${headline}${
                     hasDetails
                         ? `<button class="custom-event-expander" type="button" aria-expanded="false" aria-controls="${esc(detailsId)}" aria-label="Show details" title="Show details"></button>`
                         : ``
-                }${chapters && r.articlePath ? permalink(r.articlePath) : ''}</span>`;
+                }${chapters && r.headlineUrl ? permalink(r.headlineUrl) : ''}</span>`;
             } else {
                 const tokenHtml = renderTextWithSlugLinks(
                     r.text,
@@ -2902,6 +2998,8 @@ const eventsPageAssets = document.currentScript.dataset;
             const unit = [row];
             unit.render = () => {
                 renderRow(r, idx, row);
+                // Return to a settled story. Only new rows should slide in.
+                if (idx < restoredFeed?.rendered) row.classList.add('is-visible');
                 if ((sharedDate || r.linkedGroup || athletePageTargetSlug) && idx === requestedIndex)
                     markSharedRow(row, requestedEventId, !restoredFeed?.rendered && !existingRows.has(r.id));
                 if (chapters) row.classList.toggle('day-continues', !!row.dataset.day && row.dataset.day === units[idx + 1]?.[0].dataset.day);
@@ -2931,21 +3029,30 @@ const eventsPageAssets = document.currentScript.dataset;
             const reveal = async (row, isCurrent) => {
                 if (!row.isConnected) {
                     const pending = table._feedPending;
+                    window.clearTimeout(table._feedIdleTimer);
                     window.clearTimeout(table._feedMoreTimer);
                     table._feedLoadingMore = false;
-                    // Keep a long archive jump responsive to a second selection.
-                    while (pending.length && !row.isConnected && isCurrent()) {
-                        const added = pending.splice(0, FEED_CHUNK);
-                        appendFeedUnits(table, added);
-                        if (!row.isConnected && pending.length)
-                            await (window.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0)));
+                    // Both a calendar day and a shared date can be many batches
+                    // away. Let a new gesture take over between batches.
+                    const jump = watchFeedJump();
+                    try {
+                        while (pending.length && !row.isConnected && !jump.signal.aborted && isCurrent()) {
+                            appendFeedUnits(table, pending.splice(0, FEED_CHUNK));
+                            if (!row.isConnected && pending.length)
+                                await (window.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0)));
+                        }
+                        if (pending !== table._feedPending) return false;
+                        mountFeedMore(table);
+                        queueMonthHandoff();
+                        if (jump.signal.aborted) return false;
+                    } finally {
+                        jump.abort();
                     }
-                    if (pending !== table._feedPending) return;
-                    mountFeedMore(table);
-                    queueMonthHandoff();
                 }
+                if (!row.isConnected || !isCurrent()) return false;
                 // A just-mounted chapter has not received its first resize entry yet.
-                if (row.isConnected && isCurrent()) measureMonthHeading(row.parentElement.firstElementChild);
+                measureMonthHeading(row.parentElement.firstElementChild);
+                return true;
             };
             window.highlightsCalendar?.update(units, reveal);
             const linked = units[requestedIndex]?.[0];
@@ -2961,8 +3068,8 @@ const eventsPageAssets = document.currentScript.dataset;
                 const current = () => !window.lwcInitialJump?.aborted && table._feedPending === pending && table.isConnected;
                 requestAnimationFrame(async () => {
                     if (!current()) return;
-                    await reveal(linked, current);
-                    if (!current() || !linked.isConnected) return;
+                    const ready = await reveal(linked, current);
+                    if (!ready) return;
                     linked.focus({ preventScroll: true });
                     linked.scrollIntoView({ block: 'center', behavior: 'instant' });
                 });
@@ -3042,6 +3149,13 @@ const eventsPageAssets = document.currentScript.dataset;
                 ? (sameLink(controls[timelineFocus.index]) ? controls[timelineFocus.index]
                     : controls.find(sameLink) || controls.find(element => element.getAttribute('href') === timelineFocus.href))
                 : controls[timelineFocus.index];
+            // If the reader turned the screen, the old scroll offset may
+            // miss by several stories. Restore the link's relative height.
+            const position = timelineFocus.position;
+            if (control && position && position.width !== innerWidth) {
+                const box = storyPosition(control);
+                if (box) window.scrollBy({ top: box.offset - position.fraction * box.room, behavior: 'instant' });
+            }
             (timelineRows.includes(focusedMainRow) && active?.isConnected ? active : control)?.focus({ preventScroll: true });
         }
 

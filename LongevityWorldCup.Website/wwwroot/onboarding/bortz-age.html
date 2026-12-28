@@ -747,7 +747,7 @@
                             <input type="date" id="blood-draw-date" name="blood-draw-date" required aria-required="true" aria-label="Blood draw date" max="" onchange="calculateResultIfResultAlreadyCalculated()" autocomplete="off">
                             <span class="blood-draw-relative-label" aria-hidden="true" hidden></span>
                         </div>
-                        <span class="bioage-cal is-empty" aria-hidden="true"></span>
+                        <label class="bioage-cal is-empty" for="blood-draw-date" aria-hidden="true"></label>
                     </fieldset>
                     <div id="lwcStepOneActions" class="lwc-step-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body:not(.bioage-result-ready)">
                         <button type="button" id="lwcToStep2Btn" class="option-button green flow-action" aria-label="Continue to biomarkers">
@@ -771,10 +771,10 @@
                         <legend><i class="fas fa-virus category-icon" aria-hidden="true"></i>Immune</legend>
                         <!-- White Blood Cell Count (from pheno age page) -->
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">
+                            <label class="biomarker-card-header" for="wbc">
                                 White blood cell count (WBC)
                                 <span class="toggle-icon" aria-hidden="true"></span>
-                            </div>
+                            </label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="wbc" name="wbc" required aria-required="true" aria-label="White blood cell count (WBC)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -788,7 +788,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Lymphocytes <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="lymphocyte_percentage">Lymphocytes <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="lymphocyte_percentage" name="lymphocyte_percentage" required aria-required="true" aria-label="Lymphocytes" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -803,7 +803,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Neutrophils <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="neutrophil_percentage">Neutrophils <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="neutrophil_percentage" name="neutrophil_percentage" required aria-required="true" aria-label="Neutrophils" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -818,7 +818,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Monocytes <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="monocyte_percentage">Monocytes <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="monocyte_percentage" name="monocyte_percentage" required aria-required="true" aria-label="Monocytes" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -833,7 +833,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Red blood cell count (RBC) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="rbc">Red blood cell count (RBC) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="rbc" name="rbc" required aria-required="true" aria-label="Red blood cell count (RBC)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -847,7 +847,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Mean corpuscular volume (MCV) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="mcv">Mean corpuscular volume (MCV) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="mcv" name="mcv" required aria-required="true" aria-label="Mean corpuscular volume (MCV)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -860,7 +860,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Mean corpuscular hemoglobin (MCH) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="mch">Mean corpuscular hemoglobin (MCH) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="mch" name="mch" required aria-required="true" aria-label="Mean corpuscular hemoglobin (MCH)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -873,7 +873,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Red cell distribution width (RDW, RDW-CV) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="rdw">Red cell distribution width (RDW, RDW-CV) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="rdw" name="rdw" required aria-required="true" aria-label="Red cell distribution width (RDW, RDW-CV)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -889,7 +889,7 @@
                     <fieldset>
                         <legend><i class="fas fa-droplet category-icon" aria-hidden="true"></i>Liver</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Albumin <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="albumin">Albumin <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="albumin" name="albumin" required aria-required="true" aria-label="Albumin" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -903,7 +903,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Alanine aminotransferase (ALT, ALAT) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="alt">Alanine aminotransferase (ALT, ALAT) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="alt" name="alt" required aria-required="true" aria-label="Alanine aminotransferase (ALT, ALAT)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -917,7 +917,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Alkaline phosphatase (ALP) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="alp">Alkaline phosphatase (ALP) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="alp" name="alp" required aria-required="true" aria-label="Alkaline phosphatase (ALP)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -931,7 +931,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Gamma-glutamyl transferase (GGT) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="ggt">Gamma-glutamyl transferase (GGT) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="ggt" name="ggt" required aria-required="true" aria-label="Gamma-glutamyl transferase (GGT)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -948,7 +948,7 @@
                     <fieldset>
                         <legend><i class="fas fa-toilet category-icon" aria-hidden="true"></i>Kidney</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Urea/BUN <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="urea">Urea/BUN <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="urea" name="urea" required aria-required="true" aria-label="Urea or blood urea nitrogen (BUN)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -963,7 +963,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Creatinine <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="creatinine">Creatinine <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="creatinine" name="creatinine" required aria-required="true" aria-label="Creatinine" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -977,7 +977,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Cystatin C <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="cystatin_c">Cystatin C <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="cystatin_c" name="cystatin_c" required aria-required="true" aria-label="Cystatin C" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -994,7 +994,7 @@
                     <fieldset>
                         <legend><i class="fas fa-fire category-icon" aria-hidden="true"></i>Metabolism</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Glucose <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="glucose">Glucose <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="glucose" name="glucose" required aria-required="true" aria-label="Glucose" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1008,7 +1008,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Hemoglobin A1c (HbA1c) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="hba1c">Hemoglobin A1c (HbA1c) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="hba1c" name="hba1c" required aria-required="true" aria-label="Hemoglobin A1c (HbA1c)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1024,7 +1024,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Total cholesterol <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="cholesterol">Total cholesterol <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="cholesterol" name="cholesterol" required aria-required="true" aria-label="Total cholesterol" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1038,7 +1038,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Apolipoprotein A1 (ApoA1) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="apoa1">Apolipoprotein A1 (ApoA1) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="apoa1" name="apoa1" required aria-required="true" aria-label="Apolipoprotein A1 (ApoA1)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1055,7 +1055,7 @@
                     <fieldset>
                         <legend><i class="fas fa-temperature-three-quarters category-icon" aria-hidden="true"></i>Inflammation</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">C-reactive protein (CRP) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="crp">C-reactive protein (CRP) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="crp" name="crp" required aria-required="true" aria-label="C-reactive protein (CRP)" aria-describedby="crp-entry-help crp-score-note" inputmode="text" autocapitalize="none" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1074,7 +1074,7 @@
                     <fieldset>
                         <legend><i class="fas fa-capsules category-icon" aria-hidden="true"></i>Hormones</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Sex hormone-binding globulin (SHBG) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="shbg">Sex hormone-binding globulin (SHBG) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="shbg" name="shbg" required aria-required="true" aria-label="Sex hormone-binding globulin (SHBG)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1088,7 +1088,7 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">Vitamin D (25-OH) <span class="toggle-icon" aria-hidden="true"></span></div>
+                            <label class="biomarker-card-header" for="vitamin_d">Vitamin D (25-OH) <span class="toggle-icon" aria-hidden="true"></span></label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="vitamin_d" name="vitamin_d" required aria-required="true" aria-label="Vitamin D (25-OH)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -1192,7 +1192,6 @@
 
         const bloodDrawDateInput = document.getElementById('blood-draw-date');
         const PENDING_PAYMENT_OFFER_KEY = 'pendingPaymentOffer';
-        const BORTZ_LAB_GEO_CACHE_KEY = 'bortzLabGeoEligibility';
         const REQUEST_COUNTRY_CODE = '{{REQUEST_COUNTRY_CODE}}';
 
         if (isUpdate && (!isUpgrade || !hasUsablePendingPaymentOffer('pro', ['go-pro-upgrade']))) {
@@ -1345,211 +1344,25 @@
             return true;
         }
 
-        function initializeBortzLabAccessGate() {
-            const panel = document.getElementById('bortzLabAccessPanel');
-            const description = document.getElementById('bortzLabAccessDescription');
-            const link = document.getElementById('bortzLabAccessLink');
-            if (!panel || !description || !link) return;
-
-            const blockedStates = new Set(['HI', 'NY', 'NJ', 'RI']);
-            const labAccessByCountry = {
-                US: {
-                    href: 'https://www.ultalabtests.com/partners/conqueragingordietrying/test/conquer-aging-or-die-trying-bortz-biological-age-panel',
-                    linkLabel: 'Open Ulta panel',
-                    descriptionHtml: 'This US panel covers the biomarkers for both bortz age and pheno age. Created by <a href="/athlete/michael-lustgarten" target="_blank" rel="noopener noreferrer">Michael Lustgarten, PhD</a>, the 2025 champion.',
-                    unknownRegionDescriptionHtml: 'This US panel covers the biomarkers for both bortz age and pheno age. Created by <a href="/athlete/michael-lustgarten" target="_blank" rel="noopener noreferrer">Michael Lustgarten, PhD</a>, the 2025 champion. Available in most US states; not available in Hawaii, New York, New Jersey, or Rhode Island.'
-                },
-                NZ: {
-                    href: 'https://merch.longevityworldcup.com/product/ultimate-league-test-package-new-zealand/',
-                    linkLabel: 'Open New Zealand panel',
-                    descriptionHtml: 'This New Zealand panel covers the biomarkers for bortz age. Created by <a href="/athlete/klaus-townsend" target="_blank" rel="noopener noreferrer">Klaus Townsend</a>. It also includes 40% off the entry fee.'
-                },
-                AU: {
-                    href: 'https://merch.longevityworldcup.com/product/ultimate-league-test-package-australia/',
-                    linkLabel: 'Open Australian panel',
-                    descriptionHtml: 'This Australian panel covers the biomarkers for bortz age. Created by <a href="/athlete/klaus-townsend" target="_blank" rel="noopener noreferrer">Klaus Townsend</a>.'
-                }
-            };
-
-            function showPanel(config, descriptionHtml) {
-                description.innerHTML = descriptionHtml || config.descriptionHtml;
-                link.href = config.href;
-                link.innerHTML = `${config.linkLabel}&nbsp;<i class="fas fa-external-link-alt" aria-hidden="true"></i>`;
-                panel.hidden = false;
-                return true;
+        window.lwcBortzLabAccess = bioageFlow.bindLabAccess('bortz', REQUEST_COUNTRY_CODE, {
+            US: {
+                href: 'https://www.ultalabtests.com/partners/conqueragingordietrying/test/conquer-aging-or-die-trying-bortz-biological-age-panel',
+                linkLabel: 'Open Ulta panel',
+                descriptionHtml: 'This US panel covers the biomarkers for both bortz age and pheno age. Created by <a href="/athlete/michael-lustgarten" target="_blank" rel="noopener noreferrer">Michael Lustgarten, PhD</a>, the 2025 champion.',
+                unknownRegionDescriptionHtml: 'This US panel covers the biomarkers for both bortz age and pheno age. Created by <a href="/athlete/michael-lustgarten" target="_blank" rel="noopener noreferrer">Michael Lustgarten, PhD</a>, the 2025 champion. Available in most US states; not available in Hawaii, New York, New Jersey, or Rhode Island.'
+            },
+            NZ: {
+                href: 'https://merch.longevityworldcup.com/product/ultimate-league-test-package-new-zealand/',
+                linkLabel: 'Open New Zealand panel',
+                descriptionHtml: 'This New Zealand panel covers the biomarkers for bortz age. Created by <a href="/athlete/klaus-townsend" target="_blank" rel="noopener noreferrer">Klaus Townsend</a>. It also includes 40% off the entry fee.'
+            },
+            AU: {
+                href: 'https://merch.longevityworldcup.com/product/ultimate-league-test-package-australia/',
+                linkLabel: 'Open Australian panel',
+                descriptionHtml: 'This Australian panel covers the biomarkers for bortz age. Created by <a href="/athlete/klaus-townsend" target="_blank" rel="noopener noreferrer">Klaus Townsend</a>.'
             }
-
-            function revealIfEligible(countryCode, regionCode, options) {
-                const country = String(countryCode || '').trim().toUpperCase();
-                const region = String(regionCode || '').trim().toUpperCase();
-                const config = labAccessByCountry[country];
-                const allowUnknownUsRegion = !!(options && options.allowUnknownUsRegion);
-                const hasKnownUsRegion = country === 'US' && !!region;
-                const isUnknownUsRegion = country === 'US' && !region;
-                const isEligible = !!config && (
-                    country === 'NZ' ||
-                    country === 'AU' ||
-                    (hasKnownUsRegion && !blockedStates.has(region)) ||
-                    (isUnknownUsRegion && allowUnknownUsRegion)
-                );
-
-                if (isEligible) {
-                    return showPanel(
-                        config,
-                        isUnknownUsRegion && config.unknownRegionDescriptionHtml
-                            ? config.unknownRegionDescriptionHtml
-                            : config.descriptionHtml);
-                }
-
-                panel.hidden = true;
-                return false;
-            }
-
-            function getLocalPreviewGeo() {
-                const isLocalhost = window.location.hostname === 'localhost' ||
-                    window.location.hostname === '127.0.0.1' ||
-                    window.location.hostname === '[::1]';
-                if (!isLocalhost) return null;
-
-                const value = new URLSearchParams(window.location.search).get('labGeo');
-                const match = value && value.trim().toUpperCase().match(/^([A-Z]{2})(?:-([A-Z0-9]{2,3}))?$/);
-                if (!match) return null;
-
-                return { countryCode: match[1], regionCode: match[2] || '' };
-            }
-
-            function getBrowserLocaleGeo() {
-                try {
-                    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-                    if (timeZone === 'Pacific/Auckland' || timeZone === 'Pacific/Chatham') {
-                        return { countryCode: 'NZ', regionCode: '' };
-                    }
-                    if (timeZone && timeZone.startsWith('Australia/')) {
-                        return { countryCode: 'AU', regionCode: '' };
-                    }
-                    if (timeZone === 'Pacific/Honolulu') {
-                        return { countryCode: 'US', regionCode: 'HI' };
-                    }
-                    if (timeZone) {
-                        // Timezone is stronger location evidence than a language preference such as en-US.
-                        return null;
-                    }
-                } catch (_) { /* ignore */ }
-
-                const languages = [];
-                try {
-                    if (Array.isArray(navigator.languages)) {
-                        languages.push(...navigator.languages);
-                    }
-                    if (navigator.language) {
-                        languages.push(navigator.language);
-                    }
-                } catch (_) { /* ignore */ }
-
-                for (const language of languages) {
-                    const match = String(language || '').trim().toUpperCase().match(/[-_]([A-Z]{2})(?:\b|$)/);
-                    if (match && (match[1] === 'NZ' || match[1] === 'AU' || match[1] === 'US')) {
-                        return { countryCode: match[1], regionCode: '' };
-                    }
-                }
-
-                return null;
-            }
-
-            function readCachedEligibility() {
-                try {
-                    const raw = getLocalItem(BORTZ_LAB_GEO_CACHE_KEY);
-                    if (!raw) return null;
-                    const cached = JSON.parse(raw);
-                    if (!cached || Date.now() - cached.timestamp > 24 * 60 * 60 * 1000) return null;
-                    return cached;
-                } catch (_) {
-                    return null;
-                }
-            }
-
-            function writeCachedEligibility(countryCode, regionCode) {
-                try {
-                    setLocalItem(BORTZ_LAB_GEO_CACHE_KEY, JSON.stringify({
-                        countryCode,
-                        regionCode,
-                        timestamp: Date.now()
-                    }));
-                } catch (_) { /* ignore */ }
-            }
-
-            function fetchLabGeoWithTimeout() {
-                const timeoutMs = 3500;
-                const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-                const timer = controller
-                    ? window.setTimeout(() => controller.abort(), timeoutMs)
-                    : null;
-                return fetch('https://ipapi.co/json/', {
-                    cache: 'no-store',
-                    ...(controller ? { signal: controller.signal } : {})
-                }).finally(() => {
-                    if (timer) window.clearTimeout(timer);
-                });
-            }
-
-            const previewGeo = getLocalPreviewGeo();
-            if (previewGeo) {
-                revealIfEligible(previewGeo.countryCode, previewGeo.regionCode, { allowUnknownUsRegion: true });
-                return;
-            }
-
-            if (revealIfEligible(REQUEST_COUNTRY_CODE, '')) {
-                return;
-            }
-
-            const browserGeo = getBrowserLocaleGeo();
-            if (browserGeo) {
-                revealIfEligible(browserGeo.countryCode, browserGeo.regionCode, { allowUnknownUsRegion: true });
-                return;
-            }
-
-            const cached = readCachedEligibility();
-            if (cached) {
-                revealIfEligible(cached.countryCode, cached.regionCode, { allowUnknownUsRegion: true });
-                return;
-            }
-
-            fetchLabGeoWithTimeout()
-                .then(response => response.ok ? response.json() : null)
-                .then(location => {
-                    if (!location) {
-                        revealIfEligible(REQUEST_COUNTRY_CODE, '', { allowUnknownUsRegion: true });
-                        return;
-                    }
-                    const countryCode = location.country_code || location.country || '';
-                    const regionCode = location.region_code || '';
-                    writeCachedEligibility(countryCode, regionCode);
-                    if (!revealIfEligible(countryCode, regionCode, { allowUnknownUsRegion: true })) {
-                        const country = String(countryCode || '').trim().toUpperCase();
-                        const region = String(regionCode || '').trim().toUpperCase();
-                        const hasKnownBlockedUsRegion = country === 'US' && region && blockedStates.has(region);
-                        if (!hasKnownBlockedUsRegion) {
-                            revealIfEligible(REQUEST_COUNTRY_CODE, '', { allowUnknownUsRegion: true });
-                        }
-                    }
-                })
-                .catch(() => {
-                    if (!revealIfEligible(REQUEST_COUNTRY_CODE, '', { allowUnknownUsRegion: true })) {
-                        panel.hidden = true;
-                    }
-                });
-        }
-
-        initializeBortzLabAccessGate();
-
-        if (typeof window !== 'undefined') {
-            window.lwcBortzLabAccess = {
-                refresh: initializeBortzLabAccessGate,
-                clearCache: function () {
-                    removeLocalItem(BORTZ_LAB_GEO_CACHE_KEY);
-                }
-            };
-        }
+        });
+        window.initializeBortzLabAccessGate = window.lwcBortzLabAccess.refresh;
 
         const bortzFieldIds = ['lymphocyte_percentage', 'neutrophil_percentage', 'monocyte_percentage', 'rbc', 'mcv', 'mch', 'rdw', 'albumin', 'urea', 'creatinine', 'cystatin_c', 'glucose', 'hba1c', 'cholesterol', 'apoa1', 'alt', 'alp', 'ggt', 'crp', 'shbg', 'vitamin_d'];
 
@@ -2104,7 +1917,7 @@
         }
 
 
-        document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(function () {
+        window.LwcInitialView.run(function () {
             // Step navigation buttons
             bioageFlow.syncBiomarkerExamplePlaceholders();
 
@@ -2251,7 +2064,7 @@
             })) return;
             bioageFlow.completeInitialView();
             if (isUpdate && hasSelectedAthlete) bioageFlow.resetUpdateModeScroll();
-        }));
+        });
 
         function updateModeFormInitializerUnique() {
             if (!isUpdate) return;
@@ -2470,7 +2283,7 @@
             .forEach(id => document.getElementById(id)
                 .addEventListener('change', checkMinor)
             );
-        document.addEventListener('DOMContentLoaded', checkMinor);
+        window.pageReady.then(checkMinor);
 
         function expandFieldCard(field) {
             bioageFlow.expandBiomarkerCard(field);

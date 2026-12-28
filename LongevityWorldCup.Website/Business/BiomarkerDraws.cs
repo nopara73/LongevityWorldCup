@@ -41,6 +41,9 @@ internal static class BiomarkerDraws
         IReadOnlyList<BiomarkerData> submitted, IEnumerable<BiomarkerData>? approved = null) =>
         BloodDrawRules.ForSubmission(submitted, approved, entry => entry.Date, Overlay);
 
+    internal static string? DateKey(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var date) ? BloodDrawRules.DateKey(date) : null;
+
     // Most athletes have no repeated dates. Only materialize new panels for
     // matches, leaving source files and independently complete reports intact.
     internal static JsonArray ForScoring(JsonArray records)
@@ -50,8 +53,7 @@ internal static class BiomarkerDraws
         var replacements = new Dictionary<int, BiomarkerData?>();
         for (var i = 0; i < records.Count; i++)
         {
-            if (records[i] is not JsonObject entry || entry["Date"] is not JsonValue dateNode ||
-                !dateNode.TryGetValue<string>(out var date) || !BloodDrawRules.HasDate(date)) continue;
+            if (records[i] is not JsonObject entry || DateKey(entry["Date"]) is not { } date) continue;
             if (byDate.TryGetValue(date, out var index))
             {
                 var prior = replacements.GetValueOrDefault(index) ?? records[index]!.Deserialize<BiomarkerData>()!;

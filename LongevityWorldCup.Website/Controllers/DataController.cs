@@ -18,6 +18,8 @@ namespace LongevityWorldCup.Website.Controllers
     public class DataController(AthleteDataService svc) : Controller
     {
         private readonly AthleteDataService _svc = svc;
+        private static readonly PublicJsonSnapshot FlagNames = PublicJsonSnapshot.FromList(Flags.Flag);
+        private static readonly PublicJsonSnapshot DivisionNames = PublicJsonSnapshot.FromList(Divisions.Division);
 
         /// <summary>
         /// List selectable flags.
@@ -29,15 +31,7 @@ namespace LongevityWorldCup.Website.Controllers
         [HttpGet("flags")]
         [ProducesResponseType(typeof(IReadOnlyList<string>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status304NotModified)]
-        public IActionResult GetFlags()
-        {
-            var eTag = PublicGetCacheHeaders.BuildWeakJsonETag(Flags.Flag);
-            PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.StaticReferenceCacheControl, PublicGetCacheHeaders.StaticReferenceMaxAgeSeconds, eTag);
-            if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, eTag))
-                return StatusCode(StatusCodes.Status304NotModified);
-
-            return Ok(Flags.Flag);
-        }
+        public IActionResult GetFlags() => ReferenceData(FlagNames);
 
         /// <summary>
         /// List competition divisions.
@@ -49,15 +43,10 @@ namespace LongevityWorldCup.Website.Controllers
         [HttpGet("divisions")]
         [ProducesResponseType(typeof(IReadOnlyList<string>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status304NotModified)]
-        public IActionResult GetDivisions()
-        {
-            var eTag = PublicGetCacheHeaders.BuildWeakJsonETag(Divisions.Division);
-            PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.StaticReferenceCacheControl, PublicGetCacheHeaders.StaticReferenceMaxAgeSeconds, eTag);
-            if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, eTag))
-                return StatusCode(StatusCodes.Status304NotModified);
+        public IActionResult GetDivisions() => ReferenceData(DivisionNames);
 
-            return Ok(Divisions.Division);
-        }
+        private IActionResult ReferenceData(PublicJsonSnapshot snapshot) =>
+            snapshot.ToResult(HttpContext, PublicGetCacheHeaders.StaticReferenceCacheControl, PublicGetCacheHeaders.StaticReferenceMaxAgeSeconds);
 
         /// <summary>
         /// List public longevity athlete data.
@@ -70,6 +59,19 @@ namespace LongevityWorldCup.Website.Controllers
         [ProducesResponseType(typeof(IReadOnlyList<PublicAthleteApiDocument>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status304NotModified)]
         public IActionResult GetAthletes() => AthleteSnapshot(_svc.GetAthletesJson());
+
+        [HttpGet("athletes/selected")]
+        [ApiExplorerSettings(IgnoreApi = true)]
+        public IActionResult GetSelectedAthlete(string? name, string? portrait)
+        {
+            if ((name is null) == (portrait is null)) return BadRequest();
+            return AthleteSnapshot(_svc.GetSelectedAthlete(name, portrait));
+        }
+
+        [HttpGet("athlete-comparison")]
+        [ApiExplorerSettings(IgnoreApi = true)]
+        public IActionResult GetAthleteComparison(string name) =>
+            _svc.GetPlayComparison(name) is { } profile ? Ok(profile) : NotFound();
 
         // Kept separate so callers that consume the competition field never rank archived results.
         [HttpGet("archived-athletes")]
@@ -85,16 +87,8 @@ namespace LongevityWorldCup.Website.Controllers
         /// </summary>
         [HttpGet("standings")]
         [ApiExplorerSettings(IgnoreApi = true)]
-        public IActionResult GetStandings([FromServices] PublicStandingsService standings)
-        {
-            var snapshot = standings.Get();
-            var eTag = snapshot.ETag;
-            PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.AthleteSnapshotCacheControl, PublicGetCacheHeaders.AthleteSnapshotMaxAgeSeconds, eTag);
-            if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, eTag))
-                return StatusCode(StatusCodes.Status304NotModified);
-
-            return Ok(snapshot.Rows);
-        }
+        public IActionResult GetStandings([FromServices] PublicStandingsService standings) =>
+            AthleteSnapshot(standings.GetJson());
 
         /// <summary>
         /// Calculate a Pheno Age result.

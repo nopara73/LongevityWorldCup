@@ -118,6 +118,7 @@ interface Window {
     const coldDelay = 520;
     const warmDelay = 60;
     const warmWindow = 700;
+    let inTipGap: ((event: PointerEvent) => boolean) | undefined;
 
     function mountTip(owner: HTMLElement): void {
         // Moving into the tip stays inside the owning preview or modal.
@@ -204,10 +205,19 @@ interface Window {
         const centre = rect.left + rect.width / 2;
         const left = Math.min(Math.max(margin, centre - width / 2), viewportWidth - width - margin);
         const above = bounds.top - gap - height;
-        const fitsAbove = above >= topEdge;
+        // Keep the year buttons above the calendar free for the next click.
+        const railGrid = owner.closest(".event-pulse-rail .event-pulse-grid");
+        const fitsAbove = above >= Math.max(topEdge, railGrid?.getBoundingClientRect().top ?? 0);
         const fitsBelow = bounds.bottom + gap + height <= bottomEdge;
         const placeBelow = !fitsAbove && fitsBelow;
         const top = Math.max(topEdge, Math.min(placeBelow ? bounds.bottom + gap : above, bottomEdge - height));
+        // Remember the path into the tip without measuring during a pointer sweep.
+        const gapTop = placeBelow ? bounds.bottom : top + height;
+        const gapBottom = placeBelow ? top : bounds.top;
+        const gapLeft = Math.min(rect.left, left);
+        const gapRight = Math.max(rect.right, left + width);
+        inTipGap = ({ clientX: x, clientY: y }) => x >= gapLeft - 1 && x <= gapRight + 1
+            && y >= gapTop - 1 && y <= gapBottom + 1;
         tip.dataset.side = placeBelow ? "bottom" : "top";
         tip.style.left = `${Math.round(left)}px`;
         tip.style.top = `${Math.round(top)}px`;
@@ -325,7 +335,7 @@ interface Window {
             && (tip.contains(selection.anchorNode) || tip.contains(selection.focusNode)));
     }
 
-    function leaveTip(): void {
+    function leaveTip(onLeave = hideTip): void {
         if (tipPointerHeld || (tipTouchReading && modality === "touch")) return;
         if (tipHasSelection()) return;
         window.clearTimeout(tipShowTimer);
@@ -333,7 +343,7 @@ interface Window {
         window.clearTimeout(tipHideTimer);
         // A short bridge lets the pointer enter the tooltip itself, including
         // long content with a native scrollbar.
-        tipHideTimer = window.setTimeout(() => hideTip(), 160);
+        tipHideTimer = window.setTimeout(onLeave, 160);
     }
 
     function pointerOver(event: PointerEvent): void {
@@ -353,8 +363,17 @@ interface Window {
             if (tipOwner && !(event.target instanceof Node && tipOwner.contains(event.target))) hideTip();
             return;
         }
-        if (target === tipOwner) { tipSource = "pointer"; adoptTitle(target); return; }
-        scheduleTip(target, coldDelay);
+        if (target === tipOwner) {
+            window.clearTimeout(tipHideTimer);
+            tipSource = "pointer";
+            adoptTitle(target);
+            return;
+        }
+        // A neighbouring button can sit under the gap. Keep the current
+        // description attached until the pointer settles or enters the tip.
+        if (tipOwner && !tip.hidden && inTipGap?.(event)) {
+            leaveTip(() => target.isConnected ? scheduleTip(target, coldDelay) : hideTip());
+        } else scheduleTip(target, coldDelay);
     }
     document.addEventListener("pointerover", pointerOver, { passive: true });
 

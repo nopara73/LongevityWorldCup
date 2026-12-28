@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using LongevityWorldCup.Website.Tools;
 
@@ -29,11 +28,7 @@ public sealed class MastodonAnnouncementService(
             var candidates = athletes.ReadPublishedEvents(() => deliveries.GetPending(SocialDeliveryStore.Mastodon, customOnly, now));
             if (candidates.Count == 0) return;
 
-            var snapshot = athletes.GetAthletesForX();
-            messageComposer.SetAthletesForThreads(snapshot);
-            var names = snapshot.ToDictionary(x => x.Slug, x => x.Name, StringComparer.OrdinalIgnoreCase);
-            string ResolveName(string slug) => names.TryGetValue(slug, out var name) && !string.IsNullOrWhiteSpace(name)
-                ? name : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(slug.Replace('_', ' ').Replace('-', ' '));
+            var directory = athletes.GetSocialDirectory();
 
             foreach (var pending in candidates)
             {
@@ -72,7 +67,7 @@ public sealed class MastodonAnnouncementService(
                     var json = pending.RecordJson;
                     if (json is null)
                     {
-                        var request = await BuildRequestAsync(item, ResolveName, ct);
+                        var request = await BuildRequestAsync(item, directory, ct);
                         if (request is null)
                         {
                             deliveries.Skip(SocialDeliveryStore.Mastodon, item.Id, SocialEventSkipReason.EmptyMessage.ToString(), now);
@@ -107,7 +102,7 @@ public sealed class MastodonAnnouncementService(
         finally { _dispatchGate.Release(); }
     }
 
-    private async Task<MastodonPostRequest?> BuildRequestAsync(EventItem item, Func<string, string> resolveName, CancellationToken ct)
+    private async Task<MastodonPostRequest?> BuildRequestAsync(EventItem item, SocialAthleteDirectory directory, CancellationToken ct)
     {
         string text;
         byte[]? media = null;
@@ -115,13 +110,12 @@ public sealed class MastodonAnnouncementService(
         string? alt = null;
         if (item.Type == EventType.CustomEvent)
         {
-            var plan = CustomEventSocialComposer.BuildPlan(item.Id, item.Text, MastodonPost.MaxCharacters, resolveName,
-                includeEventUrl: item.VisibleOnWebsite, textLength: MastodonPost.Count, truncate: MastodonPost.Truncate);
+            var plan = CustomEventSocialComposer.BuildMastodonPlan(item.Id, item.Text, directory.DisplayName, item.VisibleOnWebsite);
             text = plan.PostText;
             if (string.IsNullOrWhiteSpace(text)) return null;
             if (plan.Mode != CustomEventPostMode.Text)
             {
-                using var stream = await images.RenderToStreamAsync(item.Text, resolveName, ct, useLinkedArtwork: plan.Mode == CustomEventPostMode.Artwork)
+                using var stream = await images.RenderToStreamAsync(item.Text, directory.DisplayName, ct, useLinkedArtwork: plan.Mode == CustomEventPostMode.Artwork)
                     ?? throw new InvalidOperationException("Custom event image rendering is unavailable.");
                 media = stream.ToArray();
                 alt = plan.Mode == CustomEventPostMode.Artwork ? CustomEventArtwork.ForLinkedPage(item.Text)!.AltText : plan.TitleText + "\n\n" + plan.BodyText;
@@ -129,11 +123,11 @@ public sealed class MastodonAnnouncementService(
         }
         else
         {
-            text = messageComposer.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite, resolveName) ?? "";
+            text = messageComposer.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite, directory, directory.DisplayName) ?? "";
             if (string.IsNullOrWhiteSpace(text)) return null;
             if (MastodonPost.Count(text) > MastodonPost.MaxCharacters)
             {
-                using var stream = await images.RenderToStreamAsync(text, resolveName, ct)
+                using var stream = await images.RenderToStreamAsync(text, directory.DisplayName, ct)
                     ?? throw new InvalidOperationException("Announcement image rendering is unavailable.");
                 media = stream.ToArray();
                 alt = text;

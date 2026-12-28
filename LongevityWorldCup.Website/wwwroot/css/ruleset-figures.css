@@ -863,6 +863,16 @@
         transform: translateY(-2px);
     }
 
+    /* Scaling the inline link drops its outlying emblem from touch hit testing
+       between pointerup and click. Press the emblem itself instead. */
+    :root[data-lwc-touch] .rs-track > strong > a[data-lwc-pressed] {
+        scale: none;
+    }
+
+    .rs-track > strong > a[data-lwc-pressed] > .rs-emblem {
+        transform: scale(var(--lwc-motion-press-scale, 0.97));
+    }
+
     .documentation-nav > .rs-return {
         animation: rs-arrive 240ms 120ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)) backwards;
     }

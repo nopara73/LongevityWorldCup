@@ -24,12 +24,12 @@ public sealed class LongevitymaxxingReminderJob(
 
         // Earlier SMTP requests can outlast a stop request or a check-in.
         // Refresh eligibility and links without holding the database across a send.
-        foreach (var queued in _challenge.GetChallengeStartCandidates(now))
+        foreach (var participantId in _challenge.GetChallengeStartQueue(now))
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var start = _challenge.GetChallengeStartCandidates(now, queued.ParticipantId).SingleOrDefault();
+                var start = _challenge.GetChallengeStartCandidates(now, participantId).SingleOrDefault();
                 if (start is null)
                     continue;
 
@@ -43,13 +43,11 @@ public sealed class LongevitymaxxingReminderJob(
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 _logger.LogWarning("Longevitymaxxing challenge start email failed for participant {ParticipantId}. ExceptionType={ExceptionType}",
-                    queued.ParticipantId, ex.GetType().Name);
+                    participantId, ex.GetType().Name);
             }
         }
 
-        _challenge.ApplyDailyReminderStopRules(now);
-
-        foreach (var queued in _challenge.GetDailyReminderQueue(now))
+        foreach (var queued in _challenge.PrepareDailyReminderQueue(now))
         {
             cancellationToken.ThrowIfCancellationRequested();
             try

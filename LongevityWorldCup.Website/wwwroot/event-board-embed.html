@@ -410,8 +410,7 @@
 </script>
 <script>
     (function(){
-        function ready(fn){if(document.readyState!=='loading')fn();else document.addEventListener('DOMContentLoaded',fn)}
-        ready(function(){
+        window.pageReady.then(function(){
             var root=document.getElementById('events-embed-root');
             var lastHeight=-1;
             var postFrame=0;

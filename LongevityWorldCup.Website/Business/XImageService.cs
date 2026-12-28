@@ -32,13 +32,7 @@ public class XImageService
     private readonly AthleteDataService _athletes;
     private readonly ILogger<XImageService> _log;
     private readonly string _logoPath;
-    private readonly string _boldFontPath;
-    private readonly string _regularFontPath;
-    private readonly FontCollection _fonts = new();
-    private readonly object _fontLock = new();
-    private FontFamily? _boldFamily;
-    private FontFamily? _regularFamily;
-    private bool _fontsLoaded;
+    private readonly SocialCardFonts _fonts;
 
     public XImageService(IWebHostEnvironment env, AthleteDataService athletes, ILogger<XImageService> log)
     {
@@ -46,8 +40,7 @@ public class XImageService
         _athletes = athletes;
         _log = log;
         _logoPath = IOPath.Combine(_env.WebRootPath, "assets", "HdLogo.png");
-        _boldFontPath = IOPath.Combine(_env.WebRootPath, "assets", "fonts", "Poppins-Bold.ttf");
-        _regularFontPath = IOPath.Combine(_env.WebRootPath, "assets", "fonts", "Poppins-Regular.ttf");
+        _fonts = new SocialCardFonts(env.WebRootPath);
     }
 
     public async Task<Stream?> BuildNewcomersImageAsync(IReadOnlyList<string>? slugs = null)
@@ -57,15 +50,12 @@ public class XImageService
             return null;
 
         using var image = CreateCanvas(GreenAccent);
-        var fonts = GetFontFamilies();
-        await DrawBrandAsync(image, fonts.Bold);
+        await DrawBrandAsync(image, _fonts.Bold);
 
         image.Mutate(ctx =>
         {
-            var titleFont = ImageTextLayout.FitFontToWidth(fonts.Bold, "New athletes", 70f, 52f, 520f);
             ctx.Fill(ToRgba(GreenAccent, 225), new RectangularPolygon(HeaderX, 138f, 152f, 5f));
-            DrawTextShadow(ctx, "New athletes", titleFont, new PointF(HeaderX, 204f), HorizontalAlignment.Left, 3f);
-            ImageTextLayout.DrawWrappedText(ctx, "New athletes", titleFont, TextColor, new PointF(HeaderX, 204f), 560f, 1, 74f);
+            DrawLabel(ctx, "New athletes", new PointF(HeaderX, 204f), 520f, 70f, 52f, 3f);
 
             FillRoundedRect(ctx, 88f, 312f, 1024f, 196f, 24f, new Rgba32(10, 17, 15, 215));
             ctx.Draw(new Rgba32(255, 255, 255, 28), 1f, new RectangularPolygon(88f, 312f, 1024f, 196f));
@@ -76,7 +66,7 @@ public class XImageService
         const int stripWidth = 1024;
         const int stripHeight = 196;
         var segmentWidth = stripWidth / athletes.Count;
-        var hasLongNames = HasLongNewcomerName(athletes, fonts.Bold);
+        var hasLongNames = HasLongNewcomerName(athletes);
         var portraitSize = athletes.Count >= 4
             ? (hasLongNames ? 112 : 126)
             : (hasLongNames ? 126 : 156);
@@ -106,15 +96,8 @@ public class XImageService
 
             image.Mutate(ctx =>
             {
-                DrawBoundedNameLabel(
-                    ctx,
-                    athlete.Name,
-                    fonts.Bold,
-                    new PointF(nameX, portraitY + (portraitSize / 2f)),
-                    maxNameWidth,
-                    athletes.Count >= 4 ? 28f : 32f,
-                    18f,
-                    maxLines: 2);
+                DrawNewcomerName(ctx, athlete.Name, new PointF(nameX, portraitY + (portraitSize / 2f)),
+                    maxNameWidth, athletes.Count >= 4 ? 28f : 32f);
 
                 if (i < athletes.Count - 1)
                 {
@@ -139,8 +122,7 @@ public class XImageService
 
         var rank = field.Standing(winner.Slug, "ultimate")?.Rank ?? 0;
         using var image = CreateCanvas(GreenAccent);
-        var fonts = GetFontFamilies();
-        await DrawBrandAsync(image, fonts.Bold);
+        await DrawBrandAsync(image, _fonts.Bold);
 
         await DrawPortraitAsync(image, winner.ProfilePath, 112, 184, 404, GreenAccent, 8f);
         await DrawPortraitAsync(image, previous.ProfilePath, 824, 422, 132, FaintTextColor, 4f);
@@ -148,19 +130,11 @@ public class XImageService
         image.Mutate(ctx =>
         {
             var title = rank > 0 ? $"New #{rank}" : "New rank";
-            var titleFont = ImageTextLayout.FitFontToWidth(fonts.Bold, title, 78f, 56f, 420f);
-            var winnerFont = ImageTextLayout.FitFontToWidth(fonts.Bold, winner.Name, 44f, 32f, 420f);
-            var previousFont = ImageTextLayout.FitFontToWidth(fonts.Bold, previous.Name, 30f, 22f, 180f);
 
             ctx.Fill(ToRgba(GreenAccent, 225), new RectangularPolygon(622f, 178f, 152f, 5f));
-            DrawTextShadow(ctx, title, titleFont, new PointF(622f, 248f), HorizontalAlignment.Left, 4f);
-            ImageTextLayout.DrawWrappedText(ctx, title, titleFont, TextColor, new PointF(622f, 248f), 420f, 1, 80f);
-
-            DrawTextShadow(ctx, winner.Name, winnerFont, new PointF(622f, 356f), HorizontalAlignment.Left, 3f);
-            ImageTextLayout.DrawWrappedText(ctx, winner.Name, winnerFont, TextColor, new PointF(622f, 356f), 420f, 1, 52f);
-
-            DrawTextShadow(ctx, previous.Name, previousFont, new PointF(984f, 470f), HorizontalAlignment.Left, 2f);
-            ImageTextLayout.DrawWrappedText(ctx, previous.Name, previousFont, MutedTextColor, new PointF(984f, 470f), 180f, 1, 34f);
+            DrawLabel(ctx, title, new PointF(622f, 248f), 420f, 78f, 56f, 4f);
+            DrawLabel(ctx, winner.Name, new PointF(622f, 356f), 420f, 44f, 32f, 3f);
+            DrawLabel(ctx, previous.Name, new PointF(984f, 470f), 180f, 30f, 22f, 2f, MutedTextColor);
         });
 
         return await SaveToStreamAsync(image);
@@ -182,19 +156,16 @@ public class XImageService
         var reductionValue = reduction is { } years && double.IsFinite(years)
             ? FormatReduction(Math.Round(years, 2)) : "-";
         using var image = CreateCanvas(PinkAccent);
-        var fonts = GetFontFamilies();
-        await DrawBrandAsync(image, fonts.Bold);
+        await DrawBrandAsync(image, _fonts.Bold);
 
         await DrawPortraitAsync(image, athlete.ProfilePath, 104, 202, 260, PinkAccent, 6f);
 
         image.Mutate(ctx =>
         {
-            var titleFont = ImageTextLayout.FitFontToWidth(fonts.Bold, athlete.Name, 66f, 42f, 620f);
-            var valueFont = fonts.Bold.CreateFont(42f, FontStyle.Bold);
-            var labelFont = fonts.Regular.CreateFont(28f, FontStyle.Regular);
+            var valueFont = _fonts.Bold.CreateFont(42f, FontStyle.Bold);
+            var labelFont = _fonts.Regular.CreateFont(28f, FontStyle.Regular);
 
-            DrawTextShadow(ctx, athlete.Name, titleFont, new PointF(454f, 188f), HorizontalAlignment.Left, 3f);
-            ImageTextLayout.DrawWrappedText(ctx, athlete.Name, titleFont, TextColor, new PointF(454f, 188f), 620f, 1, 72f);
+            DrawLabel(ctx, athlete.Name, new PointF(454f, 188f), 620f, 66f, 42f, 3f);
             DrawScoreboardMetricRow(ctx, rankValue, "Current rank", valueFont, labelFont, PinkAccent, 454f, 318f, 574f, 82f);
             DrawScoreboardMetricRow(ctx, reductionValue, "Age Reduction", valueFont, labelFont, GreenAccent, 454f, 422f, 574f, 82f);
         });
@@ -209,15 +180,12 @@ public class XImageService
             return null;
 
         using var image = CreateCanvas(CyanAccent);
-        var fonts = GetFontFamilies();
-        await DrawBrandAsync(image, fonts.Bold);
+        await DrawBrandAsync(image, _fonts.Bold);
 
         image.Mutate(ctx =>
         {
-            var titleFont = fonts.Bold.CreateFont(58f, FontStyle.Bold);
             ctx.Fill(ToRgba(CyanAccent, 225), new RectangularPolygon(HeaderX, 136f, 150f, 5f));
-            DrawTextShadow(ctx, "Top 3", titleFont, new PointF(HeaderX, 164f), HorizontalAlignment.Left, 3f);
-            ImageTextLayout.DrawWrappedText(ctx, "Top 3", titleFont, TextColor, new PointF(HeaderX, 164f), 240f, 1, 64f);
+            DrawLabel(ctx, "Top 3", new PointF(HeaderX, 164f), 240f, 58f, 58f, 3f);
         });
 
         var rows = new[]
@@ -252,8 +220,7 @@ public class XImageService
 
             image.Mutate(ctx =>
             {
-                var rankFont = fonts.Bold.CreateFont(i == 0 ? 34f : 30f, FontStyle.Bold);
-                var nameFont = ImageTextLayout.FitFontToWidth(fonts.Bold, athlete.Name, i == 0 ? 36f : 30f, 22f, row.Width - 350f);
+                var rankFont = _fonts.Bold.CreateFont(i == 0 ? 34f : 30f, FontStyle.Bold);
 
                 ctx.DrawText(new RichTextOptions(rankFont)
                 {
@@ -262,8 +229,8 @@ public class XImageService
                     VerticalAlignment = VerticalAlignment.Top
                 }, $"#{row.Rank}", accent);
 
-                DrawTextShadow(ctx, athlete.Name, nameFont, new PointF(row.X + 246f, row.Y + 22f), HorizontalAlignment.Left, 2f);
-                ImageTextLayout.DrawWrappedText(ctx, athlete.Name, nameFont, i == 0 ? TextColor : MutedTextColor, new PointF(row.X + 246f, row.Y + 22f), row.Width - 350f, 1, 36f);
+                DrawLabel(ctx, athlete.Name, new PointF(row.X + 246f, row.Y + 22f), row.Width - 350f,
+                    i == 0 ? 36f : 30f, 22f, 2f, i == 0 ? TextColor : MutedTextColor);
             });
         }
 
@@ -345,42 +312,6 @@ public class XImageService
         });
     }
 
-    private static void DrawTitleBlock(
-        Image<Rgba32> image,
-        (FontFamily Bold, FontFamily Regular) fonts,
-        string kicker,
-        string title,
-        string subtitle,
-        Color accent)
-    {
-        var kickerFont = fonts.Bold.CreateFont(24f, FontStyle.Bold);
-        var titleFont = ImageTextLayout.FitFontToWidth(fonts.Bold, title, 58f, 42f, 720f);
-        var subtitleFont = fonts.Regular.CreateFont(28f, FontStyle.Regular);
-        var hasKicker = !string.IsNullOrWhiteSpace(kicker);
-        var hasSubtitle = !string.IsNullOrWhiteSpace(subtitle);
-        var titleY = hasKicker ? 184f : 118f;
-        var ruleY = hasKicker ? 165f : 96f;
-
-        image.Mutate(ctx =>
-        {
-            if (hasKicker)
-            {
-                ctx.DrawText(new RichTextOptions(kickerFont)
-                {
-                    Origin = new PointF(HeaderX, 108f),
-                    HorizontalAlignment = HorizontalAlignment.Left,
-                    VerticalAlignment = VerticalAlignment.Top
-                }, kicker.ToUpperInvariant(), accent);
-            }
-
-            ctx.Fill(ToRgba(accent, 225), new RectangularPolygon(HeaderX, ruleY, 150f, 5f));
-            DrawTextShadow(ctx, title, titleFont, new PointF(HeaderX, titleY), HorizontalAlignment.Left, 3f);
-            ImageTextLayout.DrawWrappedText(ctx, title, titleFont, TextColor, new PointF(HeaderX, titleY), 760f, 1, 64f);
-            if (hasSubtitle)
-                ImageTextLayout.DrawWrappedText(ctx, subtitle, subtitleFont, MutedTextColor, new PointF(HeaderX, titleY + 62f), 760f, 1, 38f);
-        });
-    }
-
     private async Task DrawPortraitAsync(Image<Rgba32> image, string path, int x, int y, int size, Color accent, float strokeWidth)
     {
         try
@@ -447,7 +378,7 @@ public class XImageService
         }
     }
 
-    private static void DrawScoreboardMetricRow(
+    private void DrawScoreboardMetricRow(
         IImageProcessingContext ctx,
         string value,
         string label,
@@ -467,13 +398,7 @@ public class XImageService
             ? ImageTextLayout.FitFontToWidth(valueFont.Family, value, valueFont.Size, 24f, 140f)
             : valueFont;
 
-        DrawTextShadow(ctx, value, valueFontToUse, new PointF(x + 48f, y + 16f), HorizontalAlignment.Left, 2f);
-        ctx.DrawText(new RichTextOptions(valueFontToUse)
-        {
-            Origin = new PointF(x + 48f, y + 16f),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top
-        }, value, accent);
+        DrawWithShadow(ctx, value, valueFontToUse, new PointF(x + 48f, y + 16f), accent, 2f);
 
         ctx.DrawText(new RichTextOptions(labelFont)
         {
@@ -483,174 +408,52 @@ public class XImageService
         }, label, MutedTextColor);
     }
 
-    private static void DrawCenteredLabel(
-        Image<Rgba32> image,
-        string text,
-        FontFamily boldFamily,
-        float centerX,
-        float topY,
-        float maxWidth,
-        float startSize,
-        Color? color = null)
+    private void DrawNewcomerName(IImageProcessingContext ctx, string name, PointF leftCenter, float width, float startSize)
     {
-        if (string.IsNullOrWhiteSpace(text))
-            return;
-
-        var font = ImageTextLayout.FitFontToWidth(boldFamily, text, startSize, 18f, maxWidth);
-        image.Mutate(ctx =>
+        const float minSize = 18f;
+        var font = ImageTextLayout.FitFontToWidth(_fonts.Bold, name, startSize, minSize, width, 1f, _fonts.Fallbacks);
+        if (TextMeasurer.MeasureSize(name, _fonts.Text(font)).Width <= width)
         {
-            DrawTextShadow(ctx, text, font, new PointF(centerX, topY + 4f), HorizontalAlignment.Center, 2f);
-            ctx.DrawText(new RichTextOptions(font)
-            {
-                Origin = new PointF(centerX, topY + 4f),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Top
-            }, text, color ?? TextColor);
-        });
-    }
-
-    private static void DrawBoundedNameLabel(
-        IImageProcessingContext ctx,
-        string text,
-        FontFamily family,
-        PointF leftCenter,
-        float maxWidth,
-        float startSize,
-        float minSize,
-        int maxLines)
-    {
-        if (string.IsNullOrWhiteSpace(text) || maxWidth <= 0 || maxLines <= 0)
-            return;
-
-        Font font;
-        IReadOnlyList<string> lines;
-        for (var singleLineSize = startSize; singleLineSize >= minSize; singleLineSize -= 1f)
-        {
-            var singleLineFont = family.CreateFont(singleLineSize, FontStyle.Bold);
-            if (TextMeasurer.MeasureSize(text, new RichTextOptions(singleLineFont)).Width > maxWidth)
-                continue;
-
-            font = singleLineFont;
-            lines = [text];
-            DrawBoundedNameLines(ctx, lines, font, leftCenter, TextColor);
+            DrawWithShadow(ctx, name, font, new PointF(leftCenter.X, leftCenter.Y - font.Size / 2f), TextColor, 2f);
             return;
         }
 
-        var size = startSize;
-        while (true)
+        // Try two lines before shortening a name. Keep words together where
+        // possible, including when the first line ends just before a space.
+        var firstSpace = name.IndexOf(' ');
+        for (var size = startSize; ; size--)
         {
-            font = family.CreateFont(size, FontStyle.Bold);
-            var wrapped = WrapTextStrict(text, font, maxWidth, maxLines);
-            lines = wrapped.Lines;
-            if (!wrapped.Truncated || size <= minSize)
-                break;
-            size -= 1f;
-        }
-
-        DrawBoundedNameLines(ctx, lines, font, leftCenter, TextColor);
-    }
-
-    private static void DrawBoundedNameLines(
-        IImageProcessingContext ctx,
-        IReadOnlyList<string> lines,
-        Font font,
-        PointF leftCenter,
-        Color color)
-    {
-        var lineHeight = MathF.Ceiling(font.Size * 1.08f);
-        var totalHeight = (lineHeight * lines.Count) - MathF.Max(0f, lineHeight - font.Size);
-        var y = leftCenter.Y - (totalHeight / 2f);
-        foreach (var line in lines)
-        {
-            DrawTextShadow(ctx, line, font, new PointF(leftCenter.X, y), HorizontalAlignment.Left, 2f);
-            ctx.DrawText(new RichTextOptions(font)
+            font = _fonts.Bold.CreateFont(size, FontStyle.Bold);
+            var options = _fonts.Text(font);
+            var prefix = ImageTextLayout.FittingPrefix(name, options, width);
+            var split = prefix.Length;
+            if (firstSpace > split)
             {
-                Origin = new PointF(leftCenter.X, y),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Top
-            }, line, color);
-            y += lineHeight;
-        }
-    }
-
-    private static bool HasLongNewcomerName(IReadOnlyList<AthletePortrait> athletes, FontFamily family)
-    {
-        var probeFont = family.CreateFont(24f, FontStyle.Bold);
-        return athletes.Any(a => TextMeasurer.MeasureSize(a.Name, new RichTextOptions(probeFont)).Width > 170f);
-    }
-
-    private static WrappedText WrapTextStrict(string text, Font font, float maxWidth, int maxLines)
-    {
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var lines = new List<string>();
-        var current = "";
-        var truncated = false;
-
-        for (var index = 0; index < words.Length; index++)
-        {
-            var word = words[index];
-            var candidate = string.IsNullOrWhiteSpace(current) ? word : $"{current} {word}";
-            if (TextMeasurer.MeasureSize(candidate, new RichTextOptions(font)).Width <= maxWidth)
+                if (size > minSize) continue;
+                split = firstSpace;
+            }
+            else if (firstSpace >= 0 && split < name.Length && !char.IsWhiteSpace(name[split]))
             {
-                current = candidate;
+                split = prefix.LastIndexOf(' ');
+            }
+            var rest = name[split..].TrimStart();
+            if (size > minSize && TextMeasurer.MeasureSize(rest, options).Width > width)
                 continue;
-            }
 
-            if (!string.IsNullOrWhiteSpace(current))
-            {
-                lines.Add(current);
-                current = "";
-                if (lines.Count >= maxLines)
-                {
-                    truncated = true;
-                    lines[^1] = AppendEllipsisToWidth(lines[^1], font, maxWidth);
-                    return new WrappedText(lines, truncated);
-                }
-
-                index--;
-                continue;
-            }
-
-            lines.Add(ImageTextLayout.EllipsizeToWidth(word, font, maxWidth));
-            truncated = true;
-            if (lines.Count >= maxLines)
-                return new WrappedText(lines, truncated);
+            var lineHeight = MathF.Ceiling(font.Size * 1.08f);
+            var y = leftCenter.Y - (lineHeight + font.Size) / 2f;
+            var first = ImageTextLayout.EllipsizeToWidth(name[..split], font, width, _fonts.Fallbacks);
+            DrawWithShadow(ctx, first, font, new PointF(leftCenter.X, y), TextColor, 2f);
+            var second = ImageTextLayout.EllipsizeToWidth(rest, font, width, _fonts.Fallbacks);
+            DrawWithShadow(ctx, second, font, new PointF(leftCenter.X, y + lineHeight), TextColor, 2f);
+            return;
         }
-
-        if (!string.IsNullOrWhiteSpace(current))
-            lines.Add(current);
-
-        if (lines.Count > maxLines)
-        {
-            truncated = true;
-            lines = lines.Take(maxLines).ToList();
-            lines[^1] = AppendEllipsisToWidth(lines[^1], font, maxWidth);
-        }
-
-        if (lines.Count == maxLines && words.Length > 0)
-        {
-            var consumed = string.Join(" ", lines).Length;
-            if (consumed < text.Trim().Length)
-            {
-                truncated = true;
-                lines[^1] = AppendEllipsisToWidth(lines[^1], font, maxWidth);
-            }
-        }
-
-        return new WrappedText(lines, truncated);
     }
 
-    private static string AppendEllipsisToWidth(string text, Font font, float maxWidth)
+    private bool HasLongNewcomerName(IReadOnlyList<AthletePortrait> athletes)
     {
-        const string ellipsis = "...";
-        var trimmed = text.TrimEnd();
-        while (trimmed.Length > 0 &&
-               TextMeasurer.MeasureSize(trimmed + ellipsis, new RichTextOptions(font)).Width > maxWidth)
-        {
-            trimmed = trimmed[..^1].TrimEnd();
-        }
-
-        return string.IsNullOrWhiteSpace(trimmed) ? ellipsis : trimmed + ellipsis;
+        var options = _fonts.Text(_fonts.Bold.CreateFont(24f, FontStyle.Bold));
+        return athletes.Any(a => TextMeasurer.MeasureSize(a.Name, options).Width > 170f);
     }
 
     private static void ClipRoundedRectangle(Image<Rgba32> image, float radius)
@@ -740,22 +543,6 @@ public class XImageService
         {
             ctx.Fill(new Rgba32(0, 0, 0, 74), new RectangularPolygon(0, 0, CanvasWidth, 72f));
         });
-    }
-
-    private (FontFamily Bold, FontFamily Regular) GetFontFamilies()
-    {
-        lock (_fontLock)
-        {
-            if (_fontsLoaded && _boldFamily is not null && _regularFamily is not null)
-                return (_boldFamily.Value, _regularFamily.Value);
-
-            var bold = _fonts.Add(_boldFontPath);
-            var regular = _fonts.Add(_regularFontPath);
-            _boldFamily = bold;
-            _regularFamily = regular;
-            _fontsLoaded = true;
-            return (bold, regular);
-        }
     }
 
     private IReadOnlyList<AthletePortrait> GetPortraits(IReadOnlyList<string> slugs, int limit)
@@ -911,20 +698,18 @@ public class XImageService
         return units * pixelSize;
     }
 
-    private static void DrawTextShadow(
-        IImageProcessingContext ctx,
-        string text,
-        Font font,
-        PointF origin,
-        HorizontalAlignment alignment,
-        float offset)
+    private void DrawLabel(IImageProcessingContext ctx, string text, PointF origin,
+        float maxWidth, float startSize, float minSize, float shadowOffset, Color? color = null)
     {
-        ctx.DrawText(new RichTextOptions(font)
-        {
-            Origin = new PointF(origin.X, origin.Y + offset),
-            HorizontalAlignment = alignment,
-            VerticalAlignment = VerticalAlignment.Top
-        }, text, ShadowColor);
+        var font = ImageTextLayout.FitFontToWidth(_fonts.Bold, text, startSize, minSize, maxWidth, fallbackFonts: _fonts.Fallbacks);
+        var label = ImageTextLayout.EllipsizeToWidth(text, font, maxWidth, _fonts.Fallbacks);
+        DrawWithShadow(ctx, label, font, origin, color ?? TextColor, shadowOffset);
+    }
+
+    private void DrawWithShadow(IImageProcessingContext ctx, string text, Font font, PointF origin, Color color, float offset)
+    {
+        ctx.DrawText(_fonts.Text(font, new PointF(origin.X, origin.Y + offset)), text, ShadowColor);
+        ctx.DrawText(_fonts.Text(font, origin), text, color);
     }
 
     private static int Lerp(byte a, byte b, float t)
@@ -939,6 +724,5 @@ public class XImageService
     }
 
     private sealed record AthletePortrait(string Slug, string Name, string ProfilePath);
-    private sealed record WrappedText(IReadOnlyList<string> Lines, bool Truncated);
     private readonly record struct LeaderboardRow(int Rank, int X, int Y, int Width, int Height, int PortraitSize);
 }

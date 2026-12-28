@@ -131,6 +131,7 @@ public sealed class EditProfileApplyFamilyBrowserTests(
     [InlineData(1366, 768, true)]
     [InlineData(390, 844, false)]
     [InlineData(360, 740, true)]
+    [InlineData(720, 700, false)]
     public async Task DockedBand_StaysOnTheCardsColumn_AndLinesUpWithTheFields(int width, int height, bool dark)
     {
         await using var context = await CreateContextAsync(width, height, dark);

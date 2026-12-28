@@ -1,4 +1,3 @@
-using System.Globalization;
 using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
@@ -9,8 +8,7 @@ public class FacebookEventService
     private readonly ILogger<FacebookEventService> _log;
     private readonly CustomEventImageService _customEventImages;
     private readonly ThreadsEventService? _messageComposer;
-    private readonly object _lockObj = new();
-    private Dictionary<string, AthleteForX> _bySlug = new(StringComparer.OrdinalIgnoreCase);
+    private volatile SocialAthleteDirectory _directory = SocialAthleteDirectory.Empty;
 
     public FacebookEventService(FacebookApiClient facebook, ILogger<FacebookEventService> log, CustomEventImageService customEventImages,
         ThreadsEventService? messageComposer = null)
@@ -24,18 +22,10 @@ public class FacebookEventService
     public bool IsConfigured => _facebook.IsConfigured;
 
     public void SetAthletesForFacebook(IReadOnlyList<AthleteForX> items)
-    {
-        var map = new Dictionary<string, AthleteForX>(StringComparer.OrdinalIgnoreCase);
-        foreach (var i in items)
-        {
-            if (!string.IsNullOrWhiteSpace(i.Slug))
-                map[i.Slug] = i;
-        }
+        => SetDirectory(new(items));
 
-        lock (_lockObj)
-            _bySlug = map;
-        _messageComposer?.SetAthletesForThreads(items);
-    }
+    internal void SetDirectory(SocialAthleteDirectory directory)
+        => _directory = directory;
 
     public async Task SendAsync(string text)
     {
@@ -76,7 +66,8 @@ public class FacebookEventService
             return false;
         }
 
-        var plan = CustomEventSocialComposer.BuildPlan(eventId, rawText, 63206, ResolveMention, includeEventUrl: visibleOnWebsite);
+        var directory = _directory;
+        var plan = CustomEventSocialComposer.BuildPlan(eventId, rawText, FacebookApiClient.MaxTextLength, directory.DisplayName, visibleOnWebsite);
         _log.LogInformation(
             "Facebook custom event plan for event {EventId}: mode {Mode}, visibleOnWebsite {VisibleOnWebsite}, postLength {PostLength}, titleLength {TitleLength}, bodyLength {BodyLength}",
             eventId,
@@ -95,7 +86,7 @@ public class FacebookEventService
             return false;
         }
 
-        var imageAsset = await _customEventImages.RenderAsync(eventId, rawText, ResolveMention, useLinkedArtwork: plan.Mode == CustomEventPostMode.Artwork);
+        var imageAsset = await _customEventImages.RenderAsync(eventId, rawText, directory.DisplayName, useLinkedArtwork: plan.Mode == CustomEventPostMode.Artwork);
         if (imageAsset is null)
         {
             _log.LogWarning("Facebook custom event image render returned no asset for event {EventId}.", eventId);
@@ -121,11 +112,12 @@ public class FacebookEventService
         if (type == EventType.DonationReceived)
             return DonationReceivedPost.BuildText(rawText, visibleOnWebsite ? eventId : null);
 
+        var directory = _directory;
         if (type != EventType.CustomEvent || string.IsNullOrWhiteSpace(eventId))
             return type == EventType.CustomEvent ? null
-                : _messageComposer?.TryBuildMessage(type, rawText, eventId, visibleOnWebsite, ResolveMention);
+                : _messageComposer?.TryBuildMessage(type, rawText, eventId, visibleOnWebsite, directory, directory.DisplayName);
 
-        return CustomEventSocialComposer.BuildPlan(eventId, rawText, 63206, ResolveMention, includeEventUrl: visibleOnWebsite).PostText;
+        return CustomEventSocialComposer.BuildPlan(eventId, rawText, FacebookApiClient.MaxTextLength, directory.DisplayName, visibleOnWebsite).PostText;
     }
 
     public string? TryBuildFillerMessage(FillerType fillerType, string payloadText)
@@ -147,26 +139,5 @@ public class FacebookEventService
         return null;
     }
 
-    public string SlugToName(string slug)
-    {
-        lock (_lockObj)
-        {
-            if (_bySlug.TryGetValue(slug, out var a) && !string.IsNullOrWhiteSpace(a.Name))
-                return a.Name;
-        }
-
-        var spaced = slug.Replace('_', '-').Replace('-', ' ');
-        return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(spaced);
-    }
-
-    private string ResolveMention(string slug)
-    {
-        lock (_lockObj)
-        {
-            if (_bySlug.TryGetValue(slug, out var athlete) && !string.IsNullOrWhiteSpace(athlete.Name))
-                return athlete.Name;
-        }
-
-        return SlugToName(slug);
-    }
+    public string SlugToName(string slug) => _directory.DisplayName(slug);
 }

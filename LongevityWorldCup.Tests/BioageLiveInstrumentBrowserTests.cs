@@ -1103,13 +1103,10 @@ public sealed class BioageLiveInstrumentBrowserTests(
         var result = page.Locator(".bioageform.show");
         await albumin.FillAsync("");
         await Assertions.Expect(result).ToHaveCountAsync(0);
-        if (width == 390)
-        {
-            var last = page.Locator(".biomarker-card input").Last;
-            await last.PressAsync("Enter");
-            await Assertions.Expect(albumin).ToBeFocusedAsync();
-            await Assertions.Expect(albumin).ToHaveAttributeAsync("enterkeyhint", "done");
-        }
+        var last = page.Locator(".biomarker-card input").Last;
+        await last.PressAsync("Enter");
+        await Assertions.Expect(albumin).ToBeFocusedAsync();
+        await Assertions.Expect(albumin).ToHaveAttributeAsync("enterkeyhint", "done");
         await WaitForManagedActionStacksSettledAsync(page);
         var top = await page.EvaluateAsync<double>("scrollY");
         await albumin.PressSequentiallyAsync("45");

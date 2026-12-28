@@ -133,6 +133,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddRateLimiter(options =>
             {
                 options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+                SubmissionLimits.Register(options);
                 options.AddPolicy(WebPushTransport.RateLimitPolicy, context =>
                     !HttpMethods.IsPost(context.Request.Method) ? RateLimitPartition.GetNoLimiter("web-push-read") :
                     RateLimitPartition.GetFixedWindowLimiter(ClientIdentifier.From(context), _ => new FixedWindowRateLimiterOptions
@@ -286,10 +287,10 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<ILoggerProvider>(_ => new SlackErrorLoggerProvider(appConfig.SlackErrorWebhookUrl));
             // Webhook paths, invoice IDs and profile hashes identify private requests.
             // Credentials and POST bodies must stay with the configured provider.
-            static void ConfigurePrivateClient(IHttpClientBuilder client, bool allowRedirects = false) =>
+            static void ConfigurePrivateClient(IHttpClientBuilder client) =>
                 client.RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
                 {
-                    AllowAutoRedirect = allowRedirects,
+                    AllowAutoRedirect = false,
                     UseCookies = false,
                     ActivityHeadersPropagator = null
                 });
@@ -347,8 +348,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<ThreadsFillerPostLogService>();
             builder.Services.AddSingleton<FacebookFillerPostLogService>();
             builder.Services.AddSingleton<ILongevitymaxxingEmailSender, SmtpLongevitymaxxingEmailSender>();
-            // Gravatar can redirect the public picture to its CDN.
-            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(LongevitymaxxingChallengeService)), allowRedirects: true);
+            ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(LongevitymaxxingChallengeService)));
             builder.Services.AddSingleton<LongevitymaxxingChallengeService>();
             ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(BtcpayInvoiceClient)));
             builder.Services.AddSingleton<IBtcpayInvoiceClient, BtcpayInvoiceClient>();
@@ -425,7 +425,10 @@ namespace LongevityWorldCup.Website
             app.UseForwardedHeaders();
             if (!app.Environment.IsDevelopment())
             {
-                app.UseExceptionHandler("/Home/Error");
+                // Return an error directly. Re-executing a missing MVC route
+                // replaces the original failure with the site's HTML 404.
+                app.UseExceptionHandler(error => error.Run(context =>
+                    Results.Problem(statusCode: StatusCodes.Status500InternalServerError).ExecuteAsync(context)));
                 app.UseHsts();
             }
 
@@ -452,6 +455,7 @@ namespace LongevityWorldCup.Website
 
             // Keep limiter rejections outside status-code re-execution so a
             // deliberate 429 cannot be transformed into the static 404 flow.
+            app.UseMiddleware<SubmissionLimits>();
             app.UseRateLimiter();
             app.UseWorldCupPlugin();
 
@@ -461,7 +465,19 @@ namespace LongevityWorldCup.Website
             // other deliberate error status) into a missing error-template 404.
             app.Use(async (context, next) =>
             {
-                await next(context);
+                try
+                {
+                    await next(context);
+                }
+                catch (BadHttpRequestException ex) when (!context.Response.HasStarted && ex.StatusCode is >= 400 and < 500)
+                {
+                    // The server can reject a body while MVC is reading it.
+                    // Preserve the client error without echoing request details.
+                    context.Response.Clear();
+                    context.Response.StatusCode = ex.StatusCode;
+                    context.Response.Headers.CacheControl = "no-store";
+                }
+
                 if (context.Response.StatusCode >= 400 && context.Response.StatusCode != StatusCodes.Status404NotFound
                     && context.Features.Get<Microsoft.AspNetCore.Diagnostics.IStatusCodePagesFeature>() is { } statusCodePages)
                     statusCodePages.Enabled = false;

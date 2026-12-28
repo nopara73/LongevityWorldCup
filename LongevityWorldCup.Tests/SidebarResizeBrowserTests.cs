@@ -31,6 +31,7 @@ public sealed class SidebarResizeBrowserTests(PlaywrightBrowserFixture browserFi
     [Theory]
     [InlineData(1440, 900, 1440, 410)]
     [InlineData(390, 844, 1240, 710)]
+    [InlineData(390, 844, 320, 420)]
     [InlineData(390, 844, 390, 378)]
     public async Task FilterResize_KeepsTheWholeFocusedFlagInView(int width, int height, int nextWidth, int nextHeight)
     {
@@ -48,10 +49,21 @@ public sealed class SidebarResizeBrowserTests(PlaywrightBrowserFixture browserFi
         await Assertions.Expect(flag).ToBeFocusedAsync();
         await Assertions.Expect(label).ToBeInViewportAsync(new() { Ratio = 0.99f });
         Assert.True(await page.Locator("#flag-filter-section ul").EvaluateAsync<bool>("list => list.scrollWidth <= list.clientWidth + 1"));
-        if (nextWidth == 390)
+        if (nextWidth <= 390)
             Assert.Equal(initialY, await page.EvaluateAsync<double>("scrollY"));
         await page.Keyboard.PressAsync("Shift+Tab");
-        await Assertions.Expect(page.Locator("#flag-filter-section label:visible").Nth(-2)).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        var previous = page.Locator("#flag-filter-section label:visible").Nth(-2);
+        await Assertions.Expect(previous).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        if (nextWidth == 320)
+        {
+            await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+            await page.SetViewportSizeAsync(844, 340);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(previous).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            await page.Keyboard.PressAsync("Space");
+            await Assertions.Expect(previous.Locator("input")).ToBeCheckedAsync();
+            await Assertions.Expect(previous).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        }
         await page.Keyboard.PressAsync("Tab");
         await Assertions.Expect(flag).ToBeFocusedAsync();
         await Assertions.Expect(label).ToBeInViewportAsync(new() { Ratio = 0.99f });
@@ -109,6 +121,9 @@ public sealed class SidebarResizeBrowserTests(PlaywrightBrowserFixture browserFi
         var list = page.Locator(".sidebar-filter-list");
         await list.EvaluateAsync("list => list.scrollTop = 0");
         await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 378);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.Equal(0, await list.EvaluateAsync<int>("list => list.scrollTop"));
+        await page.SetViewportSizeAsync(320, 420);
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         Assert.Equal(0, await list.EvaluateAsync<int>("list => list.scrollTop"));
         await page.Keyboard.PressAsync("Shift+Tab");

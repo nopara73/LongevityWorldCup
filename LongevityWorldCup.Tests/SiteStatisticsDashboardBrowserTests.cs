@@ -431,14 +431,17 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     public async Task Dashboard_SampleLinksKeepTheOtherChoicesAndFiltersReleaseAnExcludedSession()
     {
         using var client = new HttpClient { BaseAddress = App.BaseAddress };
-        await PostEventAsync(client, "onboarding_entry_viewed", "onboarding", "join-session", "/join", "join_game", "viewed");
+        await PostEventAsync(client, "onboarding_entry_viewed", "onboarding", "join-session", "/join", "join_game", "viewed", durationMs: 0);
         await PostEventAsync(client, "onboarding_page_viewed", "pheno", "calculator-session", "/pheno-age", "calculator", "viewed");
-        await PostEventAsync(client, "calculator_started", "pheno", "calculator-session", "/pheno-age", "calculator", "started");
+        await PostEventAsync(client, "calculator_started", "pheno", "calculator-session", "/pheno-age", "calculator", "started", durationMs: 820);
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), AcceptDownloads = true });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/internal/site-statistics.html?tab=Source+Quality");
+        var median = page.Locator("#drilldownSummary .summary-item").Filter(new() { HasText = "Median duration" }).Locator("strong");
+        await Assertions.Expect(median).ToHaveTextAsync("410ms");
         await page.Locator("#outcomeStrip").GetByText("Page views", new() { Exact = true }).ClickAsync();
+        await Assertions.Expect(median).ToHaveTextAsync("0ms");
         var samples = page.Locator("#eventSamples .sample-row");
         await samples.Filter(new() { HasText = "onboarding_entry_viewed" }).ClickAsync();
 
@@ -457,6 +460,7 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await page.Locator("#statsFlow").SelectOptionAsync("pheno");
         await Assertions.Expect(page.Locator("#statsExport")).ToBeEnabledAsync();
         Assert.DoesNotContain("session=", page.Url);
+        await Assertions.Expect(median).ToHaveTextAsync("-");
         await Assertions.Expect(samples).ToContainTextAsync("onboarding_page_viewed");
         await Assertions.Expect(page.Locator("#sessionTimeline")).ToContainTextAsync("calculator_started");
         Assert.Equal("onboarding_page_viewed", await ExportSingleEventAsync());
@@ -760,6 +764,16 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         Assert.Contains(paginationRequests, url => url.Contains("cursor=previous-cursor", StringComparison.Ordinal));
         Assert.Contains(paginationRequests, url => url.Contains("fromUtc=2026-08-08", StringComparison.Ordinal));
         Assert.Contains(paginationRequests, url => url.Contains("fromUtc=2026-08-01", StringComparison.Ordinal));
+
+        // Reopen diagnostics before the reset's overview request can return.
+        await page.EvaluateAsync("""
+            () => {
+                document.getElementById("statsReset").click();
+                document.querySelector('#statsTabs [data-tab="Onboarding Diagnostics"]').click();
+            }
+            """);
+        await Assertions.Expect(page.Locator("#statsStatus")).ToContainTextAsync("2 current and 2 previous redacted events");
+        Assert.Equal(4, paginationRequests.Count);
         Assert.Empty(errors);
     }
 
@@ -888,15 +902,14 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         const string continuationPath = "/api/site-statistics/dashboard/events?";
         try
         {
-            await page.RunAndWaitForRequestAsync(() => export.ClickAsync(),
+            var continuation = await page.RunAndWaitForRequestAsync(() => export.ClickAsync(),
                 request => request.Url.Contains(continuationPath, StringComparison.Ordinal));
 
             await page.Locator("#statsRange").SelectOptionAsync("30d");
             await Assertions.Expect(status).ToContainTextAsync("Updated ");
-            var continuation = page.WaitForResponseAsync(response => response.Url.Contains(continuationPath, StringComparison.Ordinal));
             releaseContinuation.SetResult();
-            await (await continuation).FinishedAsync();
-            await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+            Assert.Null(await continuation.ResponseAsync());
+            Assert.NotNull(continuation.Failure);
 
             var download = await page.RunAndWaitForDownloadAsync(() => export.ClickAsync());
             var records = await File.ReadAllLinesAsync((await download.PathAsync())!);
@@ -1021,7 +1034,8 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         string outcome,
         Dictionary<string, JsonElement>? metadata = null,
         string? errorCode = null,
-        string? step = null)
+        string? step = null,
+        long? durationMs = null)
     {
         using var response = await client.PostAsync(
             "/api/site-statistics/event",
@@ -1035,6 +1049,7 @@ public sealed class SiteStatisticsDashboardBrowserTests(
                 Step = step,
                 Outcome = outcome,
                 ErrorCode = errorCode,
+                DurationMs = durationMs,
                 DeviceClass = "desktop",
                 BrowserFamily = "Chromium",
                 Source = "direct",

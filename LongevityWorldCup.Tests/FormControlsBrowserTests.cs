@@ -163,6 +163,20 @@ public sealed class FormControlsBrowserTests(PlaywrightBrowserFixture browserFix
         await page.Locator("label.check").Filter(new() { Has = toggle }).ClickAsync();
         await Assertions.Expect(toggle).ToBeCheckedAsync();
         Assert.False(await page.EvaluateAsync<bool>("() => Boolean(window.LwcFormControls)"));
+
+        await page.Locator("#sendInstagram").FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await page.SetViewportSizeAsync(320, 410);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(page.Locator("#sendTelegram")).ToBeFocusedAsync();
+        var last = page.Locator("label.check").Last;
+        await Assertions.Expect(last).ToBeInViewportAsync(new() { Ratio = 1 });
+        await page.EvaluateAsync("window.scrollTo(0, 0)");
+        await toggle.FocusAsync();
+        var count = await page.Locator("label.check").CountAsync();
+        for (var i = 1; i < count; i++) await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#sendTelegram")).ToBeFocusedAsync();
+        await Assertions.Expect(last).ToBeInViewportAsync(new() { Ratio = 1 });
     }
 
     [Theory]
