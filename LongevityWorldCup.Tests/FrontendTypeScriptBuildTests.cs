@@ -35,6 +35,7 @@ public sealed class FrontendTypeScriptBuildTests
         "lmx-discussion",
         "longevitymaxxing",
         "media-kit-feel",
+        "page-ready",
         "play-arena",
         "pointer",
         "motion",

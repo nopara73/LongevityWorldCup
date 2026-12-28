@@ -171,8 +171,10 @@ public sealed class PlayAthleteFlowBrowserTests(
         Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('selectedAthlete')"));
     }
 
-    [Fact]
-    public async Task RememberedAthlete_LateDirectoryRejectsAnObsoleteSessionPreview()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RememberedAthlete_LateDirectoryChecksThePreviewWithoutReplacingAnEdit(bool editing)
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
@@ -184,17 +186,48 @@ public sealed class PlayAthleteFlowBrowserTests(
         await page.RouteAsync("**/api/data/athletes", async route =>
         {
             await directory.Task;
-            await route.FulfillAsync(new() { ContentType = "application/json", Body = """[{"Name":"Other"}]""" });
+            await route.FulfillAsync(new()
+            {
+                ContentType = "application/json",
+                Body = editing
+                    ? """[{"Name":"Former","DisplayName":"Current"},{"Name":"李明"}]"""
+                    : """[{"Name":"Other"}]"""
+            });
         });
+        var input = page.Locator("#playAthleteInput");
+        var confirm = page.Locator("#playConfirmAthleteBtn");
+        var ime = editing ? await context.NewCDPSessionAsync(page) : null;
         try
         {
             await page.GotoAsync("/play", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
             await page.Locator("#continueGameBtn").ClickAsync();
-            await Assertions.Expect(page.Locator("#playAthleteInput")).ToHaveValueAsync("Former");
+            await Assertions.Expect(input).ToHaveValueAsync("Former");
+            if (ime is not null)
+            {
+                await input.SelectTextAsync();
+                await ime.SendAsync("Input.imeSetComposition", new()
+                {
+                    ["text"] = "李", ["selectionStart"] = 1, ["selectionEnd"] = 1
+                });
+                await Assertions.Expect(confirm).ToBeDisabledAsync();
+            }
         }
         finally { directory.TrySetResult(); }
-        await Assertions.Expect(page.Locator("#playAthleteInput")).ToHaveValueAsync("");
-        await Assertions.Expect(page.Locator("#playConfirmAthleteBtn")).ToBeDisabledAsync();
+        if (ime is null)
+        {
+            await Assertions.Expect(input).ToHaveValueAsync("");
+        }
+        else
+        {
+            // The crest changing means the new directory is already in use.
+            await Assertions.Expect(page.Locator("#continueGameBtn")).ToHaveAttributeAsync("aria-description", "Current");
+            await Assertions.Expect(input).ToHaveValueAsync("李");
+            await Assertions.Expect(input).ToHaveAttributeAsync("aria-expanded", "false");
+            await ime.SendAsync("Input.insertText", new() { ["text"] = "李明" });
+            await Assertions.Expect(page.GetByRole(AriaRole.Option, new() { Name = "李明" })).ToBeVisibleAsync();
+            await ime.DetachAsync();
+        }
+        await Assertions.Expect(confirm).ToBeDisabledAsync();
     }
 
     [Theory]
@@ -611,8 +644,12 @@ public sealed class PlayAthleteFlowBrowserTests(
             var athlete = await directory.Task;
             await route.FulfillAsync(new() { ContentType = "application/json", Body = $"[{athlete}]" });
         });
+        await page.Clock.InstallAsync();
         await page.GotoAsync("/play", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await ExpectActivePlayPanelAsync(page, "playStartPanel");
+        // Check the portrait gate before the one-second preview deadline,
+        // even when the renderer is busy between Playwright calls.
+        await PauseBrowserClockAsync(page);
         await page.Locator("#continueGameBtn").ClickAsync();
         await page.WaitForFunctionAsync("() => window.location.pathname === '/select-athlete'");
         directory.SetResult(await page.EvaluateAsync<string>("sessionStorage.selectedAthlete"));
@@ -682,12 +719,13 @@ public sealed class PlayAthleteFlowBrowserTests(
 
         await OpenStoredAthletePickerAsync(page);
         await imageRequestReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await WaitForTwoAnimationFramesAsync(page);
+        await page.Clock.RunForAsync(500);
 
         await ExpectActivePlayPanelAsync(page, "playStartPanel");
         Assert.True(await page.Locator("#athleteSelectionPanel").IsHiddenAsync());
 
         releaseImageResponse.SetResult();
+        await page.Clock.ResumeAsync();
 
         await ExpectActivePlayPanelAsync(page, "athleteSelectionPanel");
         await ExpectNoPlayPanelTransitionAsync(page);
@@ -771,13 +809,14 @@ public sealed class PlayAthleteFlowBrowserTests(
             () => window.__profilePictureDecodeCount > 0
                 || !document.getElementById('athleteSelectionPanel')?.hidden
             """);
-        await WaitForTwoAnimationFramesAsync(page);
+        await page.Clock.RunForAsync(500);
 
         Assert.True(await page.EvaluateAsync<bool>("() => window.__profilePictureDecodeCount > 0"));
         await ExpectActivePlayPanelAsync(page, "playStartPanel");
         Assert.True(await page.Locator("#athleteSelectionPanel").IsHiddenAsync());
 
         await page.EvaluateAsync("() => window.__releaseProfilePictureDecode()");
+        await page.Clock.ResumeAsync();
 
         await ExpectActivePlayPanelAsync(page, "athleteSelectionPanel");
         await ExpectNoPlayPanelTransitionAsync(page);

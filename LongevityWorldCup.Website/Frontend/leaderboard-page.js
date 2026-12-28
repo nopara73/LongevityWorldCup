@@ -32,6 +32,7 @@ runtimeRoot.querySelector('.leaderboard > table')?.addEventListener('focusout', 
 const sidebar = runtimeRoot.querySelector('.sidebar');
 let athleteResults = [];
 let athletesByName = new Map();
+const athletesBySlug = new Map();
 // The board filters public identities in its footer. Fetch full archived
 // profiles only for the dialog, and never add either to athleteResults.
 const archiveRows = [...runtimeRoot.querySelectorAll('tr[data-archive-slug]')];
@@ -45,11 +46,23 @@ const leaderboardSearchFields = new Map();
 const flagTeamsByField = new WeakMap();
 const flagSearchRows = new Map();
 let filterCountSections;
-let athletesOrderedByPace;
-let athletesOrderedByBortzPace;
 const isAthleteDialogOnlyRuntime = runtimeRoot.dataset.athleteDialogOnly === 'true';
+const archiveSlugs = new Set(archiveRows.map(row => normalizeAthleteSlugForLookup(row.dataset.archiveSlug)));
+const archiveAliases = new Set();
+if (isAthleteDialogOnlyRuntime) {
+    // Articles have no archive rows. The embedded highlights already carry
+    // the names and permanent links, even when the full archive is offline.
+    const highlights = document.getElementById('events-root')
+        || getRuntimeElementById('athleteModalDeferredSectionsTemplate')?.content.getElementById('athleteHighlights');
+    for (const identity of JSON.parse(highlights?.dataset.archivedIdentities || '[]')) {
+        archiveSlugs.add(normalizeAthleteSlugForLookup(identity.AthleteSlug));
+        archiveAliases.add(normalizeAthleteSlugForLookup(identity.Name));
+        archiveAliases.add(normalizeAthleteSlugForLookup(identity.DisplayName));
+    }
+}
 let athleteResultsReady = false;
 let athleteResultsLoadPromise = null;
+let athleteResultsSource = null;
 let renderedLeaderboardSelection = '';
 let renderedLeaderboardFilterUrlKey = null;
 let pendingLeaderboardEdits = false;
@@ -62,30 +75,6 @@ const currentSeasonStartDate = new Date(new Date().getFullYear(), 0, 1);
 // Capture this before opening a modal mutates the route. The skip itself is
 // deferred until the athlete snapshot supplies the portrait content ID.
 let initialAthleteSlugToSkipForGuessMyAge = getAthleteSlugToSkipFromURL();
-
-function orderByNumberDesc(items, selector) {
-    return [...items].sort((a, b) => {
-        const aValue = selector(a);
-        const bValue = selector(b);
-        const aRank = Number.isFinite(aValue) ? aValue : Number.NEGATIVE_INFINITY;
-        const bRank = Number.isFinite(bValue) ? bValue : Number.NEGATIVE_INFINITY;
-        return bRank - aRank;
-    });
-}
-
-function orderByNumberAsc(items, selector) {
-    return [...items].sort((a, b) => {
-        const aValue = selector(a);
-        const bValue = selector(b);
-        const aRank = Number.isFinite(aValue) ? aValue : Number.POSITIVE_INFINITY;
-        const bRank = Number.isFinite(bValue) ? bValue : Number.POSITIVE_INFINITY;
-        return aRank - bRank;
-    });
-}
-
-function findAthleteIndexByName(items, name) {
-    return items.findIndex(item => item && item.name === name);
-}
 
 function normalizeFlagKey(flag) {
     return window.LwcFlags.normalizeFlagKey(flag);
@@ -212,27 +201,35 @@ function compareBestRankCandidates(a, b) {
     return String(a.leagueLabel || a.leagueName || '').localeCompare(String(b.leagueLabel || b.leagueName || ''));
 }
 
-function assignRankedBestCandidates(items, candidateFactory) {
-    (Array.isArray(items) ? items : []).forEach((athlete, index) => {
-        const candidate = candidateFactory(athlete, index);
-        addBestRankCandidate(athlete, {
-            ...candidate,
-            rank: index + 1
-        });
+function assignRankedBestCandidates(athletes, league) {
+    athletes.forEach((athlete, index) => {
+        addBestRankCandidate(athlete, { ...league, rank: index + 1 });
     });
 }
 
-function sortedRankableAthletes(athletes, predicate, comparator) {
-    return (Array.isArray(athletes) ? athletes : [])
-        .filter(predicate || (() => true))
-        .slice()
-        .sort(comparator);
+function assignCrowdRanks(rows) {
+    assignRankedBestCandidates(
+        rows.filter(athlete => athlete.crowdCount >= CROWD_AGE_LEADERBOARD_MINIMUM_GUESS_COUNT
+            && Number.isFinite(athlete.crowdAgeReduction)).sort(window.compareAthleteRankCrowdAge),
+        {
+            leagueName: 'Crowd Age',
+            leagueLabel: 'Crowd Age leaderboard',
+            leagueType: 'crowd',
+            href: buildViewHref('crowd'),
+            tiePriority: 13
+        }
+    );
 }
 
 function assignBestRankCandidates(athletes) {
     const rows = Array.isArray(athletes) ? athletes : [];
+    const flagNames = new Map();
     rows.forEach(athlete => {
+        if (athlete.flagFilterKey && !flagNames.has(athlete.flagFilterKey)) {
+            flagNames.set(athlete.flagFilterKey, athlete.canonicalFlag);
+        }
         athlete.bestRankCandidates = [];
+        athlete.ranks = {};
         if (Number.isFinite(athlete.rank)) {
             addBestRankCandidate(athlete, {
                 rank: athlete.rank,
@@ -246,192 +243,152 @@ function assignBestRankCandidates(athletes) {
         }
     });
 
+    // The board is ordered already, but the public helper also accepts an
+    // unsorted field. Keep its caller's array intact.
+    const ultimate = rows.slice().sort(window.compareAthleteRank);
     assignRankedBestCandidates(
-        sortedRankableAthletes(rows, hasBortzRankData, window.compareAthleteRank),
-        () => ({
+        ultimate.filter(hasBortzRankData),
+        {
             leagueName: 'Bortz Age',
             leagueLabel: 'Bortz Age leaderboard',
             leagueType: 'bortz',
             href: buildViewHref('bortz'),
             tiePriority: 10
-        })
+        }
     );
 
     assignRankedBestCandidates(
-        sortedRankableAthletes(rows, athlete => Number.isFinite(athlete.ageReduction), window.compareAthleteRankPhenoOnly),
-        () => ({
+        rows.filter(athlete => Number.isFinite(athlete.ageReduction)).sort(window.compareAthleteRankPhenoOnly),
+        {
             leagueName: 'Pheno Age',
             leagueLabel: 'Pheno Age leaderboard',
             leagueType: 'pheno',
             href: buildViewHref('pheno'),
             tiePriority: 11
-        })
+        }
     );
 
     assignRankedBestCandidates(
-        sortedRankableAthletes(rows, athlete => !hasBortzRankData(athlete), window.compareAthleteRankPhenoOnly),
-        () => ({
+        rows.filter(athlete => !hasBortzRankData(athlete)).sort(window.compareAthleteRankPhenoOnly),
+        {
             leagueName: 'Amateur League',
             leagueLabel: 'Amateur League',
             leagueType: 'amateur',
             href: buildFiltersHref('Amateur'),
             targetBlank: true,
             tiePriority: -1
-        })
+        }
     );
 
     assignRankedBestCandidates(
-        sortedRankableAthletes(rows, athlete => Number.isFinite(athlete.phenoAgeImprovement), window.compareAthleteRankPhenoImprovement),
-        () => ({
+        rows.filter(athlete => Number.isFinite(athlete.phenoAgeImprovement)).sort(window.compareAthleteRankPhenoImprovement),
+        {
             leagueName: 'Pheno Improvement',
             leagueLabel: 'Pheno Improvement leaderboard',
             leagueType: 'pheno-improvement',
             href: buildViewHref('improvement'),
             tiePriority: 12
-        })
+        }
     );
 
     assignRankedBestCandidates(
-        sortedRankableAthletes(rows, athlete => Number.isFinite(athlete.bortzAgeImprovement), window.compareAthleteRankBortzImprovement),
-        () => ({
+        rows.filter(athlete => Number.isFinite(athlete.bortzAgeImprovement)).sort(window.compareAthleteRankBortzImprovement),
+        {
             leagueName: 'Bortz Improvement',
             leagueLabel: 'Bortz Improvement leaderboard',
             leagueType: 'bortz-improvement',
             href: buildViewHref('bortz-improvement'),
             tiePriority: 12
-        })
+        }
     );
 
-    assignRankedBestCandidates(
-        sortedRankableAthletes(
-            rows,
-            athlete => athlete.crowdCount >= CROWD_AGE_LEADERBOARD_MINIMUM_GUESS_COUNT && Number.isFinite(athlete.crowdAgeReduction),
-            window.compareAthleteRankCrowdAge),
-        () => ({
-            leagueName: 'Crowd Age',
-            leagueLabel: 'Crowd Age leaderboard',
-            leagueType: 'crowd',
-            href: buildViewHref('crowd'),
-            tiePriority: 13
-        })
-    );
+    assignCrowdRanks(rows);
 
     assignRankedBestCandidates(
-        orderByNumberDesc(
-            rows.filter(athlete => Number.isFinite(athlete.phenoPaceOfAging)),
-            athlete => -athlete.phenoPaceOfAging),
-        () => ({
+        rows.filter(athlete => Number.isFinite(athlete.phenoPaceOfAging))
+            .sort((a, b) => a.phenoPaceOfAging - b.phenoPaceOfAging),
+        {
             leagueName: 'Pheno pace of aging',
             leagueLabel: 'Pheno pace of aging ranking',
             leagueType: 'pheno-pace',
             tiePriority: 14
-        })
+        }
     );
 
+    const bortzPace = athlete => athlete.lowestBortzAge != null && athlete.chronoAtLowestBortzAge > 0
+        ? athlete.lowestBortzAge / athlete.chronoAtLowestBortzAge : null;
     assignRankedBestCandidates(
-        orderByNumberAsc(
-            rows.filter(athlete =>
-                athlete.lowestBortzAge != null &&
-                athlete.chronoAtLowestBortzAge != null &&
-                Number.isFinite(athlete.lowestBortzAge / athlete.chronoAtLowestBortzAge)),
-            athlete => athlete.lowestBortzAge / athlete.chronoAtLowestBortzAge),
-        () => ({
+        rows.filter(athlete => Number.isFinite(bortzPace(athlete)))
+            .sort((a, b) => bortzPace(a) - bortzPace(b)),
+        {
             leagueName: 'Bortz pace of aging',
             leagueLabel: 'Bortz pace of aging ranking',
             leagueType: 'bortz-pace',
             tiePriority: 14
-        })
+        }
     );
 
-    const addGroupedRanks = (values, predicate, comparator, candidateFactory) => {
-        values.filter(Boolean).forEach(value => {
-            assignRankedBestCandidates(
-                sortedRankableAthletes(rows, athlete => predicate(athlete, value), comparator),
-                athlete => candidateFactory(athlete, value)
-            );
-        });
+    // Use the same place for the profile details and the best league rank.
+    const addLeagues = (keyFor, describe) => {
+        const leagues = new Map();
+        for (const athlete of ultimate) {
+            const key = keyFor(athlete);
+            if (!key) continue;
+            let league = leagues.get(key);
+            if (!league) {
+                league = { rank: 0, details: describe(athlete, key) };
+                leagues.set(key, league);
+            }
+            const rank = ++league.rank;
+            athlete.ranks[key] = rank;
+            addBestRankCandidate(athlete, { ...league.details, rank });
+        }
     };
-
-    const divisions = [...new Set(rows.map(athlete => athlete.division).filter(Boolean))];
-    addGroupedRanks(
-        divisions,
-        (athlete, division) => athlete.division === division,
-        window.compareAthleteRank,
-        (_athlete, division) => ({
-            leagueName: division,
-            leagueLabel: `${division} League`,
-            leagueType: 'division',
-            href: `/league/${window.slugifyName(division, true)}`,
-            tiePriority: 20
+    addLeagues(athlete => athlete.division, ({ division }) => ({
+        leagueName: division,
+        leagueLabel: `${division} League`,
+        leagueType: 'division',
+        href: `/league/${window.slugifyName(division, true)}`,
+        tiePriority: 20
+    }));
+    addLeagues(athlete => athlete.generation, ({ generation }) => ({
+        leagueName: generation,
+        leagueLabel: `${generation} League`,
+        leagueType: 'generation',
+        href: `/league/${window.slugifyName(generation, true)}`,
+        tiePriority: 21
+    }));
+    addLeagues(
+        ({ generation, division }) => generation && division && `${generation}_${division}`,
+        ({ generation, division }, key) => ({
+            leagueName: key,
+            leagueLabel: `${generation} ${division} League`,
+            leagueType: 'combination',
+            href: buildFiltersHref([generation, division]),
+            tiePriority: 22
         })
     );
-
-    const generations = [...new Set(rows.map(athlete => athlete.generation).filter(Boolean))];
-    addGroupedRanks(
-        generations,
-        (athlete, generation) => athlete.generation === generation,
-        window.compareAthleteRank,
-        (_athlete, generation) => ({
-            leagueName: generation,
-            leagueLabel: `${generation} League`,
-            leagueType: 'generation',
-            href: `/league/${window.slugifyName(generation, true)}`,
-            tiePriority: 21
-        })
-    );
-
-    divisions.forEach(division => {
-        generations.forEach(generation => {
-            assignRankedBestCandidates(
-                sortedRankableAthletes(
-                    rows,
-                    athlete => athlete.division === division && athlete.generation === generation,
-                    window.compareAthleteRank),
-                () => ({
-                    leagueName: `${generation}_${division}`,
-                    leagueLabel: `${generation} ${division} League`,
-                    leagueType: 'combination',
-                    href: buildFiltersHref([generation, division]),
-                    tiePriority: 22
-                })
-            );
-        });
-    });
-
-    const exclusiveLeagues = [...new Set(rows.map(athlete => athlete.exclusiveLeague).filter(Boolean))];
-    addGroupedRanks(
-        exclusiveLeagues,
-        (athlete, exclusiveLeague) => athlete.exclusiveLeague === exclusiveLeague,
-        window.compareAthleteRank,
-        (_athlete, exclusiveLeague) => ({
-            leagueName: exclusiveLeague,
-            leagueLabel: `${exclusiveLeague} League`,
-            leagueType: 'exclusive',
-            href: exclusiveLeague === 'Prosperan'
-                ? '/league/prosperan'
-                : buildFiltersHref(exclusiveLeague),
-            tiePriority: 23
-        })
-    );
-
-    const flagOptions = window.LwcFlags.countFlagUsage(rows, athlete => athlete.canonicalFlag);
-    flagOptions.forEach(flagOption => {
-        assignRankedBestCandidates(
-            sortedRankableAthletes(
-                rows,
-                athlete => athlete.flagFilterKey === flagOption.key,
-                window.compareAthleteRank),
-            () => ({
-                leagueName: flagOption.name,
-                leagueLabel: flagOption.name,
-                leagueLabelHtml: renderFlagLabel(flagOption.name),
+    addLeagues(athlete => athlete.exclusiveLeague, ({ exclusiveLeague }) => ({
+        leagueName: exclusiveLeague,
+        leagueLabel: `${exclusiveLeague} League`,
+        leagueType: 'exclusive',
+        href: exclusiveLeague === 'Prosperan' ? '/league/prosperan' : buildFiltersHref(exclusiveLeague),
+        tiePriority: 23
+    }));
+    addLeagues(
+        athlete => athlete.flagFilterKey && `flag:${athlete.flagFilterKey}`,
+        athlete => {
+            const name = flagNames.get(athlete.flagFilterKey);
+            return {
+                leagueName: name,
+                leagueLabel: name,
+                leagueLabelHtml: renderFlagLabel(name),
                 leagueType: 'flag',
-                href: buildFlagHref(flagOption.name),
+                href: buildFlagHref(name),
                 tiePriority: 24
-            })
-        );
-    });
-
+            };
+        }
+    );
 }
 
 function renderBestRankLink(bestRankCandidate) {
@@ -1217,48 +1174,81 @@ let flagDialogMembers = null;
 let flagFinderField = null;
 const CROWD_AGE_LEADERBOARD_MINIMUM_GUESS_COUNT = 100;
 
-function isCompleteBiomarkerSet(set) {
-    const values = [
-        set.Wbc1000cellsuL,
-        set.LymPc,
-        set.McvFL,
-        set.RdwPc,
-        set.AlbGL,
-        set.AlpUL,
-        set.CreatUmolL,
-        set.GluMmolL,
-        set.CrpMgL
-    ];
-    return values.every(Number.isFinite) && set.CrpMgL > 0;
+// Higher albumin and lymphocytes lower Pheno Age. The other seven
+// measurements contribute in the opposite direction.
+const higherPhenoMarkers = ['AlbGL', 'LymPc'];
+const lowerPhenoMarkers = ['CreatUmolL', 'GluMmolL', 'CrpMgL', 'Wbc1000cellsuL', 'McvFL', 'RdwPc', 'AlpUL'];
+const phenoMarkers = [...higherPhenoMarkers, ...lowerPhenoMarkers];
+const extraBortzMarkers = [
+    'UreaMmolL', 'CholesterolMmolL', 'CystatinCMgL', 'Hba1cMmolMol',
+    'GgtUL', 'Rbc10e12L', 'MonocytePc', 'NeutrophilPc', 'AltUL',
+    'ShbgNmolL', 'VitaminDNmolL', 'MchPg', 'ApoA1GL'
+];
+
+// Keep partial draws in the history. A clock needs all its inputs from
+// the same report, and only finite results can supply an age or a rank.
+function scoreBloodDraws(athlete, dob) {
+    const draws = [];
+    for (const entry of Array.isArray(athlete.Biomarkers) ? athlete.Biomarkers : []) {
+        const day = window.biomarkerTestDay(entry?.Date);
+        if (!day) continue;
+        // calculateAgeAtDate reads local calendar fields for both inputs.
+        const date = new Date(day + 'T00:00:00');
+        if (date < dob) continue;
+        const chrono = window.calculateAgeAtDate(dob, date);
+        const complete = entry.CrpMgL > 0 && phenoMarkers.every(key => Number.isFinite(entry[key]));
+        const draw = { entry, day, chrono, complete, pheno: null, bortz: null };
+        draws.push(draw);
+        if (!complete) continue;
+
+        const values = prepareBiomarkerValues(entry, chrono);
+        const bio = window.PhenoAge.calculatePhenoAge(values);
+        if (Number.isFinite(bio)) draw.pheno = { date: day, bio, chrono, values };
+
+        if (typeof window.BortzAge?.calculateBortzAge === 'function' &&
+            extraBortzMarkers.every(key => Number.isFinite(entry[key]))) {
+            const bortzValues = prepareBortzValues(entry, chrono);
+            const bortzAge = window.BortzAge.calculateBortzAge(chrono, bortzValues);
+            if (Number.isFinite(bortzAge)) draw.bortz = { date: day, bio: bortzAge, chrono, values: bortzValues };
+        }
+    }
+    return draws;
 }
 
-function isCompleteBortzBiomarkerSet(entry) {
-    if (!entry || !entry.Date) return false;
-    const values = [
-        entry.AlbGL,
-        entry.AlpUL,
-        entry.UreaMmolL,
-        entry.CholesterolMmolL,
-        entry.CreatUmolL,
-        entry.CystatinCMgL,
-        entry.Hba1cMmolMol,
-        entry.CrpMgL,
-        entry.GgtUL,
-        entry.Rbc10e12L,
-        entry.McvFL,
-        entry.RdwPc,
-        entry.Wbc1000cellsuL,
-        entry.MonocytePc,
-        entry.NeutrophilPc,
-        entry.LymPc,
-        entry.AltUL,
-        entry.ShbgNmolL,
-        entry.VitaminDNmolL,
-        entry.GluMmolL,
-        entry.MchPg,
-        entry.ApoA1GL
-    ];
-    return values.every(Number.isFinite) && entry.CrpMgL > 0;
+// The comparison chart combines the most favourable readings from different
+// tests. This composite never contributes a competition score.
+function bestPhenoMarkers(draws, age) {
+    let best = null;
+    for (const { entry, pheno } of draws) {
+        if (!pheno) continue;
+        if (!best) {
+            best = { ...entry };
+            continue;
+        }
+        for (const key of higherPhenoMarkers) best[key] = Math.max(best[key], entry[key]);
+        for (const key of lowerPhenoMarkers) best[key] = Math.min(best[key], entry[key]);
+    }
+    return best && prepareBiomarkerValues(best, age);
+}
+
+// An athlete's lowest biological age and greatest reduction can come from
+// different draws. As in PhenoStatsCalculator, the earlier draw wins a tie.
+function summarizeClock(draws, clock) {
+    let lowest = null;
+    let ranked = null;
+    let reduction = null;
+    for (const draw of draws) {
+        const result = draw[clock];
+        if (!result) continue;
+        if (!lowest || result.bio < lowest.bio) lowest = result;
+        const delta = result.bio - result.chrono;
+        if (!ranked || delta < reduction || (delta === reduction && result.chrono < ranked.chrono)) {
+            ranked = { bio: result.bio, chrono: result.chrono };
+            reduction = delta;
+        }
+    }
+    const percent = ranked?.chrono > 0 ? -100 * reduction / ranked.chrono : null;
+    return { lowest, ranked, reduction, percent };
 }
 
 function ensureRankChangeWrapper(imgEl) {
@@ -1359,15 +1349,11 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
         window.LwcTouch?.refresh();
     }
 
-    // A direct archive URL needs its result. On other pages the archive is optional and
-    // a failed request must not disable browsing the active field.
+    // Only direct archive URLs need the full archive before the first click.
     const viewingArchive = getRuntimeElementById('athleteRuling')?.hidden === false;
-    let archiveRequest = [];
-    if (viewingArchive) archiveRequest = window.getSharedArchivedAthletes();
-    else if (isAthleteDialogOnlyRuntime && !document.getElementById('athleteDashboardProfile')) {
-        archiveRequest = window.getSharedArchivedAthletes().catch(() => []);
-    }
-    const currentLoadPromise = Promise.all([window.getSharedAthletes(refresh && isAthleteDialogOnlyRuntime), archiveRequest])
+    const archiveRequest = viewingArchive ? window.getSharedArchivedAthletes() : [];
+    athleteResultsSource = window.getSharedAthletes();
+    const currentLoadPromise = Promise.all([athleteResultsSource, archiveRequest])
         .then(async ([athletes, archive]) => {
             // A prefetched response can resolve inside DOMContentLoaded. Give the
             // already-visible links an input turn before enhancing the board.
@@ -1397,161 +1383,22 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     athlete.DateOfBirth.Month - 1, // Months are zero-indexed in JavaScript Date
                     athlete.DateOfBirth.Day
                 );
-                const asOf = athlete.Disqualification?.AsOf;
-                const chronologicalAgeNow = window.calculateAgeAtDate(dob, asOf ? new Date(asOf) : todayUtc);
+                const asOf = window.biomarkerTestDay(athlete.Disqualification?.AsOf);
+                const chronologicalAgeNow = window.calculateAgeAtDate(dob, asOf ? new Date(asOf + 'T00:00:00') : todayUtc);
 
                 const crowdAge = athlete.CrowdAge;
                 const crowdCount = athlete.CrowdCount;
                 const crowdAgeReduction = Number.isFinite(crowdAge) ? crowdAge - chronologicalAgeNow : null;
-                const completeBiomarkerSets = athlete.Biomarkers.filter(isCompleteBiomarkerSet);
+                const draws = scoreBloodDraws(athlete, dob);
+                const pheno = summarizeClock(draws, 'pheno');
+                const bortz = summarizeClock(draws, 'bortz');
+                const lowestPhenoAge = pheno.lowest?.bio ?? chronologicalAgeNow;
+                const chronoAtLowestPhenoAge = pheno.lowest?.chrono ?? chronologicalAgeNow;
 
                 // Get birth year and generation
                 const birthYear = athlete.DateOfBirth.Year;
                 const generation = window.getGeneration(birthYear);
                 const displayName = (athlete.DisplayName && athlete.DisplayName.trim()) ? athlete.DisplayName.trim() : athlete.Name;
-
-
-                // Create an object to store the best biomarker values from all sets
-                let bestBiomarkers = {
-                    Wbc1000cellsuL: null, // White blood cell count (lower is better)
-                    LymPc: null,          // Lymphocytes (higher is better)
-                    McvFL: null,          // Mean corpuscular volume (lower is better)
-                    RdwPc: null,          // Red cell distribution width (lower is better)
-                    AlbGL: null,          // Albumin (higher is better)
-                    AlpUL: null,          // Alkaline phosphatase (lower is better)
-                    CreatUmolL: null,     // Creatinine (lower is better)
-                    GluMmolL: null,       // Glucose (lower is better)
-                    CrpMgL: null          // CRP (lower is better)
-                };
-
-                completeBiomarkerSets.forEach(biomarkerSet => {
-                    // White blood cell count: positive coefficient means lower is better
-                    if (bestBiomarkers.Wbc1000cellsuL === null || biomarkerSet.Wbc1000cellsuL < bestBiomarkers.Wbc1000cellsuL) {
-                        bestBiomarkers.Wbc1000cellsuL = biomarkerSet.Wbc1000cellsuL;
-                    }
-                    // Lymphocytes: negative coefficient means higher is better
-                    if (bestBiomarkers.LymPc === null || biomarkerSet.LymPc > bestBiomarkers.LymPc) {
-                        bestBiomarkers.LymPc = biomarkerSet.LymPc;
-                    }
-                    // Mean corpuscular volume: positive coefficient means lower is better
-                    if (bestBiomarkers.McvFL === null || biomarkerSet.McvFL < bestBiomarkers.McvFL) {
-                        bestBiomarkers.McvFL = biomarkerSet.McvFL;
-                    }
-                    // Red cell distribution width: positive coefficient means lower is better
-                    if (bestBiomarkers.RdwPc === null || biomarkerSet.RdwPc < bestBiomarkers.RdwPc) {
-                        bestBiomarkers.RdwPc = biomarkerSet.RdwPc;
-                    }
-                    // Albumin: negative coefficient means higher is better
-                    if (bestBiomarkers.AlbGL === null || biomarkerSet.AlbGL > bestBiomarkers.AlbGL) {
-                        bestBiomarkers.AlbGL = biomarkerSet.AlbGL;
-                    }
-                    // Alkaline phosphatase: positive coefficient means lower is better
-                    if (bestBiomarkers.AlpUL === null || biomarkerSet.AlpUL < bestBiomarkers.AlpUL) {
-                        bestBiomarkers.AlpUL = biomarkerSet.AlpUL;
-                    }
-                    // Creatinine: positive coefficient means lower is better
-                    if (bestBiomarkers.CreatUmolL === null || biomarkerSet.CreatUmolL < bestBiomarkers.CreatUmolL) {
-                        bestBiomarkers.CreatUmolL = biomarkerSet.CreatUmolL;
-                    }
-                    // Glucose: positive coefficient means lower is better
-                    if (bestBiomarkers.GluMmolL === null || biomarkerSet.GluMmolL < bestBiomarkers.GluMmolL) {
-                        bestBiomarkers.GluMmolL = biomarkerSet.GluMmolL;
-                    }
-                    // CRP: positive coefficient means lower is better
-                    if (bestBiomarkers.CrpMgL === null || biomarkerSet.CrpMgL < bestBiomarkers.CrpMgL) {
-                        bestBiomarkers.CrpMgL = biomarkerSet.CrpMgL;
-                    }
-                });
-
-                const submissionCount = completeBiomarkerSets.length;
-                // Prepare the biomarker values array in the order required for the PhenoAge calculation
-                const bestBiomarkerValues = [
-                    bestBiomarkers.AlbGL, bestBiomarkers.CreatUmolL, bestBiomarkers.GluMmolL,
-                    bestBiomarkers.CrpMgL, bestBiomarkers.Wbc1000cellsuL, bestBiomarkers.LymPc,
-                    bestBiomarkers.McvFL, bestBiomarkers.RdwPc, bestBiomarkers.AlpUL
-                ].every(Number.isFinite) && bestBiomarkers.CrpMgL > 0
-                    ? prepareBiomarkerValues(bestBiomarkers, chronologicalAgeNow)
-                    : null;
-
-                // Compute the actually lowest PhenoAge across real submissions
-                let lowestPhenoAge = Infinity;
-                let valuesForLowestPhenoAge = null;
-                let chronoAtLowestPhenoAge = chronologicalAgeNow;
-                let phenoRankResult = null;
-
-                athlete.Biomarkers.forEach(entry => {
-                    const entryDate = getBiomarkerTestDate(entry.Date);
-                    const ageAtEntry = window.calculateAgeAtDate(dob, entryDate);
-
-                    const candidateValues = prepareBiomarkerValues(entry, ageAtEntry);
-
-                    // Only consider submissions with complete numeric data
-                    if (candidateValues.every(Number.isFinite)) {
-                        const ph = window.PhenoAge.calculatePhenoAge(candidateValues);
-                        if (Number.isFinite(ph) && (!phenoRankResult ||
-                            ph - ageAtEntry < phenoRankResult.bio - phenoRankResult.chrono ||
-                            (ph - ageAtEntry === phenoRankResult.bio - phenoRankResult.chrono && ageAtEntry < phenoRankResult.chrono))) {
-                            phenoRankResult = { bio: ph, chrono: ageAtEntry };
-                        }
-                        if (ph < lowestPhenoAge) {
-                            lowestPhenoAge = ph;
-                            valuesForLowestPhenoAge = candidateValues;
-                            chronoAtLowestPhenoAge = ageAtEntry;
-                        }
-                    }
-                });
-
-                // Fallback: if nothing valid (should be rare), use the last submission
-                if (!Number.isFinite(lowestPhenoAge)) {
-                    if (completeBiomarkerSets.length > 0) {
-                        const last = completeBiomarkerSets[completeBiomarkerSets.length - 1];
-                        const ageAtLast = window.calculateAgeAtDate(dob, getBiomarkerTestDate(last.Date));
-                        valuesForLowestPhenoAge = prepareBiomarkerValues(last, ageAtLast);
-                        lowestPhenoAge = window.PhenoAge.calculatePhenoAge(valuesForLowestPhenoAge);
-                    } else {
-                        lowestPhenoAge = chronologicalAgeNow; // no complete data → neutral (no reduction/acceleration)
-                    }
-                }
-
-                // Calculate the age reduction
-                const ageReduction = phenoRankResult ? phenoRankResult.bio - phenoRankResult.chrono : 0;
-                const biologicalAgePercent = lowestPhenoAge / chronoAtLowestPhenoAge;
-                const ageReductionPercent = phenoRankResult?.chrono > 0 ? -100 * ageReduction / phenoRankResult.chrono : null;
-
-                // Lowest bortz age and bortz age reduction (only when submissions have full Bortz biomarkers)
-                let lowestBortzAge = null;
-                let chronoAtLowestBortzAge = null;
-                let bortzAgeReduction = null;
-                let bortzAgeReductionPercent = null;
-                let bestBortzValues = null;
-                let bortzRankResult = null;
-                if (window.BortzAge && typeof window.BortzAge.calculateBortzAge === 'function') {
-                    let bortzMin = Infinity;
-                    let chronoAtBortzMin = null;
-                    const completeBortzBiomarkerSets = athlete.Biomarkers.filter(isCompleteBortzBiomarkerSet);
-                    completeBortzBiomarkerSets.forEach(entry => {
-                        const entryDate = getBiomarkerTestDate(entry.Date);
-                        const ageAtEntry = window.calculateAgeAtDate(dob, entryDate);
-                        const bortzValues = prepareBortzValues(entry, ageAtEntry);
-                        const bortzAge = window.BortzAge.calculateBortzAge(ageAtEntry, bortzValues);
-                        if (Number.isFinite(bortzAge) && (!bortzRankResult ||
-                            bortzAge - ageAtEntry < bortzRankResult.bio - bortzRankResult.chrono ||
-                            (bortzAge - ageAtEntry === bortzRankResult.bio - bortzRankResult.chrono && ageAtEntry < bortzRankResult.chrono))) {
-                            bortzRankResult = { bio: bortzAge, chrono: ageAtEntry };
-                        }
-                        if (Number.isFinite(bortzAge) && bortzAge < bortzMin) {
-                            bortzMin = bortzAge;
-                            chronoAtBortzMin = ageAtEntry;
-                            bestBortzValues = bortzValues;
-                        }
-                    });
-                    if (Number.isFinite(bortzMin) && chronoAtBortzMin != null) {
-                        lowestBortzAge = bortzMin;
-                        chronoAtLowestBortzAge = chronoAtBortzMin;
-                        bortzAgeReduction = bortzRankResult.bio - bortzRankResult.chrono;
-                        bortzAgeReductionPercent = bortzRankResult.chrono > 0 ? -100 * bortzAgeReduction / bortzRankResult.chrono : null;
-                    }
-                }
 
                 // Placements: [yesterday, last week, last month, last year]
                 // Store last month's rank (index 2). If missing or not a number, use null.
@@ -1559,12 +1406,6 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     Array.isArray(athlete.Placements) && Number.isFinite(athlete.Placements[2])
                         ? athlete.Placements[2]
                         : null;
-
-                // “Higher rank” = smaller number than last month
-                const rankImproved =
-                    Number.isFinite(lastMonthRank) && typeof lastMonthRank === 'number'
-                        ? (/* current rank is set a bit later */ true) // placeholder; we’ll re-evaluate after rank assignment
-                        : false;
 
                 const rawFlag = athlete.Flag || '';
                 const canonicalFlag = getCanonicalFlagName(rawFlag);
@@ -1579,20 +1420,20 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     crowdAge: crowdAge,
                     crowdCount: crowdCount,
                     crowdAgeReduction: crowdAgeReduction,
-                    lowestBortzAge: lowestBortzAge,
-                    chronoAtLowestBortzAge: chronoAtLowestBortzAge,
-                    bortzAgeReduction: bortzAgeReduction,
-                    bortzAgeReductionPercent: bortzAgeReductionPercent,
-                    lowestPhenoAge: lowestPhenoAge,
-                    hasPhenoRankData: Number.isFinite(lowestPhenoAge) && valuesForLowestPhenoAge != null,
-                    chronoAtLowestPhenoAge: chronoAtLowestPhenoAge,
-                    ageReduction: ageReduction,
-                    ageReductionPercent: ageReductionPercent,
-                    phenoPaceOfAging: biologicalAgePercent,
-                    bestBiomarkerValues: bestBiomarkerValues,
-                    bestBortzValues: bestBortzValues,
-                    phenoRankResult: phenoRankResult,
-                    bortzRankResult: bortzRankResult,
+                    lowestBortzAge: bortz.lowest?.bio ?? null,
+                    chronoAtLowestBortzAge: bortz.lowest?.chrono ?? null,
+                    bortzAgeReduction: bortz.reduction,
+                    bortzAgeReductionPercent: bortz.percent,
+                    lowestPhenoAge,
+                    hasPhenoRankData: pheno.ranked !== null,
+                    chronoAtLowestPhenoAge,
+                    ageReduction: pheno.reduction ?? 0,
+                    ageReductionPercent: pheno.percent,
+                    phenoPaceOfAging: chronoAtLowestPhenoAge > 0 ? lowestPhenoAge / chronoAtLowestPhenoAge : null,
+                    bestBiomarkerValues: bestPhenoMarkers(draws, chronologicalAgeNow),
+                    bestBortzValues: bortz.lowest?.values ?? null,
+                    phenoRankResult: pheno.ranked,
+                    bortzRankResult: bortz.ranked,
                     personalLink: athlete.PersonalLink,
                     profilePic: athlete.ProfilePic,
                     profilePicThumb: athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb || athlete.ProfilePic,
@@ -1604,7 +1445,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     division: athlete.Division,
                     generation: generation,
                     exclusiveLeague: athlete.ExclusiveLeague,
-                    submissionCount: submissionCount,
+                    submissionCount: draws.filter(draw => draw.complete).length,
                     phenoAgeImprovement: Number.isFinite(athlete.PhenoAgeImprovementFromWorst)
                         ? athlete.PhenoAgeImprovementFromWorst
                         : null,
@@ -1613,7 +1454,6 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                         : null,
                     lastMonthRank: lastMonthRank,
                     placements: athlete.Placements || [],
-                    rankImproved: rankImproved,
                     isNew: !!athlete.IsNew,
                     Badges: athlete.Badges || [],
                 };
@@ -1624,24 +1464,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             athletesByName = new Map(athleteResults.map(athlete => [athlete.name, athlete]));
             toArchivedProfile = profile => ({ ...profileResult(profile), archivedProfile: profile });
             archivedProfiles = archive.map(toArchivedProfile);
-
-            const getDisplayAgeReductionRoundedToTenths = (athlete) => {
-                const displayAgeReduction = getDisplayAgeReductionValue(athlete);
-                return Number.isFinite(displayAgeReduction) ? displayAgeReduction.toFixed(1) : null;
-            };
-            const getDisplayAgeReductionDecimals = (athletes, index) => {
-                const currentRounded = getDisplayAgeReductionRoundedToTenths(athletes[index]);
-                if (currentRounded == null) return 1;
-
-                const previousRounded = index > 0
-                    ? getDisplayAgeReductionRoundedToTenths(athletes[index - 1])
-                    : null;
-                const nextRounded = index < athletes.length - 1
-                    ? getDisplayAgeReductionRoundedToTenths(athletes[index + 1])
-                    : null;
-
-                return currentRounded === previousRounded || currentRounded === nextRounded ? 2 : 1;
-            };
+            indexAthleteSlugs();
 
             if (!isAthleteDialogOnlyRuntime) {
                 archiveEntries = archiveRows.map(row => {
@@ -1666,83 +1489,10 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 }
             }
 
-            // Sort the athletes by age reduction in ascending order
             athleteResults.sort(window.compareAthleteRank);
-
-            // Assign ranks to each athlete based on the sorted order
             athleteResults.forEach((athlete, index) => {
                 athlete.rank = index + 1;
-                athlete.ageReductionDisplayDecimals = getDisplayAgeReductionDecimals(athleteResults, index);
             });
-
-            athleteResults.forEach(a => {
-                a.rankImproved =
-                    Number.isFinite(a.lastMonthRank) && a.rank < a.lastMonthRank;
-            });
-
-            // Initialize a 'ranks' object for each athlete to store ranks based on different criteria
-            athleteResults.forEach(athlete => { athlete.ranks = {}; });
-
-            // Assign ranks based on divisions
-            const divisions = [...new Set(athleteResults.map(athlete => athlete.division))];
-            divisions.forEach(division => {
-                const athletesInDivision = athleteResults.filter(athlete => athlete.division === division);
-                athletesInDivision.sort(window.compareAthleteRank);
-                athletesInDivision.forEach((athlete, index) => {
-                    athlete.ranks[division] = index + 1;
-                });
-            });
-
-            // Assign ranks based on generations
-            const generations = [...new Set(athleteResults.map(athlete => athlete.generation).filter(Boolean))];
-            generations.forEach(generation => {
-                const athletesInGeneration = athleteResults.filter(athlete => athlete.generation === generation);
-                athletesInGeneration.sort(window.compareAthleteRank);
-                athletesInGeneration.forEach((athlete, index) => {
-                    athlete.ranks[generation] = index + 1;
-                });
-            });
-
-            // Assign ranks based on combinations of division and generation
-            divisions.forEach(division => {
-                generations.forEach(generation => {
-                    const athletesInCombo = athleteResults.filter(
-                        athlete => athlete.division === division && athlete.generation === generation
-                    );
-                    athletesInCombo.sort(window.compareAthleteRank);
-                    athletesInCombo.forEach((athlete, index) => {
-                        const key = `${generation}_${division}`;
-                        athlete.ranks[key] = index + 1;
-                    });
-                });
-            });
-
-            // Assign ranks based on exclusive leagues (e.g. Prosperan)
-            const exclusiveLeagues = [...new Set(athleteResults.map(a => a.exclusiveLeague).filter(Boolean))];
-            exclusiveLeagues.forEach(exclusiveLeague => {
-                const athletesInExclusive = athleteResults.filter(a => a.exclusiveLeague === exclusiveLeague);
-                athletesInExclusive.sort(window.compareAthleteRank);
-                athletesInExclusive.forEach((athlete, index) => {
-                    athlete.ranks[exclusiveLeague] = index + 1;
-                });
-            });
-
-            // Assign ranks based on flags
-            const flagRankKeys = [...new Set(athleteResults.map(a => a.flagFilterKey).filter(Boolean))];
-            flagRankKeys.forEach(flagKey => {
-                const athletesInFlag = athleteResults.filter(a => a.flagFilterKey === flagKey);
-                athletesInFlag.sort(window.compareAthleteRank);
-                athletesInFlag.forEach((athlete, index) => {
-                    const key = getFlagRankKey(athlete.canonicalFlag);
-                    if (key) athlete.ranks[key] = index + 1;
-                });
-            });
-
-            athletesOrderedByPace = orderByNumberAsc(athleteResults, a => a.phenoPaceOfAging);
-            athletesOrderedByBortzPace = orderByNumberAsc(
-                athleteResults.filter(a => a.lowestBortzAge != null && a.chronoAtLowestBortzAge != null && Number.isFinite(a.lowestBortzAge / a.chronoAtLowestBortzAge)),
-                a => a.lowestBortzAge / a.chronoAtLowestBortzAge
-            );
             assignBestRankCandidates(athleteResults);
             athleteResultsReady = true;
 
@@ -1754,8 +1504,10 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
 
             if (includePodium) {
                 // Winners are available now; prize services must not delay their cards.
-                // Get the top three athletes from athleteResults
                 const topThree = athleteResults.slice(0, 3);
+                // Fourth place can require a second decimal on the bronze card.
+                const values = athleteResults.slice(0, 4).map(getDisplayAgeReductionValue);
+                const rounded = values.map(roundedMetric);
 
                 // Reconcile each placing independently, including on a pull refresh.
                 const podium = runtimeRoot.querySelector('.podium');
@@ -1764,13 +1516,12 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 podium.removeAttribute('data-server-rendered');
                 podium.setAttribute('aria-busy', 'false');
 
-                // Loop through the top three athletes and create podium items
-                topThree.forEach(athlete => {
+                topThree.forEach((athlete, index) => {
                     const rankClass = ['first', 'second', 'third'][athlete.rank - 1];
                     const previous = previousCards[athlete.rank - 1];
                     const profileHref = getAthleteProfileHref(athlete);
                     const podiumPortraitUrl = getAthletePortraitUrl(athlete);
-                    const score = podiumScore(athlete);
+                    const score = Math.abs(values[index]).toFixed(tiedMetric(rounded, index) ? 2 : 1) + ' years';
                     const keepPortrait = previous?.dataset.athleteName === athlete.name
                         && previous.querySelector('.athlete-profile-link')?.getAttribute('href') === profileHref
                         && previous.querySelector('.podium-portrait')?.getAttribute('src') === podiumPortraitUrl;
@@ -1869,7 +1620,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 // A profile selected while the index was loading takes priority
                 // over the containing page's initial URL (including close/back).
                 const normalizedAthlete = normalizeAthleteSlugForLookup(athleteParam);
-                const athleteData = getAthleteData(normalizedAthlete);
+                const athleteData = findAthleteDataBySlug(normalizedAthlete);
                 if (includePodiumGlobal && Number.isFinite(maxAthletesGlobal) && !reloadedProfileReturn
                     && !athleteDialogReturnFocus && !new URLSearchParams(location.search).has('guessmyage')
                     && athleteData?.rank > 0 && athleteResults[athleteData.rank - 1] === athleteData) {
@@ -1877,7 +1628,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 }
                 if (currentAthleteModalRequestId === 0) {
                     if (athleteData) {
-                        fetchFullAthleteData(normalizedAthlete, athleteData, { historyMode: 'replace' });
+                        fetchFullAthleteData(athleteData, { historyMode: 'replace' });
                     } else {
                         // Redirect to the .NET 404 endpoint
                         window.location.href = '/error/404';
@@ -1969,7 +1720,7 @@ function createLeaderboardRow(athlete, serverRow) {
         portraitImg.classList.add('is-new');
         applyNewUI(portraitImg);
     }
-    if (athlete.rankImproved) {
+    if (Number.isFinite(athlete.lastMonthRank) && athlete.rank < athlete.lastMonthRank) {
         const placesUp = athlete.lastMonthRank - athlete.rank; // e.g. 12 → 7  => 5 places up
         applyRankUpUI(portraitImg, placesUp);
     }
@@ -2145,8 +1896,13 @@ function getDisplayAgeReductionValue(athlete) {
     return Number.isFinite(athlete.bortzAgeReduction) ? athlete.bortzAgeReduction : athlete.ageReduction;
 }
 
-function podiumScore(athlete) {
-    return Math.abs(getDisplayAgeReductionValue(athlete)).toFixed(athlete.ageReductionDisplayDecimals || 1) + ' years';
+function roundedMetric(value) {
+    return Number.isFinite(value) ? value.toFixed(1) : null;
+}
+
+function tiedMetric(rounded, index) {
+    const score = rounded[index];
+    return score != null && (score === rounded[index - 1] || score === rounded[index + 1]);
 }
 
 function updatePodiumPrizes(podium) {
@@ -3017,11 +2773,10 @@ function getAthleteDialogBoardSequence() {
     if (getSelectedLeaderboardState().byFlag) {
         // The ordinary table is hidden in the flag view. Only the expanded,
         // filtered team links form the sequence the visitor is browsing.
-        const bySlug = new Map(athleteResults.map(athlete => [normalizeAthleteSlugForLookup(athlete.athleteSlug || athlete.name), athlete]));
         return [...document.querySelectorAll('#flagLeaderboard .flag-athlete-link')]
             .filter(link => link.checkVisibility?.() ?? (link.getClientRects().length > 0
                 && !link.closest('[hidden], details:not([open])')))
-            .map(link => bySlug.get(getAthleteSlugFromProfileLink(link)))
+            .map(link => findAthleteDataBySlug(getAthleteSlugFromProfileLink(link)))
             .filter(athlete => athlete && (!flagDialogMembers || flagDialogMembers.has(athlete)));
     }
     // Retain the selected order before the page's display limit, including
@@ -3034,7 +2789,7 @@ function getAthleteDialogNeighbours(slug = modal.querySelector('.modal-content')
     const matches = athlete => normalizeAthleteSlugForLookup(athlete.athleteSlug || athlete.name) === slug;
     if (archivedProfiles.some(matches)) {
         const visible = archiveRows.filter(row => !row.hidden)
-            .map(row => archivedProfiles.find(athlete => athlete.athleteSlug === row.dataset.archiveSlug)).filter(Boolean);
+            .map(row => athletesBySlug.get(normalizeAthleteSlugForLookup(row.dataset.archiveSlug))).filter(Boolean);
         const index = visible.findIndex(matches);
         if (index >= 0) return { previous: visible[index - 1] || null, next: visible[index + 1] || null };
     }
@@ -3151,7 +2906,7 @@ function goToAthlete(target, { direction, place, paged = false } = {}) {
     const modalContent = modal.querySelector('.modal-content');
     if (!target || !canLeaveAthleteProfile(modalContent)) return;
     if (direction) modalContent.dataset.athleteStep = direction;
-    fetchFullAthleteData(target.name, target, { suppressGuessMyAge: true, historyMode: 'step', place, paged });
+    fetchFullAthleteData(target, { suppressGuessMyAge: true, historyMode: 'step', place, paged });
 }
 
 // Arrows walk on from the current athlete. Only opening someone by choice makes
@@ -4794,31 +4549,16 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
             return athlete.ageReduction;
         }
 
-        return (athlete.bortzAgeReduction != null && Number.isFinite(athlete.bortzAgeReduction))
-            ? athlete.bortzAgeReduction
-            : athlete.ageReduction;
+        return getDisplayAgeReductionValue(athlete);
     };
 
-    const getMetricDecimalsForView = (athletes, index, view) => {
-        const value = getMetricValueForView(athletes[index], view);
-        if (!Number.isFinite(value)) return 1;
+    const formatMetric = (value, rounded, index) => {
+        const score = rounded[index];
+        if (score == null) return '';
 
-        const rounded = value.toFixed(1);
-        const previousValue = index > 0 ? getMetricValueForView(athletes[index - 1], view) : null;
-        const nextValue = index < athletes.length - 1 ? getMetricValueForView(athletes[index + 1], view) : null;
-        const previousRounded = Number.isFinite(previousValue) ? previousValue.toFixed(1) : null;
-        const nextRounded = Number.isFinite(nextValue) ? nextValue.toFixed(1) : null;
-
-        return rounded === previousRounded || rounded === nextRounded ? 2 : 1;
-    };
-
-    const formatMetricForView = (athletes, athlete, index, view) => {
-        const value = getMetricValueForView(athlete, view);
-        if (!Number.isFinite(value)) return '';
-
-        const decimals = getMetricDecimalsForView(athletes, index, view);
+        const tied = tiedMetric(rounded, index);
         const prefix = value > 0 ? '+' : '';
-        return `${prefix}${value.toFixed(decimals)} years`;
+        return `${prefix}${tied ? value.toFixed(2) : score} years`;
     };
 
     const metricHeader = getRuntimeElementById('leaderboardMetricHeader');
@@ -4886,20 +4626,39 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
             (!generations.length || generations.includes(athlete.generation.toLowerCase())) &&
             (!exclusiveLeagues.length || exclusiveLeagues.includes((athlete.exclusiveLeague || '').toLowerCase()));
     };
+    const flagsByView = new Map();
+    const candidates = state => {
+        const athletes = getAthletesForView(state.view);
+        if (state.flags.length !== 1) return athletes;
+        // The sidebar asks for each flag in order. Preserve the view's order
+        // in each group without rescanning the whole field for every flag.
+        if (!flagsByView.has(state.view)) {
+            const groups = new Map();
+            for (const athlete of athletes) {
+                const key = athlete.flagFilterKey;
+                if (!groups.has(key)) groups.set(key, []);
+                groups.get(key).push(athlete);
+            }
+            flagsByView.set(state.view, groups);
+        }
+        return flagsByView.get(state.view).get(getFlagFilterKey(state.flags[0])) ?? [];
+    };
     const getField = state => {
         const key = JSON.stringify([state.view, state.divisions, state.flags, state.generations, state.exclusiveLeagues, state.leagueTracks]);
         if (leaderboardSearchFields.has(key)) return leaderboardSearchFields.get(key);
         const filtersUsed = hasActiveLeaderboardFilterState(state);
         const matches = cohortFilter(state);
-        const cohort = getAthletesForView(state.view).filter(matches);
+        const cohort = candidates(state).filter(matches);
 
         // Fix rank and displayed precision before search or the display limit.
         // Keep these on entries so sidebar previews cannot mutate the table's athletes.
+        const values = cohort.map(athlete => getMetricValueForView(athlete, state.view));
+        const rounded = values.map(roundedMetric);
         const entries = cohort.map((athlete, index) => ({
             athlete,
             rank: filtersUsed ? index + 1 : athlete.rank,
-            metricValue: getMetricValueForView(athlete, state.view),
-            metric: formatMetricForView(cohort, athlete, index, state.view)
+            metricValue: values[index],
+            metric: formatMetric(values[index], rounded, index)
         }));
         const archives = archiveEntries.filter(({ athlete }) => matches(athlete)
             && (state.view !== 'bortz' || athlete.track === 'Professional'));
@@ -6268,29 +6027,21 @@ function handleAthleteNameClick(event) {
         return;
     }
 
-    // Get athlete's name from data attribute
-    const athleteNameText = athleteRow.getAttribute('data-athlete-name');
-
-    // Find the athlete's data from athleteResults
-    const athleteData = getAthleteData(athleteNameText);
-    if (!athleteData) {
-        console.error('Athlete data not found');
-        return;
-    }
-
     // Return to the activated control, or the name link for a row/card click.
     const returnFocusTo = event.target.closest('a.athlete-name, a.athlete-profile-link')
         || athleteRow.querySelector('a.athlete-name')
         || athleteRow.querySelector('a.athlete-profile-link');
-    fetchFullAthleteData(athleteNameText, athleteData, { returnFocusTo });
+    const slug = returnFocusTo && getAthleteSlugFromProfileLink(returnFocusTo);
+    const athleteData = athletesBySlug.get(slug) || athletesByName.get(athleteRow.dataset.athleteName);
+    if (!athleteData) {
+        console.error('Athlete data not found');
+        return;
+    }
+    fetchFullAthleteData(athleteData, { returnFocusTo });
 }
 
 function getAthleteRow(element) {
     return element.closest('tr') || element.closest('.podium-item');
-}
-
-function getAthleteData(athleteNameText) {
-    return findAthleteDataBySlug(athleteNameText);
 }
 
 function normalizeAthleteSlugForLookup(value) {
@@ -6310,19 +6061,32 @@ function normalizeAthleteSlugForLookup(value) {
         .replace(/^-|-$/g, '');
 }
 
-function findAthleteDataBySlug(athleteSlug) {
-    const normalizedSlug = normalizeAthleteSlugForLookup(athleteSlug);
-    if (!normalizedSlug) return null;
+function indexAthleteSlugs() {
+    athletesBySlug.clear();
+    for (const athlete of [...athleteResults, ...archivedProfiles]) {
+        const slug = normalizeAthleteSlugForLookup(athlete.athleteSlug);
+        if (slug) athletesBySlug.set(slug, athlete);
+    }
+    window.LwcGuessState?.setAthleteSlugs([...athletesBySlug.keys(), ...archiveSlugs]);
+}
 
-    const matches = athlete => {
-        const canonicalSlug = normalizeAthleteSlugForLookup(athlete.athleteSlug);
-        const nameSlug = normalizeAthleteSlugForLookup(athlete.name);
-        const displayNameSlug = athlete.displayName ? normalizeAthleteSlugForLookup(athlete.displayName) : '';
-        return canonicalSlug === normalizedSlug ||
-            nameSlug === normalizedSlug ||
-            displayNameSlug === normalizedSlug;
-    };
+function findAthleteDataBySlug(slug) {
+    const normalized = normalizeAthleteSlugForLookup(slug);
+    if (!normalized) return null;
+
+    // A profile link belongs to its original athlete, even when someone else
+    // now uses that name or an archived profile has yet to be fetched.
+    const profile = athletesBySlug.get(normalized);
+    if (profile || archiveSlugs.has(normalized)) return profile || null;
+
+    const matches = athlete => normalizeAthleteSlugForLookup(athlete.name) === normalized ||
+        normalizeAthleteSlugForLookup(athlete.displayName) === normalized;
     return athleteResults.find(matches) || archivedProfiles.find(matches) || null;
+}
+
+function findFullAthleteBySlug(athletes, slug) {
+    return athletes.find(athlete => normalizeAthleteSlugForLookup(athlete.AthleteSlug) === slug)
+        || athletes.find(athlete => !athlete.AthleteSlug && normalizeAthleteSlugForLookup(athlete.Name) === slug);
 }
 
 function ensureAthleteResultsReady(refresh = false) {
@@ -6363,26 +6127,33 @@ window.openAthleteModalBySlug = function (athleteSlug, options) {
     if (!normalizedSlug) return false;
     rememberAthleteModalOpener(options);
 
-    const athleteData = findAthleteDataBySlug(normalizedSlug);
+    // PLAY can refresh the shared roster while the dialog is closed. Rebuild
+    // its profile index on demand from that same request, without fetching again.
+    const refresh = isAthleteDialogOnlyRuntime && athleteResultsSource !== null
+        && athleteResultsSource !== window.__sharedAthletesRequest;
+    const athleteData = refresh ? null : findAthleteDataBySlug(normalizedSlug);
     if (athleteData) {
-        fetchFullAthleteData(athleteData.name, athleteData, options);
+        fetchFullAthleteData(athleteData, options);
         return true;
     }
 
     // Once the index is loaded, an unknown profile must retain ordinary
     // anchor navigation instead of swallowing a potentially valid URL.
-    const archived = archiveRows.some(row => normalizeAthleteSlugForLookup(row.dataset.archiveSlug) === normalizedSlug);
-    if (athleteResultsReady && !archived) {
+    const archived = archiveSlugs.has(normalizedSlug) || archiveAliases.has(normalizedSlug);
+    if (athleteResultsReady && !refresh && !archived) {
         return false;
     }
 
     const requestId = ++currentAthleteModalRequestId;
     const modalContent = resetModalForLoading(normalizedSlug);
 
-    ensureAthleteResultsReady()
+    ensureAthleteResultsReady(refresh)
         .then(async () => {
             if (archived && !archivedProfiles.length && requestId === currentAthleteModalRequestId) {
-                archivedProfiles = (await window.getSharedArchivedAthletes()).map(toArchivedProfile);
+                const archive = await window.getSharedArchivedAthletes();
+                if (requestId !== currentAthleteModalRequestId) return;
+                archivedProfiles = archive.map(toArchivedProfile);
+                indexAthleteSlugs();
             }
             if (requestId !== currentAthleteModalRequestId) return;
             const loadedAthlete = findAthleteDataBySlug(normalizedSlug);
@@ -6393,7 +6164,7 @@ window.openAthleteModalBySlug = function (athleteSlug, options) {
                 }
                 throw new Error(`Athlete not found for ${normalizedSlug}.`);
             }
-            fetchFullAthleteData(loadedAthlete.name, loadedAthlete, options);
+            fetchFullAthleteData(loadedAthlete, options);
         })
         .catch(error => {
             if (requestId !== currentAthleteModalRequestId) return;
@@ -7109,13 +6880,11 @@ function syncAthleteDialogHistory(athleteSlug, options) {
 
 }
 
-function fetchFullAthleteData(athleteNameText, athleteData, options) {
+function fetchFullAthleteData(athleteData, options) {
     window.initializeSharedPageData();
     rememberAthleteModalOpener(options);
 
-    const athleteSlug = normalizeAthleteSlugForLookup(
-        athleteData?.athleteSlug || athleteNameText);
-    const normalizedAthleteName = normalizeAthleteSlugForLookup(athleteNameText);
+    const athleteSlug = normalizeAthleteSlugForLookup(athleteData.athleteSlug || athleteData.name);
     const suppressGuessMyAge = !!(options && options.suppressGuessMyAge);
     const requestId = ++currentAthleteModalRequestId;
     syncAthleteDialogHistory(athleteSlug, options);
@@ -7126,11 +6895,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
     const athletesRequest = window.getSharedAthletes();
     const hydrate = athletes => {
             if (requestId !== currentAthleteModalRequestId) return;
-            const fullAthleteData = athleteData.archivedProfile || athletes.find(a => {
-                const canonicalSlug = normalizeAthleteSlugForLookup(a.AthleteSlug);
-                const nameSlug = normalizeAthleteSlugForLookup(a.Name);
-                return canonicalSlug === athleteSlug || nameSlug === normalizedAthleteName;
-            });
+            const fullAthleteData = athleteData.archivedProfile || findFullAthleteBySlug(athletes, athleteSlug);
             if (!fullAthleteData) {
                 throw new Error(`Full athlete data not found for ${athleteSlug}`);
             }
@@ -7150,17 +6915,10 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
                 else delete modalContent.dataset.profileImageId;
             }
 
-            const canonicalGuessSlug = window.LwcGuessState?.getAthleteSlug(guessStateIdentity)
-                || athleteSlug;
-            const initialRouteMatchesGuessIdentity = [
-                canonicalGuessSlug,
-                normalizeAthleteSlugForLookup(fullAthleteData.Name),
-                normalizeAthleteSlugForLookup(fullAthleteData.DisplayName)
-            ].includes(initialAthleteSlugToSkipForGuessMyAge);
             if (fullAthleteData.Disqualification) {
                 initialAthleteSlugToSkipForGuessMyAge = '';
             } else if (initialAthleteSlugToSkipForGuessMyAge &&
-                initialRouteMatchesGuessIdentity) {
+                findAthleteDataBySlug(initialAthleteSlugToSkipForGuessMyAge) === athleteData) {
                 markAthleteSkippedForGuessMyAge(guessStateIdentity);
                 // This intent belongs only to the portrait resolved for the
                 // initial direct route, not every later image for this athlete.
@@ -7349,9 +7107,7 @@ async function refreshAthleteAfterStaleGuess(athleteSlug) {
         if (requestId !== currentAthleteModalRequestId
             || modal.style.display !== 'block' || modal.classList.contains('fade-out')) return false;
 
-        const fullAthleteData = athletes.find(athlete =>
-            normalizeAthleteSlugForLookup(athlete.AthleteSlug) === normalizedSlug ||
-            normalizeAthleteSlugForLookup(athlete.Name) === normalizedSlug);
+        const fullAthleteData = findFullAthleteBySlug(athletes, normalizedSlug);
         const athleteData = findAthleteDataBySlug(normalizedSlug);
         if (!fullAthleteData || !athleteData) return false;
 
@@ -7368,7 +7124,7 @@ async function refreshAthleteAfterStaleGuess(athleteSlug) {
             : [];
         updateAthleteCrowdAge(normalizedSlug, fullAthleteData.CrowdAge, fullAthleteData.CrowdCount);
 
-        await fetchFullAthleteData(athleteData.name, athleteData, {
+        await fetchFullAthleteData(athleteData, {
             historyMode: 'preserve'
         });
         const refreshedModalContent = runtimeRoot.querySelector('#detailsModal .modal-content');
@@ -7429,23 +7185,23 @@ function computeBestLeagueRank(athleteData) {
 function getCompletedChronologicalAge(fullAthleteData, athleteData) {
     const dob = fullAthleteData && fullAthleteData.DateOfBirth;
     if (dob && typeof window.calculateCompletedYearsAtDate === 'function') {
+        const asOf = window.biomarkerTestDay(fullAthleteData.Disqualification?.AsOf);
         return window.calculateCompletedYearsAtDate(
             new Date(Date.UTC(dob.Year, dob.Month - 1, dob.Day)),
-            fullAthleteData.Disqualification?.AsOf ? new Date(fullAthleteData.Disqualification.AsOf) : new Date()
+            asOf ? new Date(asOf) : new Date()
         );
     }
 
     return Math.floor(athleteData.chronologicalAge);
 }
 
-function populateProfilePace(id, lowestAge, chronologicalAge, orderedAthletes, name) {
+function populateProfilePace(id, lowestAge, chronologicalAge, rank) {
     const pace = Number.isFinite(lowestAge) && Number.isFinite(chronologicalAge) && chronologicalAge > 0
         ? lowestAge / chronologicalAge : null;
     const available = Number.isFinite(pace);
     getRuntimeElementById(id + 'Container').hidden = !available;
     getRuntimeElementById(id).textContent = available ? pace.toFixed(2) : '';
-    const rank = available ? findAthleteIndexByName(orderedAthletes || [], name) + 1 : 0;
-    getRuntimeElementById(id + 'Rank').textContent = rank > 0 ? '#' + rank : '';
+    getRuntimeElementById(id + 'Rank').textContent = available && rank > 0 ? '#' + rank : '';
 }
 
 let profileEditTarget = null;
@@ -7582,8 +7338,9 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     getRuntimeElementById('ageReductionContainer').hidden = !Number.isFinite(athleteData.ageReduction);
     getRuntimeElementById('ageReductionPercent').textContent = Number.isFinite(athleteData.ageReductionPercent) ? athleteData.ageReductionPercent.toFixed(1) : '';
     getRuntimeElementById('ageReductionPercent').parentElement.hidden = !Number.isFinite(athleteData.ageReductionPercent);
-    populateProfilePace('bortzPaceOfAging', athleteData.lowestBortzAge, athleteData.chronoAtLowestBortzAge, athletesOrderedByBortzPace, athleteData.name);
-    populateProfilePace('paceOfAging', athleteData.lowestPhenoAge, athleteData.chronoAtLowestPhenoAge, athletesOrderedByPace, athleteData.name);
+    const paceRank = type => athleteData.bestRankCandidates?.find(candidate => candidate.leagueType === type)?.rank;
+    populateProfilePace('bortzPaceOfAging', athleteData.lowestBortzAge, athleteData.chronoAtLowestBortzAge, paceRank('bortz-pace'));
+    populateProfilePace('paceOfAging', athleteData.lowestPhenoAge, athleteData.chronoAtLowestPhenoAge, paceRank('pheno-pace'));
     renderAgeLanes({
         now: athleteData.chronologicalAge,
         bortz: ageLane(athleteData.lowestBortzAge, athleteData.bortzRankResult, athleteData.chronoAtLowestBortzAge),
@@ -7776,13 +7533,6 @@ function setModalBadgeExplainer(shelf, item) {
     modalBadgeExplainerObserver.observe(item);
 }
 
-function getBiomarkerTestDate(value) {
-    // Lab dates are calendar dates; ISO midnight must not become the
-    // previous day for visitors in timezones west of UTC.
-    const date = new Date(value);
-    return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-}
-
 // Keep raw chart units separate from the clock inputs. Bortz derives two
 // absolute counts from the panel's WBC and the reported percentages.
 const resultBiomarkers = {
@@ -7819,59 +7569,35 @@ function buildBiomarkerHistory(fullAthleteData) {
         fullAthleteData.DateOfBirth.Day
     );
 
-    // Filter before sorting: a NaN comparator from an invalid date can leave
-    // valid readings out of order and change which reading is called latest.
-    const chartData = (Array.isArray(fullAthleteData.Biomarkers) ? fullAthleteData.Biomarkers : [])
-        .filter(entry => entry && Number.isFinite(biomarkerHistoryTimestamp(entry.Date)) &&
-            resultFields.some(field => isBiomarkerHistoryValue(entry[field])))
-        .sort((a, b) => biomarkerHistoryTimestamp(a.Date) - biomarkerHistoryTimestamp(b.Date));
+    const chartData = scoreBloodDraws(fullAthleteData, dob)
+        .filter(({ entry }) => resultFields.some(field => isBiomarkerHistoryValue(entry[field])))
+        .sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
 
-    const labels = chartData.map(entry => entry.Date);
+    const labels = chartData.map(draw => draw.day);
     const phenoAges = [];
     const bortzAges = [];
     const chronologicalAges = [];
     const biomarkersRaw = Object.fromEntries(Object.entries(resultBiomarkers).map(([key, { field }]) =>
-        [key, chartData.map(entry => entry[field] ?? null)]));
+        [key, chartData.map(({ entry }) => entry[field] ?? null)]));
     const clockResults = { pheno: [], bortz: [] };
     const crpUpperBounds = new Set();
 
-    chartData.forEach(entry => {
-        const entryDate = getBiomarkerTestDate(entry.Date);
-        const chronoAgeAtEntry = window.calculateAgeAtDate(dob, entryDate);
-        chronologicalAges.push(chronoAgeAtEntry);
+    for (const { entry, day, chrono, pheno, bortz } of chartData) {
+        chronologicalAges.push(chrono);
+        phenoAges.push(pheno?.bio ?? null);
+        bortzAges.push(bortz?.bio ?? null);
+        if (pheno) clockResults.pheno.push(pheno);
+        if (bortz) clockResults.bortz.push(bortz);
 
         const report = fullAthleteData.CrpReports?.[entry.Date];
         if (typeof report === 'string') {
             const limit = /^(?:<\s*|less than )([\d.,]+)\s+mg\/(d?l)$/i.exec(report);
             if (limit) {
                 const mgL = Number(limit[1].replace(',', '.')) * (limit[2].length === 2 ? 10 : 1);
-                if (mgL > 0 && Math.abs(mgL - entry.CrpMgL) <= mgL * 1e-14) crpUpperBounds.add(entry.Date);
+                if (mgL > 0 && Math.abs(mgL - entry.CrpMgL) <= mgL * 1e-14) crpUpperBounds.add(day);
             }
         }
-
-        let phenoAge = null;
-        if (isCompleteBiomarkerSet(entry)) {
-            const biomarkerValues = prepareBiomarkerValues(entry, chronoAgeAtEntry);
-            const computed = window.PhenoAge.calculatePhenoAge(biomarkerValues);
-            if (Number.isFinite(computed)) {
-                phenoAge = computed;
-                clockResults.pheno.push({ date: entry.Date, bio: computed, chrono: chronoAgeAtEntry, values: biomarkerValues });
-            }
-        }
-        phenoAges.push(phenoAge);
-
-        // Bortz Age (when full Bortz set available)
-        let bortzAge = null;
-        if (window.BortzAge && typeof window.BortzAge.calculateBortzAge === 'function' && isCompleteBortzBiomarkerSet(entry)) {
-            const bortzValues = prepareBortzValues(entry, chronoAgeAtEntry);
-            const computed = window.BortzAge.calculateBortzAge(chronoAgeAtEntry, bortzValues);
-            if (Number.isFinite(computed)) {
-                bortzAge = computed;
-                clockResults.bortz.push({ date: entry.Date, bio: computed, chrono: chronoAgeAtEntry, values: bortzValues });
-            }
-        }
-        bortzAges.push(bortzAge);
-    });
+    }
 
     return { labels, phenoAges, bortzAges, chronologicalAges, biomarkersRaw, clockResults, crpUpperBounds,
         athleteKey: normalizeAthleteSlugForLookup(fullAthleteData.AthleteSlug || fullAthleteData.Name),
@@ -7882,12 +7608,8 @@ function buildBiomarkerHistory(fullAthleteData) {
 const biomarkerHistoryDateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 function biomarkerHistoryTimestamp(value) {
-    if (typeof value !== 'string') return NaN;
-    const calendarDate = /^(\d{4}-\d{2}-\d{2})(?:$|T)/.exec(value)?.[1];
-    const timestamp = Date.parse(value);
-    if (!calendarDate || !Number.isFinite(timestamp)) return NaN;
-    const midnight = Date.parse(`${calendarDate}T00:00:00Z`);
-    return Number.isFinite(midnight) && new Date(midnight).toISOString().slice(0, 10) === calendarDate ? timestamp : NaN;
+    const day = window.biomarkerTestDay(value);
+    return day ? Date.parse(day) : NaN;
 }
 
 function formatResultDate(date) {
@@ -9990,7 +9712,14 @@ function updateAthleteCrowdAge(athleteSlug, crowdAge, crowdCount) {
             values.crowdCount = athleteData.crowdCount;
             values.crowdReduction = hasCrowd && Number.isFinite(values.age) ? age - values.age : null;
         }
-        assignBestRankCandidates(athleteResults);
+        // A guess can move other athletes in or out of first place, but
+        // does not change their blood tests, teams or pace of aging.
+        for (const athlete of athleteResults) {
+            const candidates = athlete.bestRankCandidates;
+            const index = candidates.findIndex(candidate => candidate.leagueType === 'crowd');
+            if (index >= 0) candidates.splice(index, 1);
+        }
+        assignCrowdRanks(athleteResults);
     }
 
     const modalContent = runtimeRoot.querySelector('#detailsModal .modal-content');
@@ -10135,16 +9864,6 @@ window.getLeaderboardStanding = name => {
         flag: athlete.canonicalFlag || ''
     });
 };
-// PLAY's dashboard reads its athlete's rank from this index, so it always
-// matches the profile's. The profile link is the one the board uses.
-window.loadLeaderboardStanding = (name, refresh) => ensureAthleteResultsReady(refresh).then(() => {
-    const athlete = athletesByName.get(name);
-    if (!athlete) return null;
-    return Object.freeze({
-        rank: Number.isFinite(athlete.rank) ? athlete.rank : null,
-        profileHref: getAthleteProfileHref(athlete)
-    });
-});
 // The desktop row lane reads a row's figure and its field's leading figure.
 window.getLeaderboardFigure = name => {
     const snapshot = leaderboardOrderingSnapshot;

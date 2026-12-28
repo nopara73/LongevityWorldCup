@@ -100,17 +100,25 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
                 scrollBy({ top: link.getBoundingClientRect().top - bottom - 28, behavior: 'instant' });
             }
             """);
-        await page.Keyboard.PressAsync("ArrowUp");
-        Assert.True(await current.EvaluateAsync<bool>("""
+        // A scroll event can dismiss a misplaced preview before Playwright
+        // regains control. Check the link at the end of keydown as well.
+        await using var check = await current.EvaluateHandleAsync("""
             from => {
-                const link = from.closest('tr').previousElementSibling.querySelector('a.athlete-name');
-                if (!link || document.activeElement !== link) return false;
-                const rect = link.getBoundingClientRect();
-                const cells = link.closest('table').querySelectorAll('thead th');
-                return Array.from(cells).every(cell => cell.getBoundingClientRect().bottom <= rect.top + 1)
-                    && link.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+                function visible() {
+                    const link = from.closest('tr').previousElementSibling.querySelector('a.athlete-name');
+                    if (!link || document.activeElement !== link) return false;
+                    const rect = link.getBoundingClientRect();
+                    const cells = link.closest('table').querySelectorAll('thead th');
+                    return Array.from(cells).every(cell => cell.getBoundingClientRect().bottom <= rect.top + 1)
+                        && link.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+                }
+                let visibleOnKey = false;
+                window.addEventListener('keydown', () => { visibleOnKey = visible(); }, { once: true });
+                return () => visibleOnKey && visible();
             }
-            """));
+            """);
+        await page.Keyboard.PressAsync("ArrowUp");
+        Assert.True(await check.EvaluateAsync<bool>("test => test()"));
     }
 
     [Fact]

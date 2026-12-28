@@ -424,7 +424,10 @@ namespace LongevityWorldCup.Website
             app.UseForwardedHeaders();
             if (!app.Environment.IsDevelopment())
             {
-                app.UseExceptionHandler("/Home/Error");
+                // Return an error directly. Re-executing a missing MVC route
+                // replaces the original failure with the site's HTML 404.
+                app.UseExceptionHandler(error => error.Run(context =>
+                    Results.Problem(statusCode: StatusCodes.Status500InternalServerError).ExecuteAsync(context)));
                 app.UseHsts();
             }
 
@@ -460,7 +463,19 @@ namespace LongevityWorldCup.Website
             // other deliberate error status) into a missing error-template 404.
             app.Use(async (context, next) =>
             {
-                await next(context);
+                try
+                {
+                    await next(context);
+                }
+                catch (BadHttpRequestException ex) when (!context.Response.HasStarted && ex.StatusCode is >= 400 and < 500)
+                {
+                    // The server can reject a body while MVC is reading it.
+                    // Preserve the client error without echoing request details.
+                    context.Response.Clear();
+                    context.Response.StatusCode = ex.StatusCode;
+                    context.Response.Headers.CacheControl = "no-store";
+                }
+
                 if (context.Response.StatusCode >= 400 && context.Response.StatusCode != StatusCodes.Status404NotFound
                     && context.Features.Get<Microsoft.AspNetCore.Diagnostics.IStatusCodePagesFeature>() is { } statusCodePages)
                     statusCodePages.Enabled = false;

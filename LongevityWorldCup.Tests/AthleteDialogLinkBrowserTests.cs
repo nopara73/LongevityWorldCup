@@ -570,6 +570,15 @@ public sealed class AthleteDialogLinkBrowserTests(
             michael["CrowdAge"] = 50;
             michael["CrowdCount"] = 150;
 
+            // Another athlete now uses the old name and wins the alphabetical
+            // tiebreak. The original profile still owns the canonical route.
+            var namesake = (JsonObject)michael.DeepClone();
+            namesake["AthleteSlug"] = "different_athlete";
+            namesake["Name"] = "Michael Lustgarten";
+            namesake["DisplayName"] = "Michael Lustgarten";
+            namesake["ProfileImageId"] = new string('b', 64);
+            athletes.Insert(0, namesake);
+
             await route.FulfillAsync(new RouteFulfillOptions
             {
                 Status = response.Status,
@@ -594,8 +603,11 @@ public sealed class AthleteDialogLinkBrowserTests(
             """,
             canonicalSlug);
 
+        var requestedArchive = false;
+        page.Request += (_, request) => requestedArchive |= request.Url.Contains("/api/data/archived-athletes", StringComparison.Ordinal);
         await page.Locator("#stableCanonicalAthleteLink").ClickAsync();
         await WaitForOpenAthleteDialogAsync(page, canonicalSlug);
+        Assert.False(requestedArchive);
         Assert.StartsWith("Michael Lustgarten, PhD", await page.Locator("#athleteName").InnerTextAsync());
         var migratedGuess = await page.EvaluateAsync<GuessMigrationDiagnostics>(
             """

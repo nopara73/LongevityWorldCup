@@ -431,14 +431,17 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     public async Task Dashboard_SampleLinksKeepTheOtherChoicesAndFiltersReleaseAnExcludedSession()
     {
         using var client = new HttpClient { BaseAddress = App.BaseAddress };
-        await PostEventAsync(client, "onboarding_entry_viewed", "onboarding", "join-session", "/join", "join_game", "viewed");
+        await PostEventAsync(client, "onboarding_entry_viewed", "onboarding", "join-session", "/join", "join_game", "viewed", durationMs: 0);
         await PostEventAsync(client, "onboarding_page_viewed", "pheno", "calculator-session", "/pheno-age", "calculator", "viewed");
-        await PostEventAsync(client, "calculator_started", "pheno", "calculator-session", "/pheno-age", "calculator", "started");
+        await PostEventAsync(client, "calculator_started", "pheno", "calculator-session", "/pheno-age", "calculator", "started", durationMs: 820);
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), AcceptDownloads = true });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/internal/site-statistics.html?tab=Source+Quality");
+        var median = page.Locator("#drilldownSummary .summary-item").Filter(new() { HasText = "Median duration" }).Locator("strong");
+        await Assertions.Expect(median).ToHaveTextAsync("410ms");
         await page.Locator("#outcomeStrip").GetByText("Page views", new() { Exact = true }).ClickAsync();
+        await Assertions.Expect(median).ToHaveTextAsync("0ms");
         var samples = page.Locator("#eventSamples .sample-row");
         await samples.Filter(new() { HasText = "onboarding_entry_viewed" }).ClickAsync();
 
@@ -457,6 +460,7 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await page.Locator("#statsFlow").SelectOptionAsync("pheno");
         await Assertions.Expect(page.Locator("#statsExport")).ToBeEnabledAsync();
         Assert.DoesNotContain("session=", page.Url);
+        await Assertions.Expect(median).ToHaveTextAsync("-");
         await Assertions.Expect(samples).ToContainTextAsync("onboarding_page_viewed");
         await Assertions.Expect(page.Locator("#sessionTimeline")).ToContainTextAsync("calculator_started");
         Assert.Equal("onboarding_page_viewed", await ExportSingleEventAsync());
@@ -1030,7 +1034,8 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         string outcome,
         Dictionary<string, JsonElement>? metadata = null,
         string? errorCode = null,
-        string? step = null)
+        string? step = null,
+        long? durationMs = null)
     {
         using var response = await client.PostAsync(
             "/api/site-statistics/event",
@@ -1044,6 +1049,7 @@ public sealed class SiteStatisticsDashboardBrowserTests(
                 Step = step,
                 Outcome = outcome,
                 ErrorCode = errorCode,
+                DurationMs = durationMs,
                 DeviceClass = "desktop",
                 BrowserFamily = "Chromium",
                 Source = "direct",

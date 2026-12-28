@@ -2427,14 +2427,7 @@ namespace LongevityWorldCup.Website.Controllers
 
         private static bool HasValidBiomarkerDates(IEnumerable<BiomarkerData> biomarkers)
         {
-            return biomarkers.All(biomarker =>
-                biomarker is not null &&
-                DateOnly.TryParseExact(
-                    biomarker.Date,
-                    "yyyy-MM-dd",
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.None,
-                    out _));
+            return biomarkers.All(biomarker => BloodDrawRules.HasDate(biomarker?.Date));
         }
 
         private static bool HasRequiredBiomarkerValues(IEnumerable<BiomarkerData> biomarkers)

@@ -37,7 +37,7 @@ interface PdfViewport {
 
 interface PdfPage {
     getViewport: (options: { scale: number }) => PdfViewport;
-    render: (options: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport }) => { promise: Promise<void> };
+    render: (options: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport }) => { promise: Promise<void>; cancel?: () => void };
     getTextContent?: () => Promise<{ items: { str?: string; transform?: number[]; width?: number; height?: number }[] }>;
     getOperatorList?: () => Promise<{ fnArray: number[]; argsArray: (unknown[] | null)[] }>;
 }
@@ -65,6 +65,7 @@ interface ProofHelpersWindowApi {
     getMainProofInstructionsInnerHTML: () => string;
     getSubProofInstructionsInnerHTML: () => string;
     isAthletePro: (athlete: unknown) => boolean;
+    getResultPanelStatus: (draws: unknown, approved: unknown) => ResultPanelStatus;
     getProofChecklistLabelsFromSession: () => string[];
     keepProofPages: (scope: string, pages: readonly string[], labels?: readonly string[], portrait?: string) => Promise<boolean>;
     prepareResultProofs: (name: string, images: string[], tracker: HTMLElement, submit: HTMLButtonElement) => Promise<ResultProofReturn>;
@@ -92,7 +93,6 @@ interface ProofHelpersWindowApi {
 declare global {
     interface Window extends ProofHelpersWindowApi {
         pdfjsLib?: PdfJsLibrary;
-        __lwcPdfJsReady?: Promise<PdfJsLibrary> | null;
         customAlert: (message: string) => Promise<unknown>;
         showLoading: () => void;
         hideLoading: () => void;
@@ -147,6 +147,39 @@ var PROOF_CHECKLIST_PROPERTY_TO_LABEL: Readonly<Record<ProofBiomarkerKey, string
 };
 
 var PROOF_CONTEXT_CHECKLIST_LABELS = ['Collection date', 'Lab/report source'];
+
+interface ResultPanelStatus {
+    valid: boolean;
+    pheno: boolean;
+    bortz: boolean;
+}
+
+const phenoKeys: readonly ProofBiomarkerKey[] = [
+    'AlbGL', 'CreatUmolL', 'GluMmolL', 'CrpMgL', 'Wbc1000cellsuL', 'LymPc', 'McvFL', 'RdwPc', 'AlpUL'
+];
+
+// Proofs must cover new measurements. For scores we can also count
+// measurements approved for this athlete on the same lab day.
+window.getResultPanelStatus = function (draws, approved) {
+    const invalid = { valid: false, pheno: false, bortz: false };
+    if (!Array.isArray(draws) || draws.length === 0) return invalid;
+    let pheno = true;
+    let bortz = true;
+    for (const entry of draws) {
+        if (!isProofObject(entry)) return invalid;
+        const date: unknown = Reflect.get(entry, 'Date');
+        if (typeof date !== 'string' || window.biomarkerTestDay(date) !== date) return invalid;
+        const submitted = (key: ProofBiomarkerKey) => hasFiniteBiomarkerValue(Reflect.get(entry, key));
+        if (!PROOF_CHECKLIST_ORDER.some(submitted)) return invalid;
+        const saved = Array.isArray(approved) ? approved.filter((previous: unknown) =>
+            isProofObject(previous) && window.biomarkerTestDay(Reflect.get(previous, 'Date')) === date) : [];
+        const available = (key: ProofBiomarkerKey) => submitted(key)
+            || saved.some((previous: object) => hasFiniteBiomarkerValue(Reflect.get(previous, key)));
+        pheno &&= phenoKeys.every(available);
+        bortz &&= pheno && PROOF_CHECKLIST_ORDER.every(available);
+    }
+    return { valid: true, pheno, bortz };
+};
 
 // A later partial draw does not change an athlete's existing Pro status.
 window.isAthletePro = function (athlete: unknown): boolean {
@@ -970,7 +1003,8 @@ function findPdfContent(pixels: ImageData): ProofArea | undefined {
 }
 
 async function fingerprintPdfText(page: PdfPage): Promise<string> {
-    const text = await page.getTextContent?.().catch(() => undefined);
+    if (!page.getTextContent) return '';
+    const text = await waitForPdfWorker(page.getTextContent().catch(() => undefined));
     const characters = text?.items.map(item => item.str || '').join('').normalize('NFKC').replace(/\s/g, '');
     return characters ? fingerprintProofSource(new TextEncoder().encode(characters).buffer) : '';
 }
@@ -979,7 +1013,7 @@ async function hasPrintedTextOnly(page: PdfPage): Promise<boolean> {
     // A shared letterhead can be the only text layer on otherwise different scans.
     const ops = window.pdfjsLib?.OPS;
     if (!ops || !page.getOperatorList) return false;
-    const painting = await page.getOperatorList().catch(() => undefined);
+    const painting = await waitForPdfWorker(page.getOperatorList().catch(() => undefined));
     if (!painting) return false;
     const opaqueOps = new Set(Object.entries(ops).filter(([name]) => name.startsWith('paint') || name === 'shadingFill').map(([, id]) => id));
     if (!opaqueOps.size) return false;
@@ -2535,8 +2569,6 @@ window.setupProofUploadHTML = function (
         }
     }
 
-    ensurePdfJsReady().catch(() => {});
-
     // Attach event listener to the Upload Proof button
     if (uploadProofButton && !uploadProofButton.hasAttribute('data-listener')) {
         uploadProofButton.addEventListener('click', function () {
@@ -2582,33 +2614,19 @@ window.setupProofUploadHTML = function (
     };
 
     const handleProofFiles = async function (
-        files: FileList | readonly File[] | null | undefined,
-        input: HTMLInputElement | null,
+        selectedFiles: File[],
         retryButton: HTMLButtonElement | null | undefined
     ): Promise<void> {
-        const selectedFiles = Array.from(files || []);
-        if (selectedFiles.length === 0) {
-            if (input) input.value = "";
-            return;
-        }
         review.announce('');
 
         const unsupportedFiles = selectedFiles.filter(file => !isSupportedProofFile(file));
         const supportedFiles = selectedFiles.filter(file => isSupportedProofFile(file));
         if (supportedFiles.length === 0) {
-            if (input) input.value = "";
             trackProofFileRejected('unsupported_file_type', unsupportedFiles);
             reportFileProblem('Proof files must be images or PDFs.', retryButton);
             return;
         }
 
-        isProofUploadProcessing = true;
-        proofProcessingButtons.add(nextButton);
-        uploadProofButton.disabled = true;
-        proofPicInput.disabled = true;
-        if (cameraButton) cameraButton.disabled = true;
-        if (cameraInput) cameraInput.disabled = true;
-        checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer);
         review.setProgress({ label: 'Preparing proof files…', completed: 0, total: supportedFiles.length });
         try {
             await maskDraft.ready;
@@ -2658,8 +2676,7 @@ window.setupProofUploadHTML = function (
                 return true;
             };
             // process one by one to preserve order
-            for (const file of supportedFiles) {
-                const fileIndex = supportedFiles.indexOf(file);
+            for (const [fileIndex, file] of supportedFiles.entries()) {
                 review.setProgress({ label: `Preparing ${file.name}`, completed: fileIndex, total: supportedFiles.length });
                 const proofCountBeforeFile = proofPics.length;
                 try {
@@ -2691,7 +2708,7 @@ window.setupProofUploadHTML = function (
                                     hitImageLimit = true;
                                     break;
                                 }
-                                const page = await pdfDoc.getPage(pageNum);
+                                const page = await waitForPdfWorker(pdfDoc.getPage(pageNum));
                                 let viewport = page.getViewport({ scale: 1.5 });
                                 const longestSide = Math.max(viewport.width, viewport.height);
                                 if (!Number.isFinite(longestSide) || Math.min(viewport.width, viewport.height) <= 0) {
@@ -2706,7 +2723,7 @@ window.setupProofUploadHTML = function (
                                 const context = canvas.getContext('2d', { willReadFrequently: maskDraft.available });
                                 if (!context) throw new Error('Canvas context unavailable.');
                                 try {
-                                    await page.render({ canvasContext: context, viewport }).promise;
+                                    await renderPdfPage(page, context, viewport);
                                     const encoded = await encodeProofCanvas(canvas);
                                     const rendition = await imageFingerprint(encoded.source);
                                     const optimizedPage = redactedImages.get(rendition) || encoded.source;
@@ -2728,7 +2745,7 @@ window.setupProofUploadHTML = function (
                         } catch (error) {
                             pageFailure = error;
                         } finally {
-                            await pdfDoc.destroy?.();
+                            void disposePdf(pdfDoc);
                         }
                         const documentKeys: string[] = [];
                         if (maskDraft.available && prepared.length === pageCount) {
@@ -2812,9 +2829,6 @@ window.setupProofUploadHTML = function (
         } catch (error) {
             trackProofFileRejected('proof_upload_failed', selectedFiles);
             reportFileProblem('Proof upload failed. Please try again with an image or PDF file.', retryButton);
-        } finally {
-            // Reset the file input's value to allow re-uploading the same file if needed.
-            if (input) input.value = "";
         }
     };
 
@@ -2830,15 +2844,19 @@ window.setupProofUploadHTML = function (
         queuedProofSelections.push({ files: selected, retryButton });
         if (isProofUploadProcessing) return;
         isProofUploadProcessing = true;
+        updateProcessing();
         fileProblems = null;
         if (fileProblem) window.clearUploadProblem(fileProblem);
         try {
-            while (queuedProofSelections.length) {
-                const selection = queuedProofSelections.shift()!;
-                await handleProofFiles(selection.files, null, selection.retryButton);
-            }
+            do {
+                while (queuedProofSelections.length) {
+                    const selection = queuedProofSelections.shift()!;
+                    await handleProofFiles(selection.files, selection.retryButton);
+                }
+                // A second picker can return while the first batch is being saved.
+                await options?.resultReturn?.changed(review.labels);
+            } while (queuedProofSelections.length);
         } finally {
-            await options?.resultReturn?.changed(review.labels);
             isProofUploadProcessing = false;
             review.setProgress(null);
             updateProcessing();
@@ -3002,25 +3020,66 @@ function createProofPasswordDialog(fileName: string, unlock: (password: string) 
     };
 }
 
+// Workers can stop responding after the PDF.js script has loaded. Limit each
+// request separately so an entire report need not finish within one minute.
+function watchPdfWorker<T>(work: Promise<T>, timeoutMs = 60_000) {
+    let deadline: number | undefined;
+    let cancel!: (reason: Error) => void;
+    const stopped = new Promise<never>((_, reject) => { cancel = reject; });
+    const pause = () => window.clearTimeout(deadline);
+    const resume = () => {
+        pause();
+        deadline = window.setTimeout(() => cancel(new Error('PDF worker timed out.')), timeoutMs);
+    };
+    resume();
+    return { promise: Promise.race([work, stopped]).finally(pause), pause, resume, cancel };
+}
+
+export function waitForPdfWorker<T>(work: Promise<T>): Promise<T> {
+    return watchPdfWorker(work).promise;
+}
+
+export async function renderPdfPage(page: PdfPage, canvasContext: CanvasRenderingContext2D, viewport: PdfViewport): Promise<void> {
+    const render = page.render({ canvasContext, viewport });
+    try {
+        await waitForPdfWorker(render.promise);
+    } catch (error) {
+        render.cancel?.();
+        throw error;
+    }
+}
+
+// Cleanup must never hold up the next file or discard pages already prepared.
+export async function disposePdf(resource: { destroy?: () => Promise<void> }): Promise<void> {
+    try { await resource.destroy?.(); } catch { /* Worker already gone. */ }
+}
+
 async function openProofPdf(data: ArrayBuffer, fileName: string, isActive?: () => boolean): Promise<PdfDocument | null> {
     const library = await ensurePdfJsReady();
-    const task = library.getDocument({ data });
+    const options = { data, useWorkerFetch: false, useWasm: false, isEvalSupported: false, enableXfa: false };
+    const task = library.getDocument(options);
+    const opening = watchPdfWorker(task.promise);
     let prompt: ReturnType<typeof createProofPasswordDialog> | undefined;
     let reply: ((password: string | Error) => void) | undefined;
     let skipped = false;
     const skip = () => {
         skipped = true;
-        // PDF.js rejects the pending password request when its callback receives an Error.
-        reply?.(new Error('PDF skipped'));
+        // Release the queue even if the worker never acknowledges the skip.
+        const error = new Error('PDF skipped');
+        opening.cancel(error);
+        reply?.(error);
         prompt?.close();
     };
     task.onPassword = (updatePassword, reason) => {
+        if (!task.onPassword || skipped) { updatePassword(new Error('PDF skipped')); return; }
         reply = updatePassword;
-        if (skipped || isActive?.() === false) { skip(); return; }
+        if (isActive?.() === false) { skip(); return; }
+        opening.pause(); // Never time out a person entering their password.
         if (!prompt) {
             prompt = createProofPasswordDialog(fileName, password => {
                 const answer = reply;
                 reply = undefined;
+                opening.resume();
                 answer?.(password);
             }, skip);
             window.addEventListener('pagehide', skip);
@@ -3028,68 +3087,46 @@ async function openProofPdf(data: ArrayBuffer, fileName: string, isActive?: () =
         prompt.ask(reason === library.PasswordResponses.INCORRECT_PASSWORD);
     };
     try {
-        const pdf = await task.promise;
+        const pdf = await opening.promise;
         if (!skipped) return pdf;
-        await pdf.destroy?.();
+        void disposePdf(pdf);
         return null;
     } catch (error) {
-        await task.destroy?.();
+        void disposePdf(task);
         if (skipped) return null;
         throw error;
     } finally {
+        task.onPassword = null;
         window.removeEventListener('pagehide', skip);
         prompt?.close();
     }
 }
 
 let pdfRendererFailures = 0;
+let pdfRenderer: Promise<PdfJsLibrary> | undefined;
 
-function ensurePdfJsReady(): Promise<PdfJsLibrary> {
-    if (window.pdfjsLib && typeof window.pdfjsLib.getDocument === 'function') {
-        setPdfWorker(window.pdfjsLib);
-        return Promise.resolve(window.pdfjsLib);
-    }
-
-    if (window.__lwcPdfJsReady) return window.__lwcPdfJsReady;
-
-    const readiness = new Promise<PdfJsLibrary>((resolve, reject) => {
-        const pdfScript = document.createElement('script');
-        const rendererUrl = new URL('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.8.162/pdf.min.js');
-        // Removing a script need not cancel its transfer. A retry needs a fresh request.
-        if (pdfRendererFailures) rendererUrl.searchParams.set('retry', String(pdfRendererFailures));
-        pdfScript.src = rendererUrl.href;
-        pdfScript.async = true;
-        pdfScript.dataset.lwcPdfjs = 'true';
-        let settled = false;
-        const finish = (pdfLibrary?: PdfJsLibrary): void => {
-            if (settled) return;
-            settled = true;
-            window.clearTimeout(deadline);
-            pdfScript.onload = pdfScript.onerror = null;
-            if (pdfLibrary && typeof pdfLibrary.getDocument === 'function') {
-                setPdfWorker(pdfLibrary);
-                resolve(pdfLibrary);
-            } else {
-                pdfScript.remove();
-                pdfRendererFailures++;
-                window.__lwcPdfJsReady = null;
-                reject(new Error('PDF renderer failed to load.'));
-            }
-        };
-        // A stalled script request can remain pending and lock both upload inputs.
-        const deadline = window.setTimeout(() => finish(), 15_000);
-        pdfScript.onload = () => finish(window.pdfjsLib);
-        pdfScript.onerror = () => finish();
-        document.head.appendChild(pdfScript);
+// Both proof tools use the same pinned renderer and worker. Wait until a PDF is
+// selected so preparing images never downloads either module.
+export function ensurePdfJsReady(): Promise<PdfJsLibrary> {
+    if (pdfRenderer) return pdfRenderer;
+    if (!pdfRendererFailures && window.pdfjsLib?.getDocument) return Promise.resolve(window.pdfjsLib);
+    pdfRenderer = loadPdfRenderer().catch(error => {
+        pdfRendererFailures++;
+        pdfRenderer = undefined;
+        throw error;
     });
-    window.__lwcPdfJsReady = readiness;
-
-    return readiness;
+    return pdfRenderer;
 }
 
-function setPdfWorker(pdfLib: PdfJsLibrary): void {
-    if (!pdfLib || !pdfLib.GlobalWorkerOptions) return;
-    pdfLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.8.162/pdf.worker.min.js';
+async function loadPdfRenderer(): Promise<PdfJsLibrary> {
+    const path = new URL('./pdf.min.js', import.meta.url);
+    // Retrying the same URL could reuse a failed or still-pending module.
+    if (pdfRendererFailures) path.searchParams.set('retry', String(pdfRendererFailures));
+    const library: PdfJsLibrary = await watchPdfWorker(import(path.href), 15_000).promise;
+    if (typeof library.getDocument !== 'function' || !library.GlobalWorkerOptions) throw new Error('PDF renderer failed to load.');
+    library.GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.min.js', import.meta.url).href;
+    window.pdfjsLib = library;
+    return library;
 }
 
 function checkProofImages(

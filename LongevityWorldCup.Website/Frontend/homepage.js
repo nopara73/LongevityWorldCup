@@ -312,7 +312,7 @@ function watchHomepageHighlightsLayout() {
     document.fonts.addEventListener('loadingdone', () => queueFit(true));
 }
 
-document.addEventListener('DOMContentLoaded', function () {
+window.pageReady.then(function () {
     const highlightsReady = fitHomepageHighlights();
     const leaderboardReady = LoadLeaderboard(true, 10);
     stabilizeHomepageFragmentTarget(Promise.allSettled([highlightsReady, leaderboardReady]));

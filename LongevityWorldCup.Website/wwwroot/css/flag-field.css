@@ -46,6 +46,10 @@
 }
 
 /* ===== Field slot ===== */
+:is(.autocomplete-container, .inline-option-group):has(> .lwc-flag-input) {
+    container: flag-picker / inline-size;
+}
+
 input.lwc-flag-input.lwc-flag-input:is(#flag, #flagDisplayInput) {
     padding-left: calc(0.85rem + 1.75rem + 0.65rem);
 }
@@ -72,6 +76,7 @@ input.lwc-flag-input.lwc-flag-input:is(#flag, #flagDisplayInput) {
 .lwc-flag-slot__face > .lwc-flag-tile {
     width: 100%;
     height: 100%;
+    min-height: 0;
     margin: 0;
 }
 
@@ -127,6 +132,11 @@ input.lwc-flag-input.lwc-flag-input--landed {
 .autocomplete-items.lwc-flag-suggestions > .autocomplete-item.autocomplete-active {
     background: transparent;
     box-shadow: none;
+}
+
+/* Reveal a keyboard jump immediately, even before the scroll is observed. */
+.lwc-flag-pending:not(.autocomplete-active) .fi {
+    background-image: none;
 }
 
 .autocomplete-items.lwc-flag-suggestions .autocomplete-item .lwc-flag-tile {
@@ -186,8 +196,63 @@ input.lwc-flag-input.lwc-flag-input--landed {
         opacity 120ms ease;
 }
 
+/* Leave room for the name as text grows. Size the tile and its gutters
+   from the field width, keeping the 4:3 flag beside the text in both lists. */
+@container flag-picker (max-width: 13rem) {
+    input.lwc-flag-input.lwc-flag-input:is(#flag, #flagDisplayInput) {
+        padding-inline: 19cqi 3cqi;
+        text-overflow: ellipsis;
+    }
+
+    .lwc-flag-slot {
+        margin-left: 3cqi;
+    }
+
+    .lwc-flag-slot,
+    .lwc-flag-suggestions .autocomplete-item .lwc-flag-tile {
+        width: 13cqi;
+        height: 9.75cqi;
+    }
+
+    .lwc-flag-tile--mono {
+        font-size: 7.5cqi;
+    }
+
+    .autocomplete-items.lwc-flag-suggestions {
+        padding: 4px;
+    }
+
+    .lwc-flag-glider {
+        inset-inline: 4px;
+    }
+
+    .autocomplete-items.lwc-flag-suggestions > .autocomplete-item {
+        gap: 3cqi;
+        padding: 10px 2cqi;
+    }
+
+    .autocomplete-items.lwc-flag-suggestions .lwc-flag-share {
+        inset: auto 2cqi 5px 18cqi;
+    }
+}
+
+/* Leave a full first suggestion beside the enlarged field and a pinned dock. */
+@media (max-height: 480px) {
+    .autocomplete-items.lwc-flag-suggestions {
+        padding-block: 3px;
+    }
+
+    .autocomplete-items.lwc-flag-suggestions > .autocomplete-item {
+        padding-block: 4px;
+        line-height: 1.25;
+    }
+
+    .autocomplete-items.lwc-flag-suggestions .lwc-flag-share {
+        bottom: 2px;
+    }
+}
+
 .lwc-flag-suggestions--leaving {
-    z-index: 9998;
     pointer-events: none;
 }
 

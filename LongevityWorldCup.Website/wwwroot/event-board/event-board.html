@@ -65,11 +65,7 @@
         }
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initEventBoard);
-    } else {
-        initEventBoard();
-    }
+    window.pageReady.then(initEventBoard);
 </script>
 </body>
 </html>
