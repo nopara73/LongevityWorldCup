@@ -864,18 +864,21 @@ interface Window {
             .replace(/^[x×*]?10(?:\^|e|\*\*)?(?=\d)/, '10^');
     }
 
-    function unitNames(label: string): string[] {
+    function unitNames(label: string, field: string): string[] {
+        const names = [label];
         const parts = /^(.*?)\s*\((.+)\)$/.exec(label.trim());
-        // "BUN (mg/dL)" also answers to "mg/dL"; "mmol/mol (IFCC)" to "mmol/mol".
-        return [label, ...(parts ? [parts[1]!, parts[2]!] : [])]
-            .filter((name, index) => index === 0 || /[/%]/.test(name))
-            .map(canonicalUnit);
+        // "mmol/mol (IFCC)" also answers to "mmol/mol". "BUN (mg/dL)" answers to
+        // "mg/dL" on the Urea/BUN field, but "eAG (mg/dL)" is not HbA1c.
+        if (parts && /[/%]/.test(parts[1]!)) names.push(parts[1]!);
+        else if (parts && field.toLowerCase().includes(parts[1]!.toLowerCase())) names.push(parts[2]!);
+        return names.map(canonicalUnit);
     }
 
     function matchUnitOption(select: HTMLSelectElement, unit: string): HTMLOptionElement | null {
         const wanted = canonicalUnit(unit);
+        const field = select.getAttribute('aria-label') ?? '';
         // "mg/dL" names both urea units on Bortz. A name that fits two is refused.
-        const matches = Array.from(select.options).filter(option => unitNames(option.text).includes(wanted));
+        const matches = Array.from(select.options).filter(option => unitNames(option.text, field).includes(wanted));
         return matches.length === 1 ? matches[0]! : null;
     }
 
