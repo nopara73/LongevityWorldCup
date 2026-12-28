@@ -94,7 +94,10 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
         Assert.NotEqual(first.Value.PublicUrl, next.Value.PublicUrl);
         Assert.Equal(original, await File.ReadAllBytesAsync(first.Value.FullPath));
         var withTrailingSpaces = announcement.Replace(".\n", ".  \n");
+        // Simulate damaged storage without changing the size or the requested URL.
+        await File.WriteAllBytesAsync(first.Value.FullPath, new byte[original.Length]);
         Assert.Equal(first, await images.RenderAsync(id, withTrailingSpaces, _ => "王小明"));
+        Assert.Equal(original, await File.ReadAllBytesAsync(first.Value.FullPath));
 
         using var client = sharedFactory.CreateClient();
         foreach (var asset in new[] { first.Value, next.Value })
