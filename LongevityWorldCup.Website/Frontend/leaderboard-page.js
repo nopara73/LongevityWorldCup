@@ -7839,6 +7839,8 @@ function refreshResultUnits() {
         node.classList.add('is-unit-swap');
         node.addEventListener('animationend', () => node.classList.remove('is-unit-swap'), { once: true });
     };
+    const firstSwitch = !history.unitRoom;
+    history.unitRoom = true;
     for (const entry of history.unitSwitches) {
         const { measure, slot, control } = entry;
         const row = control.closest('tr');
@@ -7858,6 +7860,15 @@ function refreshResultUnits() {
             swap(next);
         }
     }
+    if (firstSwitch) {
+        // The first switch on a sheet makes room for both units; it never shrinks.
+        const room = history.resultRoom;
+        const { readingChars, changeChars } = reserveResultUnitWidths(history, table, room.measures, room.readingChars, room.changeChars);
+        table.style.setProperty('--result-change-width', changeChars ? `calc(${changeChars}ch + 1.6rem)` : '0px');
+        table.toggleAttribute('data-result-changes', changeChars > 0);
+        section.style.setProperty('--result-long-readings', !table.hasAttribute('data-one-test')
+            && Math.max(readingChars, changeChars) > 10 ? 'yes' : 'no');
+    }
     placeResultUnitSwitches(history);
     const state = history.expanded;
     if (!state || !window.LwcResultUnits?.convertible(resultBiomarkers[state.measure.key]?.field)) return;
@@ -7867,14 +7878,18 @@ function refreshResultUnits() {
         cap.textContent = resultCapText(measure, rules, rules.filter(rule => !rule.byCount && Number.isFinite(rule.cap))[index]);
         swap(cap);
     });
+    reserveResultCapRoom(history, measure, rules, detail);
     const ledger = detail.querySelector('.biomarker-history-table');
     if (ledger) {
         ledger.caption.textContent = resultHistoryCaption(history, measure);
         ledger.tHead.querySelector('.biomarker-history-unit').textContent = `(${measure.unit})`;
+        let figureWidth = parseFloat(ledger.style.getPropertyValue('--history-figure')) || 4;
         for (const { node, index, date } of ledger._figures || []) {
             node.textContent = formatResultValue(measure, index, date);
+            figureWidth = Math.max(figureWidth, node.textContent.length);
             swap(node);
         }
+        ledger.style.setProperty('--history-figure', `${figureWidth}ch`);
     }
     detail.querySelector('.result-plot canvas')?.setAttribute('aria-label', resultPlotLabel(history, measure));
     if (state.chart) {
@@ -7891,24 +7906,48 @@ function inOtherResultUnits(measure, read) {
     return units.as(units.system() === 'us' ? 'stored' : 'us', read);
 }
 
-// Widths fit the figures in both units, so a switch moves no trend or column.
+// Once a sheet reads in US units, its widths fit the figures in both units,
+// so switching moves no trend or column. A sheet never read in US units
+// reserves nothing and lays out exactly as it always has.
 function reserveResultUnitWidths(history, table, measures, readingChars, changeChars) {
+    if (!history.unitRoom) return { readingChars, changeChars };
     for (const measure of measures) {
         if (measure.clock) continue;
         const indices = measure.values.flatMap((value, index) => isBiomarkerHistoryValue(value) ? [index] : []);
         const latest = indices.at(-1);
-        const other = inOtherResultUnits(measure, () => ({
+        const read = () => ({
             reading: formatResultValue(measure, latest, history.labels[latest]),
             change: history.labels.length > 1 ? createResultChange(measure, indices)?.textContent.length || 0 : 0
-        }));
+        });
+        const other = inOtherResultUnits(measure, read);
         if (!other) continue;
+        const shown = read();
         // The latest figure holds an invisible line of its other reading.
         const current = [...table.tBodies[0].rows].find(row => row.dataset.measure === measure.key)?.querySelector('.biomarker-overview-current');
         if (current) current.dataset.unitRoom = other.reading;
-        readingChars = Math.max(readingChars, other.reading.length);
-        changeChars = Math.max(changeChars, other.change);
+        readingChars = Math.max(readingChars, shown.reading.length, other.reading.length);
+        changeChars = Math.max(changeChars, shown.change, other.change);
     }
     return { readingChars, changeChars };
+}
+
+// A cap line that would wrap below its guide in either units wraps in both,
+// so the guide keeps its height and the chart below it stays put.
+function reserveResultCapRoom(history, measure, rules, detail) {
+    if (!history.unitRoom) return;
+    const capRules = rules.filter(rule => !rule.byCount && Number.isFinite(rule.cap));
+    detail.querySelectorAll('.result-score-cap').forEach((cap, index) => {
+        const other = inOtherResultUnits(measure, () => resultCapText(measure, rules, capRules[index]));
+        const lead = cap.parentElement?.firstElementChild;
+        if (!other || !lead || lead === cap || cap.classList.contains('is-unit-wrapped')) return;
+        const wraps = () => cap.getBoundingClientRect().top > lead.getBoundingClientRect().top + 1;
+        const own = cap.textContent;
+        let wrapped = wraps();
+        cap.textContent = other;
+        wrapped ||= wraps();
+        cap.textContent = own;
+        cap.classList.toggle('is-unit-wrapped', wrapped);
+    });
 }
 
 // The value axis keeps room for the wider of both units' labels.
@@ -8076,6 +8115,8 @@ function renderBiomarkerHistory(history, athletes) {
         rows.append(row, detail);
     });
     table.tBodies[0].replaceChildren(rows);
+    history.unitRoom = window.LwcResultUnits?.system() === 'us';
+    history.resultRoom = { measures, readingChars, changeChars };
     ({ readingChars, changeChars } = reserveResultUnitWidths(history, table, measures, readingChars, changeChars));
     // The change tags share one column, as wide as the longest of them.
     table.style.setProperty('--result-change-width', changeChars ? `calc(${changeChars}ch + 1.6rem)` : '0px');
@@ -8301,6 +8342,7 @@ function toggleResultDetail(history, measure, row, detail, button) {
     body.append(plot, createResultHistoryTable(history, measure, rules));
     cell.appendChild(body);
     detail.replaceChildren(cell);
+    reserveResultCapRoom(history, measure, rules, body);
     const state = { history, measure, row, detail, button, head, controls, plot, points, caps, chart: null };
     history.expanded = state;
     drawResultPlot(state);
@@ -8452,7 +8494,7 @@ function createResultHistoryTable(history, measure, rules) {
             previous = current;
         }
     }
-    for (const { index, date } of table._figures)
+    if (history.unitRoom) for (const { index, date } of table._figures)
         figureWidth = Math.max(figureWidth, inOtherResultUnits(measure, () => formatResultValue(measure, index, date))?.length || 0);
     // Reserve the same space for every value so dots and caps share one scale.
     table.style.setProperty('--history-figure', `${figureWidth}ch`);
@@ -8742,7 +8784,7 @@ function drawResultPlot(state) {
                         ticks: { ...axis.ticks, autoSkipPadding: 8 } },
                     y: { ...axis, min: yBounds.min, max: yBounds.max, ticks: { ...axis.ticks, stepSize: yBounds.step, callback: resultUnitTickLabel },
                         afterBuildTicks: scale => resultUnitTicks(scale, measure, yBounds.step),
-                        afterFit: scale => reserveResultUnitAxis(scale, measure, yBounds.step),
+                        afterFit: scale => state.history.unitRoom && reserveResultUnitAxis(scale, measure, yBounds.step),
                         title: { ...axis.title, text: () => `${measure.name} (${measure.unit})` } }
                 }
             }

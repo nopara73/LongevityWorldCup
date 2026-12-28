@@ -61,3 +61,6 @@
     from{ opacity:.2; }
     to{ opacity:1; }
 }
+
+/* A cap line that would wrap in either units sits below its guide in both. */
+#detailsModal .result-score-cap.is-unit-wrapped{ flex-basis:100%; }
