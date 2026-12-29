@@ -5666,6 +5666,12 @@ function createWaitingRow(wait) {
     return row;
 }
 
+// A search can hide an otherwise populated league. Only an empty league
+// needs the full reset, even if a search is also present.
+function canRestoreLeagueByClearingSearch() {
+    return !!searchInput?.value.trim() && leaderboardOrderingSnapshot?.field.length > 0;
+}
+
 function displayNoResults(tableBody, anyVisible, query, wait, revised = false,
     existing = tableBody.querySelector('.no-results, .leaderboard-waiting-row')) {
     if (wait) {
@@ -5678,8 +5684,10 @@ function displayNoResults(tableBody, anyVisible, query, wait, revised = false,
         existing?.remove();
         return;
     }
+    const action = canRestoreLeagueByClearingSearch() ? 'Clear search' : 'Clear all';
     const host = existing?.querySelector('.no-results-empty-state');
     if (host) {
+        updateLeaderboardText(host.querySelector('.show-all-athletes-btn'), action);
         window.LwcEmptyState?.decorate(host, query.trim() ? 'search' : 'filter', revised && !!query);
         return;
     }
@@ -5690,7 +5698,7 @@ function displayNoResults(tableBody, anyVisible, query, wait, revised = false,
         <td colspan="${tableBody.parentElement.tHead.rows[0].cells.length}">
             <div class="no-results-empty-state">
                 <p>No athletes match this leaderboard.</p>
-                <button type="button" class="show-all-athletes-btn">Show all athletes</button>
+                <button type="button" class="show-all-athletes-btn">${action}</button>
             </div>
         </td>`;
     tableBody.appendChild(noResults);
@@ -5813,9 +5821,7 @@ document.addEventListener('click', function (event) {
     if (!event.target.closest('.show-all-athletes-btn')) return;
 
     event.preventDefault();
-    // Recover the selected league if the query hid its rows. An empty cohort
-    // needs the full reset even when the visitor also entered a query.
-    if (getRuntimeElementById('athleteSearch')?.value.trim() && leaderboardOrderingSnapshot?.field.length) clearSearch();
+    if (canRestoreLeagueByClearingSearch()) clearSearch();
     else showAllAthletes();
     // The button leaves with the empty state; keyboard users continue from the search.
     if (event.detail !== 0) return;

@@ -709,6 +709,12 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     $"{Environment.NewLine}<!--ATHLETE-DIALOG-RUNTIME-->{Environment.NewLine}");
         }
 
+        private static QueryString StandingsQuery(IQueryCollection query, bool filters, bool ordering) =>
+            QueryString.Create(query.Where(pair =>
+                pair.Key is "source" or "redact" or "redacted" ||
+                filters && pair.Key is ("view" or "filters" or "search" or "group") ||
+                ordering && pair.Key is ("sort" or "dir" or "then" or "thenDir")));
+
         // Keep the header shortcut and both preview links usable before the directory loads.
         private static string ApplyHomeStandingsLinks(string html, IQueryCollection query, HomeStandings home)
         {
@@ -724,9 +730,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 .Replace("aria-label=\"View all athletes on the leaderboard\"", $"aria-label=\"{description}\"", StringComparison.Ordinal);
             if (query.Count == 0) return html;
 
-            var selection = QueryString.Create(query.Where(pair =>
-                pair.Key is "source" or "redact" or "redacted" ||
-                !home.Empty && pair.Key is ("view" or "filters" or "search" or "group" or "sort" or "dir" or "then" or "thenDir")));
+            var selection = StandingsQuery(query, filters: !home.Empty, ordering: !home.Empty);
             if (!selection.HasValue) return html;
             var href = System.Net.WebUtility.HtmlEncode("/leaderboard" + selection);
             foreach (var link in new[] { "id=\"homeStandings\"", "id=\"viewAllAthletesBtn\"", "class=\"home-standings-link\"" })
@@ -866,7 +870,11 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 var archivesOnly = table.Rows.Count == 0 && selection.Archives.Count > 0;
                 if (archivesOnly)
                     html = html.Replace("id=\"leaderboardColumns\"", "id=\"leaderboardColumns\" hidden", StringComparison.Ordinal);
-                rows = archivesOnly ? "" : RenderLeaderboardRows(table, selection, isPreview);
+                // Clear all stays on this board and keeps its column order.
+                var resetHref = table.Rows.Count == 0
+                    ? (isPreview ? "/" : "/leaderboard") + StandingsQuery(context.Request.Query, filters: false, ordering: true)
+                    : "/leaderboard";
+                rows = archivesOnly ? "" : RenderLeaderboardRows(table, selection, isPreview, resetHref);
                 // Keep the existing "loaded" signal reserved for the fully
                 // initialized controls, even though the rows are readable now.
                 html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardStatus", "Leaderboard available.");
@@ -904,11 +912,11 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         private sealed record DefaultRows(IReadOnlyList<LeaderboardSnapshotRow> Field, string Html);
         private DefaultRows? _defaultRows;
 
-        private string RenderLeaderboardRows(LeaderboardSnapshot table, PublicLeaderboardSelection selection, bool isPreview)
+        private string RenderLeaderboardRows(LeaderboardSnapshot table, PublicLeaderboardSelection selection, bool isPreview, string resetHref)
         {
             if (isPreview || !selection.IsDefault)
                 return LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, selection.View == "ultimate",
-                    selection.DisplayOrdering, scoreField: selection.ByFlag ? null : selection.Snapshot);
+                    selection.DisplayOrdering, scoreField: selection.ByFlag ? null : selection.Snapshot, resetHref: resetHref);
 
             // Only the complete Ultimate field shares a row list across requests.
             // Its identity changes on every publication and at the UTC day boundary.

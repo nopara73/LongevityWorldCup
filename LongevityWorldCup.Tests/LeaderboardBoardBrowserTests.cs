@@ -398,6 +398,7 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         await search.FillAsync("zzqx");
         var state = page.Locator(".no-results-empty-state");
         await Assertions.Expect(state).ToBeVisibleAsync();
+        await Assertions.Expect(state.Locator(".show-all-athletes-btn")).ToHaveAccessibleNameAsync("Clear search");
         await Assertions.Expect(rows).ToHaveCountAsync(0);
         await page.Locator(".show-all-athletes-btn").PressAsync("Enter");
         await Assertions.Expect(state).ToHaveCountAsync(0);

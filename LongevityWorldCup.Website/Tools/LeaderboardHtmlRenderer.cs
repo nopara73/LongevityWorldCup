@@ -141,12 +141,12 @@ public static class LeaderboardHtmlRenderer
     }
 
     public static string RenderRows(LeaderboardSnapshot snapshot, string metricLabel = "Age reduction", bool separateTracks = true,
-        LeaderboardOrderState? ordering = null, LeaderboardSnapshot? scoreField = null)
+        LeaderboardOrderState? ordering = null, LeaderboardSnapshot? scoreField = null, string resetHref = "/leaderboard")
     {
         ordering ??= new();
         if (snapshot.Rows.Count == 0)
         {
-            return $"<tr class=\"no-results\"><td colspan=\"{5 + ordering.Columns.Count()}\"><div class=\"no-results-empty-state\"><p>No athletes match this leaderboard.</p><a href=\"/leaderboard\" class=\"show-all-athletes-btn\">Show all athletes</a></div></td></tr>";
+            return $"<tr class=\"no-results\"><td colspan=\"{5 + ordering.Columns.Count()}\"><div class=\"no-results-empty-state\"><p>No athletes match this leaderboard.</p><a href=\"{EncodeAttribute(resetHref)}\" class=\"show-all-athletes-btn\">Clear all</a></div></td></tr>";
         }
 
         var sb = new StringBuilder();
