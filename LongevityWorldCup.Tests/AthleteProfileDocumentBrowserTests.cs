@@ -20,6 +20,11 @@ public sealed class AthleteProfileDocumentBrowserTests(
         Func<IRoute, Task> hold = async route => { await release.Task; await route.ContinueAsync(); };
         await context.RouteAsync("**/api/data/athletes", hold);
         await context.AddInitScriptAsync("""
+            // Capture errors before a failed link removes itself.
+            window.__profileStyleErrors = [];
+            document.addEventListener('error', ({ target }) => {
+                if (target.matches?.('link[rel=stylesheet]')) window.__profileStyleErrors.push(target.href);
+            }, true);
             window.__profileNavigation = [];
             navigation.addEventListener('navigate', event => window.__profileNavigation.push({
                 type: event.navigationType, sameDocument: event.destination.sameDocument, url: event.destination.url
@@ -29,6 +34,10 @@ public sealed class AthleteProfileDocumentBrowserTests(
         try
         {
             await page.GotoAsync(Profile, new() { WaitUntil = WaitUntilState.Load });
+
+            await using var documentStyles = await page.EvaluateHandleAsync(
+                "() => [...document.querySelectorAll('link[rel=stylesheet]')]");
+
             var stats = page.Locator("#athlete-stats");
             var top = await stats.EvaluateAsync<double>("""
                 element => {
@@ -48,13 +57,18 @@ public sealed class AthleteProfileDocumentBrowserTests(
                 }
                 """);
             Assert.InRange(await stats.EvaluateAsync<double>("e => e.getBoundingClientRect().top"), top - 2, top + 2);
-            var state = await page.EvaluateAsync<string>("""
-                () => JSON.stringify({ navigation: window.__profileNavigation, styles:
-                    [...document.querySelectorAll('link[rel="stylesheet"]')]
-                        .map(link => ({ href: link.href, disabled: link.disabled, loaded: !!link.sheet })) })
+            var navigation = await page.EvaluateAsync<string>("() => JSON.stringify(window.__profileNavigation)");
+            Assert.True(await page.EvaluateAsync<bool>("() => window.__profileNavigation.some(event => event.type === 'replace' && event.sameDocument)"), navigation);
+            Assert.Empty(await documentStyles.EvaluateAsync<string[]>("""
+                links => links.filter(link => !link.isConnected || !link.sheet || link.disabled).map(link => link.href)
+                """));
+
+            // Stories and Highlights can still be loading their own CSS after profile hydration.
+            await page.WaitForFunctionAsync("""
+                () => window.__profileStyleErrors.length > 0 ||
+                    [...document.querySelectorAll('link[rel=stylesheet]')].every(link => link.sheet && !link.disabled)
                 """);
-            Assert.True(await page.EvaluateAsync<bool>("() => window.__profileNavigation.some(event => event.type === 'replace' && event.sameDocument)"), state);
-            Assert.True(await page.EvaluateAsync<bool>("() => [...document.querySelectorAll('link[rel=stylesheet]')].every(link => !!link.sheet && !link.disabled)"), state);
+            Assert.Empty(await page.EvaluateAsync<string[]>("window.__profileStyleErrors"));
         }
         finally
         {

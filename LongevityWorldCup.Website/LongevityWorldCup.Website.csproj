@@ -78,10 +78,6 @@
   <Target Name="GenerateDocumentationPages" BeforeTargets="BeforeBuild">
     <Exec Command="dotnet build &quot;$(DocumentationPageGeneratorProject)&quot; --configuration &quot;$(Configuration)&quot;" />
     <Exec Command="dotnet &quot;$(DocumentationPageGeneratorDll)&quot; &quot;$(RepositoryRoot)&quot; &quot;$(MSBuildProjectDirectory)&quot;" />
-    <ItemGroup>
-      <Content Remove="wwwroot/css/athlete-dialog/*.css;wwwroot/versioned/**/*;wwwroot/error/50?.html" />
-      <Content Include="wwwroot/css/athlete-dialog/*.css;wwwroot/versioned/**/*;wwwroot/error/50?.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    </ItemGroup>
   </Target>
 
   <Target Name="GenerateIndexNowContentManifest" BeforeTargets="BeforeBuild">
@@ -101,7 +97,13 @@
     <WriteLinesToFile File="$(IntermediateOutputPath)indexnow-content.txt"
                       Lines="@(IndexNowHashedDependency->'%(Group)|%(Filename)%(Extension)|%(FileHash)')"
                       Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+  <!-- Partial builds and publishes can collect files without running BeforeBuild. -->
+  <Target Name="CollectGeneratedContent" BeforeTargets="AssignTargetPaths">
     <ItemGroup>
+      <Content Remove="wwwroot/css/athlete-dialog/*.css;wwwroot/versioned/**/*;wwwroot/error/50?.html" />
+      <Content Include="wwwroot/css/athlete-dialog/*.css;wwwroot/versioned/**/*;wwwroot/error/50?.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
       <Content Include="$(IntermediateOutputPath)indexnow-content.txt" Link="indexnow-content.txt"
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
