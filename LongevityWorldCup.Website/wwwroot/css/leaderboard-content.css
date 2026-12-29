@@ -128,10 +128,12 @@
     2) Utilities / helpers
     ========================= */
  .visually-hidden{ position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); border:0; }
- /* The marker reaches past its letters without pushing them apart. */
+ /* Give matching letters a little ink on either side without changing line
+    breaks. Padding with negative margins can wrap the last letter in Firefox. */
  .highlight{
-     background:var(--lwc-accent-soft, rgba(0,188,212,.16)); color:var(--lwc-ink, var(--dark-text-color)); border-radius:.28em; padding:0 .12em; margin:0 -.12em;
-     box-shadow:inset 0 -0.12em 0 rgba(8,118,133,.34);
+     --marker:var(--lwc-accent-soft, rgba(0,188,212,.16));
+     background:var(--marker); color:var(--lwc-ink, var(--dark-text-color)); border-radius:.28em;
+     box-shadow:inset 0 -.12em 0 rgba(8,118,133,.34), .12em 0 var(--marker), -.12em 0 var(--marker);
  }
  .fade-out{ opacity:0; transition:opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease); }
  /* The footer is a directory of forfeited entries, outside the ranked body. */
