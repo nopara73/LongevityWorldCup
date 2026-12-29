@@ -466,3 +466,81 @@ html body main .podium .podium-item.first img.podium-portrait{
          padding:.35rem .32rem;
      }
  }
+
+@media (max-width: 768px), (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
+    .homepage-main .podium { gap: 0; }
+
+    html body main.homepage-main .podium-item {
+        width: 50%;
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    html body main.homepage-main .podium-item.second {
+        border-right: 1px solid var(--lwc-border);
+    }
+
+    /* Place the grid and its children in the same sheet so the score can
+       never land in the spacer column while the homepage styles load. */
+    html body main.homepage-main .podium-item.first {
+        width: 100%;
+        border-bottom: 1px solid var(--lwc-border);
+        background-image: var(--champion-light);
+        grid-template-columns: minmax(var(--lwc-space-4), 1fr) var(--podium-portrait-size) var(--lwc-space-4) minmax(0, max-content) minmax(var(--lwc-space-4), 1fr);
+        grid-template-areas:
+            ". portrait . name ."
+            ". portrait . score ."
+            ". portrait . links ."
+            "prize prize prize prize prize";
+        column-gap: 0;
+        padding-inline: 0;
+    }
+
+    html body main.homepage-main .podium-item.first > .podium-item-lower {
+        margin-inline: 0;
+    }
+
+    html body main.homepage-main .podium-item.first > .podium-rank {
+        position: relative;
+        top: auto;
+        left: auto;
+        grid-area: portrait;
+        align-self: start;
+        justify-self: center;
+        margin: calc(var(--podium-portrait-size) - 16px) 0 0;
+    }
+}
+
+/* Enlarged text: every placing takes the stage's full width, one under another. */
+@container podium (max-width: 16em) {
+    html body main.homepage-main .podium-item {
+        width: 100%;
+    }
+
+    /* Keep the space below the photo outside its link, so its centre stays tappable. */
+    html body main.homepage-main .podium-item > .athlete-profile-link {
+        margin-bottom: 1.2rem;
+    }
+
+    html body main.homepage-main .podium-item :is(.podium-portrait, .rank-change) {
+        display: block;
+        margin-block: 0;
+    }
+
+    html body main.homepage-main .podium-item:not(:last-child) {
+        border-right: 0;
+        border-bottom: 1px solid var(--lwc-border);
+    }
+
+    html body main.homepage-main .podium-item.first {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "portrait" "name" "score" "links" "prize";
+        padding-inline: var(--lwc-space-3);
+    }
+
+    html body main.homepage-main .podium-item.first > .podium-item-lower {
+        margin-inline: calc(-1 * var(--lwc-space-3));
+    }
+}
