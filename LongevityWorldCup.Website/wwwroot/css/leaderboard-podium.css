@@ -506,7 +506,7 @@ html body main .podium .podium-item.first img.podium-portrait{
     html body main.homepage-main .podium-item.first {
         width: 100%;
         border-bottom: 1px solid var(--lwc-border);
-        background-image: var(--champion-light);
+        isolation: isolate;
         grid-template-columns: minmax(var(--lwc-space-4), 1fr) var(--podium-portrait-size) var(--lwc-space-4) minmax(0, max-content) minmax(var(--lwc-space-4), 1fr);
         grid-template-areas:
             ". portrait . name ."
@@ -515,6 +515,19 @@ html body main .podium .podium-item.first img.podium-portrait{
             "prize prize prize prize prize";
         column-gap: 0;
         padding-inline: 0;
+    }
+
+    /* Keep the gold rays around the portrait even as the name wraps. */
+    html body main.homepage-main .podium-item.first::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        pointer-events: none;
+        grid-area: portrait;
+        inset: -16px -16px auto;
+        height: calc(var(--podium-portrait-size) + 32px);
+        background: repeating-conic-gradient(from -2deg, color-mix(in srgb, var(--lwc-gold) 22%, transparent) 0 4deg, transparent 4deg 15deg);
+        mask-image: radial-gradient(circle, #000 calc(var(--podium-portrait-size) / 2), transparent calc(var(--podium-portrait-size) / 2 + 15px));
     }
 
     html body main.homepage-main .podium-item.first > .podium-item-lower {
