@@ -2511,19 +2511,23 @@ class ProofReview {
 
     // The other pages of the same file at the same size: a header printed on
     // every page sits at the same place on each. Another file never shares it.
-    private spotsQueued = false;
-
+    // Pages of the file taken out for now are reached too, so a page put back,
+    // or the file added again, keeps the area.
     private documentPages(page: ProofEditPage): ProofEditPage[] {
-        const file = (other: ProofEditPage) => other.draftPage?.keys.map(key => /^(.+):page:\d+$/.exec(key)?.[1]).find(Boolean);
-        const own = file(page);
+        const place = (other: ProofEditPage) => other.draftPage?.keys.map(key => /^(.+):page:(\d+)$/.exec(key)).find(Boolean);
+        const own = place(page);
         if (!own || !page.width || !page.height) return [];
-        const pages: ProofEditPage[] = [];
-        for (const source of this.images) {
-            const other = this.editPages.get(source);
-            if (!other || other === page || pages.includes(other) || file(other) !== own) continue;
+        const pages: ProofEditPage[] = [], numbers = new Set([own[2]]);
+        const add = (other: ProofEditPage | undefined) => {
+            const at = other && other !== page ? place(other) : undefined;
+            if (!other || !at || at[1] !== own[1] || numbers.has(at[2])) return;
             const width = other.width ?? other.draftPage?.width, height = other.height ?? other.draftPage?.height;
-            if (width === page.width && height === page.height) pages.push(other);
-        }
+            if (width !== page.width || height !== page.height) return;
+            numbers.add(at[2]);
+            pages.push(other);
+        };
+        for (const source of this.images) add(this.editPages.get(source));
+        for (const other of this.editPages.values()) add(other);
         return pages;
     }
 
