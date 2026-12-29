@@ -2634,14 +2634,6 @@
              white-space: nowrap;
          }
 
-         .leaderboard table tbody tr[id="rank-1"] { --row-metal: var(--lwc-gold); }
-         .leaderboard table tbody tr[id="rank-2"] { --row-metal: var(--lwc-silver); }
-         .leaderboard table tbody tr[id="rank-3"] { --row-metal: var(--lwc-bronze); }
-
-         .leaderboard table tbody tr[data-athlete-name]:is(#rank-1, #rank-2, #rank-3) {
-             background-image: linear-gradient(90deg, color-mix(in srgb, var(--row-metal) var(--medal-wash, 22%), transparent), transparent 62%);
-         }
-
          /* Reflow relative to the reader's text size when three columns no longer fit. */
          @container leaderboard (max-width: 17em) {
              /* Rank and portrait lead; the name and then the score each get the
@@ -4033,6 +4025,15 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     main[data-leaderboard-page="full"] .order-selected-value{ padding-inline:min(12px, 3cqi) calc(1rem + 8px); }
     main[data-leaderboard-page="full"] .order-select-chevron{ right:4px; }
 }
+/* The medal travels with the rank through a search, independent of the row stripe. */
+.leaderboard table tbody tr[id="rank-1"] { --row-metal: var(--lwc-gold); }
+.leaderboard table tbody tr[id="rank-2"] { --row-metal: var(--lwc-silver); }
+.leaderboard table tbody tr[id="rank-3"] { --row-metal: var(--lwc-bronze); }
+
+.leaderboard table tbody tr[data-athlete-name]:is(#rank-1, #rank-2, #rank-3) {
+    background-image: linear-gradient(90deg, color-mix(in srgb, var(--row-metal) var(--medal-wash, 22%), transparent), transparent min(62%, 22rem));
+}
+
 /* Scores stay relative to the full field, even after a search. */
 @media (forced-colors: none) {
     #athleteLeaderboard > table > tbody > tr[data-athlete-name] .age-reduction {
@@ -6690,7 +6691,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     .leaderboard table tbody tr:has(.badge-class.is-search-hit) .badge-section .badge-class:not(.is-search-hit){ transition:none; }
 }
 
-@media (max-width: 480px) and (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: dark) {
     .leaderboard { --medal-wash: 16%; }
 }
 
