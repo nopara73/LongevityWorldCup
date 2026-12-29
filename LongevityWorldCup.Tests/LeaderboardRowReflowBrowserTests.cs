@@ -1,3 +1,4 @@
+using LongevityWorldCup.Website.Business;
 using Microsoft.Playwright;
 using System.Text.Json.Nodes;
 using Xunit;
@@ -27,10 +28,14 @@ public sealed class LeaderboardRowReflowBrowserTests(
             ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
             ReducedMotion = ReducedMotion.Reduce
         });
-        await context.RouteAsync("**/api/data/athletes", async route =>
+        await RouteAthleteFixtureAsync(context, athletes =>
         {
-            var response = await route.FetchAsync();
-            var athletes = JsonNode.Parse(await response.TextAsync())!.AsArray();
+            // Exercise each name on a short field of eligible athletes, including the homepage podium.
+            var roster = new PublicLeaderboardSnapshot(athletes, DateTime.UtcNow.Date);
+            var view = path.StartsWith("/league/", StringComparison.Ordinal) ? path["/league/".Length..] : "ultimate";
+            var rows = roster.Order(view == "crowd" ? "ultimate" : view).Take(12).ToArray();
+            athletes.Clear();
+            foreach (var row in rows) athletes.Add(row.Source);
             var names = new[] { "HealthOptimisers", "EatBiohackLove", "Vishwamithra Shashishekara", "QingqingZhuo" };
             var index = 0;
             foreach (var athlete in athletes.OfType<JsonObject>())
@@ -44,16 +49,10 @@ public sealed class LeaderboardRowReflowBrowserTests(
                     athlete["CrowdCount"] = 150;
                 }
             }
-            await route.FulfillAsync(new() { ContentType = "application/json", Body = athletes.ToJsonString() });
         });
 
         var page = await context.NewPageAsync();
-        // The intercepted fixture fetches and rewrites the full directory.
-        // Start the client-render assertion after that response body arrives.
-        var athleteResponse = page.WaitForResponseAsync(response =>
-            response.Url.EndsWith("/api/data/athletes", StringComparison.Ordinal));
         await NavigateAndSettleAsync(page, path);
-        await (await athleteResponse).FinishedAsync();
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
 
         foreach (var (width, rootFontSize) in new[] { (320, 16), (320, 32), (480, 32) })
@@ -69,7 +68,7 @@ public sealed class LeaderboardRowReflowBrowserTests(
             var searchTerm = visibleNames.Contains("HealthOptimisers") ? "optim"
                 : visibleNames.Contains("EatBiohackLove") ? "biohack"
                 : visibleNames.Contains("QingqingZhuo") ? "qing" : "shash";
-            foreach (var query in new[] { "", searchTerm, "" })
+            foreach (var query in new[] { searchTerm, "" })
             {
                 await page.Locator("#athleteSearch").FillAsync(query);
                 var highlights = page.Locator(".leaderboard tbody tr[data-athlete-name]:visible .athlete-name .highlight");

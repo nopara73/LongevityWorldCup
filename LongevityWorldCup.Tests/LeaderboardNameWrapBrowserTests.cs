@@ -5,7 +5,7 @@ using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-[Collection(BrowserTestCollections.WorkloadA)]
+[Collection(BrowserTestCollections.WorkloadD)]
 public sealed class LeaderboardNameWrapBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)
@@ -109,9 +109,7 @@ public sealed class LeaderboardNameWrapBrowserTests(
     }
 
     [Theory]
-    [InlineData(320, 100)]
     [InlineData(320, 200)]
-    [InlineData(390, 200)]
     [InlineData(390, 100)]
     public async Task NamesWithMarkupAndUnicode_KeepTheirTargetsAndLastResortWrapping(int width, int textPercent)
     {

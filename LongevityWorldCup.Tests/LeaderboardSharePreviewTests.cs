@@ -87,14 +87,15 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
         Assert.Contains("immutable", response.Headers.CacheControl!.ToString());
         var bytes = await response.Content.ReadAsByteArrayAsync();
         Assert.Equal(await File.ReadAllBytesAsync((await images.EnsureRenderedImageAsync(payload))!), bytes);
-        using var image = Image.Load(bytes);
-        Assert.Equal((1200, 630), (image.Width, image.Height));
+        var info = Image.Identify(bytes);
+        Assert.Equal((1200, 630), (info.Width, info.Height));
         var output = Environment.GetEnvironmentVariable("LWC_SHARE_PREVIEW_ARTIFACTS");
         if (!string.IsNullOrEmpty(output))
         {
             Directory.CreateDirectory(output);
             var name = Regex.Replace(route, "[^a-zA-Z0-9]+", "-").Trim('-');
             await File.WriteAllBytesAsync(Path.Combine(output, name + ".png"), bytes);
+            using var image = Image.Load(bytes);
             image.Mutate(ctx => ctx.Resize(600, 315));
             await image.SaveAsPngAsync(Path.Combine(output, name + "-chat.png"));
         }
