@@ -2011,10 +2011,11 @@ function updatePodiumPrizes(podium, { refresh = false, retry = false } = {}) {
                 panel.setAttribute('aria-describedby', bitcoin.id);
             });
             const rate = await request.rate;
+            const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
             missing.forEach(({ panel, rank, share }) => {
                 if (!current(panel)) return;
                 const dollars = panel.querySelector('.prize-money');
-                dollars.textContent = rate === null ? '—' : `$${(prizeFundBTC * share * rate).toFixed(2)}`;
+                dollars.textContent = rate === null ? '—' : usd.format((prizeFundBTC * share * rate).toFixed(2));
                 dollars.id = `podium-usd-${rank}`;
                 if (rate !== null) panel.setAttribute('aria-describedby', `${dollars.id} podium-btc-${rank}`);
             });
