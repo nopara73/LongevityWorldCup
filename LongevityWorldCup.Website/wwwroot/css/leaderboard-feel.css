@@ -101,7 +101,6 @@ main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row{
     grid-template-areas:"emblem page share ." "emblem title share .";
     align-items:center;
 }
-main[data-leaderboard-page="full"][data-league] > .leaderboard-masthead{ padding-top:0; }
 main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1{ display:contents; }
 main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1 > span{
     grid-area:page; align-self:end; color:var(--lwc-muted); font-size:var(--lwc-type-sm, .875rem); font-weight:700; line-height:1.3; letter-spacing:0;

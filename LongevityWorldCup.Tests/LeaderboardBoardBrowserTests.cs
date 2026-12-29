@@ -664,11 +664,13 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PhoneMedals_KeepTheTintOnAlternatingRowsAfterSearch(bool dark)
+    [InlineData(390, false)]
+    [InlineData(390, true)]
+    [InlineData(1024, true)]
+    [InlineData(1366, false)]
+    public async Task AthleteMedals_KeepTheTintOnAlternatingRowsAfterSearch(int width, bool dark)
     {
-        var (context, page) = await OpenAsync(390, 844, dark);
+        var (context, page) = await OpenAsync(width, 844, dark);
         await using var _ = context;
         var search = page.Locator("#athleteSearch");
         var silver = page.Locator("#rank-2");

@@ -14,7 +14,10 @@
     }
 
     /* The site's light ink, and its clocks' colours where they are ink. */
-    :root:is(:has(> body.athlete-scroll-locked #detailsModal), :has(main[data-leaderboard-page="full"])) {
+    /* The profile dialog owns this body class. Looking for the dialog
+       inside each scope check makes WebKit rescan the entire board. */
+    :root:has(> body.athlete-scroll-locked),
+    :root:has(main[data-leaderboard-page="full"]) {
         color-scheme: light !important;
         --paper-ink: #17212b;
         --paper-muted: #52606d;
@@ -24,12 +27,12 @@
         --paper-pheno: #087685;
     }
 
-    :root:has(> body.athlete-scroll-locked #detailsModal) {
+    :root:has(> body.athlete-scroll-locked) {
         page: athlete-profile;
     }
 
     /* Both documents are headed by the site's name, in the header's own words. */
-    @scope (:root:has(> body.athlete-scroll-locked #detailsModal), :root:has(main[data-leaderboard-page="full"])) {
+    @scope (:root:has(> body.athlete-scroll-locked), :root:has(main[data-leaderboard-page="full"])) {
         #lwc-site-header :is(.main-logo-image, .tagline, .site-header-actions) {
             display: none !important;
         }
@@ -64,7 +67,7 @@
         }
     }
 
-    @scope (:root:has(> body.athlete-scroll-locked #detailsModal)) {
+    @scope (:root:has(> body.athlete-scroll-locked)) {
         /* The dialog is the document. Its ancestors only hold it; everything
            else on the page stays on the screen. */
         :scope,
