@@ -376,6 +376,14 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await Assertions.Expect(page.Locator(Rows).First).ToBeVisibleAsync();
     }
 
+    private static async Task ExpectPeekForAsync(ILocator card, ILocator row)
+    {
+        var name = await row.Locator(".athlete-name").InnerTextAsync();
+        // Expect one name. A list assertion avoids taking a full-page accessibility
+        // snapshot on every poll while the hover card is still closed.
+        await Assertions.Expect(card.Locator(".lb-peek-name")).ToHaveTextAsync([name]);
+    }
+
     [Fact]
     public async Task RowPeek_FollowsTheHoveredRowAndYieldsToContactLinks()
     {
@@ -386,7 +394,6 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         var first = rows.First;
         var second = rows.Nth(1);
         var peek = page.Locator("#leaderboard-peek");
-        var name = peek.Locator(".lb-peek-name");
 
         // Layout can send a boundary event when scrolling a row under a stationary mouse.
         await first.Locator(".rank").DispatchEventAsync("pointerover", new { pointerType = "mouse" });
@@ -399,7 +406,7 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
             """);
         var rank = first.Locator(".rank");
         await rank.HoverAsync(new() { Force = true });
-        await Assertions.Expect(name).ToHaveTextAsync(await first.Locator(".athlete-name").InnerTextAsync());
+        await ExpectPeekForAsync(peek, first);
 
         // WebKit repeats pointermove at unchanged coordinates when the page moves.
         var box = (await rank.BoundingBoxAsync())!;
@@ -413,7 +420,7 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
 
         var score = second.Locator(".age-reduction");
         await score.HoverAsync(new() { Force = true });
-        await Assertions.Expect(name).ToHaveTextAsync(await second.Locator(".athlete-name").InnerTextAsync());
+        await ExpectPeekForAsync(peek, second);
         await Assertions.Expect(peek).ToBeVisibleAsync();
         var scoreBox = (await score.BoundingBoxAsync())!;
         var cardBox = (await peek.BoundingBoxAsync())!;
@@ -435,10 +442,10 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await page.Mouse.MoveAsync((pointerX + cardRight) / 2, gapY);
         await page.Clock.RunForAsync(500);
         await Assertions.Expect(peek).ToBeVisibleAsync();
-        await Assertions.Expect(name).ToHaveTextAsync(await second.Locator(".athlete-name").InnerTextAsync());
+        await ExpectPeekForAsync(peek, second);
         await peek.HoverAsync();
         await first.Locator(".age-reduction").HoverAsync(new() { Force = true });
-        await Assertions.Expect(name).ToHaveTextAsync(await first.Locator(".athlete-name").InnerTextAsync());
+        await ExpectPeekForAsync(peek, first);
 
         await second.Locator("a.media-contact").HoverAsync();
         await Assertions.Expect(page.Locator(".lwc-tip")).ToBeVisibleAsync();
@@ -474,7 +481,7 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await Assertions.Expect(name).Not.ToHaveCSSAsync("color", restingColor);
         await Assertions.Expect(face).ToHaveCSSAsync("translate", reduce ? "none" : "2px -2px");
         var card = page.Locator("#leaderboard-peek");
-        await Assertions.Expect(card.Locator(".lb-peek-name")).ToHaveTextAsync(await name.InnerTextAsync());
+        await ExpectPeekForAsync(card, row);
         var bounds = (await card.BoundingBoxAsync())!;
         Assert.InRange(bounds.X, 0, width - bounds.Width + 1);
         await card.HoverAsync();
@@ -496,7 +503,7 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await name.BlurAsync();
         var next = rows.Nth(2);
         await next.Locator(".rank").HoverAsync(new() { Force = true });
-        await Assertions.Expect(card.Locator(".lb-peek-name")).ToHaveTextAsync(await next.Locator(".athlete-name").InnerTextAsync());
+        await ExpectPeekForAsync(card, next);
         await Assertions.Expect(name).ToHaveCSSAsync("color", restingColor);
         await next.EvaluateAsync("row => row.remove()");
         await Assertions.Expect(card).ToBeHiddenAsync();
