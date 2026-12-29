@@ -3872,6 +3872,12 @@ html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-v
 html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-view-switcher input[name="leaderboardView"]:checked + .view-badge{
     background:transparent; color:var(--lwc-accent-hover); box-shadow:inset 0 -3px 0 var(--lwc-accent);
 }
+/* The improvement views are selected through links and filters. Keep the
+   active ranking reachable with Tab, but skip both on normal arrow navigation. */
+.leaderboard-view-switcher input[value$="improvement"]:not(:checked){ display:none; }
+.leaderboard-view-switcher .view-switcher-chips:has(input[value$="improvement"]:focus-visible){
+    outline:3px solid var(--lwc-accent); outline-offset:-3px;
+}
 /* Keep the labels fixed as the shared underline travels between rankings. */
 .leaderboard-view-switcher .view-switcher-chips{ position:relative; }
 html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-view-switcher:has(.lb-tab-ink:not([hidden])) input[name="leaderboardView"]:checked + .view-badge{
