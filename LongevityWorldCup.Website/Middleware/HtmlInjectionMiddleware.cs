@@ -1452,6 +1452,26 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     noCardDescription,
                     defaultOgImage
                 ),
+                "/plugin/support" => new SeoMeta(
+                    canonicalPath,
+                    "Send questions, corrections and data requests about Longevity World Cup for ChatGPT.",
+                    "index, follow",
+                    canonicalUrl,
+                    "Plugin support | Longevity World Cup",
+                    "Plugin support",
+                    noCardDescription,
+                    defaultOgImage
+                ),
+                "/plugin/terms" => new SeoMeta(
+                    canonicalPath,
+                    "Terms for using Longevity World Cup for ChatGPT.",
+                    "index, follow",
+                    canonicalUrl,
+                    "Plugin terms | Longevity World Cup",
+                    "Plugin terms",
+                    noCardDescription,
+                    defaultOgImage
+                ),
                 "/swagger/index.html" => new SeoMeta(
                     canonicalPath,
                     "Public no-auth JSON endpoints for Longevity World Cup athlete, Event, field, biological aging clock calculation, and rank-preview data.",
@@ -2171,6 +2191,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             {
                 "/contribute" => "Contribute",
                 "/privacy" => "Privacy Policy",
+                "/plugin/support" => "Plugin support",
+                "/plugin/terms" => "Plugin terms",
                 "/swagger/index.html" => "Longevity World Cup Public API",
                 "/longevitymaxxing" => "Longevitymaxxing Challenge",
                 "/events" => "Highlights",

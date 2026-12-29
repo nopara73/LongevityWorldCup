@@ -966,6 +966,11 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
         if (!transition?.types || !url || reduced?.matches) return;
         const destination = new URL(url);
         if (destination.origin !== location.origin) return;
+        // The isolated proof editor has no shared head hook to handle a skipped arrival.
+        if (destination.pathname === '/plugin/censor') {
+            transition.skipTransition();
+            return;
+        }
         const here = new URL(location.href);
         const opening = athlete(destination);
         const current = athlete(here);
