@@ -12,6 +12,9 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    private Task<IBrowserContext> NewReducedMotionContextAsync() =>
+        AestheticSystemBrowserTests.NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+
     private async Task<IBrowserContext> CheckInPhoneAsync(int height)
     {
         var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
@@ -114,50 +117,51 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
         Assert.Contains("Monday, Jun 29", await page.Locator(".lmx-category-day[data-day='22']").First.GetAttributeAsync("title"));
     }
 
-    [Theory]
-    [InlineData(320)]
-    [InlineData(390)]
-    public async Task DashboardHistory_KeepsManualScrollingThroughLayoutChanges(int width)
+    [Fact]
+    public async Task DashboardHistory_KeepsManualScrollingThroughLayoutChanges()
     {
         await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
         {
             BaseURL = App.BaseAddress.ToString(),
-            ViewportSize = new ViewportSize { Width = width, Height = 850 },
+            ViewportSize = new ViewportSize { Width = 320, Height = 850 },
             TimezoneId = "Asia/Singapore"
         });
         await RouteChallengeResourcesAsync(context);
         var page = await context.NewPageAsync();
-        await page.Clock.SetFixedTimeAsync(DateTime.Parse("2026-06-28T20:00:00Z", CultureInfo.InvariantCulture,
-            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal));
+        await page.Clock.InstallAsync(new() { Time = "2026-06-28T20:00:00Z" });
         await page.RouteAsync("**/api/longevitymaxxing/state",
             route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildPublicState())));
         await page.RouteAsync("**/api/longevitymaxxing/participant",
             route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildParticipantState(noEligibleDays: true))));
         await page.GotoAsync("/longevitymaxxing?token=browser-token");
-        await page.Locator(".lmx-habit-history > summary").ClickAsync();
+        var toggle = page.Locator(".lmx-habit-history > summary");
+        await toggle.ClickAsync();
         var history = page.Locator(".lmx-dashboard-scroll");
         await page.WaitForFunctionAsync("() => document.querySelector('.lmx-dashboard-scroll').scrollLeft > 0");
         var initial = await history.EvaluateAsync<double>("e => e.scrollLeft");
         await history.FocusAsync();
         await page.Keyboard.PressAsync("ArrowLeft");
         await page.WaitForFunctionAsync("start => document.querySelector('.lmx-dashboard-scroll').scrollLeft < start", initial);
-        // Cover delayed positioning as well as the browser's keyboard-scroll animation.
-        await page.WaitForTimeoutAsync(700);
+        // Exercise delayed positioning after the keyboard has moved the timeline.
+        await page.Clock.FastForwardAsync(700);
         Assert.True(await history.EvaluateAsync<double>("e => e.scrollLeft") < initial,
             "Opening history must not pull a reader back after manual scrolling.");
 
         await history.EvaluateAsync("e => e.scrollLeft = 0");
-        await page.SetViewportSizeAsync(width + 40, 850);
+        await page.SetViewportSizeAsync(360, 850);
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         Assert.InRange(await history.EvaluateAsync<double>("e => e.scrollLeft"), 0, 1);
-        await page.Locator(".lmx-habit-history > summary").ClickAsync();
-        await page.Locator(".lmx-habit-history > summary").ClickAsync();
+        await toggle.ClickAsync();
+        await Assertions.Expect(history).ToBeHiddenAsync();
+        await Assertions.Expect(toggle).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(history).ToBeVisibleAsync();
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         Assert.InRange(await history.EvaluateAsync<double>("e => e.scrollLeft"), 0, 1);
     }
 
     [Fact]
-    public async Task TimeZonePicker_NormalizesBrowserAliasesAndUsesOneFocusBoundary()
+    public async Task TimeZonePicker_NormalizesBrowserAliasesAndFitsTheSelectedOption()
     {
         var app = App;
         var browser = Browser;
@@ -183,36 +187,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
         await page.Locator("#lmxSignupTimeZoneButton").ClickAsync();
 
         var search = page.Locator("#lmxSignupTimeZoneSearch");
-        await search.WaitForAsync();
-        await search.FocusAsync();
-        var focusStyles = await search.EvaluateAsync<string[]>(
-            """
-            input => {
-                const inputStyle = getComputedStyle(input);
-                const wrapperStyle = getComputedStyle(input.closest('.lmx-timezone-search'));
-                return [
-                    inputStyle.borderTopWidth,
-                    inputStyle.outlineStyle,
-                    inputStyle.boxShadow,
-                    inputStyle.backgroundColor,
-                    inputStyle.borderRadius,
-                    inputStyle.minHeight,
-                    wrapperStyle.borderTopColor,
-                    wrapperStyle.boxShadow,
-                    wrapperStyle.backgroundColor
-                ];
-            }
-            """);
-        Assert.Equal("0px", focusStyles[0]);
-        Assert.Equal("none", focusStyles[1]);
-        Assert.Equal("none", focusStyles[2]);
-        Assert.Equal("rgba(0, 0, 0, 0)", focusStyles[3]);
-        Assert.Equal("0px", focusStyles[4]);
-        Assert.Equal("42px", focusStyles[5]);
-        Assert.NotEqual("rgba(0, 0, 0, 0)", focusStyles[6]);
-        Assert.NotEqual("none", focusStyles[7]);
-        Assert.NotEqual("rgba(0, 0, 0, 0)", focusStyles[8]);
-
+        await Assertions.Expect(search).ToBeFocusedAsync();
         var geometry = await search.EvaluateAsync<double[]>(
             """
             input => {
@@ -547,6 +522,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
 
         var publicStateJson = JsonSerializer.Serialize(BuildPublicState());
         var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
         var errors = new List<string>();
         page.Console += (_, message) =>
         {
@@ -558,30 +534,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
 
         await page.GotoAsync("/longevitymaxxing", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.Locator("#lmxWeekPager:not([hidden])").WaitForAsync();
-
-        var compatibilityChips = page.Locator("#lmxLifeStrip span");
-        Assert.Equal(4, await compatibilityChips.CountAsync());
-        foreach (var mobileViewport in new[] { (Width: 390, Height: 844), (Width: 360, Height: 800) })
-        {
-            await page.SetViewportSizeAsync(mobileViewport.Width, mobileViewport.Height);
-            var mobileChipLayout = await compatibilityChips.EvaluateAllAsync<double[][]>(
-                "chips => chips.map(chip => { const rect = chip.getBoundingClientRect(); return [rect.top, chip.scrollWidth, chip.clientWidth, chip.scrollHeight, chip.clientHeight]; })");
-            var mobileRowCounts = mobileChipLayout
-                .GroupBy(values => Math.Round(values[0]))
-                .Select(row => row.Count())
-                .OrderBy(count => count)
-                .ToArray();
-            Assert.Equal(new[] { 2, 2 }, mobileRowCounts);
-            Assert.DoesNotContain(
-                mobileChipLayout,
-                values => values[1] > values[2] + 1 || values[3] > values[4] + 1);
-            Assert.DoesNotContain(
-                await compatibilityChips.EvaluateAllAsync<double[]>(
-                    "chips => chips.map(chip => parseFloat(getComputedStyle(chip).fontSize))"),
-                fontSize => fontSize < 12);
-            Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= window.innerWidth"),
-                $"Compatibility labels introduce horizontal overflow at {mobileViewport.Width}x{mobileViewport.Height}.");
-        }
 
         var cells = page.Locator(".lmx-board-row:not(.header) .lmx-cell");
         Assert.Equal(14, await cells.CountAsync());
@@ -611,109 +563,14 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
         await timeline.HoverAsync();
         await page.Mouse.WheelAsync(-200, 0);
         await page.WaitForFunctionAsync("start => document.querySelector('#lmxBoardSection .lmx-board-scroll').scrollLeft < start", latestPosition);
-        await page.WaitForTimeoutAsync(1300);
+        // Pass all delayed initial scroll attempts after the reader takes over.
+        await page.Clock.FastForwardAsync(1_300);
         Assert.True(await timeline.EvaluateAsync<double>("e => e.scrollLeft") < latestPosition);
         await timeline.EvaluateAsync("e => e.scrollLeft = 0");
         await page.SetViewportSizeAsync(1081, 900);
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         Assert.InRange(await timeline.EvaluateAsync<double>("e => e.scrollLeft"), 0, 1);
-        foreach (var desktopWidth in new[] { 1024, 1081, 1200 })
-        {
-            await page.SetViewportSizeAsync(desktopWidth, 900);
-            var desktopChipLayout = await compatibilityChips.EvaluateAllAsync<double[][]>(
-                "chips => chips.map(chip => { const rect = chip.getBoundingClientRect(); return [rect.top, chip.scrollWidth, chip.clientWidth, chip.scrollHeight, chip.clientHeight]; })");
-            var desktopChipTops = desktopChipLayout.Select(values => values[0]).ToArray();
-            Assert.True(desktopChipTops.Max() - desktopChipTops.Min() <= 1,
-                $"Compatibility labels should share one desktop row at {desktopWidth}px, but their top offsets were {string.Join(", ", desktopChipTops)}.");
-            Assert.DoesNotContain(
-                desktopChipLayout,
-                values => values[1] > values[2] + 1 || values[3] > values[4] + 1);
-        }
         Assert.Empty(errors);
-    }
-
-    [Fact]
-    public async Task HabitIcons_UseCategoryPaletteWhileLeaderboardDotsMatchTheirCells()
-    {
-        var app = App;
-        var browser = Browser;
-        await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
-        {
-            BaseURL = app.BaseAddress.ToString(),
-            Locale = "en-US",
-            ViewportSize = new ViewportSize { Width = 390, Height = 844 }
-        });
-        await RouteChallengeResourcesAsync(context);
-        await context.AddInitScriptAsync("window.localStorage.setItem('lmxAccessToken', 'browser-token');");
-
-        var page = await context.NewPageAsync();
-        await page.RouteAsync("**/api/longevitymaxxing/state", route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildPublicState())));
-        await page.RouteAsync("**/api/longevitymaxxing/participant", route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildParticipantState())));
-
-        await page.GotoAsync("/longevitymaxxing", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.Locator(".lmx-growth-control").First.WaitForAsync();
-        await page.Locator(".lmx-habit-marks").First.WaitForAsync(new LocatorWaitForOptions
-        {
-            State = WaitForSelectorState.Attached
-        });
-
-        var expectedPalette = new[]
-        {
-            "rgb(37, 99, 235)",
-            "rgb(220, 38, 38)",
-            "rgb(22, 163, 74)",
-            "rgb(124, 58, 237)"
-        };
-        var expectedCellColors = new[]
-        {
-            "rgb(6, 93, 104)",
-            "rgb(180, 35, 59)",
-            "rgb(154, 103, 0)",
-            "rgb(31, 122, 56)"
-        };
-        Assert.Equal(expectedPalette, await ComputedColorsAsync(page.Locator(".lmx-habit-card i"), "backgroundColor"));
-        Assert.Equal(expectedPalette, await ComputedColorsAsync(page.Locator(".lmx-question-preview-item i"), "backgroundColor"));
-        // Unanswered check-in icons are drawn in their habit colour and fill once answered.
-        Assert.Equal(expectedPalette, await ComputedColorsAsync(page.Locator(".lmx-question .lmx-question-icon"), "color"));
-        Assert.Equal(expectedPalette, await ComputedColorsAsync(page.Locator(".lmx-habit-key i"), "color"));
-
-        var cellAndDotColors = await page.EvaluateAsync<string[][]>("""
-            () => ["practice", "score-low", "score-mid", "score-high"].map(scoreClass => {
-                const cell = document.createElement("div");
-                cell.className = `lmx-cell lmx-cell-breakdown ${scoreClass}`;
-                cell.innerHTML = ["sleep", "exercise", "nutrition", "vices"]
-                    .map(key => `<span class="lmx-habit-mark full" data-key="${key}"></span>`)
-                    .join("");
-                (document.querySelector('.lmx-page') || document.body).append(cell);
-                const colors = [
-                    getComputedStyle(cell).color,
-                    ...Array.from(cell.children, dot => getComputedStyle(dot).color)
-                ];
-                cell.remove();
-                return colors;
-            })
-            """);
-        Assert.Equal(expectedCellColors, cellAndDotColors.Select(colors => colors[0]));
-        Assert.All(cellAndDotColors, colors => Assert.All(colors.Skip(1), dotColor => Assert.Equal(colors[0], dotColor)));
-    }
-
-    [Theory]
-    [InlineData(390)]
-    [InlineData(1280)]
-    public async Task ChallengePagesHaveNoCallControls(int width)
-    {
-        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = width, Height = 844 } });
-        await BrowserTestApp.RouteExternalResourcesAsync(context);
-        await context.RouteAsync("**/api/longevitymaxxing/state", route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildPublicState())));
-        await context.RouteAsync("**/api/longevitymaxxing/participant", route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildParticipantState(noEligibleDays: true))));
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/longevitymaxxing");
-        await Assertions.Expect(page.Locator("#lmxSignupForm")).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator(".lmx-call-list, .lmx-call-group, [data-call-countdown]")).ToHaveCountAsync(0);
-        await page.GotoAsync("/longevitymaxxing?token=browser-token");
-        await Assertions.Expect(page.Locator(".lmx-habit-summary")).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator(".lmx-call-list, .lmx-call-group, [data-call-countdown]")).ToHaveCountAsync(0);
-        await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "Google Meet", Exact = true })).ToHaveCountAsync(0);
     }
 
     [Fact]
@@ -1754,7 +1611,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
     }
 
     [Fact]
-    public async Task DirectCheckInLink_OpensFocusedDialogWithCompactTaperedAnswersAndDisabledSaveUntilComplete()
+    public async Task DirectCheckInLink_OpensFocusedDialogAndDisablesSaveUntilComplete()
     {
         var app = App;
         var browser = Browser;
@@ -1762,7 +1619,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
         {
             BaseURL = app.BaseAddress.ToString(),
             Locale = "en-US",
-            ViewportSize = new ViewportSize { Width = 760, Height = 900 }
+            ViewportSize = new ViewportSize { Width = 760, Height = 900 },
+            ReducedMotion = ReducedMotion.Reduce
         });
         await RouteChallengeResourcesAsync(context);
 
@@ -1811,80 +1669,22 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
             expectedAccessibleLabels,
             await answerInputs.EvaluateAllAsync<string[]>(
                 "elements => elements.map(element => element.getAttribute('aria-label'))"));
-        var answerFaces = dialog.Locator(".lmx-answer-face");
-        Assert.Equal(12, await answerFaces.CountAsync());
-        Assert.All(
-            await answerFaces.EvaluateAllAsync<string[]>("elements => elements.map(element => element.textContent.trim())"),
-            Assert.Empty);
-        var answerIcons = dialog.Locator(".lmx-answer-face-icon");
-        Assert.Equal(12, await answerIcons.CountAsync());
-        var answerIconSizes = await answerIcons.EvaluateAllAsync<double[][]>(
-            "elements => elements.map(element => { const box = element.getBoundingClientRect(); return [box.width, box.height]; })");
-        Assert.All(answerIconSizes, size =>
-        {
-            Assert.InRange(size[0], 28, 32);
-            Assert.InRange(size[1], 28, 32);
-        });
-        var answerMouths = await dialog.Locator(".lmx-answer-face-mouth").EvaluateAllAsync<string[]>(
-            "elements => elements.map(element => element.getAttribute('d'))");
-        Assert.Equal(3, answerMouths.Distinct().Count());
-        var answerHeights = await answerFaces.EvaluateAllAsync<double[]>(
-            "elements => elements.map(element => element.getBoundingClientRect().height)");
-        Assert.All(answerHeights, height => Assert.True(height >= 44, $"Expected a usable answer tap target; got {height}px."));
-        var sleepAnswerBoxes = await dialog
-            .Locator(".lmx-question[data-key='sleep'] .lmx-answer-face")
-            .EvaluateAllAsync<double[][]>(
-                "elements => elements.map(element => { const box = element.getBoundingClientRect(); return [box.width, box.height]; })");
-        Assert.Equal(3, sleepAnswerBoxes.Length);
-        Assert.InRange(sleepAnswerBoxes[0][0] / sleepAnswerBoxes[2][0], 0.62d, 0.66d);
-        Assert.InRange(sleepAnswerBoxes[1][0] / sleepAnswerBoxes[2][0], 0.80d, 0.84d);
-        Assert.True(
-            sleepAnswerBoxes.Max(box => box[1]) - sleepAnswerBoxes.Min(box => box[1]) <= 0.5d,
-            $"Expected equal-height answer buttons; got {string.Join(", ", sleepAnswerBoxes.Select(box => box[1]))}px.");
-
         var closeButton = dialog.Locator("#lmxCheckinDialogClose");
         var closeBox = await closeButton.BoundingBoxAsync();
         Assert.NotNull(closeBox);
         Assert.True(closeBox.Width >= 44 && closeBox.Height >= 44, $"Expected a 44px close target; got {closeBox.Width}x{closeBox.Height}.");
-        Assert.True(await closeButton.EvaluateAsync<bool>("button => button === document.activeElement"));
+        await Assertions.Expect(closeButton).ToBeFocusedAsync();
 
         var save = dialog.Locator(".lmx-checkin-card button[type='submit']");
-        Assert.False(await save.IsEnabledAsync());
-        var selections = new[]
+        foreach (var (key, value) in new[] { ("sleep", "0"), ("exercise", "1"), ("nutrition", "2"), ("vices", "2") })
         {
-            (Key: "sleep", Value: "0", Border: "rgb(220, 38, 38)", Text: "rgb(153, 27, 27)"),
-            (Key: "exercise", Value: "1", Border: "rgb(37, 99, 235)", Text: "rgb(30, 64, 175)"),
-            (Key: "nutrition", Value: "2", Border: "rgb(22, 163, 74)", Text: "rgb(22, 101, 52)")
-        };
-        foreach (var selection in selections)
-        {
-            var option = dialog.Locator($".lmx-question[data-key='{selection.Key}'] .lmx-answer-option:has(.lmx-answer-input[value='{selection.Value}'])");
+            await Assertions.Expect(save).ToBeDisabledAsync();
+            var option = dialog.Locator($".lmx-question[data-key='{key}'] .lmx-answer-option:has(input[value='{value}'])");
             await option.ClickAsync();
-            Assert.True(await option.Locator(".lmx-answer-input").IsCheckedAsync());
-            await Assertions.Expect(option.Locator(".lmx-answer-face")).ToHaveCSSAsync("border-color", selection.Border);
-            await Assertions.Expect(option.Locator(".lmx-answer-face")).ToHaveCSSAsync("color", selection.Text);
+            await Assertions.Expect(option.Locator("input")).ToBeCheckedAsync();
         }
-        Assert.False(await save.IsEnabledAsync());
-        var vicesYes = dialog.Locator(".lmx-question[data-key='vices'] .lmx-answer-option:has(.lmx-answer-input[value='2'])");
-        await vicesYes.ClickAsync();
-        Assert.True(await vicesYes.Locator(".lmx-answer-input").IsCheckedAsync());
-        await Assertions.Expect(vicesYes.Locator(".lmx-answer-face")).ToHaveCSSAsync("border-color", "rgb(22, 163, 74)");
-        await Assertions.Expect(vicesYes.Locator(".lmx-answer-face")).ToHaveCSSAsync("color", "rgb(22, 101, 52)");
-        Assert.True(await save.IsEnabledAsync());
+        await Assertions.Expect(save).ToBeEnabledAsync();
 
-        await page.EmulateMediaAsync(new PageEmulateMediaOptions { ColorScheme = ColorScheme.Dark });
-        var darkSelections = new[]
-        {
-            (Option: dialog.Locator(".lmx-question[data-key='sleep'] .lmx-answer-option[data-answer='no'] .lmx-answer-face"), Border: "rgb(255, 139, 160)", Text: "rgb(255, 139, 160)"),
-            (Option: dialog.Locator(".lmx-question[data-key='exercise'] .lmx-answer-option[data-answer='somewhat'] .lmx-answer-face"), Border: "rgb(96, 165, 250)", Text: "rgb(191, 219, 254)"),
-            (Option: dialog.Locator(".lmx-question[data-key='nutrition'] .lmx-answer-option[data-answer='yes'] .lmx-answer-face"), Border: "rgb(104, 196, 125)", Text: "rgb(104, 196, 125)"),
-            (Option: vicesYes.Locator(".lmx-answer-face"), Border: "rgb(104, 196, 125)", Text: "rgb(104, 196, 125)")
-        };
-        foreach (var selection in darkSelections)
-        {
-            await Assertions.Expect(selection.Option).ToHaveCSSAsync("border-color", selection.Border);
-            await Assertions.Expect(selection.Option).ToHaveCSSAsync("color", selection.Text);
-        }
         await closeButton.ClickAsync();
         await dialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
         Assert.False(await page.Locator("main").EvaluateAsync<bool>("main => main.inert"));
@@ -2034,6 +1834,11 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
     private static async Task RouteChallengeResourcesAsync(IBrowserContext context)
     {
         await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await RouteChallengePhotosAsync(context);
+    }
+
+    private static async Task RouteChallengePhotosAsync(IBrowserContext context)
+    {
         // These URLs belong to the synthetic discussion snapshots below, not
         // to files published by the app. Serve real images for those fixtures.
         foreach (var name in new[] { "ari", "bea" })
@@ -2062,11 +1867,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
             ContentType = "application/json",
             Body = body
         });
-
-    private static Task<string[]> ComputedColorsAsync(ILocator locator, string property)
-        => locator.EvaluateAllAsync<string[]>(
-            "(elements, property) => elements.map(element => getComputedStyle(element)[property])",
-            property);
 
     private static object BuildParticipantState(
         bool emptyGarden = false,

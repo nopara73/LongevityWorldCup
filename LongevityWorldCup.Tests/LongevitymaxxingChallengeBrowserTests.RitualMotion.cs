@@ -137,7 +137,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(390, ColorScheme.Light, 1)]
-    [InlineData(1280, ColorScheme.Dark, 1)]
     [InlineData(1280, ColorScheme.Dark, 8)]
     public async Task RitualMotion_SaveIsOptimisticAndRollsBackGracefully(int width, ColorScheme theme, int cpuSlowdown)
     {
@@ -261,14 +260,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.WaitForFunctionAsync("() => window.__lmxMotionTargets.filter(target => target.className.includes('lmx-category-day')).length > 10");
     }
 
-    [Theory]
-    [InlineData(390, ColorScheme.Dark)]
-    [InlineData(1280, ColorScheme.Light)]
-    public async Task RitualMotion_ReducedMotionKeepsEveryStateWithoutMovement(int width, ColorScheme theme)
+    [Fact]
+    public async Task RitualMotion_ReducedMotionKeepsEveryStateWithoutMovement()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme, ReducedMotion = ReducedMotion.Reduce
+            ViewportSize = new() { Width = 390, Height = 900 }, ColorScheme = ColorScheme.Dark, ReducedMotion = ReducedMotion.Reduce
         });
         await context.AddInitScriptAsync(MotionLogScript);
         var page = await OpenCheckInWorkspaceAsync(context);

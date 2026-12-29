@@ -11,33 +11,44 @@ public sealed class LongevitymaxxingLifeStripBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    // The container test below also resizes the loaded strip across its phone breakpoints.
     [Theory]
-    [InlineData(320, 640)]
+    [InlineData(640, 320)]
+    [InlineData(844, 390, 520)]
+    [InlineData(1024, 768)]
     [InlineData(390, 844)]
-    [InlineData(520, 844)]
-    [InlineData(620, 900)]
-    [InlineData(768, 1024)]
-    [InlineData(844, 390)]
-    [InlineData(1080, 900)]
-    [InlineData(1081, 900)]
-    [InlineData(1440, 900)]
-    public async Task LifeStrip_ContainsTextAndIconsThroughTextResizing(int width, int height)
+    [InlineData(900, 620, 1080, 1081, 1440)]
+    public async Task LifeStrip_ContainsTextAndIconsThroughTextResizing(int height, params int[] widths)
     {
+        var mobile = widths[0] < 600;
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = height },
+            ViewportSize = new() { Width = widths[0], Height = height },
             ReducedMotion = ReducedMotion.Reduce,
-            IsMobile = width < 600,
-            HasTouch = width < 600
+            IsMobile = mobile,
+            HasTouch = mobile
         });
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/longevitymaxxing");
         await page.WaitForFunctionAsync("() => document.querySelector('main.lmx-page').getAttribute('aria-busy') === 'false'");
+
+        foreach (var width in widths)
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await AssertTextResizingAsync(page, width, height);
+            await page.Locator("#lmxLifeStrip span").EvaluateAllAsync("tiles => tiles.forEach(tile => tile.style.removeProperty('font-size'))");
+        }
+    }
+
+    private static async Task AssertTextResizingAsync(IPage page, int width, int height)
+    {
         await SettleAsync(page);
         var normal = await MeasureAsync(page);
         AssertLayout(normal, $"{width}x{height}, normal text");
-        if (width is 320 or 390) Assert.Equal(2, normal.Columns);
+        if (width is 320 or 390)
+        {
+            Assert.Equal(2, normal.Columns);
+            Assert.True(normal.LabelFontSize >= 12);
+        }
         if (width is 768 or 1080 or 1081 or 1440) Assert.Equal(4, normal.Columns);
 
         foreach (var percent in new[] { 150, 200 })
@@ -129,14 +140,12 @@ public sealed class LongevitymaxxingLifeStripBrowserTests(
         => page.WaitForFunctionAsync(
             "size => [...document.querySelectorAll('#lmxLifeStrip span')].every(tile => Math.abs(parseFloat(getComputedStyle(tile).fontSize) - size) < 0.1)", size);
 
-    private static async Task SettleAsync(IPage page)
-    {
-        await page.EvaluateAsync("() => document.fonts.ready");
-        // Reduced-motion CSS still gives every element a 1ms transition. Flush
-        // the new styles and await the root/strip transitions before measuring
-        // text resizing; two animation frames can stop at the transition start.
-        await page.EvaluateAsync("""
+    private static Task SettleAsync(IPage page)
+        => page.EvaluateAsync("""
             async () => {
+                await document.fonts.ready;
+                // Reduced motion still gives every element a 1ms transition. Flush styles
+                // and wait for the strip before reading its new size.
                 getComputedStyle(document.documentElement).fontSize;
                 const strip = document.getElementById('lmxLifeStrip');
                 await Promise.all(document.getAnimations().filter(animation => {
@@ -144,10 +153,9 @@ public sealed class LongevitymaxxingLifeStripBrowserTests(
                     return animation.effect?.getTiming().iterations !== Infinity
                         && (target === document.documentElement || strip.contains(target));
                 }).map(animation => animation.finished.catch(() => {})));
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             }
             """);
-        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-    }
 
     private static Task<LifeStripLayout> MeasureAsync(IPage page)
         => page.EvaluateAsync<LifeStripLayout>(
