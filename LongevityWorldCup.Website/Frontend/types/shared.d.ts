@@ -279,6 +279,7 @@ interface AgeVisualizationAthlete {
 }
 
 interface AgeVisualizationReading {
+    readonly historyIndex?: number;
     readonly date: string;
     readonly bio: number;
     readonly chrono: number;
@@ -303,16 +304,11 @@ interface RadarCanvasPoint {
     inRange(x: number, y: number): boolean;
 }
 
-// Chart.js's own measured box for each radar axis label.
-interface RadarLabelItem {
-    readonly x: number;
-    readonly y: number;
+interface RadarLabelBox {
     readonly left: number;
     readonly top: number;
     readonly right: number;
     readonly bottom: number;
-    readonly textAlign?: string;
-    readonly visible?: boolean;
 }
 
 interface RadarChartInstance {
@@ -323,7 +319,7 @@ interface RadarChartInstance {
         datasets: Array<{ data: number[] }>;
     };
     readonly scales: { r?: {
-        readonly _pointLabelItems?: readonly RadarLabelItem[];
+        getPointLabelPosition(index: number): RadarLabelBox;
         getPointPositionForValue(index: number, value: number): { x: number; y: number };
     } };
     getDatasetMeta(index: number): { data: RadarCanvasPoint[]; dataset: { points: RadarCanvasPoint[] } };
@@ -620,6 +616,7 @@ interface Window {
         bestBortzValues: readonly number[] | null | undefined
     ): string | null;
     getResultDomains?(): Array<{ label: string; ids: string[] }>;
+    selectAgeRadarReading?(clock: 'pheno' | 'bortz', historyIndex: number): boolean;
     markAgeRadarDomain?(label: string, keyboard: boolean): boolean;
     athleteResultDomains?: {
         has(domain: string): boolean;

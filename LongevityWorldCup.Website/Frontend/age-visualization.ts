@@ -29,6 +29,7 @@
     }
 
     interface ClockPayload {
+        readonly historyIndex?: number | undefined;
         readonly data: RadarData;
         readonly bio: number;
         readonly chrono: number;
@@ -54,8 +55,7 @@
         readonly xCenter: number;
         readonly yCenter: number;
         readonly drawingArea?: number;
-        readonly _pointLabelItems?: readonly RadarLabelItem[];
-        readonly _pointLabels?: ReadonlyArray<string | string[]>;
+        getPointLabelPosition(index: number): RadarLabelBox;
         getPointPositionForValue(index: number, value: number): RadarPoint;
     }
 
@@ -382,6 +382,7 @@
     }
 
     function destroyRadarChart() {
+        delete window.selectAgeRadarReading;
         resultTimeline?.dispose();
         resultTimeline = undefined;
         radarInput?.abort();
@@ -634,10 +635,9 @@
             if (d < distance) { hit = index; distance = d; }
         });
         if (hit >= 0) return { index: hit, label: false };
-        var items = chart.scales.r?._pointLabelItems || [];
-        for (var i = 0; i < items.length; i++) {
-            var box = items[i];
-            if (box && box.visible !== false && !points[i]?.skip
+        for (var i = 0; i < points.length; i++) {
+            var box = chart.scales.r?.getPointLabelPosition(i);
+            if (box && !points[i]?.skip
                 && x >= box.left - 6 && x <= box.right + 6 && y >= box.top - 4 && y <= box.bottom + 4) return { index: i, label: true };
         }
         return { index: -1, label: false };
@@ -653,6 +653,7 @@
         var options = { signal: radarInput.signal };
         canvas.tabIndex = 0;
         var readAtPress = -1;
+        var touchPress = false;
         // The borderless canvas is sized to Chart.js CSS pixels. Pointer offsets
         // keep hit testing local even when the dialog scrolls or the browser zooms.
         function pointAt(event: PointerEvent): void {
@@ -671,13 +672,17 @@
             cursorFor = active;
             canvas.style.cursor = radarDomainReachable(chart, active) ? 'pointer' : '';
         }, options);
-        canvas.addEventListener('pointerdown', () => { readAtPress = chart.getActiveElements()[0]?.index ?? -1; }, options);
+        canvas.addEventListener('pointerdown', event => {
+            // WebKit can report the click following a touch as a mouse click.
+            touchPress = event.pointerType === 'touch';
+            readAtPress = chart.getActiveElements()[0]?.index ?? -1;
+        }, options);
         canvas.addEventListener('pointerup', pointAt, options);
         canvas.addEventListener('click', event => {
             if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
             var at = domainAt(chart, event.offsetX, event.offsetY);
-            var touch = (event as PointerEvent).pointerType === 'touch';
-            if (radarDomainReachable(chart, at.index) && (!touch || at.label && at.index === readAtPress)) go(at.index, false);
+            if (touchPress && (!at.label || at.index !== readAtPress)) return;
+            if (radarDomainReachable(chart, at.index)) go(at.index, false);
         }, options);
         canvas.addEventListener('pointerleave', event => {
             if (event.pointerType === 'touch') return;
@@ -789,7 +794,7 @@
                 // Every domain and the age summary must describe this same blood draw.
                 var values = bortz ? { bestBortzValues: entry.values } : { bestBiomarkerValues: entry.values };
                 var data = radarData(values, results, entry.chrono);
-                if (data) readings.push({ data: data, bio: entry.bio, chrono: entry.chrono, date: entry.date });
+                if (data) readings.push({ data: data, bio: entry.bio, chrono: entry.chrono, date: entry.date, historyIndex: entry.historyIndex });
             });
         } else {
             var bio = bortz ? athleteData?.lowestBortzAge : athleteData?.lowestPhenoAge;
@@ -1001,6 +1006,7 @@
             }
             if (canvas) {
                 canvas.dataset.resultDate = reading.date || '';
+                canvas.dataset.resultIndex = String(reading.historyIndex ?? -1);
                 const details = reading.data.tooltipContributors.flatMap((lines, i) =>
                     lines.length ? [reading.data.labels[i] + '. ' + lines.join('. ')] : []);
                 if (details.length) canvas.setAttribute('aria-description', details.join('. '));
@@ -1095,6 +1101,17 @@
         }
         if (tabPheno) tabPheno.onkeydown = handleClockKey;
         if (tabBortz) tabBortz.onkeydown = handleClockKey;
+        // Reuse the picker and chart when history restores a different draw.
+        window.selectAgeRadarReading = function (clock, historyIndex) {
+            const state = clock === 'bortz' ? bortz : pheno;
+            const index = state.readings.findIndex(reading => reading.historyIndex === historyIndex);
+            if (index < 0) return false;
+            if (useBortz !== (clock === 'bortz')) {
+                state.selectedIndex = index;
+                selectClock(clock === 'bortz');
+            } else if (state.selectedIndex !== index) showReading(index);
+            return true;
+        };
         selectClock(hasBortz && !(hasPheno && initialClock === 'pheno'));
 
         function renderRadar(): void {
@@ -1393,29 +1410,19 @@
                 afterDraw: function (chart: RadarPluginChart): void {
                     const scale = chart.scales?.r;
                     var hit = chart.getActiveElements()[0];
-                    var item = hit && scale?._pointLabelItems?.[hit.index];
-                    var lines = hit && scale?._pointLabels?.[hit.index];
-                    if (!hit || !item || !lines || radarSweep !== null || !radarChartInstance
+                    if (!hit || !scale || radarSweep !== null || !radarChartInstance
                         || !radarDomainReachable(radarChartInstance, hit.index)) return;
-                    var names = ([] as string[]).concat(lines);
-                    if (names.length > 1) names = names.slice(0, -1);
-                    var size = axisLabelSize(chart.width ?? 420);
-                    var lineHeight = size * 1.2;
-                    var c = chart.ctx;
-                    const box = item;
+                    // The final line is the score, even when a narrow label wraps.
+                    const box = scale.getPointLabelPosition(hit.index);
+                    const y = Math.round(box.bottom - axisLabelSize(chart.width ?? 420) * 1.2) + .5;
+                    const c = chart.ctx;
                     c.save();
-                    c.font = '500 ' + size + 'px ' + fontFamily;
                     c.strokeStyle = radarInk;
                     c.lineWidth = 1;
-                    names.forEach(function (name, line) {
-                        var width = c.measureText(name).width;
-                        var left = box.textAlign === 'right' ? box.x - width : box.textAlign === 'center' ? box.x - width / 2 : box.x;
-                        var y = Math.round(box.y + lineHeight * (line + .5) + size * .55) + .5;
-                        c.beginPath();
-                        c.moveTo(left, y);
-                        c.lineTo(left + width, y);
-                        c.stroke();
-                    });
+                    c.beginPath();
+                    c.moveTo(box.left, y);
+                    c.lineTo(box.right, y);
+                    c.stroke();
                     c.restore();
                 }
             };
@@ -1508,6 +1515,13 @@
                         legend: { display: false },
                         tooltip: {
                             backgroundColor: radarTooltip,
+                            // Place readings on vertical spokes toward the centre.
+                            // A sideways tooltip can cover the label needed for a second tap.
+                            yAlign: ({ chart }: { chart: RadarPluginChart }) => {
+                                const index = chart.getActiveElements()[0]?.index;
+                                if (index === 0) return 'top';
+                                return index === chart.data.labels.length / 2 ? 'bottom' : undefined;
+                            },
                             titleColor: radarInk,
                             bodyColor: radarInk,
                             borderColor: function () { return clockColor(); },

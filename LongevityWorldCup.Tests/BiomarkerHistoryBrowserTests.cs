@@ -1363,10 +1363,7 @@ public sealed class BiomarkerHistoryBrowserTests(
                         problems.push(`${label}: label escapes its target or cell`);
                     // These short labels fit even at 320px. Character count alone cannot predict the width of other labels.
                     if (['ALP', 'ALT', 'CRP'].includes(label)) {
-                        // A domain's first row carries the group's air above it; that is not the label wrapping.
-                        const cellStyle = getComputedStyle(row.firstElementChild);
-                        const air = Math.max(0, parseFloat(cellStyle.paddingTop) - parseFloat(cellStyle.paddingBottom));
-                        if (row.getBoundingClientRect().height - air > 56) problems.push(`${label}: short row lost its compact layout`);
+                        if (row.getBoundingClientRect().height > 56) problems.push(`${label}: short row lost its compact layout`);
                         if (Math.abs(unit.bottom - name.bottom) > 4 || unit.left < name.right) problems.push(`${label}: unit is not beside its name`);
                     }
                 }

@@ -4228,29 +4228,31 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 #detailsModal .result-summary.result-first-biomarker > *{ border-top:1px solid var(--athlete-modal-border); }
 #detailsModal .result-clock + .result-detail-row + .result-first-biomarker > *{ border-top-width:2px; }
-/* The biomarkers stand in the radar's domains; each group opens with a rule and a little air.
-   The rule is drawn inside the cells, so the collapsed row rule above it cannot hide it. */
-#detailsModal .biomarker-overview-table > tbody > .result-summary.result-domain-start:not(.result-clock) > :is(th,td){
-    padding-top:.65rem;
+/* Draw the group rule inside the cells, clear of the collapsed row borders. */
+#detailsModal .result-summary.result-domain-start > :is(th,td){
     box-shadow:inset 0 1px var(--athlete-modal-border);
 }
-/* The chevron centres on the cell's box; keep it level with the reading below the added air. */
-#detailsModal .result-summary.result-domain-start:not(.result-clock) .biomarker-overview-arrow{ top:calc(50% + .225rem); }
 /* A domain pressed on the radar lights its group in that clock's colour. */
 #detailsModal .result-summary.result-domain-lit{ background:color-mix(in srgb, var(--result-domain-accent, var(--result-accent)) 8%, transparent); }
 #detailsModal .result-summary.result-domain-lit > th:first-child::before{
     opacity:1;
     background:var(--result-domain-accent, var(--result-accent));
 }
-/* The test the radar reads, when it is not the latest shown here. */
+/* Distinguish the keyboard target from the rest of the lit group. */
+#detailsModal .result-domain-lit:has(th button[aria-expanded]:focus-visible){
+    outline:2px solid var(--result-domain-accent);
+    outline-offset:-2px;
+}
+/* Ring the selected test without changing the latest reading. */
 #detailsModal .result-domain-lit .biomarker-overview-trend circle.is-radar-reading{
-    fill:var(--result-domain-accent);
-    stroke:var(--athlete-modal-card-strong, #1c2933);
-    transform:scale(1.9);
+    fill:var(--athlete-modal-card-strong);
+    stroke:var(--result-domain-accent);
+    vector-effect:non-scaling-stroke;
+    transform:scale(2);
 }
 @media (prefers-reduced-motion:no-preference){
-    #detailsModal .result-summary.result-domain-arriving{ animation:resultDomainArrive 320ms var(--lwc-ease, ease) both; }
-    #detailsModal .result-summary.result-domain-arriving > th:first-child::before{ animation:resultDomainRail 320ms var(--lwc-ease, ease) both; }
+    #detailsModal .result-summary.result-domain-lit{ animation:resultDomainArrive 320ms var(--lwc-ease, ease) both; }
+    #detailsModal .result-summary.result-domain-lit > th:first-child::before{ animation:resultDomainRail 320ms var(--lwc-ease, ease) both; }
 }
 @keyframes resultDomainArrive{
     from{ background-color:transparent; }
