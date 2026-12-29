@@ -4,7 +4,6 @@
 //   under them tracks how far through the board you are.
 // - The ordered column's underline glides from the previous column, and its
 //   arrow grows in or turns over instead of swapping.
-// - The ranking tabs share one ink bar that slides to the chosen tab.
 // - Row changes retain readable names while the controller settles their new order.
 // - On phones a rank rail on the edge shows where you are in the long list and
 //   scrubs or jumps to rank anchors and the Pro/Amateur boundary.
@@ -145,47 +144,7 @@ function initializeLeaderboardFeel(): void {
 
     new MutationObserver(glideHead).observe(head, { subtree: true, attributes: true, attributeFilter: ["data-order-level", "data-order-direction"] });
 
-    // 3) Ranking tabs: one ink bar slides between them.
-    const chips = main.querySelector<HTMLElement>(".leaderboard-view-switcher .view-switcher-chips");
-    const ink = document.createElement("span");
-    ink.className = "lb-tab-ink";
-    ink.setAttribute("aria-hidden", "true");
-    let inkPlaced = false;
-
-    function placeInk(): void {
-        if (!chips) return;
-        const checked = chips.querySelector<HTMLInputElement>("input[name='leaderboardView']:checked");
-        const label = checked ? chips.querySelector<HTMLElement>(`label[for='${checked.id}']`) : null;
-        if (!label || !label.getClientRects().length) {
-            ink.style.opacity = "0";
-            return;
-        }
-        const animate = inkPlaced && moving();
-        ink.classList.toggle("is-gliding", animate);
-        ink.style.opacity = "1";
-        ink.style.width = `${label.offsetWidth}px`;
-        ink.style.transform = `translate(${label.offsetLeft}px, ${label.offsetTop + label.offsetHeight - 3}px)`;
-        inkPlaced = true;
-    }
-
-    if (chips) {
-        chips.append(ink);
-        chips.classList.add("has-ink");
-        chips.addEventListener("change", () => requestAnimationFrame(placeInk));
-        // Restored and URL-driven selections change checked without an event.
-        new MutationObserver(records => {
-            if (records.some(record => record.target !== ink)) requestAnimationFrame(placeInk);
-        }).observe(chips, { subtree: true, attributes: true, attributeFilter: ["checked", "class"] });
-        if (typeof ResizeObserver === "function") new ResizeObserver(() => { inkPlaced = false; placeInk(); }).observe(chips);
-        document.addEventListener("click", () => requestAnimationFrame(placeInk), true);
-        window.addEventListener("pageshow", () => requestAnimationFrame(placeInk));
-        window.addEventListener("popstate", () => requestAnimationFrame(placeInk));
-        placeInk();
-    }
-
-    // Row motion is owned by the leaderboard controller on both board surfaces.
-
-    // 6) Phone rank rail: where you are in the long list, and a way to jump.
+    // 3) Phone rank rail: where you are in the long list, and a way to jump.
     const rail = document.createElement("div");
     rail.className = "lb-rail";
     rail.setAttribute("aria-label", "Rank navigation");
@@ -488,7 +447,7 @@ function initializeLeaderboardFeel(): void {
     rail.addEventListener("lostpointercapture", endScrub);
 
     window.addEventListener("scroll", queueRail, { passive: true });
-    const refreshRail = () => { railDirty = true; queueRail(); queueHead(); requestAnimationFrame(placeInk); };
+    const refreshRail = () => { railDirty = true; queueRail(); queueHead(); };
     const invalidateRows = () => { landing = null; refreshRail(); };
     // The controller signals in-place rank, filter and metric changes. Also
     // catch row replacements during loading or recovery, without remeasuring

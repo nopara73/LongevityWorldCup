@@ -680,25 +680,11 @@
      background:var(--lwc-surface-accent, #e7f7f8); color:var(--primary-color);
      box-shadow:inset 0 -3px 0 var(--primary-color);
  }
- .leaderboard-view-switcher input[name="leaderboardView"]:checked + .view-badge.is-clearable{
-     padding-right:.42rem;
- }
- .leaderboard-view-switcher input[name="leaderboardView"]:checked + .view-badge.is-clearable::after{
-     content:'×'; display:inline-flex; align-items:center; justify-content:center; width:1.1rem; height:1.1rem; margin-left:.4rem;
-     border-radius:50%; background:rgba(0,188,212,.12); color:var(--primary-color); font-size:.85rem; line-height:1; opacity:.88; font-weight:700;
- }
- .leaderboard-view-switcher input[name="leaderboardView"]:checked + .view-badge.is-clearable:hover::after{
-     opacity:1;
- }
  .leaderboard-view-switcher input[name="leaderboardView"]:focus-visible + .view-badge,
  .leaderboard-view-switcher input[name="leaderboardView"].is-keyboard-focus + .view-badge{
      outline:2px solid var(--secondary-color); outline-offset:2px;
      color:var(--secondary-color); background:var(--lwc-surface, var(--card-bg));
      box-shadow:0 0 0 4px rgba(8,118,133,.16), 0 4px 10px rgba(0,0,0,.08);
- }
- .leaderboard-view-switcher input[name="leaderboardView"]:focus-visible + .view-badge.is-clearable::after,
- .leaderboard-view-switcher input[name="leaderboardView"].is-keyboard-focus + .view-badge.is-clearable::after{
-     background:rgba(8,118,133,.12); color:var(--secondary-color);
  }
 
  /* =========================
@@ -3886,8 +3872,22 @@ html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-v
 html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-view-switcher input[name="leaderboardView"]:checked + .view-badge{
     background:transparent; color:var(--lwc-accent-hover); box-shadow:inset 0 -3px 0 var(--lwc-accent);
 }
-html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-view-switcher input[name="leaderboardView"]:checked + .view-badge.is-clearable::after{
-    background:var(--lwc-accent-soft); color:var(--lwc-accent);
+/* Keep the labels fixed as the shared underline travels between rankings. */
+.leaderboard-view-switcher .view-switcher-chips{ position:relative; }
+html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-view-switcher:has(.lb-tab-ink:not([hidden])) input[name="leaderboardView"]:checked + .view-badge{
+    box-shadow:none;
+}
+.lb-tab-ink{
+    position:absolute; left:0; top:0; height:3px; border-radius:3px 3px 0 0;
+    background:var(--lwc-accent); pointer-events:none;
+}
+@media (prefers-reduced-motion:no-preference){
+    html[data-lwc-motion="on"] .lb-tab-ink.is-gliding{
+        transition:transform var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease), width var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease);
+    }
+}
+@media (forced-colors:active){
+    .lb-tab-ink{ forced-color-adjust:none; background:Highlight; }
 }
 html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-view-switcher input[name="leaderboardView"]:is(:focus-visible, .is-keyboard-focus) + .view-badge{
     outline:3px solid var(--lwc-accent); outline-offset:-3px; background:var(--lwc-accent-soft); color:var(--lwc-accent-hover);
