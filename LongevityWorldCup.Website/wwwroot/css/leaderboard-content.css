@@ -3326,21 +3326,21 @@
          gap: 4px;
          padding: 2px 4px;
          line-height: 1.25;
-         min-height: max(44px, 2.5em + 6px);
+         min-height: max(44px, var(--search-chip-lines, 2) * 1.25em + 6px);
          & span:first-child {
-             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--search-chip-lines, 2);
              white-space: normal; text-align: start; overflow-wrap: anywhere;
          }
      }
      @container league-status (max-width: 11rem) {
-         .leaderboard-selection-summary:has([data-chip-key="search"]:not(:only-child)) > :is(.leaderboard-selection-chips, .leaderboard-clear-all) { grid-column: 1 / -1; }
+         /* By Flag is the first chip. When only the query follows it, leave
+            Clear all beside the chips and give the narrower query four lines. */
+         [data-chip-key="by-flag"] + [data-chip-key="search"] { --search-chip-lines: 4; }
+         .leaderboard-selection-summary:has(:not([data-chip-key="by-flag"]) + [data-chip-key="search"]) > :is(.leaderboard-selection-chips, .leaderboard-clear-all) { grid-column: 1 / -1; }
          .leaderboard-clear-all { justify-self: end; }
      }
      @container league-status (max-width: 8.25rem) {
-         .leaderboard-selection-chip[data-chip-key="search"]:not(:only-child) {
-             min-height: calc(5em + 6px);
-             & span:first-child { -webkit-line-clamp: 4; }
-         }
+         .leaderboard-selection-chip[data-chip-key="search"]:not(:only-child) { --search-chip-lines: 4; }
      }
      .leaderboard-clear-all { padding-inline: min(6px, var(--lwc-space-2)); }
      .leaderboard-controls .leaderboard-selection-summary:has(.leaderboard-selection-chip:nth-child(2)) {
