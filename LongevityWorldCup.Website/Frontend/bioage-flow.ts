@@ -1038,7 +1038,7 @@ interface Window {
         setLabUnit(select, undo ? edit.before : edit.after, !undo || edit.manual);
     }
 
-    function takeLabSpelling(input: HTMLInputElement): void {
+    function takeLabSpelling(input: HTMLInputElement, pasted = false): void {
         const select = document.getElementById(input.id + 'Unit');
         const raw = input.value;
         let text = raw.trim();
@@ -1058,19 +1058,32 @@ interface Window {
         // brings back the text exactly as it was pasted.
         const number = reading[1]!;
         const focused = document.activeElement === input;
-        if (focused) input.select();
         const before = select.selectedIndex;
-        const manual = explicitUnits.has(select);
-        if (option) setLabUnit(select, option.index, true);
-        if (!focused || !document.execCommand('insertText', false, number)) {
-            input.value = number;
-            labUnits.delete(input);
-        } else if (option && option.index !== before) {
-            const history = labUnits.get(input) ?? { undo: [], redo: [] };
-            history.undo.push({ raw, number, before, after: option.index, manual });
-            history.redo.length = 0;
-            labUnits.set(input, history);
+        const replace = () => {
+            if (focused) input.select();
+            const manual = explicitUnits.has(select);
+            if (option) setLabUnit(select, option.index, true);
+            if (!focused || !document.execCommand('insertText', false, number)) {
+                input.value = number;
+                labUnits.delete(input);
+                if (focused) input.dispatchEvent(new Event('input', { bubbles: true }));
+            } else if (option && option.index !== before) {
+                const history = labUnits.get(input) ?? { undo: [], redo: [] };
+                history.undo.push({ raw, number, before, after: option.index, manual });
+                history.redo.length = 0;
+                labUnits.set(input, history);
+            }
+        };
+
+        if (!pasted || !focused) {
+            replace();
+            return;
         }
+        // WebKit records the paste after its input event. A nested replacement
+        // makes Undo restore the previous number with the pasted unit.
+        window.setTimeout(() => {
+            if (document.activeElement === input && input.value === raw && select.selectedIndex === before) replace();
+        }, 0);
     }
 
     function readCrpEntry(): BioageCrpEntry {
@@ -2338,7 +2351,7 @@ interface Window {
                 if (history && event.type === 'input') history.redo.length = 0;
                 if (event.type === 'change' || (event instanceof InputEvent && !event.isComposing
                     && /^(?:insertFromPaste(?:AsQuotation)?|insertFromDrop|insertReplacementText)$/.test(event.inputType))) {
-                    takeLabSpelling(input);
+                    takeLabSpelling(input, event.type === 'input');
                 }
             }
             syncBiomarkerValidity(input);
