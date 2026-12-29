@@ -2710,30 +2710,6 @@
                  content: attr(data-label);
              }
          }
-
-         /* When the rank rail would squeeze names under their portraits, put
-            the result on its own line. Both targets keep their full height. */
-         @container leaderboard (min-width:16em) and (max-width:20em) {
-             #athleteLeaderboard.has-rank-rail:where(:not(.leaderboard--ordered)) > table > tbody:where(:not(.leaderboard-search-results)) > tr[data-athlete-name] {
-                 grid-template-columns: 2rem var(--portrait-size) minmax(0, 1fr);
-                 grid-template-areas: "rank portrait name" "rank portrait score";
-                 gap: 0 .5rem;
-                 padding-right: calc(var(--rail-clearance) + .6rem);
-                 padding-block: .125rem;
-                 & > .athlete-td { display:contents; }
-                 & .portrait-wrapper { grid-area:portrait; }
-                 & .athlete-identity { grid-area:name; }
-                 & .athlete-name { align-items:flex-end; padding-bottom:.2rem; }
-                 & > .age-reduction-td {
-                     min-height:44px;
-                     align-items:flex-start;
-                     justify-content:flex-end;
-                     padding-right:0;
-                     padding-top:.125rem;
-                     &::before { content:none; }
-                 }
-             }
-         }
      }
 
      @media (max-width: 300px) {

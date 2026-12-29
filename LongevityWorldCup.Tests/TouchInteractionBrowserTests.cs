@@ -152,7 +152,6 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
                 document.querySelector('#board').insertAdjacentHTML('beforeend', `
                     <button class="leaderboard-selection-chip">Search</button>
                     <button class="search-reason">Flag</button>
-                    <button class="lb-rail-tick">3</button>
                     <button class="show-all-athletes-btn">Show all athletes</button>`);
                 await paint();
                 return reads;

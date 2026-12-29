@@ -4421,7 +4421,7 @@ function moveLeaderboardRows(mutate, motion) {
     const next = mutate().filter(row => row.style.display !== 'none');
     if (!motion || motion.first === undefined) return;
     // Slot order supplies the direction without forcing layout halfway through
-    // the update. The browser can lay out rows, counts and the rail together.
+    // the update. The browser can lay out rows and counts together.
     const { before, duration, easing, first, last } = motion;
     for (let index = first; index <= Math.min(last, next.length - 1); index++) {
         const row = next[index];
@@ -4465,8 +4465,7 @@ const canSuspendRows = CSS.supports('content-visibility', 'hidden') && !!window.
 let searchBoard = null;
 
 // For large matches keep the ranked grid in place. Explanations are local to
-// each athlete. Only decorate rows on or near the screen, including after
-// scrubbing to a distant rank, without reading geometry on each keystroke.
+// each athlete. Only decorate nearby rows to avoid measuring on every keystroke.
 const nearbyRows = new Set();
 let broadSearch = null;
 const nearbyObserver = window.IntersectionObserver && new IntersectionObserver(changes => {
@@ -4544,7 +4543,6 @@ function showSearchRows(base, original, entries) {
     if (!searchBoard) {
         base.setAttribute('data-search-paused', '');
         base.setAttribute('aria-hidden', 'true');
-        base.parentElement.tHead.setAttribute('data-short-search', '');
         searchBoard = { base, original, results: base.parentElement.tBodies[1], rows: new Map() };
     }
     // Keep the result group bounded by the current query, even when someone
@@ -4586,7 +4584,6 @@ function restoreRankedRows() {
     results.replaceChildren();
     base.removeAttribute('data-search-paused');
     base.removeAttribute('aria-hidden');
-    base.parentElement.tHead.removeAttribute('data-short-search');
     searchBoard = null;
 }
 
@@ -4936,8 +4933,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         if (!orderingSnapshot) window.highlightText(row.querySelector('.archive-name'), similarNames.get(entry.athlete) || uniqueSearchTerms);
     }
     const previous = searchOnly ? leaderboardOrderingSnapshot : null;
-    // Only an unchanged full ranking can be restored as a unit. For shorter
-    // result lists, including empty states, the rank rail is not needed.
+    // Only an unchanged full ranking can be restored as a unit.
     const inPlace = phoneSearch && previous?.rowsByName && field.length >= 30 && header.parentElement.tBodies[1]
         && (previous.fullField || searchBoard || broadSearch);
     const sameRows = (!inPlace || searchBoard) && previous?.rowsByName && !includePodiumGlobal && cohortEntries.length

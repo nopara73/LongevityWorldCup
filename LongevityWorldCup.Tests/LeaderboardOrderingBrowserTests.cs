@@ -357,21 +357,11 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
             """);
         Assert.Equal(0, await page.EvaluateAsync<int>("distantReads"));
 
-        // A previously skipped name can wrap just above the rail's destination.
-        // The chosen athlete should still land directly below the pinned head.
-        await Rows(page).Nth(25).ScrollIntoViewIfNeededAsync();
-        var tick = page.Locator(".lb-rail-tick").Nth(2);
-        await Assertions.Expect(tick).ToBeInViewportAsync();
-        var index = await tick.EvaluateAsync<int>("button => Number(button.dataset.index)");
-        var target = Rows(page).Nth(index);
+        var target = Rows(page).Nth(100);
         var name = target.Locator(".athlete-name");
         Assert.False(await name.EvaluateAsync<bool>("el => el.checkVisibility({contentVisibilityAuto:true})"));
-        await Rows(page).Nth(index - 3).Locator(".athlete-name").EvaluateAsync("el => el.textContent = 'Marie-Claude Geneviève Van den Broeck Johannsdottir'");
-        await tick.TapAsync();
-        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await target.ScrollIntoViewIfNeededAsync();
         await Assertions.Expect(name).ToBeInViewportAsync();
-        var gap = await target.EvaluateAsync<double>("row => row.getBoundingClientRect().top - row.closest('table').tHead.getBoundingClientRect().bottom");
-        Assert.InRange(gap, 2, 6);
 
         // A phone toolbar resize must keep the outer edge of Rank tappable
         // while the rows slide under the pinned headings.
@@ -1238,7 +1228,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     [InlineData(390, "/leaderboard?sort=age&then=metric", 125)]
     [InlineData(768, "/leaderboard?sort=pheno&then=age")]
     [InlineData(769, "/leaderboard?sort=age&then=metric")]
-    public async Task PhoneAndTabletOrders_KeepSelectedValuesInOrderAndClearOfTheRankRail(int width, string url, int textPercent = 100)
+    public async Task PhoneAndTabletOrders_KeepSelectedValuesInOrderAndAlignedWithHeadings(int width, string url, int textPercent = 100)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -1251,17 +1241,13 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         if (textPercent != 100)
             await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
         await page.EvaluateAsync("scrollTo({top:3000, behavior:'instant'})");
-        // The idle rail fades. Keep it engaged while measuring the space beside it.
-        if (width <= 768)
-            await page.Locator(".lb-rail.is-visible:not([inert]) .lb-rail-tick").First.FocusAsync();
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         var problems = await page.EvaluateAsync<string[]>("""
             () => {
                 const problems = [];
                 const table = document.querySelector('#athleteLeaderboard > table');
-                const rail = document.querySelector('.lb-rail.is-visible')?.getBoundingClientRect();
-                if (!!rail !== (innerWidth <= 768)) problems.push('Unexpected rank rail visibility.');
-                const edge = rail ? rail.left - 1 : table.getBoundingClientRect().right;
+                const edge = table.getBoundingClientRect().right;
+                const top = Math.max(...[...table.tHead.querySelectorAll('th')].map(th => th.getBoundingClientRect().bottom));
                 const text = element => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect(); };
                 const em = table.getBoundingClientRect().width / parseFloat(getComputedStyle(table).fontSize);
                 const stacked = em <= 32;
@@ -1291,17 +1277,17 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
                 const rows = [...table.querySelectorAll('tbody tr[data-athlete-name]')];
                 const visible = rows.filter(row => {
                     const box = row.getBoundingClientRect();
-                    return box.height && box.bottom > (rail?.top ?? 0) && box.top < (rail?.bottom ?? innerHeight);
+                    return box.height && box.bottom > top && box.top < innerHeight;
                 });
                 if (visible.length < (below ? 3 : 5)) problems.push(`Only ${visible.length} rows in view.`);
-                if (rows.some(row => text(row.querySelector('.athlete-name')).right > edge)) problems.push('A name runs under the rail.');
+                if (rows.some(row => text(row.querySelector('.athlete-name')).right > edge)) problems.push('A name overflows the table.');
                 for (const row of visible) {
                     const athlete = row.querySelector('.athlete-td').getBoundingClientRect();
                     const values = headings.map(({dataset: {orderKey: key}}) =>
                         row.querySelector(key === 'metric' ? ':scope > .age-reduction-td' : `:scope > td[data-order-key="${key}"]`));
                     for (const [index, cell] of values.entries()) {
                         const box = text(cell);
-                        if (box.right > edge) problems.push(`${row.dataset.athleteName}: a selected value runs under the rank rail.`);
+                        if (box.right > edge) problems.push(`${row.dataset.athleteName}: a selected value overflows the table.`);
                         if (Math.abs(box.right - labels[index].getBoundingClientRect().right) > 1) problems.push('Misaligned heading and value.');
                         if (below ? box.top < athlete.bottom - 1 : box.top < athlete.top - 1 || box.bottom > athlete.bottom + 1)
                             problems.push(`${row.dataset.athleteName}: a selected value is misplaced relative to the athlete.`);
