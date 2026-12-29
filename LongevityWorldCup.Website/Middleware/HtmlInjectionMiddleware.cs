@@ -2191,6 +2191,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             {
                 "/contribute" => "Contribute",
                 "/privacy" => "Privacy Policy",
+                "/plugin/support" => "Plugin support",
+                "/plugin/terms" => "Plugin terms",
                 "/swagger/index.html" => "Longevity World Cup Public API",
                 "/longevitymaxxing" => "Longevitymaxxing Challenge",
                 "/events" => "Highlights",

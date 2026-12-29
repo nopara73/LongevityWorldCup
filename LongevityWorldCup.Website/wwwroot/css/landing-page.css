@@ -2,6 +2,24 @@
    one sheet. A muted cover band carries the accent bar, eyebrow, title and lead; the body follows
    a numbered rhythm; an accent-soft closing band holds the page's way out (actions or contact). */
 
+/* The two plugin documents share a short-page layout. */
+body.landing-policy-page {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100svh;
+}
+
+.landing-policy-page main {
+    flex: 1 0 auto;
+    width: min(52rem, calc(100% - 32px));
+    margin: clamp(24px, 6vh, 56px) auto 72px;
+}
+
+.landing-policy-page #mcp {
+    scroll-margin-top: 2rem;
+}
+
 .landing-sheet {
     --landing-pad: clamp(1.25rem, 5vw, 3.5rem);
     --landing-column: 44rem;
@@ -138,6 +156,10 @@
     margin-top: var(--lwc-space-4);
 }
 
+.landing-policy-page .landing-section-head {
+    flex-wrap: wrap;
+}
+
 /* Desktop: headings take the margin rail and the text keeps one measured column. */
 @media (min-width: 900px) {
     .landing-section {
@@ -145,6 +167,11 @@
         grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
         gap: var(--lwc-space-6);
         align-items: start;
+    }
+
+    /* Enlarged headings must leave room to read the text and the MCP URL. */
+    .landing-policy-page .landing-section {
+        grid-template-columns: min(16rem, 40%) minmax(0, 1fr);
     }
 
     .landing-section-head {
@@ -308,6 +335,16 @@
 
 /* Phones: the sheet runs edge to edge so the reading column keeps every pixel. */
 @media (max-width: 560px) {
+    .landing-policy-page main {
+        width: 100%;
+        margin: 0 0 var(--lwc-page-bottom-safe);
+        padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+    }
+
+    .landing-policy-page .landing-sheet {
+        --landing-pad: min(1.25rem, 6.25vw);
+    }
+
     .landing-sheet.landing-sheet-bleed {
         border-width: 0 0 1px;
         border-radius: 0;

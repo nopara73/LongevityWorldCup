@@ -18,6 +18,8 @@ public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactor
         "/llms.txt",
         "/server.json",
         "/privacy",
+        "/plugin/support",
+        "/plugin/terms",
         "/pheno-age",
         "/bortz-age",
         "/longevitymaxxing",
