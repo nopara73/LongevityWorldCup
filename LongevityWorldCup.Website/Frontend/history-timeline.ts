@@ -12,15 +12,7 @@ interface Window {
     if (window.LwcHistoryTimeline) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-    // Evidence strip: the screenshots in an entry (old leaderboards, posters)
-    // gather into one row of cards under its story, instead of each running the
-    // full column width. The cards keep their images, so they still open in the
-    // shared image reader. Each card leans slightly, like a print pinned to the
-    // timeline, and straightens under the pointer. The first time a visit
-    // reaches an entry, its strip deals the cards in; returning to the page
-    // later in the visit shows them settled. The strip owns this arrival, so
-    // its cards leave the document's own fade-in (documentation.js).
-    const PRINTS_DEALT = "lwc:history-prints-dealt";
+    // Group adjacent screenshots without changing their order.
     function gatherEvidence(entries: readonly HTMLElement[]): void {
         const isPicture = (node: Element | null): node is HTMLElement =>
             node instanceof HTMLElement && node.tagName === "P"
@@ -36,26 +28,16 @@ interface Window {
                 let card: Element | null = child;
                 while (isPicture(card)) {
                     const next: Element | null = card.nextElementSibling;
-                    card.classList.remove("documentation-reveal", "is-instant");
                     card.classList.add("history-evidence-card");
                     card.style.setProperty("--evidence-tilt", `${index++ % 2 ? 1.1 : -1.3}deg`);
-                    card.style.setProperty("--evidence-index", String(strip.childElementCount));
                     strip.appendChild(card);
                     card = next;
                 }
                 strip.dataset["count"] = String(strip.childElementCount);
             }
         }
-        const strips = Array.from(document.querySelectorAll<HTMLElement>(".history-evidence"));
-        let dealtBefore = false;
-        try { dealtBefore = sessionStorage.getItem(PRINTS_DEALT) === "1"; } catch { /* storage unavailable */ }
-        const settle = (strip: Element): void => {
-            strip.classList.remove("is-dealt");
-            strip.classList.add("is-settled");
-        };
-        for (const strip of strips) {
+        for (const strip of document.querySelectorAll<HTMLElement>(".history-evidence")) {
             strip.addEventListener("focusin", event => {
-                settle(strip);
                 const image = event.target;
                 if (!(image instanceof HTMLElement) || !image.matches("img:focus-visible")) return;
                 const view = window.visualViewport;
@@ -81,29 +63,6 @@ interface Window {
                 }
             });
         }
-        if (dealtBefore || reduced.matches || !("IntersectionObserver" in window)) {
-            strips.forEach(settle);
-            return;
-        }
-        const observer = new IntersectionObserver(seen => {
-            for (const item of seen) {
-                if (!item.isIntersecting) continue;
-                observer.unobserve(item.target);
-                if (item.target.classList.contains("is-settled")) continue;
-                if (item.boundingClientRect.top < window.innerHeight - 88) settle(item.target);
-                else item.target.classList.add("is-dealt");
-                if (!dealtBefore) {
-                    dealtBefore = true;
-                    try { sessionStorage.setItem(PRINTS_DEALT, "1"); } catch { /* storage unavailable */ }
-                }
-            }
-        }, { rootMargin: "0px 0px 112px 0px" });
-        strips.forEach(strip => observer.observe(strip));
-        reduced.addEventListener?.("change", () => {
-            if (!reduced.matches) return;
-            observer.disconnect();
-            strips.forEach(settle);
-        });
     }
 
     function start(): void {

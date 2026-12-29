@@ -119,50 +119,6 @@ internal static class ReadingFeel
             100% { box-shadow: 0 0 0 4px var(--lwc-surface), 0 0 0 14px color-mix(in srgb, var(--lwc-accent) 0%, transparent); transform: scale(1); }
         }
 
-        /* Blocks below the fold settle in as they reach the reader. */
-        .documentation-reveal {
-            transition: opacity 360ms var(--lwc-ease-enter, ease-out) var(--reveal-delay, 0ms),
-                transform 420ms var(--lwc-ease-enter, ease-out) var(--reveal-delay, 0ms);
-        }
-
-        .documentation-reveal:not(.is-revealed) {
-            opacity: 0;
-            transform: translateY(16px);
-        }
-
-        /* Focusing a link reveals its block immediately. Keep its hit target
-           stationary between pointer down and click while that happens. */
-        .documentation-reveal:has(a, button, input, select, textarea):not(.is-revealed) {
-            transform: none;
-        }
-
-        .documentation-reveal.is-instant,
-        .documentation-reveal.is-instant *,
-        .documentation-reveal.is-instant::before,
-        .documentation-reveal-marker.is-instant::before {
-            transition: none !important;
-        }
-
-        /* Timeline markers pop onto the rail. */
-        .documentation-timeline-entry.documentation-reveal-marker::before {
-            transition: transform 460ms var(--lwc-ease-pop, ease) calc(var(--reveal-delay, 0ms) + 80ms);
-        }
-
-        .documentation-timeline-entry.documentation-reveal-marker:not(.is-revealed)::before {
-            transform: scale(0.2);
-        }
-
-        /* Table rows count in from the top, like a leaderboard filling up. */
-        .documentation-table.documentation-reveal tbody tr {
-            transition: opacity 280ms var(--lwc-ease-enter, ease-out), transform 340ms var(--lwc-ease-enter, ease-out), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
-            transition-delay: calc(var(--row, 0) * 30ms + var(--reveal-delay, 0ms) + 80ms), calc(var(--row, 0) * 30ms + var(--reveal-delay, 0ms) + 80ms), 0ms;
-        }
-
-        .documentation-table.documentation-reveal:not(.is-revealed) tbody tr {
-            opacity: 0;
-            transform: translateY(10px);
-        }
-
         /* Podium ranks wear the accent. */
         .documentation-document tbody tr:nth-child(-n + 3) td.is-numeric:first-child {
             color: var(--lwc-accent-hover);
@@ -284,12 +240,6 @@ internal static class ReadingFeel
                 display: none;
             }
 
-            .documentation-reveal,
-            .documentation-reveal * {
-                opacity: 1 !important;
-                transform: none !important;
-            }
-
             .ruleset-rule-toggle,
             .ruleset-faq-toggle {
                 display: none !important;
@@ -322,13 +272,6 @@ internal static class ReadingFeel
             .documentation-nav.documentation-nav.is-closing:not(.is-open) .documentation-nav-links {
                 display: none;
                 animation: none;
-            }
-
-            .documentation-reveal,
-            .documentation-reveal * {
-                opacity: 1 !important;
-                transform: none !important;
-                transition: none !important;
             }
         }
 

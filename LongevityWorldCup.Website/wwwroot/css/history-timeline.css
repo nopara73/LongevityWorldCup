@@ -1,11 +1,4 @@
-/* ==========================================================================
-   Evidence strip (history-timeline.ts gatherEvidence): an entry's screenshots
-   sit in one row of cards under its story, leaning slightly like prints
-   pinned to the timeline. They straighten and lift under the pointer, and
-   still open full size in the shared image reader. The first time a visit
-   reaches an entry, its prints deal in; after that they are simply there.
-   Screen only: print keeps every screenshot whole and uncropped.
-   ========================================================================== */
+/* Keep related screenshots together and preserve the full images in print. */
 @media screen {
     .documentation-timeline .history-evidence {
         --evidence-height: 13rem;
@@ -69,26 +62,6 @@
     .documentation-timeline .history-evidence > .history-evidence-card:has(> img:focus-visible) {
         transform: none;
         box-shadow: var(--lwc-shadow-md), 0 0 0 3px var(--lwc-accent);
-    }
-
-    /* The deal is an animation rather than a transition, so once the prints
-       have landed, hover and focus respond at once on every card. */
-    @media (prefers-reduced-motion: no-preference) {
-        .documentation-timeline .history-evidence:not(.is-dealt, .is-settled) > .history-evidence-card {
-            opacity: 0;
-        }
-
-        .documentation-timeline .history-evidence.is-dealt > .history-evidence-card {
-            animation: history-print-deal 520ms var(--lwc-ease-pop, ease-out) backwards;
-            animation-delay: calc(var(--evidence-index, 0) * 110ms);
-        }
-    }
-
-    @keyframes history-print-deal {
-        from {
-            opacity: 0;
-            transform: translateY(24px) rotate(calc(var(--evidence-tilt, 0deg) * 4));
-        }
     }
 
     /* Phones: the strip swipes, and the second print peeks in from the right.
