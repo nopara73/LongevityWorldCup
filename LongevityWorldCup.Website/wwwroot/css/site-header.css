@@ -2757,6 +2757,15 @@ header[role="banner"] .site-header-actions .join-game { margin: 0; }
 }
 
 
+/* Reserve 44px for Menu as the Play label grows. The home-actions rules
+   handle returning visitors who also have a Leaderboard shortcut. */
+@media (max-width: 640px) and (orientation: portrait), (max-width: 640px) and (min-height: 481px) {
+    .home-page .site-header-actions:not(:has(.home-standings-link)) { container: play / inline-size; }
+    @container play (max-width: calc(11em + 44px)) {
+        header#lwc-site-header .join-game :is(.join-game-middle, .join-game-end) { display: none; }
+    }
+}
+
 html:has(> body > #site-menu[open]) { overflow: hidden; }
 html:has(> body > #site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
 .site-menu.is-open .site-menu-body .footer-link:focus-visible { animation: none; }
