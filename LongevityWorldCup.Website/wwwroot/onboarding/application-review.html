@@ -930,7 +930,7 @@
 
         // Result and edit return routes do not represent a new application.
         if (!waitingApplication && !isNewResultsUploaded && !isEditRequest) setLocalItem('hasApplication', 'true');
-        if (!waitingApplication || reviewReceipt) window.LwcInitialView.complete({ animate: false });
+        if (!waitingApplication || reviewReceipt) window.LwcInitialView.complete();
 
         // Arriving here is the milestone: the seal stamps, then the shared burst
         // lands on it once per submission.

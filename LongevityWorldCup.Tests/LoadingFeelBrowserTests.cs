@@ -199,7 +199,7 @@ public sealed class LoadingFeelBrowserTests(PlaywrightBrowserFixture browserFixt
     [Theory]
     [InlineData("/proofs", 1280)]
     [InlineData("/edit-profile", 390)]
-    public async Task TaskPlaceholder_IsShapedLikeATaskCard_AndHandsOverWithAFade(string path, int width)
+    public async Task TaskPlaceholder_GivesWayToTheVisibleFormAsSoonAsItIsReady(string path, int width)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 844 } });
         await context.AddInitScriptAsync("""
@@ -212,12 +212,6 @@ public sealed class LoadingFeelBrowserTests(PlaywrightBrowserFixture browserFixt
             }));
             sessionStorage.setItem('contactEmail', 'loading@example.test');
             localStorage.setItem('hasApplication', 'true');
-            window.__lwcPanelFades = 0;
-            const animate = Element.prototype.animate;
-            Element.prototype.animate = function (...args) {
-                if (this.parentElement?.classList.contains('initial-view-main')) window.__lwcPanelFades++;
-                return animate.apply(this, args);
-            };
             """);
         var release = await HoldAsync(context, "**/js/site-footer.js*");
         var page = await context.NewPageAsync();
@@ -234,15 +228,25 @@ public sealed class LoadingFeelBrowserTests(PlaywrightBrowserFixture browserFixt
                 }
                 """);
             Assert.True(placeholder[0] >= 240 && placeholder[1] >= 120 && placeholder[2] < 40,
-                $"The pending task must show a card-shaped placeholder, not a spinner ({string.Join(" x ", placeholder)}).");
+                $"Expected a card-shaped placeholder while loading ({string.Join(" x ", placeholder)}).");
+            // Capture the handoff itself, even when the test runner reads the result a few frames later.
+            await page.EvaluateAsync("""
+                () => {
+                    const main = document.querySelector('.initial-view-main');
+                    const observer = new MutationObserver(() => {
+                        if (main.getAttribute('aria-busy') !== 'false') return;
+                        observer.disconnect();
+                        const panel = getComputedStyle(main.firstElementChild);
+                        window.firstReadyFrame = [panel.visibility, panel.opacity, getComputedStyle(main, '::before').content];
+                    });
+                    observer.observe(main, { attributes: true, attributeFilter: ['aria-busy'] });
+                }
+                """);
         }
         finally { release.TrySetResult(); }
 
-        await page.WaitForFunctionAsync("() => document.documentElement.dataset.lwcRevealed !== undefined || window.__lwcPanelFades > 0",
-            null, new() { Timeout = 20_000 });
-        await page.WaitForFunctionAsync("() => !document.documentElement.hasAttribute('data-initial-view')");
-        Assert.True(await page.EvaluateAsync<int>("window.__lwcPanelFades") > 0, "The resolved task must fade in over its placeholder.");
-        await page.WaitForFunctionAsync("() => document.documentElement.dataset.lwcRevealed === undefined", null, new() { Timeout = 5_000 });
+        await page.WaitForFunctionAsync("() => window.firstReadyFrame");
+        Assert.Equal(new[] { "visible", "1", "none" }, await page.EvaluateAsync<string[]>("window.firstReadyFrame"));
     }
 
     [Theory]
