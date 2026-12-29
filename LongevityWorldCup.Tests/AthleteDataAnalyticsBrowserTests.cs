@@ -837,6 +837,29 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         Assert.Equal(0, await page.EvaluateAsync<int>("window.resultRowReads"));
     }
 
+    [Fact]
+    public async Task Radar_TappingTheLabelBesideARimPointOpensItsResults()
+    {
+        await using var context = await NewContextAsync(360, true);
+        var page = await OpenAsync(context);
+        var canvas = page.Locator("#ageRadarChart[tabindex]");
+        await Expect(canvas).ToBeVisibleAsync();
+        // At the 100th percentile the point's touch target extends over the domain name.
+        var hit = await canvas.EvaluateAsync<float[]>("""
+            el => {
+                el.scrollIntoView({ block: 'center', behavior: 'instant' });
+                const chart = Chart.getChart(el), rect = el.getBoundingClientRect();
+                const i = chart.data.labels.indexOf('Metabolism'), box = chart.scales.r.getPointLabelPosition(i);
+                return [rect.left + (box.left + box.right) / 2, rect.top + box.top + (box.bottom - box.top) / 4];
+            }
+            """);
+        var results = page.Locator("tr.result-domain-lit[data-result-domain='Metabolism']");
+        await page.Touchscreen.TapAsync(hit[0], hit[1]);
+        await Expect(results).ToHaveCountAsync(0);
+        await page.Touchscreen.TapAsync(hit[0], hit[1]);
+        await Expect(results.First.Locator("th button[aria-expanded]")).ToBeFocusedAsync();
+    }
+
     [Theory]
     [InlineData(390)]
     [InlineData(1440)]

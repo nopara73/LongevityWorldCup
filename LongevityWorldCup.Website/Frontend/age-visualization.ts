@@ -634,11 +634,16 @@
             var d = (point.x - x) ** 2 + (point.y - y) ** 2;
             if (d < distance) { hit = index; distance = d; }
         });
-        if (hit >= 0) return { index: hit, label: false };
+        function onLabel(index: number, padX: number, padY: number): boolean {
+            var box = chart.scales.r?.getPointLabelPosition(index);
+            return !!box && x >= box.left - padX && x <= box.right + padX
+                && y >= box.top - padY && y <= box.bottom + padY;
+        }
+        // At the rim the point's touch radius can cover its own label.
+        // Keep the text tappable, but leave the gap around the dot for reading.
+        if (hit >= 0) return { index: hit, label: onLabel(hit, 0, 0) };
         for (var i = 0; i < points.length; i++) {
-            var box = chart.scales.r?.getPointLabelPosition(i);
-            if (box && !points[i]?.skip
-                && x >= box.left - 6 && x <= box.right + 6 && y >= box.top - 4 && y <= box.bottom + 4) return { index: i, label: true };
+            if (!points[i]?.skip && onLabel(i, 6, 4)) return { index: i, label: true };
         }
         return { index: -1, label: false };
     }
