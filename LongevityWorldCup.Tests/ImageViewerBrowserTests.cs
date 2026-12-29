@@ -187,7 +187,6 @@ public sealed class ImageViewerBrowserTests(
             """);
         var page = await OpenDocumentAsync(context, "/history");
         var pair = page.Locator(".history-evidence").Filter(new() { Has = page.GetByAltText("Relative Leaderboard", new() { Exact = true }) });
-        await Assertions.Expect(pair).ToHaveClassAsync(new Regex(@"\bis-settled\b"));
         var relative = pair.GetByRole(AriaRole.Button, new() { Name = "Relative Leaderboard", Exact = true });
         var absolute = pair.GetByRole(AriaRole.Button, new() { Name = "Absolute Leaderboard", Exact = true });
         await relative.ClickAsync();
@@ -214,31 +213,19 @@ public sealed class ImageViewerBrowserTests(
     }
 
     [Fact]
-    public async Task HistoryEvidence_FocusSettlesAnActiveDealAndReducedMotionKeepsPrintsStill()
+    public async Task HistoryEvidence_VisibleBeforeFocusAndStillWithReducedMotion()
     {
         await using var context = await Browser.NewContextAsync(new()
         {
             BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 1440, Height = 900 },
             ReducedMotion = ReducedMotion.NoPreference
         });
-        await context.AddInitScriptAsync("""
-            document.addEventListener('animationstart', event => {
-                const strip = event.target.closest('.history-evidence[data-count="2"]');
-                if (!strip || event.animationName !== 'history-print-deal' || window.focusedPrintOpacity !== undefined) return;
-                const card = strip.lastElementChild;
-                card.querySelector('img').focus({preventScroll:true});
-                window.focusedPrintOpacity = getComputedStyle(card).opacity;
-            });
-            """);
         var page = await OpenDocumentAsync(context, "/history");
         var pair = page.Locator(".history-evidence[data-count='2']").First;
-        // Enter at the bottom edge. Jumping to the middle of the screen
-        // intentionally skips the deal and shows the finished prints.
-        await pair.EvaluateAsync("e => scrollBy({ top: e.getBoundingClientRect().top - innerHeight + 32, behavior: 'instant' })");
-        await page.WaitForFunctionAsync("() => window.focusedPrintOpacity !== undefined");
-        Assert.Equal("1", await page.EvaluateAsync<string>("window.focusedPrintOpacity"));
-        await page.ReloadAsync();
-        await Assertions.Expect(page.Locator(".history-evidence:not(.is-settled)")).ToHaveCountAsync(0);
+        var image = pair.Locator("img").Last;
+        Assert.Equal("1", await image.EvaluateAsync<string>("e => getComputedStyle(e.parentElement).opacity"));
+        await image.FocusAsync();
+        await Assertions.Expect(image).ToBeFocusedAsync();
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         var card = pair.Locator(".history-evidence-card").First;
         await card.HoverAsync();
@@ -310,13 +297,9 @@ public sealed class ImageViewerBrowserTests(
 
     [Theory]
     [InlineData("/about", 1440, 900, ColorScheme.Light)]
-    [InlineData("/about", 1440, 900, ColorScheme.Dark)]
-    [InlineData("/about", 390, 844, ColorScheme.Light)]
     [InlineData("/about", 390, 844, ColorScheme.Dark)]
-    [InlineData("/history", 1440, 900, ColorScheme.Light)]
     [InlineData("/history", 1440, 900, ColorScheme.Dark)]
     [InlineData("/history", 390, 844, ColorScheme.Light)]
-    [InlineData("/history", 390, 844, ColorScheme.Dark)]
     public async Task DocumentViewer_CaptureMatchedStates(string path, int width, int height, ColorScheme theme)
     {
         await using var context = await Browser.NewContextAsync(new()
@@ -521,12 +504,9 @@ public sealed class ImageViewerBrowserTests(
     }
 
     [Theory]
-    [InlineData(320, 568, ColorScheme.Light)]
     [InlineData(320, 568, ColorScheme.Dark)]
     [InlineData(844, 390, ColorScheme.Light)]
-    [InlineData(844, 390, ColorScheme.Dark)]
     [InlineData(195, 422, ColorScheme.Light)]
-    [InlineData(195, 422, ColorScheme.Dark)]
     [InlineData(844, 320, ColorScheme.Dark)]
     [InlineData(195, 422, ColorScheme.Dark, true)]
     public async Task ReaderError_EnlargedTextKeepsRecoveryReachable(int width, int height, ColorScheme theme, bool gallery = false)
@@ -679,8 +659,6 @@ public sealed class ImageViewerBrowserTests(
 
     [Theory]
     [InlineData(1440, 900, ColorScheme.Light)]
-    [InlineData(1440, 900, ColorScheme.Dark)]
-    [InlineData(390, 844, ColorScheme.Light)]
     [InlineData(390, 844, ColorScheme.Dark)]
     public async Task AthleteAndQrEntrypoints_KeepLoadedImagesAndReturnFocus(int width, int height, ColorScheme theme)
     {

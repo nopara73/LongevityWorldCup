@@ -41,6 +41,21 @@ class TestCiIntegrity(unittest.TestCase):
             self.assertCountEqual(["browser A", "browser B"],
                                   [collections[name.rsplit(".", 1)[0]] for name in shard["methods"]])
 
+    def test_queue_uses_short_measured_browser_work_once_and_stays_empty_without_timings(self):
+        collections = {"Suite.A": "Browser workload A", "Suite.B": "Browser workload B"}
+        timings = {f"{cls}.Test{i}": dict(seconds=1) for cls in collections for i in range(26)}
+        timings.update({"Suite.A.Long": dict(seconds=8), "Suite.Api.Request": dict(seconds=1)})
+        names = [*timings, "Suite.A.New"]
+        for history, expected in [(timings, 3), ({}, 2)]:
+            shards = plan_tests(names, history, 2, "revision", collections, queued=1)["shards"]
+            self.assertEqual(list(range(expected)), [s["index"] for s in shards])
+            self.assertCountEqual(names, [name for s in shards for name in s["methods"]])
+            if history:
+                queued = shards[-1]
+                self.assertLess(queued["estimatedSeconds"], min(s["estimatedSeconds"] for s in shards[:2]) / 4)
+                self.assertEqual(set(collections), {m.rpartition(".")[0] for m in queued["methods"]})
+                self.assertTrue(all(".Test" in m for m in queued["methods"]))
+
     def test_missing_shard_fails(self):
         del self.reports[0]
         with self.assertRaisesRegex(ValueError, "shard reports"):

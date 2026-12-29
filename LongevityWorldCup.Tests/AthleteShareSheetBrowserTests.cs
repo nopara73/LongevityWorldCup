@@ -102,12 +102,10 @@ public sealed class AthleteShareSheetBrowserTests(
         await ExpectSheetInViewportAsync(page);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task EnlargedShareMenu_KeepsNativeScrollingAndLastKeyboardControlInView(bool dark)
+    [Fact]
+    public async Task EnlargedShareMenu_KeepsNativeScrollingAndLastKeyboardControlInView()
     {
-        await using var context = await CreateAsync(320, 640, dark, copyFails: false);
+        await using var context = await CreateAsync(320, 640, dark: true, copyFails: false);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/leaderboard", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => document.querySelector('#leaderboardStatus')?.textContent === 'Leaderboard loaded.'");

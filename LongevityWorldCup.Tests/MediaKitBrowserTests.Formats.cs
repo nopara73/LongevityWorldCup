@@ -15,18 +15,17 @@ public sealed partial class MediaKitBrowserTests
         await InstallKitFixtureAsync(context, kitFiles: PressKitFiles());
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media");
-        await page.Locator(".media-file-tile[data-lwc-enter-state='wait']").First.WaitForAsync(new() { State = WaitForSelectorState.Attached });
         var hero = page.Locator(".media-kit-featured .media-file-tile");
         var issues = await hero.EvaluateAsync<string[]>("""
             tile => {
-                const pending = [...document.querySelectorAll('.media-file-tile[data-lwc-enter-state="wait"]')].filter(t => t !== tile);
+                const others = [...document.querySelectorAll('.media-file-tile')].filter(t => t !== tile);
                 const image = tile.querySelector('img'), name = tile.querySelector('.media-file-name');
                 const originalText = [...name.childNodes];
                 const radio = tile.querySelectorAll('input')[1];
                 radio.focus();
                 radio.click();
                 return [
-                    ...(!pending.length || pending.some(t => t.dataset.lwcEnterState !== 'wait') ? ['unrelated entrances changed'] : []),
+                    ...(!others.length || others.some(t => !t.isConnected) ? ['unrelated tiles replaced'] : []),
                     ...(image !== tile.querySelector('img') || originalText.some(node => node.parentNode !== name) ? ['preview or caption rebuilt'] : []),
                     ...(name.title !== name.textContent ? ['preview title shows the previous format'] : []),
                     ...(name.textContent !== 'Hero.jpg' || radio !== document.activeElement ? ['selection or focus lost'] : [])

@@ -6,7 +6,7 @@ using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 namespace LongevityWorldCup.Tests;
 
 // On phones and tablets the folded contents stay under the site header as a bar that
-// names the section being read, fills with reading progress and opens over the document.
+// names the current section and opens over the document.
 [Collection(BrowserTestCollections.WorkloadB)]
 public sealed class DocumentationContentsBarBrowserTests(
     PlaywrightBrowserFixture browserFixture,
@@ -53,9 +53,6 @@ public sealed class DocumentationContentsBarBrowserTests(
                 if (!active || label.textContent.trim() !== active.textContent.replace(/\s+/g, ' ').trim())
                     issues.push(`the bar names "${label.textContent}" while reading "${active?.textContent}"`);
                 if (label.scrollWidth > label.clientWidth + 1 && getComputedStyle(label.firstElementChild).textOverflow !== 'ellipsis') issues.push('a long section name spills');
-                const fill = getComputedStyle(nav.querySelector('.documentation-nav-toggle'), '::after');
-                const scale = new DOMMatrixReadOnly(fill.transform).a;
-                if (fill.content === 'none' || !(scale > 0.05 && scale < 0.98)) issues.push(`reading progress is ${scale}`);
                 if (getComputedStyle(nav).boxShadow === 'none') issues.push('the stuck bar does not lift off the document');
                 return issues;
             }

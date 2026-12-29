@@ -1,17 +1,7 @@
-/*
- * The full leaderboard, worked by hand (leaderboard-feel.js).
- *
- * Every rule is scoped to main[data-leaderboard-page="full"] or to the layers
- * the script appends, so the homepage embed and the athlete dialog are
- * untouched. Colours come only from --lwc-* tokens. Movement stays between
- * 140ms and 280ms on the shared motion curves and is switched off entirely by
- * prefers-reduced-motion; the static states (condensed head, ink bar,
- * rail) still apply without it.
- */
-
+/* Full leaderboard only. The condensed headings also work with reduced motion. */
 main[data-leaderboard-page="full"] #athleteLeaderboard{ position:relative; }
 
-/* 1) Column heads condense once they stick under the site header. */
+/* Column heads condense once they stick under the site header. */
 main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th{
     transition-property:height, padding, font-size, letter-spacing, background-color, box-shadow;
 }
@@ -38,18 +28,7 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead .sponsor-
 main[data-leaderboard-page="full"] #athleteLeaderboard[data-head-stuck="true"] > table > thead .sponsor-coming-soon{ min-height:0; max-height:0; opacity:0; visibility:hidden; }
 main[data-leaderboard-page="full"] #athleteLeaderboard[data-head-stuck="true"] > table > thead br{ display:none; }
 
-/* Progress hairline under the stuck heads: how far through the board you are. */
-.lb-head-progress{
-    position:fixed; z-index:3; height:2px; pointer-events:none;
-    background:var(--lwc-accent); transform-origin:left center;
-    transform:scaleX(var(--lb-progress, 0)); opacity:0;
-    transition:opacity var(--lwc-motion-fast, 140ms) linear;
-}
-main[data-leaderboard-page="full"] #athleteLeaderboard[data-head-stuck="true"] > .lb-head-progress{ opacity:.85; }
-main[data-leaderboard-page="full"] #athleteLeaderboard.leaderboard--flags > .lb-head-progress{ display:none; }
-
-/* 2) The ordered column: an underline that glides between columns and an
-      arrow that turns over on a spring instead of snapping. */
+/* Mark the primary and secondary sort columns. */
 main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th[data-order-key]::after{
     content:""; position:absolute; left:var(--lwc-space-2); right:var(--lwc-space-2); bottom:0; height:3px;
     border-radius:3px 3px 0 0; background:var(--lwc-accent);
@@ -66,16 +45,6 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th[data-o
     main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th[data-order-level="2"] > :is(button,.leaderboard-metric-heading){ box-shadow:inset 0 -3px color-mix(in srgb, var(--lwc-accent) 35%, transparent); }
 }
 
-/* 3) Ranking tabs: one ink bar replaces the per-tab underline. */
-main[data-leaderboard-page="full"] .leaderboard-view-switcher .view-switcher-chips.has-ink{ position:relative; }
-html body main[data-leaderboard-page="full"] .leaderboard-view-switcher .view-switcher-chips.has-ink input[name="leaderboardView"]:checked + .view-badge{
-    box-shadow:inset 0 -3px 0 transparent;
-}
-.lb-tab-ink{
-    position:absolute; left:0; top:0; height:3px; border-radius:3px 3px 0 0;
-    background:var(--lwc-accent); pointer-events:none; opacity:0;
-}
-
 /* Rows: a pointer brings an accent edge forward; a press gives way. */
 @media (hover:hover) and (pointer:fine){
     main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[data-athlete-name] > td:first-child{
@@ -90,57 +59,6 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[data
     transition:scale var(--lwc-motion-base, 200ms) var(--lwc-ease-pop, ease), translate var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease);
 }
 
-/* Phone rank rail. The number stays in the pinned head while the marker
-   moves beside the jumps. Their 44px targets span the full track width. */
-.lb-rail{
-    position:fixed; z-index:3; right:2px; top:calc(var(--site-sticky-height, 52px) + 88px); width:44px;
-    bottom:max(48px, env(safe-area-inset-bottom, 0px) + 48px);
-    opacity:0; visibility:hidden; touch-action:none; user-select:none; -webkit-user-select:none;
-    translate:14px 0;
-    transition:opacity var(--lwc-motion-base, 200ms) linear, translate var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, cubic-bezier(.2,0,0,1)), visibility 0s linear var(--lwc-motion-base, 200ms);
-}
-.lb-rail.is-visible{ opacity:1; visibility:visible; translate:0 0; transition-delay:0s; }
-.lb-rail-track{ position:absolute; inset:12px 0; }
-.lb-rail-track::before{
-    content:""; position:absolute; top:0; bottom:0; right:6px; width:3px; border-radius:3px;
-    background:color-mix(in srgb, var(--lwc-border) 80%, transparent);
-    transition:width var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease), right var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease), background-color var(--lwc-motion-fast, 140ms) linear;
-}
-.lb-rail.is-scrubbing .lb-rail-track::before{ right:4px; width:7px; background:color-mix(in srgb, var(--lwc-accent) 22%, var(--lwc-border)); }
-.lb-rail-track::after{
-    content:""; position:absolute; top:var(--rank-position, 0%); right:2px; translate:0 -50%; pointer-events:none;
-    width:11px; height:11px; border-radius:var(--lwc-radius-pill, 999px);
-    background:var(--lwc-accent); box-shadow:0 0 0 2px var(--lwc-surface);
-}
-.lb-rail.is-scrubbing .lb-rail-track::after{ height:22px; }
-.lb-rail-tick{
-    position:absolute; right:0; translate:0 -50%; min-width:44px; min-height:44px; margin:0; padding:0 16px 0 0;
-    border:0; border-radius:0; background:transparent; box-shadow:none;
-    color:var(--lwc-muted, #52606d); text-align:right; cursor:pointer;
-    font-family:inherit; font-size:.68rem; font-weight:700; line-height:1.2; font-variant-numeric:tabular-nums; white-space:nowrap;
-}
-.lb-rail-tick::after{ content:""; position:absolute; right:4px; top:50%; width:7px; height:2px; border-radius:2px; background:var(--lwc-border-strong, var(--lwc-border)); }
-.lb-rail-tick.is-section::before{ content:""; display:block; width:9px; height:9px; margin-left:auto; border-radius:50%; background:var(--lwc-surface); box-shadow:inset 0 0 0 2px var(--lwc-accent); }
-.lb-rail-tick.is-section::after{ content:none; }
-.lb-rail.is-scrubbing .lb-rail-tick:not(.is-section){ color:var(--lwc-ink); }
-.lb-rail:not(.is-scrubbing) .lb-rail-tick:active{
-    color:var(--lwc-accent); background:color-mix(in srgb, var(--lwc-accent) 14%, transparent); border-radius:var(--lwc-radius-sm, 4px);
-}
-.lb-rail-tick:focus-visible{ outline:2px solid var(--lwc-accent); outline-offset:-2px; border-radius:var(--lwc-radius-sm, 4px); }
-.lb-rail-thumb{
-    position:absolute; pointer-events:none; right:1px; translate:0 -50%;
-    min-width:36px; padding:4px 5px; box-sizing:border-box; border-radius:var(--lwc-radius-pill, 999px);
-    background:var(--lwc-accent); color:var(--lwc-on-accent); text-align:center;
-    font-size:.72rem; font-weight:800; line-height:1.2; font-variant-numeric:tabular-nums; white-space:nowrap;
-    box-shadow:0 2px 8px color-mix(in srgb, var(--lwc-accent) 35%, transparent);
-}
-.lb-rail-thumb::before{ content:"#"; font-size:.8em; }
-@media (forced-colors:active){
-    .lb-rail-track::before, .lb-rail-track::after, .lb-rail-tick.is-section::before { background:CanvasText; }
-    .lb-rail-thumb{ border:1px solid CanvasText; }
-}
-@media (min-width:769px){ .lb-rail{ display:none; } }
-
 /* Native fragments work on the first server paint. Hydration measures the
    exact header and preceding row, including when either wraps. */
 main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[id^="rank-"]{
@@ -149,19 +67,6 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[id^=
 
 @media (max-width:768px){
     main[data-leaderboard-page="full"] #athleteLeaderboard{ --rank-anchor-context:calc(var(--portrait-size) + 1.25rem); }
-    /* The table fills the board; its last column clears the fixed scrubber. */
-    #athleteLeaderboard.has-rank-rail > table > thead:where(:not([data-short-search])) th[data-order-key="metric"],
-    #athleteLeaderboard.has-rank-rail > table > tbody:where(:not(.leaderboard-search-results)) td.age-reduction-td {
-        padding-right: var(--rail-clearance, 48px);
-    }
-}
-
-/* Tablet cells include their padding in the column width. Reserve space for
-   the rail in addition to the score. Phones and custom orders use grids. */
-@media (min-width:481px) and (max-width:768px){
-    #athleteLeaderboard.has-rank-rail:not(.leaderboard--ordered) > table :is(th[data-order-key="metric"], td.age-reduction-td) {
-        width: calc(7.5rem + var(--rail-clearance, 48px));
-    }
 }
 
 @media (prefers-reduced-motion:no-preference){
@@ -176,52 +81,11 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[id^=
     main[data-leaderboard-page="full"] #athleteLeaderboard .order-indicator svg{
         transition:transform var(--lwc-motion-slow, 280ms) var(--lwc-ease-pop, ease);
     }
-    .lb-tab-ink.is-gliding{
-        transition:transform var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease), width var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease), opacity var(--lwc-motion-fast, 140ms) linear;
-    }
-    html[data-lwc-motion="on"] .lb-rail-track::after{ transition:height var(--lwc-motion-fast, 140ms) var(--lwc-ease-pop, ease); }
 }
-html:not([data-lwc-motion="on"]) :is(.lb-rail, .lb-tab-ink, .lb-head-progress),
 html:not([data-lwc-motion="on"]) main[data-leaderboard-page="full"] #athleteLeaderboard :is(thead, th, .portrait, .rank, .sponsor-coming-soon, .order-indicator svg),
 html:not([data-lwc-motion="on"]) main[data-leaderboard-page="full"] #athleteLeaderboard th::after{ transition:none !important; }
 @media (prefers-reduced-motion:reduce){
-    :is(.lb-rail, .lb-tab-ink, .lb-head-progress),
     main[data-leaderboard-page="full"] #athleteLeaderboard :is(thead, th, .portrait, .rank, .sponsor-coming-soon, .order-indicator svg){ transition:none !important; }
-}
-
-
-@media (max-width:480px) {
-    /* The phone row supplies the remaining clearance through its end padding. */
-    #athleteLeaderboard { --rail-clearance:40px; }
-}
-
-/* The athlete under the pointer, only while scrubbing. */
-.lb-rail-balloon{
-    position:absolute; right:46px; translate:0 -50%;
-    display:grid; grid-template-columns:36px minmax(0, 1fr); grid-template-rows:auto auto; column-gap:8px; align-items:center;
-    width:max-content; max-width:min(62vw, 240px); padding:6px 12px 6px 6px; box-sizing:border-box;
-    border:1px solid var(--lwc-border); border-radius:24px;
-    background:var(--lwc-surface); color:var(--lwc-ink); box-shadow:var(--lwc-shadow-md, 0 12px 28px rgba(15,23,42,.18));
-    pointer-events:none; opacity:0; scale:.85; transform-origin:right center;
-    transition:opacity var(--lwc-motion-fast, 140ms) linear, scale var(--lwc-motion-fast, 140ms) var(--lwc-ease-pop, ease);
-}
-.lb-rail.is-scrubbing .lb-rail-balloon{ opacity:1; scale:1; }
-.lb-rail-balloon::before, .lb-rail-balloon > img{ grid-area:1 / 1 / span 2 / 2; width:36px; height:36px; border-radius:50%; }
-.lb-rail-balloon:has(> img:not([hidden]))::before{ content:""; background:var(--lwc-surface-accent); box-shadow:inset 0 0 0 1px var(--lwc-border); }
-.lb-rail-balloon > img{ object-fit:cover; box-shadow:0 0 0 2px var(--lwc-accent); }
-.lb-rail-balloon > img[hidden]{ display:none; }
-.lb-rail-balloon > strong{ grid-column:2; color:var(--lwc-accent); font-size:.8rem; font-weight:800; line-height:1.1; font-variant-numeric:tabular-nums; }
-.lb-rail-balloon > span{ grid-column:2; min-width:0; font-size:.85rem; font-weight:600; line-height:1.2; overflow-wrap:anywhere; }
-.lb-rail-balloon:has(> img[hidden]){ grid-template-columns:minmax(0, 1fr); }
-.lb-rail-balloon:has(> img[hidden]) > :is(strong, span){ grid-column:1; }
-
-@media (prefers-reduced-motion:no-preference){
-    .lb-rail-balloon{ transition:opacity var(--lwc-motion-fast, 140ms) linear, scale var(--lwc-motion-fast, 140ms) var(--lwc-ease-pop, ease), top 60ms linear; }
-}
-html:not([data-lwc-motion="on"]) .lb-rail-balloon, html:not([data-lwc-motion="on"]) .lb-rail-track::before{ transition:none !important; }
-@media (prefers-reduced-motion:reduce){
-    .lb-rail{ translate:0 0; }
-    .lb-rail-balloon, .lb-rail-track::before{ transition:none !important; }
 }
 
 /* League masthead: on a league, the page is titled with it. Its emblem (the
@@ -237,7 +101,6 @@ main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row{
     grid-template-areas:"emblem page share ." "emblem title share .";
     align-items:center;
 }
-main[data-leaderboard-page="full"][data-league] > .leaderboard-masthead{ padding-top:0; }
 main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1{ display:contents; }
 main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1 > span{
     grid-area:page; align-self:end; color:var(--lwc-muted); font-size:var(--lwc-type-sm, .875rem); font-weight:700; line-height:1.3; letter-spacing:0;
@@ -283,6 +146,17 @@ main[data-leaderboard-page="full"][data-league] .leaderboard-league-title{
 }
 main[data-leaderboard-page="full"][data-league] #athleteLeaderboard .collapsed-title{ display:none; }
 @media (max-width:600px){
+    /* Keep Share next to the title when both words fit beside it, even on two lines. */
+    main[data-leaderboard-page="full"]:not([data-league]) #leaderboardTitle{
+        column-gap:.5rem;
+        font-size:clamp(1.25rem, 8cqi, 1.6rem);
+    }
+    main[data-leaderboard-page="full"]:not([data-league]) #leaderboardTitle > span{
+        flex:1 1 min-content;
+        min-width:0;
+        overflow-wrap:break-word;
+        text-wrap:balance;
+    }
     main[data-leaderboard-page="full"][data-league] .league-emblem:not([hidden]){ --emblem-size:max(52px, 2rem); margin-inline-end:var(--lwc-space-3, 12px); }
     main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-mark{ font-size:1.35rem; }
     main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-mark svg{ width:1.35rem; height:1.35rem; }

@@ -151,332 +151,6 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
     }
 }
 
-.bioage-result-value-stack {
-    --bioage-result-reveal-color: var(--lwc-accent, #087685);
-    --bioage-result-halo-color: rgba(8, 118, 133, 0.28);
-    --bioage-result-count-duration: calc(var(--lwc-duration-normal, 220ms) * 4);
-    --bioage-result-settle-duration: calc(var(--lwc-duration-normal, 220ms) * 3);
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    place-items: center;
-    min-width: min(100%, 8ch);
-}
-
-.bioage-result-value-stack::after {
-    content: '';
-    position: absolute;
-    z-index: 3;
-    right: 12%;
-    bottom: -0.75rem;
-    left: 12%;
-    height: 2px;
-    border-radius: 2px;
-    background: linear-gradient(
-        90deg,
-        transparent,
-        var(--bioage-result-reveal-color) 22%,
-        var(--bioage-result-reveal-color) 78%,
-        transparent);
-    opacity: 0;
-    pointer-events: none;
-    transform: scaleX(0.08);
-}
-
-.bioage-result-value-stack > #animatedAge,
-.bioage-result-visual {
-    grid-area: 1 / 1;
-}
-
-.bioage-result-visual {
-    position: relative;
-    z-index: 2;
-    display: block;
-    color: var(--bioage-result-reveal-color);
-    font-family: 'Roboto', sans-serif;
-    font-size: 6.5rem;
-    font-weight: 800;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0;
-    line-height: 1;
-    opacity: 0;
-    pointer-events: none;
-    text-align: center;
-    transform: scale(1);
-    transform-origin: center 60%;
-    white-space: nowrap;
-}
-
-.bioage-result-halo {
-    position: absolute;
-    z-index: 0;
-    width: min(9rem, 34vw);
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background: radial-gradient(circle, var(--bioage-result-halo-color) 0%, transparent 70%);
-    opacity: 0;
-    pointer-events: none;
-    transform: scale(0.65);
-}
-
-.bio-age-number-container[data-bioage-reveal-tone="excellent"] .bioage-result-value-stack {
-    --bioage-result-reveal-color: var(--lwc-success, #1f7a38);
-    --bioage-result-halo-color: rgba(31, 122, 56, 0.28);
-}
-
-.bio-age-number-container[data-bioage-reveal-tone="average"] .bioage-result-value-stack {
-    --bioage-result-reveal-color: var(--lwc-warning, #9a6700);
-    --bioage-result-halo-color: rgba(154, 103, 0, 0.26);
-}
-
-.bio-age-number-container.bioage-result-reveal--waiting .bioage-result-value-stack,
-.bio-age-number-container.bioage-result-reveal--counting .bioage-result-value-stack {
-    --bioage-result-reveal-color: var(--lwc-accent, #087685);
-    --bioage-result-halo-color: rgba(8, 118, 133, 0.28);
-}
-
-.bio-age-number-container.bioage-result-reveal--waiting #animatedAge,
-.bio-age-number-container.bioage-result-reveal--counting #animatedAge {
-    opacity: 0 !important;
-    transition: none !important;
-}
-
-.bio-age-number-container.bioage-result-reveal--waiting .bioage-result-visual,
-.bio-age-number-container.bioage-result-reveal--counting .bioage-result-visual {
-    opacity: 1;
-}
-
-.bio-age-number-container.bioage-result-reveal--counting .bioage-result-visual {
-    animation: bioage-result-count var(--bioage-result-count-duration) var(--lwc-ease, ease) both;
-}
-
-.bio-age-number-container.bioage-result-reveal--counting .bioage-result-halo {
-    animation: bioage-result-count-halo var(--bioage-result-count-duration) var(--lwc-ease, ease) both;
-}
-
-.bio-age-number-container.bioage-result-reveal--counting .bioage-result-value-stack::after {
-    animation: bioage-result-track var(--bioage-result-count-duration) var(--lwc-ease, ease) both;
-}
-
-.bio-age-number-container.bioage-result-reveal--settling .bioage-result-visual {
-    animation: bioage-result-settle var(--bioage-result-settle-duration) var(--lwc-ease, ease) both;
-}
-
-.bio-age-number-container.bioage-result-reveal--settling .bioage-result-halo {
-    animation: bioage-result-halo var(--bioage-result-settle-duration) var(--lwc-ease, ease) both;
-}
-
-.bio-age-number-container.bioage-result-reveal--settling .bioage-result-value-stack::after {
-    animation: bioage-result-track-lock var(--bioage-result-settle-duration) var(--lwc-ease, ease) both;
-}
-
-/*
- * The result is published to the DOM and accessibility tree before motion starts.
- * These stages sequence only its visual reading order after the age count lands.
- */
-.bioageform.show[data-bioage-result-stage] [data-bioage-result-difference],
-.bioageform.show[data-bioage-result-stage] [data-bioage-result-context],
-.bioageform.show[data-bioage-result-stage] [data-bioage-result-rank] {
-    opacity: 0 !important;
-    transform: translateY(4px) !important;
-    transition: none !important;
-}
-
-.bioageform.show:is(
-    [data-bioage-result-stage="difference"],
-    [data-bioage-result-stage="context"],
-    [data-bioage-result-stage="rank"]
-) [data-bioage-result-difference],
-.bioageform.show:is(
-    [data-bioage-result-stage="context"],
-    [data-bioage-result-stage="rank"]
-) [data-bioage-result-context],
-.bioageform.show[data-bioage-result-stage="rank"] [data-bioage-result-rank] {
-    opacity: 1 !important;
-    transform: translateY(0) !important;
-    transition:
-        opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease),
-        transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease) !important;
-}
-
-@keyframes bioage-result-count {
-    0% {
-        opacity: 0.48;
-        transform: translateY(10px) scale(0.9);
-    }
-
-    14% {
-        opacity: 1;
-        transform: translateY(0) scale(1.025);
-    }
-
-    28%, 58%, 88% {
-        transform: translateY(0) scale(1);
-    }
-
-    48% {
-        transform: translateY(0) scale(1.018);
-    }
-
-    78% {
-        transform: translateY(0) scale(1.012);
-    }
-
-    100% {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
-}
-
-@keyframes bioage-result-count-halo {
-    0% {
-        opacity: 0;
-        transform: scale(0.5);
-    }
-
-    18% {
-        opacity: 0.24;
-        transform: scale(0.72);
-    }
-
-    52% {
-        opacity: 0.1;
-        transform: scale(0.9);
-    }
-
-    82% {
-        opacity: 0.2;
-        transform: scale(1.04);
-    }
-
-    100% {
-        opacity: 0.08;
-        transform: scale(1.1);
-    }
-}
-
-@keyframes bioage-result-track {
-    0% {
-        opacity: 0;
-        transform: scaleX(0.08);
-    }
-
-    16% {
-        opacity: 0.52;
-    }
-
-    86% {
-        opacity: 0.78;
-        transform: scaleX(1);
-    }
-
-    100% {
-        opacity: 0.48;
-        transform: scaleX(1);
-    }
-}
-
-@keyframes bioage-result-settle {
-    0% {
-        opacity: 1;
-        transform: scale(1);
-    }
-
-    22% {
-        opacity: 1;
-        transform: translateY(-3px) scale(1.13);
-    }
-
-    48% {
-        opacity: 1;
-        transform: translateY(1px) scale(0.985);
-    }
-
-    72% {
-        opacity: 0.82;
-        transform: translateY(0) scale(1.035);
-    }
-
-    100% {
-        opacity: 0;
-        transform: translateY(0) scale(1);
-    }
-}
-
-@keyframes bioage-result-halo {
-    0% {
-        opacity: 0.08;
-        transform: scale(0.55);
-    }
-
-    26% {
-        opacity: 0.62;
-        transform: scale(0.9);
-    }
-
-    60% {
-        opacity: 0.25;
-        transform: scale(1.22);
-    }
-
-    100% {
-        opacity: 0;
-        transform: scale(1.55);
-    }
-}
-
-@keyframes bioage-result-track-lock {
-    0% {
-        opacity: 0.62;
-        transform: scaleX(1);
-    }
-
-    32% {
-        opacity: 1;
-        transform: scaleX(0.58);
-    }
-
-    100% {
-        opacity: 0;
-        transform: scaleX(0.12);
-    }
-}
-
-@media (max-width: 768px) {
-    .bioage-result-visual {
-        font-size: 5rem;
-    }
-}
-
-@media (max-width: 480px) {
-    .bioage-result-visual {
-        font-size: 4rem;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .bio-age-number-container.bioage-result-reveal--waiting #animatedAge,
-    .bio-age-number-container.bioage-result-reveal--counting #animatedAge {
-        opacity: 1 !important;
-    }
-
-    .bioage-result-visual,
-    .bioage-result-halo,
-    .bioage-result-value-stack::after {
-        animation: none !important;
-        opacity: 0 !important;
-        transition: none !important;
-    }
-
-    .bioageform.show[data-bioage-result-stage] [data-bioage-result-difference],
-    .bioageform.show[data-bioage-result-stage] [data-bioage-result-context],
-    .bioageform.show[data-bioage-result-stage] [data-bioage-result-rank] {
-        opacity: 1 !important;
-        transform: none !important;
-        transition: none !important;
-    }
-}
-
     .bioageform label {
         display: block;
         margin-top: 1rem;
@@ -1423,11 +1097,30 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
 .bioage-rank-row-name a {
     color: inherit;
-    text-decoration: none;
+    text-decoration: underline;
+    text-decoration-color: var(--lwc-border);
+    text-underline-offset: 0.2em;
 }
 
-.bioage-rank-row-name a:hover {
-    text-decoration: underline;
+/* Extend the native link over its row. The current row has no link. */
+.bioage-rank-row:has(.bioage-rank-row-name a) {
+    position: relative;
+}
+
+.bioage-rank-row-name a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+
+.bioage-rank-row:has(.bioage-rank-row-name a:is(:hover, :focus-visible, :active)) {
+    background-color: var(--lwc-surface-muted);
+}
+
+.bioage-rank-row-name a:is(:hover, :focus-visible, :active) {
+    color: var(--lwc-accent-hover);
+    text-decoration-color: currentColor;
 }
 
 :is(.bioage-rank-row-name, .lab-access-panel p) a[href^="/athlete/"][aria-busy="true"] {
@@ -1731,14 +1424,12 @@ body #validAgeInput .bio-age-number-container {
     padding: 0.25rem 0 0;
 }
 
-body #validAgeInput .bioage-result-value-stack {
+body #validAgeInput #animatedAge {
     min-width: 0;
     max-width: 100%;
-}
-
-body #validAgeInput #animatedAge,
-body #validAgeInput .bioage-result-visual {
-    font-size: min(clamp(4.5rem, 3rem + 6vw, 7.5rem), calc(150cqi / var(--bioage-result-characters, 6)));
+    white-space: nowrap;
+    /* Allow up to 0.83em per digit for Orbitron’s widest figures. */
+    font-size: min(clamp(4.5rem, 3rem + 6vw, 7.5rem), calc(120cqi / var(--bioage-result-characters, 6)));
 }
 
 body #validAgeInput #yearsText {
@@ -1762,9 +1453,7 @@ body #validAgeInput + * {
     margin-top: 1.25rem;
 }
 
-/* The rank is the second half of the result reveal, not a grey box inside it:
-   its label, place and field read like the age above them, and the nearby
-   athletes keep their scores beside their names when the content fits. */
+/* Keep the rank and nearby scores in the result card. */
 .bioage-rank-preview {
     margin-top: 1.5rem;
     padding: 1.25rem 0 0;
@@ -2047,8 +1736,7 @@ body.bioage-result-ready :is(#phenoAgeResult, #bortzAgeResult) #validAgeInput > 
     content: "";
 }
 
-body :is(#phenoAgeResult, #bortzAgeResult) #animatedAge,
-body :is(#phenoAgeResult, #bortzAgeResult) .bioage-result-visual {
+body :is(#phenoAgeResult, #bortzAgeResult) #animatedAge {
     font-family: Orbitron, Roboto, sans-serif;
     font-weight: 700;
 }
@@ -2275,12 +1963,7 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     margin: var(--lwc-space-4, 1rem) var(--bioage-pad-x, 0px);
 }
 
-/* Rank field: every ranked athlete as a histogram of age reduction, best on
-   the left, with your place marked. Bars ahead of you are quiet, yours is the
-   accent, the ones behind you are the faintest. On reveal the bars rise in a
-   wave from the left and the neighbours close in around You. The actual
-   rank and marker position are available immediately
-   (bioage-rank-preview.ts playRankReveal). */
+/* The histogram shows age reduction across the field, with the best on the left. */
 .bioage-rank-preview .bioage-rank-field {
     position: relative;
     margin: 0 var(--bioage-pad-x, 0px) var(--lwc-space-4, 1rem);
@@ -2300,7 +1983,6 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     height: var(--bin-h, 0%);
     border-radius: 3px 3px 0 0;
     background: color-mix(in srgb, var(--lwc-accent, #087685) 34%, transparent);
-    transform-origin: bottom;
 }
 
 .bioage-rank-preview .bioage-rank-bin--behind {
@@ -2333,45 +2015,6 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     border-radius: 50%;
     background: var(--lwc-accent, #087685);
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--lwc-accent, #087685) 22%, transparent);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .bioage-rank-preview.bioage-rank-revealing .bioage-rank-bin {
-        animation: bioage-rank-rise 460ms cubic-bezier(0.2, 0, 0, 1) both;
-        animation-delay: calc(var(--bin-i, 0) * 14ms);
-    }
-
-    .bioage-rank-preview.bioage-rank-revealing .bioage-rank-marker-dot {
-        animation: bioage-rank-land 380ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
-    }
-
-    .bioage-rank-preview.bioage-rank-revealing .bioage-rank-row:not(.current) {
-        animation: bioage-rank-close-in 420ms cubic-bezier(0.2, 0, 0, 1) both;
-        animation-delay: calc(max(var(--rank-row-offset, 0), -1 * var(--rank-row-offset, 0)) * 60ms);
-    }
-
-    .bioage-rank-preview.bioage-rank-revealing .bioage-rank-row.current {
-        animation: bioage-rank-you 520ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
-    }
-}
-
-@keyframes bioage-rank-rise {
-    from { transform: scaleY(0); opacity: 0.4; }
-}
-
-@keyframes bioage-rank-land {
-    0% { transform: scale(0.4); }
-    60% { transform: scale(1.3); }
-    100% { transform: none; }
-}
-
-@keyframes bioage-rank-close-in {
-    from { opacity: 0; transform: translateY(calc(var(--rank-row-offset, 0) * 10px)); }
-}
-
-@keyframes bioage-rank-you {
-    from { opacity: 0; transform: scale(0.96); box-shadow: inset 4px 0 0 var(--lwc-accent, #087685), 0 0 0 0 color-mix(in srgb, var(--lwc-accent, #087685) 35%, transparent); }
-    60% { box-shadow: inset 4px 0 0 var(--lwc-accent, #087685), 0 0 0 6px color-mix(in srgb, var(--lwc-accent, #087685) 18%, transparent); }
 }
 
 /*
@@ -2648,6 +2291,15 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     --bioage-unit-cap: 7.5rem;
 }
 
+/* The base picker already includes its arrow. Let its auto margin use
+   the space left by the label, reserving 8rem for the longest pair. */
+@supports (appearance: base-select) {
+    #bortzAgeForm #lwc-step-2 :is(#hba1cUnit, #ureaUnit) {
+        padding-inline: clamp(2px, 50% - 4rem, 0.625rem);
+        column-gap: 0;
+    }
+}
+
 /* Make room for previous values such as “Saved 216.55”. Only the two
    longer unit menus need their own line on narrow Bortz updates. */
 @container bioage-entry (max-width: 18.5rem) {
@@ -2823,44 +2475,9 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
 
 /* ---- Result as a live readout ------------------------------------------ */
 
-.bio-age-number-container.bioage-result-reveal--live #animatedAge {
-    opacity: 0 !important;
-    transition: none !important;
-}
-
-.bio-age-number-container.bioage-result-reveal--live .bioage-result-visual {
-    opacity: 1;
-    /* Rolling digits travel one row; the rows above and below stay hidden. */
-    clip-path: inset(0.1em -1em 0.06em -1em);
-    transition: color 360ms var(--lwc-ease, ease);
-}
-
-.bioage-roll {
-    position: relative;
-    display: inline-block;
-}
-
-.bioage-roll::before {
-    position: absolute;
-    left: 0;
-    right: 0;
-    content: none;
-}
-
-.bioage-roll--up::before {
-    content: attr(data-roll-from);
-    top: -100%;
-}
-
-.bioage-roll--down::before {
-    content: attr(data-roll-from);
-    top: 100%;
-}
-
 /* Both ages on one scale from birth, drawn like the lanes on an athlete's profile:
    the knob is the biological age, the upright tick the age at the blood draw and
-   the bar the years between them. A tick stands every ten years. While the figure
-   above counts, the knob stands at the figure it shows. */
+   the bar the years between them. A tick stands every ten years. */
 .bioage-age-lane {
     /* The knob wears the figure's own colour. */
     --lane-tone: var(--bioage-tone, var(--lwc-accent, #087685));
@@ -2932,19 +2549,10 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     translate: -50% -50%;
 }
 
-/* Mid-edit with the panel incomplete: the last reading dims instead of vanishing. */
-:is(#phenoAgeResult, #bortzAgeResult).bioage-result--stale :is(.bio-age-number-container, .bioage-age-lane) {
+/* Dim the previous reading only while a new edit is pending. */
+:is(#phenoAgeResult, #bortzAgeResult).bioage-result--stale :is(.bio-age-number-container, .bioage-age-lane, [data-bioage-result-difference], [data-bioage-result-rank]) {
     opacity: 0.36;
     filter: grayscale(0.7);
-}
-
-:is(#phenoAgeResult, #bortzAgeResult).show.bioage-result--stale[data-bioage-result-stage] :is([data-bioage-result-difference], [data-bioage-result-rank]) {
-    opacity: 0.36 !important;
-    filter: grayscale(0.7);
-}
-
-:is(#phenoAgeResult, #bortzAgeResult) :is(.bio-age-number-container, .bioage-age-lane) {
-    transition: opacity 260ms var(--lwc-ease, ease), filter 260ms var(--lwc-ease, ease);
 }
 
 /* The same readout moves between the entry and completed action bars. */
@@ -3189,9 +2797,6 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     .bioage-live-readout > * {
         transition: translate 180ms var(--lwc-ease, ease), opacity 180ms var(--lwc-ease, ease);
     }
-    .bioage-live-readout__value--changed {
-        animation: bioage-reading-change 230ms ease-out;
-    }
 }
 
 /* At enlarged text sizes, give the action an entire row so words stay whole. */
@@ -3213,11 +2818,6 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     syntax: '<percentage>';
     inherits: true;
     initial-value: 0%;
-}
-
-@keyframes bioage-reading-change {
-    from { transform: translateY(2px); }
-    to { transform: translateY(0); }
 }
 
 /* The update sheet and its result both lead with Back in DOM order. */
@@ -3452,14 +3052,6 @@ body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
 /* ---- Motion ------------------------------------------------------------ */
 
 @media (prefers-reduced-motion: no-preference) {
-    .bioage-roll--up {
-        animation: bioage-roll-up 230ms var(--lwc-ease, ease) both;
-    }
-
-    .bioage-roll--down {
-        animation: bioage-roll-down 230ms var(--lwc-ease, ease) both;
-    }
-
     /* Valid value: a light sweep across the row and the check pops in. */
     :is(#phenoAgeForm, #bortzAgeForm).bioage-live-instrument #lwc-step-2 .biomarker-card.bioage-card--settled {
         background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--lwc-accent, #087685) 16%, transparent), transparent);
@@ -3503,23 +3095,6 @@ body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
     :is(#phenoAgeForm, #bortzAgeForm).bioage-live-instrument #lwc-step-2 > fieldset.bioage-domain--waking > .biomarker-card:nth-of-type(3) { animation-delay: 100ms; }
     :is(#phenoAgeForm, #bortzAgeForm).bioage-live-instrument #lwc-step-2 > fieldset.bioage-domain--waking > .biomarker-card:nth-of-type(n+4) { animation-delay: 150ms; }
 
-    /* The card drops in and settles, then the rolling number takes over. */
-    body:has(.bioage-live-instrument) :is(#phenoAgeResult, #bortzAgeResult).show {
-        animation: bioage-card-settle 640ms cubic-bezier(0.22, 1.25, 0.36, 1) backwards;
-    }
-
-    body:has(.bioage-live-instrument) :is(#phenoAgeResult, #bortzAgeResult).show.bioage-result--arrived {
-        animation: bioage-card-settle 640ms cubic-bezier(0.22, 1.25, 0.36, 1) backwards, bioage-card-ring 900ms var(--lwc-ease, ease);
-    }
-
-    .bio-age-number-container.bioage-result-reveal--nudge .bioage-result-halo {
-        animation: bioage-result-halo 520ms var(--lwc-ease, ease) both;
-    }
-
-    .bio-age-number-container.bioage-result-reveal--nudge .bioage-result-value-stack::after {
-        animation: bioage-result-track-lock 520ms var(--lwc-ease, ease) both;
-    }
-
     /* Stay attached to the result actions through pending edits. The reading's
        data-complete flag also changes on every recalculation. */
     body.bioage-result-ready .bioage-live-actions .bioage-live-readout {
@@ -3533,16 +3108,6 @@ body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
     .bioage-live-readout {
         transition: none !important;
     }
-}
-
-@keyframes bioage-roll-up {
-    from { transform: translateY(100%); }
-    to { transform: translateY(0); }
-}
-
-@keyframes bioage-roll-down {
-    from { transform: translateY(-100%); }
-    to { transform: translateY(0); }
 }
 
 @keyframes bioage-row-sweep {
@@ -3576,22 +3141,6 @@ body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
 
 @keyframes bioage-domain-wake {
     from { opacity: 0.4; transform: translateY(10px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes bioage-card-settle {
-    0% { opacity: 0; transform: translateY(22px) scale(0.975); }
-    55% { opacity: 1; transform: translateY(-3px) scale(1.004); }
-    100% { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes bioage-card-ring {
-    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lwc-accent, #087685) 40%, transparent); }
-    100% { box-shadow: 0 0 0 18px transparent; }
-}
-
-@keyframes bioage-actions-arrive {
-    from { opacity: 0; transform: translateY(10px); }
     to { opacity: 1; transform: translateY(0); }
 }
 

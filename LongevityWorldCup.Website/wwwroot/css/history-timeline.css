@@ -1,179 +1,4 @@
-/* History timeline as a living line. Frontend/history-timeline.ts measures
-   (--timeline-rail-top, --timeline-progress, --timeline-now, --timeline-end)
-   and sets the entry states; this file owns the look. Only --lwc-* colours.
-   Timeline styles need the live page, so it reads as before without
-   the script. Print uses the original document styles, independent of where
-   the reader last scrolled. */
-
-@media screen {
-
-.documentation-timeline[data-live] {
-    --timeline-rail-x: 0.4rem;
-    --timeline-rail-w: 2px;
-    isolation: isolate;
-}
-
-/* The past rail runs from the first entry to today; the future is dashed. */
-.documentation-timeline[data-live]::before {
-    top: var(--timeline-rail-top, 0.55rem);
-    bottom: auto;
-    height: calc(var(--timeline-now, 100%) - var(--timeline-rail-top, 0px));
-}
-.documentation-timeline[data-live]::after { content: none; }
-.documentation-timeline[data-live] > .documentation-timeline-future {
-    position: absolute;
-    left: var(--timeline-rail-x);
-    top: var(--timeline-now, 100%);
-    height: calc(var(--timeline-end, 100%) - var(--timeline-now, 100%));
-    width: var(--timeline-rail-w);
-    background: repeating-linear-gradient(to bottom, var(--lwc-border-strong, #71808d) 0 5px, transparent 5px 11px);
-    opacity: .55;
-    pointer-events: none;
-}
-.documentation-timeline[data-live]:not(.has-future) > .documentation-timeline-future,
-.documentation-timeline[data-live]:not(.has-future) > .documentation-timeline-now { display: none; }
-
-/* The reader's progress, in accent, with a bright tip. */
-.documentation-timeline[data-live] > .documentation-timeline-fill {
-    position: absolute;
-    z-index: 0;
-    left: calc(var(--timeline-rail-x) - 1px);
-    top: var(--timeline-rail-top, 0.55rem);
-    width: calc(var(--timeline-rail-w) + 2px);
-    height: var(--timeline-progress, 0px);
-    border-radius: 3px;
-    background: linear-gradient(to bottom, var(--lwc-accent, #087685), var(--lwc-accent-bright, var(--lwc-accent, #087685)));
-    box-shadow: 0 0 10px color-mix(in srgb, var(--lwc-accent, #087685) 45%, transparent);
-    pointer-events: none;
-}
-.documentation-timeline[data-live] > .documentation-timeline-fill::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    bottom: -5px;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    translate: -50% 0;
-    background: var(--lwc-accent-bright, var(--lwc-accent, #087685));
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--lwc-accent, #087685) 22%, transparent);
-}
-
-/* Today: a quiet pulse where the past ends and the announced begins. */
-.documentation-timeline[data-live] > .documentation-timeline-now {
-    position: absolute;
-    z-index: 2;
-    left: calc(var(--timeline-rail-x) + var(--timeline-rail-w) / 2);
-    top: var(--timeline-now, 100%);
-    width: 9px;
-    height: 9px;
-    translate: -50% -50%;
-    border-radius: 50%;
-    background: var(--lwc-accent, #087685);
-    box-shadow: 0 0 0 4px var(--lwc-surface, #fff);
-    pointer-events: none;
-}
-.documentation-timeline[data-live] > .documentation-timeline-now::after {
-    content: "";
-    position: absolute;
-    inset: -6px;
-    border-radius: 50%;
-    border: 2px solid var(--lwc-accent, #087685);
-    opacity: 0;
-    animation: timeline-now-pulse 2.4s cubic-bezier(.2, 0, 0, 1) infinite;
-}
-@keyframes timeline-now-pulse {
-    0% { opacity: .7; transform: scale(.6); }
-    70%, 100% { opacity: 0; transform: scale(1.9); }
-}
-
-/* Markers: waiting entries are hollow; passed ones fill; the current one rings. */
-.documentation-timeline[data-live] > .documentation-timeline-entry { z-index: 1; }
-.documentation-timeline[data-live] > .documentation-timeline-entry::before {
-    z-index: 2;
-    border-color: var(--lwc-border-strong, #71808d);
-    background: var(--lwc-surface, #fff);
-    transition: background-color 260ms ease, border-color 260ms ease, scale 320ms var(--lwc-ease-pop, cubic-bezier(.34, 1.4, .64, 1)), box-shadow 260ms ease;
-}
-.documentation-timeline[data-live] > .documentation-timeline-entry.is-passed::before {
-    border-color: var(--lwc-accent, #087685);
-    background: var(--lwc-accent, #087685);
-}
-.documentation-timeline[data-live] > .documentation-timeline-entry.is-announced::before { border-style: dashed; }
-.documentation-timeline[data-live] > .documentation-timeline-entry.is-announced.is-passed::before {
-    border-color: var(--lwc-accent, #087685);
-    background: var(--lwc-surface, #fff);
-}
-.documentation-timeline[data-live] > .documentation-timeline-entry.is-current::before {
-    scale: 1.35;
-    box-shadow: 0 0 0 4px var(--lwc-surface, #fff), 0 0 0 7px color-mix(in srgb, var(--lwc-accent, #087685) 25%, transparent);
-}
-
-/* The current entry's date pill turns solid; the others stay soft. */
-.documentation-timeline[data-live] .documentation-timeline-date {
-    transition: background-color 260ms ease, color 260ms ease, border-color 260ms ease;
-}
-.documentation-timeline[data-live] > .documentation-timeline-entry.is-current .documentation-timeline-date {
-    background: var(--lwc-accent, #087685);
-    border-color: var(--lwc-accent, #087685);
-    color: var(--lwc-on-accent, #fff);
-}
-.documentation-timeline[data-live] > .documentation-timeline-entry:not(.is-passed) .documentation-timeline-heading { opacity: .82; }
-.documentation-timeline[data-live] .documentation-timeline-heading { transition: opacity 260ms ease; }
-
-/* The year in hand, as a large watermark that sticks beside the entries. */
-.documentation-timeline[data-live] > .documentation-timeline-year {
-    position: sticky;
-    z-index: 0;
-    top: max(5.5rem, calc(var(--documentation-anchor-offset, 0px) + .75rem));
-    display: block;
-    height: 0;
-    container-type: inline-size;
-    opacity: .09;
-    pointer-events: none;
-}
-.documentation-timeline[data-live] .documentation-timeline-year-face {
-    position: absolute;
-    right: 0;
-    top: 0;
-    color: var(--lwc-accent, #087685);
-    font: 800 clamp(3.5rem, 8vw, 6.75rem)/1 Orbitron, Roboto, sans-serif;
-    font-size: min(clamp(3.5rem, 8vw, 6.75rem), 30cqi);
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -.02em;
-    user-select: none;
-}
-
-/* Match the generated page's fixed phone gutter, including enlarged text. */
-@media (max-width: 600px) {
-    .documentation-timeline[data-live] { --timeline-rail-x: 5px; }
-}
-
-@media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .documentation-timeline[data-live] > .documentation-timeline-year { opacity: .12; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .documentation-timeline[data-live] > .documentation-timeline-now::after { animation: none; opacity: .5; transform: scale(1.4); }
-    .documentation-timeline[data-live] > .documentation-timeline-entry::before,
-    .documentation-timeline[data-live] .documentation-timeline-date,
-    .documentation-timeline[data-live] .documentation-timeline-heading { transition: none; }
-}
-}
-
-@media print {
-    .documentation-timeline[data-live] > :not(.documentation-timeline-entry) { display: none; }
-    .documentation-timeline[data-live]::after { content: none; }
-}
-
-/* ==========================================================================
-   Evidence strip (history-timeline.ts gatherEvidence): an entry's screenshots
-   sit in one row of cards under its story, leaning slightly like prints
-   pinned to the timeline. They straighten and lift under the pointer, and
-   still open full size in the shared image reader. The first time a visit
-   reaches an entry, its prints deal in; after that they are simply there.
-   Screen only: print keeps every screenshot whole and uncropped.
-   ========================================================================== */
+/* Keep related screenshots together and preserve the full images in print. */
 @media screen {
     .documentation-timeline .history-evidence {
         --evidence-height: 13rem;
@@ -239,26 +64,6 @@
         box-shadow: var(--lwc-shadow-md), 0 0 0 3px var(--lwc-accent);
     }
 
-    /* The deal is an animation rather than a transition, so once the prints
-       have landed, hover and focus respond at once on every card. */
-    @media (prefers-reduced-motion: no-preference) {
-        .documentation-timeline .history-evidence:not(.is-dealt, .is-settled) > .history-evidence-card {
-            opacity: 0;
-        }
-
-        .documentation-timeline .history-evidence.is-dealt > .history-evidence-card {
-            animation: history-print-deal 520ms var(--lwc-ease-pop, ease-out) backwards;
-            animation-delay: calc(var(--evidence-index, 0) * 110ms);
-        }
-    }
-
-    @keyframes history-print-deal {
-        from {
-            opacity: 0;
-            transform: translateY(24px) rotate(calc(var(--evidence-tilt, 0deg) * 4));
-        }
-    }
-
     /* Phones: the strip swipes, and the second print peeks in from the right.
        The scroller clips, so the prints cast a shorter shadow that fits
        inside it; its bleed and shadow room are in px, like the shadow, so
@@ -300,5 +105,136 @@
             transform: none;
             transition: none;
         }
+    }
+}
+
+/* ==========================================================================
+   Final standings: a season's closing table reads as the standings it froze,
+   in the board's own language. Its numerals, the podium medals, the names in
+   ink and the age reduction in the accent. A season badge or result lands on
+   its athlete's row (history-timeline.ts), marked the way #rank-N marks a row
+   on the board.
+   ========================================================================== */
+.documentation-document .documentation-standings :is(th, td).is-numeric:first-child {
+    width: 3.25rem;
+    text-align: center;
+}
+
+.documentation-document .documentation-standings tbody td.is-numeric:first-child {
+    vertical-align: middle;
+}
+
+.documentation-document .documentation-standings .documentation-rank {
+    color: var(--lwc-ink);
+    font-family: Orbitron, Roboto, sans-serif;
+    font-size: var(--lwc-type-body, 1rem);
+    font-weight: 700;
+}
+
+.documentation-document .documentation-standings .documentation-rank[data-place] {
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    color: #17212b;
+    font-size: var(--lwc-type-sm, .875rem);
+    background-image: linear-gradient(160deg, rgba(255, 255, 255, .4), transparent 65%);
+    box-shadow: inset 0 0 0 2px rgba(23, 33, 43, .14);
+}
+
+.documentation-document .documentation-standings .documentation-rank[data-place="1"] { background-color: var(--lwc-gold); }
+.documentation-document .documentation-standings .documentation-rank[data-place="2"] { background-color: var(--lwc-silver); }
+.documentation-document .documentation-standings .documentation-rank[data-place="3"] { background-color: var(--lwc-bronze); }
+
+.documentation-document .documentation-standings tbody td {
+    padding-block: .7rem;
+    vertical-align: middle;
+}
+
+.documentation-document .documentation-standings td[data-label="Athlete"] a {
+    color: var(--lwc-ink);
+    font-weight: 700;
+    text-decoration-color: var(--lwc-border-strong);
+}
+
+.documentation-document .documentation-standings td[data-label="Athlete"] a:hover {
+    color: var(--lwc-accent);
+    text-decoration-color: currentColor;
+}
+
+.documentation-document .documentation-standings tbody td.is-numeric:last-child {
+    color: var(--lwc-accent);
+    font-weight: 700;
+}
+
+.documentation-document .documentation-standings tbody tr[aria-current="location"],
+.documentation-document .documentation-standings tbody tr[aria-current="location"]:hover {
+    background: var(--lwc-accent-soft);
+}
+
+.documentation-document .documentation-standings tbody tr[aria-current="location"] > td:first-child {
+    box-shadow: inset 3px 0 0 var(--lwc-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .documentation-document .documentation-standings tbody tr.is-landing,
+    .documentation-document .documentation-standings tbody tr.is-landing > td:first-child {
+        animation: standings-land 280ms var(--lwc-ease-enter, ease-out) both;
+    }
+}
+
+@keyframes standings-land {
+    from {
+        background-color: transparent;
+        box-shadow: inset 0 0 0 var(--lwc-accent);
+    }
+}
+
+/* Narrow sheets read as compact rows: the board's phone language, bare numerals
+   and smaller medals, with the marked row's bar on the row itself. */
+@container documentation-table (max-width: 24rem) {
+    .documentation-document .documentation-standings.documentation-table tbody td {
+        padding-block: 0;
+    }
+
+    .documentation-document .documentation-standings.documentation-table tbody td.is-numeric:first-child {
+        width: auto;
+    }
+
+    .documentation-document .documentation-standings .documentation-rank {
+        color: var(--lwc-muted);
+        font-size: var(--lwc-type-sm, .875rem);
+    }
+
+    .documentation-document .documentation-standings .documentation-rank[data-place] {
+        width: 1.75rem;
+        font-size: var(--lwc-type-xs, .75rem);
+    }
+
+    .documentation-document .documentation-standings tbody tr[aria-current="location"] {
+        box-shadow: inset 3px 0 0 var(--lwc-accent);
+    }
+
+    .documentation-document .documentation-standings tbody tr[aria-current="location"] > td:first-child {
+        box-shadow: none;
+    }
+}
+
+/* One-line rows hold the rank in a fixed lane without the reading chip. */
+@container documentation-table (min-width: 18rem) and (max-width: 24rem) {
+    .documentation-document .documentation-standings.documentation-table tbody tr > td.is-numeric:first-child {
+        width: 2rem;
+        height: auto;
+        background: none;
+        color: inherit;
+    }
+
+    .documentation-document .documentation-standings.documentation-table tbody tr:has(> td:nth-child(3):last-child) {
+        grid-template-columns: 2rem minmax(0, 1fr) auto;
+    }
+
+    .documentation-document .documentation-standings.documentation-table tbody tr:has(> td:nth-child(3):last-child) > td.is-numeric:nth-child(3) {
+        color: var(--lwc-accent);
     }
 }
