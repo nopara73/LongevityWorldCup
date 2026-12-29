@@ -258,34 +258,6 @@ button:hover {
             box-shadow: 0 6px 12px rgba(0, 0, 0, 0.2); /* Enhanced shadow on hover */
         }
 
-/* Styling for the VIEW FULL RANKINGS button */
-.rankings-btn {
-    display: inline-block;
-    text-decoration: none;
-    padding: 0.9rem 1.8rem;
-    font-size: 1.08rem;
-    background: linear-gradient(135deg, var(--primary-color, #3498db), #4fa3e8); /* Subtle gradient */
-    color: var(--light-text-color);
-    border: none;
-    border-radius: 150px;
-    cursor: pointer;
-    transition: background var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
-    font-weight: bold;
-    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); /* Subtle shadow */
-}
-
-.full-rankings-action {
-    text-align: center;
-    margin: 1.5rem auto 0;
-}
-
-    /* Hover effect for the VIEW FULL RANKINGS button */
-    .rankings-btn:hover {
-        background: linear-gradient(135deg, #4fa3e8, #5eb2f2); /* Brightened gradient */
-        transform: scale(1.05); /* Slight enlarge effect */
-        box-shadow: 0 6px 12px rgba(0, 0, 0, 0.2); /* Enhanced shadow on hover */
-    }
-
 /* Align form elements */
 #newsletter-form {
     display: grid;
@@ -1404,14 +1376,8 @@ button:hover {
         font-size: 0.68rem;
     }
 
-    .full-rankings-action {
-        margin-top: 1.25rem;
-    }
-
     .rankings-btn {
         width: min(100%, 19rem);
-        padding: 0.85rem 1.4rem;
-        font-size: 1rem;
     }
 }
 
@@ -1892,9 +1858,11 @@ html body main.homepage-main #athleteLeaderboard {
 
 html body main.homepage-main .full-rankings-action {
     display: flex;
+    text-align: center;
+    container: home-rankings / inline-size;
     justify-content: center;
     margin: 0 0 var(--home-gap);
-    padding: var(--lwc-space-3) var(--home-card-inset);
+    padding: var(--lwc-space-3) min(var(--home-card-inset), 2%);
     border: 1px solid var(--lwc-border);
     border-top: 0;
     border-radius: 0 0 var(--lwc-radius-lg) var(--lwc-radius-lg);
@@ -1913,10 +1881,29 @@ html body main.homepage-main .rankings-btn {
     align-items: center;
     justify-content: center;
     min-width: min(100%, 18rem);
-    padding: 0.7rem 1.5rem;
-    font-size: 1rem;
-    letter-spacing: 0.04em;
+    max-width: 100%;
+    padding: 0.7rem min(1.5rem, 3%);
     box-sizing: border-box;
+    border: none;
+    border-radius: var(--lwc-radius-md);
+    background-image: linear-gradient(135deg, var(--lwc-accent-hover), transparent);
+    box-shadow: var(--lwc-shadow-sm);
+    font-size: 1rem;
+    letter-spacing: min(.04em, .1vw);
+    text-decoration: none;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+}
+
+/* Keep the number beside the last word when text is enlarged. */
+@container home-rankings (width < 12em) {
+    html body main.homepage-main .rankings-btn {
+        display: block;
+        text-transform: lowercase;
+        letter-spacing: -.025em;
+    }
+
+    .rankings-btn::first-letter { text-transform: uppercase; }
 }
 
 /* Every section after the board sits on the same gap. */
@@ -2301,13 +2288,13 @@ html body main.homepage-main .btc-status-value {
             scale var(--lwc-motion-press) var(--lwc-ease-standard);
     }
 
-    /* A light sweep crosses the button once per hover. */
+    /* Keep the count readable even under the brightest part of the sweep. */
     html body main.homepage-main .rankings-btn::after {
         content: "";
         position: absolute;
         inset: 0;
         z-index: -1;
-        background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / 0.26) 50%, transparent 70%);
+        background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / 0.08) 50%, transparent 70%);
         translate: -110% 0;
         pointer-events: none;
     }
