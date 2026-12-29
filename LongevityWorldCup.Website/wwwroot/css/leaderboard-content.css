@@ -3907,7 +3907,7 @@ html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-v
 main:is([data-leaderboard-page="full"], .homepage-main){ --bar-height:max(44px, 2.75rem); --bar-pad:var(--lwc-space-4); }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-toolbar{
     position:relative;
-    display:grid; grid-template-columns:auto minmax(var(--lwc-space-4), 1fr) minmax(12rem, 22rem) repeat(4, auto);
+    display:grid; grid-template-columns:max-content minmax(var(--lwc-space-4), 1fr) minmax(12rem, 22rem) repeat(4, auto);
     align-items:center; gap:0; padding:0 var(--bar-pad);
 }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls{ container:lwc-bar / inline-size; }
@@ -4013,7 +4013,7 @@ main:is([data-leaderboard-page="full"], .homepage-main) select:disabled + .order
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel :is(select, button){ scroll-margin-block:12px; }
 
 /* Follow the available width and text size: ranking tabs above the tool bar. */
-@container lwc-bar (max-width: 68.75rem){
+@container lwc-bar (max-width: 58.75rem){
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-toolbar{
         grid-template-columns:minmax(0, 1fr) repeat(4, auto); padding-bottom:var(--lwc-space-3);
     }

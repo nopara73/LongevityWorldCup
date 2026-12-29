@@ -1224,6 +1224,8 @@ public sealed class AestheticSystemBrowserTests(
             "misc-pages/about.html" or "misc-pages/ruleset.html" or "privacy-policy.html"
                 => condition with { Source = "misc-pages/history.html" },
             "css/homepage-first-screen.css" => condition with { Source = "css/leaderboard-podium.css" },
+            // The final standings restyle the same narrow history table at the reading boundaries.
+            "css/history-timeline.css" => condition with { Source = "css/documentation-reading.css" },
             "css/lmx-discussion.css" => condition with { Source = "css/longevitymaxxing.css" },
             "css/flag-field.css" => condition with { Source = "play/edit-profile.html" },
             "css/aesthetic-system.css" when condition.Name == "proof-list" => condition with { Source = "css/proof-desk.css" },
@@ -2397,8 +2399,8 @@ public sealed class AestheticSystemBrowserTests(
             Assert.Equal("lwc-bar", condition.Name);
             Assert.Equal("max", condition.Bound);
             Assert.Equal("rem", condition.Unit);
-            Assert.Contains(condition.Value, new[] { 17.5, 21.5, 68.75 });
-            var stackedRanking = condition.Value == 68.75;
+            Assert.Contains(condition.Value, new[] { 17.5, 21.5, 58.75 });
+            var stackedRanking = condition.Value == 58.75;
             await page.SetViewportSizeAsync(stackedRanking ? 2560 : 768, 1024);
             // Clear ordering adds a fourth tool, so Search takes its own line sooner.
             await NavigateAndSettleAsync(page, condition.Value == 17.5 ? "/leaderboard" : "/leaderboard?sort=pheno&then=age");

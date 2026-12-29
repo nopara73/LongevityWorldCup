@@ -22,6 +22,9 @@
     function readReturn(): StoryReturn | null {
         const visit = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
         if (visit?.type !== "back_forward") return null;
+        const season = window.lwcReadingState?.restored?.lwcSeasonLink;
+        if (season) return season.source === "#athleteHighlights" && !window.lwcInitialJump?.aborted
+            ? { ...season, href: new URL(season.href, location.href).href, more: false } : null;
         if (history.state?.storyReturn) return history.state.storyReturn;
         // WebKit can restore the entry without history.state. Never borrow a
         // position from another visit, even to the same athlete.
@@ -40,7 +43,7 @@
             returning = null;
             controller.abort();
         };
-        for (const type of ["pointerdown", "wheel", "keydown", "touchstart", "pagehide"]) {
+        for (const type of ["pointerdown", "wheel", "keydown", "beforeinput", "input", "touchstart", "popstate", "pagehide"]) {
             window.addEventListener(type, cancel, { capture: true, passive: true, signal: controller.signal });
         }
     }

@@ -35,11 +35,8 @@ if (matchMedia('(any-pointer: coarse)').matches) {
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     if (motion.matches || location.hash || restoring || !Element.prototype.animate) return;
     const events = ['pointerdown', 'keydown', 'focusin', 'wheel', 'touchstart', 'hashchange', 'pagehide'];
-    const tracks = new Map();
-    let startedAt;
-    let choreography;
-    let cleanupTimer;
-    let pendingFrame;
+    const tracks = [];
+    let startedAt, cleanupTimer, pendingFrame;
     let finished = false;
     const finish = () => {
         finished = true;
@@ -48,7 +45,6 @@ if (matchMedia('(any-pointer: coarse)').matches) {
         cancelAnimationFrame(pendingFrame);
         observer.disconnect();
         tracks.forEach(track => track.animation?.cancel());
-        tracks.clear();
         events.forEach(name => window.removeEventListener(name, finish, true));
         motion.removeEventListener('change', finish);
     };
@@ -63,38 +59,35 @@ if (matchMedia('(any-pointer: coarse)').matches) {
             }
             return;
         }
-        if (!choreography) {
+        if (!tracks.length) {
             const style = getComputedStyle(root);
-            const beat = parseFloat(style.getPropertyValue('--lwc-duration-fast')) || 140;
+            const step = (parseFloat(style.getPropertyValue('--lwc-duration-fast')) || 140) / 5;
             const duration = parseFloat(style.getPropertyValue('--lwc-duration-normal')) || 220;
             const easing = style.getPropertyValue('--lwc-ease').trim() || 'ease';
-            choreography = [
-                ['header .header-link .main-logo-image', 0, duration, .9, 'scale(.96)'],
-                ...['first', 'second', 'third'].map((place, index) => [
-                    `.podium-item.${place}:not(.podium-skeleton-item) .podium-rank`,
-                    index * beat / 5, duration, .9, 'translateY(-2px) scale(.9)'
-                ])
-            ].map(([selector, delay, length, opacity, transform]) => ({ selector, delay, length, opacity, transform, easing }));
-            cleanupTimer = setTimeout(finish, Math.max(...choreography.map(track => track.delay + track.length)) + 50);
+            const add = (selector, delay, transform) => tracks.push({
+                selector, transform, timing: { duration, delay, easing, fill: 'backwards' }
+            });
+            add('header .header-link .main-logo-image', 0, 'scale(.96)');
+            ['first', 'second', 'third'].forEach((place, index) =>
+                add(`.podium-item.${place}:not(.podium-skeleton-item) .podium-rank`, index * step, 'translateY(-2px) scale(.9)'));
+            cleanupTimer = setTimeout(finish, duration + 2 * step + 50);
         }
-        choreography.forEach(({ selector, delay, length, opacity, transform, easing }) => {
-            const element = document.querySelector(selector);
-            const previous = tracks.get(selector);
-            if (!element || element === previous?.element) return;
-            previous?.animation?.cancel();
-            tracks.set(selector, { element });
-            // A slow response stays immediate; it cannot start a second entrance.
-            if (document.timeline.currentTime - startedAt >= delay + length) return;
-            const animation = element.animate([
-                { opacity, transform },
+        for (const track of tracks) {
+            if (track.element?.isConnected) continue;
+            track.element = document.querySelector(track.selector);
+            if (!track.element) continue;
+            track.animation?.cancel();
+            const { duration, delay } = track.timing;
+            if (document.timeline.currentTime - startedAt >= delay + duration) continue;
+            track.animation = track.element.animate([
+                { opacity: .9, transform: track.transform },
                 { opacity: 1, transform: 'none' }
-            ], { duration: length, delay, easing, fill: 'backwards' });
-            animation.id = 'homepage-arrival';
-            animation.startTime = startedAt;
-            tracks.set(selector, { element, animation });
-        });
+            ], track.timing);
+            track.animation.id = 'homepage-arrival';
+            track.animation.startTime = startedAt;
+        }
     };
-    // Catch parser and hydration insertions before their next paint.
+    // Replace detached targets on the original timeline.
     const observer = new MutationObserver(enter);
     root.classList.add('homepage-arriving');
     observer.observe(root, { childList: true, subtree: true });
@@ -105,14 +98,6 @@ if (matchMedia('(any-pointer: coarse)').matches) {
 </head>
 <body{{BODY_CLASS_ATTRIBUTE}}>
     <!--HEADER-->
-    <script>
-// Restore the visit's header before native Back scrolling.
-if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
-    && ['default', 'repeat'].includes(history.state?.lwcHomepageVisitLayout)) {
-    document.body.classList.add('home-page');
-    document.querySelector('header[role="banner"] .tagline')?.remove();
-}
-    </script>
     <main class="homepage-main">
 <h1 class="visually-hidden">Longevity World Cup</h1>
 
@@ -129,6 +114,9 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
     const back = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
     let layout = 'default';
     if (back && (saved === 'default' || saved === 'repeat')) {
+        // Restore the header before native Back scrolling.
+        document.body.classList.add('home-page');
+        document.querySelector('header[role="banner"] .tagline')?.remove();
         layout = saved;
     } else if (document.body.classList.contains('home-page') && ['/', '/index.html'].includes(location.pathname.toLowerCase())) {
         try {
