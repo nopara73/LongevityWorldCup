@@ -370,6 +370,25 @@ public sealed class LoadingFeelBrowserTests(PlaywrightBrowserFixture browserFixt
         Assert.True(await page.EvaluateAsync<bool>("window.__lwcReveal.transition"), "A same-site link must cross-fade into the next page.");
     }
 
+    [Fact]
+    public async Task PluginSupport_OpensTheIsolatedEditorWithoutATransition()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 844 } });
+        await context.AddInitScriptAsync("""
+            addEventListener('pagereveal', event => { window.__editorTransition = Boolean(event.viewTransition); });
+            """);
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.PageError += (_, error) => errors.Add(error);
+        await NavigateAndSettleAsync(page, "/plugin/support");
+        await page.GetByText("How do I censor proof?", new() { Exact = true }).PressAsync("Enter");
+        await page.GetByRole(AriaRole.Link, new() { Name = "proof editor", Exact = true }).PressAsync("Enter");
+        await page.WaitForURLAsync("**/plugin/censor");
+        await page.WaitForFunctionAsync("() => window.__editorTransition !== undefined");
+        Assert.False(await page.EvaluateAsync<bool>("window.__editorTransition"));
+        Assert.Empty(errors);
+    }
+
     [Theory]
     [InlineData("pageswap")]
     [InlineData("pagereveal")]
