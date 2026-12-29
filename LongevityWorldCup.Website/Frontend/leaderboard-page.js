@@ -2970,9 +2970,20 @@ function getAthleteFinderField() {
     return athleteResults.map(athlete => ({ athlete, rank: athlete.rank, metric: '' }));
 }
 
+let stepFromResult = null;
+
 function goToAthlete(target, { direction, place, paged = false } = {}) {
     const modalContent = modal.querySelector('.modal-content');
     if (!target || !canLeaveAthleteProfile(modalContent)) return;
+    // Step in place on the profile entry. Replacing its temporary results
+    // entry would leave the previous athlete underneath the next one.
+    if (history.state?.resultDomain) {
+        if (!stepFromResult) {
+            stepFromResult = () => goToAthlete(target, { direction, place, paged });
+            history.back();
+        }
+        return;
+    }
     if (direction) modalContent.dataset.athleteStep = direction;
     fetchFullAthleteData(target, { suppressGuessMyAge: true, historyMode: 'step', place, paged });
 }
@@ -3372,9 +3383,20 @@ function requestCloseAthleteModal() {
         return;
     }
 
+    // A direct link has no board entry. Unwind its extra domain entry
+    // before replacing the profile, or Back would reopen the closed profile.
+    if (state?.resultDomain && depth === 0 && history.length > 1) {
+        modal._historyClosePending = true;
+        history.go(state.modal === 'enlarged' ? -2 : -1);
+        return;
+    }
+    closeDirectAthleteProfile();
+}
+
+function closeDirectAthleteProfile() {
     if (getInitialAthleteSlug()) {
         const pageState = { ...(history.state || {}) };
-        for (const key of ['modal', 'athlete', 'athleteDialogDepth', 'enlargedImage']) delete pageState[key];
+        for (const key of ['modal', 'athlete', 'athleteDialogDepth', 'enlargedImage', 'resultDomain']) delete pageState[key];
         history.replaceState(pageState, '', originalAthletelessURL);
     }
     closeModal({ fromHistory: true });
@@ -7808,8 +7830,11 @@ function buildBiomarkerHistory(fullAthleteData) {
         chronologicalAges.push(chrono);
         phenoAges.push(pheno?.bio ?? null);
         bortzAges.push(bortz?.bio ?? null);
-        if (pheno) clockResults.pheno.push(pheno);
-        if (bortz) clockResults.bortz.push(bortz);
+        // A date can contain more than one report, and a partial report
+        // need not appear on either clock. Carry the actual sheet column.
+        const historyIndex = phenoAges.length - 1;
+        if (pheno) clockResults.pheno.push({ ...pheno, historyIndex });
+        if (bortz) clockResults.bortz.push({ ...bortz, historyIndex });
 
         const report = fullAthleteData.CrpReports?.[entry.Date];
         if (typeof report === 'string') {
@@ -7826,6 +7851,155 @@ function buildBiomarkerHistory(fullAthleteData) {
         athleteName: fullAthleteData.DisplayName || fullAthleteData.Name };
 
 }
+
+// Use the radar's domain order. The stable sort keeps the calculator order
+// within each group, the clocks first and any unassigned measurements last.
+function orderResultsByDomain(measures) {
+    const domains = window.getResultDomains?.() || [];
+    for (const measure of measures) {
+        const marker = resultBiomarkers[measure.key];
+        const index = marker ? domains.findIndex(({ ids }) =>
+            ids.includes(`bortz:${marker.bortz}`) || ids.includes(`pheno:${marker.pheno}`)) : -1;
+        measure.domain = domains[index]?.label;
+        measure.order = measure.clock ? -1 : index < 0 ? domains.length : index;
+    }
+    measures.sort((a, b) => a.order - b.order);
+}
+
+// Keep the rows with their measured columns. Hover and redraw can then
+// check a domain without querying or measuring anything on the sheet.
+const resultDomainRows = new Map();
+let resultDomainVisit = null;
+let resultDomainMark = null;
+
+function getAthleteDialogScroller() {
+    const modalContent = modal?.querySelector('.modal-content');
+    return modal?.style.display === 'block' && modalContent && !modalContent.matches('.is-loading, .has-load-error, .guess-mode') ? modalContent : null;
+}
+
+function scrollAthleteDialog(modalContent, top) {
+    const instant = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        || Math.abs(top - modalContent.scrollTop) < 1;
+    modalContent.scrollTo({ top: Math.max(0, top), behavior: instant ? 'instant' : 'smooth' });
+    return instant;
+}
+
+function markResultDomain(modalContent, group, clock, index, instant) {
+    resultDomainMark?.abort();
+    const mark = resultDomainMark = new AbortController();
+    const { signal } = mark;
+    const rows = group.map(item => item.row);
+    const rings = [];
+    const settle = () => {
+        if (signal.aborted || rows[0].classList.contains('result-domain-lit')) return;
+        for (const { row, indices } of group) {
+            row.style.setProperty('--result-domain-accent', `var(--athlete-modal-chart-${clock})`);
+            row.classList.add('result-domain-lit');
+            // The figure stays the latest. Ring the selected test only
+            // when there is a later measurement for this particular row.
+            if (index === indices.at(-1)) continue;
+            const dot = row.querySelectorAll('.biomarker-overview-trend circle')[indices.indexOf(index)];
+            if (dot) {
+                dot.classList.add('is-radar-reading');
+                rings.push(dot);
+            }
+        }
+        const visible = new Set();
+        const watch = new IntersectionObserver(entries => {
+            for (const entry of entries) {
+                if (entry.isIntersecting) visible.add(entry.target);
+                else visible.delete(entry.target);
+            }
+            if (!visible.size && !paperMedia.matches) mark.abort();
+        }, { root: modalContent });
+        rows.forEach(row => watch.observe(row));
+        signal.addEventListener('abort', () => watch.disconnect(), { once: true });
+    };
+    if (instant) settle();
+    else {
+        modalContent.addEventListener('scrollend', settle, { once: true, signal });
+        const fallback = setTimeout(settle, 1500);
+        signal.addEventListener('abort', () => clearTimeout(fallback), { once: true });
+    }
+    modalContent.addEventListener('pointerdown', event => {
+        if (!rows.some(row => row.contains(event.target))) mark.abort();
+    }, { capture: true, signal });
+    signal.addEventListener('abort', () => {
+        rows.forEach(row => row.classList.remove('result-domain-lit'));
+        rings.forEach(dot => dot.classList.remove('is-radar-reading'));
+        resultDomainMark = null;
+    }, { once: true });
+}
+
+function showResultDomain(domain, { keyboard = false, visit = null } = {}) {
+    const modalContent = getAthleteDialogScroller();
+    const radar = getRuntimeElementById('ageRadarChart');
+    const labels = getRuntimeElementById('athlete-biomarkers')?._biomarkerHistory?.labels;
+    if (!modalContent || !radar || !labels) return false;
+    const slug = modalContent.dataset.athleteSlug;
+    const clock = visit?.clock ?? radar.dataset.clock;
+    // Count reports on the same day so earlier backfills do not shift a saved visit.
+    const index = visit?.day ? labels.indexOf(visit.day) + visit.ordinal : Number(radar.dataset.resultIndex);
+    const day = labels[index];
+    if (!day || (visit?.day && (day !== visit.day || !window.selectAgeRadarReading?.(clock, index)))) return false;
+    const group = resultDomainRows.get(domain)?.filter(({ row, indices }) =>
+        indices.includes(index) && row.getClientRects().length);
+    if (!group?.length) return false;
+
+    // Read the layout once, before changing focus, highlights or scroll position.
+    const first = group[0].row;
+    const last = group.at(-1).row;
+    const detail = last.nextElementSibling;
+    const view = modalContent.getBoundingClientRect();
+    const cover = getRuntimeElementById('modalStickyHeader')?.getBoundingClientRect().height ?? 0;
+    const start = first.getBoundingClientRect().top;
+    const end = (detail?.matches('.result-detail-row:not([hidden])') ? detail : last).getBoundingClientRect().bottom;
+    const clear = modalContent.clientHeight - cover;
+    const top = start - view.top - modalContent.clientTop + modalContent.scrollTop;
+    if (!visit) {
+        const wrapper = getRuntimeElementById('ageRadarWrapper');
+        visit = { athlete: slug, domain, keyboard, clock, day, ordinal: index - labels.indexOf(day),
+            radarOffset: getLayoutTop(wrapper) - modalContent.scrollTop };
+        const state = history.state;
+        const depth = state?.athleteDialogDepth ?? 0;
+        if (state?.modal === 'details' && state.athlete === slug && Number.isInteger(depth)) {
+            // One Back returns to the radar even after choosing a second domain.
+            if (state.resultDomain?.athlete === slug) history.replaceState({ ...state, resultDomain: visit }, '');
+            else history.pushState({ ...state, athleteDialogDepth: depth > 0 ? depth + 1 : 0, resultDomain: visit }, '');
+        }
+    }
+    resultDomainVisit = visit;
+    const instant = scrollAthleteDialog(modalContent, top - cover - Math.max(12, (clear - (end - start)) / 3));
+    markResultDomain(modalContent, group, clock, index, instant);
+    first.querySelector('th button')?.focus({ preventScroll: true, focusVisible: keyboard });
+    return true;
+}
+
+window.athleteResultDomains = {
+    has: domain => resultDomainRows.has(domain),
+    show: showResultDomain
+};
+
+// A reload or a return from another profile needs the same path as Forward,
+// but only once the matching profile has finished rendering.
+function restoreResultDomain(state) {
+    const content = getAthleteDialogScroller();
+    if (!content || state?.modal !== 'details' || state.athlete !== content.dataset.athleteSlug) return;
+    const visit = state.resultDomain;
+    if (visit?.athlete === state.athlete) {
+        showResultDomain(visit.domain, { visit, keyboard: visit.keyboard });
+        return;
+    }
+    const back = resultDomainVisit;
+    resultDomainVisit = null;
+    resultDomainMark?.abort();
+    const wrapper = getRuntimeElementById('ageRadarWrapper');
+    if (back?.athlete !== state.athlete || back.radarOffset == null || !wrapper?.getClientRects().length) return;
+    scrollAthleteDialog(content, getLayoutTop(wrapper) - back.radarOffset);
+    window.markAgeRadarDomain?.(back.domain, !!back.keyboard);
+}
+
+modal.addEventListener('athlete-dialog-ready', () => restoreResultDomain(history.state));
 
 const biomarkerHistoryDateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
@@ -8043,6 +8217,9 @@ function reserveResultUnitAxis(scale) {
 }
 
 function disposeBiomarkerHistory() {
+    resultDomainMark?.abort();
+    resultDomainVisit = null;
+    resultDomainRows.clear();
     removePaperResults();
     paperFocus = null;
     paperTop = null;
@@ -8070,12 +8247,12 @@ function renderBiomarkerHistory(history, athletes) {
         { ...getResultSeries(history, 'bortz'), name: 'Bortz Age', unit: 'years' },
         { ...getResultSeries(history, 'pheno'), name: 'Pheno Age', unit: 'years' },
         ...Object.keys(history.biomarkersRaw)
-            .sort((a, b) => a.localeCompare(b))
             .map(label => {
                 const split = label.lastIndexOf(' (');
                 return { ...getResultSeries(history, label), name: label.slice(0, split), unit: label.slice(split + 2, -1) };
             })
     ].filter(measure => measure.values.some(isBiomarkerHistoryValue));
+    orderResultsByDomain(measures);
     const firstBiomarkerIndex = measures.findIndex(measure => !measure.clock);
     const rows = document.createDocumentFragment();
     let changeChars = 0;
@@ -8087,6 +8264,14 @@ function renderBiomarkerHistory(history, athletes) {
         row.className = 'result-summary' + (measure.clock ? ' result-clock'
             : measureIndex === firstBiomarkerIndex && firstBiomarkerIndex > 0 ? ' result-first-biomarker' : '');
         row.dataset.measure = measure.key;
+        if (measure.domain) {
+            row.dataset.resultDomain = measure.domain;
+            if (!resultDomainRows.has(measure.domain)) resultDomainRows.set(measure.domain, []);
+            resultDomainRows.get(measure.domain).push({ row, indices: measuredIndices });
+        }
+        // Each domain's group starts with a rule of its own.
+        if (firstBiomarkerIndex >= 0 && measureIndex > firstBiomarkerIndex && measure.domain !== measures[measureIndex - 1].domain)
+            row.classList.add('result-domain-start');
         const accent = measure.clock === 'bortz' ? 'var(--athlete-modal-chart-bortz)' : 'var(--athlete-modal-chart-pheno)';
         row.style.setProperty('--result-accent', accent);
         const detail = document.createElement('tr');
@@ -9311,6 +9496,8 @@ window.addEventListener('hashchange', reconcileRestoredLeaderboard);
 
 // Ensure modal history cleanup
 window.addEventListener('popstate', function (event) {
+    const step = stepFromResult;
+    stepFromResult = null;
     if (event.state?.modal === 'enlarged') {
         const viewer = runtimeRoot.querySelector('.lwc-viewer');
         if (viewer?.getAttribute('aria-hidden') === 'false') {
@@ -9335,6 +9522,10 @@ window.addEventListener('popstate', function (event) {
     }
 
     if (event.state?.modal === 'details') {
+        if (modal._historyClosePending) {
+            closeDirectAthleteProfile();
+            return;
+        }
         const viewer = runtimeRoot.querySelector('.lwc-viewer[open]');
         if (viewer) {
             closeEnlargedView(viewer);
@@ -9347,7 +9538,8 @@ window.addEventListener('popstate', function (event) {
             if (!restored) {
                 history.replaceState({}, '', originalAthletelessURL);
             }
-        }
+        } else if (step && !event.state.resultDomain) step();
+        else if (!viewer) restoreResultDomain(event.state);
         return;
     }
 

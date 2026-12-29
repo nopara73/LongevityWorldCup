@@ -279,6 +279,7 @@ interface AgeVisualizationAthlete {
 }
 
 interface AgeVisualizationReading {
+    readonly historyIndex?: number;
     readonly date: string;
     readonly bio: number;
     readonly chrono: number;
@@ -303,6 +304,13 @@ interface RadarCanvasPoint {
     inRange(x: number, y: number): boolean;
 }
 
+interface RadarLabelBox {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+}
+
 interface RadarChartInstance {
     readonly width: number;
     readonly height: number;
@@ -310,7 +318,10 @@ interface RadarChartInstance {
         labels: string[];
         datasets: Array<{ data: number[] }>;
     };
-    readonly scales: { r?: { getPointPositionForValue(index: number, value: number): { x: number; y: number } } };
+    readonly scales: { r?: {
+        getPointLabelPosition(index: number): RadarLabelBox;
+        getPointPositionForValue(index: number, value: number): { x: number; y: number };
+    } };
     getDatasetMeta(index: number): { data: RadarCanvasPoint[]; dataset: { points: RadarCanvasPoint[] } };
     getActiveElements(): Array<{ index: number }>;
     setActiveElements(active: Array<{ datasetIndex: number; index: number }>): void;
@@ -604,6 +615,13 @@ interface Window {
         badgeLabel: string,
         bestBortzValues: readonly number[] | null | undefined
     ): string | null;
+    getResultDomains?(): Array<{ label: string; ids: string[] }>;
+    selectAgeRadarReading?(clock: 'pheno' | 'bortz', historyIndex: number): boolean;
+    markAgeRadarDomain?(label: string, keyboard: boolean): boolean;
+    athleteResultDomains?: {
+        has(domain: string): boolean;
+        show(domain: string, options?: { keyboard?: boolean }): boolean;
+    };
     getActiveProDiscount?: (() => unknown) | undefined;
     proDiscounts: ProDiscountsApi;
     pickIconForServerBadge?(badge: ServerBadge): string;

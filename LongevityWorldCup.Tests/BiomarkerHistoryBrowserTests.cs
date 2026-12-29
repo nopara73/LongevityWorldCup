@@ -328,11 +328,12 @@ public sealed class BiomarkerHistoryBrowserTests(
         var section = page.Locator("#athlete-biomarkers");
         await Expect(Row(page, "bortz")).ToHaveCountAsync(0);
         await Expect(Row(page, "pheno")).ToHaveCountAsync(hasPheno ? 1 : 0);
-        await Expect(section.Locator(".result-summary").First).ToHaveAttributeAsync("data-measure", hasPheno ? "pheno" : "Albumin (g/L)");
+        // Biomarkers follow the radar's domains, so the immune panel's white cells lead.
+        await Expect(section.Locator(".result-summary").First).ToHaveAttributeAsync("data-measure", hasPheno ? "pheno" : "WBC (10^3 cells/µL)");
         await Expect(Row(page, "Albumin (g/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("66");
         await Expect(section.Locator(".result-first-biomarker")).ToHaveCountAsync(hasPheno ? 1 : 0);
         if (hasPheno)
-            await Expect(section.Locator(".result-first-biomarker")).ToHaveAttributeAsync("data-measure", "Albumin (g/L)");
+            await Expect(section.Locator(".result-first-biomarker")).ToHaveAttributeAsync("data-measure", "WBC (10^3 cells/µL)");
         await Row(page, hasPheno ? "pheno" : "Albumin (g/L)").GetByRole(AriaRole.Button).ClickAsync();
         await WaitForChartAsync(page);
         Assert.Equal(1, await page.EvaluateAsync<int>("Chart.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas')).data.datasets[0].data.length"));
@@ -572,7 +573,9 @@ public sealed class BiomarkerHistoryBrowserTests(
             """, Convert.ToBase64String(pdf));
         Assert.Equal(2, sheets.Length);
         Assert.Contains("Tibor Konkoly", sheets[0]);
-        Assert.Contains("WBC", sheets[1]);
+        // Paper follows the radar order, from the first immune result to the final vitamin.
+        Assert.Contains("WBC", sheets[0]);
+        Assert.Contains("Vitamin D", sheets[1]);
         Assert.DoesNotContain("Benjamin", string.Concat(sheets));
         await Expect(search).ToBeFocusedAsync();
         await Expect(search).ToHaveValueAsync("Benjamin");

@@ -626,6 +626,9 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                         chart.tooltip.setActiveElements([{ datasetIndex: 0, index }], { x: point.x, y: point.y });
                         chart.update('none');
                         const t = chart.tooltip;
+                        const box = chart.scales.r.getPointLabelPosition(index);
+                        if (chart.width >= 260 && t.x < box.right && t.x + t.width > box.left && t.y < box.bottom && t.y + t.height > box.top)
+                            failures.push(`${chart.data.labels[index]} tooltip covers its link`);
                         if (t.afterBody.filter(line => line.trim()).length === 1) {
                             const { padding, titleFont, bodyFont, titleMarginBottom } = t.options;
                             const contentHeight = Chart.helpers.toPadding(padding).height + Chart.helpers.toFont(titleFont).lineHeight
@@ -803,7 +806,11 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         await page.WaitForFunctionAsync("() => Chart.getChart('ageRadarChart').tooltip.getActiveElements()[0]?.index === 0");
         await canvas.EvaluateAsync("""
             canvas => {
-                window.radarCanvasReads = 0;
+                window.radarCanvasReads = window.resultRowReads = 0;
+                for (const row of document.querySelectorAll('tr.result-summary')) {
+                    const rects = row.getClientRects.bind(row);
+                    row.getClientRects = () => { window.resultRowReads++; return rects(); };
+                }
                 const style = window.getComputedStyle, rect = canvas.getBoundingClientRect.bind(canvas);
                 window.getComputedStyle = function(element, ...args) {
                     if (element === canvas) window.radarCanvasReads++;
@@ -819,6 +826,73 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         }
         Assert.Equal(0, await page.EvaluateAsync<int>("window.radarCanvasReads"));
         Assert.Equal(0, await canvas.EvaluateAsync<int>("canvas => Chart.getChart(canvas).tooltip.getActiveElements()[0].index"));
+        var label = await canvas.EvaluateAsync<float[]>("""
+            el => {
+                const box = Chart.getChart(el).scales.r.getPointLabelPosition(1), rect = el.getBoundingClientRect();
+                return [rect.left + (box.left + box.right) / 2, rect.top + (box.top + box.bottom) / 2];
+            }
+            """);
+        await page.Mouse.MoveAsync(label[0], label[1]);
+        Assert.Equal(1, await canvas.EvaluateAsync<int>("el => Chart.getChart(el).getActiveElements()[0].index"));
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.resultRowReads"));
+    }
+
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1440)]
+    public async Task Radar_ReturnsToTheSameReadingAfterVisitingItsGroup(int width)
+    {
+        var touch = width == 390;
+        // Two complete reports may share a day. The second is the latest,
+        // so its dots must not be marked as earlier measurements.
+        await using var context = await NewContextAsync(width, true, latestDate: touch ? "2026-01-01" : null);
+        var page = await OpenAsync(context);
+        var canvas = page.Locator("#ageRadarChart[tabindex]");
+        await Expect(canvas).ToBeVisibleAsync();
+        if (!touch) await page.Locator("#ageTabPheno").ClickAsync();
+        await page.Locator("#ageResultSelect").SelectOptionAsync(touch ? "1" : "0");
+        await canvas.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        if (touch)
+        {
+            var hit = await canvas.EvaluateAsync<float[]>("""
+                el => {
+                    const chart = Chart.getChart(el), rect = el.getBoundingClientRect();
+                    const point = chart.getDatasetMeta(0).data[2], label = chart.scales.r.getPointLabelPosition(2);
+                    return [rect.left + point.x, rect.top + point.y,
+                        rect.left + (label.left + label.right) / 2, rect.top + (label.top + label.bottom) / 2];
+                }
+                """);
+            var length = await page.EvaluateAsync<int>("history.length");
+            await page.Touchscreen.TapAsync(hit[0], hit[1]);
+            await page.Touchscreen.TapAsync(hit[0], hit[1]);
+            Assert.Equal(length, await page.EvaluateAsync<int>("history.length"));
+            Assert.Equal(2, await page.EvaluateAsync<int>("Chart.getChart('ageRadarChart').getActiveElements()[0].index"));
+            await page.Touchscreen.TapAsync(hit[2], hit[3]);
+        }
+        else
+        {
+            await canvas.PressAsync("Home");
+            await canvas.PressAsync("ArrowRight");
+            await canvas.PressAsync("Enter");
+        }
+
+        var group = page.Locator("tr.result-domain-lit");
+        await Expect(group).ToHaveCountAsync(touch ? 3 : 4);
+        Assert.Equal(touch ? "Urea,Creatinine,Cystatin C" : "Albumin,ALT,ALP,GGT",
+            await group.EvaluateAllAsync<string>("rows => rows.map(row => row.dataset.measure.split(' (')[0]).join(',')"));
+        await Expect(group.First.Locator("th button[aria-expanded]")).ToBeFocusedAsync();
+        await Expect(group.Locator(".is-radar-reading")).ToHaveCountAsync(touch ? 0 : 4);
+        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Expect(canvas).ToBeVisibleAsync();
+        await Expect(group).ToHaveCountAsync(touch ? 3 : 4);
+        await Expect(canvas).ToHaveAttributeAsync("data-clock", touch ? "bortz" : "pheno");
+        await Expect(page.Locator("#ageResultSelect")).ToHaveValueAsync(touch ? "1" : "0");
+        await page.GoBackAsync();
+        await Expect(canvas).ToBeFocusedAsync();
+        await Expect(group).ToHaveCountAsync(0);
+        Assert.Equal(touch ? 2 : 1, await page.EvaluateAsync<int>("Chart.getChart('ageRadarChart').getActiveElements()[0].index"));
+        await page.GoForwardAsync();
+        await Expect(group.First.Locator("th button[aria-expanded]")).ToBeFocusedAsync();
     }
 
     [Fact]

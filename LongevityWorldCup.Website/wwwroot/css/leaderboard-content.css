@@ -4228,6 +4228,38 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 #detailsModal .result-summary.result-first-biomarker > *{ border-top:1px solid var(--athlete-modal-border); }
 #detailsModal .result-clock + .result-detail-row + .result-first-biomarker > *{ border-top-width:2px; }
+/* Draw the group rule inside the cells, clear of the collapsed row borders. */
+#detailsModal .result-summary.result-domain-start > :is(th,td){
+    box-shadow:inset 0 1px var(--athlete-modal-border);
+}
+/* A domain pressed on the radar lights its group in that clock's colour. */
+#detailsModal .result-summary.result-domain-lit{ background:color-mix(in srgb, var(--result-domain-accent, var(--result-accent)) 8%, transparent); }
+#detailsModal .result-summary.result-domain-lit > th:first-child::before{
+    opacity:1;
+    background:var(--result-domain-accent, var(--result-accent));
+}
+/* Distinguish the keyboard target from the rest of the lit group. */
+#detailsModal .result-domain-lit:has(th button[aria-expanded]:focus-visible){
+    outline:2px solid var(--result-domain-accent);
+    outline-offset:-2px;
+}
+/* Ring the selected test without changing the latest reading. */
+#detailsModal .result-domain-lit .biomarker-overview-trend circle.is-radar-reading{
+    fill:var(--athlete-modal-card-strong);
+    stroke:var(--result-domain-accent);
+    vector-effect:non-scaling-stroke;
+    transform:scale(2);
+}
+@media (prefers-reduced-motion:no-preference){
+    #detailsModal .result-summary.result-domain-lit{ animation:resultDomainArrive 320ms var(--lwc-ease, ease) both; }
+    #detailsModal .result-summary.result-domain-lit > th:first-child::before{ animation:resultDomainRail 320ms var(--lwc-ease, ease) both; }
+}
+@keyframes resultDomainArrive{
+    from{ background-color:transparent; }
+}
+@keyframes resultDomainRail{
+    from{ transform:scaleY(0); }
+}
 
 /* Biomarker rows: name and unit on one line, the value set as a figure. */
 #detailsModal .biomarker-overview-table > tbody > .result-summary:not(.result-clock) > :is(th,td){ padding-block:.2rem; }
@@ -4848,7 +4880,9 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal .biomarker-overview-table > tbody > .result-summary > :is(th,td){ border-bottom:0; }
     /* The group rule runs once across the whole first biomarker, above both its lines. */
     #detailsModal .biomarker-overview-table > tbody > .result-summary.result-first-biomarker{ border-top:2px solid var(--athlete-modal-border); }
-    #detailsModal .biomarker-overview-table > tbody > .result-summary.result-first-biomarker > *{ border-top-style:none; }
+    #detailsModal .biomarker-overview-table > tbody > .result-summary.result-domain-start{ border-top:1px solid var(--athlete-modal-border); }
+    #detailsModal .biomarker-overview-table > tbody > .result-summary.result-domain-start:not(.result-clock) > :is(th,td){ box-shadow:none; }
+    #detailsModal .biomarker-overview-table > tbody > .result-summary:is(.result-first-biomarker, .result-domain-start) > *{ border-top-style:none; }
     #detailsModal .biomarker-overview-table > tbody > .result-summary > .biomarker-overview-history{
         grid-column:1 / -1;
         grid-row:2;
