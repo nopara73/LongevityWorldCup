@@ -553,7 +553,7 @@ body.stories-page { background:var(--lwc-surface); }
 #athlete-media #am-selection .am-circle { margin-left:auto; border-color:var(--am-line); color:var(--am-ink); }
 #am-selection .am-portrait { width:72px; height:72px; }
 #athlete-media #am-selection h2 { letter-spacing:-.6px; font-weight:bold; font-size:clamp(22px,3vw,33px); line-height:1.15; }
-#athlete-media #am-selection div a { color:var(--am-teal); font-size:15px; min-height:38px; }
+#athlete-media #am-selection div a { color:var(--am-teal); font-size:15px; min-height:38px; margin-top:8px; border-radius:6px; }
 #am-results.am-people-list { gap:0 var(--gutter); grid-template-columns:repeat(3,minmax(0,1fr)); }
 #athlete-media .am-people-list a {
     gap:14px; border-bottom:1px solid var(--am-line); padding:15px 0; justify-content:flex-start;

@@ -163,7 +163,13 @@ public sealed class AthleteMediaBrowserTests(
         await page.Locator("#closeAthleteDetailsModal").TapAsync();
         await Assertions.Expect(link).ToBeFocusedAsync();
         await Assertions.Expect(link).ToBeInViewportAsync();
-        Assert.True(await link.EvaluateAsync<bool>("a => a.getBoundingClientRect().height >= 38"));
+        Assert.True(await link.EvaluateAsync<bool>("""
+            a => {
+                const box = a.getBoundingClientRect();
+                const heading = a.previousElementSibling.getBoundingClientRect();
+                return box.height >= 38 && box.top - heading.bottom >= 5;
+            }
+            """));
     }
 
     [Fact]
