@@ -112,17 +112,23 @@ public sealed class SlackErrorLoggerProvider : ILoggerProvider, IAsyncDisposable
             provider.Enqueue(alert.Length > 2900 ? alert[..2900] : alert);
         }
 
-        private static string? Describe<TState>(TState state)
+        private string? Describe<TState>(TState state)
         {
             if (state is not IReadOnlyList<KeyValuePair<string, object?>> { Count: > 0 } fields ||
                 fields[^1] is not { Key: "{OriginalFormat}", Value: string template }) return null;
 
             // Keep the diagnostic codes that distinguish otherwise identical alerts.
+            var threads = category == typeof(ThreadsApiClient).FullName;
             foreach (var (key, value) in fields)
             {
                 var code = (key, value) switch
                 {
                     ("StatusCode" or "Status", HttpStatusCode or int) => value.ToString(),
+                    ("PostKind", "text" or "image") when threads => (string)value,
+                    ("FailureKind", ThreadsApiClient.ThreadsFailureKind kind) when threads => kind.ToString(),
+                    ("GraphCode" or "GraphSubcode", int number) when threads => number.ToString(CultureInfo.InvariantCulture),
+                    ("GraphCode" or "GraphSubcode", null) when threads => "unavailable",
+                    ("CreationId", _) when threads => "[see server log]",
                     ("ErrorType" or "ExceptionType", string { Length: <= 128 } type)
                         when type.EndsWith("Exception", StringComparison.Ordinal) && type.All(char.IsAsciiLetterOrDigit) => type,
                     _ => null

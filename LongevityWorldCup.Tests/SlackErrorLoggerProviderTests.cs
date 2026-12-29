@@ -75,7 +75,7 @@ public sealed class SlackErrorLoggerProviderTests
         public override long GetTimestamp() => _now.Ticks;
     }
 
-    private sealed class Webhook(bool hold = false) : HttpMessageHandler
+    internal sealed class Webhook(bool hold = false) : HttpMessageHandler
     {
         private readonly Channel<string> _messages = Channel.CreateUnbounded<string>();
         private int _calls;

@@ -1726,7 +1726,7 @@ public sealed class SocialJobIntegrationTests
                     request => responseOverride?.Invoke(request) ?? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":"threads-1","status":"FINISHED"}""") },
                     threadsRequests)),
                 config,
-                NullLogger<ThreadsApiClient>.Instance);
+                NullLogger<ThreadsApiClient>.Instance, _ => Task.CompletedTask);
             var facebookClient = new FacebookApiClient(
                 new HttpClient(new RecordingHttpHandler(
                     request =>
