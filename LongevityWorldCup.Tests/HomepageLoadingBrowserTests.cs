@@ -757,6 +757,8 @@ public sealed class HomepageLoadingBrowserTests(
 
     private static async Task ExpectHomepageLoadedAsync(IPage page)
     {
+        // pageReady waits for DOMContentLoaded before starting the standings.
+        await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("Events loaded.");
         await Assertions.Expect(page.Locator(".podium-item:not(.podium-skeleton-item)")).ToHaveCountAsync(3);

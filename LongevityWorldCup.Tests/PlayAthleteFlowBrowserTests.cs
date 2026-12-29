@@ -1289,6 +1289,9 @@ public sealed class PlayAthleteFlowBrowserTests(
         };
         page.PageError += (_, error) => errors.Add(error);
 
+        // Hold the one-second picker timeout while we check the pending request.
+        await page.Clock.InstallAsync();
+        await PauseBrowserClockAsync(page);
         await page.GotoAsync("/select-athlete", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await athleteRequestReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(await page.Locator("#playStartPanel").IsHiddenAsync());
@@ -1299,6 +1302,7 @@ public sealed class PlayAthleteFlowBrowserTests(
             "html => html.classList.contains('play-route-ready')"));
 
         releaseAthletesResponse.SetResult();
+        await page.Clock.ResumeAsync();
 
         await ExpectActivePlayPanelAsync(page, "athleteSelectionPanel");
         await ExpectNoPlayPanelTransitionAsync(page);
