@@ -1818,10 +1818,6 @@ html body .leaderboard table th {
     border-bottom: 1px solid var(--lwc-border);
 }
 
-.leaderboard table tbody tr.tier-pro:is(:nth-child(even):where(:not([data-ranked-stripe])), [data-ranked-stripe="even"]):not(:hover):not(:target) {
-    background: color-mix(in srgb, var(--lwc-surface-muted) 35%, var(--lwc-surface));
-}
-
 .leaderboard .portrait {
     width: var(--portrait-size);
     height: var(--portrait-size);

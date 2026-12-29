@@ -4563,9 +4563,6 @@ function showSearchRows(base, original, entries) {
         const source = original.get(athlete.name);
         const row = source.cloneNode(false);
         row.removeAttribute('data-lb-moved');
-        // Pro row tint and the bottom divider follow the physical ranked
-        // row, even when it is the only athlete in these results.
-        row.dataset.rankedStripe = source.sectionRowIndex % 2 ? 'even' : 'odd';
         if (source.nextElementSibling) row.setAttribute('data-ranked-divider', '');
         source.removeAttribute('id');
         source.removeAttribute('data-athlete-name');

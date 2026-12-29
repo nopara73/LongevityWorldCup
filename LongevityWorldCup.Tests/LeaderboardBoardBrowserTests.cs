@@ -675,9 +675,20 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         var tint = await silver.EvaluateAsync<string>("row => getComputedStyle(row).backgroundImage");
         Assert.StartsWith("linear-gradient(", tint);
 
+        // The medal follows the athlete, the stripe follows the visible row.
+        const string background = "row => getComputedStyle(row).backgroundColor";
+        var first = await page.Locator("#rank-1").EvaluateAsync<string>(background);
+        var second = await silver.EvaluateAsync<string>(background);
+        Assert.NotEqual(first, second);
+        await search.FillAsync(await silver.Locator(".athlete-name").InnerTextAsync());
+        await Assertions.Expect(page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible").First).ToHaveIdAsync("rank-2");
+        await Assertions.Expect(silver).ToHaveCSSAsync("background-color", first);
+        await Assertions.Expect(silver).ToHaveCSSAsync("background-image", tint);
+
         await search.FillAsync("zzzz-no-athlete");
         await Assertions.Expect(page.Locator(".no-results")).ToBeVisibleAsync();
         await search.FillAsync("");
+        await Assertions.Expect(silver).ToHaveCSSAsync("background-color", second);
         await Assertions.Expect(silver).ToHaveCSSAsync("background-image", tint);
     }
 

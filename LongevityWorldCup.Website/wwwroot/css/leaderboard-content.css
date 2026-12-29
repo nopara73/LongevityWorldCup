@@ -308,15 +308,17 @@
      border-radius:6px;
  }
  .leaderboard table th:nth-child(2){ text-align:left; }
- .leaderboard table tr:is(:nth-child(even of :where(:not([hidden], [data-filtered-out]))):where(:not([data-search-stripe])), [data-search-stripe="even"]){ background-color:var(--lwc-surface-muted, rgba(240,244,248,.5)); }
+ /* Count visible results, including when a phone search supplies its own order. */
+ .leaderboard table tr:is(:nth-child(even of :where(:not([hidden], [data-filtered-out]))):where(:not([data-search-stripe])), [data-search-stripe="even"]){
+     background-color:var(--lwc-surface-muted, rgba(240,244,248,.5));
+     &.tier-pro:not(:hover):not(:target){ background-color:color-mix(in srgb, var(--lwc-surface-muted) 35%, var(--lwc-surface)); }
+     &.tier-amateur{ background-color:var(--tier-amateur-bg-even); }
+ }
 
  /* Amateur (pheno age) tier – blueish hue; pro (Bortz) rows use default table styling */
  .leaderboard table tbody tr.tier-amateur{
      background-color: var(--tier-amateur-bg);
      border-left: var(--tier-amateur-border);
- }
- .leaderboard table tbody tr.tier-amateur:is(:nth-child(even of :where(:not([hidden], [data-filtered-out]))):where(:not([data-search-stripe])), [data-search-stripe="even"]){
-     background-color: var(--tier-amateur-bg-even);
  }
  .leaderboard table tbody tr.tier-amateur:hover{
      background-color: var(--tier-amateur-hover);
@@ -3005,8 +3007,7 @@
  }
 
  .leaderboard table tbody tr,
- .leaderboard table tbody tr.tier-amateur,
- .leaderboard table tbody tr.tier-amateur:nth-child(even of :where(:not([hidden], [data-filtered-out]))) {
+ .leaderboard table tbody tr.tier-amateur {
      border-color: var(--border-color);
  }
 
