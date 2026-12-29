@@ -380,22 +380,33 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         Assert.All(opacities, opacity => Assert.Equal(1d, opacity));
     }
 
-    [Fact]
-    public async Task PhoneRankRail_WaitsUntilTheTablePassesTheSiteHeader()
+    [Theory]
+    [InlineData(390)]
+    [InlineData(768)]
+    public async Task Scrolling_LeavesTheRightEdgeOfTheBoardForScores(int width)
     {
-        var (context, page) = await OpenAsync(390, 844, dark: false);
+        var (context, page) = await OpenAsync(width, 844, dark: false);
         await using var _ = context;
-        var rail = page.Locator(".lb-rail");
-        await page.EvaluateAsync("scrollTo({top:3000, behavior:'instant'})");
+        var row = page.Locator("#rank-75");
+        await row.EvaluateAsync("row => row.scrollIntoView({ block: 'center', behavior: 'instant' })");
         await page.WaitForFunctionAsync(DockedToolsAndHeadsAreStacked, true);
-        await page.WaitForFunctionAsync("() => !document.querySelector('.lb-rail').inert");
+        await Assertions.Expect(page.Locator(".lb-rail, .lb-head-progress")).ToHaveCountAsync(0);
+        Assert.True(await row.EvaluateAsync<bool>("""
+            row => {
+                const bounds = row.getBoundingClientRect();
+                const score = row.querySelector('.age-reduction');
+                const text = document.createRange();
+                text.selectNodeContents(score);
+                const hits = document.elementFromPoint(bounds.right - 22, bounds.top + bounds.height / 2);
+                return bounds.right - text.getBoundingClientRect().right < 24 && score.closest('td').contains(hits);
+            }
+            """), "The score should fill the last column and receive taps near the right edge.");
+
         var rewrites = await page.EvaluateAsync<int>("""
             async () => {
-                const thumb = document.querySelector('.lb-rail-thumb');
                 const panel = document.querySelector('.sidebar-panel');
                 let writes = 0;
                 const observer = new MutationObserver(records => { writes += records.length; });
-                observer.observe(thumb, {childList: true});
                 observer.observe(panel, {attributes: true, attributeFilter: ['aria-hidden', 'inert']});
                 window.dispatchEvent(new Event('scroll'));
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -404,18 +415,6 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
             }
             """);
         Assert.Equal(0, rewrites);
-        await page.EvaluateAsync("""
-            () => {
-                const header = document.querySelector('#site-sticky-header').getBoundingClientRect();
-                const dock = document.querySelector('.leaderboard-toolbar').getBoundingClientRect();
-                const table = document.querySelector('.leaderboard > table').getBoundingClientRect();
-                scrollTo({top:scrollY + table.top - (header.bottom + dock.bottom) / 2, behavior:'instant'});
-            }
-            """);
-        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-        Assert.True(await rail.EvaluateAsync<bool>("e => e.inert"));
-        await page.EvaluateAsync("scrollBy({top:110, behavior:'instant'})");
-        await page.WaitForFunctionAsync("() => !document.querySelector('.lb-rail').inert");
     }
 
     private const string DockedToolsAndHeadsAreStacked = """
@@ -675,9 +674,20 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         var tint = await silver.EvaluateAsync<string>("row => getComputedStyle(row).backgroundImage");
         Assert.StartsWith("linear-gradient(", tint);
 
+        // The medal follows the athlete, the stripe follows the visible row.
+        const string background = "row => getComputedStyle(row).backgroundColor";
+        var first = await page.Locator("#rank-1").EvaluateAsync<string>(background);
+        var second = await silver.EvaluateAsync<string>(background);
+        Assert.NotEqual(first, second);
+        await search.FillAsync(await silver.Locator(".athlete-name").InnerTextAsync());
+        await Assertions.Expect(page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible").First).ToHaveIdAsync("rank-2");
+        await Assertions.Expect(silver).ToHaveCSSAsync("background-color", first);
+        await Assertions.Expect(silver).ToHaveCSSAsync("background-image", tint);
+
         await search.FillAsync("zzzz-no-athlete");
         await Assertions.Expect(page.Locator(".no-results")).ToBeVisibleAsync();
         await search.FillAsync("");
+        await Assertions.Expect(silver).ToHaveCSSAsync("background-color", second);
         await Assertions.Expect(silver).ToHaveCSSAsync("background-image", tint);
     }
 

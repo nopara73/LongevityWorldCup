@@ -2389,29 +2389,6 @@ header[role="banner"] > .site-menu-toggle {
     }
 }
 
-/* Reading progress: a hairline along the bar's lower edge. */
-@supports (animation-timeline: scroll()) {
-    .site-sticky-header::after {
-        content: '';
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: -1px;
-        height: 2px;
-        background: linear-gradient(90deg, rgba(25, 195, 209, 0.35), var(--site-nav-accent));
-        transform-origin: left center;
-        transform: scaleX(0);
-        animation: site-nav-progress linear both;
-        animation-timeline: scroll(root block);
-        pointer-events: none;
-    }
-
-}
-
-@keyframes site-nav-progress {
-    to { transform: scaleX(1); }
-}
-
 /* Focus travels: chrome controls carry a resting, invisible ring that pulls
    in when focused, so each Tab lands with one quick settle. */
 @media (forced-colors: none) {

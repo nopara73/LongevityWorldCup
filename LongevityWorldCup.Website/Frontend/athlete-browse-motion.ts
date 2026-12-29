@@ -168,9 +168,7 @@
         if (!body.classList.contains("athlete-scroll-locked")) return null;
         const saved = body.scrollTop;
         const rect = row.getBoundingClientRect();
-        // A visible return target should stay where the visitor left it. The
-        // old percentage margins re-centered visible rows near the bottom,
-        // especially when the phone rank rail made names wrap onto more lines.
+        // A visible return target should stay where the visitor left it.
         const head = row.closest("table")?.tHead;
         // Only sticky headings can cover a row. A compact table keeps its
         // column labels for screen readers, clipped beside the first link.

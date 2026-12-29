@@ -80,6 +80,13 @@ internal sealed class ApplicationImages(ILogger logger)
             image.Save(output, encoder);
             return new(output.ToArray(), "webp");
         }
+        catch (Exception ex) when (ex is UnknownImageFormatException or InvalidImageContentException)
+        {
+            logger.LogWarning(
+                "Rejected unreadable application image. SubmissionId={SubmissionId} ProofIndex={ProofIndex} ExceptionType={ExceptionType} Bytes={Bytes}",
+                submissionId, proofIndex, ex.GetType().Name, bytes.Length);
+            return null;
+        }
         catch (Exception ex)
         {
             logger.LogError(

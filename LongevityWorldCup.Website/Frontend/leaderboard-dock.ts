@@ -43,7 +43,6 @@
     let measuredFont = 0;
     let measuredCompact = compact.matches;
     let layoutFrame = 0;
-    let rail: HTMLElement | null = null;
     const px = (value: string) => parseFloat(value) || 0;
     const inlineHeader = () => px(root.style.getPropertyValue("--site-visible-sticky-height")) || px(root.style.getPropertyValue("--site-sticky-height"));
     const locked = () => document.body.classList.contains("no-scroll");
@@ -79,8 +78,6 @@
             put(element, "--board-sticky-top", top);
             put(element, "--lb-deck-height", deckHeight ? deckHeight + "px" : "");
         }
-        rail ??= document.querySelector<HTMLElement>(".lb-rail");
-        put(rail, "--lb-dock-height", held ? dockHeight + "px" : "");
         // On desktop the toolbar can cover a focused filter as well as a result.
         const clearance = !compact.matches && Number.isFinite(dockAt) ? dockHeight + "px" : "";
         put(board, "--lb-result-clearance", clearance);

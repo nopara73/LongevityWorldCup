@@ -1,3 +1,5 @@
+using LongevityWorldCup.Website.Business;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Xunit;
 
@@ -419,6 +421,24 @@ public sealed class AthleteMediaBrowserTests(
     }
 
     [Fact]
+    public async Task AnnouncementPriorityMatchesTheStoriesPageAcrossTheCatalog()
+    {
+        var (stories, placements) = App.Services.GetRequiredService<AthleteDataService>().GetMediaForAnnouncements();
+        var day = stories.Max(s => s.Date)!.Value;
+        var ranked = AthleteMediaStory.InStoryOrder(stories, placements, day).Select(s => s.Title).ToArray();
+
+        await using var context = await ContextAsync(1280);
+        var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        await page.GotoAsync("/stories");
+        var titles = page.Locator(".am-card strong");
+        await Assertions.Expect(titles.First).ToBeVisibleAsync();
+        var more = page.Locator(".am-more");
+        while (await more.IsVisibleAsync()) await more.ClickAsync();
+        await Assertions.Expect(titles).ToHaveTextAsync(ranked);
+    }
+
+    [Fact]
     public async Task BrowseBalancesPublicationDateAndCurrentRankWhileRecentStaysChronological()
     {
         await using var context = await ContextAsync(390);
@@ -443,7 +463,7 @@ public sealed class AthleteMediaBrowserTests(
             {
                 Story("Undated", null, new { first = "by" }),
                 Story("Repeat", "2026-12-25", new { first = "by" }),
-                Story("Today", "2026-12-29", new { other = "by" }),
+                Story("Today", "2026-12-29", new { other = "with" }),
                 Story("Shared", "2026-12-26", new { other = "by", first = "with" }),
                 Story("Featured", "2026-12-28", new { first = "by" }, featured: true)
             }
@@ -452,10 +472,14 @@ public sealed class AthleteMediaBrowserTests(
         await page.GotoAsync("/stories");
         var titles = page.Locator(".am-card strong");
         await Assertions.Expect(page.Locator(".am-lead strong")).ToHaveTextAsync("Featured");
+        await Assertions.Expect(page.Locator(".am-cover strong")).ToHaveTextAsync("Shared");
+        await Assertions.Expect(page.Locator(".am-cover time")).ToHaveAttributeAsync("datetime", "2026-12-26");
         await Assertions.Expect(titles).ToHaveTextAsync(["Shared", "Today", "Repeat", "Undated", "Featured"]);
-        await page.GetByRole(AriaRole.Button, new() { Name = "More filters" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Recent" }).ClickAsync();
         await Assertions.Expect(titles).ToHaveTextAsync(["Today", "Featured", "Shared", "Repeat"]);
+        await page.GetByRole(AriaRole.Button, new() { Name = "More filters" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "By athletes" }).ClickAsync();
+        await Assertions.Expect(titles).ToHaveTextAsync(["Featured", "Shared", "Repeat"]);
     }
 
     [Fact]

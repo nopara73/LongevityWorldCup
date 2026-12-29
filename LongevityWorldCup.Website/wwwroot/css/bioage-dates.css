@@ -360,7 +360,10 @@ body:has([data-bioage-dates]) #lwcToStep2Btn.green.is-arming { animation: bioage
     white-space: nowrap;
     pointer-events: none;
 }
-.season-stamp[hidden] { display: none; }
+/* Only reserve the stamp's row when today's draw will show it. */
+.season-stamp[data-state="pending"] { visibility: hidden; }
+.season-stamp[hidden],
+html:not([data-pending-season-stamp]) .season-stamp[data-state="pending"] { display: none; }
 .season-stamp .season-stamp-badge {
     width: 1.65rem;
     height: 1.65rem;

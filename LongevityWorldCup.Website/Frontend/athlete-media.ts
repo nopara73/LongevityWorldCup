@@ -1,4 +1,5 @@
 type Kind = 'watch' | 'listen' | 'read';
+type CardPosition = 'lead' | 'side' | 'grid';
 type Role = 'by' | 'with' | 'about';
 type Filter = Kind | 'all' | 'recent' | 'by' | 'combat';
 
@@ -53,7 +54,7 @@ type MediaWindow = Window & {
     trapFocusWithin(container: HTMLElement, event: KeyboardEvent): void;
 };
 const api = window as unknown as MediaWindow;
-const formats: Filter[] = ['all', 'watch', 'listen', 'read'];
+const formats: (Kind | 'all')[] = ['all', 'watch', 'listen', 'read'];
 const labels: Record<Filter, string> = {
     all: 'All', watch: 'Watch', listen: 'Listen', read: 'Read',
     recent: 'Recent', by: 'By athletes', combat: 'Immortal Combat'
@@ -127,6 +128,7 @@ const paths = {
     close: '<path d="m6 6 12 12M6 18 18 6"/>',
     link: '<path d="m10 14 4-4m-5-2 3-3a5 5 0 1 1 7 7l-3 3M8 9l-3 3a5 5 0 0 0 7 7l3-3"/>',
     refine: '<path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2.5"/><circle cx="14" cy="17" r="2.5"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
     cup: '<path d="M6 3h12v5c0 4-2.6 7-6 7s-6-3-6-7zM6 5H2a6 6 0 0 0 5 6m11-6h4a6 6 0 0 1-5 6m-5 4v6m-5 0h10"/>'
 };
@@ -134,9 +136,9 @@ function icon(key: keyof typeof paths, size = 18) {
     return `<svg aria-hidden="true" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round">${paths[key]}</svg>`;
 }
 
-function portrait(who: Contributor, size: 'thumb' | 'picture' | 'large' = 'thumb') {
+function portrait(who: Contributor, size: 'thumb' | 'picture' | 'large' = 'thumb', priority = false) {
     const src = who[size];
-    return `<span class="am-portrait" aria-hidden="true"><span>${escape(who.name[0] || '')}</span>${src ? `<img src="${escape(src)}" alt="" loading="lazy" decoding="async">` : ''}</span>`;
+    return `<span class="am-portrait" aria-hidden="true"><span>${escape(who.name[0] || '')}</span>${src ? `<img src="${escape(src)}" alt="" ${priority ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">` : ''}</span>`;
 }
 
 // Keep the initials visible if an old thumbnail disappears.
@@ -210,7 +212,8 @@ function filterStories(stories: Story[], filter: Filter) {
 function tabs(stories: Story[], selected: Filter, page = false) {
     return formats.map(filter => {
         const n = filterStories(stories, filter).length;
-        return n ? `<button type="button" data-filter="${filter}" aria-pressed="${filter === selected}">${labels[filter]}${page ? '' : ` <span>${n}</span>`}</button>` : '';
+        const symbol = page && filter !== 'all' ? icon(filter, 16) : '';
+        return n ? `<button type="button" data-filter="${filter}" aria-pressed="${filter === selected}">${symbol}${labels[filter]}${page ? '' : ` <span>${n}</span>`}</button>` : '';
     }).join('');
 }
 
@@ -749,7 +752,9 @@ function browse(root: HTMLElement, stories: Story[]) {
     const refine = select(root, '#am-refine');
     const results = select(root, '#am-results');
     const status = select(root, '#am-status');
-    const feature = select(root, '#am-feature');
+    const feature = document.createElement('section');
+    feature.id = 'am-feature';
+    feature.setAttribute('aria-label', 'Featured stories');
     const more = select(root, '.am-more');
     const clear = select(root, '[data-clear]');
     const directory = select<HTMLAnchorElement>(root, '#am-directory');
@@ -774,6 +779,7 @@ function browse(root: HTMLElement, stories: Story[]) {
     let isNew: IsNew | undefined;
     let filter: Filter;
     let collection: Filter;
+    let recent: boolean;
     let language: string;
     let limit: number;
     let featured: number;
@@ -783,8 +789,11 @@ function browse(root: HTMLElement, stories: Story[]) {
     directory.hidden = false;
     root.addEventListener('error', onImageError, true);
     const save = () => history.replaceState({ ...history.state, mediaPage: {
-        section, filter, collection, language, limit, featured, search: field.value, expanded: !refine.hidden
+        section, filter, collection, recent, language, limit, featured, search: field.value, expanded: !refine.hidden
     } }, '');
+    function publicationDate(s: Story) {
+        return s.date ? `<time datetime="${escape(s.date)}">${dateLabel.format(new Date(s.date))}</time>` : '';
+    }
     function spotlight() {
         const item = picks[featured];
         if (!item) return;
@@ -792,27 +801,49 @@ function browse(root: HTMLElement, stories: Story[]) {
                 ${artwork(item,true)}
                 <span class="am-state"></span>
                 <span class="am-intro">
-                    <span class="am-type">${icon(item.kind,15)}${escape(item.source)}</span>
+                    <span class="am-type">Featured ${publicationDate(item)}</span>
                     <strong>${escape(item.title)}</strong>
-                    <span class="am-byline">${item.people.map(p => escape(p.name)).join(' · ')}</span>
-                    <span class="am-action">${icon(item.kind,16)}${item.kind === 'listen' ? 'Listen now' : labels[item.kind] + ' ' + escape(item.format)}</span>
+                    <span class="am-byline">${icon(item.kind,16)}${item.people.map(p => escape(p.name)).join(' · ')} · ${escape(item.source)}</span>
                 </span>
             </button>
             <div class="am-turn"><span>${featured + 1} / ${picks.length}</span>${buttons(picks.length)}</div>`;
     }
-    function byline(s: Story) {
-        const slug = selected?.person.slug;
-        if (!slug) return s.people.map(p => escape(p.name)).join(' · ');
-        const others = s.people.filter(p => p.slug !== slug).map(p => p.name);
-        const details = [s.language && languages.of(s.language), s.date && dateLabel.format(new Date(s.date))];
-        return (others.length ? others : details).filter(Boolean).map(t => escape(String(t))).join(' · ');
+    function card(s: Story, i: number, position: CardPosition = 'grid') {
+        const lead = position === 'lead';
+        const stacked = lead && (s.people.length > 1 || s.title.length > 32);
+        const people = s.people.filter(p => p.slug !== selected?.person.slug).map(p => escape(p.name));
+        const date = publicationDate(s);
+        const lang = s.language && s.language !== 'en' ? `<span>${languages.of(s.language)}</span>` : '';
+        const duration = s.duration ? escape(s.duration) : '';
+        const art = cardArt(s, i, position);
+        const action = s.kind === 'listen' ? 'Listen now' : `${labels[s.kind]} ${escape(s.format)}`;
+        const medium = duration || escape(s.format.charAt(0).toUpperCase() + s.format.slice(1));
+        return `<button class="am-card${lead ? ' am-cover' : ''}${stacked ? ' am-stacked' : ''}" data-index="${i}">
+            <span class="am-tile">${art}<span class="am-state"></span></span>
+            <span class="am-headline">
+                <small>${escape(s.source)}${lead ? date + lang : ''}</small>
+                <strong>${escape(s.title)}</strong>
+                ${people.length ? `<span class="am-byline">${people.join(' · ')}</span>` : ''}
+                ${lead && s.summary ? `<span class="am-deck">${escape(s.summary)}</span>` : ''}
+                ${lead ? `<span class="am-action">${icon(s.kind,16)}<span>${action}</span>${duration ? `<span>${duration}</span>` : ''}</span>`
+                    : `<span class="am-info"><span>${icon(s.kind,15)}<span class="visually-hidden">${labels[s.kind]}</span>${medium}</span>${date}${lang}</span>`}
+            </span>
+        </button>`;
     }
-    const card = (s: Story, i: number) => `<button class="am-card" data-index="${i}">
-        <span class="am-tile">${artwork(s)}<span class="am-state"></span><i>${icon(s.kind,17)}${s.duration ? escape(s.duration) : ''}</i></span>
-        <small>${escape(s.source)} · ${escape(s.format)}</small>
-        <strong>${escape(s.title)}</strong>
-        <span>${byline(s)}</span>
-    </button>`;
+    function cardArt(s: Story, i: number, position: CardPosition) {
+        // A nearby repeat can use the publication or waveform instead of the same photograph.
+        if (position === 'grid') {
+            const repeat = s.people.length === 1 &&
+                matches.slice(Math.max(0, i - 4), i).some(other => other.people[0]?.slug === s.people[0]?.slug);
+            if (repeat && s.kind === 'read' && !s.cover && !s.imprint)
+                return `<span aria-hidden="true" class="am-art am-paper"><span>${escape(s.source)}</span></span>`;
+            if (s.kind !== 'listen' || repeat) return artwork(s);
+        }
+        // Keep publisher graphics clear of the lead headline.
+        const lead = position === 'lead';
+        const photos = s.people.slice(0,3).map(p => portrait(p, lead ? 'large' : 'picture', lead));
+        return `<span class="am-art">${photos.join('')}</span>`;
+    }
     function syncViewed(event?: Event) {
         if (!syncOpened(stories, event)) return;
         for (const button of results.querySelectorAll<HTMLElement>('.am-card')) {
@@ -820,7 +851,7 @@ function browse(root: HTMLElement, stories: Story[]) {
             if (story) markStory(button, story, isNew);
         }
         const pick = picks[featured];
-        if (pick && !feature.hidden) markStory(select(feature, '.am-lead'), pick);
+        if (pick && feature.isConnected) markStory(select(feature, '.am-lead'), pick);
         if (selected && isNew && matches.length === selected.items.length)
             status.innerHTML = progress(selected.items, isNew);
     }
@@ -844,23 +875,23 @@ function browse(root: HTMLElement, stories: Story[]) {
         const pool = selected?.items ?? stories;
         const options = [...new Set(pool.map(s => s.language).filter((s): s is string => !!s))]
             .map(code => ({ code, name: languages.of(code)! })).sort((a,b) => a.name.localeCompare(b.name));
-        const extra: Filter[] = ['recent','combat','by'];
+        const extra: Filter[] = ['combat','by'];
         const choices = extra.filter(key => filterStories(pool,key).length);
-        filters.innerHTML = tabs(pool,filter,true) + (choices.length || options.length ? `<button data-refine aria-label="More filters" aria-controls="am-refine">${icon('refine',18)}</button>` : '');
+        filters.innerHTML = tabs(pool,filter,true) +
+            (pool.some(s => s.date) ? `<button data-recent title="Dated stories, newest first">${icon('clock',17)}${labels.recent}</button>` : '') +
+            (choices.length || options.length ? `<button data-refine aria-label="More filters" aria-controls="am-refine">${icon('refine',18)}<span>Filters</span></button>` : '');
         refine.innerHTML = choices.map(key => `<button data-filter="${key}">${labels[key]}</button>`).join('') +
             (options.length ? `<select aria-label="Story language"><option value="">All languages</option>
                 ${options.map(({code,name}) => `<option value="${escape(code)}">${escape(name)}</option>`).join('')}</select>` : '');
         const picker = refine.querySelector('select');
         if (picker) picker.value = language;
-        spotlight();
     }
     function update(advance = false) {
         const terms = normalize(field.value.trim()).split(/\s+/);
         const listing = section === '#athletes';
         const active = collection !== 'all' || !!language;
-        const home = !section && !field.value.trim() && filter === 'all' && !active;
-        feature.hidden = !home || !picks.length;
-        clear.hidden = !field.value && (listing || (filter === 'all' && !active));
+        const home = !section && !field.value.trim() && filter === 'all' && !active && !recent;
+        clear.hidden = !field.value && (listing || (filter === 'all' && !active && !recent));
         if (listing) {
             const names = people.filter(({person}) => terms.every(t => normalize(person.name).includes(t)));
             results.innerHTML = names.map(({person,items}) => `<a href="#athlete/${encodeURIComponent(person.slug.replaceAll('_','-'))}">
@@ -872,18 +903,32 @@ function browse(root: HTMLElement, stories: Story[]) {
             const pool = selected?.items ?? (home ? gallery : stories);
             matches = filterStories(filterStories(pool,filter),collection).filter(s =>
                 (!language || s.language === language) && terms.every(t => text.get(s)!.includes(t)));
-            if (!selected && collection !== 'recent') matches = orderStories(matches, today);
+            if (recent) matches = filterStories(matches, 'recent');
+            else if (!selected) matches = orderStories(matches, today);
             if (home) matches.push(...picks);
             for (const button of root.querySelectorAll<HTMLElement>('[data-filter]')) {
                 button.setAttribute('aria-pressed', String(button.dataset.filter === (refine.contains(button) ? collection : filter)));
             }
+            filters.querySelector('[data-recent]')?.setAttribute('aria-pressed', String(recent));
             const toggle = filters.querySelector('[data-refine]');
             toggle?.setAttribute('aria-expanded', String(!refine.hidden));
             toggle?.classList.toggle('am-active',active);
-            status.textContent = matches.length ? storiesLabel(matches.length) : 'No stories found. Try another athlete or format.';
-            const start = advance ? limit - 12 : 0;
-            if (!advance) results.replaceChildren();
+            status.textContent = storiesLabel(matches.length);
+            const front = home && gallery.length >= 4;
+            const start = advance ? limit - 12 : front ? 4 : 0;
+            if (!advance) {
+                results.innerHTML = front ? `<section class="am-front" aria-label="Top stories">
+                    ${matches.slice(0,4).map((s,i) => card(s,i,i === 0 ? 'lead' : 'side')).join('')}
+                </section>` : '';
+            }
             results.insertAdjacentHTML('beforeend',matches.slice(start,limit).map((s,i) => card(s,start+i)).join(''));
+            if (!matches.length) results.innerHTML = '<p class="am-empty">No stories found. Try another athlete or format.</p>';
+            if (!advance && home && picks.length) {
+                spotlight();
+                const eighth = results.querySelector('[data-index="7"]');
+                if (eighth) eighth.after(feature);
+                else results.append(feature);
+            }
             more.hidden = matches.length <= limit;
             if (advance) select(results, `[data-index="${start}"]`).focus();
             syncViewed();
@@ -898,13 +943,14 @@ function browse(root: HTMLElement, stories: Story[]) {
         // Back can change a search before Forward reopens a story in the same section.
         // Keep the original card for focus only when its collection is still current.
         const changed = saved && (saved.search !== field.value || saved.filter !== filter ||
-            saved.collection !== collection || saved.language !== language || saved.limit !== limit ||
+            saved.collection !== collection || saved.recent !== recent || saved.language !== language || saved.limit !== limit ||
             saved.featured !== featured || saved.expanded !== !refine.hidden);
         if (section !== target || changed) {
             section = target;
             field.value = saved?.search ?? '';
             filter = saved?.filter ?? 'all';
-            collection = saved?.collection ?? 'all';
+            collection = saved?.collection === 'recent' ? 'all' : saved?.collection ?? 'all';
+            recent = saved?.recent ?? (saved?.collection === 'recent');
             language = saved?.language ?? '';
             limit = saved?.limit ?? 12;
             featured = picks[saved?.featured] ? saved.featured : 0;
@@ -960,6 +1006,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         if (button === clear) {
             field.value = '';
             filter = collection = 'all';
+            recent = false;
             language = '';
             limit = 12;
             refine.hidden = true;
@@ -967,6 +1014,10 @@ function browse(root: HTMLElement, stories: Story[]) {
             if (picker) picker.value = '';
             update();
             field.focus({preventScroll:true});
+        } else if (button.hasAttribute('data-recent')) {
+            recent = !recent;
+            limit = 12;
+            update();
         } else if (data.filter) {
             if (refine.contains(button)) collection = data.filter === collection ? 'all' : data.filter as Filter;
             else filter = data.filter as Filter;

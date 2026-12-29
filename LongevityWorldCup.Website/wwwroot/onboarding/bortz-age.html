@@ -746,6 +746,10 @@
                         <div class="input-group lwc-date-flex blood-draw-date-control">
                             <input type="date" id="blood-draw-date" name="blood-draw-date" required aria-required="true" aria-label="Blood draw date" max="" onchange="calculateResultIfResultAlreadyCalculated()" autocomplete="off">
                             <span class="blood-draw-relative-label" aria-hidden="true" hidden></span>
+                            <span class="season-stamp season-stamp--field" role="img" data-state="pending">
+                                <span class="badge-class badge-family-rank season-stamp-badge" aria-hidden="true"><i class="fa fa-ranking-star"></i></span>
+                                <span class="season-stamp-tag" aria-hidden="true"></span>
+                            </span>
                         </div>
                         <label class="bioage-cal is-empty" for="blood-draw-date" aria-hidden="true"></label>
                     </fieldset>
