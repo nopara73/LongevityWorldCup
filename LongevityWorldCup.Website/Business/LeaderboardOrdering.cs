@@ -151,14 +151,7 @@ public static class LeaderboardOrdering
         return values;
     }
 
-    public static string? ExplicitDate(JsonNode? node)
-    {
-        if (node is not JsonValue value || !value.TryGetValue<string>(out var text) || text.Length < 10) return null;
-        if (text.Length > 10 && text[10] != 'T') return null;
-        return DateOnly.TryParseExact(text.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
-            && (text.Length == 10 || DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _))
-            ? text[..10] : null;
-    }
+    public static string? ExplicitDate(JsonNode? node) => BiomarkerDraws.DateKey(node);
 
     public static List<LeaderboardSnapshotRow> Apply(IEnumerable<LeaderboardSnapshotRow> rows, LeaderboardOrderState state)
     {

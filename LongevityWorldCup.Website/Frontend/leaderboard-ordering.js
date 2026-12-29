@@ -49,17 +49,10 @@
         }
         return url;
     }
-    function explicitDate(value) {
-        if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(value)) return null;
-        const date = value.slice(0, 10);
-        const parsed = new Date(date + 'T00:00:00Z');
-        return Number.isFinite(parsed.getTime()) && parsed.getUTCFullYear() > 0 && parsed.toISOString().slice(0, 10) === date
-            && (value.length === 10 || Number.isFinite(Date.parse(value))) ? date : null;
-    }
     const number = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
     function values(source, athlete) {
         const panels = Array.isArray(source.Biomarkers) ? source.Biomarkers.filter(panel => panel && typeof panel === 'object' && !Array.isArray(panel)) : [];
-        const dated = panels.map((panel, index) => ({ panel, index, date: explicitDate(panel.Date) }))
+        const dated = panels.map((panel, index) => ({ panel, index, date: window.biomarkerTestDay(panel.Date) }))
             .filter(item => item.date).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.index - b.index);
         const dob = source.DateOfBirth;
         const age = dob ? (Date.parse(catalog.asOf + 'T00:00:00Z') - Date.UTC(dob.Year, dob.Month - 1, dob.Day)) / 86400000 / 365.2425 : null;

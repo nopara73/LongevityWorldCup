@@ -470,7 +470,35 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
     {
         await using var context = await ContextAsync();
         var page = await FixtureAsync(context);
-        await page.EvaluateAsync("() => { document.styleSheets[0].insertRule('#hover:hover { background: rgb(255,0,0) }'); LwcTouch.refresh(); }");
+        var checks = await page.EvaluateAsync<bool[]>("""
+            async () => {
+                const frame = () => new Promise(requestAnimationFrame);
+                await frame();
+                const sheet = document.styleSheets[0], rules = sheet.cssRules;
+                let scans = 0;
+                Object.defineProperty(sheet, 'cssRules', { configurable: true, get() { scans++; return rules; } });
+                window.dispatchEvent(new Event('resize'));
+                await frame();
+
+                // Adding or replacing one style should only visit its own rules.
+                const late = document.createElement('style');
+                late.textContent = '#hover:hover { color: lime }';
+                document.head.append(late);
+                await frame();
+                late.textContent = '#hover:hover { color: orange }';
+                await frame();
+                const muted = !late.sheet.cssRules[0].selectorText.includes(':hover');
+                delete sheet.cssRules;
+
+                // A resize queued first must still allow an explicit refresh to see new rules.
+                sheet.insertRule('#hover:hover { background: rgb(255,0,0) }');
+                window.dispatchEvent(new Event('resize'));
+                LwcTouch.refresh();
+                await frame();
+                return [scans === 0, muted];
+            }
+            """);
+        Assert.All(checks, Assert.True);
         await page.Locator("#hover").TapAsync();
         await Expect(page.Locator("html")).ToHaveAttributeAsync("data-lwc-touch", "touch");
         await Expect(page.Locator("#hover")).Not.ToHaveCSSAsync("background-color", "rgb(255, 0, 0)");

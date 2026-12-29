@@ -3,11 +3,6 @@
    motion. Flag teams add the face hand-off and contribution bars. Colours come
    only from the existing --lwc-* tokens. */
 
-/* Keep the focus ring clear of the scrollport edge. */
-:where(details > summary, details[open] a, details[open] [tabindex], .age-clock-switch [role=tab]) {
-    scroll-margin-block-end: 8px;
-}
-
 /* ------------------------------------------------------------ shared marker */
 /* Plain summaries (play requirements, challenge archives) get the drawn chevron
    used by the flag board instead of the browser triangle. Components with

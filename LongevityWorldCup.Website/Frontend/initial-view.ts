@@ -4,7 +4,8 @@ interface InitialViewApi {
     hold(): void;
     fail(): void;
     reload(): void;
-    run(initialize: () => void | Promise<void>): void;
+    cameFrom(path: string | null): boolean;
+    run(initialize: () => void | Promise<void>): Promise<void>;
 }
 
 interface Window {
@@ -123,18 +124,23 @@ interface Window {
         });
     }
 
-    function run(initialize: () => void | Promise<void>): void {
+    async function run(initialize: () => void | Promise<void>): Promise<void> {
+        // The shared head waits for the DOM and the page's imports. Internal
+        // tools without that head already run from their own DOM listener.
+        if (window.pageReady && !await window.pageReady) {
+            // Fresh calculators have no stored content to hide at startup.
+            if (!documentRoot.hasAttribute('data-initial-view')) prepare();
+            fail();
+            return;
+        }
         document.querySelectorAll<HTMLElement>('.initial-view-main').forEach(view => {
             view.setAttribute('aria-busy', 'true');
         });
-        const onFailure = (error: unknown): void => {
+        try {
+            await initialize();
+        } catch (error) {
             console.error('Unable to initialize this view:', error);
             fail();
-        };
-        try {
-            Promise.resolve(initialize()).catch(onFailure);
-        } catch (error) {
-            onFailure(error);
         }
     }
 
@@ -144,5 +150,16 @@ interface Window {
         if (documentRoot.dataset.initialView === 'failed') fail();
     }, { once: true });
 
-    window.LwcInitialView = { prepare, complete, hold, fail, reload, run };
+    // A loading view can return immediately to its actual source. Use only
+    // same-origin history, never a saved address as a new destination.
+    function cameFrom(path: string | null): boolean {
+        if (!path?.startsWith('/')) return false;
+        const navigation = window.navigation;
+        const previous = navigation?.entries().find(entry =>
+            entry.index === (navigation.currentEntry?.index ?? 0) - 1);
+        const url = navigation ? previous?.url : history.length > 1 ? document.referrer : '';
+        return url === location.origin + path;
+    }
+
+    window.LwcInitialView = { prepare, complete, hold, fail, reload, cameFrom, run };
 })();

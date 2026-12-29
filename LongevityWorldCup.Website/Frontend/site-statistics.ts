@@ -391,7 +391,7 @@
         selectedSession: null,
         selectedLabel: "all events"
     };
-    let loadGeneration = 0;
+    let activeLoad: AbortController | undefined;
     let statusVersion = 0;
     let dashboardLoadState: DashboardLoadState = "loading";
     let trafficChartObserver: ResizeObserver | null = null;
@@ -619,10 +619,27 @@
             history.replaceState(history.state, "", target);
     }
 
+    // Reports and exports share a single dashboard. Stop the previous read
+    // so a stale window does not hold up the next query on the server.
+    function beginLoad(): AbortController {
+        activeLoad?.abort();
+        activeLoad = new AbortController();
+        return activeLoad;
+    }
+
+    async function readDashboardJson<T>(url: string, signal: AbortSignal): Promise<T> {
+        const response = await fetch(url, { headers: { "Accept": "application/json" }, signal });
+        signal.throwIfAborted();
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.json() as T;
+    }
+
     async function loadDashboard(): Promise<void> {
-        const generation = ++loadGeneration;
-        const requestedTab = state.tab;
-        const loadCompleteDiagnostics = requestedTab !== trafficOverviewTab;
+        const load = beginLoad();
+        const loadCompleteDiagnostics = state.tab !== trafficOverviewTab;
+        // Switching back to diagnostics mid-refresh must not reuse the
+        // previous filters' complete windows for a sampled overview.
+        if (!loadCompleteDiagnostics) state.diagnosticWindowsLoaded = false;
         setDashboardLoadState("loading");
         setStatus("Loading redacted analytics...");
         const params = new URLSearchParams({
@@ -634,10 +651,8 @@
         });
 
         try {
-            const response = await fetch(`/api/site-statistics/dashboard?${params.toString()}`, { headers: { "Accept": "application/json" } });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const payload = await response.json() as DashboardPayload;
-            if (generation !== loadGeneration) return;
+            const payload = await readDashboardJson<DashboardPayload>(`/api/site-statistics/dashboard?${params.toString()}`, load.signal);
+            if (load.signal.aborted) return;
 
             const filters = payload.filters || null;
             const initialEvents = Array.isArray(payload.events) ? payload.events.map(normalizeEvent) : [];
@@ -648,16 +663,16 @@
             if (loadCompleteDiagnostics) {
                 setStatus(`Loading the complete ${selectedRangeLabel()} diagnostic windows...`);
                 [events, previousEvents] = await Promise.all([
-                    loadCompleteEventWindow(initialEvents, payload.eventsPage, filters, false, generation),
-                    loadCompleteEventWindow(initialPreviousEvents, payload.previousEventsPage, filters, true, generation)
+                    loadCompleteEventWindow(initialEvents, payload.eventsPage, filters, false, load.signal),
+                    loadCompleteEventWindow(initialPreviousEvents, payload.previousEventsPage, filters, true, load.signal)
                 ]);
-                if (generation !== loadGeneration) return;
+                if (load.signal.aborted) return;
             }
 
             await travel(() => {
                 // A view transition paints asynchronously. A newer filter request
                 // must keep its loading state until its own response is painted.
-                if (generation !== loadGeneration) return;
+                if (load.signal.aborted) return;
                 const morph = captureMorph();
                 state.events = events;
                 state.previousEvents = previousEvents;
@@ -679,7 +694,9 @@
                 playMorph(morph);
             });
         } catch (error) {
-            if (generation !== loadGeneration) return;
+            if (load.signal.aborted) return;
+            // The other diagnostic window may still be paging after one failed.
+            load.abort();
             state.events = [];
             state.defaultEvents = [];
             state.previousEvents = [];
@@ -704,14 +721,17 @@
         initialPage: DashboardEventPage | null | undefined,
         filters: DashboardFilters | null,
         previous: boolean,
-        generation: number): Promise<DashboardEvent[]> {
+        signal: AbortSignal): Promise<DashboardEvent[]> {
+        if (!hasMoreEvents(initialPage)) return initialEvents;
         const events = initialEvents.slice();
+        const requested = new Set<string>();
         let page = initialPage || null;
         let cursor = page && page.nextCursor;
         while (hasMoreEvents(page)) {
             if (!filters || !cursor)
                 throw new Error("The dashboard returned an incomplete event window without a continuation cursor.");
 
+            requested.add(cursor);
             const fromUtc = previous ? filters.previousFromUtc : filters.fromUtc;
             const toUtc = previous ? filters.previousToUtc : filters.toUtc;
             if (!fromUtc || !toUtc)
@@ -726,16 +746,14 @@
                 limit: String(diagnosticEventLimit),
                 cursor
             });
-            const response = await fetch(`/api/site-statistics/dashboard/events?${params.toString()}`, { headers: { "Accept": "application/json" } });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const payload = await response.json() as DashboardEventsPagePayload;
-            if (generation !== loadGeneration) return [];
+            const payload = await readDashboardJson<DashboardEventsPagePayload>(`/api/site-statistics/dashboard/events?${params.toString()}`, signal);
+            signal.throwIfAborted();
 
             const nextEvents = Array.isArray(payload.events) ? payload.events.map(normalizeEvent) : [];
             events.push(...nextEvents);
             page = payload.page || null;
             const nextCursor = page && page.nextCursor;
-            if (hasMoreEvents(page) && (!nextEvents.length || !nextCursor || nextCursor === cursor))
+            if (hasMoreEvents(page) && (!nextEvents.length || !nextCursor || requested.has(nextCursor)))
                 throw new Error("Dashboard event pagination did not advance.");
             cursor = nextCursor;
         }
@@ -755,6 +773,9 @@
     }
 
     function setDashboardLoadState(loadState: DashboardLoadState): void {
+        // A transition can defer its paint beyond the fetch. Keep it
+        // cancellable until that paint actually settles the dashboard.
+        if (loadState !== "loading") activeLoad = undefined;
         dashboardLoadState = loadState;
         (el("statsExport") as HTMLButtonElement).disabled = loadState !== "ready";
         document.querySelector(".stats-page")?.setAttribute("aria-busy", String(loadState === "loading"));
@@ -769,6 +790,16 @@
         renderTabs();
         renderPageMode();
         renderTrafficOverview();
+        decisionEvidence.clear();
+        if (state.tab === trafficOverviewTab) {
+            // Drop the previous drilldown and its event handlers. Rebuild the
+            // diagnostic panels only when the reader opens them again.
+            updateContent(el("eventSamples"), "");
+            updateContent(el("sessionTimeline"), "");
+            if (state.selectedSession) releaseMissingSession(selectedEvents());
+            updateUrl();
+            return;
+        }
         renderDataQuality();
         renderDecisionLayer();
         renderOutcomeStrip();
@@ -1222,7 +1253,6 @@
     }
 
     function renderDecisionLayer(): void {
-        decisionEvidence.clear();
         const active = decisionScopeEvents(defaultEvents());
         const previous = decisionScopeEvents(defaultPreviousEvents());
         const segments = buildSegmentRows(active, previous);
@@ -1477,18 +1507,23 @@
     }
 
     function frictionInsights(active: DashboardEvent[], previous: DashboardEvent[]): DecisionInsight[] {
-        const grouped = groupBy(frictionEvents(active), e => JSON.stringify(["friction", e.flow || "site", e.eventName, frictionStep(e)]));
-        return Array.from(grouped.entries()).map(([key, items]) => {
+        const byFlow = (e: DashboardEvent) => e.flow || "site";
+        const byStep = (e: DashboardEvent) => JSON.stringify(["friction", byFlow(e), e.eventName, frictionStep(e)]);
+        const repeated = Array.from(groupBy(frictionEvents(active), byStep)).filter(([, events]) => events.length >= 2);
+        if (!repeated.length) return [];
+
+        const flowSessions = sessionCountsBy(active, byFlow);
+        const priorFlows = sessionCountsBy(previous, byFlow);
+        const priorSteps = sessionCountsBy(frictionEvents(previous), byStep);
+        return repeated.map(([key, items]) => {
             const first = items[0]!;
-            const flow = first.flow || "site";
+            const flow = byFlow(first);
             const eventName = first.eventName;
             const step = frictionStep(first);
             const affected = uniqueSessions(items);
-            const flowSessions = uniqueSessions(active.filter(e => (e.flow || "site") === flow)) || uniqueSessions(active);
-            const matchingPrevious = frictionEvents(previous).filter(e => (e.flow || "site") === flow && e.eventName === eventName && frictionStep(e) === step);
-            const previousAffected = uniqueSessions(matchingPrevious);
-            const previousFlowSessions = uniqueSessions(previous.filter(e => (e.flow || "site") === flow));
-            const activeRate = affected / Math.max(1, flowSessions);
+            const previousAffected = priorSteps.get(key) ?? 0;
+            const previousFlowSessions = priorFlows.get(flow) ?? 0;
+            const activeRate = affected / flowSessions.get(flow)!;
             const previousRate = previousFlowSessions ? previousAffected / previousFlowSessions : null;
             const trend = trendPhrase(activeRate, previousRate, true);
             return {
@@ -1505,7 +1540,7 @@
                 score: 32 + affected * 14 + Math.min(items.length, affected * 4) * 2 + flowPriority(flow) + trendScore(trend),
                 events: items
             };
-        }).filter(item => item.events.length >= 2 || uniqueSessions(item.events) >= 2);
+        });
     }
 
     function continuationInsights(active: DashboardEvent[], previous: DashboardEvent[]): DecisionInsight[] {
@@ -1653,13 +1688,14 @@
         const rows: SegmentRow[] = [];
         dimensions.forEach(([dimension, picker]) => {
             const grouped = groupBy(active, picker);
+            // Classifying the prior window as new/returning would require a third window.
+            const priorGroups = dimension === "session" ? null : groupBy(previous, picker);
             grouped.forEach((events, segment) => {
                 const sessions = uniqueSessions(events);
                 if (sessions < 2) return;
                 const affected = uniqueSessions(frictionEvents(events));
                 const rate = affected / sessions;
-                // Classifying the prior window as new/returning would require a third window.
-                const previousMatching = dimension === "session" ? [] : previous.filter(e => picker(e) === segment);
+                const previousMatching = priorGroups?.get(segment) ?? [];
                 const previousSessionCount = uniqueSessions(previousMatching);
                 const previousRate = previousSessionCount ? frictionSessionRate(previousMatching) : null;
                 const delta = rate - overallRate;
@@ -1795,15 +1831,32 @@
         } };
     }
 
-    // The evidence opens below the lists, so bring the whole panel up under the
-    // stuck bar rather than leaving only its heading peeking at the bottom edge.
-    function revealDrilldown(): void {
+    function stickyBarBottom(): number {
         const bar = window.matchMedia("(max-width: 900px)").matches
             ? el("statsTabs")
             : document.querySelector<HTMLElement>(".stats-header");
         // Where the bar will rest once it sticks, wherever it sits right now.
-        const cover = bar ? (parseFloat(getComputedStyle(bar).top) || 0) + bar.getBoundingClientRect().height : 0;
-        const offset = el("drilldownPanel").getBoundingClientRect().top - cover - 12;
+        return bar ? (parseFloat(getComputedStyle(bar).top) || 0) + bar.getBoundingClientRect().height : 0;
+    }
+
+    // Browser focus scrolling doesn't account for the sticky tabs on Shift+Tab.
+    function revealTableFocus(): void {
+        const target = document.activeElement;
+        if (!target?.closest(".table-scroll, .ai-table-scroll, .mcp-table") || !target.matches(":focus-visible")) return;
+        requestAnimationFrame(() => {
+            if (document.activeElement !== target) return;
+            const box = target.getBoundingClientRect();
+            const top = stickyBarBottom() + 8;
+            const bottom = window.innerHeight - 8;
+            const offset = box.top < top || box.height > bottom - top ? box.top - top : Math.max(0, box.bottom - bottom);
+            if (Math.abs(offset) > 1) window.scrollBy({ top: offset, behavior: "instant" });
+        });
+    }
+
+    // The evidence opens below the lists, so bring the whole panel up under the
+    // stuck bar rather than leaving only its heading peeking at the bottom edge.
+    function revealDrilldown(): void {
+        const offset = el("drilldownPanel").getBoundingClientRect().top - stickyBarBottom() - 12;
         // A short trip glides so the reader sees where the evidence lives; a long one
         // (phones stack every list above it) jumps instead of scrolling for a second.
         const glide = feelMotion() && Math.abs(offset) <= window.innerHeight * 2;
@@ -2026,6 +2079,8 @@
             update();
         }
         window.addEventListener("resize", placeTabIndicator, { passive: true });
+        window.addEventListener("resize", revealTableFocus);
+        page?.addEventListener("focusin", revealTableFocus);
         const decisions = el("decisionGrid");
         decisions.addEventListener("pointerover", event => showInsightPair(event.target));
         decisions.addEventListener("pointerdown", event => showInsightPair(event.target));
@@ -2312,6 +2367,12 @@
         ].join(""));
     }
 
+    function releaseMissingSession(selected: DashboardEvent[]): void {
+        if (dashboardLoadState === "ready" && state.currentWindowComplete && state.selectedSession &&
+            !selected.some(event => event.sessionHash === state.selectedSession))
+            state.selectedSession = null;
+    }
+
     function renderDrilldown(explicitEvents?: DashboardEvent[]): void {
         const action = selectedDecision ? decisionEvidence.get(selectedDecision) : undefined;
         if (action) state.selectedLabel = action.label;
@@ -2322,30 +2383,28 @@
         }
         // A sample focuses the timeline and export, but the other samples stay selectable.
         const selected = explicitEvents || action?.events || selectedEvents();
-        if (dashboardLoadState === "ready" && state.currentWindowComplete && state.selectedSession &&
-            !selected.some(event => event.sessionHash === state.selectedSession))
-            state.selectedSession = null;
+        releaseMissingSession(selected);
         const session = state.selectedSession || selected[0]?.sessionHash;
         el("drilldownTitle").textContent = state.selectedLabel || "Drilldown";
         const flow = state.tab === onboardingDiagnosticsTab && !action ? state.selectedFlow : state.flow;
         el("drilldownBreadcrumb").textContent = [state.tab, flow === "all" ? "" : flowLabel(flow), state.selectedLabel || "all events"]
             .filter(Boolean).join(" / ");
-        renderSummary(selected);
-        renderSamples(selected);
+        const bursts = collapseEventBursts(selected);
+        renderSummary(selected, bursts);
+        renderSamples(selected, bursts);
         renderTimeline(session, action?.events ?? state.events);
         updateUrl();
     }
 
-    function renderSummary(events: DashboardEvent[]): void {
-        const sessions = new Set(events.map(e => e.sessionHash)).size;
+    function renderSummary(events: DashboardEvent[], bursts: BurstGroup[]): void {
         const failures = frictionEvents(events).length;
         const median = medianDuration(events);
         const quality = dataQualityStats(events, []);
-        const burstCount = collapseEventBursts(events).filter(group => group.count > 1).length;
+        const burstCount = bursts.filter(group => group.count > 1).length;
         updateContent(el("drilldownSummary"), `
             <div class="summary-grid">
                 ${summaryItem("Events", events.length)}
-                ${summaryItem("Sessions", sessions)}
+                ${summaryItem("Sessions", quality.sessions)}
                 ${summaryItem("Friction", failures)}
                 ${summaryItem("Median duration", median)}
                 ${summaryItem("Top source", mostCommon(events.map(acquisitionSource)))}
@@ -2359,9 +2418,9 @@
         `);
     }
 
-    function renderSamples(events: DashboardEvent[]): void {
+    function renderSamples(events: DashboardEvent[], bursts: BurstGroup[]): void {
         const host = el("eventSamples");
-        const rows = collapseEventBursts(events).sort((a, b) => b.lastTime - a.lastTime).slice(0, 50);
+        const rows = bursts.sort((a, b) => b.lastTime - a.lastTime).slice(0, 50);
         renderDiagnosticButtons(host, rows.map(group => ({
             key: group.key, session: group.sessionHash, className: `sample-row${state.selectedSession === group.sessionHash ? " active" : ""}`,
             html: `
@@ -2513,14 +2572,17 @@
         previousEvents: number;
         previousSessions: number;
     } {
-        const sessionGroups = Array.from(groupBy(events, e => e.sessionHash).values());
-        const sessionCounts = sessionGroups.map(items => items.length);
-        const topSessionEvents = sessionCounts.length ? Math.max(...sessionCounts) : 0;
-        const noisySessions = sessionGroups.filter(isNoisySession).length;
+        const sessionGroups = groupBy(events, e => e.sessionHash);
+        let topSessionEvents = 0;
+        let noisySessions = 0;
+        for (const items of sessionGroups.values()) {
+            topSessionEvents = Math.max(topSessionEvents, items.length);
+            if (isNoisySession(items)) noisySessions++;
+        }
         return {
             events: events.length,
-            sessions: sessionGroups.length,
-            cleanSessions: Math.max(0, sessionGroups.length - noisySessions),
+            sessions: sessionGroups.size,
+            cleanSessions: sessionGroups.size - noisySessions,
             noisySessions,
             topSessionEvents,
             topSessionShare: events.length ? topSessionEvents / events.length : 0,
@@ -2531,12 +2593,16 @@
 
     function isNoisySession(events: DashboardEvent[]): boolean {
         if (events.length < 20) return false;
-        const bursts = collapseEventBursts(events);
-        const largestBurst = bursts.length ? Math.max(...bursts.map(group => group.count)) : 0;
-        const pageViews = events.filter(isPageViewEvent).length;
-        return largestBurst >= 20 ||
-            (events.length >= 40 && largestBurst / events.length >= 0.6) ||
-            (pageViews >= 20 && pageViews / events.length >= 0.6);
+        const counts = new Map<string, number>();
+        let pageViews = 0;
+        for (const event of events) {
+            const key = burstSignature(event);
+            const count = (counts.get(key) ?? 0) + (event.collapsedCount || 1);
+            if (count >= 20) return true;
+            counts.set(key, count);
+            if (isPageViewEvent(event)) pageViews++;
+        }
+        return pageViews >= 20 && pageViews / events.length >= 0.6;
     }
 
     function isPageViewEvent(event: DashboardEvent): boolean {
@@ -3364,9 +3430,12 @@
     }
 
     function medianDuration(events: DashboardEvent[]): string {
-        const values = events.map(e => Number(e.durationMs)).filter(Number.isFinite).sort((a, b) => a - b);
+        const values = events.map(e => e.durationMs)
+            .filter((value): value is number => Number.isFinite(value))
+            .sort((a, b) => a - b);
         if (!values.length) return "-";
-        return ms(values[Math.floor(values.length / 2)] ?? 0);
+        const middle = Math.floor(values.length / 2);
+        return ms(values.length % 2 ? values[middle] : (values[middle - 1]! + values[middle]!) / 2);
     }
 
     function percent(value: number, total: number): string {
@@ -3394,6 +3463,10 @@
         const date = new Date(`${value}T00:00:00Z`);
         if (Number.isNaN(date.getTime())) return value || "-";
         return date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+    }
+
+    function sessionCountsBy(events: DashboardEvent[], key: (event: DashboardEvent) => string): Map<string, number> {
+        return new Map(Array.from(groupBy(events, key), ([label, items]) => [label, uniqueSessions(items)]));
     }
 
     function uniqueSessions(items: DashboardEvent[]): number {
@@ -3442,7 +3515,7 @@
     async function exportCsv(): Promise<void> {
         if (dashboardLoadState !== "ready") return;
         if (!state.currentWindowComplete) {
-            const generation = ++loadGeneration;
+            const load = beginLoad();
             setDashboardLoadState("loading");
             setStatus(`Loading the complete ${selectedRangeLabel()} event window for export...`);
             try {
@@ -3451,15 +3524,15 @@
                     state.eventsPage,
                     state.filters,
                     false,
-                    generation);
-                if (generation !== loadGeneration) return;
+                    load.signal);
+                if (load.signal.aborted) return;
                 state.events = events;
                 state.defaultEvents = collapseRepeatedPageViewBursts(events);
                 state.currentWindowComplete = true;
                 state.eventsPage = { hasMore: false, nextCursor: null };
                 setDashboardLoadState("ready");
             } catch (error) {
-                if (generation !== loadGeneration) return;
+                if (load.signal.aborted) return;
                 setDashboardLoadState("ready");
                 setStatus(`The complete event window could not be exported: ${errorMessage(error)}.`, true);
                 return;

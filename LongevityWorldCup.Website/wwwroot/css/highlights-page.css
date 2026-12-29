@@ -2,6 +2,12 @@
     display: none !important;
 }
 
+/* The timeline keeps the story under the pinned date in view. Letting the
+   browser anchor a different row or the footer can undo a calendar jump. */
+html {
+    overflow-anchor: none;
+}
+
 /* The Highlights page is one card: the title band and the feed share
    a column, an edge and the board's pale head strip, and the feed below
    reads as a timeline whose events are grouped by day. */
@@ -1327,8 +1333,10 @@ main.event-board-page {
 .event-pulse-drop[hidden] { display: none; }
 /* On short screens leave the full seven-day column and year controls side by side. */
 @media (max-height: 380px) and (min-width: 460px) {
-    .event-pulse-drop { padding-block: 4px; }
-    .event-pulse-drop .event-pulse { flex-direction: row; align-items: center; }
+    .event-pulse-drop { display: flex; flex-direction: column; padding-block: 0; }
+    /* Give up the outer spacing before scrolling the seven weekdays. */
+    .event-pulse-drop::before, .event-pulse-drop::after { content: ''; height: 4px; }
+    .event-pulse-drop .event-pulse { flex: none; flex-direction: row; align-items: center; }
     .event-pulse-drop .event-pulse-grid { min-width: 0; }
     .event-pulse-drop .event-pulse-years {
         max-width: 35%;
@@ -1337,7 +1345,7 @@ main.event-board-page {
     }
 }
 @media (min-width: 1280px) {
-    .event-pulse-drop { display: none; }
+    .event-pulse-drop:not(:focus-within) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
     .event-board-page .events-board tbody tr.events-month-row:is(.is-pinned, :focus-within) .events-month-calendar,
@@ -1393,12 +1401,18 @@ main.event-board-page { position: relative; }
     min-width: 0;
     container-type: inline-size;
 }
-.event-pulse-rail, .event-pulse-slot[hidden], .event-pulse[hidden], .event-pulse-year[hidden] { display: none; }
+/* The browser can drop focus before the resize handler moves the calendar. */
+@media (width < 1280px) {
+    .event-pulse-rail:not(:focus-within) { display: none; }
+}
+.event-pulse-slot[hidden], .event-pulse[hidden], .event-pulse-year[hidden] { display: none; }
 .event-pulse,
 :is(.event-pulse-slot, .event-pulse-rail)[data-waiting]::before {
     --pulse-step: clamp(14px, calc((var(--pulse-width, 100cqi) - 14px) / 53), 17px);
     --pulse-mark: calc(var(--pulse-step) - 3px);
     --pulse-years: 30px;
+    --pulse-month-size: min(var(--lwc-type-xs, .75rem), max(12px, var(--pulse-step) * .75));
+    --pulse-label-height: calc(var(--pulse-month-size) * 1.2 + 4px);
     --event-pulse-month: color-mix(in srgb, var(--lwc-border-strong) 70%, transparent);
     box-sizing: border-box;
     border: 1px solid var(--lwc-border);
@@ -1408,8 +1422,8 @@ main.event-board-page { position: relative; }
 :is(.event-pulse-slot, .event-pulse-rail)[data-waiting]::before {
     content: '';
     display: block;
-    height: calc(7 * var(--pulse-step) + var(--pulse-years) + 20px);
-    padding: 6px 6px calc(var(--pulse-years) + 12px);
+    height: calc(7 * var(--pulse-step) + var(--pulse-label-height) + var(--pulse-years) + 20px);
+    padding: calc(6px + var(--pulse-label-height)) 6px calc(var(--pulse-years) + 12px);
     background:
         repeating-linear-gradient(90deg, transparent 0 var(--pulse-mark), var(--lwc-surface) 0 var(--pulse-step)) content-box,
         repeating-linear-gradient(transparent 0 var(--pulse-mark), var(--lwc-surface) 0 var(--pulse-step)) content-box,
@@ -1550,7 +1564,7 @@ main.event-board-page { position: relative; }
     .event-board-heading,
     .event-board-page .events-board,
     .event-board-page .options-container { margin-inline: 0 auto; }
-    .event-pulse-slot { display: none; }
+    .event-pulse-slot:not(:focus-within) { display: none; }
     .event-pulse-rail {
         display: block;
         position: absolute;
@@ -1563,13 +1577,13 @@ main.event-board-page { position: relative; }
         --pulse-mark: 16px;
         position: sticky;
         top: var(--calendar-top);
-        max-height: var(--calendar-height);
         padding: 3px 1px;
         box-shadow: var(--lwc-shadow-sm);
     }
     .event-pulse-rail[data-waiting]::before { height: var(--calendar-height); padding: 6px; }
     .event-pulse-grid {
         width: 100%;
+        min-height: calc(var(--pulse-step) + 4px);
         margin: 0;
         padding: 2px 0;
         align-items: flex-start;
@@ -1581,8 +1595,119 @@ main.event-board-page { position: relative; }
     .event-pulse-week { flex-direction: row; }
     .event-pulse-cell.is-month-week::after { border-width: 0 0 1px; }
     .event-pulse-cell.is-month-start:not(:first-child)::after { border-width: 0 0 1px 1px; }
-    .event-pulse-years { justify-content: center; padding-top: 3px; border-top: 1px solid var(--lwc-border); }
+    .event-pulse-years {
+        justify-content: center;
+        margin: 3px 3px 0;
+        padding-bottom: 3px;
+        border-bottom: 1px solid var(--lwc-border);
+    }
     .event-pulse .event-pulse-year-button { padding-inline: 5px; }
+}
+
+/* Give the day grid a month scale without moving the days themselves. */
+.event-pulse-week { position: relative; }
+.event-pulse-week::before,
+.event-pulse-year[data-dated]::before {
+    position: absolute;
+    top: 0;
+    inset-inline-start: 2px;
+    color: var(--lwc-muted);
+    font-size: var(--lwc-type-xs, .75rem);
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    pointer-events: none;
+}
+@media (max-width: 1279.98px) {
+    .event-pulse-week { padding-top: var(--pulse-label-height); }
+    .event-pulse-year:not([data-dated]) .event-pulse-week[data-month]::before {
+        content: attr(data-month);
+        top: auto;
+        bottom: calc(7 * var(--pulse-step) + 3px);
+        --month-width: calc(var(--pulse-step) * var(--pulse-month-weeks) - 4px);
+        max-width: var(--month-width);
+        font-size: min(var(--pulse-month-size), max(11px, var(--month-width) / 4.5));
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .event-pulse-week[data-month]:last-child::before { inset-inline: auto 2px; }
+    .event-pulse-week[data-month]:nth-last-child(2)::before { inset-inline: auto calc(2px - var(--pulse-step)); }
+}
+@media (min-width: 601px) and (max-width: 1279.98px) and (pointer: fine) {
+    .event-pulse-year:not([data-dated]) .event-pulse-week[data-compact]::before { content: attr(data-compact); }
+}
+@media (min-width: 1280px) {
+    .event-pulse-week[data-latest] { padding-top: calc(var(--lwc-type-xs, .75rem) * 1.2 + 10px); }
+    .event-pulse-week[data-latest]::before {
+        content: attr(data-latest);
+        top: 5px;
+        max-width: calc(100% - 4px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
+@media (max-height: 380px) {
+    .event-pulse-drop .event-pulse { --pulse-label-height: 0px; }
+    .event-pulse-drop :is(.event-pulse-week, .event-pulse-year)::before { display: none; }
+}
+
+/* A partial year fits its dates alongside the marks. Keep the picker
+   and the feed in place when changing between short and full years. */
+@media (max-width: 1279.98px) {
+    .event-pulse-grid:has(> .event-pulse-year[data-dated]:not([hidden])) { width: 100%; }
+    .event-pulse-slot .event-pulse-grid { margin-inline: auto; }
+    .event-pulse-slot button { scroll-margin-block: calc(var(--site-sticky-height, 3.25rem) + 6px) 6px; }
+    .event-pulse-year[data-dated] { flex: 1 0 auto; justify-content: center; }
+    .event-pulse-year[data-dated]::before {
+        content: attr(data-dated);
+        inset-inline: 3px;
+        top: 3px;
+        text-align: center;
+        font-size: var(--pulse-month-size);
+    }
+    .event-pulse-year[data-dated] .event-pulse-week {
+        flex: 0 1 68px;
+        min-width: max-content;
+        box-sizing: border-box;
+        height: calc(7 * var(--pulse-step) + var(--pulse-label-height));
+        justify-content: center;
+    }
+    .event-pulse-year[data-dated] .event-pulse-cell {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        width: auto;
+        padding-inline: 3px;
+        color: var(--lwc-ink);
+    }
+    .event-pulse-year[data-dated] .event-pulse-cell::before { flex: none; }
+    .event-pulse-year[data-dated] .event-pulse-cell::after {
+        content: attr(data-label);
+        position: static;
+        border: 0;
+        min-width: 2ch;
+        font-size: min(.875rem, max(12px, var(--pulse-step) * .67));
+        text-align: start;
+        line-height: 1.125;
+        white-space: nowrap;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+    }
+    .event-pulse-year[data-dated] .event-pulse-cell[aria-hidden]::after { color: var(--lwc-muted); font-weight: 400; }
+    .event-pulse-year[data-dated] button:is(:hover, :focus-visible) { background: var(--lwc-surface-muted); }
+    .event-pulse-year[data-dated] .event-pulse-week:only-child {
+        flex-basis: auto;
+        padding-block: calc(var(--pulse-label-height) / 2);
+    }
+    .event-pulse-week:only-child .event-pulse-cell.is-outside { display: none; }
+    .event-pulse-week:only-child .event-pulse-cell {
+        flex: 1 0 auto;
+        max-height: 44px;
+        justify-content: start;
+        padding-inline: 12px;
+        gap: 12px;
+    }
 }
 
 /* ===== What happened =====

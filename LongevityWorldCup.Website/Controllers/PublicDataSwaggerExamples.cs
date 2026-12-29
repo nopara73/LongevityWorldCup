@@ -37,7 +37,8 @@ public sealed class PublicDataSwaggerExamples : IOperationFilter
                     are in years, `rank`/`place`/`prevPlace` are one-based, and `sats` is integer satoshis (100,000,000 per BTC).
                     `Relevance` is an editorial weight, not a competition score or sorting key for this feed.
 
-                    **Links:** a public CustomEvent includes its permanent, relative `ArticlePath`. Other events use
+                    A public CustomEvent includes its permanent, relative `ArticlePath`. For Athlete media, link directly
+                    to the publication using `MediaUrl` when present. Other events use
                     `/events?event=` followed by their URL-encoded Id.
 
                     **Artwork:** a CustomEvent can include an optional `Artwork` object with `ImageUrl`, `AltText`, and

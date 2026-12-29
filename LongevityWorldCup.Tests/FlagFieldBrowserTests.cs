@@ -100,6 +100,30 @@ public sealed class FlagFieldBrowserTests(
             await Assertions.Expect(input).ToHaveValueAsync(flag);
             await Assertions.Expect(page.Locator($".lwc-flag-slot .fi-{code}")).ToBeVisibleAsync();
         }
+
+        // One committed change should turn the tile once, even with an IME.
+        var ime = await context.NewCDPSessionAsync(page);
+        await input.SelectTextAsync();
+        await ime.SendAsync("Input.imeSetComposition", new()
+        {
+            ["text"] = "日", ["selectionStart"] = 1, ["selectionEnd"] = 1
+        });
+        await Assertions.Expect(input).ToHaveValueAsync("日");
+        await Assertions.Expect(page.Locator(".lwc-flag-slot .fi-br")).ToBeVisibleAsync();
+        await Assertions.Expect(input).ToHaveAttributeAsync("aria-expanded", "false");
+        await ime.SendAsync("Input.insertText", new() { ["text"] = "Japan" });
+        await Assertions.Expect(page.Locator(".lwc-flag-slot .fi-jp")).ToBeVisibleAsync();
+        await ime.DetachAsync();
+
+        if (path == "/apply")
+        {
+            // The full list starts at Argentina. Jump straight to the other end.
+            await input.FillAsync("");
+            var last = page.Locator("#flag-autocomplete-list .fi-us");
+            await Assertions.Expect(last).ToHaveCSSAsync("background-image", "none");
+            await input.PressAsync("ArrowUp");
+            await Assertions.Expect(last).ToHaveCSSAsync("background-image", new Regex(@"/flags/4x3/us\.svg"));
+        }
     }
 
     [Theory]
@@ -129,6 +153,10 @@ public sealed class FlagFieldBrowserTests(
         await Assertions.Expect(input).ToHaveValueAsync("United Kingdom");
         await Assertions.Expect(input).ToBeFocusedAsync();
         await Assertions.Expect(input).ToHaveAttributeAsync("aria-expanded", "false");
+        // A field restore supersedes the animation immediately, even mid-flight.
+        await input.EvaluateAsync("field => { field.value = 'Japan'; }");
+        Assert.Equal(0, await page.Locator(".lwc-flag-flight, .lwc-flag-input--landed").CountAsync());
+        await Assertions.Expect(page.Locator(".lwc-flag-slot .fi-jp")).ToHaveCountAsync(1);
         await Assertions.Expect(page.Locator(".lwc-flag-flight, .lwc-flag-suggestions--leaving")).ToHaveCountAsync(0);
     }
 
@@ -188,9 +216,10 @@ public sealed class FlagFieldBrowserTests(
         var still = await page.EvaluateAsync<bool>("""
             () => {
                 const row = document.querySelector('#flag-autocomplete-list [aria-selected=true]');
-                return ['.lwc-flag-glider', '.lwc-flag-tile', '.lwc-flag-share'].every(selector =>
+                return ['.autocomplete-item', '.lwc-flag-tile', '.lwc-flag-share'].every(selector =>
                     [...document.querySelectorAll('#flag-autocomplete-list ' + selector)]
                         .every(el => getComputedStyle(el).transitionDuration.split(',').every(t => parseFloat(t) === 0)))
+                    && getComputedStyle(row).boxShadow !== 'none'
                     && getComputedStyle(row.querySelector('.lwc-flag-tile')).transform === 'none';
             }
             """);

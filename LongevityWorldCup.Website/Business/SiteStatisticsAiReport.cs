@@ -10,7 +10,7 @@ public sealed partial class SiteStatisticsService
     {
         using var cmd = sqlite.CreateCommand();
         cmd.CommandText = """
-            SELECT e.AiProvider, s.LandingRoute, e.Referrer, s.FirstUtmSource,
+            SELECT substr(e.Channel, 4), s.LandingRoute, e.Referrer, s.FirstUtmSource,
                    COUNT(*),
                    SUM(e.PageView),
                    MAX(CASE WHEN e.EventName = 'calculator_used' THEN 1 ELSE 0 END),
@@ -21,9 +21,9 @@ public sealed partial class SiteStatisticsService
                    MAX(CASE WHEN e.EventName = 'application_submit_succeeded'
                              AND coalesce(e.SubmissionKind, 'unknown') = 'unknown' THEN 1 ELSE 0 END)
             FROM DashboardTraffic e
-            LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
-            WHERE e.AiProvider IS NOT NULL
-            GROUP BY e.SessionHash;
+            LEFT JOIN SiteStatisticSessions s ON s.rowid = e.SessionKey
+            WHERE substr(e.Channel, 1, 3) = 'ai:'
+            GROUP BY e.SessionKey;
             """;
         var sessions = new List<AiSession>();
         using (var reader = cmd.ExecuteReader())

@@ -61,7 +61,7 @@ public static partial class RedditPost
 
         if (string.IsNullOrWhiteSpace(text)) return null;
         // Keep a relevant existing link; otherwise link the public Event itself.
-        if (item.VisibleOnWebsite && !text.Contains("https://longevityworldcup.com/", StringComparison.OrdinalIgnoreCase))
+        if (item.VisibleOnWebsite && !item.IsAthleteMedia && !text.Contains("https://longevityworldcup.com/", StringComparison.OrdinalIgnoreCase))
             text += "\n\n" + CustomEventSocialComposer.BuildEventUrl(item.Id);
         if (text.Length > MaxTextLength) return null;
 

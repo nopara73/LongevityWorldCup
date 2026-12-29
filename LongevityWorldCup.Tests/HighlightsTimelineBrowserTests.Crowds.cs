@@ -59,6 +59,7 @@ public sealed partial class HighlightsTimelineBrowserTests
                 const shown = [...row.querySelectorAll('.event-crowd > :not(.event-crowd-more, .visually-hidden)')]
                     .filter(face => face.getBoundingClientRect().width > 0);
                 if (shown.length !== faces) issues.push(`${shown.length} faces are shown, not ${faces}`);
+                if (shown[2]?.textContent.trim() !== 'CA') issues.push('the missing portrait does not show initials');
                 for (let i = 1; i < shown.length; i++)
                     if (shown[i].getBoundingClientRect().left >= shown[i - 1].getBoundingClientRect().right) issues.push('the faces do not stand together');
                 const chip = [...row.querySelectorAll('.event-crowd-more > span')].filter(span => span.getBoundingClientRect().width > 0);
@@ -155,6 +156,11 @@ public sealed partial class HighlightsTimelineBrowserTests
             """));
         var first = row.Locator(".event-crowd-face").First;
         await first.ScrollIntoViewIfNeededAsync();
+        // A skipped month can have layout boxes before its children receive taps.
+        await page.WaitForFunctionAsync("""
+            () => document.querySelector('tr.event-crowd-row .event-crowd-face')
+                ?.checkVisibility({ contentVisibilityAuto: true })
+            """);
         Assert.True(await first.EvaluateAsync<bool>("""
             face => {
                 const r = face.getBoundingClientRect();

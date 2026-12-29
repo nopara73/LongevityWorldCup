@@ -44,6 +44,22 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         await Assertions.Expect(panel).ToBeVisibleAsync();
         await owner.PressAsync("Tab");
         await AssertEndSurvivesRefitAsync(panel, () => SetKeyboardViewportAsync(page, height - 64));
+        if (trigger == "#sample")
+        {
+            // Two keyboard updates in a frame can clamp the scroll position
+            // without giving ResizeObserver a different final box to report.
+            var remaining = await panel.EvaluateAsync<double>("""
+                popup => {
+                    const reduced = visualViewport.height;
+                    for (const height of [innerHeight, reduced]) {
+                        Object.defineProperty(visualViewport, 'height', { configurable: true, value: height });
+                        visualViewport.dispatchEvent(new Event('resize'));
+                    }
+                    return popup.scrollHeight - popup.clientHeight - popup.scrollTop;
+                }
+                """);
+            Assert.InRange(remaining, -1, 1);
+        }
         await page.Keyboard.PressAsync("Control+Home");
         await SetKeyboardViewportAsync(page, height - 90);
         Assert.Equal(0, await panel.EvaluateAsync<double>("e => e.scrollTop"));

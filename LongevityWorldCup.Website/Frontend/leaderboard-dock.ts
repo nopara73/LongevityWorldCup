@@ -81,9 +81,10 @@
         }
         rail ??= document.querySelector<HTMLElement>(".lb-rail");
         put(rail, "--lb-dock-height", held ? dockHeight + "px" : "");
-        // The native desktop toolbar is inside the scrollport. Only the
-        // results below it need extra clearance when brought into view.
-        put(board, "--lb-result-clearance", !compact.matches && Number.isFinite(dockAt) ? dockHeight + "px" : "");
+        // On desktop the toolbar can cover a focused filter as well as a result.
+        const clearance = !compact.matches && Number.isFinite(dockAt) ? dockHeight + "px" : "";
+        put(board, "--lb-result-clearance", clearance);
+        put(status, "--lb-result-clearance", clearance);
         syncFocusedResult();
         put(root, "scroll-padding-top", compact.matches && held ? "calc(var(--site-sticky-height, 3.25rem) + " + dockHeight + "px)" : "");
     }
@@ -274,6 +275,9 @@
         if (landing) return;
         landing = requestAnimationFrame(() => {
             landing = 0;
+            // Keyboard removal hands focus to a surviving chip after filtering.
+            // Jumping to the results would bury it under the dock.
+            if (document.activeElement?.matches(".leaderboard-selection-chip:focus-visible")) return;
             const y = window.scrollY;
             // Opening Sort can change the toolbar before its resize callback runs.
             // The compact toolbar still in flow needs its predicted docked height.

@@ -32,7 +32,7 @@ public static class FlagLeaderboard
                 var eligible = members.Where(athlete => Eligible(athlete, clock)).ToArray();
                 var top = Order(eligible, clock).Take(RequiredScorers)
                     .Select(athlete => athlete.Row with { EffectiveAgeReductionYears = athlete.Metric(clock) }).ToArray();
-                return new FlagLeaderboardTeam(group.First().Flag!, top, members.Length, eligible.Length, clock,
+                return new FlagLeaderboardTeam(group.First().Flag!, Array.AsReadOnly(top), members.Length, eligible.Length, clock,
                     top.Sum(row => row.EffectiveAgeReductionYears!.Value), null);
             })
             .Where(team => team.Athletes.Count > 0)
@@ -48,7 +48,7 @@ public static class FlagLeaderboard
             if (i == 0 || teams[i].View != teams[i - 1].View || teams[i].Score != teams[i - 1].Score) rank = i + 1;
             teams[i] = teams[i] with { Rank = rank };
         }
-        return teams;
+        return Array.AsReadOnly(teams);
     }
 
     private static string UltimateClock(PublicAthlete[] members)

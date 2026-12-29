@@ -36,6 +36,24 @@
     }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset'] });
 })();
 
+// Save the outgoing entry before WebKit exposes the next one at pagehide.
+// replaceState during a view transition emits a second navigation while
+// Back or Forward is still in flight. Entry state leaves the route alone.
+window.lwcReadingState = {
+    // Read once, before later edits to the URL reset navigation state.
+    restored: performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
+        ? window.navigation?.currentEntry?.getState() ?? history.state : null,
+    capture(key, read) {
+        window.addEventListener('onpageswap' in window ? 'pageswap' : 'pagehide', () => {
+            const value = read();
+            if (!value) return;
+            const entry = window.navigation?.currentEntry;
+            if (entry) window.navigation.updateCurrentEntry({ state: { ...entry.getState(), [key]: value } });
+            else history.replaceState({ ...history.state, [key]: value }, '');
+        });
+    }
+};
+
 // Linked ranks and Highlights may be ready long after the page becomes
 // interactive. A native fragment scroll is fine, but never pull the reader
 // back to the original destination after they take control.
@@ -149,7 +167,10 @@ function revealPanelItem(panel, active) {
     const bottom = top + panel.clientHeight - 12;
     // At high zoom a tile can be taller than the entire panel. Repeated
     // layout passes must not alternate between its two edges.
-    const delta = item.height > bottom - top ? (item.top + item.bottom - top - bottom) / 2
+    // Start an oversized suggestion at its name, not halfway through its details.
+    const showStart = item.height > panel.clientHeight && active.getAttribute('role') === 'option';
+    const delta = showStart ? item.top - top
+        : item.height > bottom - top ? (item.top + item.bottom - top - bottom) / 2
         : item.top < top ? item.top - top : Math.max(0, item.bottom - bottom);
     if (Math.abs(delta) > 1) panel.scrollBy({ top: delta, behavior: 'instant' });
 }
@@ -232,6 +253,18 @@ for (const element of [mainSiteHeader, stickySiteHeader, mainSiteHeader?.querySe
     if (element) headerResizeObserver.observe(element);
 }
 window.addEventListener('resize', queueHeaderFit);
+// A resize doesn't repeat the browser's focus scroll. Let responsive rows
+// and pinned headings settle, then use their native scroll margins.
+window.addEventListener('resize', () => {
+    const active = document.activeElement;
+    if (!active?.closest('table, [role="table"], .archive-mobile-card, .am-card, .am-lead, .lmx-discussion-video') ||
+        active.closest('dialog, [role="dialog"]') || !active.matches(':focus-visible')) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (document.activeElement === active) {
+            active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
+    }));
+});
 window.addEventListener('pageshow', event => {
     if (event.persisted || restoringHeaderScroll || arrivedFromHistory()) {
         restoringHeaderScroll = true;
@@ -390,11 +423,17 @@ function measureHeaderMotion(banner, bar, play) {
     const menu = mainSiteHeader.querySelector('.site-menu-toggle');
     const compactMenu = stickySiteHeader.querySelector('.site-menu-toggle');
     if (menu && !menu.hidden && compactMenu) fit(menu, menu.getBoundingClientRect(), compactMenu.getBoundingClientRect());
-    if (play) {
-        fit(joinGameBtn, play, targetPlay);
-        const label = joinGameBtn.querySelector('strong');
-        fit(label, label.getBoundingClientRect(), scrolledJoinButton.querySelector('strong').getBoundingClientRect(),
-            play, targetPlay, targetPlay.width / play.width, targetPlay.height / play.height);
+    const fitAction = (control, compact, from, to, selector) => {
+        fit(control, from, to);
+        const label = control.querySelector(selector);
+        fit(label, label.getBoundingClientRect(), compact.querySelector(selector).getBoundingClientRect(),
+            from, to, to.width / from.width, to.height / from.height);
+    };
+    if (play) fitAction(joinGameBtn, scrolledJoinButton, play, targetPlay, 'strong');
+    const standings = mainSiteHeader.querySelector('.home-standings-link');
+    if (standings?.offsetWidth) {
+        const compact = stickySiteHeader.querySelector('.home-standings-link');
+        fitAction(standings, compact, standings.getBoundingClientRect(), compact.getBoundingClientRect(), 'svg');
     }
     for (const { element, prefix, x, y, scaleX, scaleY } of moves) {
         setHeaderProperty(element.style, prefix + 'x', x.toFixed(3) + 'px');
@@ -404,7 +443,6 @@ function measureHeaderMotion(banner, bar, play) {
         setHeaderProperty(element.style, prefix + 'sx', String(scaleX));
         setHeaderProperty(element.style, prefix + 'sy', String(scaleY));
     }
-    if (play) setHeaderProperty(joinGameBtn.style, '--condense-play-ratio', String(targetPlay.width / play.width));
     if (lift) {
         setHeaderProperty(mainSiteHeader.style, '--condense-lift', -lift + 'px');
         setHeaderProperty(mainSiteHeader.style, '--condense-trim', (banner.height - bar.height - lift) + 'px');
@@ -425,6 +463,7 @@ function syncStickyHeaderVisibility(scrollPos, fitted = false) {
         else mainSiteHeader.removeAttribute('aria-hidden');
         if (outgoing.contains(focused)) {
             const selector = focused.matches('.site-menu-toggle') ? '.site-menu-toggle'
+                : focused.matches('.home-standings-link') ? '.home-standings-link'
                 : focused.matches('.join-game') ? '.join-game' : 'a';
             (incoming.querySelector(selector) || incoming.querySelector('a'))?.focus({ preventScroll: true });
         }

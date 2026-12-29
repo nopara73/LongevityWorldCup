@@ -1,22 +1,29 @@
-using System.Globalization;
-using System.Text;
-using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
-public sealed class SlackEventService : IDisposable
+public sealed class SlackEventService : IDisposable, IAsyncDisposable
 {
     private readonly SlackWebhookClient _slack;
     private readonly ILogger<SlackEventService> _log;
     private readonly object _lockObj = new();
-    private readonly List<(EventType Type, string Raw)> _buffer = new();
+    private List<(EventType Type, string Raw)> _buffer = [];
     private Timer? _timer;
-    private readonly TimeSpan _window = TimeSpan.FromSeconds(5);
-    private Dictionary<string, (string Name, int? Rank)> _athDir = new(StringComparer.OrdinalIgnoreCase);
-    private Dictionary<string, (double? ChronoAge, double? LowestPhenoAge, double? LowestBortzAge)> _bio = new(StringComparer.OrdinalIgnoreCase);
-    private Dictionary<string, string> _podcastBySlug = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan Window = TimeSpan.FromSeconds(5);
+    private readonly CancellationTokenSource _stop = new();
+    private Task _pending = Task.CompletedTask;
+    private Task? _shutdown;
+    private sealed record Roster(
+        Func<string, string> Name,
+        Func<string, string?> Episode,
+        Func<string, (double? ChronoAge, double? LowestPhenoAge, double? LowestBortzAge)> Measurements)
+    {
+        public double? ChronoAge(string slug) => Measurements(slug).ChronoAge;
+        public double? PhenoAge(string slug) => Measurements(slug).LowestPhenoAge;
+        public double? BortzAge(string slug) => Measurements(slug).LowestBortzAge;
+    }
+
+    private volatile Roster _roster = new(SocialAthleteDirectory.Empty.DisplayName, _ => null, _ => default);
 
     private readonly AssetVersionProvider? _versions;
 
@@ -27,42 +34,62 @@ public sealed class SlackEventService : IDisposable
         _log = log;
     }
 
+    // Slack uses the unrounded scores, including before the first badge refresh.
+    // Publish them together with the names and links for the same standings.
+    internal void SetDirectory(SocialAthleteDirectory directory, IReadOnlyDictionary<string, PhenoStatsCalculator.Result>? scores)
+    {
+        (double?, double?, double?) Measurements(string slug)
+        {
+            if (scores is null)
+                return (directory.ChronoAge(slug), directory.LowestPhenoAge(slug), directory.LowestBortzAge(slug));
+
+            var stats = scores.GetValueOrDefault(slug);
+            return (stats?.ChronoAge, stats?.LowestPhenoAge, stats?.LowestBortzAge);
+        }
+        string? Episode(string slug) =>
+            directory.Podcast(slug) is { } url && !string.IsNullOrWhiteSpace(url) ? url.Trim() : null;
+
+        lock (_lockObj) _roster = new(directory.DisplayName, Episode, Measurements);
+    }
+
     public void SetAthleteDirectory(IReadOnlyList<(string Slug, string Name, int? CurrentRank)> items)
     {
-        var map = new Dictionary<string, (string Name, int? Rank)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var i in items) map[i.Slug] = (i.Name, i.CurrentRank);
-        lock (_lockObj) _athDir = map;
+        var names = new Dictionary<string, string>(items.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var i in items) names[i.Slug] = i.Name;
+        string Name(string slug) => names.TryGetValue(slug, out var name) && !string.IsNullOrWhiteSpace(name)
+            ? name : SocialAthleteDirectory.Empty.DisplayName(slug);
+
+        lock (_lockObj) _roster = _roster with { Name = Name };
     }
 
     public void SetAthleteBio(IReadOnlyList<(string Slug, double? ChronologicalAge, double? LowestPhenoAge, double? LowestBortzAge)> items)
     {
-        var map = new Dictionary<string, (double? ChronoAge, double? LowestPhenoAge, double? LowestBortzAge)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var i in items) map[i.Slug] = (i.ChronologicalAge, i.LowestPhenoAge, i.LowestBortzAge);
-        lock (_lockObj) _bio = map;
+        var bio = new Dictionary<string, (double?, double?, double?)>(items.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var i in items) bio[i.Slug] = (i.ChronologicalAge, i.LowestPhenoAge, i.LowestBortzAge);
+        lock (_lockObj) _roster = _roster with { Measurements = slug => bio.GetValueOrDefault(slug) };
     }
 
     public void SetEpisodeUrls(IReadOnlyList<(string Slug, string EpisodeUrl)> items)
     {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var urls = new Dictionary<string, string>(items.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var i in items)
-        {
-            if (!string.IsNullOrWhiteSpace(i.EpisodeUrl)) map[i.Slug] = i.EpisodeUrl.Trim();
-        }
-
-        lock (_lockObj) _podcastBySlug = map;
+            if (!string.IsNullOrWhiteSpace(i.EpisodeUrl)) urls[i.Slug] = i.EpisodeUrl.Trim();
+        lock (_lockObj) _roster = _roster with { Episode = slug => urls.GetValueOrDefault(slug) };
     }
 
-    public async Task SendImmediateAsync(EventType type, string rawText)
+    public Task SendImmediateAsync(EventType type, string rawText)
     {
-        try
+        lock (_lockObj)
         {
-            var text = BuildMessage(type, rawText);
-            var artwork = type == EventType.CustomEvent ? CustomEventArtwork.ForLinkedPage(rawText) : null;
-            if (!string.IsNullOrWhiteSpace(text)) await _slack.SendAsync(text, artwork?.PublicUrl(_versions), artwork?.AltText);
-        }
-        catch (Exception ex)
-        {
-            _log.LogError(ex, "Slack immediate send failed for event type {EventType}.", type);
+            ObjectDisposedException.ThrowIf(_shutdown is not null, this);
+            return EnqueueLocked(async ct =>
+            {
+                var text = BuildMessage(type, rawText);
+                if (string.IsNullOrWhiteSpace(text)) return;
+
+                var artwork = type == EventType.CustomEvent ? CustomEventArtwork.ForLinkedPage(rawText) : null;
+                await _slack.SendAsync(text, artwork?.PublicUrl(_versions), artwork?.AltText, ct);
+            });
         }
     }
 
@@ -70,43 +97,60 @@ public sealed class SlackEventService : IDisposable
     {
         lock (_lockObj)
         {
+            ObjectDisposedException.ThrowIf(_shutdown is not null, this);
             _buffer.Add((type, rawText));
             if (_timer is null)
-            {
-                _timer = new Timer(OnTimer, null, _window, Timeout.InfiniteTimeSpan);
-            }
+                _timer = new Timer(OnTimer, _buffer, Window, Timeout.InfiniteTimeSpan);
             else
-            {
-                _timer.Change(_window, Timeout.InfiniteTimeSpan);
-            }
+                _timer.Change(Window, Timeout.InfiniteTimeSpan);
         }
 
         return Task.CompletedTask;
     }
 
-    private void OnTimer(object? _)
+    private void OnTimer(object? state)
     {
-        _ = FlushInternalAsync();
-    }
-
-    private async Task FlushInternalAsync()
-    {
-        List<(EventType Type, string Raw)> toSend;
         lock (_lockObj)
         {
-            if (_buffer.Count == 0)
-            {
-                _timer?.Dispose();
-                _timer = null;
-                return;
-            }
-
-            toSend = new List<(EventType Type, string Raw)>(_buffer);
-            _buffer.Clear();
-            _timer?.Dispose();
-            _timer = null;
+            if (ReferenceEquals(state, _buffer)) FlushLocked();
         }
+    }
 
+    private void FlushLocked()
+    {
+        _timer?.Dispose();
+        _timer = null;
+        if (_buffer.Count == 0) return;
+        var batch = _buffer;
+        _buffer = [];
+        EnqueueLocked(ct => SendBatchAsync(batch, ct));
+    }
+
+    private Task EnqueueLocked(Func<CancellationToken, Task> send)
+    {
+        var previous = _pending;
+        return _pending = SendInOrderAsync();
+
+        async Task SendInOrderAsync()
+        {
+            // Even a synchronously completing handler must run outside the buffer lock.
+            await previous.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            if (_stop.IsCancellationRequested) return;
+
+            try
+            {
+                await send(_stop.Token);
+            }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "Slack Event delivery failed.");
+            }
+        }
+    }
+
+    private async Task SendBatchAsync(List<(EventType Type, string Raw)> toSend, CancellationToken ct)
+    {
         var groups = new Dictionary<string, List<(EventType Type, string Raw)>>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in toSend)
         {
@@ -121,21 +165,10 @@ public sealed class SlackEventService : IDisposable
             list.Add(item);
         }
 
-        Dictionary<string, (double? ChronoAge, double? LowestPhenoAge, double? LowestBortzAge)> bio;
-        Dictionary<string, string> podcastBySlug;
-        lock (_lockObj)
-        {
-            bio = _bio;
-            podcastBySlug = _podcastBySlug;
-        }
-
-        double? GetChrono(string s) => bio.TryGetValue(s, out var v) ? v.ChronoAge : null;
-        double? GetPheno(string s) => bio.TryGetValue(s, out var v) ? v.LowestPhenoAge : null;
-        double? GetBortz(string s) => bio.TryGetValue(s, out var v) ? v.LowestBortzAge : null;
-        string? GetPodcast(string s) => podcastBySlug.TryGetValue(s, out var url) ? url : null;
-
+        var roster = _roster;
         foreach (var kv in groups)
         {
+            ct.ThrowIfCancellationRequested();
             var list = kv.Value;
             if (list.Count == 0) continue;
 
@@ -143,18 +176,19 @@ public sealed class SlackEventService : IDisposable
             if (list.Count == 1)
             {
                 var single = list[0];
-                message = SlackMessageBuilder.ForEventText(single.Type, single.Raw, SlugToNameResolve, getEpisodeUrlForSlug: GetPodcast, getChronoAgeForSlug: GetChrono);
+                message = SlackMessageBuilder.ForEventText(single.Type, single.Raw, roster.Name, roster.Episode, roster.ChronoAge);
             }
             else
             {
-                message = SlackMessageBuilder.ForMergedGroup(list, SlugToNameResolve, GetChrono, GetPheno, GetBortz, GetPodcast);
+                message = SlackMessageBuilder.ForMergedGroup(list, roster.Name, roster.ChronoAge, roster.PhenoAge, roster.BortzAge, roster.Episode);
             }
 
             if (string.IsNullOrWhiteSpace(message)) continue;
             try
             {
-                await _slack.SendAsync(message);
+                await _slack.SendAsync(message, cancellationToken: ct);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception ex)
             {
                 _log.LogError(ex, "Slack buffered send failed for slug {Slug} with {EventCount} event(s).", kv.Key, list.Count);
@@ -164,45 +198,35 @@ public sealed class SlackEventService : IDisposable
 
     internal string BuildMessage(EventType type, string rawText)
     {
-        return SlackMessageBuilder.ForEventText(type, rawText, SlugToNameResolve, getEpisodeUrlForSlug: GetEpisodeUrlForSlug, getChronoAgeForSlug: GetChronoAgeForSlug);
+        var roster = _roster;
+        return SlackMessageBuilder.ForEventText(type, rawText, roster.Name, roster.Episode, roster.ChronoAge);
     }
 
-    private double? GetChronoAgeForSlug(string slug)
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+    public ValueTask DisposeAsync()
     {
         lock (_lockObj)
         {
-            return _bio.TryGetValue(slug, out var v) ? v.ChronoAge : null;
+            if (_shutdown is not null) return new(_shutdown);
+
+            // SlackProcessed was committed before these Events entered the buffer.
+            // Give the last group a chance to reach Slack during a graceful restart.
+            FlushLocked();
+            _stop.CancelAfter(Window);
+            return new(_shutdown = FinishAsync());
         }
     }
 
-    private string? GetEpisodeUrlForSlug(string slug)
+    private async Task FinishAsync()
     {
-        lock (_lockObj)
+        try
         {
-            return _podcastBySlug.TryGetValue(slug, out var url) ? url : null;
+            await _pending.ConfigureAwait(false);
         }
-    }
-
-    private string SlugToNameResolve(string slug)
-    {
-        lock (_lockObj)
+        finally
         {
-            if (_athDir.TryGetValue(slug, out var v) && !string.IsNullOrWhiteSpace(v.Name)) return v.Name;
+            _stop.Dispose();
         }
-
-        var spaced = slug.Replace('_', '-').Replace('-', ' ');
-        return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(spaced);
-    }
-
-    public void Dispose()
-    {
-        lock (_lockObj)
-        {
-            _timer?.Dispose();
-            _timer = null;
-            _buffer.Clear();
-        }
-
-        GC.SuppressFinalize(this);
     }
 }

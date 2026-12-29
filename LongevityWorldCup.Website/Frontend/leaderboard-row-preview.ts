@@ -2,6 +2,7 @@
 function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElement, body: HTMLTableSectionElement): void {
     type PeekAthlete = {
         readonly ultimateRank: number;
+        readonly flag: string;
         readonly chronologicalAge: number;
         readonly bortzRankResult: { readonly bio: number; readonly chrono: number } | null;
         readonly phenoRankResult: { readonly bio: number; readonly chrono: number } | null;
@@ -146,7 +147,16 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             picture.alt = "";
             top.append(picture);
         }
-        top.append(cell("lb-peek-id", cell("lb-peek-rank", rank), cell("lb-peek-name", displayName)));
+        const standing = cell("lb-peek-standing", cell("lb-peek-rank", rank));
+        if (athlete?.flag) {
+            const team = cell("lb-peek-team");
+            team.id = `${peek.id}-team`;
+            team.innerHTML = window.LwcFlags?.renderFlagIcon(athlete.flag) ?? "";
+            team.append(athlete.flag);
+            standing.append(team);
+            top.setAttribute("aria-describedby", team.id);
+        }
+        top.append(cell("lb-peek-id", standing, cell("lb-peek-name", displayName)));
         content.append(top);
         if (metric) {
             const label = improvement ? `${clock} age improvement` : "Age reduction";
@@ -217,6 +227,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         const rowBox = row.getBoundingClientRect();
         const nameBox = (row.querySelector(".athlete-name") ?? row).getBoundingClientRect();
         const x = clientX ?? nameBox.right;
+        const score = clientX === undefined ? null : row.querySelector(".age-reduction")?.getBoundingClientRect();
         // Leave the pointer's column clear to scan vertically in either direction.
         const viewportWidth = document.documentElement.clientWidth;
         const roomRight = viewportWidth - x - 24;
@@ -227,14 +238,26 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         // The full-height measurement can clamp the reader's position before
         // we know how much room remains on the chosen side of the row.
         const scrollTop = peek.scrollTop;
+        peek.classList.remove("is-compact");
         peek.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
         peek.style.maxWidth = "";
         const preferred = peek.offsetWidth;
-        const right = roomRight >= preferred || (roomLeft < preferred && roomRight >= roomLeft);
-        const room = clientX === undefined ? viewportWidth - 24 : right ? roomRight : roomLeft;
+        let right = roomRight >= preferred || (roomLeft < preferred && roomRight >= roomLeft);
+        let room = clientX === undefined ? viewportWidth - 24 : right ? roomRight : roomLeft;
+        // Leave the scores and their heading visible. Use the gap beside the name
+        // if we can do so without narrowing the card by more than 30%.
+        let edge = x;
+        const readable = preferred * .7;
+        if (score && x >= score.left && x <= score.right && score.left - 24 >= readable) {
+            right = false;
+            const label = table.tHead?.querySelector("#leaderboardMetricHeader")?.getBoundingClientRect();
+            edge = Math.max(readable + 24, Math.min(label?.left || score.left, score.left));
+            const gap = edge - nameBox.right - 24;
+            room = gap >= readable ? gap : edge - 24;
+        }
         if (room < preferred) peek.style.maxWidth = `${Math.max(0, room)}px`;
         const width = peek.offsetWidth;
-        const left = Math.max(12, Math.min(viewportWidth - width - 12, right ? x + 12 : x - 12 - width));
+        const left = Math.max(12, Math.min(viewportWidth - width - 12, right ? x + 12 : edge - 12 - width));
         let height = peek.offsetHeight;
         const stickyTop = parseFloat(getComputedStyle(main).getPropertyValue("--site-sticky-height")) || 52;
         const above = rowBox.top - 8 - topEdge;
@@ -246,6 +269,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             placeBelow = height > above && below >= above;
             const space = Math.max(above, below);
             if (space >= 96 && height > space) {
+                peek.classList.add("is-compact");
                 peek.style.maxHeight = space + "px";
                 height = peek.offsetHeight;
             } else if (space < 96 && row.querySelector(".athlete-name:focus-visible")) {
@@ -257,6 +281,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (scrollTop) peek.scrollTop = scrollTop;
         peekRegion.classList.toggle("to-right", right);
         peekRegion.classList.toggle("below", placeBelow);
+        peekRegion.style.setProperty("--peek-bridge", `${x - edge + 8}px`);
         peekRegion.style.left = left + "px";
         peekRegion.style.top = Math.max(topEdge, Math.min(bottomEdge - height, top)) + "px";
     }
@@ -321,6 +346,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     // Only a mouse move should start a dwell and put a card beside its path.
     table.addEventListener("pointermove", event => {
         if (!finePointer.matches || event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
+        if (window.LwcPointer?.isStationary(event)) return;
         const row = event.target.closest<HTMLTableRowElement>(rowSelector);
         // Badges and contact links own their own tooltips. The spaces between them belong to the row.
         if (!row || !rowAvailable(row) || event.target.closest(".badge-class, button, .media-contact-handle, a:not(.athlete-name, .athlete-profile-link)")) {
@@ -382,8 +408,18 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (event.relatedTarget instanceof Element && event.relatedTarget.closest(".leaderboard-fold[hidden]")) return;
         if (returningToBoard || !(event.target instanceof Element) || !event.target.matches(".athlete-name:focus-visible")
             || document.documentElement.dataset["lwcInput"] === "touch") return;
-        const row = event.target.closest<HTMLTableRowElement>(rowSelector);
-        if (row && row !== peekRow) showPeek(row, "keyboard");
+        const name = event.target;
+        const row = name.closest<HTMLTableRowElement>(rowSelector);
+        if (!row || row === peekRow) return;
+        // Arrow navigation focuses the name before scrolling it clear of
+        // the pinned headings. A card placed before that scroll can cover
+        // the new link until the browser delivers the scroll event.
+        const { scrollX, scrollY } = window;
+        queueMicrotask(() => {
+            if (document.activeElement === name && window.scrollX === scrollX && window.scrollY === scrollY) {
+                showPeek(row, "keyboard");
+            }
+        });
     });
     table.addEventListener("focusout", event => { if (!peekRegion.contains(event.relatedTarget as Node | null)) hidePeek(); });
     peekRegion.addEventListener("focusout", event => {

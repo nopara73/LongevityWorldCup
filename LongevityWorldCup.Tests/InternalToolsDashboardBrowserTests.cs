@@ -144,6 +144,37 @@ public sealed class InternalToolsDashboardBrowserTests(
         await Assertions.Expect(page.Locator("#eventContentPreview")).ToHaveTextAsync("Thanks Ben");
     }
 
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1440)]
+    public async Task Designer_MentionKeepsTheDraftLineAboveTheKeyboard(int width)
+    {
+        await using var context = await NewContextAsync(width, ColorScheme.Dark);
+        var page = await context.NewPageAsync();
+        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            Json = Enumerable.Range(1, 8).Select(i => new { AthleteSlug = $"team-{i}", Name = $"Athlete {i}" })
+        }));
+        await page.GotoAsync(Designer);
+        var editor = page.Locator("#contentInput");
+        await editor.FillAsync("Hello [mention](");
+        var last = page.Locator("#mentionSuggestions .mention-option").Last;
+        await last.WaitForAsync();
+        await editor.PressAsync("ArrowUp");
+        await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 310);
+        await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 228, 70);
+        await Assertions.Expect(editor).ToBeFocusedAsync();
+        await Assertions.Expect(editor).ToHaveValueAsync("Hello [mention](");
+        foreach (var item in new[] { editor, last })
+            Assert.True(await item.EvaluateAsync<bool>("""
+                e => {
+                    const box = e.getBoundingClientRect();
+                    return box.top >= visualViewport.offsetTop - 1
+                        && box.bottom <= visualViewport.offsetTop + visualViewport.height + 1;
+                }
+                """), $"Keyboard covers {item}");
+    }
+
     [Fact]
     public async Task Designer_MentionKeyboardSelectionLetsYouContinueWritingAndTabAway()
     {
@@ -332,6 +363,10 @@ public sealed class InternalToolsDashboardBrowserTests(
         Assert.True(await copy.EvaluateAsync<bool>("button => button.isConnected"));
         await Assertions.Expect(mastodon.Locator(".x-text")).ToContainTextAsync("Results today");
         await editor.PressAsync("Shift+ArrowLeft");
+        await page.SetViewportSizeAsync(1440, 390);
+        await Assertions.Expect(editor).ToBeInViewportAsync(new() { Ratio = 1 });
+        await page.SetViewportSizeAsync(844, 390);
+        await PhoneKeyboardTapBrowserTests.AssertAboveKeyboardAsync(editor, height: 164);
         await page.SetViewportSizeAsync(390, 844);
         await Assertions.Expect(editor).ToBeFocusedAsync();
         await Assertions.Expect(editor).ToBeInViewportAsync(new() { Ratio = 1 });

@@ -155,7 +155,7 @@ public sealed class SocialJobIntegrationTests
     public async Task BlueskyDonation_FailedSendRetriesAndCompletesExactlyOnce()
     {
         using var fixture = SocialJobFixture.Create();
-        var time = new AnnouncementTimeProvider(DateTimeOffset.UtcNow);
+        var time = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
         var succeeds = false;
         var writes = new List<JsonObject>();
         var service = fixture.CreateBlueskyService(time, request =>
@@ -236,13 +236,6 @@ public sealed class SocialJobIntegrationTests
             ["uri"] = $"at://did:plc:lwc-test/app.bsky.feed.post/{body["rkey"]!.GetValue<string>()}", ["cid"] = "bafy-post"
         }.ToJsonString())
     };
-
-    private sealed class AnnouncementTimeProvider(DateTimeOffset now) : TimeProvider
-    {
-        private DateTimeOffset _now = now;
-        public override DateTimeOffset GetUtcNow() => _now;
-        public void Advance(TimeSpan duration) => _now += duration;
-    }
 
     [Fact]
     public async Task NostrCustomOnly_PreservesLongTextHumanNamesAndIndependentDestinations()
@@ -1070,13 +1063,13 @@ public sealed class SocialJobIntegrationTests
         var immediateDispatchTriggered = false;
         using var fixture = SocialJobFixture.Create(
             facebookSendSucceeds: true,
-            onFacebookRequest: () =>
+            onFacebookRequest: async () =>
             {
                 if (immediateDispatchTriggered)
                     return;
 
                 immediateDispatchTriggered = true;
-                callbackFixture!.Events.DispatchPendingEvents();
+                await callbackFixture!.Events.DispatchPendingEventsAsync();
             });
         callbackFixture = fixture;
         var eventId = fixture.InsertEvent(
@@ -1096,9 +1089,171 @@ public sealed class SocialJobIntegrationTests
     }
 
     [Fact]
-    public void ScheduledArticleStaysPendingAcrossDeliveryQueuesUntilItIsPublic()
+    public async Task ImmediateDispatch_SchedulesItsOwnWakeupForAFutureArticle()
     {
-        var clock = new AnnouncementTimeProvider(new DateTimeOffset(2030, 1, 1, 8, 0, 0, TimeSpan.Zero));
+        var clock = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var fixture = SocialJobFixture.Create(clock: clock, enableEventDispatch: true,
+            onFacebookRequest: () => { sent.TrySetResult(); return Task.CompletedTask; });
+        var delay = TimeSpan.FromMinutes(5);
+        var events = fixture.Events;
+        events.CreateCustomEvent("Future news", "Read the new article.", clock.GetUtcNow().Add(delay).UtcDateTime,
+            deliveryTargets: new(true, false, false, false, true));
+
+        await events.StartAsync(default);
+        try
+        {
+            events.StartEventDispatch();
+            var alarm = await clock.Scheduled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(delay, alarm.Delay);
+            Assert.Empty(fixture.FacebookRequests);
+            clock.Advance(delay);
+            alarm.Wake();
+            await sent.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            await events.StopAsync(default);
+        }
+        Assert.Single(fixture.FacebookRequests);
+    }
+
+    [Fact]
+    public async Task AthleteMediaStartsQuietlyAndPublishesOneSharedStoryAcrossTheSelectedQueues()
+    {
+        var clock = new ScheduledTimeProvider(new DateTimeOffset(2030, 1, 1, 23, 55, 0, TimeSpan.Zero));
+        using var fixture = SocialJobFixture.Create(clock: clock, enableEventDispatch: true, seedLeaderboardAssets: true);
+        var events = fixture.Events;
+        var active = fixture.Athletes.GetActiveAthleteSlugs();
+        var targets = new CustomEventDeliveryTargets(true, false, true, false, true, SendToBluesky: true);
+        var archive = new AthleteMediaStory("original", "Old interview", "Radio", "listen", "audio", new() { ["max"] = "with" }, "https://example.org/original");
+        events.PublishNextAthleteStory([archive], active, targets);
+        Assert.DoesNotContain(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
+
+        var merged = archive with { Id = "full-interview", FormerIds = [archive.Id] };
+        var article = new AthleteMediaStory("training", "Training", "Magazine", "read", "article", new() { ["max"] = "by" }, "https://example.org/training");
+        var panel = new AthleteMediaStory("panel", "Race day", "Immortal Combat", "watch", "panel",
+            new() { ["max"] = "with", ["benjamin_garden"] = "with" }, "https://www.youtube.com/watch?v=se17uhF1WK8&t=23", new DateOnly(2030, 1, 1));
+        events.PublishNextAthleteStory([article, merged, panel], active, targets);
+        var first = Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
+        Assert.Equal("Max and Benjamin Garden were featured in a new episode of our podcast",
+            CustomEventMarkup.ToPlainText(CustomEventMarkup.SplitTitleAndContent(first.Text).Title));
+        Assert.Contains("[Race day · Immortal Combat]", first.Text);
+        Assert.Equal(panel.Url, CustomEventMarkup.GetSingleHyperlink(first.Text));
+        Assert.Equal(panel.Url, first.MediaUrl);
+        var deliveries = new SocialDeliveryStore(fixture.Database);
+        var queued = Assert.Single(deliveries.GetPending(SocialDeliveryStore.Bluesky, true, clock.GetUtcNow())).Event;
+        Assert.Equal(first.Id, queued.Id);
+        Assert.Equal(panel.Url, queued.MediaUrl);
+        Assert.EndsWith(panel.Url, RedditPost.Build(queued, "", slug => slug)!.Text);
+        Assert.Empty(deliveries.GetPending(SocialDeliveryStore.WebPush, true, clock.GetUtcNow()));
+        await events.DispatchPendingEventsAsync();
+        await events.DispatchPendingEventsAsync();
+        var tweet = JsonNode.Parse(await Assert.Single(fixture.XRequests).Content!.ReadAsStringAsync())!["text"]!.GetValue<string>();
+        Assert.Contains("were featured in a new episode of our podcast", tweet);
+        Assert.EndsWith(panel.Url, tweet);
+        Assert.DoesNotContain("/stories", tweet);
+        Assert.Contains(panel.Url, WebUtility.UrlDecode(await Assert.Single(fixture.FacebookRequests).Content!.ReadAsStringAsync()));
+
+        var edited = panel with { Title = "Race day, revisited", Url = "https://example.org/panel",
+            Format = "interview", Credits = new() { ["max"] = "with" } };
+        events.SyncAthleteMediaAnnouncements([edited], AthleteSlug.ToDisplayName);
+        var updated = Assert.Single(events.PublicFeed.Items, e => e.Id == first.Id);
+        Assert.StartsWith("[mention](max) was featured in a new episode of our podcast\n\n", updated.Text);
+        Assert.Equal(edited.Url, updated.MediaUrl);
+        Assert.DoesNotContain("our podcast", (edited with { Source = "Another show" }).Announcement());
+        await events.DispatchPendingEventsAsync();
+        Assert.Single(fixture.XRequests);
+        Assert.Single(fixture.FacebookRequests);
+        clock.Advance(TimeSpan.FromDays(1) - TimeSpan.FromTicks(1));
+        events.PublishNextAthleteStory([edited, article], active, targets);
+        Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
+        clock.Advance(TimeSpan.FromTicks(1));
+        events.PublishNextAthleteStory([edited, article with { Title = "Training for the mile" }], active, targets);
+        var second = Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent && e.Id != first.Id);
+        Assert.StartsWith("Training for the mile by [mention](max)\n\nMagazine\n", second.Text);
+        Assert.Equal(article.Url, second.MediaUrl);
+        clock.Advance(TimeSpan.FromDays(1));
+        events.PublishNextAthleteStory([merged, edited, article, archive], active, targets);
+        Assert.Equal(2, events.PublicFeed.Items.Count(e => e.Type == EventType.CustomEvent));
+    }
+
+    [Fact]
+    public void OriginalMediaAnnouncementsKeepTheirIdentityAndReceiptsWhenLinksAreRepaired()
+    {
+        using var fixture = SocialJobFixture.Create();
+        const string old = "Interview\n\n[Watch the interview](https://longevityworldcup.com/stories#story/old)";
+        var published = DateTime.UtcNow.AddDays(-1);
+        var id = fixture.InsertEvent(EventType.CustomEvent, old, published);
+        var manual = fixture.InsertEvent(EventType.CustomEvent, old, published.AddSeconds(1));
+        fixture.Database.Run(db =>
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = """
+                ALTER TABLE Events DROP COLUMN MediaStoryId;
+                INSERT INTO AthleteMediaAnnouncements(StoryId,PublishedAtUtc)
+                SELECT 'old', OccurredAt FROM Events WHERE Id = @id;
+                """;
+            cmd.Parameters.AddWithValue("@id", id);
+            cmd.ExecuteNonQuery();
+            EventDataService.InitializeEventSchema(db);
+        });
+
+        var story = new AthleteMediaStory("current", "M. Example — Revised title", "Radio", "listen", "audio",
+            new() { ["max"] = "with" }, "https://example.org/episode?a=1&b=2#start", FormerIds: ["old"]);
+        Assert.Throws<InvalidDataException>(() => (story with { Url = "https://longevityworldcup.com/stories#story/old" }).Announcement());
+        var events = fixture.Events;
+        events.SyncAthleteMediaAnnouncements([story], _ => "M. Example");
+        events.SyncAthleteMediaAnnouncements([story], _ => "M. Example");
+        var repaired = Assert.Single(events.PublicFeed.Items, item => item.Id == id);
+        Assert.Equal(published, repaired.OccurredAtUtc);
+        Assert.Equal(story.Url, repaired.MediaUrl);
+        Assert.StartsWith("[mention](max) — Revised title\n\nRadio\n", repaired.Text);
+        Assert.Equal(old, Assert.Single(events.PublicFeed.Items, item => item.Id == manual).Text);
+        Assert.Equal((1, null), fixture.ReadPlatformState(id, "X"));
+        foreach (var atom in new[] { false, true })
+        {
+            var feed = System.Xml.Linq.XDocument.Parse(System.Text.Encoding.UTF8.GetString(
+                EventSyndication.Build([repaired], slug => slug, atom)));
+            var entry = feed.Descendants().Single(e => e.Name.LocalName == (atom ? "entry" : "item"));
+            var link = entry.Elements().Single(e => e.Name.LocalName == "link");
+            Assert.Equal(story.Url, atom ? link.Attribute("href")!.Value : link.Value);
+            Assert.EndsWith(id, entry.Elements().Single(e => e.Name.LocalName == (atom ? "id" : "guid")).Value);
+        }
+    }
+
+    [Fact]
+    public void AthleteMediaMakesRoomForOlderStoriesAndNeverCatchesUpInABurst()
+    {
+        var clock = new ScheduledTimeProvider(new DateTimeOffset(2030, 1, 1, 8, 0, 0, TimeSpan.Zero));
+        using var fixture = SocialJobFixture.Create(clock: clock, enableEventDispatch: true);
+        var events = fixture.Events;
+        var active = new HashSet<string> { "zhivko_gichev" };
+        void Sync(params AthleteMediaStory[] stories) =>
+            events.PublishNextAthleteStory(stories, active, new(true, false, false, false, false));
+        var story = new AthleteMediaStory("archive", "Endurance", "Radio", "listen", "audio", new() { ["zhivko_gichev"] = "with" }, "https://example.org/archive");
+        Sync(story);
+        var older = story with { Id = "older", Url = "https://example.org/older" };
+        var withdrawn = story with { Id = "withdrawn" };
+        var releases = Enumerable.Range(1, 4).Select(day => story with { Id = $"episode-{day}", Url = $"https://example.org/episode-{day}", Date = new(2030, 1, day) }).ToArray();
+        Sync([older, withdrawn, .. releases]);
+        clock.Advance(TimeSpan.FromDays(1));
+        Sync([older, .. releases]);
+        clock.Advance(TimeSpan.FromDays(1));
+        Sync([older, .. releases]);
+        var published = events.PublicFeed.Items.Where(e => e.Type == EventType.CustomEvent)
+            .OrderBy(e => e.OccurredAtUtc).Select(e => CustomEventMarkup.GetSingleHyperlink(e.Text)!.Split('/').Last());
+        Assert.Equal(["episode-1", "episode-2", "older"], published);
+        clock.Advance(TimeSpan.FromDays(10));
+        Sync([older, .. releases]);
+        Sync([older, .. releases]);
+        Assert.Equal(4, events.PublicFeed.Items.Count(e => e.Type == EventType.CustomEvent));
+    }
+
+    [Fact]
+    public async Task ScheduledArticleStaysPendingAcrossDeliveryQueuesUntilItIsPublic()
+    {
+        var clock = new ScheduledTimeProvider(new DateTimeOffset(2030, 1, 1, 8, 0, 0, TimeSpan.Zero));
         using var fixture = SocialJobFixture.Create(clock: clock);
         var events = fixture.Events;
         var deliveries = new SocialDeliveryStore(fixture.Database);
@@ -1125,7 +1280,7 @@ public sealed class SocialJobIntegrationTests
         Assert.Empty(deliveries.GetPending(SocialDeliveryStore.WebPush, customOnly: true, clock.GetUtcNow()));
         Assert.Empty(deliveries.GetPending(SocialDeliveryStore.Telegram, customOnly: false, clock.GetUtcNow()));
 
-        events.DispatchPendingEvents();
+        await events.DispatchPendingEventsAsync();
         Assert.Equal(0, SlackState());
         Assert.Equal((0, null), fixture.ReadPlatformState(id, "Threads"));
         Assert.Empty(fixture.XRequests);
@@ -1136,19 +1291,73 @@ public sealed class SocialJobIntegrationTests
         Assert.Contains(events.GetPendingFacebookEvents(), item => item.Id == id);
         Assert.Equal(id, Assert.Single(deliveries.GetPending(SocialDeliveryStore.WebPush, true, clock.GetUtcNow())).Event.Id);
         Assert.Equal(id, Assert.Single(deliveries.GetPending(SocialDeliveryStore.Telegram, false, clock.GetUtcNow())).Event.Id);
-        events.DispatchPendingEvents();
-        events.DispatchPendingEvents();
+        await events.DispatchPendingEventsAsync();
+        await events.DispatchPendingEventsAsync();
         Assert.Equal(1, SlackState());
         Assert.Equal((1, null), fixture.ReadPlatformState(id, "Facebook"));
         Assert.Equal((1, "PlatformNotConfigured"), fixture.ReadPlatformState(id, "Threads"));
         Assert.Single(fixture.FacebookRequests);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task ImmediateDispatch_KeepsTheSiteResponsiveAndSettlesOnlyStartedRequests(bool queuedAtStartup, bool stopDuringSend)
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var timeout = TimeSpan.FromSeconds(10);
+        using var fixture = SocialJobFixture.Create(enableEventDispatch: true, onFacebookRequest: async () =>
+        {
+            if (started.TrySetResult())
+                await release.Task.WaitAsync(timeout);
+            else
+                second.TrySetResult();
+        });
+
+        var events = fixture.Events;
+        string Publish(string title) => events.CreateCustomEvent(title, "News", deliveryTargets: new(true, false, false, false, true));
+        await events.StartAsync(default);
+        Task? stopping = null;
+        string firstId, nextId;
+        try
+        {
+            if (!queuedAtStartup) events.StartEventDispatch();
+            firstId = Publish("First announcement");
+            if (queuedAtStartup) events.StartEventDispatch();
+
+            await started.Task.WaitAsync(timeout);
+            Assert.Equal((2, null), fixture.ReadPlatformState(firstId, "Facebook"));
+            nextId = Publish("Second announcement");
+            Assert.Contains(events.PublicFeed.Items, e => e.Id == nextId);
+            Assert.Equal((0, null), fixture.ReadPlatformState(nextId, "Facebook"));
+
+            if (stopDuringSend) stopping = events.StopAsync(default);
+            release.TrySetResult();
+            if (!stopDuringSend) await second.Task.WaitAsync(timeout);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await (stopping ?? events.StopAsync(default)).WaitAsync(timeout);
+        }
+
+        Assert.Equal((1, null), fixture.ReadPlatformState(firstId, "Facebook"));
+        Assert.Equal((stopDuringSend ? 0 : 1, null), fixture.ReadPlatformState(nextId, "Facebook"));
+        Assert.Equal(stopDuringSend ? 1 : 2, fixture.FacebookRequests.Count);
+    }
+
     [Fact]
-    public void ImmediateDispatchClaimsOnlyThePostItIsSending()
+    public async Task ImmediateDispatchClaimsOnlyThePostItIsSending()
     {
         Action? duringFirstSend = null;
-        using var fixture = SocialJobFixture.Create(onFacebookRequest: () => duringFirstSend?.Invoke());
+        using var fixture = SocialJobFixture.Create(onFacebookRequest: () =>
+        {
+            duringFirstSend?.Invoke();
+            return Task.CompletedTask;
+        });
         var now = DateTime.UtcNow;
         var first = fixture.InsertEvent(EventType.CustomEvent, "First\n\nIn flight.", now.AddMinutes(-1), facebookProcessed: 0);
         var next = fixture.InsertEvent(EventType.CustomEvent, "Next\n\nStill queued.", now, facebookProcessed: 0);
@@ -1159,7 +1368,7 @@ public sealed class SocialJobIntegrationTests
             claimedByDailyJob = fixture.Events.TryClaimPendingCustomEventForDispatch(next, SocialPlatform.Facebook);
         };
 
-        fixture.Events.DispatchPendingEvents();
+        await fixture.Events.DispatchPendingEventsAsync();
 
         Assert.True(claimedByDailyJob);
         Assert.Single(fixture.FacebookRequests);
@@ -1167,13 +1376,13 @@ public sealed class SocialJobIntegrationTests
         Assert.Equal((2, null), fixture.ReadPlatformState(next, "Facebook"));
 
         fixture.Events.FinalizeClaimedCustomEventForDispatch(next, SocialPlatform.Facebook, succeeded: false);
-        fixture.Events.DispatchPendingEvents();
+        await fixture.Events.DispatchPendingEventsAsync();
         Assert.Equal(2, fixture.FacebookRequests.Count);
         Assert.Equal((1, null), fixture.ReadPlatformState(next, "Facebook"));
     }
 
     [Fact]
-    public void ImmediateCustomDispatch_SuccessClearsStaleSkipReason()
+    public async Task ImmediateCustomDispatch_SuccessClearsStaleSkipReason()
     {
         using var fixture = SocialJobFixture.Create(facebookSendSucceeds: true);
         var eventId = fixture.InsertEvent(
@@ -1186,7 +1395,7 @@ public sealed class SocialJobIntegrationTests
             facebookProcessed: 0,
             facebookSkipReason: SocialEventSkipReason.EmptyMessage.ToString());
 
-        fixture.Events.DispatchPendingEvents();
+        await fixture.Events.DispatchPendingEventsAsync();
 
         Assert.Equal((1, null), fixture.ReadPlatformState(eventId, "Facebook"));
         Assert.Single(fixture.FacebookRequests);
@@ -1196,7 +1405,7 @@ public sealed class SocialJobIntegrationTests
     [InlineData("X")]
     [InlineData("Threads")]
     [InlineData("Facebook")]
-    public void ImmediateCustomDispatch_ExhaustedDeliveryIsHeldUntilThisDestinationIsReset(string platform)
+    public async Task ImmediateCustomDispatch_ExhaustedDeliveryIsHeldUntilThisDestinationIsReset(string platform)
     {
         var repaired = false;
         using var fixture = SocialJobFixture.Create(enableThreads: true, responseOverride: request =>
@@ -1215,12 +1424,12 @@ public sealed class SocialJobIntegrationTests
 
         for (var attempt = 1; attempt <= 3; attempt++)
         {
-            fixture.Events.DispatchPendingEvents();
+            await fixture.Events.DispatchPendingEventsAsync();
             Assert.Equal(attempt < 3 ? (0, null) : (3, SocialEventSkipReason.DeliveryRetriesExhausted.ToString()),
                 fixture.ReadPlatformState(eventId, platform));
         }
         var failedRequestCount = DonationRequests(fixture, platform).Count;
-        fixture.Events.DispatchPendingEvents();
+        await fixture.Events.DispatchPendingEventsAsync();
         Assert.Equal(failedRequestCount, DonationRequests(fixture, platform).Count);
         foreach (var other in new[] { "X", "Threads", "Facebook" }.Where(other => other != platform))
             Assert.Empty(DonationRequests(fixture, other));
@@ -1233,18 +1442,18 @@ public sealed class SocialJobIntegrationTests
             command.Parameters.AddWithValue("@id", eventId);
             Assert.Equal(1, command.ExecuteNonQuery());
         });
-        fixture.Events.DispatchPendingEvents();
+        await fixture.Events.DispatchPendingEventsAsync();
         Assert.Equal((1, null), fixture.ReadPlatformState(eventId, platform));
         var sentRequestCount = DonationRequests(fixture, platform).Count;
         Assert.True(sentRequestCount > failedRequestCount);
-        fixture.Events.DispatchPendingEvents();
+        await fixture.Events.DispatchPendingEventsAsync();
         Assert.Equal(sentRequestCount, DonationRequests(fixture, platform).Count);
         foreach (var other in new[] { "X", "Threads", "Facebook" }.Where(other => other != platform))
             Assert.Empty(DonationRequests(fixture, other));
     }
 
     [Fact]
-    public void ImmediateCustomDispatch_PermanentMediaFailureIsHeldWithoutClaimingSuccess()
+    public async Task ImmediateCustomDispatch_PermanentMediaFailureIsHeldWithoutClaimingSuccess()
     {
         using var fixture = SocialJobFixture.Create(seedLeaderboardAssets: true, responseOverride: _ =>
             new HttpResponseMessage(HttpStatusCode.Forbidden)
@@ -1254,10 +1463,10 @@ public sealed class SocialJobIntegrationTests
         var eventId = fixture.InsertEvent(EventType.CustomEvent, "Image announcement\n\n" + new string('a', 300), DateTime.UtcNow,
             xProcessed: 0);
 
-        fixture.Events.DispatchPendingEvents();
+        await fixture.Events.DispatchPendingEventsAsync();
         Assert.Equal((3, SocialEventSkipReason.PermanentDeliveryFailure.ToString()), fixture.ReadPlatformState(eventId, "X"));
         Assert.Equal("/1.1/media/upload.json", Assert.Single(fixture.XRequests).RequestUri?.AbsolutePath);
-        fixture.Events.DispatchPendingEvents();
+        await fixture.Events.DispatchPendingEventsAsync();
         Assert.Single(fixture.XRequests);
     }
 
@@ -1359,14 +1568,15 @@ public sealed class SocialJobIntegrationTests
         public static SocialJobFixture Create(
             bool xSendSucceeds = true,
             bool facebookSendSucceeds = true,
-            Action? onFacebookRequest = null,
+            Func<Task>? onFacebookRequest = null,
             bool seedLeaderboardAssets = false,
             bool seedMatureRoster = false,
             bool xMediaUploadSucceeds = true,
             bool enableThreads = false,
             Func<HttpRequestMessage, HttpResponseMessage>? responseOverride = null,
             bool seedUnrankedAthlete = false,
-            TimeProvider? clock = null)
+            TimeProvider? clock = null,
+            bool enableEventDispatch = false)
         {
             var root = Path.Combine(Path.GetTempPath(), "lwc-social-job-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path.Combine(root, "athletes"));
@@ -1407,7 +1617,7 @@ public sealed class SocialJobIntegrationTests
             var appConfig = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["EnableEventDispatch"] = "false",
+                    ["EnableEventDispatch"] = enableEventDispatch.ToString(),
                     ["EnableXDevPreviewBrowser"] = "false"
                 })
                 .Build();
@@ -1442,12 +1652,11 @@ public sealed class SocialJobIntegrationTests
                 new HttpClient(new RecordingHttpHandler(
                     request =>
                     {
-                        onFacebookRequest?.Invoke();
                         return responseOverride?.Invoke(request) ?? (facebookSendSucceeds
                             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":"facebook-1"}""") }
                             : new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("""{"error":"boom"}""") });
                     },
-                    facebookRequests)),
+                    facebookRequests, onFacebookRequest)),
                 config,
                 NullLogger<FacebookApiClient>.Instance);
             var customImages = new CustomEventImageService(env, NullLogger<CustomEventImageService>.Instance);
@@ -1652,7 +1861,7 @@ public sealed class SocialJobIntegrationTests
         }
     }
 
-    private sealed class RecordingHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> respond, List<HttpRequestMessage> requests) : HttpMessageHandler
+    private sealed class RecordingHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> respond, List<HttpRequestMessage> requests, Func<Task>? beforeResponse = null) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -1669,6 +1878,7 @@ public sealed class SocialJobIntegrationTests
             }
 
             requests.Add(recorded);
+            if (beforeResponse is not null) await beforeResponse();
             return respond(request);
         }
     }

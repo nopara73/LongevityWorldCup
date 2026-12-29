@@ -21,6 +21,7 @@ public sealed class BestResultRankingBrowserTests(
             BaseURL = App.BaseAddress.ToString(),
             ViewportSize = new() { Width = width, Height = 950 },
             ReducedMotion = ReducedMotion.Reduce,
+            TimezoneId = width == 390 ? "Pacific/Auckland" : "America/Los_Angeles",
             Locale = "en-US"
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
@@ -30,8 +31,11 @@ public sealed class BestResultRankingBrowserTests(
         {
             var target = athletes.OfType<JsonObject>().Single(a => a["Name"]!.GetValue<string>() == name);
             target["Biomarkers"] = new JsonArray(
-                RedemptionArcTests.Panel("2026-11-01", 0),
-                RedemptionArcTests.Panel("2026-01-01", 0));
+                RedemptionArcTests.Panel("2026-11-01T00:00:00+13:00", 0),
+                RedemptionArcTests.Panel("2026-01-01", 0),
+                RedemptionArcTests.Panel("2026-11-02T24:00:00Z", 0),
+                RedemptionArcTests.Panel("1800-01-01", 0),
+                RedemptionArcTests.Panel("invalid", 0));
             expected = PhenoStatsCalculator.Compute(target, DateTime.UtcNow);
             Assert.True(expected.LowestPhenoAge < expected.PhenoRankResult!.BiologicalAge);
             Assert.True(expected.LowestBortzAge < expected.BortzRankResult!.BiologicalAge);

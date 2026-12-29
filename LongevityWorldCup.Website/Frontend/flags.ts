@@ -224,6 +224,8 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
     }
 
     function prefersMotion(): boolean {
+        if (typeof Element.prototype.animate !== "function" || typeof Element.prototype.getAnimations !== "function") return false;
+        if (window.LwcMotion) return window.LwcMotion.enabled();
         return !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
             && document.documentElement.dataset["lwcMotion"] !== "off";
     }
@@ -231,11 +233,13 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
     function bindAutocomplete(input: HTMLInputElement, options: FlagAutocompleteOptions): { refresh(): void } {
         const listId = input.id + "-autocomplete-list";
         let list: HTMLDivElement | null = null;
-        let glider: HTMLSpanElement | null = null;
         let currentFocus = -1;
         let wantsSuggestions = false;
+        let choosing = false;
+        let composing = false;
         let clearanceFrame = 0;
         const geometryObserver = new ResizeObserver(resizeList);
+        let flagObserver: IntersectionObserver | undefined;
         input.setAttribute("role", "combobox");
         input.setAttribute("aria-autocomplete", "list");
         input.setAttribute("aria-controls", listId);
@@ -259,11 +263,32 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             slot.hidden = input.offsetHeight === 0;
         }
 
+        let activeFlight: Animation | null = null;
+
+        function stopFlight(): void {
+            if (activeFlight) {
+                activeFlight.cancel();
+                activeFlight = null;
+                slot.querySelector(".lwc-flag-flight")?.classList.remove("lwc-flag-flight");
+            }
+            input.classList.remove("lwc-flag-input--landed");
+        }
+
+        // The shared motion gate also closes when the device requests reduced motion.
+        const gate = new MutationObserver(() => {
+            if (prefersMotion()) return;
+            stopFlight();
+            slot.getAnimations?.({ subtree: true }).forEach(animation => animation.cancel());
+        });
+        gate.observe(document.documentElement, { attributes: true, attributeFilter: ["data-lwc-motion"] });
+
         function syncSlot(): void {
+            if (composing) return;
             const value = getCanonicalFlagName(input.value);
             const code = getFlagIconCode(value);
             const key = code ? "flag:" + code : value ? "mono:" + normalizeFlagKey(value).charAt(0) : "";
             if (key === slotKey) return;
+            stopFlight();
             const first = slotKey === "\u0000";
             slotKey = key;
             const face = document.createElement("span");
@@ -282,6 +307,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                     { duration: 140, easing: "cubic-bezier(0.3, 0, 1, 1)", fill: "forwards" })
                     .finished.then(() => element.remove(), () => element.remove());
             });
+            if (choosing) return;
             face.animate([{ transform: "rotateX(-90deg)", opacity: 0 }, { transform: "rotateX(0deg)", opacity: 1 }],
                 { duration: 240, delay: previous.length ? 110 : 0, easing: "cubic-bezier(0.34, 1.4, 0.64, 1)", fill: "backwards" });
         }
@@ -296,28 +322,43 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 set(next: string) { set.call(this, next); syncSlot(); }
             });
         }
-        input.addEventListener("input", syncSlot);
         input.addEventListener("change", syncSlot);
         // Native autofill/history restoration can bypass the instance setter.
-        window.addEventListener("pageshow", () => { syncSlot(); placeSlot(); });
+        window.addEventListener("pageshow", event => {
+            if (event.persisted) composing = false;
+            syncSlot();
+            placeSlot();
+        });
         new ResizeObserver(placeSlot).observe(input);
         if (input.parentElement) new ResizeObserver(placeSlot).observe(input.parentElement);
         syncSlot();
         placeSlot();
 
         function close(): void {
+            flagObserver?.disconnect();
+            flagObserver = undefined;
             geometryObserver.disconnect();
             if (clearanceFrame) window.cancelAnimationFrame(clearanceFrame);
             clearanceFrame = 0;
             const closing = list;
-            if (closing && prefersMotion() && closing.isConnected) {
+            // Removing an inline tray can clamp scrollY. Move the contents
+            // together without turning main into a containing block for fixed bars.
+            const main = options.inline && closing ? input.closest("main") : null;
+            if (closing && main && window.scrollY > 0 && window.LwcMotion?.enabled()) {
+                const sections = Array.from(main.children).filter(child => child.clientHeight && getComputedStyle(child).position !== "fixed");
+                window.LwcMotion.flip(sections, () => {
+                    closing.remove();
+                    // Include the action bar returning to the form in the same layout change.
+                    window.LwcFlowActionDock?.refreshNow?.();
+                });
+            } else if (closing && prefersMotion() && closing.isConnected) {
                 // Fade out where it is; the id moves on so a new list can open at once.
                 closing.removeAttribute("id");
                 closing.querySelectorAll("[id]").forEach(option => option.removeAttribute("id"));
                 if (closing.classList.contains("lwc-flag-suggestions--inline")) {
                     // An inline list leaves the flow at once so the form does not wait for it.
                     Object.assign(closing.style, {
-                        position: "absolute", top: closing.offsetTop + "px", left: closing.offsetLeft + "px",
+                        position: "absolute", top: closing.offsetTop + "px", left: closing.offsetLeft + "px", marginTop: "0",
                         width: closing.offsetWidth + "px", maxHeight: closing.offsetHeight + "px"
                     });
                 }
@@ -330,7 +371,6 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 closing?.remove();
             }
             list = null;
-            glider = null;
             currentFocus = -1;
             input.setAttribute("aria-expanded", "false");
             input.removeAttribute("aria-activedescendant");
@@ -340,42 +380,35 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             return list ? Array.from(list.querySelectorAll<HTMLElement>(":scope > [role='option']")) : [];
         }
 
-        // Lands the chosen row's flag in the field slot. Coordinates are page
-        // based: closing an inline list can scroll the page under the flight.
-        function flyToSlot(from: { x: number; y: number; width: number; height: number } | null): void {
-            if (!from || !prefersMotion()) return;
-            window.requestAnimationFrame(() => {
-                const face = slot.querySelector<HTMLElement>(".lwc-flag-slot__face:not(.is-leaving)");
-                const box = slot.getBoundingClientRect();
-                if (!face || !box.width || slot.hidden) return;
-                const target = { x: box.left + window.scrollX, y: box.top + window.scrollY, width: box.width, height: box.height };
-                const ghost = document.createElement("span");
-                ghost.className = "lwc-flag-flight";
-                ghost.setAttribute("aria-hidden", "true");
-                ghost.innerHTML = face.innerHTML;
-                Object.assign(ghost.style, {
-                    left: target.x + "px", top: target.y + "px", width: target.width + "px", height: target.height + "px"
-                });
-                document.body.appendChild(ghost);
-                face.getAnimations().forEach(animation => animation.cancel());
-                face.style.opacity = "0";
-                const dx = from.x + from.width / 2 - (target.x + target.width / 2);
-                const dy = from.y + from.height / 2 - (target.y + target.height / 2);
-                const scale = from.width / target.width;
-                ghost.animate([
-                    { transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
-                    { transform: `translate(${dx * 0.35}px, ${dy * 0.35 - 10}px) scale(${1 + (scale - 1) * 0.3})`, offset: 0.6 },
-                    { transform: "none" }
-                ], { duration: 340, easing: "cubic-bezier(0.45, 0, 0.15, 1)" }).finished.finally(() => {
-                    ghost.remove();
-                    face.style.opacity = "";
-                    face.animate([{ transform: "scale(1.22)" }, { transform: "scale(0.94)", offset: 0.55 }, { transform: "none" }],
-                        { duration: 260, easing: "ease-out" });
-                    input.classList.remove("lwc-flag-input--landed");
-                    void input.offsetWidth;
-                    input.classList.add("lwc-flag-input--landed");
-                });
-            });
+        // The form can move when an inline list closes. Fly the slot's own
+        // tile from the selected row so it stays attached to the destination.
+        function flyToSlot(from: DOMRect | undefined): void {
+            const face = slot.querySelector<HTMLElement>(".lwc-flag-slot__face:not(.is-leaving)");
+            if (!from?.width || !face || !prefersMotion()) return;
+            const box = slot.getBoundingClientRect();
+            if (!box.width || slot.hidden) return;
+            stopFlight();
+            face.getAnimations().forEach(animation => animation.cancel());
+            const dx = from.left + from.width / 2 - (box.left + box.width / 2);
+            const dy = from.top + from.height / 2 - (box.top + box.height / 2);
+            const scale = from.width / box.width;
+            face.classList.add("lwc-flag-flight");
+            const flight = face.animate([
+                { transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
+                { transform: `translate(${dx * 0.35}px, ${dy * 0.35 - 10}px) scale(${1 + (scale - 1) * 0.3})`, offset: 0.6 },
+                { transform: "none" }
+            ], { duration: 340, easing: "cubic-bezier(0.45, 0, 0.15, 1)" });
+            activeFlight = flight;
+            const finish = (landed: boolean) => {
+                if (activeFlight !== flight) return;
+                activeFlight = null;
+                face.classList.remove("lwc-flag-flight");
+                if (!landed || !prefersMotion() || !face.isConnected || slot.hidden) return;
+                face.animate([{ transform: "scale(1.22)" }, { transform: "scale(0.94)", offset: 0.55 }, { transform: "none" }],
+                    { duration: 260, easing: "ease-out" });
+                input.classList.add("lwc-flag-input--landed");
+            };
+            void flight.finished.then(() => finish(true), () => finish(false));
         }
         input.addEventListener("animationend", () => input.classList.remove("lwc-flag-input--landed"));
 
@@ -384,21 +417,29 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             close();
         }
 
-        function scheduleInlineClearance(): void {
-            if (!options.inline || !list || clearanceFrame) return;
+        function scheduleClearance(): void {
+            if (!list || clearanceFrame) return;
             clearanceFrame = window.requestAnimationFrame(() => {
                 clearanceFrame = 0;
-            if (list && document.activeElement === input) {
-                // Both the text being edited and the first result must clear
-                // the sticky header, including on a short landscape screen.
-                window.LwcFlowActionDock?.ensureClear?.(list.parentElement ?? list, { margin: 8 });
+                if (list && document.activeElement === input) {
+                    // An inline list resizes its own container. Recalculate outside
+                    // the observer callback to avoid a resize loop.
+                    positionList();
+                    // A popup can switch sides on scroll. Bring its input back
+                    // first, then let the list follow it.
+                    const target = options.inline ? list.parentElement ?? list : input;
+                    window.LwcFlowActionDock?.ensureClear?.(target, {
+                        margin: 8,
+                        context: input.labels?.[0] ?? null,
+                        behavior: prefersMotion() ? "smooth" : "instant"
+                    });
                 }
             });
         }
 
         function resizeList(): void {
-            positionList();
-            scheduleInlineClearance();
+            if (options.inline) scheduleClearance();
+            else positionList();
         }
 
         function positionList(): void {
@@ -418,7 +459,13 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 const top = Math.max(viewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(input) ?? 0);
                 const bottom = window.lwcPopupBottom?.(input) ?? window.innerHeight;
                 const available = bottom - top - (list.getBoundingClientRect().top - inputBox.top) - 2 * gap;
-                room = Math.max(48, Math.min(available, (viewport?.height ?? window.innerHeight) * 0.42));
+                // Keep the label with the field if at least one result fits below it.
+                const label = input.labels?.[0]?.getBoundingClientRect();
+                const caption = label?.height ? Math.max(0, inputBox.top - label.top) : 0;
+                const first = list.querySelector<HTMLElement>('[role="option"]');
+                const minimum = (first?.offsetHeight ?? 48) + 2 * gap;
+                const height = Math.max(available - caption, Math.min(minimum, available));
+                room = Math.max(48, Math.min(height, (viewport?.height ?? window.innerHeight) * 0.42));
             } else {
                 const visibleTop = (viewport?.offsetTop ?? 0) + gap;
                 let visibleBottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - gap;
@@ -437,28 +484,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 list.style.bottom = bottom;
             }
             list.style.height = room < preferredHeight ? room + "px" : "";
-            if (active) {
-                moveGlider(active);
-                window.lwcKeepPanelFocusVisible?.(list, active);
-            }
-        }
-
-        // One highlight glides between rows instead of each row lighting up.
-        function moveGlider(row: HTMLElement | undefined): void {
-            if (!glider) return;
-            if (!row) {
-                glider.style.opacity = "0";
-                return;
-            }
-            const wasHidden = glider.style.opacity !== "1";
-            if (wasHidden) glider.style.transition = "none";
-            glider.style.transform = `translateY(${row.offsetTop}px)`;
-            glider.style.height = row.offsetHeight + "px";
-            glider.style.opacity = "1";
-            if (wasHidden) {
-                void glider.offsetWidth;
-                glider.style.transition = "";
-            }
+            if (active) window.lwcKeepPanelFocusVisible?.(list, active);
         }
 
         function setActive(index: number, scroll = true): void {
@@ -472,7 +498,6 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             previous?.setAttribute("aria-selected", "false");
             activeItem.classList.add("autocomplete-active");
             activeItem.setAttribute("aria-selected", "true");
-            moveGlider(activeItem);
             input.setAttribute("aria-activedescendant", activeItem.id);
             if (scroll) window.lwcKeepPanelFocusVisible?.(list, activeItem);
         }
@@ -497,7 +522,6 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 optionRows().forEach(row => row.remove());
                 currentFocus = -1;
                 input.removeAttribute("aria-activedescendant");
-                moveGlider(undefined);
             } else {
                 close();
                 list = document.createElement("div");
@@ -506,16 +530,22 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 if (options.inline) list.classList.add("lwc-flag-suggestions--inline");
                 list.setAttribute("role", "listbox");
                 list.setAttribute("aria-label", "Flag suggestions");
-                glider = document.createElement("span");
-                glider.className = "lwc-flag-glider";
-                glider.setAttribute("aria-hidden", "true");
-                list.appendChild(glider);
-                list.addEventListener("pointerleave", () => {
-                    if (currentFocus >= 0) moveGlider(optionRows()[currentFocus]);
-                });
             }
             const activeList = list!;
             activeList.style.height = "";
+            // Keep the whole list searchable. Load the first screen immediately,
+            // then fetch flags up to two more screens ahead of a scroll.
+            const initialRows = 6;
+            flagObserver?.disconnect();
+            if (matches.length > initialRows && typeof IntersectionObserver === "function") {
+                flagObserver ??= new IntersectionObserver((entries, observer) => {
+                    for (const entry of entries) {
+                        if (!entry.isIntersecting) continue;
+                        entry.target.classList.remove("lwc-flag-pending");
+                        observer.unobserve(entry.target);
+                    }
+                }, { root: activeList, rootMargin: "440px 0px" });
+            }
             const busiest = Math.max(1, ...available.map(option => option.count));
             matches.forEach((option, index) => {
                 const item = document.createElement("div");
@@ -528,14 +558,21 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 item.innerHTML = renderFlagTile(option.name)
                     + `<span class="lwc-flag-name">${renderHighlightedFlagName(getCanonicalFlagName(option.name), query)}</span>`
                     + (option.count > 0 ? `<span class="lwc-flag-share" aria-hidden="true"></span>` : "");
+                if (flagObserver && index >= initialRows) {
+                    item.classList.add("lwc-flag-pending");
+                    flagObserver.observe(item);
+                }
                 item.addEventListener("mousedown", event => {
                     event.preventDefault();
-                    const tileBox = item.querySelector(".lwc-flag-tile")?.getBoundingClientRect();
-                    const tile = tileBox ? {
-                        x: tileBox.left + window.scrollX, y: tileBox.top + window.scrollY, width: tileBox.width, height: tileBox.height
-                    } : null;
-                    input.value = option.name;
-                    input.dispatchEvent(new Event("input", { bubbles: true }));
+                    const tile = item.querySelector(".lwc-flag-tile")?.getBoundingClientRect();
+                    // Notify the form without filtering the tray just before closing it.
+                    choosing = true;
+                    try {
+                        input.value = option.name;
+                        input.dispatchEvent(new Event("input", { bubbles: true }));
+                    } finally {
+                        choosing = false;
+                    }
                     dismiss();
                     flyToSlot(tile);
                 });
@@ -545,9 +582,10 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 activeList.appendChild(item);
             });
             if (!reuse) input.parentElement.appendChild(activeList);
+            else activeList.scrollTop = 0;
             input.setAttribute("aria-expanded", "true");
             positionList();
-            scheduleInlineClearance();
+            if (options.inline) scheduleClearance();
             // Docking and font/layout changes can move the available space without a viewport event.
             geometryObserver.observe(input, { box: "border-box" });
             geometryObserver.observe(input.parentElement, { box: "border-box" });
@@ -557,20 +595,40 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         }
 
         function open(): void {
+            if (composing) return;
             wantsSuggestions = true;
             render();
         }
 
         input.addEventListener("focus", open);
+        // Keep the last committed flag while the keyboard is choosing a character.
+        function startComposition(): void {
+            if (composing) return;
+            composing = true;
+            dismiss();
+        }
+        function finishComposition(): void {
+            if (!composing) return;
+            composing = false;
+            syncSlot();
+        }
+        input.addEventListener("compositionstart", startComposition);
         input.addEventListener("input", event => {
-            if (!(event instanceof InputEvent && event.isComposing)) open();
+            if (event instanceof InputEvent && event.isComposing) startComposition();
+            if (composing) return;
+            syncSlot();
+            if (!choosing) open();
         });
         input.addEventListener("compositionend", () => {
+            finishComposition();
             if (document.activeElement === input) open();
         });
-        input.addEventListener("blur", dismiss);
+        input.addEventListener("blur", () => {
+            finishComposition();
+            dismiss();
+        });
         input.addEventListener("keydown", event => {
-            if (event.isComposing) return;
+            if (composing || event.isComposing || event.keyCode === 229) return;
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 if (!list) open();
                 if (!list) return;
@@ -579,6 +637,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                     ? (event.key === "ArrowDown" ? 0 : optionRows().length - 1)
                     : currentFocus + (event.key === "ArrowDown" ? 1 : -1);
                 setActive(next);
+                scheduleClearance();
             } else if (event.key === "Enter" && currentFocus >= 0 && list) {
                 event.preventDefault();
                 optionRows()[currentFocus]?.dispatchEvent(new MouseEvent("mousedown"));

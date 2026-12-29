@@ -31,6 +31,28 @@ public sealed class ImageInputTests
         Assert.Equal(3, decoded.Height);
     }
 
+    [Fact]
+    public async Task RemoteThumbnailsKeepSmallAnimationsAndRejectExcessFramesWithoutTruncating()
+    {
+        using var source = new Image<Rgba32>(8, 8, Color.Red);
+        using var blue = new Image<Rgba32>(8, 8, Color.Blue);
+        source.Frames.AddFrame(blue.Frames.RootFrame);
+
+        using var small = new MemoryStream();
+        source.SaveAsPng(small);
+        using var content = new ByteArrayContent(small.ToArray());
+        using var image = await ImageInput.LoadRemoteThumbnailAsync(content, default);
+        Assert.Equal(2, image.Frames.Count);
+
+        // A tiny canvas can still carry hundreds of frames in a small response.
+        while (source.Frames.Count < 257)
+            source.Frames.AddFrame(source.Frames[source.Frames.Count % 2]);
+        using var large = new MemoryStream();
+        source.SaveAsPng(large);
+        using var tooMany = new ByteArrayContent(large.ToArray());
+        await Assert.ThrowsAsync<InvalidDataException>(() => ImageInput.LoadRemoteThumbnailAsync(tooMany, default));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

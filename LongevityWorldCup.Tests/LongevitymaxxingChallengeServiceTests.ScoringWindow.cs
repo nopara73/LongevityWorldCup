@@ -92,6 +92,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var restored = fixture.Service.SubmitCheckIn(new(access, 3, 0, 2, 2, 2, null), now);
         var caughtUp = Assert.Single(restored.Public.Leaderboard);
         Assert.Equal(row.TotalPoints, caughtUp.TotalPoints);
+        Assert.Equal(row.TotalPoints, Assert.Single(fixture.Service.GetStandings(now).Leaderboard).TotalPoints);
         Assert.DoesNotContain("Comeback", caughtUp.Badges);
     }
 
@@ -113,6 +114,8 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var closes = DateTimeOffset.Parse("2026-06-12T12:00:00Z");
         Assert.Equal("Returning", Assert.Single(Comebacks(closes)));
         Assert.Equal("Returning", Assert.Single(Comebacks(closes.AddDays(13))));
+        var standings = fixture.Service.GetStandings(closes.AddDays(13));
+        Assert.Equal("Returning", Assert.Single(standings.Leaderboard, row => row.Badges.Contains("Comeback")).DisplayName);
         Assert.Empty(Comebacks(closes.AddDays(14)));
     }
 

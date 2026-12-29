@@ -28,6 +28,8 @@ public sealed class BrowserSecurityHeadersTests(TestWebApplicationFactory shared
         Assert.Contains("frame-src 'self'", csp, StringComparison.Ordinal);
         Assert.Contains("frame-ancestors 'self'", csp, StringComparison.Ordinal);
         Assert.Contains("object-src 'none'", csp, StringComparison.Ordinal);
+        Assert.Contains("worker-src 'self' blob:;", csp, StringComparison.Ordinal);
+        Assert.DoesNotContain("cdnjs.cloudflare.com", csp, StringComparison.Ordinal);
         Assert.DoesNotContain("'unsafe-eval'", csp, StringComparison.Ordinal);
     }
 
