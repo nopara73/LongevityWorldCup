@@ -346,6 +346,71 @@ public sealed class InstagramIntegrationTests
         Assert.Single(store.GetPending(SocialDeliveryStore.Instagram, true, DateTimeOffset.UtcNow.AddMinutes(1)));
     }
 
+    [Theory]
+    [InlineData(false, "FINISHED")]
+    [InlineData(false, "Http503")]
+    [InlineData(true, "FINISHED")]
+    [InlineData(true, "IN_PROGRESS")]
+    public async Task StaleContainerPollRespectsThePublishClaimAndRetryDeadline(bool rateLimited, string lateStatus)
+    {
+        var clock = new FixedTime(Now);
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create(clock: clock);
+        var id = fixture.Events.CreateCustomEvent("Scheduled", "One destination", Now.UtcDateTime,
+            deliveryTargets: new(true, false, false, false, false, SendToInstagram: true));
+        var store = new SocialDeliveryStore(fixture.Database);
+        store.Prepare(SocialDeliveryStore.Instagram, id, JsonSerializer.Serialize(Post), null, Now);
+        var progress = new InstagramPublishingStore(fixture.Database);
+        progress.SaveContainer(id, "222", Now);
+        var config = new Config { InstagramAccountId = "111", InstagramAccessToken = "test-token", InstagramAccessTokenExpiresAtUtc = Now.AddDays(60).ToString("o") };
+        var polling = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var publishing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var status = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var result = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writes = 0;
+        var api = Client(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/me")) return Task.FromResult(Identity());
+            if (path.EndsWith("/222")) return polling.TrySetResult() ? status.Task
+                : Task.FromResult(Json("""{"id":"222","status_code":"FINISHED"}"""));
+            if (path.EndsWith("/333")) return Task.FromResult(Receipt());
+            Assert.EndsWith("/media_publish", path);
+            Interlocked.Increment(ref writes);
+            return publishing.TrySetResult() ? result.Task : Task.FromResult(Json("""{"id":"333"}"""));
+        }, config, clock);
+
+        var timeout = TimeSpan.FromSeconds(10);
+        var daily = Service(fixture, api, clock).DispatchAsync(false);
+        await polling.Task.WaitAsync(timeout);
+        var custom = Service(fixture, api, clock).DispatchAsync(true);
+        await publishing.Task.WaitAsync(timeout);
+        // A fresh poll can also see the claim before the provider answers.
+        await Service(fixture, api, clock).DispatchAsync(true).WaitAsync(timeout);
+        if (rateLimited)
+        {
+            result.SetResult(Json("{}", HttpStatusCode.TooManyRequests));
+            await custom.WaitAsync(timeout);
+        }
+        status.SetResult(lateStatus == "Http503" ? Json("{}", HttpStatusCode.ServiceUnavailable)
+            : Json(JsonSerializer.Serialize(new { id = "222", status_code = lateStatus })));
+        await daily.WaitAsync(timeout);
+        var pending = store.GetPending(SocialDeliveryStore.Instagram, true, Now.AddMinutes(1));
+        if (!rateLimited) result.SetResult(Json("""{"id":"333"}"""));
+        await custom.WaitAsync(timeout);
+        Assert.Equal(1, writes);
+        if (rateLimited)
+        {
+            Assert.Empty(pending);
+            clock.Now = Now.AddMinutes(2);
+        }
+        else Assert.Equal(Now, Assert.Single(pending).FirstAttemptAtUtc);
+
+        await Service(fixture, api, clock).DispatchAsync(true);
+        Assert.Equal(rateLimited ? 2 : 1, writes);
+        Assert.Equal("333", progress.Get(id)?.MediaId);
+        Assert.Empty(store.GetPending(SocialDeliveryStore.Instagram, true, Now.AddHours(1)));
+    }
+
     [Fact]
     public async Task DailyAndCustomDispatch_ShareTheGateAndStopAmbiguousPublication()
     {
