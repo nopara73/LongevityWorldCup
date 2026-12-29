@@ -506,6 +506,8 @@ html body main .podium .podium-item.first img.podium-portrait{
     html body main.homepage-main .podium-item.first {
         width: 100%;
         border-bottom: 1px solid var(--lwc-border);
+        /* Light the top of the stage without casting a stripe over the name. */
+        background-image: radial-gradient(ellipse 32% 56px at 50% 0, color-mix(in srgb, var(--lwc-gold) 18%, transparent), transparent);
         isolation: isolate;
         grid-template-columns: minmax(var(--lwc-space-4), 1fr) var(--podium-portrait-size) var(--lwc-space-4) minmax(0, max-content) minmax(var(--lwc-space-4), 1fr);
         grid-template-areas:
