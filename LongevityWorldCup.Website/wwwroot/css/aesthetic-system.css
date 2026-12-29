@@ -1697,10 +1697,11 @@ label {
 }
 
 /* Ranking is comparison-heavy: keep the table quiet, aligned, and numeric. */
+main[data-leaderboard-page="full"] {
+    margin-block-start: min(var(--lwc-page-top), var(--lwc-space-5));
+}
 main[data-leaderboard-page="full"] > .leaderboard-masthead {
-    margin-block: 0 var(--lwc-space-5);
-    /* The page scrolls this title to the sticky header; the padding keeps it clear of it. */
-    padding-top: var(--lwc-space-5);
+    margin-block: 0 var(--lwc-space-4);
 }
 main[data-leaderboard-page="full"] .leaderboard-masthead-row > h1 {
     margin: 0;
@@ -1711,7 +1712,6 @@ main[data-leaderboard-page="full"] .leaderboard-masthead-row > h1 {
 /* On portrait phones the page already leaves space below the header. */
 @media (max-width: 480px) and (orientation: portrait) {
     main[data-leaderboard-page="full"]:not([data-league]) > .leaderboard-masthead {
-        padding-top: 0;
         margin-bottom: var(--lwc-space-3);
     }
 }
@@ -1719,7 +1719,6 @@ main[data-leaderboard-page="full"] .leaderboard-masthead-row > h1 {
 @media (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
     main[data-leaderboard-page="full"] > .leaderboard-masthead {
         margin-bottom: 0.65rem;
-        padding-top: 0;
     }
     main[data-leaderboard-page="full"] #leaderboardTitle {
         margin: 0;
