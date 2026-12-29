@@ -62,7 +62,7 @@ foreach (var page in pages)
                 .Replace("History", "His&shy;tory", StringComparison.Ordinal) + "</h1>");
     }
     var contentsHtml = BuildContentsNav(documentHtml, page.SourceUrl);
-    documentHtml = MarkSeasonStandings(BuildTimeline(documentHtml));
+    documentHtml = BuildTimeline(documentHtml);
     if (page.Reference)
     {
         documentHtml = RulesetDestinations.Link(ReferencePage.BuildDocument(RulesetFigures.Draw(documentHtml)));
@@ -201,7 +201,8 @@ static string BuildTimeline(string documentHtml)
             var announced = date.Contains("announced", StringComparison.OrdinalIgnoreCase) ? " is-announced" : string.Empty;
             output.Append($"<section class=\"documentation-timeline-entry{announced}\">\n");
             output.Append($"<h3 id=\"{heading.Groups["id"].Value}\" class=\"documentation-timeline-heading\">{TimelineLabelHtml("documentation-timeline", date, separator, title)}</h3>");
-            output.Append(documentHtml, heading.Index + heading.Length, end - heading.Index - heading.Length);
+            var body = documentHtml[(heading.Index + heading.Length)..end];
+            output.Append(MarkSeasonStandings(title, body));
             output.Append("</section>\n");
         }
         else
@@ -227,42 +228,30 @@ static string BuildTimeline(string documentHtml)
     return output.ToString();
 }
 
-// A season's final table (a "... season 2025 ended" entry whose table is led by Rank)
-// is where that season's badges and results lead. Each row can be reached by its place,
-// as #season-2025-rank-3, and the podium places carry the standings' medals.
-static string MarkSeasonStandings(string documentHtml)
+// Link only the first Rank table in a season's closing entry.
+static string MarkSeasonStandings(string title, string body)
 {
-    return Regex.Replace(
-        documentHtml,
-        "(?<open><section class=\"documentation-timeline-entry[^\"]*\">\\s*<h3 [^>]*>(?<heading>.*?)</h3>)(?<body>.*?)(?<close></section>)",
-        entry =>
-        {
-            var title = StripTags(WebUtility.HtmlDecode(entry.Groups["heading"].Value));
-            var season = Regex.Match(title, "\\bseason (?<year>\\d{4}) ended\\b", RegexOptions.IgnoreCase);
-            if (!season.Success)
-            {
-                return entry.Value;
-            }
+    var season = Regex.Match(title, "\\bseason (?<year>\\d{4}) ended\\b", RegexOptions.IgnoreCase);
+    if (!season.Success)
+    {
+        return body;
+    }
 
-            var year = season.Groups["year"].Value;
-            var standings = new Regex("<div class=\"documentation-table\">(?<table>\\s*<table>\\s*<thead>\\s*<tr>\\s*<th class=\"is-numeric\">Rank</th>.*?</table>\\s*)</div>", RegexOptions.Singleline);
-            var body = standings.Replace(entry.Groups["body"].Value, table =>
+    var year = season.Groups["year"].Value;
+    var standings = new Regex("<div class=\"documentation-table\">(?<table>\\s*<table>\\s*<thead>\\s*<tr>\\s*<th class=\"is-numeric\">Rank</th>.*?</table>\\s*)</div>", RegexOptions.Singleline);
+    return standings.Replace(body, table =>
+    {
+        var rows = Regex.Replace(
+            table.Groups["table"].Value,
+            "<tr>(?<space>\\s*)<td class=\"is-numeric\" data-label=\"Rank\">(?<rank>[1-9]\\d*)</td>",
+            row =>
             {
-                var rows = Regex.Replace(
-                    table.Groups["table"].Value,
-                    "<tr>(?<space>\\s*)<td class=\"is-numeric\" data-label=\"Rank\">(?<rank>[1-9]\\d*)</td>",
-                    row =>
-                    {
-                        var rank = row.Groups["rank"].Value;
-                        var place = rank is "1" or "2" or "3" ? $" data-place=\"{rank}\"" : string.Empty;
-                        return $"<tr id=\"season-{year}-rank-{rank}\">{row.Groups["space"].Value}<td class=\"is-numeric\" data-label=\"Rank\"><span class=\"documentation-rank\"{place}>{rank}</span></td>";
-                    });
-                return $"<div class=\"documentation-table documentation-standings\">{rows}</div>";
-            }, 1);
-
-            return entry.Groups["open"].Value + body + entry.Groups["close"].Value;
-        },
-        RegexOptions.Singleline);
+                var rank = row.Groups["rank"].Value;
+                var place = rank is "1" or "2" or "3" ? $" data-place=\"{rank}\"" : string.Empty;
+                return $"<tr id=\"season-{year}-rank-{rank}\">{row.Groups["space"].Value}<td class=\"is-numeric\" data-label=\"Rank\"><span class=\"documentation-rank\"{place}>{rank}</span></td>";
+            });
+        return $"<div class=\"documentation-table documentation-standings\">{rows}</div>";
+    }, 1);
 }
 
 // The title and the paragraphs that introduce it open every page as one cover band.

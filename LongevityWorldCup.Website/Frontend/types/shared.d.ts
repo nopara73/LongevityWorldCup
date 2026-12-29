@@ -618,7 +618,13 @@ interface Window {
     getBadgeFamilyClass?(badge: ServerBadge): string;
     styleWithBadgeVars?(style: string): string;
     __lwcBadgeTipBound?: boolean;
-    __lwcStandingsReturnBound?: boolean;
+    lwcInitialJump?: AbortSignal;
+    lwcReadingState?: {
+        restored?: { lwcSeasonLink?:
+            | { source: '#athleteHighlights'; href: string; slug: string; top: number }
+            | { source: '#modalBadgeStrip' | '.badge-section' | '.pro-discount-badge-slot'; href: string }
+        } | null;
+    };
     __lwcBadgeLightBound?: boolean;
     getBadgeRarity?(badge: ServerBadge): 'legendary' | 'rare' | '';
     lwcVisibleFrame: () => { top: number; bottom: number };

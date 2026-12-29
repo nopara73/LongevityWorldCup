@@ -57,12 +57,54 @@ window.lwcReadingState = {
 // Linked ranks and Highlights may be ready long after the page becomes
 // interactive. A native fragment scroll is fine, but never pull the reader
 // back to the original destination after they take control.
-if (/^#(?:rank-[1-9]\d*$|flag-team-)/.test(location.hash) || [...new URLSearchParams(location.search).keys()].some(key => /^(event|badges)$/i.test(key))) {
+const seasonReturn = window.lwcReadingState.restored?.lwcSeasonLink;
+if (seasonReturn || /^#(?:(?:season-\d{4}-)?rank-[1-9]\d*$|flag-team-)/.test(location.hash)
+    || [...new URLSearchParams(location.search).keys()].some(key => /^(event|badges)$/i.test(key))) {
     const initialJump = new AbortController();
     window.lwcInitialJump = initialJump.signal;
-    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate', 'pagehide']) {
+    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'beforeinput', 'input', 'popstate', 'pagehide']) {
         window.addEventListener(type, () => initialJump.abort(),
             { capture: true, passive: true, signal: initialJump.signal });
+    }
+}
+
+// The feed restores its own links. A profile's season medal and linked
+// year have the same destination, so remember which one had focus.
+const seasonSources = ['#athleteHighlights', '#modalBadgeStrip', '.badge-section', '.pro-discount-badge-slot'];
+window.lwcReadingState.capture('lwcSeasonLink', () => {
+    const link = document.activeElement;
+    if (!link?.matches('a[href^="/history#season-"]')) return;
+    const source = seasonSources.find(selector => link.closest(selector));
+    if (!source) return;
+    const href = link.getAttribute('href');
+    return source === '#athleteHighlights'
+        ? { source, href, slug: history.state?.athlete, top: link.getBoundingClientRect().top }
+        : { source, href };
+});
+
+// The lazy profile story handles its return when the requested event loads.
+if (seasonReturn && seasonSources.includes(seasonReturn.source) && seasonReturn.source !== '#athleteHighlights') {
+    const { source, href } = seasonReturn;
+    const signal = window.lwcInitialJump;
+    const restore = () => requestAnimationFrame(() => {
+        if (signal.aborted || document.activeElement?.matches('input, textarea, select, [contenteditable]')) return;
+        const link = document.querySelector(`${source} a[href="${CSS.escape(href)}"]`);
+        if (!link?.getClientRects().length || link.closest('[inert], [hidden], [aria-hidden="true"]')) return;
+        link.focus({ preventScroll: true });
+        link.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    });
+    if (source === '.pro-discount-badge-slot') {
+        const root = document.documentElement;
+        const ready = new MutationObserver(() => {
+            if (root.dataset.initialView === 'pending') return;
+            ready.disconnect();
+            restore();
+        });
+        ready.observe(root, { attributes: true, attributeFilter: ['data-initial-view'] });
+        signal.addEventListener('abort', () => ready.disconnect(), { once: true });
+    } else {
+        document.addEventListener(source === '#modalBadgeStrip' ? 'athlete-dialog-ready' : 'lwc:standings-ready',
+            restore, { capture: true, once: true, signal });
     }
 }
 
