@@ -2512,6 +2512,8 @@ window.setupProofUploadHTML = function (
         else proofProcessingButtons.delete(nextButton);
         uploadProofButton.disabled = processing;
         proofPicInput.disabled = processing;
+        // A pasted page can join the selection queue during upload, never while committing an edit.
+        proofPicInput.toggleAttribute('data-queue-paste', isProofUploadProcessing && !isProofEditPending);
         if (cameraButton) cameraButton.disabled = processing;
         if (cameraInput) cameraInput.disabled = processing;
         checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer);

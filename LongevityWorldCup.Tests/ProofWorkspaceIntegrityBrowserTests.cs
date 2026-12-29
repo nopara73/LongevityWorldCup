@@ -57,10 +57,12 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task OverlappingFileSelections_ArePreparedInOrderWithoutAReadyGap(bool onboarding, bool duringSave)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    public async Task OverlappingFileSelections_ArePreparedInOrderWithoutAReadyGap(bool onboarding, bool duringSave, bool paste)
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await PrepareAsync(context, onboarding);
@@ -86,8 +88,21 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
             """, duringSave);
         await page.Locator("#proofPicInput").SetInputFilesAsync(files[1]);
         await page.WaitForFunctionAsync("() => window.__proofWaiters.length === 1");
-        // File selection APIs can deliver a second change while the input is disabled.
-        await page.Locator("#proofPicInput").SetInputFilesAsync(files[2]);
+        if (paste)
+        {
+            Assert.True(await page.EvaluateAsync<bool>("""
+                bytes => {
+                    const data = new DataTransfer();
+                    data.items.add(new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], 'page.png', { type: 'image/png' }));
+                    return !window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true }));
+                }
+                """, Convert.ToBase64String(files[2].Buffer)));
+        }
+        else
+        {
+            // File selection APIs can deliver a second change while the input is disabled.
+            await page.Locator("#proofPicInput").SetInputFilesAsync(files[2]);
+        }
         await page.EvaluateAsync("window.__proofWaiters[0]()");
         await page.WaitForFunctionAsync("() => window.__proofWaiters.length === 2");
         Assert.True(await page.Locator(onboarding ? "#nextButton" : "#submitButton").IsDisabledAsync());

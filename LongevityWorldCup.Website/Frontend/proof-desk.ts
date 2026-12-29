@@ -9,8 +9,8 @@
 
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const hasFiles = (event: DragEvent): boolean => Array.from(event.dataTransfer?.types || []).includes('Files');
-    const canAcceptFiles = (): boolean => input.dataset.listener === 'true'
-        && !input.disabled && !uploadButton.disabled
+    const canAcceptFiles = (pasting = false): boolean => input.dataset.listener === 'true'
+        && ((!input.disabled && !uploadButton.disabled) || (pasting && input.hasAttribute('data-queue-paste')))
         && !document.documentElement.hasAttribute('data-initial-view')
         && !document.querySelector(':modal');
     const deliver = (files: File[]): void => {
@@ -57,7 +57,7 @@
     window.addEventListener('paste', event => {
         if (typeof LwcUploadPhoto === 'undefined') return;
         const files = LwcUploadPhoto.pastedFiles(event);
-        if (!files.length || !canAcceptFiles()) return;
+        if (!files.length || !canAcceptFiles(true)) return;
         event.preventDefault();
         LwcUploadPhoto.showPasted(uploadButton, document.getElementById('proofUploadError'), document.getElementById('proofImageContainer'));
         deliver(files);

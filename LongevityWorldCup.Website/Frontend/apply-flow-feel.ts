@@ -203,7 +203,7 @@ declare const applicationProfilePending: boolean;
         return Array.from(event.dataTransfer?.types || []).includes("Files");
     }
 
-    function dropTarget(): { section: HTMLElement; input: HTMLInputElement; single: boolean } | null {
+    function dropTarget(pasting = false): { section: HTMLElement; input: HTMLInputElement; single: boolean } | null {
         const stage = document.body.dataset.convergenceStage;
         if (stage === "4") {
             if (typeof applicationProfilePending !== 'undefined' && applicationProfilePending) return null;
@@ -217,7 +217,8 @@ declare const applicationProfilePending: boolean;
             const section = document.getElementById("proofUploadSection");
             const input = document.getElementById("proofPicInput") as HTMLInputElement | null;
             const button = document.getElementById("uploadProofButton") as HTMLButtonElement | null;
-            if (!section || !input || input.disabled || button?.disabled) return null;
+            if (!section || !input) return null;
+            if ((input.disabled || button?.disabled) && !(pasting && input.hasAttribute("data-queue-paste"))) return null;
             return { section, input, single: false };
         }
         return null;
@@ -278,7 +279,7 @@ declare const applicationProfilePending: boolean;
         window.addEventListener("paste", event => {
             if (typeof LwcUploadPhoto === "undefined") return;
             const files = LwcUploadPhoto.pastedFiles(event);
-            const target = files.length ? dropTarget() : null;
+            const target = files.length ? dropTarget(true) : null;
             if (!target) return;
             event.preventDefault();
             const proofs = target.single ? null : document.getElementById("proofImageContainer");
