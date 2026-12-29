@@ -453,6 +453,8 @@ public sealed class HomepageLoadingBrowserTests(
                     if (path.startsWith('/api/')) {
                         window.publicDataAttempts[path] = (window.publicDataAttempts[path] || 0) + 1;
                     }
+                    if (path === '/api/bitcoin/total-received') return Promise.resolve(Response.json({ totalReceivedSatoshis: 100000000 }));
+                    if (path === '/api/bitcoin/btcusd') return Promise.resolve(Response.json({ btcToUsdRate: 50000 }));
                     if (path === TARGET && window.holdPublicData) {
                         // Headers arrive, but the JSON body never finishes. A timeout
                         // around fetch() alone cannot recover from this failure.
@@ -496,6 +498,8 @@ public sealed class HomepageLoadingBrowserTests(
         {
             await Assertions.Expect(page.Locator(".leaderboard-retry-button")).ToBeVisibleAsync();
             Assert.Equal(0, await page.Locator(".podium-skeleton-item").CountAsync());
+            // The published winners need no directory response to show their prizes.
+            await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("$27000.00");
         }
         await CaptureAsync(page, $"failure-{width}");
 
@@ -508,6 +512,7 @@ public sealed class HomepageLoadingBrowserTests(
         await ExpectHomepageLoadedAsync(page);
         await Assertions.Expect(page.Locator(".archive-face[data-champion] img").First).ToBeAttachedAsync();
         Assert.Equal(3, await page.EvaluateAsync<int>("path => window.publicDataAttempts[path]", target));
+        Assert.Equal(1, await page.EvaluateAsync<int>("window.publicDataAttempts['/api/bitcoin/btcusd']"));
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         await CaptureAsync(page, $"recovered-{width}");
     }
@@ -590,6 +595,8 @@ public sealed class HomepageLoadingBrowserTests(
             await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
             await prizeRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await ExpectHomepageLoadedAsync(page);
+            if (slowPath == "/api/bitcoin/btcusd")
+                await Assertions.Expect(page.Locator(".podium-item.first .btc-amount")).ToHaveTextAsync("(0.54000000 BTC)");
             await page.Locator(".podium-item.first .athlete-name").FocusAsync();
             await page.EvaluateAsync("window.originalPodiumCard = document.querySelector('.podium-item.first')");
         }

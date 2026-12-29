@@ -315,6 +315,7 @@ function watchHomepageHighlightsLayout() {
 function loadHomepageStandings() {
     const loaded = LoadLeaderboard(true, 10, false, retryHomepageSections);
     loadHomepageChampions();
+    loadHomepagePrizeFund();
     return loaded;
 }
 
@@ -818,9 +819,13 @@ async function copyBitcoinAddress() {
     }
 }
 
-// Fetch actual BTC data and update the progress
-window.getSharedPrizeFund()
-    .then(data => {
+// Start with the podium so the total and the three prizes share a
+// single read. Retry can also restore a previously unavailable pool.
+async function loadHomepagePrizeFund() {
+    const track = document.querySelector('.btc-status-track');
+    if (track.hasAttribute('aria-valuenow')) return;
+    try {
+        const data = await window.getSharedPrizeFund();
         const totalReceivedSatoshis = data.totalReceivedSatoshis;
         if (!Number.isFinite(totalReceivedSatoshis) || totalReceivedSatoshis < 0) throw new Error('Invalid prize fund');
         const totalReceivedBTC = totalReceivedSatoshis / 1e8;
@@ -854,21 +859,19 @@ window.getSharedPrizeFund()
         document.getElementById('goal-btc').textContent = goalBTC;
         document.getElementById('current-btc').textContent = displayPrizeFundBTC;
         document.querySelector('.btc-status-fill').style.width = progressPercentage + '%';
-        const btcStatusTrack = document.querySelector('.btc-status-track');
-        btcStatusTrack.setAttribute('aria-busy', 'false');
-        btcStatusTrack.setAttribute('aria-valuenow', Math.round(progressPercentage));
-        btcStatusTrack.setAttribute('aria-valuetext', `${displayPrizeFundBTC} of ${goalBTC} BTC`);
-    })
-    .catch(error => {
+        track.setAttribute('aria-busy', 'false');
+        track.setAttribute('aria-valuenow', Math.round(progressPercentage));
+        track.setAttribute('aria-valuetext', `${displayPrizeFundBTC} of ${goalBTC} BTC`);
+    } catch (error) {
         document.getElementById('current-btc').textContent = '—';
         document.getElementById('goal-btc').textContent = '—';
-        const track = document.querySelector('.btc-status-track');
         track.removeAttribute('aria-valuenow');
         track.setAttribute('aria-busy', 'false');
         track.setAttribute('aria-valuetext', 'Prize pool unavailable');
         document.querySelector('.btc-status-fill').style.width = '0%';
         console.error('Error fetching BTC data:', error);
-    });
+    }
+}
 
 // Share the visible standings with the full leaderboard during navigation.
 (function () {

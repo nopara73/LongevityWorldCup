@@ -1593,7 +1593,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 });
 
                 podium.addEventListener('click', activateAthleteContainer);
-                updatePodiumPrizes(podium);
+                updatePodiumPrizes(podium, { refresh });
             } else {
                 // Hide the podium container if not included
                 const podium = runtimeRoot.querySelector('.podium');
@@ -1889,15 +1889,19 @@ function setLeaderboardLoadingState(includePodium, maxAthletes) {
     const podium = runtimeRoot.querySelector('.podium');
     if (podium) {
         if (includePodium) {
-            if (podium.dataset.serverRendered !== 'true') {
+            if (podium.dataset.serverRendered === 'true') {
+                // The three places are already published. Their prizes can
+                // arrive before the rest of the directory, even on Retry.
+                updatePodiumPrizes(podium, { retry: true });
+            } else {
                 const params = new URLSearchParams(window.location.search);
                 const hasIncomingSelection = !!(params.get('search')?.trim() || params.get('filters')?.trim() || params.get('sort')?.trim())
                     || params.get('group')?.toLowerCase() === 'flags'
                     || ['bortz', 'pheno', 'improvement', 'pheno-improvement', 'bortz-improvement', 'crowd'].includes(params.get('view')?.toLowerCase());
                 podium.style.display = hasIncomingSelection ? 'none' : 'flex';
                 podium.innerHTML = buildPodiumSkeletonHtml();
+                podium.setAttribute('aria-busy', 'true');
             }
-            podium.setAttribute('aria-busy', 'true');
         } else {
             podium.style.display = 'none';
             podium.innerHTML = '';
@@ -1941,15 +1945,11 @@ function tiedMetric(rounded, index) {
     return score != null && (score === rounded[index - 1] || score === rounded[index + 1]);
 }
 
-function updatePodiumPrizes(podium) {
-    // Capture these exact panels so a late response cannot replace newer
-    // cards, discard focus, or undo a leaderboard filter/refresh.
-    const panels = [1, 2, 3].map(rank => ({
-        rank,
-        panel: podium.querySelector(`.podium-item.${['', 'first', 'second', 'third'][rank]} .podium-item-lower`),
-        share: [0, 0.6, 0.25, 0.15][rank]
-    }));
-    const usdRateRequest = window.fetchPublicJson('/api/bitcoin/btcusd')
+// All three prizes belong to their places. Winners can change between
+// the published page and the live standings while a price is in flight.
+let podiumPrizes;
+function fetchPodiumRate() {
+    return window.fetchPublicJson('/api/bitcoin/btcusd')
         .then(data => {
             const rate = data?.btcToUsdRate;
             if (!Number.isFinite(rate) || rate <= 0) throw new Error('BTC to USD rate is unavailable');
@@ -1959,30 +1959,61 @@ function updatePodiumPrizes(podium) {
             console.error('Error fetching podium exchange rate:', error);
             return null;
         });
-    Promise.all([window.getSharedPrizeFund(), usdRateRequest])
-        .then(([data, rate]) => {
+}
+
+function updatePodiumPrizes(podium, { refresh = false, retry = false } = {}) {
+    const panels = [1, 2, 3].map(rank => ({
+        rank,
+        panel: podium.querySelector(`.podium-item.${['', 'first', 'second', 'third'][rank]} .podium-item-lower`),
+        share: [0, 0.6, 0.25, 0.15][rank]
+    }));
+    if (!panels.some(({ panel }) => panel)) return;
+
+    // Share both reads through hydration. A deliberate retry may need a
+    // failed amount again. Keep a good quote if only the fund was missing.
+    if (refresh || !podiumPrizes || (retry && (podiumPrizes.fundFailed || podiumPrizes.rateFailed))) {
+        const previous = refresh ? null : podiumPrizes;
+        const next = {
+            fund: window.getSharedPrizeFund(),
+            rate: previous && !previous.rateFailed ? previous.rate : fetchPodiumRate(),
+            panels: new WeakSet()
+        };
+        next.rate.then(rate => { next.rateFailed = rate === null; });
+        podiumPrizes = next;
+    }
+    const request = podiumPrizes;
+    const missing = panels.filter(({ panel }) => panel && !request.panels.has(panel));
+    if (!missing.length) return;
+    missing.forEach(({ panel }) => request.panels.add(panel));
+    const current = panel => panel.isConnected && request === podiumPrizes;
+    request.fund
+        .then(async data => {
             const satoshis = data?.totalReceivedSatoshis;
-            if (!Number.isFinite(satoshis) || satoshis < 0) {
-                throw new Error('Prize fund is unavailable');
-            }
+            if (!Number.isFinite(satoshis) || satoshis < 0) throw new Error('Prize fund is unavailable');
             const prizeFundBTC = satoshis / 1e8 * 0.9;
-            panels.forEach(({ panel, rank, share }) => {
-                if (!panel?.isConnected) return;
-                const btc = prizeFundBTC * share;
+            missing.forEach(({ panel, rank, share }) => {
+                if (!current(panel)) return;
                 const bitcoin = panel.querySelector('.btc-amount');
-                const dollars = panel.querySelector('.prize-money');
-                bitcoin.textContent = `(${btc.toFixed(8)} BTC)`;
-                dollars.textContent = rate === null ? '—' : `$${(btc * rate).toFixed(2)}`;
-                panel.dataset.lwcTip = `${Math.round(share * 100)}% of the prize pool · Contribute`;
-                // The link's action has its own label. Also read the amounts as they appear.
+                bitcoin.textContent = `(${(prizeFundBTC * share).toFixed(8)} BTC)`;
                 bitcoin.id = `podium-btc-${rank}`;
+                panel.dataset.lwcTip = `${Math.round(share * 100)}% of the prize pool · Contribute`;
+                panel.setAttribute('aria-describedby', bitcoin.id);
+            });
+            const rate = await request.rate;
+            missing.forEach(({ panel, rank, share }) => {
+                if (!current(panel)) return;
+                const dollars = panel.querySelector('.prize-money');
+                dollars.textContent = rate === null ? '—' : `$${(prizeFundBTC * share * rate).toFixed(2)}`;
                 dollars.id = `podium-usd-${rank}`;
-                panel.setAttribute('aria-describedby', rate === null ? bitcoin.id : `${dollars.id} ${bitcoin.id}`);
+                if (rate !== null) panel.setAttribute('aria-describedby', `${dollars.id} podium-btc-${rank}`);
             });
         })
-        .catch(error => console.error('Error fetching podium prize amounts:', error))
-        .finally(() => panels.forEach(({ panel }) => {
-            if (panel?.isConnected) panel.setAttribute('aria-busy', 'false');
+        .catch(error => {
+            request.fundFailed = true;
+            console.error('Error fetching podium prize amounts:', error);
+        })
+        .finally(() => missing.forEach(({ panel }) => {
+            if (current(panel)) panel.setAttribute('aria-busy', 'false');
         }));
 }
 

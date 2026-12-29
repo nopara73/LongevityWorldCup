@@ -211,11 +211,11 @@ html body main .podium .podium-item.first img.podium-portrait{
  /* Only the live amounts are pending. Match their line boxes without animating
     the whole step or showing a value that could be mistaken for a result. */
  @media (scripting:enabled){
-     .podium-item-lower[aria-busy="true"] :is(.prize-money, .btc-amount){
+     .podium-item-lower[aria-busy="true"] :is(.prize-money, .btc-amount:not([id])){
          position:relative; color:transparent; min-width:min(6ch, 100%);
      }
      .podium-item-lower[aria-busy="true"] .btc-amount{ min-width:min(15ch, 100%); }
-     .podium-item-lower[aria-busy="true"] :is(.prize-money, .btc-amount)::after{
+     .podium-item-lower[aria-busy="true"] :is(.prize-money, .btc-amount:not([id]))::after{
          content:""; position:absolute; inset-inline:8%; top:50%; height:.36em;
          transform:translateY(-50%); border-radius:1em;
          background:color-mix(in srgb, var(--lwc-ink, #17212b) 17%, var(--podium-surface));
