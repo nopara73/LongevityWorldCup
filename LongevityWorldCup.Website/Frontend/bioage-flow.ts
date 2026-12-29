@@ -1565,7 +1565,7 @@ interface Window {
 
     // Older drafts saved the entire form, including December 31 and today's
     // draw on an untouched visit. Preserve any evidence of a deliberate edit.
-    function legacyDraftSource(fields: Record<string, BioageDraftField>, clock: BioageClock): BioageDraftSource {
+    function inferDraftSource(fields: Record<string, BioageDraftField>, clock: BioageClock): BioageDraftSource {
         const draw = fields['blood-draw-date'];
         if (fields['dob-year']?.value || (fields['dob-month']?.value || '12') !== '12'
             || (fields['dob-day']?.value || '31') !== '31' || draw?.customDate
@@ -1601,7 +1601,7 @@ interface Window {
                 step: stepValue === 2 ? 2 : 1,
                 fields,
                 source: source === 'preview' || source === 'prefill' || source === 'input'
-                    ? source : legacyDraftSource(fields, clock)
+                    ? source : inferDraftSource(fields, clock)
             };
         } catch (_) {
             if (!preserveInvalid) removeSessionItem(key);
@@ -1651,6 +1651,13 @@ interface Window {
 
     function canPersistBioageDraft(controller: BioageBiomarkerEntryController): boolean {
         if (!controller.draftKey || controller.restoring || controller.draftPersistenceSuppressed) return false;
+
+        // A preview belongs to the other draft. Don't leave a copy behind
+        // when that draft is cleared. Join claims the displayed panel too.
+        if (!controller.isUpdate && controller.draftSource === 'preview') {
+            if (getSessionItem('biomarkerDraftKey') !== controller.draftKey) return false;
+            controller.draftSource = 'input';
+        }
 
         if (controller.hasPersistedDraft && getSessionItem(controller.draftKey) === null) {
             controller.draftPersistenceSuppressed = true;
@@ -2827,6 +2834,10 @@ interface Window {
         offerResultImport(controller);
         initializeBloodDrawDate(controller.form, !restoredDraft || controller.draftFields['blood-draw-date']?.customDate !== true);
         controller.draftFields = serializeDraftFields(controller.form, controller.isUpdate);
+        // A fresh date step is interactive while the deferred scripts load.
+        if (!restoredDraft && !controller.isUpdate && controller.draftSource === 'preview' && !getSessionItem('biomarkerData')) {
+            controller.draftSource = inferDraftSource(controller.draftFields, controller.clock);
+        }
         syncBiomarkerExamplePlaceholders(options.form);
         syncBiomarkerCompletion(controller);
         removeSessionItem('lwcStep');
@@ -3819,9 +3830,9 @@ interface Window {
         let otherOnHide: string | null | undefined;
         window.addEventListener('pageshow', event => {
             if (event.persisted && draftOnHide !== undefined && controller.draftKey) {
-                const newEntry = otherOnHide !== undefined && getSessionItem(otherKey) !== otherOnHide
-                    && !getSessionItem('biomarkerData') && otherEntry(controller.clock);
-                if (getSessionItem(controller.draftKey) !== draftOnHide || newEntry) {
+                const previewChanged = otherOnHide !== undefined && getSessionItem(otherKey) !== otherOnHide
+                    && !getSessionItem('biomarkerData');
+                if (getSessionItem(controller.draftKey) !== draftOnHide || previewChanged) {
                     window.LwcInitialView.reload();
                     return;
                 }

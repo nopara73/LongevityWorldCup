@@ -34,6 +34,11 @@ public sealed class BioageFlowBrowserTests(
         await Assertions.Expect(page.Locator("#dob-year")).ToHaveValueAsync("1980");
         await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-06-01");
         await Assertions.Expect(page.Locator("#lymphocyte_percentage")).ToHaveValueAsync("32");
+
+        // Merely viewing the same panel must not leave a second copy after completion.
+        await page.GotoAsync("/pheno-age");
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('bioageDraft:bortz:v1')"));
+        await page.GotoAsync("/bortz-age");
         await page.Locator("#albumin").FillAsync("3.9");
         await page.GotoAsync("/pheno-age");
         await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("4.6");
