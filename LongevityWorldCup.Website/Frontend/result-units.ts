@@ -104,7 +104,7 @@
         const raw = every * conversion.slope;
         const power = Math.pow(10, Math.floor(Math.log10(raw)));
         const step = [1, 2, 2.5, 5, 10].map(multiple => multiple * power).find(candidate => candidate >= raw * .999) ?? raw;
-        const places = Math.max(0, -Math.floor(Math.log10(step) + 1e-9) + (Math.round(step / power) === 25 ? 1 : 0));
+        const places = Math.max(0, -Math.floor(Math.log10(step) + 1e-9) + (step === 2.5 * power ? 1 : 0));
         const format = new Intl.NumberFormat("en-US", { minimumFractionDigits: places, maximumFractionDigits: places });
         const result: ResultUnitTick[] = [];
         for (let shown = Math.ceil(low / step - 1e-9) * step; shown <= high + step * 1e-9; shown += step) {
