@@ -229,7 +229,7 @@ dialog.am-dialog .am-copy h2 {
     font-size:clamp(30px,3vw,41px); letter-spacing:-.036em; text-wrap:balance;
     line-height:1.08; font-weight:700; margin:auto 0 12px;
 }
-dialog.am-dialog .am-meta { color:var(--am-muted); font-size:15px; }
+dialog.am-dialog .am-meta { color:var(--am-muted); font-size:15px; text-wrap:balance; }
 dialog.am-dialog .am-summary { color:#d8e3e8; font-size:17px; line-height:1.5; margin-top:22px; text-wrap:pretty; }
 .am-people { margin:18px 0 0; }
 .am-credits { display:flex; flex-wrap:wrap; align-items:center; gap:7px 11px; margin-top:5px; }
@@ -290,7 +290,7 @@ dialog.am-dialog .am-adjacent strong {
         display:flex; flex:1; min-height:0; flex-direction:column;
         overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
     }
-    .am-visual { flex:1 1 clamp(144px,28dvh,328px); min-height:min(120px,28dvh); max-height:44dvh; }
+    .am-visual { flex:1 1 clamp(144px,28dvh,328px); min-height:min(120px,18dvh); max-height:44dvh; }
     .am-visual .am-cup { font-size:40px; }
     .am-copy { flex:1 0 auto; padding:20px 21px 10px; overflow:visible; }
     .am-primary { padding:10px 21px 15px; }
