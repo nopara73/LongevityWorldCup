@@ -3,11 +3,10 @@
 // - Opening and closing move the whole readable card, keeping identity attached.
 // - Stepping between athletes (buttons, arrow keys or a horizontal swipe)
 //   gives the new profile a small directional arrival without hiding its content.
-// - The radar summary counts in once it is on screen.
 // - The shared motion controller owns board movement when rankings change.
 // - Closing returns scroll and focus to the row of the athlete you ended on.
 //
-// This classic script observes content and receives explicit dialog lifecycle
+// This classic script receives explicit dialog lifecycle
 // events for deterministic scroll and focus return. It never delays
 // or replaces their own behaviour and never blocks input. The real elements
 // stay visible and interactive throughout. Motion waits for the visitor's first press, matching
@@ -20,13 +19,11 @@
 
     type Source = { readonly row: HTMLElement; readonly slug: string; readonly at: number };
     type CloseReturn = { scrollTop: number; returnFocusTo: HTMLElement | null; sharedProfile: boolean };
-    type Figure = { readonly prefix: string; readonly sign: string; readonly value: number; readonly decimals: number; readonly suffix: string };
     type Swipe = { readonly id: number; readonly x: number; readonly y: number; readonly t: number; dx: number; active: boolean; readonly profile: HTMLElement };
 
     const root = document.documentElement;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const rowSelector = "tr[data-athlete-name], .podium-item[data-athlete-name]";
-    const figureSelector = "#ageRadarCenterValue, #ageRadarCenterBio";
     const swipeExclusions = "a, button, input, select, textarea, canvas, iframe, [contenteditable]:not([contenteditable='false']), [role='button'], [role='slider'], [role='tablist'], [role='listbox'], [role='menu'], .age-clock-switch, .athlete-share-menu";
     let gateOpen = false;
 
@@ -189,8 +186,7 @@
     }
 
     function onClosing(state: CloseReturn): void {
-        // Read the locked board before the other close handlers remove the
-        // story ring, counts and any open profile controls.
+        // Measure the locked board before the other close handlers run.
         const slug = currentSlug();
         const row = state.sharedProfile || slug !== openerSlug ? findRow(slug) : null;
         if (row) {
@@ -200,7 +196,6 @@
         const target = row ?? state.returnFocusTo;
         if (shown(target)) state.scrollTop = bringRowIntoView(target) ?? state.scrollTop;
         clearMotion();
-        resetCounts();
     }
 
     // A horizontal swipe drags the profile and steps on release.
@@ -303,144 +298,6 @@
     window.addEventListener("blur", () => cancelSwipe(false));
     document.addEventListener("lwc:gesture-cancel", () => cancelSwipe(false));
     document.addEventListener("visibilitychange", () => { if (document.hidden) cancelSwipe(false); });
-
-    // --- Radar figures count in --------------------------------------------------------------
-
-    const counts = new WeakMap<Element, number>();
-    let shownText = new WeakMap<Element, string>();
-    const waiting = new Map<HTMLElement, string | null>();
-    const pendingCounts = new Map<HTMLElement, boolean>();
-    let countBatchQueued = false;
-    const watcher = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
-        const ready: { figure: HTMLElement; previous: string | null; color: string }[] = [];
-        for (const entry of entries) {
-            const figure = entry.target;
-            if (!entry.isIntersecting || !(figure instanceof HTMLElement) || !waiting.has(figure)) continue;
-            ready.push({ figure, previous: waiting.get(figure) ?? null, color: getComputedStyle(figure).color });
-        }
-        for (const { figure, previous, color } of ready) {
-            watcher?.unobserve(figure);
-            waiting.delete(figure);
-            countIn(figure, previous, color);
-        }
-    }) : null;
-
-    function parseFigure(text: string): Figure | null {
-        const match = /([+\-−]?)(\d+(?:\.\d+)?)/.exec(text);
-        if (!match?.[2]) return null;
-        const sign = match[1] || "";
-        const magnitude = parseFloat(match[2]);
-        return {
-            prefix: text.slice(0, match.index),
-            sign,
-            value: sign === "-" || sign === "−" ? -magnitude : magnitude,
-            decimals: match[2].split(".")[1]?.length ?? 0,
-            suffix: text.slice(match.index + match[0].length)
-        };
-    }
-
-    function startValue(figure: Element, value: number): number {
-        if (figure.id !== "ageRadarCenterBio") return 0;
-        const chrono = parseFloat(modal!.querySelector("#chronologicalAge")?.textContent || "");
-        return Number.isFinite(chrono) ? chrono : value;
-    }
-
-    function stopCount(figure: HTMLElement): void {
-        const frame = counts.get(figure);
-        if (frame === undefined && !figure.hasAttribute("data-lwc-count") && !figure.style.getPropertyValue("--lwc-count-color")) return;
-        if (frame !== undefined) cancelAnimationFrame(frame);
-        counts.delete(figure);
-        delete figure.dataset["lwcCount"];
-        figure.style.removeProperty("--lwc-count-color");
-    }
-
-    // The figure keeps its real text throughout; only a drawn overlay counts,
-    // so reading, copying and assistive technology always get the result.
-    function countIn(figure: HTMLElement, previous: string | null, color: string): void {
-        const text = figure.textContent || "";
-        const target = parseFigure(text);
-        stopCount(figure);
-        shownText.set(figure, text);
-        if (!target || !enabled() || !isOpen() || isClosing()) return;
-        const before = previous === null ? null : parseFigure(previous);
-        const from = before ? before.value : startValue(figure, target.value);
-        if (Math.abs(from - target.value) < Math.pow(10, -target.decimals) / 2) return;
-        const duration = Math.max(token("--lwc-motion-slow", 280) * 1.6, 420);
-        const start = performance.now();
-        const format = (value: number): string => {
-            const sign = value < 0 ? (target.sign === "−" ? "−" : "-") : (target.sign === "+" && value > 0 ? "+" : "");
-            return `${target.prefix}${sign}${Math.abs(value).toFixed(target.decimals)}${target.suffix}`;
-        };
-        const tick = (now: number): void => {
-            const progress = Math.max(0, Math.min(1, (now - start) / duration));
-            if (progress >= 1 || !enabled() || !isOpen() || isClosing() || !figure.isConnected || (figure.textContent || "") !== text) {
-                stopCount(figure);
-                return;
-            }
-            figure.dataset["lwcCount"] = format(from + (target.value - from) * (1 - Math.pow(1 - progress, 3)));
-            counts.set(figure, requestAnimationFrame(tick));
-        };
-        figure.style.setProperty("--lwc-count-color", color);
-        figure.dataset["lwcCount"] = format(from);
-        counts.set(figure, requestAnimationFrame(tick));
-    }
-
-    // `fresh` counts from the figure's starting rule; otherwise a changed
-    // figure counts on from the value it showed before.
-    function scheduleCount(figure: HTMLElement, fresh: boolean): void {
-        pendingCounts.set(figure, fresh || pendingCounts.get(figure) === true);
-        if (countBatchQueued) return;
-        countBatchQueued = true;
-        queueMicrotask(flushCounts);
-    }
-
-    function flushCounts(): void {
-        countBatchQueued = false;
-        const batch = [...pendingCounts];
-        pendingCounts.clear();
-        // Let the browser report visibility after layout. Reading every figure's
-        // geometry here forced the rebuilt profile to lay out inside a pager
-        // click, even when all the age figures were below the fold.
-        // The fallback also separates its reads from counter style changes.
-        const ready: { figure: HTMLElement; text: string; previous: string | null; visible: boolean; color: string }[] = [];
-        for (const [figure, fresh] of batch) {
-            if (!figure.isConnected) continue;
-            const text = figure.textContent || "";
-            const previous = fresh ? null : shownText.get(figure) ?? null;
-            if (!fresh && text === previous) continue;
-            if (!enabled() || !isOpen() || isClosing() || content()?.classList.contains("is-loading")) {
-                shownText.set(figure, text);
-                continue;
-            }
-            if (watcher) {
-                shownText.set(figure, text);
-                stopCount(figure);
-                waiting.set(figure, previous);
-                watcher.unobserve(figure);
-                watcher.observe(figure);
-                continue;
-            }
-            const visible = shown(figure) && inViewport(figure.getBoundingClientRect());
-            const color = visible ? figure.style.getPropertyValue("--lwc-count-color") || getComputedStyle(figure).color : "";
-            ready.push({ figure, text, previous, visible, color });
-        }
-        for (const { figure, text, previous, visible, color } of ready) {
-            if (visible) {
-                countIn(figure, previous, color);
-            } else {
-                shownText.set(figure, text);
-                stopCount(figure);
-            }
-        }
-    }
-
-    function resetCounts(): void {
-        pendingCounts.clear();
-        waiting.forEach((_, figure) => watcher?.unobserve(figure));
-        waiting.clear();
-        modal!.querySelectorAll<HTMLElement>(figureSelector).forEach(stopCount);
-        shownText = new WeakMap();
-    }
 
     function initializeProfileHeader(): void {
         const profile = modal!.querySelector<HTMLElement>("#athlete-profile");
@@ -551,50 +408,10 @@
     // --- Dialog lifecycle --------------------------------------------------------------
 
     let wasOpen = isOpen();
-    let observedContent: HTMLElement | null = null;
-    let figuresFor = "";
-
-    const contentObserver = new MutationObserver(records => {
-        const card = content();
-        if (!card) return;
-        const own = (name: string) => records.some(record => record.type === "attributes" && record.target === card && record.attributeName === name);
-        if (own("class")) {
-            if (card.classList.contains("is-loading")) {
-                resetCounts();
-                figuresFor = "";
-                return;
-            }
-            if (figuresFor !== currentSlug()) {
-                // A profile has just finished loading: its figures count in fresh.
-                figuresFor = currentSlug();
-                card.querySelectorAll<HTMLElement>(figureSelector).forEach(figure => scheduleCount(figure, true));
-                return;
-            }
-        }
-        const changed = new Set<HTMLElement>();
-        for (const record of records) {
-            if (record.type === "attributes") continue;
-            const node = record.target instanceof Element ? record.target : record.target.parentElement;
-            const figure = node?.closest<HTMLElement>(figureSelector);
-            if (figure && card.contains(figure)) changed.add(figure);
-        }
-        changed.forEach(figure => scheduleCount(figure, false));
-    });
-
-    function observeContent(): void {
-        const card = content();
-        if (!card || card === observedContent) return;
-        contentObserver.disconnect();
-        observedContent = card;
-        contentObserver.observe(card, { attributes: true, attributeFilter: ["class"] });
-        card.querySelectorAll(figureSelector).forEach(figure =>
-            contentObserver.observe(figure, { childList: true, characterData: true, subtree: true }));
-    }
 
     new MutationObserver(() => {
         const open = isOpen();
         if (open && !wasOpen) {
-            observeContent();
             const source = pendingSource && performance.now() - pendingSource.at < 1500 ? pendingSource : null;
             pendingSource = null;
             openerSlug = source?.slug || currentSlug();
@@ -604,8 +421,6 @@
             });
         } else if (!open && wasOpen) {
             clearMotion();
-            resetCounts();
-            figuresFor = "";
         }
         wasOpen = open;
     }).observe(modal, { attributes: true, attributeFilter: ["style", "class"] });
@@ -613,20 +428,14 @@
         if (enabled()) readMotionValues();
         if (!isOpen() || isClosing()) openerSlug = (event as CustomEvent<{ slug: string }>).detail.slug;
         clearMotion();
-        resetCounts();
-        figuresFor = "";
     });
     modal.addEventListener("athlete-dialog-closing", event => onClosing((event as CustomEvent<CloseReturn>).detail), true);
     modal.addEventListener("athlete-dialog-closed", clearMotion);
     modal.addEventListener("athlete-dialog-ready", () => playSafely(enterStep));
-    observeContent();
 
-    // Reading matches in a radar frame can consume Chromium's pending change
-    // for that query. Keep a separate listener so the profile slide stops too.
     window.matchMedia(reduced.media).addEventListener("change", event => {
         if (!event.matches) return;
         gateOpen = false;
         clearMotion();
-        resetCounts();
     });
 })();

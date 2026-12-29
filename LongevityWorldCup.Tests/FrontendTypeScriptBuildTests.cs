@@ -13,7 +13,6 @@ public sealed class FrontendTypeScriptBuildTests
         "athlete-browse-motion",
         "athlete-dialog-loader",
         "athlete-highlights",
-        "athlete-story",
         "bioage-dates",
         "bioage-flow",
         "charts",
