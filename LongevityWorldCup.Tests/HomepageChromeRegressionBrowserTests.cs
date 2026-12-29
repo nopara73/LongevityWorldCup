@@ -209,30 +209,31 @@ public sealed class HomepageChromeRegressionBrowserTests(
     }
 
     [Fact]
-    public async Task HallOfFame_TransfersFocusToTheSameChampionAcrossLayouts()
+    public async Task HallOfFame_StaysFocusedOnTheSameChampionAcrossLayouts()
     {
         await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
         var page = await context.NewPageAsync();
         await page.SetViewportSizeAsync(1440, 900);
         await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await SettleLayoutAsync(page);
-        var links = page.Locator("#hall-of-fame a:visible");
+        var links = page.Locator("#hall-of-fame a");
         await links.Nth(1).FocusAsync();
         await page.Keyboard.PressAsync("Tab");
         var champion = links.Nth(2);
         var href = await champion.GetAttributeAsync("href");
         Assert.NotNull(href);
+        await using var original = await champion.ElementHandleAsync();
         foreach (var width in new[] { 390, 1440 })
         {
             await page.SetViewportSizeAsync(width, 530);
             await SettleLayoutAsync(page);
             await Assertions.Expect(champion).ToHaveAttributeAsync("href", href);
             await Assertions.Expect(champion).ToBeFocusedAsync();
+            Assert.True(await champion.EvaluateAsync<bool>("(link, original) => link === original", original));
             await Assertions.Expect(champion).ToBeInViewportAsync(new() { Ratio = 0.99f });
         }
     }
 
-    // The same medal palette is used by the mobile cards and the desktop table.
     [Theory]
     [InlineData(320, false)]
     [InlineData(390, true)]
@@ -250,9 +251,7 @@ public sealed class HomepageChromeRegressionBrowserTests(
         await page.GotoAsync("/", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await SettleLayoutAsync(page);
 
-        var scores = await BrowserContrast.MeasureVisibleTextAsync(page, width <= 600
-            ? ".archive-mobile-card-age-reduction"
-            : ".archive-table .age-reduction");
+        var scores = await BrowserContrast.MeasureVisibleTextAsync(page, ".archive-table .age-reduction");
         Assert.Equal(3, scores.Length);
         BrowserContrast.AssertMinimum($"Hall of fame at {width}px (dark: {dark})", scores, dark ? 7 : 4.5);
 
@@ -287,9 +286,11 @@ public sealed class HomepageChromeRegressionBrowserTests(
         await page.EvaluateAsync("percent => document.documentElement.style.fontSize = `${percent}%`", textPercent);
         await SettleLayoutAsync(page);
 
-        var problems = await page.Locator(".archive-mobile-card-winners").EvaluateAsync<string[]>(
+        var placings = page.Locator(".archive-table td[data-place]");
+        await Assertions.Expect(placings).ToHaveCountAsync(3);
+        var problems = await placings.EvaluateAllAsync<string[]>(
             """
-            element => [...element.children].flatMap(placing => {
+            placings => placings.flatMap(placing => {
                 const link = placing.querySelector('a');
                 const textRects = element => {
                     const range = document.createRange();
@@ -297,8 +298,8 @@ public sealed class HomepageChromeRegressionBrowserTests(
                     return [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
                 };
                 const nameRects = textRects(link);
-                const labelRects = textRects(placing.querySelector('.archive-mobile-card-place'));
-                const scoreElement = placing.querySelector('.archive-mobile-card-age-reduction');
+                const labelRects = textRects(placing.querySelector('.archive-place'));
+                const scoreElement = placing.querySelector('.age-reduction');
                 const scoreRects = textRects(scoreElement);
                 const score = scoreElement.getBoundingClientRect();
                 const name = link.getBoundingClientRect();
