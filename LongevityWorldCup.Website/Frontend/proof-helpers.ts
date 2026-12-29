@@ -1852,6 +1852,7 @@ class ProofReview {
     private grid = document.createElement('div');
     private tiles: ProofTile[] = [];
     private seats: ProofSeat[] = [];
+    private readonly isActive: () => boolean;
     private trackerItems: HTMLFieldSetElement | null;
     readonly labels = new Map<string, string>();
     private notice = '';
@@ -1886,7 +1887,7 @@ class ProofReview {
 
     constructor(container: HTMLElement, uploadButton: HTMLButtonElement, images: string[], changed: () => Promise<boolean> | undefined, shouldWarnBeforeLeaving: () => boolean,
         replaceSources: (replacements: Map<string, string>) => Promise<void>, editingPending: (pending: boolean) => void,
-        maskDraft: ProofMaskDraft, trackerItems: HTMLFieldSetElement | null) {
+        maskDraft: ProofMaskDraft, trackerItems: HTMLFieldSetElement | null, isActive: () => boolean) {
         this.container = container;
         this.uploadButton = uploadButton;
         this.images = images;
@@ -1900,6 +1901,7 @@ class ProofReview {
         proofEdits.set(images, this.editPages);
         images.forEach(image => this.shown.add(image));
         this.trackerItems = trackerItems;
+        this.isActive = isActive;
         this.head.className = 'proof-review-head';
         this.heading.className = 'proof-review-heading';
         this.grid.className = 'proof-page-grid';
@@ -1916,6 +1918,7 @@ class ProofReview {
     private undoKey = (event: KeyboardEvent): void => {
         if (!this.seats.length || event.defaultPrevented || event.isComposing || this.progress || this.container.hidden) return;
         if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return;
+        if (!this.isActive() || !this.container.getClientRects().length) return;
         const active = document.activeElement ?? document.body;
         if (document.querySelector(':modal')) return;
         let section: Element | null = this.container;
@@ -2919,7 +2922,7 @@ window.setupProofUploadHTML = function (
         }, pending => {
             isProofEditPending = pending;
             updateProcessing();
-        }, maskDraft, trackerItems);
+        }, maskDraft, trackerItems, () => proofStepIsActive.get(nextButton)?.() !== false);
     proofReviews.set(proofImageContainer, review);
     const restored = options?.resultReturn;
     if (restored) {
