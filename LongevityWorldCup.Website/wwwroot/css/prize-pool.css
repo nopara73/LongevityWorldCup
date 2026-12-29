@@ -152,8 +152,7 @@ html body main.homepage-main #contribute .btc-status-track {
     transition: --pool-gap 200ms var(--lwc-ease, ease);
 }
 
-html body main.homepage-main #contribute .btc-status-fill,
-html body main.homepage-main.home-scoreboard-live #contribute .btc-status-fill {
+html body main.homepage-main #contribute .btc-status-fill {
     position: relative;
     min-width: 0;
     width: 0;
@@ -161,9 +160,6 @@ html body main.homepage-main.home-scoreboard-live #contribute .btc-status-fill {
     overflow: hidden;
     border-radius: inherit;
     background: linear-gradient(90deg, var(--pool-orange), var(--pool-amber));
-    /* homepage.js owns the fill; the older scroll-linked fill stays off. */
-    animation: none;
-    transform: none;
     transition: none;
 }
 

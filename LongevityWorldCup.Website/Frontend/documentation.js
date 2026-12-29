@@ -285,25 +285,6 @@ function setDocumentationNavOpen(documentationNav, open) {
         }
     };
 
-    // Reading progress: a hairline under the site header (the phone bar has its own).
-    const progressLine = document.createElement("div");
-    progressLine.className = "documentation-progress";
-    progressLine.setAttribute("aria-hidden", "true");
-    if (documentationNav) {
-        document.body.append(progressLine);
-    }
-
-    // History's rail fills up to the entry being read.
-    const timelines = Array.from(document.querySelectorAll(".documentation-timeline"));
-    const updateTimelines = () => {
-        const line = window.innerHeight * 0.5;
-        for (const timeline of timelines) {
-            if (timeline.hasAttribute("data-live")) continue;
-            const bounds = timeline.getBoundingClientRect();
-            const fill = Math.min(1, Math.max(0, (line - bounds.top) / Math.max(1, bounds.height)));
-            timeline.style.setProperty("--timeline-fill", fill.toFixed(4));
-        }
-    };
     const revealActiveLink = () => {
         const link = documentationNav?.querySelector("a:focus") || activeLink;
         if (!documentationNav || !link || !window.matchMedia("(min-width: 901px)").matches) {
@@ -320,8 +301,7 @@ function setDocumentationNavOpen(documentationNav, open) {
         }
     };
 
-    // The folded contents bar names the section being read and shows how
-    // far through the document the reader is.
+    // The folded contents bar names the section being read.
     const documentationNavCurrent = documentationNav?.querySelector(".documentation-nav-current");
     const documentationNavLabel = documentationNavCurrent?.textContent || "";
     const numberedLinks = navLinks.filter(link => link.matches(".documentation-nav-chapter, .documentation-nav-rule"));
@@ -348,16 +328,6 @@ function setDocumentationNavOpen(documentationNav, open) {
         } else {
             delete documentationNavCurrent.dataset.number;
         }
-
-        if (documentationArticle) {
-            const bounds = documentationArticle.getBoundingClientRect();
-            const travel = Math.max(1, bounds.height - window.innerHeight + offset);
-            const progress = Math.min(1, Math.max(0, (offset - bounds.top) / travel));
-            documentationNav.style.setProperty("--documentation-progress", progress.toFixed(4));
-            progressLine.style.setProperty("--documentation-progress", progress.toFixed(4));
-            progressLine.classList.toggle("is-visible", window.scrollY > 24);
-        }
-        updateTimelines();
 
         const navStyle = getComputedStyle(documentationNav);
         const stickyTop = parseFloat(navStyle.top);

@@ -2330,7 +2330,7 @@ if (initialServerDialog) {
     initialServerDialog.classList.add('is-loading');
     lockAthleteModalBackground();
     activateAthleteModal();
-    if (initialServerDialog.hasAttribute('data-server-rendered-profile')) initializeScrollProgress(initialServerDialog);
+    if (initialServerDialog.hasAttribute('data-server-rendered-profile')) trackAthleteHeader(initialServerDialog);
     replaceAthleteDialogHistory(initialServerDialog.dataset.athleteSlug);
 }
 
@@ -2491,7 +2491,7 @@ function resetModalForLoading(athleteSlug, allowPaging = false) {
         activateAthleteModal();
         return modalContent;
     }
-    stopScrollProgress(modalContent);
+    stopTrackingAthleteHeader(modalContent);
     delete modalContent.dataset.serverRenderedProfile;
 
     modalContent.classList.remove('has-load-error', 'guess-mode', 'gma-fast', 'gma-result-ready');
@@ -2628,12 +2628,12 @@ function restoreBodyScroll() {
     savedBodyScroll = 0;
 }
 
-function stopScrollProgress(content) {
-    const listener = content._scrollProgressListener;
+function stopTrackingAthleteHeader(content) {
+    const listener = content._athleteHeaderListener;
     if (!listener) return;
     content.removeEventListener('scroll', listener);
     listener.dispose();
-    content._scrollProgressListener = null;
+    content._athleteHeaderListener = null;
 }
 
 function setAthleteHeaderPinned(header, pinned) {
@@ -2663,32 +2663,18 @@ function setAthleteHeaderPinned(header, pinned) {
     return true;
 }
 
-// A profile can grow without a scroll, for example when its proofs expand,
-// a history frame finishes loading, or a wider name wraps onto another line.
-function initializeScrollProgress(modalContent) {
-    stopScrollProgress(modalContent);
-    const progressBar = getRuntimeElementById('modalScrollProgress');
+// Pin the name and actions when the original name clears the header.
+function trackAthleteHeader(modalContent) {
+    stopTrackingAthleteHeader(modalContent);
     const stickyHeader = getRuntimeElementById('modalStickyHeader');
     const name = getRuntimeElementById('athleteName');
     let frame = 0;
-    let lastProgress = -1;
     const render = () => {
         frame = 0;
-        const y = modalContent.scrollTop;
-        const range = modalContent.scrollHeight - modalContent.clientHeight;
-        const progress = range > 0 ? Math.min(Math.max(y / range, 0), 1) : 0;
         const header = stickyHeader?.getBoundingClientRect();
-        const visible = y > 0 && !!name && !!header && !modalContent.classList.contains('guess-mode')
+        const visible = modalContent.scrollTop > 0 && !!name && !!header && !modalContent.classList.contains('guess-mode')
             && name.getBoundingClientRect().bottom <= header.bottom;
 
-        if (progressBar) {
-            if (progress !== lastProgress) {
-                progressBar.style.setProperty('--modal-scroll-progress', String(progress));
-                progressBar.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
-                lastProgress = progress;
-            }
-            progressBar.classList.toggle('visible', range > 50);
-        }
         // Reserve focus clearance even before the pinned name appears.
         // Changing scroll-padding at the threshold can move WebKit's
         // scroll position by the full header height in either direction.
@@ -2704,21 +2690,20 @@ function initializeScrollProgress(modalContent) {
     const update = () => {
         if (!frame) frame = requestAnimationFrame(render);
     };
-    // Size observations already run after layout and before paint. Waiting
-    // another frame here can leave the wrong fraction visible during a refit.
+    // Update the pinned header before the resized profile is painted.
     const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
         if (frame) cancelAnimationFrame(frame);
         render();
     }) : null;
     resize?.observe(modalContent);
     if (stickyHeader) resize?.observe(stickyHeader);
-    for (const section of modalContent.children) resize?.observe(section);
+    if (name) resize?.observe(name);
     update.dispose = () => {
         resize?.disconnect();
         cancelAnimationFrame(frame);
         modalContent.style.removeProperty('--athlete-header-clearance');
     };
-    modalContent._scrollProgressListener = update;
+    modalContent._athleteHeaderListener = update;
     modalContent.addEventListener('scroll', update, { passive: true });
     update();
 }
@@ -3422,7 +3407,7 @@ function closeModal(options) {
         }
         resetAthleteShareState();
         setAthleteHeaderPinned(getRuntimeElementById('modalStickyHeader'), false);
-        stopScrollProgress(modalContent);
+        stopTrackingAthleteHeader(modalContent);
         disposeBiomarkerHistory();
         if (typeof window.destroyAgeRadarChart === 'function') window.destroyAgeRadarChart();
         // resetModalForLoading resets the scroll on the next open. Touching the
@@ -7193,8 +7178,7 @@ function fetchFullAthleteData(athleteData, options) {
                 if (Math.abs(shift) > 1) modalContent.scrollBy({ top: shift, behavior: 'instant' });
             }
 
-            // Initialize scroll progress indicator
-            initializeScrollProgress(modalContent);
+            trackAthleteHeader(modalContent);
             rememberOtherAthlete(athleteData, options);
             updateAthleteDialogSteps();
             if (options?.place?.element.getClientRects().length) {

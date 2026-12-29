@@ -120,7 +120,7 @@ public sealed class HomeScoreboardBrowserTests(
         await using var context = await Browser.NewContextAsync();
         var page = await ScoreboardAsync(context, mode);
         await page.EvaluateAsync("() => { document.querySelector('#leaderboardStatus').textContent='Leaderboard loaded.'; enter(); paint(5000); }");
-        Assert.Equal(0, await page.Locator("[data-home-count], .home-scoreboard-live").CountAsync());
+        Assert.Equal(0, await page.Locator("[data-home-count]").CountAsync());
         Assert.Equal(0, await page.EvaluateAsync<int>("started.length"));
     }
 
@@ -181,7 +181,6 @@ public sealed class HomeScoreboardBrowserTests(
         await page.GotoAsync(App.BaseAddress.ToString());
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.EvaluateAsync("async () => { await document.fonts.ready; }");
-        await Assertions.Expect(page.Locator(".homepage-main")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("home-scoreboard-live"));
         await page.Locator(".podium-item.first").EvaluateAsync("""
             async e => {
                 scrollTo({top:scrollY + e.getBoundingClientRect().top + 40, behavior:'instant'});
@@ -199,7 +198,7 @@ public sealed class HomeScoreboardBrowserTests(
         Assert.Equal(before.Length, after.Length);
         for (var i = 0; i < before.Length; i++) Assert.InRange(Math.Abs(before[i] - after[i]), 0, 0.5);
         foreach (var text in await scores.AllInnerTextsAsync()) Assert.Contains("\nreduced", text.Replace("\r\n", "\n"));
-        Assert.Equal(0, await page.Locator(".home-scoreboard-live").CountAsync());
+        Assert.Equal(0, await page.Locator("[data-home-count], .home-board-settling").CountAsync());
     }
 
     [Fact]

@@ -1599,32 +1599,6 @@
      vertical-align:.12em;
  }
 
- /* Scroll progress indicator */
- .modal-scroll-progress{
-     position:absolute;
-     top:.45rem;
-     left:1.25rem;
-     right:1.25rem;
-     width:auto;
-     height:3px;
-     margin:0;
-     background:var(--primary-color);
-     z-index:70;
-     transform:scaleX(var(--modal-scroll-progress, 0));
-     transform-origin:left center;
-     transition:transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
-     opacity:0;
-     pointer-events:none;
-     border-radius:0 2px 2px 0;
- }
- .modal-scroll-progress.visible{ opacity:1; }
- #detailsModal .modal-scroll-progress{
-     background: linear-gradient(90deg, rgba(246,244,237,.45), rgba(246,244,237,.9));
-     box-shadow: 0 0 16px rgba(246,244,237,.22);
-     position:absolute;
-     z-index:70;
- }
- .modal-content{ position:relative; }
 
  /* =========================
     11) Proofs & enlarged overlay
@@ -2817,13 +2791,6 @@
      #detailsModal .proofs-gallery{
          grid-template-columns:repeat(2, minmax(0, 1fr));
      }
-     .modal-scroll-progress{
-         left:1rem;
-         right:1rem;
-         width:auto;
-         height:2px;
-         margin:0;
-     }
 
      /* Ensure minimum touch target sizes */
      .modal-content a, .modal-content button, .close{
@@ -3757,8 +3724,7 @@
  #detailsModal #athlete-profile > #athleteLoadError[hidden]{ display:none; }
  #detailsModal #athlete-profile:has(> #athleteLoadError:not([hidden])) > #ageVisualization{ display:none; }
 
- /* Sticky header: the close button keeps the place it has at the top of the
-    profile, and the reading progress runs along the header's bottom edge. */
+ /* Keep the close button in the same position when the header sticks. */
  #detailsModal .modal-sticky-header{
      padding:.75rem 1.25rem .75rem 23px;
      gap:.85rem;
@@ -3770,16 +3736,6 @@
      border-radius:50%;
  }
  #detailsModal .modal-sticky-header .sticky-athlete-name{ font-size:1.15rem; }
- #detailsModal .modal-scroll-progress{
-     top:auto;
-     bottom:-1px;
-     left:0;
-     right:0;
-     height:2px;
-     border-radius:0;
-     background:var(--athlete-modal-accent, #7bdde3);
-     box-shadow:none;
- }
 
  @media (max-width: 768px){
      #detailsModal .modal-content{
@@ -4078,7 +4034,7 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     main[data-leaderboard-page="full"] .order-selected-value{ padding-inline:min(12px, 3cqi) calc(1rem + 8px); }
     main[data-leaderboard-page="full"] .order-select-chevron{ right:4px; }
 }
-/* Scores keep the same scale as the desktop lane, even after a search. */
+/* Scores stay relative to the full field, even after a search. */
 @media (forced-colors: none) {
     #athleteLeaderboard > table > tbody > tr[data-athlete-name] .age-reduction {
         position: relative;
@@ -6921,7 +6877,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 
 /* Identify the athlete immediately as a mouse moves down either standings table. */
 @media (any-hover: hover) and (any-pointer: fine) {
-    :root:not([data-lwc-input="touch"]) #athleteLeaderboard > table > tbody > tr[data-athlete-name]:where(:not(.is-laned)):is(:hover, :has(.athlete-name:focus-visible)):not(:active) {
+    :root:not([data-lwc-input="touch"]) #athleteLeaderboard > table > tbody > tr[data-athlete-name]:is(:hover, :has(.athlete-name:focus-visible)):not(:active) {
         background-color:color-mix(in srgb, var(--lwc-accent) 13%, var(--lwc-surface));
     }
     :root:not([data-lwc-input="touch"]) #athleteLeaderboard tr[data-athlete-name]:is(:hover, :has(.athlete-name:focus-visible)) .athlete-name {

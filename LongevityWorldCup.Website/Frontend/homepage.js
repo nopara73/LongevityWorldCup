@@ -1050,7 +1050,6 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
 
     function finishAll() {
         cancelled = true;
-        main.classList.remove('home-scoreboard-live');
         cleanup.splice(0).forEach(stop => stop());
         [...running].forEach(track => track.finish());
         settleAnimations.splice(0).forEach(animation => animation.cancel());
@@ -1087,7 +1086,6 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
     }
 
     if (!cancelled) {
-        main.classList.add('home-scoreboard-live');
         const podiumDelay = { first: 120, second: 240, third: 360 };
         const countPodium = () => main.querySelectorAll('.podium-item:not(.podium-skeleton-item)').forEach(item => {
             const figure = item.querySelector('.podium-score .age-reduction');
