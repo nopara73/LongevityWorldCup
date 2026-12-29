@@ -138,10 +138,8 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
             Assert.Equal(await ReadPodiumScoreStyles(staticPage), await ReadPodiumScoreStyles(page));
             Assert.Equal(await staticPage.Locator(".podium a.athlete-profile-link").EvaluateAllAsync<string[]>("links => links.map(link => link.getAttribute('href'))"),
                 await page.Locator(".podium a.athlete-profile-link").EvaluateAllAsync<string[]>("links => links.map(link => link.getAttribute('href'))"));
-            var flags = await staticPage.Locator(".podium-flag-link").EvaluateAllAsync<string[]>("links => links.map(link => link.pathname)");
-            Assert.NotEmpty(flags);
-            Assert.All(flags, href => Assert.StartsWith("/flag/", href));
-            Assert.Equal(flags, await page.Locator(".podium-flag-link").EvaluateAllAsync<string[]>("links => links.map(link => link.pathname)"));
+            foreach (var view in new[] { staticPage, page })
+                Assert.Equal(0, await view.Locator(".podium a[href^='/flag/']").CountAsync());
             Assert.Equal(7, initial.Length);
         }
     }
@@ -324,7 +322,10 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
     }
 
     private static Task<string[]> ReadRows(IPage page) => page.Locator(".leaderboard table tbody tr[data-athlete-name]:visible").EvaluateAllAsync<string[]>(
-        "rows => rows.map(row => [row.id, row.dataset.athleteName, row.querySelector('.rank').textContent, row.querySelector('.age-reduction').textContent].join('|'))");
+        """
+        rows => rows.map(row => [row.id, row.dataset.athleteName, row.querySelector('.rank').textContent,
+            row.querySelector('.age-reduction').textContent, row.style.getPropertyValue('--lb-reach')].join('|'))
+        """);
 
     private static Task WaitForLocalStylesheetsAsync(IPage page) => page.WaitForFunctionAsync(
         """

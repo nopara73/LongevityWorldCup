@@ -32,7 +32,6 @@ public sealed class BioageRankFieldBrowserTests(
                 document.documentElement.style.fontSize = textPercent + '%';
                 const result = document.querySelector('#phenoAgeResult');
                 result.classList.add('show');
-                result.dataset.bioageResultStage = 'rank';
                 window.getSharedAthletes = () => Promise.resolve([]);
                 await window.LwcBioAgeRankPreview.render('phenoAgeRankPreview', {
                     clock: 'pheno', ageReduction: -5, dateOfBirth: new Date(1980, 0, 1)

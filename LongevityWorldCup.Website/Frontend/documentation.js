@@ -285,25 +285,6 @@ function setDocumentationNavOpen(documentationNav, open) {
         }
     };
 
-    // Reading progress: a hairline under the site header (the phone bar has its own).
-    const progressLine = document.createElement("div");
-    progressLine.className = "documentation-progress";
-    progressLine.setAttribute("aria-hidden", "true");
-    if (documentationNav) {
-        document.body.append(progressLine);
-    }
-
-    // History's rail fills up to the entry being read.
-    const timelines = Array.from(document.querySelectorAll(".documentation-timeline"));
-    const updateTimelines = () => {
-        const line = window.innerHeight * 0.5;
-        for (const timeline of timelines) {
-            if (timeline.hasAttribute("data-live")) continue;
-            const bounds = timeline.getBoundingClientRect();
-            const fill = Math.min(1, Math.max(0, (line - bounds.top) / Math.max(1, bounds.height)));
-            timeline.style.setProperty("--timeline-fill", fill.toFixed(4));
-        }
-    };
     const revealActiveLink = () => {
         const link = documentationNav?.querySelector("a:focus") || activeLink;
         if (!documentationNav || !link || !window.matchMedia("(min-width: 901px)").matches) {
@@ -320,8 +301,7 @@ function setDocumentationNavOpen(documentationNav, open) {
         }
     };
 
-    // The folded contents bar names the section being read and shows how
-    // far through the document the reader is.
+    // The folded contents bar names the section being read.
     const documentationNavCurrent = documentationNav?.querySelector(".documentation-nav-current");
     const documentationNavLabel = documentationNavCurrent?.textContent || "";
     const numberedLinks = navLinks.filter(link => link.matches(".documentation-nav-chapter, .documentation-nav-rule"));
@@ -348,16 +328,6 @@ function setDocumentationNavOpen(documentationNav, open) {
         } else {
             delete documentationNavCurrent.dataset.number;
         }
-
-        if (documentationArticle) {
-            const bounds = documentationArticle.getBoundingClientRect();
-            const travel = Math.max(1, bounds.height - window.innerHeight + offset);
-            const progress = Math.min(1, Math.max(0, (offset - bounds.top) / travel));
-            documentationNav.style.setProperty("--documentation-progress", progress.toFixed(4));
-            progressLine.style.setProperty("--documentation-progress", progress.toFixed(4));
-            progressLine.classList.toggle("is-visible", window.scrollY > 24);
-        }
-        updateTimelines();
 
         const navStyle = getComputedStyle(documentationNav);
         const stickyTop = parseFloat(navStyle.top);
@@ -425,12 +395,12 @@ function setDocumentationNavOpen(documentationNav, open) {
             }
             // A folded rule opens before the jump measures where it lands.
             window.LwcDocumentationRevealTarget?.(target);
-            revealUpTo(target);
             const top = Math.min(
                 target.getBoundingClientRect().top + window.scrollY - getOffset(),
                 document.documentElement.scrollHeight - window.innerHeight);
             if (hash !== window.location.hash) {
                 history.pushState(history.state, "", hash);
+                window.LwcHistoryTimeline?.refresh();
             }
 
             const land = () => {
@@ -494,57 +464,8 @@ function setDocumentationNavOpen(documentationNav, open) {
         }, { passive: true });
     }
 
-    // Blocks below the fold settle in as they are reached. Nothing is pending
-    // with reduced motion, without IntersectionObserver, or in print.
-    const pendingBlocks = new Set();
-    const revealBlock = (block, delay = 0, instant = false) => {
-        if (!pendingBlocks.delete(block)) {
-            return;
-        }
-        revealObserver?.unobserve(block);
-        block.style.setProperty("--reveal-delay", `${delay}ms`);
-        if (instant) {
-            block.classList.add("is-instant");
-            requestAnimationFrame(() => requestAnimationFrame(() => block.classList.remove("is-instant")));
-        }
-        block.classList.add("is-revealed");
-        const entry = block.parentElement?.closest(".documentation-timeline-entry.documentation-reveal-marker");
-        if (entry && block.matches("h3")) {
-            entry.style.setProperty("--reveal-delay", `${delay}ms`);
-            if (instant) {
-                entry.classList.add("is-instant");
-                requestAnimationFrame(() => requestAnimationFrame(() => entry.classList.remove("is-instant")));
-            }
-            entry.classList.add("is-revealed");
-        }
-    };
-    const revealObserver = documentationMotionAllowed() && "IntersectionObserver" in window && documentationArticle
-        ? new IntersectionObserver(entries => {
-            entries
-                .filter(entry => entry.isIntersecting)
-                .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
-                .forEach((entry, index) => revealBlock(entry.target, Math.min(index, 4) * 24,
-                    entry.boundingClientRect.top < window.innerHeight - 88));
-        }, { rootMargin: "0px 0px 112px 0px" })
-        : null;
-    // A jump shows its whole path at once instead of fading blocks in as it flies past.
-    function revealUpTo(target) {
-        const limit = target.getBoundingClientRect().top + window.innerHeight * 1.1;
-        for (const block of Array.from(pendingBlocks)) {
-            if (block.getBoundingClientRect().top < limit) {
-                revealBlock(block, 0, true);
-            }
-        }
-    }
-    const revealRestoredView = () => {
-        for (const block of Array.from(pendingBlocks)) {
-            if (block.getBoundingClientRect().top < window.innerHeight * 1.1) revealBlock(block, 0, true);
-        }
-    };
     documentationMotionChanges.addEventListener("change", event => {
         if (!event.matches) return;
-        Array.from(pendingBlocks).forEach(block => revealBlock(block, 0, true));
-        revealObserver?.disconnect();
         if (jump) {
             window.scrollTo({ top: jump.top, behavior: "instant" });
             jump.land();
@@ -552,77 +473,6 @@ function setDocumentationNavOpen(documentationNav, open) {
         document.querySelectorAll(".is-arriving").forEach(target => target.classList.remove("is-arriving"));
         updateActiveFromScroll();
     });
-    if (revealObserver) {
-        const blocks = [];
-        for (const child of documentationArticle.children) {
-            if (child.matches(".documentation-cover")) {
-                continue;
-            }
-            if (child.matches(".ruleset-section:not(.documentation-next)")) {
-                for (const part of child.children) {
-                    if (part.matches(".ruleset-rule-body")) {
-                        blocks.push(...part.children);
-                    } else {
-                        blocks.push(part);
-                    }
-                }
-                continue;
-            }
-            if (child.matches(".documentation-timeline")) {
-                for (const entry of child.querySelectorAll(":scope > .documentation-timeline-entry")) {
-                    entry.classList.add("documentation-reveal-marker");
-                    blocks.push(...entry.children);
-                }
-                continue;
-            }
-            blocks.push(child);
-        }
-
-        let hashTarget = null;
-        try {
-            hashTarget = window.location.hash ? document.getElementById(decodeURIComponent(window.location.hash.slice(1))) : null;
-        } catch {
-            hashTarget = null;
-        }
-        const limit = (hashTarget ? hashTarget.getBoundingClientRect().top : 0) + window.innerHeight * 1.05;
-        for (const block of blocks) {
-            // Keep reading text, figures, list rails and navigation visible from first paint.
-            if (block.matches("h2, p, ul, figure, .documentation-next")) continue;
-            const top = block.getBoundingClientRect().top;
-            const entry = block.parentElement?.closest(".documentation-reveal-marker");
-            if (top <= limit) {
-                if (entry && block.matches("h3")) {
-                    entry.classList.add("is-revealed");
-                }
-                continue;
-            }
-            if (block.matches(".documentation-table")) {
-                block.querySelectorAll("tbody tr").forEach((row, index) => row.style.setProperty("--row", String(Math.min(index, 14))));
-            }
-            block.classList.add("documentation-reveal");
-            pendingBlocks.add(block);
-            revealObserver.observe(block);
-        }
-        // Keyboard focus never lands on a block that is still fading in.
-        document.addEventListener("focusin", event => {
-            const block = event.target instanceof Element ? event.target.closest(".documentation-reveal:not(.is-revealed)") : null;
-            if (block) {
-                revealBlock(block, 0, true);
-            }
-        });
-        window.addEventListener("beforeprint", () => Array.from(pendingBlocks).forEach(block => revealBlock(block, 0, true)));
-        window.addEventListener("hashchange", () => {
-            let target = null;
-            try {
-                target = document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
-            } catch {
-                target = null;
-            }
-            if (target) {
-                revealUpTo(target);
-            }
-        });
-    }
 
     const updateActiveFromScroll = () => {
         if (jump) {
@@ -787,7 +637,6 @@ function setDocumentationNavOpen(documentationNav, open) {
     });
     window.addEventListener("hashchange", () => window.requestAnimationFrame(synchronizeNavigationFromHash));
     window.addEventListener("pageshow", event => {
-        revealRestoredView();
         updateGeometry();
         // Some history restorations apply their scroll position after pageshow.
         window.requestAnimationFrame(() => {
@@ -800,7 +649,6 @@ function setDocumentationNavOpen(documentationNav, open) {
                     window.scrollTo({ top: restoredTop, behavior: "instant" });
                 }
             }
-            revealRestoredView();
             if (!event.persisted && window.location.hash) synchronizeNavigationFromHash();
         });
     });

@@ -759,6 +759,72 @@ public sealed class BiomarkerHistoryBrowserTests(
     }
 
     [Fact]
+    public async Task SwitchingLabUnits_KeepsTheChartAndHistoryInPlaceFromTheFirstPress()
+    {
+        await using var context = await NewContextAsync(390, true);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 45, partial: true);
+        var first = athlete["Biomarkers"]![0]!;
+        first["Hba1cMmolMol"] = 31.15;
+        first["GluMmolL"] = 5.68;
+        first["CreatUmolL"] = 89;
+        first["VitaminDNmolL"] = 132.2;
+        athlete["Biomarkers"]!.AsArray().Add(new JsonObject
+        {
+            ["Date"] = "2026-03-01", ["Hba1cMmolMol"] = 10.929 * (5.1 - 2.15), ["GluMmolL"] = 83 / 18.016
+        });
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
+        var page = await context.NewPageAsync();
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var row = Row(page, "HbA1c (mmol/mol)");
+        await row.GetByRole(AriaRole.Button).PressAsync("Enter");
+        await WaitForChartAsync(page);
+        var toggle = row.GetByRole(AriaRole.Switch);
+        await page.Keyboard.PressAsync("Tab");
+        await Expect(toggle).ToBeFocusedAsync();
+        await WaitForFiniteAnimationsAsync(page, "#athlete-biomarkers *");
+        var table = page.Locator(".result-detail-row:not([hidden]) .biomarker-history-table");
+        var stored = await table.Locator("tbody td").AllTextContentsAsync();
+        const string positions = """
+            el => {
+                const canvas = document.querySelector('.result-plot canvas');
+                const chart = Chart.getChart(canvas);
+                const { x, y } = canvas.getBoundingClientRect();
+                return [chart.id, el.closest('.modal-content').scrollTop, x, y,
+                    ...chart.getDatasetMeta(0).data.flatMap(point => [point.x, point.y])];
+            }
+            """;
+        // Restarting a fade with offsetWidth used to force a layout per reading.
+        await page.EvaluateAsync("""
+            () => {
+                window.resultWidthReads = 0;
+                const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+                Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { ...width, get() {
+                    if (this.closest('.biomarker-history-table, .result-summary')) window.resultWidthReads++;
+                    return width.get.call(this);
+                }});
+            }
+            """);
+        var before = await toggle.EvaluateAsync<double[]>(positions);
+        await toggle.PressAsync("Space");
+        await Expect(toggle).ToBeFocusedAsync();
+        await Expect(toggle).ToHaveAttributeAsync("aria-checked", "true");
+        // The open keyboard tip must still describe both choices after a switch.
+        await Expect(page.Locator("#lwc-tip")).ToHaveTextAsync("mmol/mol ↔ %");
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.resultWidthReads"));
+        await Expect(table.Locator("tbody td")).ToHaveTextAsync(["5.0", "—", "5.1"]);
+        await Expect(row.Locator(".biomarker-overview-change")).ToHaveTextAsync("+0.1");
+        await Expect(page.Locator(".result-score-cap")).ToHaveTextAsync("Cap 4.5 %");
+        await Expect(Row(page, "Glucose (mmol/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("83");
+        await Expect(Row(page, "Creatinine (µmol/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("1.01");
+        await Expect(Row(page, "Vitamin D (nmol/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("52.88");
+        Assert.Equal(before, await toggle.EvaluateAsync<double[]>(positions));
+        await toggle.PressAsync("Enter");
+        await Expect(table.Locator("tbody td")).ToHaveTextAsync(stored);
+        Assert.Equal(before, await toggle.EvaluateAsync<double[]>(positions));
+    }
+
+    [Fact]
     public async Task EveryResult_UsesMeasuredCohortValuesAndHighlightsOnlyTheViewedAthlete()
     {
         await using var context = await NewContextAsync(390, true);

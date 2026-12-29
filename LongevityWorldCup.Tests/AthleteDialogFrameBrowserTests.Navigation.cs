@@ -251,7 +251,8 @@ public sealed partial class AthleteDialogFrameBrowserTests
         var flip = page.Locator("#modalStickyHeader .athlete-return");
         await Assertions.Expect(flip).ToHaveAccessibleNameAsync("Siim Land");
         var section = page.Locator("#athlete-biomarkers");
-        // Where the reader is at the moment of the flip.
+        // Late highlights below the results must not scroll them under the header.
+        Assert.InRange(await section.EvaluateAsync<double>("e => e.offsetTop - e.closest('.modal-content').scrollTop"), 68, 72);
         var top = await section.EvaluateAsync<double>("e => { const top = e.getBoundingClientRect().top; document.querySelector('#modalStickyHeader .athlete-return').click(); return top; }");
         await page.WaitForURLAsync("**/athlete/siim-land");
         await Assertions.Expect(flip).ToHaveAccessibleNameAsync("Michael Lustgarten, PhD");

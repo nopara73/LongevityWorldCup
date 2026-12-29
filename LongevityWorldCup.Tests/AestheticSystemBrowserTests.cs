@@ -1224,6 +1224,8 @@ public sealed class AestheticSystemBrowserTests(
             "misc-pages/about.html" or "misc-pages/ruleset.html" or "privacy-policy.html"
                 => condition with { Source = "misc-pages/history.html" },
             "css/homepage-first-screen.css" => condition with { Source = "css/leaderboard-podium.css" },
+            // The final standings restyle the same narrow history table at the reading boundaries.
+            "css/history-timeline.css" => condition with { Source = "css/documentation-reading.css" },
             "css/lmx-discussion.css" => condition with { Source = "css/longevitymaxxing.css" },
             "css/flag-field.css" => condition with { Source = "play/edit-profile.html" },
             "css/aesthetic-system.css" when condition.Name == "proof-list" => condition with { Source = "css/proof-desk.css" },
@@ -2397,8 +2399,8 @@ public sealed class AestheticSystemBrowserTests(
             Assert.Equal("lwc-bar", condition.Name);
             Assert.Equal("max", condition.Bound);
             Assert.Equal("rem", condition.Unit);
-            Assert.Contains(condition.Value, new[] { 17.5, 21.5, 68.75 });
-            var stackedRanking = condition.Value == 68.75;
+            Assert.Contains(condition.Value, new[] { 17.5, 25.5, 58.75 });
+            var stackedRanking = condition.Value == 58.75;
             await page.SetViewportSizeAsync(stackedRanking ? 2560 : 768, 1024);
             // Clear ordering adds a fourth tool, so Search takes its own line sooner.
             await NavigateAndSettleAsync(page, condition.Value == 17.5 ? "/leaderboard" : "/leaderboard?sort=pheno&then=age");
@@ -2526,10 +2528,8 @@ public sealed class AestheticSystemBrowserTests(
             }
             else Assert.Equal("em", condition.Unit);
             Assert.Contains(condition.Name, new[] { "league-filters", "league-status", "podium", "home-standings", "athlete-stats", "athlete-proofs", "athlete-results", "athlete-header", "finder", "leaderboard" });
-            var desktop = condition.Name == "league-filters" || condition.Name == "podium" && condition.Value is 32 or 50;
-            var railLayout = condition.Name == "leaderboard" && condition.Value is 16 or 20;
+            var desktop = condition.Name == "league-filters" || condition.Name == "podium" && condition.Value == 32;
             var route = condition.Name is "podium" or "home-standings" ? "/"
-                : railLayout ? "/leaderboard"
                 : standingLayout ? "/flag/hungary"
                 : condition.Name == "athlete-header" ? "/athlete/benjamin-garden"
                 : condition.Name is "athlete-stats" or "athlete-proofs" or "athlete-results" or "finder" ? "/athlete/michael-lustgarten"
@@ -2544,12 +2544,11 @@ public sealed class AestheticSystemBrowserTests(
             }
             if (condition.Name is "league-filters" or "league-status" or "leaderboard")
                 await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-            if (railLayout) await page.Locator("#athleteLeaderboard.has-rank-rail").WaitForAsync();
             if (condition.Name == "podium") await page.Locator(".podium-item.first").WaitForAsync();
             if (condition.Name == "athlete-results") await page.Locator(".biomarker-overview-table .result-summary").First.WaitForAsync();
             if (historyLayout)
             {
-                var albumin = page.Locator(".result-summary[data-measure='Albumin (g/L)'] th button");
+                var albumin = page.Locator(".result-summary[data-measure='Albumin (g/L)'] th button[aria-expanded]");
                 if (await albumin.GetAttributeAsync("aria-expanded") != "true") await albumin.ClickAsync();
                 await page.Locator(".result-history-lane").First.WaitForAsync(new() { State = WaitForSelectorState.Attached });
             }
@@ -2571,12 +2570,10 @@ public sealed class AestheticSystemBrowserTests(
             // scrolling keep ownership of the original while this probe resizes.
             var precisionLayout = condition.Name == "athlete-results" && !historyLayout && (condition.Value == 38 || condition.Bound == "min");
             var fontSize = await page.EvaluateAsync<double>("""
-                ({ name, precisionLayout, railLayout }) => {
+                ({ name, precisionLayout }) => {
                     const source = [...document.querySelectorAll('body *')].find(e => getComputedStyle(e).containerName.split(' ').includes(name));
                     if (!source) throw new Error('Missing query container: ' + name);
-                    // The rail needs a full field, but only one row needs to cross the breakpoint.
-                    const probe = source.cloneNode(!railLayout);
-                    if (railLayout) probe.append(source.querySelector('tr[data-athlete-name]').cloneNode(true));
+                    const probe = source.cloneNode(true);
                     if (name === 'athlete-proofs') probe.querySelector('.proofs-gallery').dataset.proofCount = '2';
                     if (name === 'athlete-results') {
                         // Cross the ordinary zoom boundary and the two full-precision boundaries independently.
@@ -2593,7 +2590,7 @@ public sealed class AestheticSystemBrowserTests(
                     }
                     return parseFloat(getComputedStyle(probe).fontSize);
                 }
-                """, new { name = condition.Name, precisionLayout, railLayout });
+                """, new { name = condition.Name, precisionLayout });
             var threshold = condition.Value * (condition.Unit == "rem"
                 ? await page.EvaluateAsync<double>("() => parseFloat(getComputedStyle(document.documentElement).fontSize)")
                 : fontSize);
@@ -2655,12 +2652,8 @@ public sealed class AestheticSystemBrowserTests(
                             const row = probe.querySelector('tbody tr:not(.no-results):not(.tier-separator)');
                             const identity = row.querySelector('.athlete-identity').getBoundingClientRect();
                             const portrait = row.querySelector('.portrait-wrapper').getBoundingClientRect();
-                            const score = row.querySelector('.age-reduction-td').getBoundingClientRect();
-                            applied = arg.Value === 17 ? identity.top >= portrait.bottom - 1
-                                : identity.left >= portrait.right && score.top >= identity.bottom - 1
-                                    && Math.abs(score.left - identity.left) < 1 && score.height >= 44;
-                        } else if (arg.Value === 50) applied = getComputedStyle(probe.querySelector('.podium-flag-link .lwc-flag-tile + span')).display === 'none';
-                        else if (arg.Value === 32) applied = Math.abs(probe.querySelector('.podium-item.first').getBoundingClientRect().width - probe.getBoundingClientRect().width) <= 2;
+                            applied = identity.top >= portrait.bottom - 1;
+                        } else if (arg.Value === 32) applied = Math.abs(probe.querySelector('.podium-item.first').getBoundingClientRect().width - probe.getBoundingClientRect().width) <= 2;
                         else {
                             const card = probe.querySelector('.podium-item.first');
                             applied = card.querySelector('.name-row').getBoundingClientRect().top >= card.querySelector('.podium-portrait').getBoundingClientRect().bottom - 1;

@@ -18,6 +18,8 @@ public sealed class HomepageLoadingBrowserTests(
         var page = await context.NewPageAsync();
         await page.EmulateMediaAsync(new() { ColorScheme = scheme });
         await ObserveFirstScreenPaintAsync(page);
+        var portrait = page.Locator(".second .podium-portrait");
+        double top;
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await page.RouteAsync("**/*.css*", async route =>
         {
@@ -33,12 +35,16 @@ public sealed class HomepageLoadingBrowserTests(
                 """);
             await Assertions.Expect(page.Locator("header .join-game")).ToBeInViewportAsync();
             await Assertions.Expect(page.Locator(".first .podium-portrait")).ToHaveCSSAsync("border-radius", "50%");
+            top = await portrait.EvaluateAsync<double>("image => image.getBoundingClientRect().top");
             Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         }
         finally { release.TrySetResult(); }
 
         await ExpectHomepageLoadedAsync(page);
         await Assertions.Expect(page.Locator("#home-preview")).ToHaveCountAsync(0);
+        // Loading the champion's links and prize must leave the next portrait in place.
+        var settled = await portrait.EvaluateAsync<double>("image => image.getBoundingClientRect().top");
+        Assert.InRange(Math.Abs(settled - top), 0, 8);
     }
 
     [Fact]
@@ -591,6 +597,7 @@ public sealed class HomepageLoadingBrowserTests(
         await Assertions.Expect(page.Locator(".podium-item.first .btc-amount")).ToHaveTextAsync("(0.54000000 BTC)");
         await Assertions.Expect(page.Locator(".podium-item.second .prize-money")).ToHaveTextAsync("$11250.00");
         await Assertions.Expect(page.Locator(".podium-item.third .prize-money")).ToHaveTextAsync("$6750.00");
+        await Assertions.Expect(page.Locator(".podium-item.first .podium-item-lower")).ToHaveAccessibleDescriptionAsync("$27000.00 (0.54000000 BTC)");
         await Assertions.Expect(page.Locator(".podium-item.first .athlete-name")).ToBeFocusedAsync();
         Assert.True(await page.EvaluateAsync<bool>("window.originalPodiumCard === document.querySelector('.podium-item.first')"));
         Assert.Equal(1, totalRequests);
@@ -717,6 +724,7 @@ public sealed class HomepageLoadingBrowserTests(
         await Assertions.Expect(page.Locator(".podium-item.second .btc-amount")).ToHaveTextAsync("(0.22500000 BTC)");
         await Assertions.Expect(page.Locator(".podium-item.third .btc-amount")).ToHaveTextAsync("(0.13500000 BTC)");
         await Assertions.Expect(page.Locator(".podium-item .prize-money")).ToHaveTextAsync(new[] { "—", "—", "—" });
+        await Assertions.Expect(page.Locator(".podium-item.first .podium-item-lower")).ToHaveAccessibleDescriptionAsync("(0.54000000 BTC)");
         Assert.Equal(2, attempts);
     }
 
