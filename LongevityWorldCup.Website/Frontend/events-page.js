@@ -1728,16 +1728,11 @@ const eventsPageAssets = document.currentScript.dataset;
         if (room > 0 && box.height) return { offset: box.top - top, room };
     }
 
-    // Capture focus before the browser blurs the outgoing link.
-    function captureFeedFocus() {
-        const active = document.activeElement;
+    // Capture the outgoing link before the browser blurs it.
+    window.lwcReadingState?.capture('lwcEventFeeds', active => {
         const box = storyPosition(active);
         const position = box && box.offset >= 0 && box.offset <= box.room
             ? { width: innerWidth, fraction: box.offset / box.room } : null;
-        return { active, position };
-    }
-    window.lwcReadingState?.capture('lwcEventFeeds', () => {
-        const { active, position } = captureFeedFocus();
         const feeds = {};
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
             const rows = [...table.querySelectorAll('tr.main-row')];

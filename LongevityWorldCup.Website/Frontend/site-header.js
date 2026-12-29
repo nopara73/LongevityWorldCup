@@ -36,6 +36,14 @@
     }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset'] });
 })();
 
+// A WebKit tap can leave focus on the dialog. Save the pressed season
+// link for the feed or profile without moving focus or opening its tooltip.
+let pressedSeasonLink;
+window.addEventListener('click', event => {
+    pressedSeasonLink = !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
+        ? event.target.closest?.('a[href^="/history#season-"]:not([target="_blank"])') : null;
+});
+
 // Save the outgoing entry before WebKit exposes the next one at pagehide.
 // replaceState during a view transition emits a second navigation while
 // Back or Forward is still in flight. Entry state leaves the route alone.
@@ -45,8 +53,9 @@ window.lwcReadingState = {
         ? window.navigation?.currentEntry?.getState() ?? history.state : null,
     capture(key, read) {
         window.addEventListener('onpageswap' in window ? 'pageswap' : 'pagehide', () => {
-            const value = read();
-            if (!value) return;
+            const value = read(pressedSeasonLink ?? document.activeElement);
+            // A second trip from the same entry can leave an older link behind.
+            if (!value && !window.lwcReadingState.restored?.[key]) return;
             const entry = window.navigation?.currentEntry;
             if (entry) window.navigation.updateCurrentEntry({ state: { ...entry.getState(), [key]: value } });
             else history.replaceState({ ...history.state, [key]: value }, '');
@@ -69,10 +78,9 @@ if (seasonReturn || /^#(?:(?:season-\d{4}-)?rank-[1-9]\d*$|flag-team-)/.test(loc
 }
 
 // The feed restores its own links. A profile's season medal and linked
-// year have the same destination, so remember which one had focus.
+// year have the same destination, so remember which one was pressed.
 const seasonSources = ['#athleteHighlights', '#modalBadgeStrip', '.badge-section', '.pro-discount-badge-slot'];
-window.lwcReadingState.capture('lwcSeasonLink', () => {
-    const link = document.activeElement;
+window.lwcReadingState.capture('lwcSeasonLink', link => {
     if (!link?.matches('a[href^="/history#season-"]')) return;
     const source = seasonSources.find(selector => link.closest(selector));
     if (!source) return;

@@ -53,6 +53,8 @@ public sealed partial class BadgeFamilyBrowserTests(
         const string href = "/history#season-2025-rank-1";
         var year = page.Locator($"#athleteHighlights a.event-league-link[href='{href}']");
         await Assertions.Expect(page.Locator($"#modalBadgeStrip a[href='{href}']")).ToBeVisibleAsync();
+        // A WebKit tap can activate the link without leaving focus on it.
+        await year.EvaluateAsync("link => link.addEventListener('click', () => link.blur(), { once: true })");
         await year.TapAsync();
         await Assertions.Expect(page.Locator("#season-2025-rank-1")).ToHaveAttributeAsync("aria-current", "location");
         await page.GoBackAsync();
