@@ -634,6 +634,8 @@ interface Window {
         if (units.length !== 1) return 'far';
         return Array.from(select.options).find(option => option.text === units[0]) ?? 'far';
     }
+    // A pasted lab report (bioage-report.ts) reads units the way this form does.
+    window.LwcBioageUnits = { hint: unitHint, explicit: explicitUnits, focus: focusBiomarkerInput };
 
     function syncUnitSuggestion(input: HTMLInputElement, select: HTMLSelectElement, option: HTMLOptionElement | null): void {
         const id = input.id + '-unit-suggestion';

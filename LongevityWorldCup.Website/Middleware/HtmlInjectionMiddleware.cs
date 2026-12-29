@@ -1208,7 +1208,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         "/js/bortz-age.js",
                         "/js/bioage-rank-preview.js"
                     ],
-                    BlockingScriptPaths: ["/js/flow-action-dock.js", "/js/bioage-flow.js"]),
+                    BlockingScriptPaths: ["/js/flow-action-dock.js", "/js/bioage-flow.js", "/js/bioage-report.js"]),
                 "/onboarding/bortz-age.html" => new HeadAssetConfig(
                     IncludeValidator: false,
                     ModulePaths:
@@ -1220,7 +1220,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         "/js/bioage-rank-preview.js",
                         "/js/pro-discounts.js"
                     ],
-                    BlockingScriptPaths: ["/js/flow-action-dock.js", "/js/bioage-flow.js"]),
+                    BlockingScriptPaths: ["/js/flow-action-dock.js", "/js/bioage-flow.js", "/js/bioage-report.js"]),
                 "/onboarding/convergence.html" => new HeadAssetConfig(
                     IncludeValidator: true,
                     ModulePaths:
