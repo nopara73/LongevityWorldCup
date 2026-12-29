@@ -2,11 +2,17 @@
 
 The story ring and [Athlete media](https://longevityworldcup.com/stories) use [one catalog](../LongevityWorldCup.Website/wwwroot/assets/athlete-media.json). Each record describes one publication. Give a shared panel one record and list every participant with a profile in `credits`. Use `guests` for other named participants.
 
-The first two items for each athlete are the opening picks. On later visits, new additions appear first until opened. The browser remembers opens locally across profiles. Each story gets a check and turns gray when opened. Collections show viewed and new counts separately. The profile ring turns gray when all stories marked New have been opened. It keeps the full count and the collection stays available. Closing a story returns to the same collection and filter. Use `/stories#athletes` to find an athlete, `/stories#athlete/martin-helstab` for a collection and `/stories#story/<id>` to share a single story.
+The first two items for each athlete are the opening picks. On later visits, new additions appear first until opened. The browser remembers opens locally across profiles. Each story gets a check and turns gray when opened. Collections show viewed and new counts separately. The profile ring turns gray when all stories marked New have been opened. It keeps the full count and the collection stays available. Closing a story returns to the same collection and filter. Use `/stories#athletes` to find an athlete and `/stories#athlete/martin-helstab` for a collection. Share individual stories with the publisher’s URL. Copy story link uses that address. Previously shared `/stories#story/<id>` links forward to the original publication.
 
 The original 23 podcast guests keep their free Pro upgrade. Only the guest slugs in `proUpgradeFor` on the corresponding Immortal Combat interviews qualify. Other participants and ordinary new stories earn no discount. The catalog replaces the old link field and the Podcast badge. Historical Events still point to the interview.
 
 ## Update the collection
+
+Adding a story also announces it. Once the catalog is deployed, the World Cup publishes a single Event that mentions every credited athlete. The Event, feeds, configured social accounts and Slack all link directly to the publication in `url`. Correcting that URL updates the Event and feeds without sending another announcement. Previously delivered posts retain the link they were sent. Leave the Social Post Manager for separate announcements, including any website push or Telegram broadcast.
+
+All stories appear in Athlete media immediately. Announcements are at least 24 hours apart. Each time a slot opens, the first eligible story still waiting in the default [Athlete media](https://longevityworldcup.com/stories) order goes out. That order reflects the original publication date and the best current Ultimate placement among the credited athletes. Repeat appearances by the same leading athlete get a smaller rank bonus, even after the earlier story goes out.
+
+Undated stories and unranked athletes still qualify. Use the original publication date when known. A story waits until its publication date and all credited athletes must be active. Corrections and merged links do not trigger a second announcement. The catalog already present when announcements first start stays quiet.
 
 Choose standalone stories. Skip Shorts, teasers and brief highlights cut from interviews, panels or longer videos, including uploads with ordinary YouTube watch links. Check the transcript against the original when in doubt. List the full recording once. A new excerpt does not give an older recording a new publication date. An athlete’s own short video can qualify when it tells a complete, original story.
 

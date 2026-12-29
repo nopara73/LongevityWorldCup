@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using SixLabors.Fonts;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Drawing;
@@ -39,6 +36,7 @@ public sealed class BioageResultOgImageService
 
     private readonly ILogger<BioageResultOgImageService> _log;
     private readonly string _logoPath;
+    private readonly ImageAssetRevision _revisions = new();
     private readonly ShareCardCanvas.Fonts _fonts;
     private readonly ShareCardCache _renders;
 
@@ -57,12 +55,8 @@ public sealed class BioageResultOgImageService
     // the calculator so it can share that exact URL without sending a lookup first.
     public string ArtworkVersion()
     {
-        var logoTicks = File.Exists(_logoPath) ? File.GetLastWriteTimeUtc(_logoPath).Ticks : 0L;
-        return Hash(string.Join("|", "bioage-result-v2", logoTicks.ToString(CultureInfo.InvariantCulture), _fonts.Ticks));
+        return ImageAssetRevision.Signature(string.Join("|", "bioage-result-v2", _revisions.ForFile(_logoPath), _fonts.Revision));
     }
-
-    private static string Hash(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant()[..12];
 
     public string ImageUrl(string siteBaseUrl, BioageResultCard card) =>
         siteBaseUrl + ImagePath(card, ArtworkVersion());
@@ -76,7 +70,7 @@ public sealed class BioageResultOgImageService
     internal Task<string?> EnsureRenderedImageAsync(BioageResultCard card, string version, CancellationToken ct)
     {
         if (!IsConfigured) return Task.FromResult<string?>(null);
-        var name = $"{card.Slug}-{Hash(ImagePath(card, version))}";
+        var name = $"{card.Slug}-{ImageAssetRevision.Signature(ImagePath(card, version))}";
         return _renders.GetAsync(key: null, name, card, RenderAsync, ct);
     }
 

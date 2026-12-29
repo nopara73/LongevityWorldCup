@@ -62,7 +62,7 @@ interface AthleteSelectionController {
     start(options?: AthleteSelectionStartOptions): AthleteSelectionController;
     loadAthletes(options?: AthleteSelectionLoadOptions): Promise<PlayAthlete[]>;
     retryAthleteLoad(): void;
-    renderAthleteMatches(): boolean;
+    refreshAthleteFlags(): void;
     hydrateStoredAthleteSelection(fromTitle?: boolean): boolean;
     hasPendingSavedSelection(): boolean;
     /** The athlete this browser last picked, once the athlete list is in. */

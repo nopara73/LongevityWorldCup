@@ -204,12 +204,20 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     internal sealed class AthleteStories
     {
         internal List<JsonElement> Items { get; } = [];
-        internal string? Upgrade { get; set; }
+        internal (string Id, string Url)? Upgrade { get; set; }
+    }
+
+    // Grouping by athlete loses catalog order and repeats shared panels.
+    // Keep both views of the same read together through roster publication.
+    private sealed class StoryIndex
+    {
+        internal List<AthleteMediaStory> Catalog { get; } = [];
+        internal Dictionary<string, AthleteStories> ByAthlete { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
     private sealed record LoadedRoster(JsonArray Active, JsonArray Archived, Dictionary<string, string>? PreviewRevisions,
-        Dictionary<string, AthleteStories> Stories);
-    private Dictionary<string, AthleteStories> _stories = [];
+        StoryIndex Stories);
+    private StoryIndex _stories = new();
     private Dictionary<string, string>? _previewRevisions;
 
     internal string? GetPreviewRevision(string slug)
@@ -252,6 +260,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 var revision = ReadRosterRevision();
                 var (joinDates, pendingJoins) = ReadAthleteJoins();
                 standings = RefreshStandings(joinDates, publishedAtUtc, revision);
+                _eventDataService.SyncAthleteMediaAnnouncements(roster.Stories.Catalog, standings.SocialDirectory.DisplayName);
                 // A file may have been removed or archived between attempts.
                 pendingJoins.IntersectWith(standings.Scores.Keys);
                 SyncCompetitionEvents(standings, pendingJoins, joinDates, publishedAtUtc);
@@ -444,21 +453,23 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
     }
 
-    private static Dictionary<string, AthleteStories> ReadStoryIndex(string webRoot)
+    private static StoryIndex ReadStoryIndex(string webRoot)
     {
-        var result = new Dictionary<string, AthleteStories>(StringComparer.OrdinalIgnoreCase);
+        var result = new StoryIndex();
         var path = Path.Combine(webRoot, "assets", "athlete-media.json");
         if (!File.Exists(path)) return result;
 
         using var catalog = JsonDocument.Parse(File.ReadAllBytes(path));
         foreach (var story in catalog.RootElement.EnumerateArray())
         {
+            var url = AthleteMediaStory.SourceUrl(story.GetProperty("url").GetString());
             var credits = story.GetProperty("credits");
+            result.Catalog.Add(story.Deserialize<AthleteMediaStory>(JsonSerializerOptions.Web)!);
             var entry = story.Clone();
             foreach (var credit in credits.EnumerateObject())
             {
-                if (!result.TryGetValue(credit.Name, out var list))
-                    result[credit.Name] = list = new();
+                if (!result.ByAthlete.TryGetValue(credit.Name, out var list))
+                    result.ByAthlete[credit.Name] = list = new();
                 list.Items.Add(entry);
             }
 
@@ -472,7 +483,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     || story.GetProperty("format").GetString() != "interview"
                     || !credits.TryGetProperty(slug, out var role) || role.GetString() != "with")
                     throw new InvalidDataException($"Invalid Pro upgrade credit on story {id}.");
-                result[slug].Upgrade ??= id;
+                result.ByAthlete[slug].Upgrade ??= (id, url);
             }
         }
 
@@ -548,14 +559,19 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 throw new InvalidDataException($"More than one athlete folder maps to '{slug}'.");
             athlete["AthleteSlug"] = slug;
 
-            // Both values come only from the editorial catalog. A story count
+            // These values come only from the editorial catalog. A story count
             // alone never entitles an athlete to a discount.
             athlete.Remove("ProUpgradeStoryId");
+            athlete.Remove("ProUpgradeStoryUrl");
             athlete.Remove("StoryCount");
-            if (stories.TryGetValue(folderName, out var media))
+            if (stories.ByAthlete.TryGetValue(folderName, out var media))
             {
                 athlete["StoryCount"] = media.Items.Count;
-                if (media.Upgrade is not null) athlete["ProUpgradeStoryId"] = media.Upgrade;
+                if (media.Upgrade is { } upgrade)
+                {
+                    athlete["ProUpgradeStoryId"] = upgrade.Id;
+                    athlete["ProUpgradeStoryUrl"] = upgrade.Url;
+                }
             }
 
             var (portrait, proofUrls) = AthleteFiles.ReadMedia(folder);

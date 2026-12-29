@@ -442,6 +442,14 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await EditorReadyAsync(page);
         var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Hide details", Exact = true });
         await dialog.WaitForAsync();
+        if (width == 320)
+        {
+            await page.SetViewportSizeAsync(844, 320);
+            await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+            Assert.True(await dialog.EvaluateAsync<bool>("d => d.scrollHeight <= d.clientHeight"));
+            await page.EvaluateAsync("document.documentElement.style.removeProperty('font-size')");
+            await page.SetViewportSizeAsync(width, 844);
+        }
         var thumbs = dialog.Locator(".proof-review-thumb");
         await thumbs.First.FocusAsync();
         await page.Keyboard.PressAsync("ArrowRight");
@@ -805,6 +813,32 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         var original = Assert.Single(await ReadSourcesAsync(page));
 
         await page.Clock.InstallAsync();
+        var dialog = await OpenProtectedPdfAsync(page, images[1]);
+        var password = dialog.GetByLabel("PDF password", new() { Exact = true });
+        await Assertions.Expect(password).ToBeFocusedAsync();
+        await DialogKeyboardBrowserTests.AssertTabLoopAsync(password, dialog.Locator("button[type=submit]"));
+        await page.SetViewportSizeAsync(320, 568);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        Assert.True(await dialog.EvaluateAsync<bool>("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight"));
+        Assert.Equal("hidden", await page.EvaluateAsync<string>("getComputedStyle(document.documentElement).overflowY"));
+        await page.SetViewportSizeAsync(844, 320);
+        Assert.True(await dialog.EvaluateAsync<bool>("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight"));
+        await password.FillAsync("incorrect");
+        await page.Clock.FastForwardAsync(90_000);
+        await Assertions.Expect(password).ToHaveValueAsync("incorrect");
+        await password.PressAsync("Enter");
+        await Assertions.Expect(password).ToHaveAttributeAsync("aria-invalid", "true");
+        await Assertions.Expect(password).ToHaveValueAsync("");
+        await password.PressAsync("Escape");
+        await Assertions.Expect(dialog).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".proof-page-preview")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator("#submitButton")).ToBeEnabledAsync();
+        Assert.Equal(original, (await ReadSourcesAsync(page))[0]);
+        await Assertions.Expect(page.Locator("#custom-alert-message")).ToBeHiddenAsync();
+    }
+
+    private static async Task<ILocator> OpenProtectedPdfAsync(IPage page, params FilePayload[] followingFiles)
+    {
         // The browser suite runs offline. Exercise the PDF.js password callback, including
         // the worker's rejection, while processing real images on either side of the PDF.
         await page.EvaluateAsync("""
@@ -823,26 +857,55 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
                 }
             };
             """);
-        await page.Locator("#proofPicInput").SetInputFilesAsync(new FilePayload[]
+        await page.Locator("#proofPicInput").SetInputFilesAsync([
+            new FilePayload { Name = "protected.pdf", MimeType = "application/pdf", Buffer = [1] }, .. followingFiles
+        ]);
+        return page.GetByRole(AriaRole.Dialog, new() { Name = "Open protected PDF" });
+    }
+
+    internal static async Task AssertPasswordContainerBoundariesAsync(
+        IBrowser browser, BrowserTestApp app, ResponsiveContainerCondition[] conditions)
+    {
+        Assert.Equal(2, conditions.Length);
+        var narrow = Assert.Single(conditions, c => c.Bound == "max");
+        var wide = Assert.Single(conditions, c => c.Bound == "min");
+        Assert.Equal(320, narrow.Value);
+        Assert.Equal(520, wide.Value);
+        Assert.All(conditions, c =>
         {
-            new() { Name = "protected.pdf", MimeType = "application/pdf", Buffer = [1] }, images[1]
+            Assert.Null(c.Name);
+            Assert.Equal("px", c.Unit);
         });
-        var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Open protected PDF" });
-        var password = dialog.GetByLabel("PDF password", new() { Exact = true });
-        await Assertions.Expect(password).ToBeFocusedAsync();
-        await DialogKeyboardBrowserTests.AssertTabLoopAsync(password, dialog.Locator("button[type=submit]"));
-        await password.FillAsync("incorrect");
-        await page.Clock.FastForwardAsync(90_000);
-        await Assertions.Expect(password).ToHaveValueAsync("incorrect");
-        await password.PressAsync("Enter");
-        await Assertions.Expect(password).ToHaveAttributeAsync("aria-invalid", "true");
-        await Assertions.Expect(password).ToHaveValueAsync("");
-        await password.PressAsync("Escape");
-        await Assertions.Expect(dialog).ToHaveCountAsync(0);
-        await Assertions.Expect(page.Locator(".proof-page-preview")).ToHaveCountAsync(2);
-        await Assertions.Expect(page.Locator("#submitButton")).ToBeEnabledAsync();
-        Assert.Equal(original, (await ReadSourcesAsync(page))[0]);
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToBeHiddenAsync();
+
+        await using var context = await NewContextAsync(browser, app, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding: false);
+        var dialog = await OpenProtectedPdfAsync(page);
+        await Assertions.Expect(dialog).ToBeVisibleAsync();
+        // The two-column layout only applies on short screens.
+        foreach (var height in new[] { 500, 501 })
+        {
+            await page.SetViewportSizeAsync(844, height);
+            foreach (var condition in conditions)
+            foreach (var delta in condition.BoundaryOffsets)
+            {
+                var width = condition.Value + delta;
+                var result = await dialog.EvaluateAsync<double[]>("""
+                    (dialog, width) => {
+                        Object.assign(dialog.style, { boxSizing: 'content-box', width: width + 'px' });
+                        const icon = dialog.querySelector('.proof-password-heading i');
+                        const input = dialog.querySelector('input').getBoundingClientRect();
+                        const actions = dialog.querySelector('.proof-password-actions').getBoundingClientRect();
+                        return [dialog.querySelector('form').getBoundingClientRect().width,
+                            getComputedStyle(icon).display === 'none' ? 1 : 0,
+                            actions.left >= input.right ? 1 : 0, dialog.scrollWidth - dialog.clientWidth];
+                    }
+                    """, width);
+                Assert.Equal(width, result[0], 1);
+                Assert.Equal(width <= narrow.Value, result[1] == 1);
+                Assert.Equal(height <= 500 && width >= wide.Value, result[2] == 1);
+                Assert.InRange(result[3], 0, 1);
+            }
+        }
     }
 
     [Fact]
@@ -986,14 +1049,20 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         {
             ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}"""
         }));
-        await page.EvaluateAsync("sessionStorage.setItem('contactEmail', 'earlier@example.test')");
+        await page.EvaluateAsync("""
+            () => {
+                athlete.MediaContact = 'press@example.test';
+                localStorage.setItem('contactEmailFor:' + athlete.Name, athlete.MediaContact);
+                sessionStorage.setItem('contactEmail', 'earlier@example.test');
+            }
+            """);
         await UploadAsync(page, await CreatePagesAsync(1));
         var request = await page.RunAndWaitForRequestAsync(() => page.Locator("#submitButton").ClickAsync(), "**/api/application/application");
         using var payload = JsonDocument.Parse(request.PostData!);
         Assert.Null(payload.RootElement.GetProperty("accountEmail").GetString());
         await page.Locator("#custom-alert-close").ClickAsync();
         await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("the email address you provided");
-        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('contactEmailFor:Proof Review Test')"));
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('accountEmailFor:Proof Review Test')"));
     }
 
     [Theory]

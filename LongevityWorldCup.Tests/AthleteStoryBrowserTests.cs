@@ -18,13 +18,6 @@ public sealed class AthleteStoryBrowserTests(
     public async Task ResultRows_ShowTheirRealValuesThroughScrollAndToggles(int width, bool dark)
     {
         await using var context = await ContextAsync(width, dark);
-        // Results are on screen as they are: no row waits for an entrance and no value counts.
-        await context.AddInitScriptAsync("""
-            window.storyMarks = [];
-            new MutationObserver(records => records.forEach(({ target, attributeName }) => {
-                if (target.closest?.('#athlete-biomarkers') && target.hasAttribute(attributeName)) storyMarks.push(attributeName);
-            })).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-story', 'data-draw', 'data-lwc-count'] });
-            """);
         var page = await OpenAsync(context);
         var rows = page.Locator("tr.result-summary");
         var values = await rows.EvaluateAllAsync<string[]>("rows => rows.map(row => row.textContent)");
@@ -38,45 +31,30 @@ public sealed class AthleteStoryBrowserTests(
         Assert.Equal(1, firstVisibleOpacity);
         await rows.Last.ScrollIntoViewIfNeededAsync();
         await rows.Nth(2).ScrollIntoViewIfNeededAsync();
-        var button = page.Locator("tr.result-summary button").Nth(2);
+        var button = page.Locator("tr.result-summary button[aria-expanded]").Nth(2);
         for (var pass = 0; pass < 4; pass++)
         {
             await button.ClickAsync();
             await Expect(button).ToHaveAttributeAsync("aria-expanded", pass % 2 == 0 ? "true" : "false");
-            await page.WaitForTimeoutAsync(200);
         }
-        await page.WaitForTimeoutAsync(1600);
-        Assert.Empty(await page.EvaluateAsync<string[]>("() => window.storyMarks"));
         Assert.Equal(values, await rows.EvaluateAllAsync<string[]>("rows => rows.map(row => row.textContent)"));
     }
 
-    [Fact]
-    public async Task FocusAndReducedMotion_RevealImmediatelyAndCancelPendingWork()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProfileSections_AreReadableBeforeScrollingAndAfterChangingAthletes(bool reduced)
     {
-        await using var context = await ContextAsync(390, false);
+        await using var context = await ContextAsync(390, false, reduced);
         var page = await OpenAsync(context);
-        await page.Locator("tr.result-summary button").Last.FocusAsync();
-        Assert.True(await page.Locator("tr.result-summary").Last.EvaluateAsync<bool>("row => !row.dataset.draw && +getComputedStyle(row.cells[0]).opacity === 1"));
-        Assert.Equal(1, await page.Locator("#athlete-biomarkers").EvaluateAsync<double>("e => +getComputedStyle(e).opacity"));
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-        // Media-query change delivery is asynchronous. First observe cleanup,
-        // then outwait the original entrances to catch any late resurrection.
-        await Expect(page.Locator("#detailsModal [data-story], #detailsModal [data-unlock], #detailsModal [data-draw], #detailsModal [data-pressed], #detailsModal .biomarker-overview-current[data-lwc-count]")).ToHaveCountAsync(0);
-        await page.WaitForTimeoutAsync(1800);
-        var pending = await page.Locator("#detailsModal [data-story], #detailsModal [data-unlock], #detailsModal [data-draw], #detailsModal [data-pressed], #detailsModal .biomarker-overview-current[data-lwc-count]").EvaluateAllAsync<string[]>("es => es.map(e => JSON.stringify({tag:e.tagName, data:{...e.dataset}}))");
-        Assert.True(pending.Length == 0, await page.EvaluateAsync<string>("() => JSON.stringify({reduced:matchMedia('(prefers-reduced-motion: reduce)').matches, assets:[...document.scripts].map(s=>s.src).filter(s=>s.includes('athlete-story'))})") + string.Join("\n", pending));
-        await page.Locator("#closeAthleteDetailsModal").ClickAsync();
-        await Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
-        await page.EvaluateAsync("() => window.openAthleteModalBySlug('benjamin-garden', { suppressGuessMyAge: true })");
-        await ReadyAsync(page);
-        Assert.Equal(0, await page.Locator("#detailsModal [data-story], #detailsModal [data-unlock], #detailsModal [data-draw]").CountAsync());
-    }
-
-    [Fact]
-    public async Task RapidCloseReopenAndGuessMode_ClearOldEntrances()
-    {
-        await using var context = await ContextAsync(1440, true);
-        var page = await OpenAsync(context);
+        var sections = page.Locator("#ageVisualization, #athlete-stats, #athlete-proofs");
+        Task<bool> ReadableAsync() => sections.EvaluateAllAsync<bool>(
+            "elements => elements.length === 3 && elements.every(e => getComputedStyle(e).opacity === '1')");
+        Assert.True(await ReadableAsync());
+        var button = page.Locator("tr.result-summary button").Last;
+        await button.FocusAsync();
+        await Expect(button).ToBeFocusedAsync();
+        await Expect(page.Locator("#athlete-biomarkers")).ToHaveCSSAsync("opacity", "1");
         await page.EvaluateAsync("""
             () => {
                 window.closeModal({ fromHistory: true });
@@ -85,19 +63,13 @@ public sealed class AthleteStoryBrowserTests(
             """);
         await ReadyAsync(page);
         await Expect(page.Locator("#athleteName")).ToContainTextAsync("Valerie Orsoni");
-        await page.Locator("#athlete-biomarkers").ScrollIntoViewIfNeededAsync();
-        await page.EvaluateAsync("() => document.querySelector('#detailsModal .modal-content').classList.add('guess-mode')");
-        await page.WaitForTimeoutAsync(1800);
-        Assert.Equal(0, await page.Locator("#detailsModal [data-story], #detailsModal [data-unlock], #detailsModal [data-draw], #detailsModal .biomarker-overview-current[data-lwc-count]").CountAsync());
-        await page.EvaluateAsync("() => document.querySelector('#detailsModal .modal-content').classList.remove('guess-mode')");
-        await page.WaitForTimeoutAsync(300);
-        await Expect(page.Locator("#athleteName")).ToContainTextAsync("Valerie Orsoni");
+        Assert.True(await ReadableAsync());
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TimelineAndFallbackGauge_StaySynchronizedWithTheChosenClock(bool reduced)
+    public async Task TimelineAndFallback_StaySynchronizedWithTheChosenClock(bool reduced)
     {
         await using var context = await ContextAsync(390, true, reduced, history: true);
         var page = await OpenAsync(context);
@@ -111,51 +83,24 @@ public sealed class AthleteStoryBrowserTests(
             foreach (var index in new[] { 0, count - 1, 0 })
             {
                 await select.SelectOptionAsync(index.ToString());
-                await page.WaitForFunctionAsync("""
-                    ({index, clock}) => {
-                        const gap = document.querySelector('#ageRadarFallback .age-story-gap');
-                        const diff = parseFloat(document.getElementById('ageRadarFallbackValue').textContent.replace('−', '-'));
-                        return [...document.querySelectorAll('.age-story-timeline-dot')].findIndex(dot => dot.classList.contains('is-selected')) === index
-                            && gap?.dataset.clock === clock
-                            && +gap.style.getPropertyValue('--story-gap') === Math.max(-1, Math.min(1, diff / 20));
-                    }
-                    """, new { index, clock = clock.ToLowerInvariant() });
+                await Expect(page.Locator(".age-story-timeline-dot").Nth(index)).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-selected"));
                 var reading = await page.EvaluateAsync<JsonElement>("""
                     () => ({
                         text: document.getElementById('ageRadarFallbackValue').textContent,
                         date: document.getElementById('ageResultDate').textContent,
                         label: document.getElementById('ageResultSelect').selectedOptions[0].textContent,
                         bio: document.getElementById('ageRadarFallbackBio').textContent,
-                        ratio: +document.querySelector('#ageRadarFallback .age-story-gap').style.getPropertyValue('--story-gap'),
-                        clock: document.querySelector('#ageRadarFallback .age-story-gap').dataset.clock,
+                        clock: document.getElementById('ageRadarChart').dataset.clock,
+                        center: document.getElementById('ageRadarCenterValue').textContent,
                         selected: [...document.querySelectorAll('.age-story-timeline-dot')].findIndex(dot => dot.classList.contains('is-selected'))
                     })
                     """);
-                var diff = double.Parse(reading.GetProperty("text").GetString()!.Split(' ')[0].Replace('−', '-'), System.Globalization.CultureInfo.InvariantCulture);
-                Assert.Equal(Math.Clamp(diff / 20, -1, 1), reading.GetProperty("ratio").GetDouble(), 5);
+                Assert.Equal(reading.GetProperty("center").GetString(), reading.GetProperty("text").GetString());
                 Assert.Equal(clock.ToLowerInvariant(), reading.GetProperty("clock").GetString());
                 Assert.Equal(index, reading.GetProperty("selected").GetInt32());
                 Assert.Contains(reading.GetProperty("date").GetString()!, reading.GetProperty("label").GetString());
                 Assert.Contains(reading.GetProperty("bio").GetString()!.Split(": ")[1], reading.GetProperty("label").GetString());
             }
-        }
-    }
-
-    [Fact]
-    public async Task Gauge_ClampsSignedReadingsAndHidesMissingOrCensoredValues()
-    {
-        await using var context = await ContextAsync(390, false, reduced: true);
-        var page = await OpenAsync(context);
-        foreach (var (text, ratio, hidden) in new[]
-        {
-            ("+50 years", 1, false), ("−50 years", -1, false), ("0 years", 0, false),
-            ("—", 0, true), ("<0.5", 0, true)
-        })
-        {
-            await page.Locator("#ageRadarFallbackValue").EvaluateAsync("(e, text) => e.textContent = text", text);
-            await Expect(page.Locator("#ageRadarFallback .age-story-gap")).ToHaveJSPropertyAsync("hidden", hidden);
-            await Expect(page.Locator("#ageRadarFallback .age-story-gap")).ToHaveCSSAsync("--story-gap", ratio.ToString());
-            await Expect(page.Locator("#ageRadarFallbackValue")).ToHaveTextAsync(text);
         }
     }
 
@@ -224,9 +169,6 @@ public sealed class AthleteStoryBrowserTests(
         await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/athlete/benjamin-garden");
         await ReadyAsync(page);
         await page.Keyboard.PressAsync("Shift");
-        // Trusted input opens the motion gate; chapter registration runs on a
-        // later timer, before any visible finite animations can be awaited.
-        await page.WaitForFunctionAsync("() => matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('#athlete-proofs[data-story]')");
         await WaitForFiniteAnimationsAsync(page, "#detailsModal, #detailsModal *");
         return page;
     }

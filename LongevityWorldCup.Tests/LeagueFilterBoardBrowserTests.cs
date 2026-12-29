@@ -9,20 +9,28 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
-    [InlineData(1440, 900, 5)]
-    [InlineData(1024, 768, 5)]
-    [InlineData(820, 1180, 0)]
-    [InlineData(390, 844, 2)]
-    [InlineData(360, 740, 2)]
-    [InlineData(195, 422, 1)]
-    public async Task Tiles_KeepTheirNamesWholeAndTheirCountsOnTheSameLine(int width, int height, int columns)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tiles_KeepTheirNamesWholeAndTheirCountsOnTheSameLine(bool phone)
     {
+        (int Width, int Height, int Columns)[] sizes = phone
+            ? [(390, 844, 2), (360, 740, 2), (195, 422, 1)]
+            : [(1440, 900, 5), (1024, 768, 5), (820, 1180, 0)];
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
+            ViewportSize = new() { Width = sizes[0].Width, Height = sizes[0].Height }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
         await OpenFiltersAsync(page, "/leaderboard");
+        await Assert.AllAsync(sizes, async size =>
+        {
+            await page.SetViewportSizeAndWaitForLayoutAsync(size.Width, size.Height);
+            await AssertTileLayoutAsync(page, size.Columns);
+        });
+    }
+
+    private static async Task AssertTileLayoutAsync(IPage page, int columns)
+    {
         var problems = await page.Locator("#leaderboardFilters").EvaluateAsync<string[]>("""
             (panel, columns) => {
                 const problems = [], lefts = new Set();
@@ -46,7 +54,7 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
                     if (box.height < 44) problems.push('Small target: ' + name);
                     lefts.add(Math.round(box.left));
                 }
-                if (columns && lefts.size !== columns) problems.push('Columns: ' + [...lefts]);
+                if (!lefts.size || (columns && lefts.size !== columns)) problems.push('Columns: ' + [...lefts]);
                 return problems;
             }
             """, columns);
@@ -252,8 +260,11 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
 
     internal static async Task AssertColumnBoundaryAsync(IPage page, ResponsiveContainerCondition[] conditions)
     {
-        var condition = Assert.Single(conditions);
-        Assert.Equal("leaderboard-results", condition.Name);
+        var condition = Assert.Single(conditions, c => c.Name == "leaderboard-results");
+        var finder = Assert.Single(conditions, c => c.Name != condition.Name);
+        Assert.Equal("league-finder", finder.Name);
+        Assert.Equal("max", finder.Bound);
+        Assert.Equal("rem", finder.Unit);
         Assert.Equal("min", condition.Bound);
         Assert.Equal("rem", condition.Unit);
         await page.SetViewportSizeAsync(1440, 900);
@@ -282,6 +293,16 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
             Assert.Equal(delta >= 0 ? 1 : 0, result[0]);
             Assert.True(delta < 0 || result[1] == 5, $"The deck has {result[1]} columns at {width}px.");
             Assert.True(result[2] <= 1, $"The deck overflowed by {result[2]}px at {width}px.");
+        }
+        foreach (var delta in finder.BoundaryOffsets)
+        {
+            var showTitle = await page.Locator(".sidebar-heading").EvaluateAsync<bool>("""
+                (heading, width) => {
+                    Object.assign(heading.style, { boxSizing: 'content-box', inlineSize: `${width}px` });
+                    return !!heading.querySelector('.sidebar-title').getClientRects().length;
+                }
+                """, finder.Value * root + delta);
+            Assert.Equal(delta > 0, showTitle);
         }
     }
 

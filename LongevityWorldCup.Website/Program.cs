@@ -133,6 +133,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddRateLimiter(options =>
             {
                 options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+                SubmissionLimits.Register(options);
                 options.AddPolicy(WebPushTransport.RateLimitPolicy, context =>
                     !HttpMethods.IsPost(context.Request.Method) ? RateLimitPartition.GetNoLimiter("web-push-read") :
                     RateLimitPartition.GetFixedWindowLimiter(ClientIdentifier.From(context), _ => new FixedWindowRateLimiterOptions
@@ -434,7 +435,7 @@ namespace LongevityWorldCup.Website
             app.UseMiddleware<BrowserSecurityHeadersMiddleware>();
 
             app.UseHttpsRedirection();
-            app.UseResponseCompression();
+            app.UseWebsiteCompression();
             app.UseMiddleware<IndexNowKeyMiddleware>();
             app.UseRouting();
 
@@ -454,6 +455,7 @@ namespace LongevityWorldCup.Website
 
             // Keep limiter rejections outside status-code re-execution so a
             // deliberate 429 cannot be transformed into the static 404 flow.
+            app.UseMiddleware<SubmissionLimits>();
             app.UseRateLimiter();
             app.UseWorldCupPlugin();
 
@@ -540,41 +542,7 @@ namespace LongevityWorldCup.Website
 
             // Enable default file serving (index.html) and static file serving
             app.UseDefaultFiles();  // Serve default files like index.html
-            app.UseStaticFiles(new StaticFileOptions
-            {
-                OnPrepareResponse = ctx =>
-                {
-                    var request = ctx.Context.Request;
-                    var hasVersion = request.Query.ContainsKey("v");
-                    var path = request.Path.Value ?? "";
-                    if (path == "/assets/media-kit/MediaKit.zip")
-                        ctx.Context.Response.ContentType = "application/zip";
-                    if (path == "/js/web-push-worker.js")
-                    {
-                        ctx.Context.Response.Headers["Service-Worker-Allowed"] = "/";
-                        ctx.Context.Response.Headers.CacheControl = "no-cache";
-                        return;
-                    }
-                    var isGeneratedOrAthleteImage = path.StartsWith("/athletes/", StringComparison.OrdinalIgnoreCase)
-                        || path.StartsWith("/generated/", StringComparison.OrdinalIgnoreCase);
-
-                    if (hasVersion)
-                    {
-                        ctx.Context.Response.Headers.CacheControl = "public,max-age=31536000,immutable";
-                        ctx.Context.Response.Headers.Expires = DateTime.UtcNow.AddYears(1).ToString("R");
-                    }
-                    else if (isGeneratedOrAthleteImage)
-                    {
-                        ctx.Context.Response.Headers.CacheControl = "public,max-age=300,must-revalidate";
-                        ctx.Context.Response.Headers.Expires = DateTime.UtcNow.AddMinutes(5).ToString("R");
-                    }
-                    else
-                    {
-                        ctx.Context.Response.Headers.CacheControl = "public,max-age=86400";
-                        ctx.Context.Response.Headers.Expires = DateTime.UtcNow.AddDays(1).ToString("R");
-                    }
-                }
-            });
+            app.UseWebsiteFiles();
 
             app.UseAuthorization();
 

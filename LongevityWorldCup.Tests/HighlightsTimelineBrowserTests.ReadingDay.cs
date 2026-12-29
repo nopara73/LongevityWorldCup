@@ -26,9 +26,11 @@ public sealed partial class HighlightsTimelineBrowserTests
         await context.RouteAsync("**/api/events", route => route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(events) }));
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/events");
-        await Assertions.Expect(page.Locator("tr.main-row")).ToHaveCountAsync(80);
         var story = page.Locator("tr.main-row[data-event-id='reading-12']");
         await story.Locator(".custom-event-expander").ClickAsync();
+        // Browser Find makes the later month available even if idle loading is still pending.
+        await page.Keyboard.PressAsync("Control+f");
+        await Assertions.Expect(page.Locator("tr.main-row")).ToHaveCountAsync(80);
         await story.EvaluateAsync("""
             row => {
                 const band = row.parentElement.querySelector('.events-month-row');
@@ -75,13 +77,11 @@ public sealed partial class HighlightsTimelineBrowserTests
             }
             """);
         await AssertReadingDayAsync(page, "reading-13");
-        await page.EvaluateAsync("""
-            () => {
-                const row = document.querySelector('tr.main-row[data-event-id="reading-61"]');
-                const band = row.parentElement.querySelector('.events-month-row');
-                scrollTo({ top: scrollY + row.getBoundingClientRect().top - parseFloat(getComputedStyle(band).top) - band.getBoundingClientRect().height + 2, behavior: 'instant' });
-            }
-            """);
+
+        // Use the calendar's native jump. After a resize a skipped month can
+        // still reserve its old height until the browser lays out the target.
+        await page.Locator("tr.main-row[data-event-id='reading-61']")
+            .EvaluateAsync("row => row.scrollIntoView({ block: 'start', behavior: 'instant' })");
         await AssertReadingDayAsync(page, "reading-61");
         await page.EvaluateAsync("() => scrollTo({ top: 0, behavior: 'instant' })");
         await Assertions.Expect(page.Locator(".is-current-day")).ToHaveCountAsync(0);

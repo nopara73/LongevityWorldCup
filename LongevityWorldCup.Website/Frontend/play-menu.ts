@@ -576,7 +576,7 @@
         document.documentElement.classList.add('play-route-ready');
         document.body.classList.remove('play-route-hydrating');
         document.body.removeAttribute('aria-busy');
-        window.LwcInitialView.complete({ animate: panelName !== 'dashboard' });
+        window.LwcInitialView.complete();
         window.LwcFlowActionDock?.refreshNow?.();
     }
 
@@ -724,9 +724,7 @@
                     renderRememberedCrest();
                 }
             }, () => {});
-            void flags.then(() => {
-                if (document.activeElement?.id === 'playAthleteInput' && !athleteSelection.getCurrentAthlete()) athleteSelection.renderAthleteMatches();
-            });
+            void flags.then(athleteSelection.refreshAthleteFlags);
             if (activePlayPanelName !== 'dashboard' && (hydrated || athleteSelection.hasPendingSavedSelection())) {
                 // Let a quick preview settle, but never stack the list and image
                 // deadlines. A slow request can finish while the picker is usable.
