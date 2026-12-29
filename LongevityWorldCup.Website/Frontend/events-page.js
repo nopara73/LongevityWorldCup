@@ -601,7 +601,8 @@ const eventsPageAssets = document.currentScript.dataset;
             if(url){
                 const isPodcast=String(label||'').trim().toLowerCase()==='podcast';
                 const targetAttrs=isPodcast?' target="_blank" rel="noopener"':'';
-                const accessibleLabel=isPodcast?`${tip}. Open podcast`:`${tip}. Open league`;
+                const isSeason=/^S\d{2}$/i.test(String(label||'').trim());
+                const accessibleLabel=isPodcast?`${tip}. Open podcast`:isSeason?`${tip}. Open final standings`:`${tip}. Open league`;
                 return `<a class="badge-class ${familyClass} badge-clickable" href="${esc(url)}"${targetAttrs} aria-label="${esc(accessibleLabel)}" title="${esc(tip)}" style="${style}"${rarityAttr}><i class="fa ${icon}" aria-hidden="true"></i></a>`;
             }
             return `<span class="badge-class ${familyClass} badge-explained" role="button" aria-haspopup="dialog" tabindex="0" aria-label="${esc(tip)}" title="${esc(tip)}" style="${style}"${rarityAttr}><i class="fa ${icon}" aria-hidden="true"></i></span>`;
@@ -1727,16 +1728,11 @@ const eventsPageAssets = document.currentScript.dataset;
         if (room > 0 && box.height) return { offset: box.top - top, room };
     }
 
-    // Capture focus before the browser blurs the outgoing link.
-    function captureFeedFocus() {
-        const active = document.activeElement;
+    // Capture the outgoing link before the browser blurs it.
+    window.lwcReadingState?.capture('lwcEventFeeds', active => {
         const box = storyPosition(active);
         const position = box && box.offset >= 0 && box.offset <= box.room
             ? { width: innerWidth, fraction: box.offset / box.room } : null;
-        return { active, position };
-    }
-    window.lwcReadingState?.capture('lwcEventFeeds', () => {
-        const { active, position } = captureFeedFocus();
         const feeds = {};
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
             const rows = [...table.querySelectorAll('tr.main-row')];
@@ -2761,6 +2757,11 @@ const eventsPageAssets = document.currentScript.dataset;
 
                 const seasonN = Number.isFinite(r.seasonId) ? r.seasonId : null;
                 const seasonText = seasonN ? String(seasonN) : "";
+                // The season leads to its final table when that table lists this place.
+                const standingsUrl = seasonN && typeof window.finalStandingsUrl === "function" ? window.finalStandingsUrl(seasonN, placeN) : null;
+                const seasonHtml = standingsUrl
+                    ? `<a href="${esc(standingsUrl)}" class="event-league-link"${openLinksInNewTab ? ` target="_blank" rel="noopener"` : linkNames ? ` target="_top"` : ``}>${esc(seasonText)}</a>`
+                    : esc(seasonText);
 
                 const clockRaw = r.clockId ? String(r.clockId).trim() : "";
                 const clockNorm = clockRaw.toLowerCase().replace(/\s+/g,"");
@@ -2775,7 +2776,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 const yearsHtml = `<strong class="age-years-accent">${esc(years)} years</strong>`;
 
                 msgHtml = seasonText
-                    ? `${nameWithRank} finished ${placeHtml} in ${esc(seasonText)} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`
+                    ? `${nameWithRank} finished ${placeHtml} in ${seasonHtml} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`
                     : `${nameWithRank} finished ${placeHtml} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`;
             } else if (r.type === EVENT_TYPE.LongevitymaxxingChallengeResult) {
                 const participantHtml = r.primarySlug
