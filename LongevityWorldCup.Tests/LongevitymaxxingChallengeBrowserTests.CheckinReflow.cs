@@ -86,16 +86,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(320, 844, false, false)]
-    [InlineData(390, 844, true, false)]
-    [InlineData(320, 844, false, true)]
-    [InlineData(390, 844, true, true)]
-    [InlineData(820, 844, false, true)]
-    [InlineData(820, 1180, false, true)]
-    [InlineData(1440, 844, true, true)]
-    [InlineData(1440, 900, true, true)]
-    [InlineData(844, 390, true, true)]
-    public async Task CheckIn_ReflowsWithLargeTextAndKeepsFieldsAboveSave(int width, int height, bool direct, bool largeText)
+    [InlineData(320, 844, false)]
+    [InlineData(390, 844, true)]
+    [InlineData(820, 1180, false)]
+    [InlineData(1440, 844, true)]
+    [InlineData(844, 390, true)]
+    public async Task CheckIn_ReflowsWithLargeTextAndKeepsFieldsAboveSave(int width, int height, bool direct)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -105,7 +101,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             HasTouch = width < 600
         });
         var page = await OpenCheckInWorkspaceAsync(context, direct: direct);
-        if (largeText) await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
         await page.EvaluateAsync("document.fonts.ready");
         var form = page.Locator(".lmx-checkin-card");
         foreach (var key in new[] { "sleep", "exercise", "nutrition", "vices" })

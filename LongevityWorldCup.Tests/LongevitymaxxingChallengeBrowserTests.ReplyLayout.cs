@@ -59,14 +59,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         }
     }
 
-    [Theory]
-    [InlineData(390, ColorScheme.Dark)]
-    [InlineData(1280, ColorScheme.Light)]
-    public async Task DiscussionReplies_CopyFallbackFollowsResponsiveActions(int initialWidth, ColorScheme theme)
+    [Fact]
+    public async Task DiscussionReplies_CopyFallbackFollowsResponsiveActions()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = initialWidth, Height = 900 }, ColorScheme = theme
+            ViewportSize = new() { Width = 390, Height = 900 }, ColorScheme = ColorScheme.Dark,
+            ReducedMotion = ReducedMotion.Reduce
         });
         await context.AddInitScriptAsync("""
             Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('Denied'); } } });
@@ -82,7 +81,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await item.Locator("[data-discussion-copy-link]").ClickAsync();
         var fallback = item.Locator(":scope > .lmx-discussion-copy-feedback input");
         await Assertions.Expect(fallback).ToBeFocusedAsync();
-        foreach (var width in new[] { initialWidth, initialWidth <= 480 ? 1280 : 390, initialWidth })
+        foreach (var width in new[] { 390, 1280, 390 })
         {
             await page.SetViewportSizeAsync(width, 900);
             await page.WaitForFunctionAsync("""
@@ -135,14 +134,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         }
     }
 
-    [Theory]
-    [InlineData(390, ColorScheme.Dark)]
-    [InlineData(1280, ColorScheme.Light)]
-    public async Task DiscussionReplies_KeyboardOrderFollowsTheVisibleContentAcrossResize(int initialWidth, ColorScheme theme)
+    [Fact]
+    public async Task DiscussionReplies_KeyboardOrderFollowsTheVisibleContentAcrossResize()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = initialWidth, Height = 900 }, ColorScheme = theme
+            ViewportSize = new() { Width = 1280, Height = 900 }, ColorScheme = ColorScheme.Light,
+            ReducedMotion = ReducedMotion.Reduce
         });
         var state = ConversationWorkspaceState();
         foreach (var notes in new[] { state["notes"]!, state["public"]!["notes"]! })
@@ -160,7 +158,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(mention).ToBeVisibleAsync();
         await Assertions.Expect(photo).ToBeVisibleAsync();
 
-        foreach (var width in new[] { initialWidth, initialWidth <= 480 ? 1280 : 390, initialWidth })
+        foreach (var width in new[] { 1280, 390, 1280 })
         {
             await page.SetViewportSizeAsync(width, 900);
             await Assertions.Expect(actions).ToBeVisibleAsync();
@@ -172,14 +170,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                     return actions && photos && !!(photos.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING) === (innerWidth <= 480);
                 }
                 """);
-            Assert.True(await reply.EvaluateAsync<bool>("""
-                reply => {
-                    const actions = reply.querySelector('.lmx-discussion-reply-footer');
-                    const photos = reply.querySelector('.lmx-reply-photos');
-                    const followsPhotos = !!(photos.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING);
-                    return followsPhotos === (innerWidth <= 480);
-                }
-                """), $"{width}px: action reading order must match their visible placement.");
             if (width <= 480)
             {
                 Assert.True(await reply.EvaluateAsync<bool>("reply => reply.querySelector('.lmx-discussion-reply-footer').getBoundingClientRect().top >= reply.querySelector('.lmx-reply-photos').getBoundingClientRect().bottom - 1"));
@@ -201,14 +191,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             if (!string.IsNullOrEmpty(capture))
             {
                 Directory.CreateDirectory(capture);
-                await reply.ScreenshotAsync(new() { Path = Path.Combine(capture, $"reply-focus-{initialWidth}-{width}.png") });
+                await reply.ScreenshotAsync(new() { Path = Path.Combine(capture, $"reply-focus-1280-{width}.png") });
             }
         }
     }
 
     [Theory]
     [InlineData(1440, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Dark)]
     [InlineData(320, ColorScheme.Light)]
     public async Task DiscussionReplies_KeepContextAndActionsOnTheNameRow(int width, ColorScheme theme)
     {

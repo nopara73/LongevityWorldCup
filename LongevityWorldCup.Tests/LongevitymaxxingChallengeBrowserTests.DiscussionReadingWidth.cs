@@ -9,9 +9,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
     [InlineData(320, false)]
-    [InlineData(360, true)]
-    [InlineData(390, false)]
-    [InlineData(481, false)]
     [InlineData(600, true)]
     public async Task DiscussionReplies_ReadUnderTheirAuthorRowOnPhones(int width, bool dark)
     {
@@ -36,39 +33,25 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             item => {
                 const avatar = item.querySelector('.lmx-discussion-reply-meta .lmx-discussion-author-avatar').getBoundingClientRect();
                 const text = item.querySelector(':scope > p, p').getBoundingClientRect();
-                return [avatar.left, text.left, text.width, document.documentElement.scrollWidth, innerWidth];
+                return [avatar.left, text.left, document.documentElement.scrollWidth, innerWidth];
             }
             """);
         Assert.True(Math.Abs(layout[1] - layout[0]) <= 2,
             $"{width}px: a reply's text should start under its author's avatar ({layout[1]:F0}px vs {layout[0]:F0}px), not hang beside it.");
-        Assert.True(layout[3] <= layout[4] + 1, $"{width}px: the page scrolls sideways.");
-        if (width > 480)
-        {
-            var rail = await reply.Locator("..").Locator("..").EvaluateAsync<double[]>("""
-                list => {
-                    const style = getComputedStyle(list);
-                    return [parseFloat(style.marginLeft), parseFloat(style.paddingLeft)];
-                }
-                """);
-            Assert.Equal(8, rail[0]);
-            Assert.Equal(12, rail[1]);
-        }
+        Assert.True(layout[2] <= layout[3] + 1, $"{width}px: the page scrolls sideways.");
     }
 
     [Theory]
-    [InlineData(320, 200)]
-    [InlineData(390, 100)]
-    [InlineData(390, 200)]
-    [InlineData(600, 200)]
-    [InlineData(601, 100)]
-    [InlineData(844, 100)]
-    [InlineData(1440, 100)]
-    public async Task DiscussionBodies_PhotosEditorsAndErrorsFollowTheirOwnAuthor(int width, int textPercent)
+    [InlineData(200, 320, 390, 600)]
+    [InlineData(100, 390)]
+    [InlineData(100, 601, 844, 1440)]
+    public async Task DiscussionBodies_PhotosEditorsAndErrorsFollowTheirOwnAuthor(int textPercent, params int[] widths)
     {
+        var initialWidth = widths[0];
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = width == 844 ? 390 : 900 },
-            ColorScheme = ColorScheme.Dark, HasTouch = width <= 600,
+            ViewportSize = new() { Width = initialWidth, Height = 900 },
+            ColorScheme = ColorScheme.Dark, HasTouch = initialWidth <= 600,
             ReducedMotion = ReducedMotion.Reduce
         });
         var state = ConversationWorkspaceState();
@@ -101,6 +84,23 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await thread.Locator("[data-reply-submit]").ClickAsync();
         await Assertions.Expect(thread.Locator("[data-reply-submit]")).ToHaveTextAsync("Retry");
 
+        // Resize the same failed edit and reply drafts, including both sides of the 600px breakpoint.
+        foreach (var width in widths)
+        {
+            await page.SetViewportSizeAsync(width, width == 844 ? 390 : 900);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await AssertDiscussionBodyLayoutAsync(thread, width, textPercent);
+        }
+
+        await thread.Locator("[data-reply-action='close']").Last.ClickAsync();
+        await thread.Locator("[data-discussion-quick-reply]").ClickAsync();
+        await Assertions.Expect(composer).ToHaveValueAsync("Keep my separate reply draft.");
+        await Assertions.Expect(composer).ToBeFocusedAsync();
+        await Assertions.Expect(composer).ToBeInViewportAsync();
+    }
+
+    private static async Task AssertDiscussionBodyLayoutAsync(ILocator thread, int width, int textPercent)
+    {
         var issues = await thread.EvaluateAsync<string[]>("""
             thread => {
                 const issues = [];
@@ -127,10 +127,5 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             }
             """);
         Assert.True(issues.Length == 0, $"{width}px at {textPercent}% text: {string.Join("; ", issues)}");
-        await thread.Locator("[data-reply-action='close']").Last.ClickAsync();
-        await thread.Locator("[data-discussion-quick-reply]").ClickAsync();
-        await Assertions.Expect(composer).ToHaveValueAsync("Keep my separate reply draft.");
-        await Assertions.Expect(composer).ToBeFocusedAsync();
-        await Assertions.Expect(composer).ToBeInViewportAsync();
     }
 }

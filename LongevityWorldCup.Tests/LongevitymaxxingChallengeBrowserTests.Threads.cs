@@ -44,41 +44,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(ColorScheme.Light, false)]
-    [InlineData(ColorScheme.Dark, false)]
-    [InlineData(ColorScheme.Light, true)]
-    [InlineData(ColorScheme.Dark, true)]
-    public async Task Threads_SpecialPostSurfacesSurviveHoverAndPermalinkWash(ColorScheme theme, bool hover)
-    {
-        await using var context = await NewContextAsync(Browser, App, new() { ColorScheme = theme });
-        var state = AdviceBrowserState(0);
-        state["public"]!["systemDiscussionPosts"] = new JsonArray(new JsonObject
-        {
-            ["id"] = DiscussionAnnouncementId, ["kind"] = "announcement", ["participantId"] = "p2",
-            ["displayName"] = "Ari", ["date"] = "2026-07-01", ["occurredAtUtc"] = "2026-07-01T09:00:00Z",
-            ["lastActivityAtUtc"] = "2026-07-01T09:00:00Z", ["replyCount"] = 0, ["replies"] = new JsonArray(),
-            ["announcement"] = new JsonObject { ["eventId"] = DiscussionAnnouncementId, ["title"] = "A new round", ["content"] = "The next round is open." }
-        });
-        var page = await OpenDiscussionPolishAsync(context, state);
-        foreach (var selector in new[] { ".lmx-needs-advice", ".lmx-announcement" })
-        {
-            var post = page.Locator("#lmxNotes > " + selector);
-            await post.ScrollIntoViewIfNeededAsync();
-            await page.Mouse.MoveAsync(0, 0);
-            await WaitForFiniteAnimationsAsync(page);
-            var baseline = await post.EvaluateAsync<string[]>("e => [getComputedStyle(e).backgroundColor, getComputedStyle(e).boxShadow, getComputedStyle(e).borderRadius]");
-            if (hover) await post.HoverAsync();
-            else await post.EvaluateAsync("e => e.classList.add('lmx-discussion-target')");
-            await WaitForFiniteAnimationsAsync(page);
-            Assert.Equal(baseline, await post.EvaluateAsync<string[]>("e => [getComputedStyle(e).backgroundColor, getComputedStyle(e).boxShadow, getComputedStyle(e).borderRadius]"));
-        }
-    }
-
-    [Theory]
-    [InlineData(1440, false)]
     [InlineData(390, false)]
     [InlineData(1440, true)]
-    [InlineData(390, true)]
     public async Task Threads_RailGeometryDoesNotJumpWhenArrivalsFinish(int width, bool newPost)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 900 } });

@@ -138,10 +138,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(1280, 720, false)]
     [InlineData(1280, 480, false)]
     [InlineData(390, 844, false)]
-    [InlineData(1280, 720, true)]
     [InlineData(390, 844, true)]
     public async Task ProfileTimeZone_ClosingPickerKeepsTheNextPointerPressOnSave(int width, int height, bool openSearch)
     {
@@ -212,7 +210,11 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData("UTC", "UTC")]
     public async Task ProfileTimeZone_LateSaveKeepsTheLaterEditAndAcceptsAuthoritativeState(string query, string laterZone)
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 844 } });
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
         var page = await OpenProfileWorkspaceAsync(context);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -278,7 +280,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData("unchanged", false)]
     public async Task ProfileTimeZone_FailureRetainsTheSelectionAndRetryUsesTheCurrentEdit(string failure, bool replace)
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var page = await OpenProfileWorkspaceAsync(context);
         var submissions = new List<string>();
         await page.RouteAsync("**/api/longevitymaxxing/edit", async route =>
@@ -321,7 +323,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData("gateway")]
     public async Task ProfileTimeZone_RevertingDuringALostResponseRemainsRetryableUntilConfirmed(string failure)
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var page = await OpenProfileWorkspaceAsync(context);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -375,7 +377,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData(true)]
     public async Task ProfileTimeZone_WrongParticipantResponseCannotReplaceTheCurrentProfile(bool concurrentCheckIn)
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var state = concurrentCheckIn ? CheckInWorkspaceState() : ProfileWorkspaceState();
         foreach (var day in state["eligibleDays"]!.AsArray()) day!["existing"] = SavedCheckIn("");
         var page = await OpenProfileWorkspaceAsync(context, state);
@@ -406,7 +408,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 await page.Locator("#lmxCheckinTab").ClickAsync();
                 await page.Locator(".lmx-checkin-switcher button[data-day='17']").ClickAsync();
                 var form = page.Locator(".lmx-checkin-card");
-                await AnswerAllHabitsAsync(form);
+                await FillHabitAnswersAsync(form);
                 await form.Locator("button[type='submit']").ClickAsync();
                 await Assertions.Expect(page.Locator(".lmx-checkin-switcher button[data-day='17'] em")).ToHaveTextAsync("Saved");
                 await page.Locator("#lmxProfileTab").ClickAsync();

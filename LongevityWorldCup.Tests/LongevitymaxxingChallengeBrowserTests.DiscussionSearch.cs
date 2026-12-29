@@ -8,14 +8,12 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
-    [Theory]
-    [InlineData(1280)]
-    [InlineData(390)]
-    public async Task DiscussionSearch_OpensAnEarlierReplyAndReturnsToResultsWithoutLosingADraft(int width)
+    [Fact]
+    public async Task DiscussionSearch_OpensAnEarlierReplyAndReturnsToResultsWithoutLosingADraft()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
         });
         await context.RouteAsync("**/api/longevitymaxxing/discussion/replies/page", r => FulfillJsonAsync(r, EarlierPolishReplies()));
         await context.RouteAsync("**/api/longevitymaxxing/discussion/search", route =>

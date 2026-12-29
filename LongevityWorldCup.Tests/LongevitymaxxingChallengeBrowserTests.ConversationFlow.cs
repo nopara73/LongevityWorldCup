@@ -17,7 +17,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = theme,
             IsMobile = width < 600, HasTouch = width < 600, ReducedMotion = ReducedMotion.Reduce
         });
-        await RouteChallengeResourcesAsync(context);
+        await RouteChallengePhotosAsync(context);
         var state = ConversationWorkspaceState();
         state["readContext"] = ReadPostContext(10, "p7", 5, "r4");
         var reads = 0;
