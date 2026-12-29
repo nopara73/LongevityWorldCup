@@ -21,26 +21,35 @@ internal static class FillerPostOptions
         return options;
     }
 
-    internal static bool MatchesMetaToken(FillerType type, string payloadText, string token)
+    // Resolve the option once per query. Older X posts use a case-insensitive
+    // prefix. Meta posts can carry the league or domain anywhere in the token.
+    internal static Predicate<string> TokenMatcher(SocialPlatform platform, FillerType type, string payload)
     {
-        var payload = payloadText ?? "";
-        var t = token ?? "";
-
-        return type switch
+        if (platform != SocialPlatform.X && type is FillerType.Top3Leaderboard or FillerType.DomainTop)
         {
-            FillerType.Top3Leaderboard => EventHelpers.TryExtractLeague(payload, out var leagueSlug)
-                && !string.IsNullOrWhiteSpace(leagueSlug)
-                && t.Contains($"league[{leagueSlug.Trim().ToLowerInvariant()}]", StringComparison.Ordinal),
-            FillerType.DomainTop => EventHelpers.TryExtractDomain(payload, out var domainKey)
-                && !string.IsNullOrWhiteSpace(domainKey)
-                && t.Contains($"domain[{domainKey.Trim().ToLowerInvariant()}]", StringComparison.Ordinal),
-            FillerType.CrowdGuesses => t.StartsWith("podium[", StringComparison.Ordinal),
-            FillerType.Newcomers => t.StartsWith("slugs[", StringComparison.Ordinal),
-            FillerType.HistoryDocument => t.StartsWith("history-document[", StringComparison.Ordinal),
-            FillerType.Ruleset => t.StartsWith("ruleset[", StringComparison.Ordinal),
-            FillerType.GitHubRepository => t.StartsWith("github-repository[", StringComparison.Ordinal),
-            FillerType.Donation => t.StartsWith("donation-reminder[", StringComparison.Ordinal),
-            _ => false
+            var field = type switch
+            {
+                FillerType.Top3Leaderboard when EventHelpers.TryExtractLeague(payload, out var league) &&
+                    !string.IsNullOrWhiteSpace(league) => $"league[{league.Trim().ToLowerInvariant()}]",
+                FillerType.DomainTop when EventHelpers.TryExtractDomain(payload, out var domain) &&
+                    !string.IsNullOrWhiteSpace(domain) => $"domain[{domain.Trim().ToLowerInvariant()}]",
+                _ => null
+            };
+            return token => field is not null && token.Contains(field, StringComparison.Ordinal);
+        }
+
+        var prefix = type switch
+        {
+            FillerType.Top3Leaderboard or FillerType.DomainTop => payload + " ",
+            FillerType.CrowdGuesses => "podium[",
+            FillerType.Newcomers => "slugs[",
+            FillerType.HistoryDocument => "history-document[",
+            FillerType.Ruleset => "ruleset[",
+            FillerType.GitHubRepository => "github-repository[",
+            FillerType.Donation => "donation-reminder[",
+            _ => null
         };
+        var comparison = platform == SocialPlatform.X ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return token => prefix is not null && token.StartsWith(prefix, comparison);
     }
 }
