@@ -423,7 +423,7 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     {
         // Touch support is fixed per context. Resize the same sheet within each input mode.
         (int Width, int Height, int TextSize)[] layouts = touch
-            ? [(390, 844, 16), (320, 844, 16), (320, 844, 32), (390, 844, 32)]
+            ? [(390, 844, 16), (320, 844, 16), (320, 844, 32), (390, 844, 32), (320, 640, 32)]
             : [(1440, 900, 16), (768, 1024, 16), (844, 390, 16), (600, 844, 32), (1440, 900, 32)];
         await using var nativeBrowser = await Browser.BrowserType.LaunchAsync(new() { Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"] });
         await using var context = await ContextAsync(layouts[0].Width, layouts[0].Height, browser: nativeBrowser);

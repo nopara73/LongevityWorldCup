@@ -235,7 +235,73 @@ internal static class ReadingFeel
             from { transform: translateY(0.15em); }
         }
 
+        .documentation-document {
+            --documentation-action-size: clamp(44px, 2.75rem, 56px);
+        }
+
+        /* An entry's share button wears the chevron's form: the glyph alone at rest,
+           its round outline on hover, focus or while its sheet is open. */
+        .documentation-document .documentation-share {
+            box-sizing: border-box;
+            width: var(--documentation-action-size);
+            height: var(--documentation-action-size);
+            max-width: none;
+            border-color: transparent;
+            background: transparent;
+            box-shadow: none;
+            color: var(--lwc-accent);
+            font-size: 1rem;
+            transition: opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
+                background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
+                border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
+                transform var(--lwc-motion-press, 90ms) var(--lwc-ease, ease);
+        }
+
+        .documentation-document .documentation-share:is(:hover, :focus-visible, [aria-expanded="true"]) {
+            border-color: var(--lwc-accent);
+            background: var(--lwc-accent-soft);
+            color: var(--lwc-accent);
+        }
+
+        .documentation-document .documentation-share:focus-visible {
+            outline: 3px solid var(--lwc-accent-bright);
+            outline-offset: 1px;
+        }
+
+        .documentation-document .documentation-share.is-copied {
+            border-color: var(--lwc-success);
+            background: var(--lwc-success-soft);
+        }
+
+        /* Give the date and Share one line. Focusing the button must not scroll
+           above the heading and select the preceding entry in Contents. */
+        .documentation-timeline-entry:has(> .documentation-share) {
+            --timeline-date-height: var(--documentation-action-size);
+        }
+
+        .documentation-timeline-entry:has(> .documentation-share) .documentation-timeline-date {
+            max-width: calc(100% - var(--documentation-action-size));
+            min-height: 1.45rem;
+            margin-block: max(0px, (var(--timeline-date-height) - 1.45rem) / 2);
+        }
+
+        .documentation-timeline-entry > .documentation-share {
+            position: absolute;
+            top: 0;
+            right: max(-0.35rem, 100% - 72.25ch - 0.35rem);
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            .documentation-timeline-entry:not(:hover, :focus-within) > .documentation-share:not([aria-expanded="true"], .is-copied) {
+                opacity: 0;
+            }
+        }
+
         @media print {
+            .documentation-share {
+                display: none !important;
+            }
+
             .documentation-nav-ink {
                 display: none;
             }
@@ -255,6 +321,7 @@ internal static class ReadingFeel
         }
 
         @media (prefers-reduced-motion: reduce) {
+            .documentation-document .documentation-share,
             .documentation-nav a[href^="#"],
             .documentation-nav.is-ink-ready .documentation-nav-ink,
             .documentation-nav-toggle-icon {

@@ -57,6 +57,12 @@ public sealed class DocumentationTimelineBrowserTests(
                     if (!heading.id) issues.push(`${name}: lost its id`);
                     if (!dateBox.width || !titleBox.width) issues.push(`${name}: date or title hidden`);
                     if (dateBox.bottom > titleBox.top + 1) issues.push(`${name}: date is not above the title`);
+                    const share = entry.querySelector('.documentation-share');
+                    const box = share?.getBoundingClientRect();
+                    if (!box || box.width < 44 || box.height < 44 || box.left <= dateBox.right ||
+                        box.top < heading.getBoundingClientRect().top - 1 || box.bottom > titleBox.top ||
+                        share.dataset.shareUrl !== '/history#' + encodeURIComponent(heading.id))
+                        issues.push(`${name}: Share must have its own space beside the date and link to this entry`);
                     // The marker sits on the rail, level with the date.
                     const marker = getComputedStyle(entry, '::before');
                     const entryBox = entry.getBoundingClientRect();
