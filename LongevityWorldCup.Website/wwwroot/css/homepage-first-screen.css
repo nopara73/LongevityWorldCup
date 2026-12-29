@@ -193,10 +193,6 @@ html body main.homepage-main .podium {
     box-shadow: var(--lwc-shadow-sm);
 }
 
-html body main.homepage-main .podium-item {
-    max-width: none;
-}
-
 html body main.homepage-main .podium-rank {
     box-shadow: 0 0 0 3px var(--lwc-surface), inset 0 0 0 2px rgba(23, 33, 43, .14), 0 3px 6px rgba(23, 33, 43, .18);
 }
@@ -331,6 +327,31 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
 
 html body main.homepage-main .podium-score .age-reduction {
     font-variant-numeric: tabular-nums;
+}
+
+/* On a laptop, let the first rows share the screen with the podium.
+   Restore the extra space gradually between 768 and 1024px of height. */
+@media (min-width: 933px) {
+    :root { --home-room: clamp(0px, (100svh - 768px) / 16, 16px); }
+    body.home-page header[role="banner"] {
+        --banner-pad: calc(var(--space-3) + .75 * var(--home-room));
+        min-height: 84px;
+        padding-top: max(var(--banner-pad), env(safe-area-inset-top, 0px));
+        padding-bottom: var(--banner-pad);
+    }
+
+    html body main.homepage-main {
+        margin-top: min(var(--lwc-page-top), var(--lwc-space-4) + 1.25 * var(--home-room));
+    }
+
+    html body main.homepage-main .podium {
+        padding-top: calc(var(--lwc-space-4) + var(--home-room) / 2);
+    }
+
+    html body main.homepage-main .leaderboard-controls .leaderboard-view-switcher .view-badge { min-height: 52px; }
+    html body main.homepage-main .leaderboard-controls-status { padding-block: var(--lwc-space-1); }
+    html body main.homepage-main .leaderboard { --leaderboard-head-height: calc(54px + var(--home-room)); }
+    html body main.homepage-main #athleteLeaderboard > table > thead th { padding-block: 0; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
