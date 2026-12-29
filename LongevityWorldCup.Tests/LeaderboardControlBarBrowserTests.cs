@@ -74,6 +74,7 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
     [InlineData("/", 390, 844, false)]
     [InlineData("/leaderboard", 320, 640, false)]
     [InlineData("/", 320, 640, true)]
+    [InlineData("/", 320, 640, false)]
     public async Task SearchFlagOrderAndFilters_AreOneJoinedBar(string path, int width, int height, bool dark)
     {
         var (context, page) = await OpenAsync(width, height, dark, path);
@@ -81,6 +82,7 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
 
         AssertJoinedBar(await page.EvaluateAsync<double[][]>(ReadBar), 4, "default");
         if (width <= 768) await AssertEdgeToEdgeTabsAsync(page);
+        await AssertOrderComposerAsync(page, width);
 
         // By Flag hides Order; the bar closes up around the remaining segments.
         await page.Locator("label[for='group-flags']").ClickAsync();
@@ -111,15 +113,8 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
         await Assertions.Expect(page.Locator(".leaderboard-view-switcher")).ToHaveAccessibleNameAsync("Ranking");
     }
 
-    [Theory]
-    [InlineData("/leaderboard", 1440, 900, false)]
-    [InlineData("/", 1024, 768, true)]
-    [InlineData("/leaderboard", 390, 844, true)]
-    [InlineData("/", 320, 640, false)]
-    public async Task OrderComposer_FollowsTheBarTabOrderAndOpensInsideTheCard(string path, int width, int height, bool dark)
+    private static async Task AssertOrderComposerAsync(IPage page, int width)
     {
-        var (context, page) = await OpenAsync(width, height, dark, path);
-        await using var _ = context;
         await AssertKeyboardOrderAsync(page);
         var statusBefore = await ReadElementRectAsync(page, ".leaderboard-controls-status");
         var documentTopBefore = statusBefore.Top + await page.EvaluateAsync<double>("scrollY");
