@@ -385,7 +385,6 @@ html body #lmxAccessTabs .lmx-tab[aria-selected="true"] {
 .events-board,
 .leaderboard,
 .archive-table-wrapper,
-.archive-mobile-card,
 .dialog-content,
 .modal-content,
 .track-card,
@@ -2133,7 +2132,6 @@ html body .leaderboard .athlete-name {
     html body .events-board,
     html body .leaderboard,
     html body .archive-table-wrapper,
-    html body .archive-mobile-card,
     html body .dialog-content,
     html body .modal-content,
     html body .track-card,
@@ -2347,8 +2345,7 @@ main.homepage-main .section-container .homepage-section-footer a {
     font-size: inherit;
 }
 
-main.homepage-main .archive-table-wrapper,
-main.homepage-main .archive-mobile-card {
+main.homepage-main .archive-table-wrapper {
     max-width: none;
     margin: 0;
     border: 0;

@@ -62,7 +62,7 @@ public sealed class HomeStoryBrowserTests(
         await Assertions.Expect(page.Locator("#faq a[href='/play']")).ToBeVisibleAsync();
 
         // A season can omit a placing without promoting the next champion.
-        var winners = page.Locator(".archive-mobile-card-winner");
+        var winners = page.Locator(".archive-table td[data-place]");
         var bronze = winners.Last.Locator(".archive-face");
         var ring = await bronze.EvaluateAsync<string>("e => getComputedStyle(e).borderColor");
         await winners.Nth(1).EvaluateAsync("e => e.remove()");
@@ -257,13 +257,13 @@ public sealed class HomeStoryBrowserTests(
         await using var _ = context;
         await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-        var scores = page.Locator(".archive-table .age-reduction:visible, .archive-mobile-card-age-reduction:visible");
+        var scores = page.Locator(".archive-table .age-reduction:visible");
         await Assertions.Expect(scores).ToHaveCountAsync(3);
         Assert.True(await page.Locator(".archive-table-wrapper").EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth + 1"));
         var clipped = await scores.EvaluateAllAsync<string[]>(
             """
             scores => scores.filter(score => {
-                const box = score.closest('td, .archive-mobile-card-winner').getBoundingClientRect();
+                const box = score.closest('td').getBoundingClientRect();
                 const range = document.createRange();
                 range.selectNodeContents(score);
                 return [...range.getClientRects()].some(text => text.left < box.left - 1 || text.right > box.right + 1);

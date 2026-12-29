@@ -196,66 +196,50 @@ if (matchMedia('(any-pointer: coarse)').matches) {
 <section id="hall-of-fame" class="section-container archive-section" aria-labelledby="hall-of-fame-title">
     <h2 id="hall-of-fame-title"><i class="fas fa-trophy"></i> Hall of fame</h2>
     <div class="archive-table-wrapper">
-        <table class="archive-table" aria-label="Historical archive of Longevity World Cup champions">
-            <thead>
-                <tr>
-                    <th scope="col">Year</th>
-                    <th scope="col">Aging clock</th>
-                    <th scope="col">1st</th>
-                    <th scope="col">2nd</th>
-                    <th scope="col">3rd</th>
+        <table class="archive-table" role="table" aria-label="Historical archive of Longevity World Cup champions">
+            <thead role="rowgroup">
+                <tr role="row">
+                    <th role="columnheader" scope="col">Year</th>
+                    <th role="columnheader" scope="col">Aging clock</th>
+                    <th role="columnheader" scope="col">1st</th>
+                    <th role="columnheader" scope="col">2nd</th>
+                    <th role="columnheader" scope="col">3rd</th>
                 </tr>
             </thead>
-            <tbody>
-                <tr>
-                    <td>2025</td>
-                    <td><a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">Pheno Age</a></td>
-                    <td data-place="1st"><div class="archive-placing"><span class="archive-face" data-champion="michael-lustgarten" aria-hidden="true"></span><div class="archive-placing-text"><a href="/athlete/michael-lustgarten">Michael Lustgarten, PhD</a> <span class="age-reduction">(-22.1 years)</span></div></div></td>
-                    <td data-place="2nd"><div class="archive-placing"><span class="archive-face" data-champion="zdenek-sipek" aria-hidden="true"></span><div class="archive-placing-text"><a href="/athlete/zdenek-sipek">Zdenek Sipek</a> <span class="age-reduction">(-20.6 years)</span></div></div></td>
-                    <td data-place="3rd"><div class="archive-placing"><span class="archive-face" data-champion="wen-z" aria-hidden="true"></span><div class="archive-placing-text"><a href="/athlete/wen-z">Wen Z</a> <span class="age-reduction">(-20.1 years)</span></div></div></td>
+            <tbody role="rowgroup">
+                <tr role="row">
+                    <td role="cell">2025</td>
+                    <td role="cell"><a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">Pheno Age</a></td>
+                    <td role="cell" data-place="1st">
+                        <div class="archive-placing">
+                            <span class="archive-face" data-champion="michael-lustgarten" aria-hidden="true"></span>
+                            <div class="archive-placing-text">
+                                <span class="archive-place" aria-hidden="true">1st</span>
+                                <div class="archive-result"><a href="/athlete/michael-lustgarten">Michael Lustgarten, PhD</a> <span class="age-reduction">(-22.1 years)</span></div>
+                            </div>
+                        </div>
+                    </td>
+                    <td role="cell" data-place="2nd">
+                        <div class="archive-placing">
+                            <span class="archive-face" data-champion="zdenek-sipek" aria-hidden="true"></span>
+                            <div class="archive-placing-text">
+                                <span class="archive-place" aria-hidden="true">2nd</span>
+                                <div class="archive-result"><a href="/athlete/zdenek-sipek">Zdenek Sipek</a> <span class="age-reduction">(-20.6 years)</span></div>
+                            </div>
+                        </div>
+                    </td>
+                    <td role="cell" data-place="3rd">
+                        <div class="archive-placing">
+                            <span class="archive-face" data-champion="wen-z" aria-hidden="true"></span>
+                            <div class="archive-placing-text">
+                                <span class="archive-place" aria-hidden="true">3rd</span>
+                                <div class="archive-result"><a href="/athlete/wen-z">Wen Z</a> <span class="age-reduction">(-20.1 years)</span></div>
+                            </div>
+                        </div>
+                    </td>
                 </tr>
             </tbody>
         </table>
-    </div>
-    <div class="archive-mobile-card">
-        <div class="archive-mobile-card-header">
-            <span class="archive-mobile-card-year">2025</span>
-            <div class="archive-mobile-card-clock">
-                <a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">Pheno Age</a>
-            </div>
-        </div>
-        <div class="archive-mobile-card-winners">
-            <div class="archive-mobile-card-winner" data-place="1st">
-                <span class="archive-mobile-card-place">1st</span>
-                <span class="archive-face" data-champion="michael-lustgarten" aria-hidden="true"></span>
-                <div class="archive-mobile-card-winner-content">
-                    <span class="archive-mobile-card-winner-name">
-                        <a href="/athlete/michael-lustgarten">Michael Lustgarten, PhD</a>
-                    </span>
-                    <span class="archive-mobile-card-age-reduction">(-22.1 years)</span>
-                </div>
-            </div>
-            <div class="archive-mobile-card-winner" data-place="2nd">
-                <span class="archive-mobile-card-place">2nd</span>
-                <span class="archive-face" data-champion="zdenek-sipek" aria-hidden="true"></span>
-                <div class="archive-mobile-card-winner-content">
-                    <span class="archive-mobile-card-winner-name">
-                        <a href="/athlete/zdenek-sipek">Zdenek Sipek</a>
-                    </span>
-                    <span class="archive-mobile-card-age-reduction">(-20.6 years)</span>
-                </div>
-            </div>
-            <div class="archive-mobile-card-winner" data-place="3rd">
-                <span class="archive-mobile-card-place">3rd</span>
-                <span class="archive-face" data-champion="wen-z" aria-hidden="true"></span>
-                <div class="archive-mobile-card-winner-content">
-                    <span class="archive-mobile-card-winner-name">
-                        <a href="/athlete/wen-z">Wen Z</a>
-                    </span>
-                    <span class="archive-mobile-card-age-reduction">(-20.1 years)</span>
-                </div>
-            </div>
-        </div>
     </div>
     <p class="homepage-section-footer">
         <a href="/history"><i class="fas fa-book-open" aria-hidden="true"></i> History of longevity as a sport</a>
