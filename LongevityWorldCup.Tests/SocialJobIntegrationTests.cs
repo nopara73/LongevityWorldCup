@@ -1126,15 +1126,15 @@ public sealed class SocialJobIntegrationTests
         var events = fixture.Events;
         var (_, placements) = fixture.Athletes.GetMediaForAnnouncements();
         var targets = new CustomEventDeliveryTargets(true, false, true, false, true, SendToBluesky: true);
-        var archive = new AthleteMediaStory("original", "Old interview", "Radio", "listen", "audio", new() { ["max"] = "with" }, "https://example.org/original");
+        var archive = new AthleteMediaStory("original", "Old interview", "Immortal Combat", "listen", "audio", new() { ["max"] = "with" }, "https://example.org/original");
         events.PublishNextAthleteStory([archive], placements, targets);
         Assert.DoesNotContain(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
 
         var merged = archive with { Id = "full-interview", FormerIds = [archive.Id] };
-        var article = new AthleteMediaStory("training", "Training", "Magazine", "read", "article", new() { ["max"] = "by" }, "https://example.org/training");
+        var episode = archive with { Id = "training", Title = "Training", Url = "https://example.org/training" };
         var panel = new AthleteMediaStory("panel", "Race day", "Immortal Combat", "watch", "panel",
             new() { ["max"] = "with", ["benjamin_garden"] = "with" }, "https://www.youtube.com/watch?v=se17uhF1WK8&t=23", new DateOnly(2030, 1, 1));
-        events.PublishNextAthleteStory([article, merged, panel], placements, targets);
+        events.PublishNextAthleteStory([episode, merged, panel], placements, targets);
         var first = Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
         Assert.Equal("Max and Benjamin Garden were featured in a new episode of our podcast",
             CustomEventMarkup.ToPlainText(CustomEventMarkup.SplitTitleAndContent(first.Text).Title));
@@ -1166,16 +1166,46 @@ public sealed class SocialJobIntegrationTests
         Assert.Single(fixture.XRequests);
         Assert.Single(fixture.FacebookRequests);
         clock.Advance(TimeSpan.FromDays(1) - TimeSpan.FromTicks(1));
-        events.PublishNextAthleteStory([edited, article], placements, targets);
+        events.PublishNextAthleteStory([edited, episode], placements, targets);
         Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
         clock.Advance(TimeSpan.FromTicks(1));
-        events.PublishNextAthleteStory([edited, article with { Title = "Training for the mile" }], placements, targets);
+        events.PublishNextAthleteStory([edited, episode with { Title = "Training for the mile" }], placements, targets);
         var second = Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent && e.Id != first.Id);
-        Assert.StartsWith("Training for the mile by [mention](max)\n\nMagazine\n", second.Text);
-        Assert.Equal(article.Url, second.MediaUrl);
+        Assert.Contains("[Training for the mile · Immortal Combat]", second.Text);
+        Assert.Equal(episode.Url, second.MediaUrl);
         clock.Advance(TimeSpan.FromDays(1));
-        events.PublishNextAthleteStory([merged, edited, article, archive], placements, targets);
+        events.PublishNextAthleteStory([merged, edited, episode, archive], placements, targets);
         Assert.Equal(2, events.PublicFeed.Items.Count(e => e.Type == EventType.CustomEvent));
+    }
+
+    [Fact]
+    public void AthleteMediaKeepsOutsideStoriesOutOfAnnouncementsEvenWhenAlreadyQueued()
+    {
+        var clock = new ScheduledTimeProvider(new DateTimeOffset(2030, 1, 1, 8, 0, 0, TimeSpan.Zero));
+        using var fixture = SocialJobFixture.Create(clock: clock, enableEventDispatch: true);
+        var placements = new Dictionary<string, int?> { ["host"] = 1, ["guest"] = 20 };
+        void Sync(params AthleteMediaStory[] stories) =>
+            fixture.Events.PublishNextAthleteStory(stories, placements, new(true, true, true, true, true, SendToBluesky: true));
+        var episode = new AthleteMediaStory("episode", "Race day", "Immortal Combat", "watch", "interview",
+            new() { ["guest"] = "with" }, "https://example.org/episode");
+        Sync(episode with { Id = "archive" });
+        var podcast = new AthleteMediaStory("holiday", "Holiday stress", "Weekly show", "listen", "audio",
+            new() { ["host"] = "by", ["guest"] = "by" }, "https://example.org/holiday", new(2030, 1, 1));
+        var outside = episode with { Id = "outside", Source = "Another show", Url = "https://example.org/outside" };
+        var noGuest = episode with { Id = "host-only", Credits = new() { ["host"] = "by" } };
+        Sync(podcast, noGuest);
+        Assert.Empty(fixture.Events.GetEvents(EventType.CustomEvent));
+        Sync(podcast, episode, outside with { Source = "Immortal Combat", Featured = true });
+        Assert.Equal(episode.Url, Assert.Single(fixture.Events.GetEvents(EventType.CustomEvent)).MediaUrl);
+        clock.Advance(TimeSpan.FromDays(1));
+        Sync(podcast, episode, outside);
+        Assert.Single(fixture.Events.GetEvents(EventType.CustomEvent));
+        fixture.Database.Run(db =>
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM AthleteMediaAnnouncements WHERE QueuedAtUtc IS NOT NULL;";
+            Assert.Equal(0L, cmd.ExecuteScalar());
+        });
     }
 
     [Fact]
@@ -1231,7 +1261,7 @@ public sealed class SocialJobIntegrationTests
         var placements = new Dictionary<string, int?> { ["zhivko_gichev"] = null };
         void Sync(params AthleteMediaStory[] stories) =>
             events.PublishNextAthleteStory(stories, placements, new(true, false, false, false, false));
-        var story = new AthleteMediaStory("archive", "Endurance", "Radio", "listen", "audio", new() { ["zhivko_gichev"] = "with" }, "https://example.org/archive");
+        var story = new AthleteMediaStory("archive", "Endurance", "Immortal Combat", "listen", "audio", new() { ["zhivko_gichev"] = "with" }, "https://example.org/archive");
         Sync(story);
         var older = story with { Id = "older", Url = "https://example.org/older" };
         var withdrawn = story with { Id = "withdrawn" };
@@ -1260,7 +1290,7 @@ public sealed class SocialJobIntegrationTests
         using var fixture = SocialJobFixture.Create(clock: clock, enableEventDispatch: true);
         var placements = new Dictionary<string, int?> { ["first"] = 1, ["other"] = 100, ["contender"] = 200 };
         static AthleteMediaStory Story(string id, int age, Dictionary<string, string> credits) =>
-            new(id, id, "Magazine", "read", "article", credits, $"https://example.org/{id}", new DateOnly(2030, 1, 1).AddDays(-age));
+            new(id, id, "Immortal Combat", "watch", "panel", credits, $"https://example.org/{id}", new DateOnly(2030, 1, 1).AddDays(-age));
         var archive = Story("archive", 30, new() { ["other"] = "with" });
         void Sync(params AthleteMediaStory[] stories) =>
             fixture.Events.PublishNextAthleteStory(stories, placements, new(true, false, false, false, false));
@@ -1268,9 +1298,9 @@ public sealed class SocialJobIntegrationTests
         AthleteMediaStory[] batch = [
             Story("inactive", 0, new() { ["first"] = "by", ["missing"] = "with" }),
             Story("today", 0, new() { ["other"] = "with" }),
-            Story("repeat", 4, new() { ["first"] = "by" }),
+            Story("repeat", 4, new() { ["first"] = "with" }),
             Story("shared", 3, new() { ["other"] = "by", ["first"] = "with" }),
-            Story("challenger", 4, new() { ["contender"] = "by" })
+            Story("challenger", 4, new() { ["contender"] = "with" })
         ];
         Sync(batch);
         clock.Advance(TimeSpan.FromDays(1));

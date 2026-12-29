@@ -10,6 +10,12 @@ internal sealed record AthleteMediaStory(
 {
     internal IEnumerable<string> Ids => (FormerIds ?? []).Prepend(Id);
 
+    // A credit on someone else's show belongs in the catalog. Only our own
+    // episodes with an athlete guest get an automatic World Cup announcement.
+    internal bool IsImmortalCombatGuestEpisode => Source == "Immortal Combat"
+        && (Kind == "listen" || Kind == "watch" && Format is "interview" or "panel" or "podcast")
+        && Credits.ContainsValue("with");
+
     // Match orderStories in Frontend/athlete-media.ts. Count appearances before
     // skipping handled stories, so sending one never restores the full bonus to its follow-up.
     internal static IEnumerable<AthleteMediaStory> InStoryOrder(IReadOnlyList<AthleteMediaStory> stories,
@@ -55,8 +61,7 @@ internal sealed record AthleteMediaStory(
             : string.Join(", ", names.SkipLast(1)) + " and " + names[^1];
 
         // Preserve the original Podcast Event wording. Only "with" credits are guests.
-        if (Source == "Immortal Combat" && (Kind == "listen" || Kind == "watch" && Format is "interview" or "panel" or "podcast")
-            && Credits.ContainsValue("with"))
+        if (IsImmortalCombatGuestEpisode)
         {
             List<string> Mentions(string role) => Credits.Where(c => c.Value == role)
                 .Select(c => $"[mention]({c.Key})").ToList();
@@ -192,16 +197,18 @@ public sealed partial class EventDataService
                 command.ExecuteNonQuery();
             }
 
-            var eligible = new List<AthleteMediaStory>();
+            var currentStories = new List<AthleteMediaStory>();
             foreach (var story in stories)
             {
-                if (baseline || story.Ids.Any(handled.Contains))
+                // Keep the full Stories ranking, but retire catalog-only entries
+                // and their aliases even if an earlier release queued them.
+                if (baseline || !story.IsImmortalCombatGuestEpisode || story.Ids.Any(handled.Contains))
                 {
                     foreach (var id in story.Ids)
                         if (handled.Add(id)) Save(id);
                 }
                 if (story.Date > today || story.Credits.Count == 0 || !story.Credits.Keys.All(placements.ContainsKey)) continue;
-                eligible.Add(story);
+                currentStories.Add(story);
                 if (!handled.Contains(story.Id) && !pending.ContainsKey(story.Id))
                     Save(story.Id, story.Ids.Select(id => pending.GetValueOrDefault(id, now)).Min());
             }
@@ -209,7 +216,7 @@ public sealed partial class EventDataService
             // Charge the interval at actual publication, never at an overdue
             // scheduled time. A restart after downtime releases at most one story.
             var next = baseline || lastPublished?.AddDays(1) > now ? null
-                : AthleteMediaStory.InStoryOrder(eligible, placements, today).FirstOrDefault(s => !handled.Contains(s.Id));
+                : AthleteMediaStory.InStoryOrder(currentStories, placements, today).FirstOrDefault(s => !handled.Contains(s.Id));
             if (next is null)
             {
                 tx.Commit();
