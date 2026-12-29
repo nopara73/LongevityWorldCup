@@ -5847,14 +5847,11 @@ document.addEventListener('click', function (event) {
     event.preventDefault();
     if (canRestoreLeagueByClearingSearch()) clearSearch();
     else showAllAthletes();
-    // The button leaves with the empty state; keyboard users continue from the search.
-    if (event.detail !== 0) return;
-    const searchInput = getRuntimeElementById('athleteSearch');
-    try {
-        searchInput?.focus({ preventScroll: true, focusVisible: true });
-    }
-    catch {
-        searchInput?.focus({ preventScroll: true });
+    // The empty state leaves with its button. Keep the next keyboard
+    // query in reach without bringing up the on-screen keyboard on taps.
+    if (event.detail === 0 && searchInput) {
+        searchInput.focus({ preventScroll: true });
+        searchInput.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
 });
 

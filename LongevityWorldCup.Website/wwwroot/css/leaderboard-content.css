@@ -3237,7 +3237,7 @@
  .leaderboard-controls .view-switcher-chips { flex-wrap: wrap; min-width: 0; max-width: 100%; }
  .leaderboard-controls .search-wrapper { flex-wrap: wrap; min-width: 0; max-width: 100%; gap: .45rem; }
  .leaderboard-controls .search-container { --search-clear-size: max(44px, 1.5rem); flex: 1 1 10rem; min-width: 0; }
- .leaderboard-controls #athleteSearch { padding-inline-start: .5rem; }
+ .leaderboard-controls #athleteSearch { padding-inline-start: .5rem; scroll-margin-block: var(--lwc-space-2); }
  .leaderboard-controls #athleteSearch:placeholder-shown { padding-right: 2.55rem; }
  .leaderboard-controls .sidebar-toggle {
      flex-shrink: 0; width: max(44px, 2.75rem); height: max(44px, 2.75rem); padding: 0; box-sizing: border-box;
