@@ -3322,6 +3322,7 @@ interface Window {
     let liveInstrumentOptions: BioageLiveInstrumentOptions | null = null;
     let liveRunActive = false;
     let liveRevealSuppressed = false;
+    let liveResultForm = '';
     let liveTimer = 0;
     let liveReadout: HTMLButtonElement | null = null;
     let livePartialAge = NaN;
@@ -3628,8 +3629,17 @@ interface Window {
         return 'calculatePhenoAge' in api ? api.calculatePhenoAge(values) : api.calculateBortzAge(values);
     }
 
+    // Include units and dates. A change-only edit can commit more than the
+    // focused field, while a normal blur commits values we already calculated.
+    function readLiveForm(form: HTMLFormElement): string {
+        return JSON.stringify(getDraftControls(form).map(control =>
+            control instanceof HTMLSelectElement ? control.selectedIndex :
+            control.type === 'checkbox' ? control.checked : control.value));
+    }
+
     function runLiveInstrument(): boolean {
         liveTimer = 0;
+        liveResultForm = '';
         const options = liveInstrumentOptions;
         if (!options || isUpdateMode() || options.getStep() !== 2) return false;
         const controller = biomarkerEntryControllers.get(options.clock);
@@ -3653,6 +3663,7 @@ interface Window {
         } finally {
             liveRunActive = false;
         }
+        liveResultForm = readLiveForm(controller.form);
         const next = document.querySelector<HTMLButtonElement>('#continueButton');
         syncLiveReadout();
         return !!next && next.classList.contains('show') && !next.disabled
@@ -3717,11 +3728,11 @@ interface Window {
             if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) scheduleLiveInstrument(false);
         });
         controller.form.addEventListener('change', event => {
-            // Leaving a field commits it between pointerdown and click on Join.
-            // Recheck a ready result now so the button stays enabled through the click.
+            // Blur commits between pointerdown and click. Recheck a changed
+            // result synchronously for Join, but leave a current result alone.
             if (event.target instanceof HTMLInputElement && controller.inputs.includes(event.target)
                 && document.querySelector('#continueButton.show:enabled')) {
-                flushLiveInstrument();
+                if (readLiveForm(controller.form) !== liveResultForm) flushLiveInstrument();
                 return;
             }
             if (event.target instanceof HTMLSelectElement && /Unit$/.test(event.target.id)) {

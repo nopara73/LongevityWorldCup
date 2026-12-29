@@ -1097,11 +1097,30 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 
 .bioage-rank-row-name a {
     color: inherit;
-    text-decoration: none;
+    text-decoration: underline;
+    text-decoration-color: var(--lwc-border);
+    text-underline-offset: 0.2em;
 }
 
-.bioage-rank-row-name a:hover {
-    text-decoration: underline;
+/* Extend the native link over its row. The current row has no link. */
+.bioage-rank-row:has(.bioage-rank-row-name a) {
+    position: relative;
+}
+
+.bioage-rank-row-name a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+
+.bioage-rank-row:has(.bioage-rank-row-name a:is(:hover, :focus-visible, :active)) {
+    background-color: var(--lwc-surface-muted);
+}
+
+.bioage-rank-row-name a:is(:hover, :focus-visible, :active) {
+    color: var(--lwc-accent-hover);
+    text-decoration-color: currentColor;
 }
 
 :is(.bioage-rank-row-name, .lab-access-panel p) a[href^="/athlete/"][aria-busy="true"] {
