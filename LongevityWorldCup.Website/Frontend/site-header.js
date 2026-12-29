@@ -36,6 +36,24 @@
     }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset'] });
 })();
 
+// Profile close is available before the directory or stories module arrives.
+// Claim only this trip from a story, including a guest inside another profile.
+if (location.pathname.startsWith('/athlete/')) {
+    const key = 'lwc.athlete-media.profile-return';
+    try {
+        const raw = sessionStorage.getItem(key);
+        if (raw) {
+            sessionStorage.removeItem(key);
+            const visit = JSON.parse(raw);
+            const activation = window.navigation?.activation;
+            // Referrers omit fragments. Prefer the exact history entry when available.
+            const from = activation ? activation.navigationType === 'push' && activation.from?.key : document.referrer;
+            if (from && from === visit?.from && location.href === visit.to && history.length > 1 && !history.state?.modal)
+                history.replaceState({ ...history.state, athleteDialogDepth: 1 }, '');
+        }
+    } catch { /* A direct profile still closes onto its row. */ }
+}
+
 // A WebKit tap can leave focus on the dialog. Save the pressed season
 // link for the feed or profile without moving focus or opening its tooltip.
 let pressedSeasonLink;
@@ -316,6 +334,11 @@ window.addEventListener('resize', () => {
     }));
 });
 window.addEventListener('pageshow', event => {
+    // Forward can revive a profile frozen while Close was traversing back to a story.
+    if (event.persisted && history.state?.athleteDialogDepth) {
+        const profile = document.getElementById('detailsModal');
+        if (profile) profile._historyClosePending = false;
+    }
     if (event.persisted || restoringHeaderScroll || arrivedFromHistory()) {
         restoringHeaderScroll = true;
         if (window.scrollY) restoreHeaderScroll();

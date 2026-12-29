@@ -84,6 +84,18 @@ function loadStyle(url: string) {
     });
 }
 
+function followsProfile(event: MouseEvent) {
+    return !event.defaultPrevented && !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+// The site header consumes this once, before the server-rendered profile is interactive.
+function rememberProfile(link: HTMLAnchorElement) {
+    try {
+        const from = window.navigation?.activation ? window.navigation.currentEntry?.key : location.href.split('#')[0];
+        sessionStorage.setItem('lwc.athlete-media.profile-return', JSON.stringify({ from, to: link.href }));
+    } catch { /* Keep ordinary profile navigation when tab storage is unavailable. */ }
+}
+
 // Use current public names and portraits. A withdrawn profile cannot leave a
 // broken profile link in a panel, even with an older cached catalog.
 export async function loadStories(assets: DOMStringMap, roster: Athlete[],
@@ -610,10 +622,11 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         if (event.target === dialog || button?.hasAttribute('data-close')) return exit(event.detail === 0);
         if (!button) {
             const link = event.target.closest<HTMLAnchorElement>('.am-credits a');
-            if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            if (!link || !followsProfile(event)) return;
             const offset = link.getBoundingClientRect().top - storyScroller().getBoundingClientRect().top;
             const credit = { path: link.pathname, offset, focusVisible: link.matches(':focus-visible') };
             history.replaceState({ ...history.state, mediaView: { ...state, credit } }, '');
+            rememberProfile(link);
             return;
         }
         const { index: row, filter, move: step } = button.dataset;
@@ -984,7 +997,25 @@ function browse(root: HTMLElement, stories: Story[]) {
     window.addEventListener('pageshow',syncViewed);
     window.addEventListener('storage',syncViewed);
     document.body.addEventListener('story-viewed',syncViewed);
+    function restoreProfileLink() {
+        const via = history.state?.storyVia;
+        if (!via || history.state.mediaView) return;
+        const link = selection.querySelector<HTMLAnchorElement>('a[href^="/athlete/"]');
+        if (!link || link.pathname !== via.path) return;
+        history.replaceState({ ...history.state, storyVia: undefined }, '');
+        link.focus({ preventScroll: true, focusVisible: via.focusVisible });
+    }
     restore();
+    restoreProfileLink();
+    window.addEventListener('pageshow', event => { if (event.persisted) restoreProfileLink(); });
+    selection.addEventListener('click', event => {
+        if (!(event.target instanceof Element) || !followsProfile(event)) return;
+        const profile = event.target.closest<HTMLAnchorElement>('a[href^="/athlete/"]');
+        if (!profile) return;
+        const storyVia = { path: profile.pathname, focusVisible: profile.matches(':focus-visible') };
+        history.replaceState({ ...history.state, storyVia }, '');
+        rememberProfile(profile);
+    });
     root.addEventListener('click', e => {
         if (!(e.target instanceof Element)) return;
         const link = e.target.closest<HTMLAnchorElement>('#am-directory, #am-selection a[href="/stories"], .am-people-list a');
