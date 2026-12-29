@@ -4608,6 +4608,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     // Immediate filter changes already consume the current query. A stale timer
     // must not rewrite a profile URL opened from those freshly filtered rows.
     debouncedFilter.cancel();
+    if (!searchOnly && !orderingOnly) refreshRankingIndicator?.();
     const searchInput = getRuntimeElementById('athleteSearch');
     if (!athleteResultsReady && !renderedLeaderboardSelection) {
         if (resetSearch) searchInput.value = '';
@@ -5756,6 +5757,41 @@ document.addEventListener('click', function (event) {
 
 window.LwcLeaderboardOrder.bind(() => performFilter({ updateUrl: false, orderingOnly: true }));
 getRuntimeElementById('group-flags')?.addEventListener('change', () => performFilter());
+
+// Both boards keep the static underline until the selected label can be measured.
+function installRankingIndicator() {
+    const tabs = runtimeRoot.querySelector('.leaderboard-view-switcher .view-switcher-chips');
+    if (isAthleteDialogOnlyRuntime || !tabs || typeof ResizeObserver !== 'function') return;
+
+    const ink = document.createElement('span');
+    ink.className = 'lb-tab-ink';
+    ink.setAttribute('aria-hidden', 'true');
+    ink.hidden = true;
+    tabs.append(ink);
+    let previous = null;
+    function place() {
+        const label = tabs.querySelector('input:checked + .view-badge');
+        // Improvement rankings have no tab. A docked toolbar can also hide the entire strip.
+        if (!label?.offsetWidth) {
+            ink.hidden = true;
+            previous = null;
+            return;
+        }
+        ink.classList.toggle('is-gliding', !!previous && previous !== label);
+        ink.style.width = label.offsetWidth + 'px';
+        ink.style.transform = `translate(${label.offsetLeft}px, ${label.offsetTop + label.offsetHeight - 3}px)`;
+        ink.hidden = false;
+        previous = label;
+    }
+
+    const resize = new ResizeObserver(place);
+    resize.observe(tabs);
+    tabs.querySelectorAll('.view-badge').forEach(label => resize.observe(label));
+    const refresh = () => requestAnimationFrame(place);
+    window.addEventListener('pageshow', refresh);
+    return refresh;
+}
+const refreshRankingIndicator = installRankingIndicator();
 
 runtimeRoot.querySelectorAll('input[name="leaderboardView"]').forEach(radio => {
     radio.addEventListener('change', function () {
