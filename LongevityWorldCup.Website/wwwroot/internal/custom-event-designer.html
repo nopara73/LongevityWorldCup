@@ -1307,8 +1307,6 @@
         const previewCopyPayloads = new Map();
         let ogPreviewCache = new Map();
         let ogPreviewPending = new Set();
-        let imagePreviewCache = new Map();
-        let imagePreviewPending = new Set();
 
         const PLATFORM_CONFIGS = [
             { key: "slack", label: "Slack", checkbox: sendSlack, fixedMode: "slack" },
@@ -1745,53 +1743,6 @@
                         <div class="og-card-url">${escapeHtml(url)}</div>
                     </div>
                 </div>`;
-        }
-
-        function buildImagePreviewKey(platformKey, titleRaw, contentRaw) {
-            return `${platformKey || "x"}\n${titleRaw || ""}\n${contentRaw || ""}`;
-        }
-
-        async function fetchImagePreview(platformKey, titleRaw, contentRaw) {
-            const response = await fetch("/api/custom-event-preview/image", {
-                method: "POST",
-                headers: {
-                    "accept": "image/png",
-                    "content-type": "application/json"
-                },
-                body: JSON.stringify({
-                    title: titleRaw || "",
-                    content: contentRaw || "",
-                    platform: platformKey || "x"
-                })
-            });
-            if (!response.ok) {
-                throw new Error(`Image preview failed: ${response.status}`);
-            }
-
-            return URL.createObjectURL(await response.blob());
-        }
-
-        function ensureImagePreview(platformKey, titleRaw, contentRaw) {
-            const key = buildImagePreviewKey(platformKey, titleRaw, contentRaw);
-            if (!key.trim() || imagePreviewCache.has(key) || imagePreviewPending.has(key)) {
-                return key;
-            }
-
-            imagePreviewPending.add(key);
-            fetchImagePreview(platformKey, titleRaw, contentRaw)
-                .then(url => {
-                    imagePreviewCache.set(key, url);
-                })
-                .catch(() => {
-                    imagePreviewCache.set(key, "");
-                })
-                .finally(() => {
-                    imagePreviewPending.delete(key);
-                    const card = socialCards.get(platformKey);
-                    if (card?.imageKey === key) updatePreviewImage(card, titleRaw, contentRaw);
-                });
-
-            return key;
         }
 
         function applySlackMarkupToHtml(value) {

@@ -253,12 +253,23 @@ public sealed class SocialContactPreviewBrowserTests(
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
         await page.GotoAsync("/internal/custom-event-designer.html");
         foreach (var id in new[] { "sendWebpage", "sendSlack", "sendX", "sendThreads", "sendFacebook", "sendMastodon", "sendNostr", "sendReddit", "sendBluesky", "sendWebPush" })
             await page.Locator("#" + id).UncheckAsync();
+        // Keep these edits in the same burst even on a busy runner.
+        await PauseBrowserClockAsync(page);
+        var renders = 0;
+        page.Request += (_, request) =>
+        {
+            if (request.Url.EndsWith("/api/custom-event-preview/image", StringComparison.Ordinal)
+                && request.PostData is { } body && (string?)JsonNode.Parse(body)?["platform"] == "instagram")
+                Interlocked.Increment(ref renders);
+        };
         await page.Locator("#sendInstagram").CheckAsync();
         await page.Locator("#titleInput").FillAsync("[strong](A sport for time) 🏆");
         await page.Locator("#contentInput").FillAsync("Follow [mention](benjamin_garden) in the Longevity World Cup.");
+        await page.Clock.ResumeAsync();
         Assert.True(await page.EvaluateAsync<bool>("() => hasSelectedDestination(buildEventPayload()) && buildEventPayload().sendToInstagram"));
         var preview = page.Locator(".instagram-post");
         await preview.WaitForAsync();
@@ -280,6 +291,7 @@ public sealed class SocialContactPreviewBrowserTests(
             """);
         var layout = await layoutHandle.JsonValueAsync<double[]>();
         await layoutHandle.DisposeAsync();
+        Assert.Equal(1, renders);
         Assert.Equal(4, layout.Length);
         Assert.True(layout[0] <= layout[1]);
         Assert.InRange(Math.Abs(layout[2] / layout[3] - 4d / 5), 0, .01);
