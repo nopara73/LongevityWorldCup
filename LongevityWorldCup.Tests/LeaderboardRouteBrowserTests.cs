@@ -99,7 +99,7 @@ public sealed class LeaderboardRouteBrowserTests(
         await Assertions.Expect(rows).ToHaveCountAsync(1);
         await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Ron Lugbill");
         await OrderByAgeAsync(page);
-        await search.FillAsync("michael lustgarten");
+        await search.FillAsync("Míchael Lustgarten");
         await Assertions.Expect(rows).ToHaveCountAsync(1);
         await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Michael Lustgarten");
         var orderedUrl = page.Url;
@@ -114,7 +114,7 @@ public sealed class LeaderboardRouteBrowserTests(
 
         await page.GoForwardAsync(new() { WaitUntil = WaitUntilState.Commit });
         Assert.Equal(orderedUrl, page.Url);
-        await Assertions.Expect(search).ToHaveValueAsync("michael lustgarten");
+        await Assertions.Expect(search).ToHaveValueAsync("Míchael Lustgarten");
         await Assertions.Expect(page.Locator("#leaderboardOrderPrimary")).ToHaveValueAsync("age");
         await Assertions.Expect(rows).ToHaveCountAsync(1);
         await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Michael Lustgarten");
@@ -211,6 +211,7 @@ public sealed class LeaderboardRouteBrowserTests(
 
         var expectedCount = await GetActionCountAsync(page);
         Assert.True(expectedCount > 10, $"The Hungary fixture must exercise the former top-10 truncation; found {expectedCount} athletes.");
+        await Assertions.Expect(page.Locator("#viewAllAthletesBtn")).ToHaveAccessibleNameAsync($"View this leaderboard ({expectedCount})");
 
         var documentResponse = page.WaitForResponseAsync(response =>
             response.Request.ResourceType == "document" &&

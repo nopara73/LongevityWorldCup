@@ -71,7 +71,7 @@
         }
 
         :focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
-        input, textarea, button, summary { scroll-margin-block: 6px; }
+        input, textarea, button, summary, .check { scroll-margin-block: 6px; }
 
         .page {
             max-width: 1380px;
@@ -1307,8 +1307,6 @@
         const previewCopyPayloads = new Map();
         let ogPreviewCache = new Map();
         let ogPreviewPending = new Set();
-        let imagePreviewCache = new Map();
-        let imagePreviewPending = new Set();
 
         const PLATFORM_CONFIGS = [
             { key: "slack", label: "Slack", checkbox: sendSlack, fixedMode: "slack" },
@@ -1747,53 +1745,6 @@
                 </div>`;
         }
 
-        function buildImagePreviewKey(platformKey, titleRaw, contentRaw) {
-            return `${platformKey || "x"}\n${titleRaw || ""}\n${contentRaw || ""}`;
-        }
-
-        async function fetchImagePreview(platformKey, titleRaw, contentRaw) {
-            const response = await fetch("/api/custom-event-preview/image", {
-                method: "POST",
-                headers: {
-                    "accept": "image/png",
-                    "content-type": "application/json"
-                },
-                body: JSON.stringify({
-                    title: titleRaw || "",
-                    content: contentRaw || "",
-                    platform: platformKey || "x"
-                })
-            });
-            if (!response.ok) {
-                throw new Error(`Image preview failed: ${response.status}`);
-            }
-
-            return URL.createObjectURL(await response.blob());
-        }
-
-        function ensureImagePreview(platformKey, titleRaw, contentRaw) {
-            const key = buildImagePreviewKey(platformKey, titleRaw, contentRaw);
-            if (!key.trim() || imagePreviewCache.has(key) || imagePreviewPending.has(key)) {
-                return key;
-            }
-
-            imagePreviewPending.add(key);
-            fetchImagePreview(platformKey, titleRaw, contentRaw)
-                .then(url => {
-                    imagePreviewCache.set(key, url);
-                })
-                .catch(() => {
-                    imagePreviewCache.set(key, "");
-                })
-                .finally(() => {
-                    imagePreviewPending.delete(key);
-                    const card = socialCards.get(platformKey);
-                    if (card?.imageKey === key) updatePreviewImage(card, titleRaw, contentRaw);
-                });
-
-            return key;
-        }
-
         function applySlackMarkupToHtml(value) {
             // Parse the original text. Auto-linking rendered HTML can turn a domain
             // in a link label into a second link, or escape a query string twice.
@@ -1930,27 +1881,15 @@
 
             const value = target.value || "";
             const caret = target.selectionStart ?? value.length;
-            const beforeCaret = value.slice(0, caret);
-            const marker = "[mention](";
-            const markerIndex = beforeCaret.lastIndexOf(marker);
-            if (markerIndex < 0) {
+            const match = /\[mention\]\(([\w-]*)$/.exec(value.slice(0, caret));
+            if (!match) {
                 return null;
             }
 
-            const mentionStart = markerIndex + marker.length;
-            const closingParenIndex = value.indexOf(")", mentionStart);
-            const mentionEnd = closingParenIndex >= 0 ? closingParenIndex : caret;
-            const mentionValue = value.slice(mentionStart, mentionEnd);
-            if (!/^[a-z0-9_-]*$/i.test(mentionValue)) {
-                return null;
-            }
-
-            if (caret < mentionStart || caret > mentionEnd) {
-                return null;
-            }
-
-            const query = value.slice(mentionStart, caret);
-            return { target, query: query.toLowerCase(), start: mentionStart, end: mentionEnd };
+            // Replace the rest of a closed slug, but leave later links and mentions alone.
+            const query = match[1];
+            const suffix = /^[\w-]*\)/.exec(value.slice(caret))?.[0] ?? "";
+            return { target, query: query.toLowerCase(), start: caret - query.length, end: caret + suffix.length };
         }
 
         function getMentionMatches(query) {
@@ -2000,9 +1939,7 @@
             }
 
             const { target, start, end } = activeMentionContext;
-            // The toolbar supplies the closing parenthesis. A typed mention may not have one yet.
-            const afterMention = target.value[end] === ")" ? end + 1 : end;
-            replaceEditorText(target, start, afterMention, item.slug + ")");
+            replaceEditorText(target, start, end, item.slug + ")");
             closeMentionSuggestions();
         }
 
@@ -2057,6 +1994,13 @@
             if (Math.abs(delta) > 1) scroller.scrollBy({ top: delta, behavior: "instant" });
         }
 
+        // The visible choice includes the channel name, which can wrap.
+        document.querySelector(".checks").addEventListener("focusin", event => {
+            if (event.target.matches(":focus-visible")) {
+                event.target.closest(".check").scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+            }
+        });
+
         function revealMention(button) {
             const view = window.visualViewport;
             const shortened = view && view.height < innerHeight - 1;
@@ -2094,7 +2038,7 @@
             }
             fitDraftHeight();
             const focused = document.activeElement;
-            if (focused?.closest(".page") && !(view?.scale > 1)) revealEditorControl(focused);
+            if (focused?.closest(".page") && !(view?.scale > 1)) revealEditorControl(focused.closest(".check") || focused);
         }
         window.addEventListener("resize", refitEditor);
         window.visualViewport?.addEventListener("resize", refitEditor);

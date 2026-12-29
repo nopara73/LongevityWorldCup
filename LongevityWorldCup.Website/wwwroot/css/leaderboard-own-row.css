@@ -46,13 +46,6 @@
     main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own[data-own-hold="top"] {
         box-shadow: 0 1px 0 var(--lwc-border), 0 10px 22px -16px color-mix(in srgb, var(--lwc-ink) 45%, transparent);
     }
-    /* The lane stays with rows in their places. */
-    :root:not([data-lwc-input="touch"]) main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own.is-laned[data-own-hold][data-athlete-name]:is(:hover, :focus-within):not(:active) {
-        background-color: color-mix(in srgb, var(--lwc-accent) 13%, var(--lwc-surface));
-    }
-    main[data-leaderboard-page="full"] #athleteLeaderboard > .lb-lane[data-own-hold] {
-        visibility: hidden;
-    }
     /* Focus and landings keep the row they bring clear of the held row:
        rows after the athlete's place find it under the column heads, rows
        before it find it at the lower edge (--lb-own-start/end include the
@@ -65,11 +58,5 @@
     }
     main[data-leaderboard-page="full"] #athleteLeaderboard[data-own-row] > table > tbody > tr:not(.lb-own, .lb-own ~ tr) :is(a, button, [tabindex]) {
         scroll-margin-block-end: calc(8px + var(--lb-own-end, 0px));
-    }
-    /* The phone's rank rail keeps its marker in the column head; its jump
-       marks end short of the held row (--lb-own-rail-*). */
-    :root .lb-rail-track {
-        top: calc(12px + var(--lb-own-rail-top, 0px));
-        bottom: calc(12px + var(--lb-own-rail-bottom, 0px));
     }
 }

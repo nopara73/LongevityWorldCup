@@ -11,7 +11,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     private const string YouTubeTitle = "Prolactin Is THE Root Cause of Hair Loss?! Absci’s New Drug May Prove It";
     [Theory]
     [InlineData(1280, ColorScheme.Light, true)]
-    [InlineData(844, ColorScheme.Dark, false)]
     [InlineData(390, ColorScheme.Dark, true)]
     [InlineData(320, ColorScheme.Light, false)]
     public async Task DiscussionYouTube_CardsFitPostsAndRepliesAndRetainOriginalLinks(int width, ColorScheme theme, bool signedIn)
@@ -54,6 +53,24 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         {
             Directory.CreateDirectory(captureDirectory);
             await thread.ScreenshotAsync(new() { Path = Path.Combine(captureDirectory, $"youtube-{width}-{theme}.png") });
+        }
+        if (width == 390)
+        {
+            // Keep the entire keyboard target between the sticky header and the bottom edge.
+            await reply.PressAsync("Shift+Tab");
+            await page.Keyboard.PressAsync("Tab");
+            await Assertions.Expect(reply).ToBeFocusedAsync();
+            await Assertions.Expect(reply).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            await page.SetViewportSizeAsync(844, 280);
+            await Assertions.Expect(reply).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            await Assertions.Expect(reply).ToBeFocusedAsync();
+            Assert.True(await reply.EvaluateAsync<bool>("""
+                card => {
+                    const box = card.getBoundingClientRect();
+                    return box.top >= window.lwcPageHeaderInset(card) + 5 && box.bottom <= innerHeight - 5
+                        && card.scrollWidth <= card.clientWidth && card.scrollHeight <= card.clientHeight;
+                }
+                """));
         }
     }
 

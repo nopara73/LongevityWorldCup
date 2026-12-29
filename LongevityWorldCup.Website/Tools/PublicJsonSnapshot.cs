@@ -14,10 +14,15 @@ internal sealed class PublicJsonSnapshot
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    internal PublicJsonSnapshot(JsonArray items)
+    internal PublicJsonSnapshot(JsonArray items) : this(JsonSerializer.SerializeToUtf8Bytes(items, Options)) { }
+
+    internal static PublicJsonSnapshot FromList<T>(IReadOnlyList<T> items) =>
+        new(JsonSerializer.SerializeToUtf8Bytes(items, Options));
+
+    private PublicJsonSnapshot(byte[] content)
     {
-        Content = JsonSerializer.SerializeToUtf8Bytes(items, Options);
-        ETag = PublicGetCacheHeaders.BuildWeakContentETag(Content);
+        Content = content;
+        ETag = PublicGetCacheHeaders.BuildWeakContentETag(content);
     }
 
     internal byte[] Content { get; }

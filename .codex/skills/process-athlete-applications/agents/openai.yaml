@@ -1,4 +1,4 @@
 interface:
   display_name: "Process Athlete Submissions"
   short_description: "Review LWC athlete submission emails"
-  default_prompt: "Use $process-athlete-applications to review unprocessed LWC submissions and proofs before payment requests, prepare exact-thread replies, and apply the skill's approved-send read-state rule."
+  default_prompt: "Use $process-athlete-applications to review unprocessed LWC submissions and proofs before payment requests, prepare threaded replies for approval and mark handled messages read under the skill's rules."

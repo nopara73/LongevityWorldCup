@@ -34,6 +34,8 @@ public sealed class PageStructuredDataTests(TestWebApplicationFactory factory)
     [InlineData("/league/mens?view=bortz", "Men's League")]
     [InlineData("/flag/hungary?filters=Amateur", "Leaderboard: Hungary")]
     [InlineData("/privacy", "Privacy Policy")]
+    [InlineData("/plugin/support", "Plugin support")]
+    [InlineData("/plugin/terms", "Plugin terms")]
     [InlineData("/contribute", "Contribute")]
     [InlineData("/swagger/index.html", "Longevity World Cup Public API")]
     public async Task Breadcrumb_NamesTheCanonicalDestination(string path, string label)

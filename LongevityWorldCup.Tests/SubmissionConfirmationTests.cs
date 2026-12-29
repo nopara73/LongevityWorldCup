@@ -43,6 +43,7 @@ public sealed class SubmissionConfirmationTests
         f.Provider.Unavailable = payment == "unavailable";
         var controller = f.Controller(archive);
         var submitted = Applicant(kind, payment);
+        submitted.AccountEmail = "athlete@example.test";
         var originalJson = JsonSerializer.Serialize(submitted); // Controller normalizes its working DTO.
         var response = Assert.IsType<ApplicationSubmissionResponse>(Assert.IsType<OkObjectResult>(
             await controller.Application(submitted, CancellationToken.None)).Value);
@@ -131,7 +132,7 @@ public sealed class SubmissionConfirmationTests
         var request = Applicant(kind, "free");
         request.AccountEmail = submitEmail ? email : null;
         Assert.IsType<OkObjectResult>(await f.Controller().Application(request, CancellationToken.None));
-        Assert.Equal("Pending", f.Store.Get("submission-1")!.State);
+        Assert.Equal(submitEmail ? "Pending" : "Skipped", f.Store.Get("submission-1")!.State);
         var path = Path.Combine(f.Environment.ContentRootPath, "AppData", "subscriptions.txt");
         var subscriptions = await File.ReadAllLinesAsync(path);
         if (kind == "application") Assert.Equal(email, Assert.Single(subscriptions));
@@ -153,6 +154,7 @@ public sealed class SubmissionConfirmationTests
     [Theory]
     [InlineData(null)]
     [InlineData("https://example.test/contact")]
+    [InlineData("press@example.test")]
     public async Task NoTrustworthyExistingAddress_SavesResponseWithoutQueuingOrGuessing(string? contact)
     {
         using var f = new Fixture(contact);
@@ -626,7 +628,7 @@ public sealed class SubmissionConfirmationTests
 
     private static ApplicantData Applicant(string kind, string payment)
     {
-        using var image = new Image<Rgb24>(2, 2);
+        using var image = new Image<Rgb24>(32, 32);
         using var output = new MemoryStream();
         image.SaveAsPng(output);
         var picture = "data:image/png;base64," + Convert.ToBase64String(output.ToArray());

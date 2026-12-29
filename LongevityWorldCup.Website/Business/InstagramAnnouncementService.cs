@@ -55,6 +55,7 @@ public sealed class InstagramAnnouncementService(
                 if (pending.RecordJson is null && subject is not null &&
                     deliveries.IsSubjectOnCooldown(SocialDeliveryStore.Instagram, subject, now)) continue;
 
+                var claimed = false;
                 try
                 {
                     var json = pending.RecordJson;
@@ -76,7 +77,7 @@ public sealed class InstagramAnnouncementService(
                     // Keep that recovery path available even after ownership changes.
                     if (pending.FirstAttemptAtUtc is null && deliveries.SuppressIfSuperseded(
                             SocialDeliveryStore.Instagram, item.Id, athletes.SupersededAnnouncementReason(item.Type, item.Text), time.GetUtcNow())) continue;
-                    var receipt = await publisher.PublishAsync(pending, prepared, ct);
+                    var receipt = await publisher.PublishAsync(pending, prepared, ct, () => claimed = true);
                     deliveries.Complete(SocialDeliveryStore.Instagram, item.Id, receipt, time.GetUtcNow());
                     log.LogInformation("Instagram delivered event {EventId}: {PostUrl}", item.Id, receipt.Url);
                     return;
@@ -85,13 +86,21 @@ public sealed class InstagramAnnouncementService(
                 {
                     continue;
                 }
+                catch (InstagramApiException ex) when (ex.Code == "UnconfirmedPublish" &&
+                    now - pending.FirstAttemptAtUtc < TimeSpan.FromMinutes(1))
+                {
+                    // Give the worker holding the claim a poll interval to record its response.
+                    continue;
+                }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
                     var error = ex as InstagramApiException;
                     var code = error?.Code ?? ex.GetType().Name;
+                    // A stale preparation result cannot release another worker's claim or replace its backoff.
+                    var preparing = !claimed && pending.FirstAttemptAtUtc is null;
                     if (error?.OutcomeUnknown == true)
                     {
-                        deliveries.RequireReview(SocialDeliveryStore.Instagram, item.Id, time.GetUtcNow());
+                        deliveries.RequireReview(SocialDeliveryStore.Instagram, item.Id, time.GetUtcNow(), onlyIfUnattempted: preparing);
                         log.LogWarning("Instagram event {EventId} needs review after {ErrorCode}", item.Id, code);
                     }
                     else
@@ -99,7 +108,8 @@ public sealed class InstagramAnnouncementService(
                         var delay = code == "ContainerProcessing" ? TimeSpan.FromMinutes(1)
                             : TimeSpan.FromMinutes(Math.Min(10, Math.Pow(2, Math.Min(pending.Attempts + 1, 4))));
                         deliveries.Fail(SocialDeliveryStore.Instagram, item.Id, code, delay,
-                            clearFirstAttempt: pending.FirstAttemptAtUtc is null && error is not null, time.GetUtcNow());
+                            clearFirstAttempt: claimed && error is not null && !publisher.HasMediaId(item.Id), time.GetUtcNow(),
+                            onlyIfUnattempted: preparing);
                         log.LogWarning("Instagram event {EventId} remains pending after {ErrorCode}; retry {Attempt}", item.Id, code, pending.Attempts + 1);
                     }
                     return;

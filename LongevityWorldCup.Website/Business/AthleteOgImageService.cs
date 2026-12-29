@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
 using IOPath = System.IO.Path;
@@ -34,6 +32,7 @@ public sealed class AthleteOgImageService
     private readonly AthleteDataService _athletes;
     private readonly ILogger<AthleteOgImageService> _log;
     private readonly string _logoPath;
+    private readonly ImageAssetRevision _revisions = new();
     private readonly ShareCardCanvas.Fonts _fonts;
     private readonly ShareCardCache _renders;
 
@@ -275,8 +274,6 @@ public sealed class AthleteOgImageService
         string? profilePicUrl,
         string? profileImageId)
     {
-        var logoTicks = File.Exists(_logoPath) ? File.GetLastWriteTimeUtc(_logoPath).Ticks : 0L;
-
         var raw = string.Join("|",
             "athlete-og-v38",
             normalizedSlug,
@@ -291,12 +288,11 @@ public sealed class AthleteOgImageService
             description,
             profilePicUrl ?? "",
             profileImageId ?? "",
-            ImageAssetRevision.ForFile(GeneratedImage.PublishedPortrait(_env.WebRootPath, profilePicUrl)),
-            logoTicks.ToString(CultureInfo.InvariantCulture),
-            _fonts.Ticks);
+            _revisions.ForFile(GeneratedImage.PublishedPortrait(_env.WebRootPath, profilePicUrl)),
+            _revisions.ForFile(_logoPath),
+            _fonts.Revision);
 
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
-        return Convert.ToHexString(bytes).ToLowerInvariant()[..12];
+        return ImageAssetRevision.Signature(raw);
     }
 
     private bool TryBuildSpecialLeaderboardPayload(

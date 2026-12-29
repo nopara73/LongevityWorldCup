@@ -8,7 +8,7 @@ using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadC)]
 public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
@@ -73,6 +73,17 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await ReadyAsync(page);
         await Assertions.Expect(Areas(page)).ToHaveCountAsync(1);
         await page.Locator(".proof-review-close").ClickAsync();
+
+        // The restored, masked page must move with its label and its submitted pixels.
+        var labels = page.Locator(".proof-page-source");
+        var names = (await labels.AllTextContentsAsync()).Reverse().ToArray();
+        var grips = page.Locator(".proof-page-move");
+        await grips.First.PressAsync("End");
+        await Assertions.Expect(grips.Last).ToBeFocusedAsync();
+        await Assertions.Expect(labels).ToHaveTextAsync(names);
+        await Assertions.Expect(page.Locator(".proof-review-head [role=status]")).ToContainTextAsync("2 of 2");
+        Array.Reverse(attached);
+        Assert.Equal(attached, await SourcesAsync(page));
 
         if (onboarding)
         {
@@ -160,6 +171,10 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Keep earlier redactions?" });
         await page.Locator("#proofPicInput").SetInputFilesAsync([reprint]);
         await dialog.WaitForAsync();
+        var viewport = page.ViewportSize!;
+        await page.SetViewportSizeAsync(844, 320);
+        Assert.True(await dialog.EvaluateAsync<bool>("d => d.scrollHeight <= d.clientHeight && d.scrollWidth <= d.clientWidth"));
+        await page.SetViewportSizeAsync(viewport.Width, viewport.Height);
         await DialogKeyboardBrowserTests.AssertTabLoopAsync(dialog.Locator(".proof-print-viewport, button").First,
             dialog.Locator(".proof-copy-skip"));
         Assert.Empty(await SourcesAsync(page));

@@ -58,21 +58,7 @@
         }
         for (const row of rows) row.classList.add("lb-own");
         marked = rows;
-        laneWatch.disconnect();
-        if (holds) for (const row of rows) laneWatch.observe(row, { attributes: true, attributeFilter: ["class", "data-own-hold"] });
-        syncLane();
         queue();
-    }
-
-    // The lane steps aside while it would light the held row. The state sits
-    // on the lane itself: a :has() on the board would restyle every row on
-    // each press anywhere inside it.
-    const laneWatch = new MutationObserver(syncLane);
-    function syncLane(): void {
-        const lane = board!.querySelector<HTMLElement>(":scope > .lb-lane");
-        if (!lane) return;
-        const held = marked.some(row => row.classList.contains("is-laned") && row.dataset["ownHold"] !== undefined);
-        if (held !== lane.hasAttribute("data-own-hold")) lane.toggleAttribute("data-own-hold", held);
     }
 
     function queue(): void {
@@ -133,35 +119,18 @@
             if (value) board!.style.setProperty(property, value);
             else board!.style.removeProperty(property);
         }
-        const rail = document.querySelector<HTMLElement>(".lb-rail");
-        const track = rail && shown(rail) ? rail.getBoundingClientRect() : null;
-        let railTop = "";
-        let railBottom = "";
         for (const candidate of marked) {
             let hold = "";
             if (candidate === row) {
                 const slot = slotTop(candidate);
-                const box = candidate.getBoundingClientRect();
-                if (slot !== null && box.top > slot + 2) hold = "top";
-                else if (slot !== null && box.top < slot - 2) hold = "bottom";
-                // The phone's rank rail ends short of the held row.
-                const clear = (overlap: number) => overlap > 0 ? `${Math.ceil(overlap)}px` : "";
-                if (track && hold === "top") railTop = clear(box.bottom + 6 - track.top - 12);
-                if (track && hold === "bottom") railBottom = clear(track.bottom - 12 - box.top + 6);
+                const top = candidate.getBoundingClientRect().top;
+                if (slot !== null && top > slot + 2) hold = "top";
+                else if (slot !== null && top < slot - 2) hold = "bottom";
             }
             if ((candidate.dataset["ownHold"] ?? "") === hold) continue;
             if (hold) candidate.dataset["ownHold"] = hold;
             else delete candidate.dataset["ownHold"];
         }
-        place("--lb-own-rail-top", railTop);
-        place("--lb-own-rail-bottom", railBottom);
-    }
-
-    function place(property: string, value: string): void {
-        const style = document.documentElement.style;
-        if (style.getPropertyValue(property) === value) return;
-        if (value) style.setProperty(property, value);
-        else style.removeProperty(property);
     }
 
     // One press on the held row brings its place into the middle of the board.
@@ -192,19 +161,12 @@
     // it there when it comes before. Judged for the target, since a jump
     // across that place changes the held edge.
     window.LwcOwnRow = {
-        slotTop(row) {
-            return holds && marked.includes(row) ? slotTop(row) : null;
-        },
         clearance(target, edge = "top") {
             const row = holds ? marked.find(shown) : undefined;
             const destination = target.closest("tr");
             if (!row || !destination || destination === row || destination.parentElement !== row.parentElement) return 0;
             const after = !!(row.compareDocumentPosition(destination) & Node.DOCUMENT_POSITION_FOLLOWING);
             return after === (edge === "top") ? Math.ceil(row.getBoundingClientRect().height) : 0;
-        },
-        heldTop() {
-            const row = marked.find(candidate => candidate.dataset["ownHold"] === "top");
-            return row ? Math.ceil(row.getBoundingClientRect().height) : 0;
         }
     };
 

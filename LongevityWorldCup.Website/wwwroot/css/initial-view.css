@@ -27,12 +27,8 @@ html[data-initial-view="pending"][data-play-entry="start"] .initial-view-main:wh
     animation: initial-view-spin 1s linear infinite;
 }
 
-/* The game hub keeps its own title screen and hydration card. Every other
-   task gets a sketch of a task card instead of a lone spinner: a title, a
-   line of help, a field and an action, in the surface tokens of the theme.
-   It sits where the task's card starts and fades out as the task fades in. */
-html[data-initial-view="pending"] .initial-view-main:not(.play-hub-main)::before,
-html[data-lwc-revealed] .initial-view-main:not(.play-hub-main)::before {
+/* Show the task placeholder only while the form is pending. */
+html[data-initial-view="pending"] .initial-view-main:not(.play-hub-main)::before {
     content: "";
     position: absolute;
     top: clamp(1.5rem, 6vh, 3rem);
@@ -52,14 +48,6 @@ html[data-lwc-revealed] .initial-view-main:not(.play-hub-main)::before {
     box-shadow: var(--lwc-shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.08));
     animation: initial-view-loading 1.6s var(--lwc-ease, ease) infinite alternate;
     pointer-events: none;
-}
-
-html[data-lwc-revealed] .initial-view-main:not(.play-hub-main) {
-    position: relative;
-}
-
-html[data-lwc-revealed] .initial-view-main:not(.play-hub-main)::before {
-    animation: initial-view-handover var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease) both;
 }
 
 /* Inline return navigation is usable even before asynchronous modules arrive. */
@@ -102,9 +90,7 @@ html[data-initial-view="failed"] .initial-view-main > :not(.initial-view-recover
 }
 
 @keyframes initial-view-loading { from { opacity: 1; } to { opacity: 0.55; } }
-@keyframes initial-view-handover { to { opacity: 0; } }
 @keyframes initial-view-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
     html[data-initial-view="pending"] .initial-view-main::before { animation: none; }
-    html[data-lwc-revealed] .initial-view-main:not(.play-hub-main)::before { display: none; }
 }

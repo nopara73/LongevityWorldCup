@@ -726,6 +726,46 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
     }
 
     [Fact]
+    public async Task RemovingAFlagByKeyboard_KeepsItsNeighborAboveTheStandings()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 720, Height = 450 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard?filters=australia,canada,cyberspace,france,germany,hungary,italy,"
+            + "netherlands,norway,poland,portugal,singapore,sweden,switzerland,thailand,united-kingdom,united-states");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var chips = page.Locator("#leaderboardSelectionChips button");
+        await chips.Nth(-2).FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(chips.Last).ToBeFocusedAsync();
+        // Start below the docking threshold even with overlay scrollbars.
+        await chips.Last.EvaluateAsync("button => button.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        await Assertions.Expect(page.Locator(".leaderboard-toolbar.is-docked")).ToBeVisibleAsync();
+        var count = await chips.CountAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(chips).ToHaveCountAsync(count - 1);
+        await ExpectNeighborVisibleAsync();
+        await page.SetViewportSizeAsync(320, 410);
+        await ExpectNeighborVisibleAsync();
+        await page.SetViewportSizeAsync(1440, 900);
+        await ExpectNeighborVisibleAsync();
+
+        async Task ExpectNeighborVisibleAsync()
+        {
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            await Assertions.Expect(chips.Last).ToBeFocusedAsync();
+            Assert.True(await chips.Last.EvaluateAsync<bool>("""
+                button => {
+                    const r = button.getBoundingClientRect();
+                    return [r.top + 2, r.bottom - 2].every(y => button.contains(document.elementFromPoint(r.x + r.width / 2, y)));
+                }
+                """), "The next keyboard target must clear both pinned bars.");
+        }
+    }
+
+    [Fact]
     public async Task NarrowEnlargedSelection_KeepsLeagueNamesReadable()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 320, Height = 720 } });
@@ -739,6 +779,14 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
                 && label.scrollHeight <= label.clientHeight + 1)
             """));
         Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth"));
+
+        var chips = page.Locator("#leaderboardSelectionChips button");
+        await chips.First.FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(chips.Last).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(320, 390);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(chips.Last).ToBeInViewportAsync(new() { Ratio = 1 });
     }
 
     [Theory]

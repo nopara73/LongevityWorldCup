@@ -12,7 +12,11 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData(1280, 2500, 2500)]
     public async Task AdviceStory_EnforcesTheLargerAllowanceWhilePreservingMultilineDrafts(int width, int originalAllowance, int limit)
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 900 } });
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = width, Height = 900 }
+        });
         var state = AdvicePromptBrowserState("case-22", 22);
         state["pendingAdvicePrompt"]!["characterLimit"] = originalAllowance;
         var story = ("First line.\nSecond line.\n\n  Indented paragraph.\nhttps://example.com/story\n<b>literal text</b>\n").PadRight(limit - 100, 'x');

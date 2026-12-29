@@ -177,7 +177,7 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
         await page.Locator("#lwcToStep2Btn").ClickAsync();
         var input = page.Locator("#crp");
         var error = page.Locator("#crp-entry-error");
-        foreach (var raw in new[] { "1,234", ">0,15", "<0", "1,2,3", "12 mg/L" })
+        foreach (var raw in new[] { "1,234", ">0,15", "<0", "1,2,3", "12 mg" })
         {
             await PasteAsync(page, "#crp", raw);
             await Assertions.Expect(input).ToHaveValueAsync(raw);
@@ -196,6 +196,10 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
                 await CaptureAsync(page, $"{clock}-{width}-{theme}-ambiguous");
             }
         }
+        await page.Locator("#crpUnit").SelectOptionAsync(new SelectOptionValue { Label = "mg/dL" });
+        await PasteAsync(page, "#crp", "12 mg/L");
+        await Assertions.Expect(input).ToHaveValueAsync("12");
+        await Assertions.Expect(page.Locator("#crpUnit option:checked")).ToHaveTextAsync("mg/L");
         await PasteAsync(page, "#crp", "0,15");
         await Assertions.Expect(error).ToBeHiddenAsync();
         // Text edits must preserve the caret and native undo, not rewrite the field on input.
@@ -206,6 +210,55 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
         await Assertions.Expect(input).ToHaveValueAsync("0,15");
         await Assertions.Expect(page.Locator("#calculateBioageButton")).ToBeEnabledAsync();
         await CaptureAsync(page, $"{clock}-{width}-{theme}-valid");
+    }
+
+    [Fact]
+    public async Task LabReadings_KeepTheExactUnitThroughUndoAndKeyboardNext_AndRefuseAmbiguousText()
+    {
+        await using var context = await NewContextAsync(390, "en-US", hasTouch: true);
+        var page = await NewClipboardPageAsync(context);
+        await page.GotoAsync("/bortz-age?fake=1");
+        await WaitForEntryAsync(page);
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+
+        var glucose = page.Locator("#glucose");
+        var unit = page.Locator("#glucoseUnit option:checked");
+        await page.Locator("#glucoseUnit").SelectOptionAsync(new SelectOptionValue { Label = "mg/dL" });
+        await glucose.FillAsync("92");
+        await PasteAsync(page, "#glucose", "5.1 mmol/L");
+        await Assertions.Expect(glucose).ToHaveValueAsync("5.1");
+        await Assertions.Expect(unit).ToHaveTextAsync("mmol/L");
+        await glucose.PressAsync("Control+z");
+        await Assertions.Expect(glucose).ToHaveValueAsync("5.1 mmol/L");
+        await glucose.PressAsync("Control+z");
+        await Assertions.Expect(glucose).ToHaveValueAsync("92");
+        await Assertions.Expect(unit).ToHaveTextAsync("mg/dL");
+        await glucose.PressAsync("Control+y");
+        await glucose.PressAsync("Control+y");
+        await Assertions.Expect(glucose).ToHaveValueAsync("5.1");
+        await Assertions.Expect(unit).ToHaveTextAsync("mmol/L");
+
+        var mcv = page.Locator("#mcv");
+        await mcv.FillAsync("");
+        await mcv.PressSequentiallyAsync("92 fL");
+        await Assertions.Expect(mcv).ToHaveValueAsync("92 fL");
+        await mcv.PressAsync("Enter");
+        await Assertions.Expect(mcv).ToHaveValueAsync("92");
+        await Assertions.Expect(mcv).Not.ToBeFocusedAsync();
+
+        await PasteAsync(page, "#wbc", "(H) 6.5 ×10^3/uL");
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("6.5");
+        await Assertions.Expect(page.Locator("#wbcUnit option:checked")).ToHaveTextAsync("10³/µL");
+        await PasteAsync(page, "#wbc", "5.1 109/L");
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("5.1 109/L");
+        await Assertions.Expect(page.Locator("#wbcUnit option:checked")).ToHaveTextAsync("10³/µL");
+
+        await page.Locator("#ureaUnit").SelectOptionAsync(new SelectOptionValue { Label = "BUN (mg/dL)" });
+        await PasteAsync(page, "#urea", "30 mg/dL");
+        await page.Locator("#urea").PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#urea")).ToHaveValueAsync("30 mg/dL");
+        await Assertions.Expect(page.Locator("#ureaUnit option:checked")).ToHaveTextAsync("BUN (mg/dL)");
+        await Assertions.Expect(page.Locator("#urea-entry-error")).ToBeVisibleAsync();
     }
 
     [Theory]

@@ -44,6 +44,7 @@ internal static class ShareCardCanvas
     internal sealed class Fonts
     {
         private readonly FontCollection _collection = new();
+        private readonly ImageAssetRevision _revisions = new();
         private readonly object _gate = new();
         private bool _loaded;
         private FontFamily _bold;
@@ -70,9 +71,7 @@ internal static class ShareCardCanvas
         internal bool Exist => AllPaths.All(File.Exists);
         internal IEnumerable<string> AllPaths => new[] { BoldPath, RegularPath, DisplayPath }.Concat(FallbackPaths);
 
-        internal string Ticks => string.Join(",",
-            AllPaths.Select(path =>
-                (File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0L).ToString(CultureInfo.InvariantCulture)));
+        internal string Revision => string.Join(",", AllPaths.Select(_revisions.ForFile));
 
         internal FontFamily Bold { get { Load(); return _bold; } }
         internal FontFamily Regular { get { Load(); return _regular; } }

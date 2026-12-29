@@ -5,7 +5,7 @@ using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-// The Rejuvenation Olympics guide and Unsubscribe are one landing-page family:
+// The guide, plugin pages and Unsubscribe are one landing-page family:
 // one sheet with a muted cover band (accent bar, eyebrow, bold title), a body and an accent-soft closing band,
 // standing between the site header and footer.
 [Collection(BrowserTestCollections.WorkloadB)]
@@ -14,7 +14,7 @@ public sealed class LandingPageFamilyBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    private static readonly string[] FamilyPages = ["/rejuvenation-olympics", "/unsubscribe"];
+    private static readonly string[] FamilyPages = ["/rejuvenation-olympics", "/unsubscribe", "/plugin/support", "/plugin/terms"];
 
     [Theory]
     [InlineData(1440, 200)]
@@ -37,12 +37,14 @@ public sealed class LandingPageFamilyBrowserTests(
             await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textPercent}% !important; }}" });
             if (path == "/unsubscribe")
                 await page.Locator("#unsubscribe-button").ClickAsync();
+            if (path == "/plugin/support")
+                await page.Locator("main details").EvaluateAllAsync("rows => rows.forEach(row => row.open = true)");
             var overflowing = await page.EvaluateAsync<string[]>(
                 """
                 () => {
                     const sheet = document.querySelector('main .landing-sheet').getBoundingClientRect();
                     const issues = [];
-                    for (const element of document.querySelectorAll('.landing-sheet :is(h1,h2,h3,p,li,time,button,label)')) {
+                    for (const element of document.querySelectorAll('.landing-sheet :is(h1,h2,h3,p,li,time,button,label,summary,code)')) {
                         if (!element.getClientRects().length) continue;
                         const column = element.getBoundingClientRect();
                         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);

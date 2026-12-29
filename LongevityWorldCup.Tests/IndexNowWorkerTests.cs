@@ -1,5 +1,4 @@
 using LongevityWorldCup.Website.Business.IndexNow;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -9,47 +8,45 @@ namespace LongevityWorldCup.Tests;
 
 public sealed class IndexNowWorkerTests
 {
-    [Fact]
-    public async Task SlowStartupWaitsForListeningAndShutdownCancelsThatWait()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SlowStartupWaitsForListeningAndShutdownCancelsThatWait(bool stopBeforeListening)
     {
         using var lifetime = new StartupLifetime();
-        var runningServices = new ScanObserver();
-        var stoppingServices = new ScanObserver();
-        var runningEnvironment = new ProductionEnvironment();
-        var stoppingEnvironment = new ProductionEnvironment();
-        using var running = CreateWorker(runningServices, runningEnvironment, lifetime);
-        using var stopping = CreateWorker(stoppingServices, stoppingEnvironment, lifetime);
+        var clock = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
+        var services = new ScanObserver();
+        var environment = new IndexNowTests.TestEnvironment("") { EnvironmentName = Environments.Production };
+        using var worker = new IndexNowWorker(services, environment, lifetime,
+            Options.Create(new IndexNowOptions { Enabled = true }), NullLogger<IndexNowWorker>.Instance, clock);
+
+        var timeout = TimeSpan.FromSeconds(10);
+        await worker.StartAsync(default);
         try
         {
-            await running.StartAsync(default);
-            await stopping.StartAsync(default);
-            await Task.WhenAll(runningEnvironment.Checked.Task, stoppingEnvironment.Checked.Task)
-                .WaitAsync(TimeSpan.FromSeconds(10));
+            var alarm = await clock.Scheduled.Task.WaitAsync(timeout);
+            Assert.Equal(TimeSpan.FromSeconds(30), alarm.Delay);
+            Assert.False(services.Requested.Task.IsCompleted);
 
-            // Both workers have entered ExecuteAsync. Keep startup held beyond the old
-            // 30-second grace period: scanning here can submit before the key is served.
-            var graceElapsed = Task.Delay(TimeSpan.FromSeconds(32));
-            Assert.Same(graceElapsed, await Task.WhenAny(graceElapsed,
-                runningServices.Requested.Task, stoppingServices.Requested.Task));
+            // The grace period has elapsed, but the host still cannot serve the key.
+            clock.Advance(alarm.Delay);
+            alarm.Wake();
+            await lifetime.Waiting.Task.WaitAsync(timeout);
+            Assert.False(services.Requested.Task.IsCompleted);
 
-            await stopping.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.True(stopping.ExecuteTask!.IsCompletedSuccessfully);
-            Assert.False(stoppingServices.Requested.Task.IsCompleted);
-
-            lifetime.Start();
-            await runningServices.Requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.False(stoppingServices.Requested.Task.IsCompleted);
+            if (!stopBeforeListening)
+            {
+                lifetime.Start();
+                await services.Requested.Task.WaitAsync(timeout);
+            }
         }
         finally
         {
-            await running.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(10));
-            await stopping.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(10));
+            await worker.StopAsync(default).WaitAsync(timeout);
         }
+        Assert.True(worker.ExecuteTask!.IsCompletedSuccessfully);
+        Assert.Equal(!stopBeforeListening, services.Requested.Task.IsCompleted);
     }
-
-    private static IndexNowWorker CreateWorker(IServiceProvider services, IHostEnvironment environment,
-        IHostApplicationLifetime lifetime) => new(services, environment, lifetime,
-        Options.Create(new IndexNowOptions { Enabled = true }), NullLogger<IndexNowWorker>.Instance);
 
     private sealed class ScanObserver : IServiceProvider
     {
@@ -61,23 +58,19 @@ public sealed class IndexNowWorkerTests
         }
     }
 
-    private sealed class ProductionEnvironment : IHostEnvironment
-    {
-        public TaskCompletionSource Checked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public string EnvironmentName
-        {
-            get { Checked.TrySetResult(); return Environments.Production; }
-            set => throw new NotSupportedException();
-        }
-        public string ApplicationName { get; set; } = nameof(IndexNowWorkerTests);
-        public string ContentRootPath { get; set; } = "";
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
-    }
-
     private sealed class StartupLifetime : IHostApplicationLifetime, IDisposable
     {
         private readonly CancellationTokenSource _started = new();
-        public CancellationToken ApplicationStarted => _started.Token;
+        public TaskCompletionSource Waiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public CancellationToken ApplicationStarted
+        {
+            get
+            {
+                Waiting.TrySetResult();
+                return _started.Token;
+            }
+        }
+
         public CancellationToken ApplicationStopping => default;
         public CancellationToken ApplicationStopped => default;
         public void Start() => _started.Cancel();

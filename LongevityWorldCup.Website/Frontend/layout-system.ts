@@ -6,7 +6,7 @@
         viewportWidth = window.innerWidth;
         const target = document.activeElement;
         if (!target?.matches(
-            "details > summary, details[open] a, details[open] [tabindex], .play-join-biomarkers-share, .age-clock-switch [role=tab]"
+            "details > summary, details[open] a, details[open] [tabindex], .play-join-biomarkers-share, .age-clock-switch [role=tab], .leaderboard-selection-summary button"
         )) return;
         // At a breakpoint, rows above the target can wrap or unwrap. On a
         // height-only change leave a reader who scrolled past the heading alone.
@@ -17,7 +17,7 @@
         };
         // The rankings toolbar writes the new scroll margins in its own
         // layout frame. Scroll once, after those margins have landed.
-        if (target.closest(".flag-team")) requestAnimationFrame(() => requestAnimationFrame(reveal));
+        if (target.closest(".flag-team, .leaderboard-selection-summary")) requestAnimationFrame(() => requestAnimationFrame(reveal));
         else requestAnimationFrame(reveal);
     });
 })();

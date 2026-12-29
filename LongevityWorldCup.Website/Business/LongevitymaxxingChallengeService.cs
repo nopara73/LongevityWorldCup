@@ -208,6 +208,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         {
             await using var input = profilePicture.OpenReadStream();
             using var image = await ImageInput.LoadAsync(input, ct).ConfigureAwait(false);
+            if (ImageInput.IsPlaceholder(image.Width, image.Height)) throw new InvalidDataException("Profile image is too small.");
             image.Mutate(ctx => ctx
                 .AutoOrient()
                 .Resize(new ResizeOptions
@@ -1930,6 +1931,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         {
             await using var input = photo.OpenReadStream();
             using var image = await ImageInput.LoadAsync(input, ct).ConfigureAwait(false);
+            if (ImageInput.IsPlaceholder(image.Width, image.Height)) throw new InvalidDataException("Photo is too small.");
             image.Mutate(ctx => ctx
                 .AutoOrient()
                 .Resize(new ResizeOptions

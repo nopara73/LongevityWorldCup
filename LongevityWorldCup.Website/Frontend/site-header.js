@@ -36,15 +36,101 @@
     }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset'] });
 })();
 
+// Profile close is available before the directory or stories module arrives.
+// Claim only this trip from a story, including a guest inside another profile.
+if (location.pathname.startsWith('/athlete/')) {
+    const key = 'lwc.athlete-media.profile-return';
+    try {
+        const raw = sessionStorage.getItem(key);
+        if (raw) {
+            sessionStorage.removeItem(key);
+            const visit = JSON.parse(raw);
+            const activation = window.navigation?.activation;
+            // Referrers omit fragments. Prefer the exact history entry when available.
+            const from = activation ? activation.navigationType === 'push' && activation.from?.key : document.referrer;
+            if (from && from === visit?.from && location.href === visit.to && history.length > 1 && !history.state?.modal)
+                history.replaceState({ ...history.state, athleteDialogDepth: 1 }, '');
+        }
+    } catch { /* A direct profile still closes onto its row. */ }
+}
+
+// A WebKit tap can leave focus on the dialog. Save the pressed season
+// link for the feed or profile without moving focus or opening its tooltip.
+let pressedSeasonLink;
+window.addEventListener('click', event => {
+    pressedSeasonLink = !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
+        ? event.target.closest?.('a[href^="/history#season-"]:not([target="_blank"])') : null;
+});
+
+// Save the outgoing entry before WebKit exposes the next one at pagehide.
+// replaceState during a view transition emits a second navigation while
+// Back or Forward is still in flight. Entry state leaves the route alone.
+window.lwcReadingState = {
+    // Read once, before later edits to the URL reset navigation state.
+    restored: performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
+        ? window.navigation?.currentEntry?.getState() ?? history.state : null,
+    capture(key, read) {
+        window.addEventListener('onpageswap' in window ? 'pageswap' : 'pagehide', () => {
+            const value = read(pressedSeasonLink ?? document.activeElement);
+            // A second trip from the same entry can leave an older link behind.
+            if (!value && !window.lwcReadingState.restored?.[key]) return;
+            const entry = window.navigation?.currentEntry;
+            if (entry) window.navigation.updateCurrentEntry({ state: { ...entry.getState(), [key]: value } });
+            else history.replaceState({ ...history.state, [key]: value }, '');
+        });
+    }
+};
+
 // Linked ranks and Highlights may be ready long after the page becomes
 // interactive. A native fragment scroll is fine, but never pull the reader
 // back to the original destination after they take control.
-if (/^#(?:rank-[1-9]\d*$|flag-team-)/.test(location.hash) || [...new URLSearchParams(location.search).keys()].some(key => /^(event|badges)$/i.test(key))) {
+const seasonReturn = window.lwcReadingState.restored?.lwcSeasonLink;
+if (seasonReturn || /^#(?:(?:season-\d{4}-)?rank-[1-9]\d*$|flag-team-)/.test(location.hash)
+    || [...new URLSearchParams(location.search).keys()].some(key => /^(event|badges)$/i.test(key))) {
     const initialJump = new AbortController();
     window.lwcInitialJump = initialJump.signal;
-    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate', 'pagehide']) {
+    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'beforeinput', 'input', 'popstate', 'pagehide']) {
         window.addEventListener(type, () => initialJump.abort(),
             { capture: true, passive: true, signal: initialJump.signal });
+    }
+}
+
+// The feed restores its own links. A profile's season medal and linked
+// year have the same destination, so remember which one was pressed.
+const seasonSources = ['#athleteHighlights', '#modalBadgeStrip', '.badge-section', '.pro-discount-badge-slot'];
+window.lwcReadingState.capture('lwcSeasonLink', link => {
+    if (!link?.matches('a[href^="/history#season-"]')) return;
+    const source = seasonSources.find(selector => link.closest(selector));
+    if (!source) return;
+    const href = link.getAttribute('href');
+    return source === '#athleteHighlights'
+        ? { source, href, slug: history.state?.athlete, top: link.getBoundingClientRect().top }
+        : { source, href };
+});
+
+// The lazy profile story handles its return when the requested event loads.
+if (seasonReturn && seasonSources.includes(seasonReturn.source) && seasonReturn.source !== '#athleteHighlights') {
+    const { source, href } = seasonReturn;
+    const signal = window.lwcInitialJump;
+    const restore = () => requestAnimationFrame(() => {
+        if (signal.aborted || document.activeElement?.matches('input, textarea, select, [contenteditable]')) return;
+        const link = document.querySelector(`${source} a[href="${CSS.escape(href)}"]`);
+        if (!link?.getClientRects().length || link.closest('[inert], [hidden], [aria-hidden="true"]')) return;
+        link.focus({ preventScroll: true });
+        link.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    });
+    if (source === '.pro-discount-badge-slot') {
+        const root = document.documentElement;
+        const ready = new MutationObserver(() => {
+            if (root.dataset.initialView === 'pending') return;
+            ready.disconnect();
+            restore();
+        });
+        ready.observe(root, { attributes: true, attributeFilter: ['data-initial-view'] });
+        signal.addEventListener('abort', () => ready.disconnect(), { once: true });
+    } else {
+        document.addEventListener(source === '#modalBadgeStrip' ? 'athlete-dialog-ready' : 'lwc:standings-ready',
+            restore, { capture: true, once: true, signal });
     }
 }
 
@@ -239,7 +325,7 @@ window.addEventListener('resize', queueHeaderFit);
 // and pinned headings settle, then use their native scroll margins.
 window.addEventListener('resize', () => {
     const active = document.activeElement;
-    if (!active?.closest('table, [role="table"], .archive-mobile-card') ||
+    if (!active?.closest('table, [role="table"], .am-card, .am-lead, .lmx-discussion-video') ||
         active.closest('dialog, [role="dialog"]') || !active.matches(':focus-visible')) return;
     requestAnimationFrame(() => requestAnimationFrame(() => {
         if (document.activeElement === active) {
@@ -248,6 +334,11 @@ window.addEventListener('resize', () => {
     }));
 });
 window.addEventListener('pageshow', event => {
+    // Forward can revive a profile frozen while Close was traversing back to a story.
+    if (event.persisted && history.state?.athleteDialogDepth) {
+        const profile = document.getElementById('detailsModal');
+        if (profile) profile._historyClosePending = false;
+    }
     if (event.persisted || restoringHeaderScroll || arrivedFromHistory()) {
         restoringHeaderScroll = true;
         if (window.scrollY) restoreHeaderScroll();
@@ -405,11 +496,17 @@ function measureHeaderMotion(banner, bar, play) {
     const menu = mainSiteHeader.querySelector('.site-menu-toggle');
     const compactMenu = stickySiteHeader.querySelector('.site-menu-toggle');
     if (menu && !menu.hidden && compactMenu) fit(menu, menu.getBoundingClientRect(), compactMenu.getBoundingClientRect());
-    if (play) {
-        fit(joinGameBtn, play, targetPlay);
-        const label = joinGameBtn.querySelector('strong');
-        fit(label, label.getBoundingClientRect(), scrolledJoinButton.querySelector('strong').getBoundingClientRect(),
-            play, targetPlay, targetPlay.width / play.width, targetPlay.height / play.height);
+    const fitAction = (control, compact, from, to, selector) => {
+        fit(control, from, to);
+        const label = control.querySelector(selector);
+        fit(label, label.getBoundingClientRect(), compact.querySelector(selector).getBoundingClientRect(),
+            from, to, to.width / from.width, to.height / from.height);
+    };
+    if (play) fitAction(joinGameBtn, scrolledJoinButton, play, targetPlay, 'strong');
+    const standings = mainSiteHeader.querySelector('.home-standings-link');
+    if (standings?.offsetWidth) {
+        const compact = stickySiteHeader.querySelector('.home-standings-link');
+        fitAction(standings, compact, standings.getBoundingClientRect(), compact.getBoundingClientRect(), 'svg');
     }
     for (const { element, prefix, x, y, scaleX, scaleY } of moves) {
         setHeaderProperty(element.style, prefix + 'x', x.toFixed(3) + 'px');
@@ -419,12 +516,13 @@ function measureHeaderMotion(banner, bar, play) {
         setHeaderProperty(element.style, prefix + 'sx', String(scaleX));
         setHeaderProperty(element.style, prefix + 'sy', String(scaleY));
     }
-    if (play) setHeaderProperty(joinGameBtn.style, '--condense-play-ratio', String(targetPlay.width / play.width));
     if (lift) {
         setHeaderProperty(mainSiteHeader.style, '--condense-lift', -lift + 'px');
         setHeaderProperty(mainSiteHeader.style, '--condense-trim', (banner.height - bar.height - lift) + 'px');
     }
-    return { travel: lift ? 2 * lift : banner.height - bar.height, lift };
+    // Scroll positions can snap to whole pixels. A fractional endpoint can
+    // leave the banner just short of handing focus to the compact controls.
+    return { travel: Math.round(lift ? 2 * lift : banner.height - bar.height), lift };
 }
 
 function syncStickyHeaderVisibility(scrollPos, fitted = false) {
@@ -440,6 +538,7 @@ function syncStickyHeaderVisibility(scrollPos, fitted = false) {
         else mainSiteHeader.removeAttribute('aria-hidden');
         if (outgoing.contains(focused)) {
             const selector = focused.matches('.site-menu-toggle') ? '.site-menu-toggle'
+                : focused.matches('.home-standings-link') ? '.home-standings-link'
                 : focused.matches('.join-game') ? '.join-game' : 'a';
             (incoming.querySelector(selector) || incoming.querySelector('a'))?.focus({ preventScroll: true });
         }
@@ -890,6 +989,11 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
         if (!transition?.types || !url || reduced?.matches) return;
         const destination = new URL(url);
         if (destination.origin !== location.origin) return;
+        // The isolated proof editor has no shared head hook to handle a skipped arrival.
+        if (destination.pathname === '/plugin/censor') {
+            transition.skipTransition();
+            return;
+        }
         const here = new URL(location.href);
         const opening = athlete(destination);
         const current = athlete(here);

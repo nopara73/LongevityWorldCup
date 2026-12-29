@@ -1540,6 +1540,11 @@ function launchGmaExactJackpot(presentation) {
 
     const particles = [];
     const waveTimers = [];
+    const starPoints = Array.from({ length: 10 }, (_, point) => {
+        const angle = -Math.PI / 2 + point * Math.PI / 5;
+        return { x: Math.cos(angle), y: Math.sin(angle) };
+    });
+    let pixelRatio = 1;
     const palette = ['#ffd83d', '#fff7b2', '#ff4e91', '#19c3d1', '#ff8a00', '#b98cff', '#8cff7a'];
     const detailsModal = modalContent.closest('#detailsModal');
     const portrait = document.getElementById('modalProfilePic');
@@ -1604,7 +1609,7 @@ function launchGmaExactJackpot(presentation) {
         const cssWidth = Math.max(1, window.innerWidth);
         const cssHeight = Math.max(1, window.innerHeight);
         const pixelRatioCap = Math.sqrt(GMA_EXACT_CANVAS_PIXEL_CAP / (cssWidth * cssHeight));
-        const pixelRatio = Math.min(window.devicePixelRatio || 1, 2, pixelRatioCap);
+        pixelRatio = Math.min(window.devicePixelRatio || 1, 2, pixelRatioCap);
         canvas.width = Math.max(1, Math.floor(cssWidth * pixelRatio));
         canvas.height = Math.max(1, Math.floor(cssHeight * pixelRatio));
         canvas.style.width = `${cssWidth}px`;
@@ -1797,7 +1802,10 @@ function launchGmaExactJackpot(presentation) {
         decoration.style.clipPath = gmaStageProtectionClip(decoration);
         const frameScale = Math.min(2.2, Math.max(0.35, (now - lastFrameAt) / (1000 / 60)));
         lastFrameAt = now;
-        context.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        context.clearRect(0, 0, width, height);
+        context.save();
 
         let writeIndex = 0;
         for (let index = 0; index < particles.length; index++) {
@@ -1805,23 +1813,34 @@ function launchGmaExactJackpot(presentation) {
             particle.age = Math.max(0, now - particle.bornAt);
             if (particle.age >= particle.life) continue;
 
-            particle.vx *= Math.pow(particle.drag, frameScale);
-            particle.vy = (particle.vy * Math.pow(particle.drag, frameScale))
-                + (particle.gravity * frameScale);
+            const drag = Math.pow(particle.drag, frameScale);
+            particle.vx *= drag;
+            particle.vy = (particle.vy * drag) + (particle.gravity * frameScale);
             particle.x += particle.vx * frameScale;
             particle.y += particle.vy * frameScale;
             particle.rotation += particle.rotationSpeed * frameScale;
             particles[writeIndex++] = particle;
 
+            // Keep the trajectory even above the viewport. Gravity can bring
+            // a piece back into view before the end of the wave.
+            const reach = particle.size * 1.25 + 2;
+            if (particle.x < -reach || particle.x > width + reach
+                || particle.y < -reach || particle.y > height + reach) continue;
+
             const progress = particle.age / particle.life;
             const alpha = Math.min(1, (1 - progress) * 2.4);
-            context.save();
             context.globalAlpha = alpha;
+            // Start each visible piece in CSS pixels. Let the canvas translate
+            // after scaling so fractional device ratios use the same rounding.
+            context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
             context.translate(particle.x, particle.y);
             context.rotate(particle.rotation);
-            context.fillStyle = particle.color;
-            context.strokeStyle = particle.color;
-            context.lineWidth = Math.max(2, particle.size * 0.28);
+            if (particle.shape === 2 || particle.shape === 3) {
+                context.strokeStyle = particle.color;
+                context.lineWidth = Math.max(2, particle.size * 0.28);
+            } else {
+                context.fillStyle = particle.color;
+            }
             if (particle.shape === 0) {
                 context.fillRect(-particle.size / 2, -particle.size / 3, particle.size, particle.size * 0.66);
             } else if (particle.shape === 1) {
@@ -1847,11 +1866,10 @@ function launchGmaExactJackpot(presentation) {
                 context.stroke();
             } else if (particle.shape === 4) {
                 context.beginPath();
-                for (let point = 0; point < 10; point++) {
+                for (let point = 0; point < starPoints.length; point++) {
                     const radius = point % 2 === 0 ? particle.size : particle.size * 0.42;
-                    const angle = (-Math.PI / 2) + (point * Math.PI / 5);
-                    const x = Math.cos(angle) * radius;
-                    const y = Math.sin(angle) * radius;
+                    const x = starPoints[point].x * radius;
+                    const y = starPoints[point].y * radius;
                     if (point === 0) context.moveTo(x, y);
                     else context.lineTo(x, y);
                 }
@@ -1863,8 +1881,8 @@ function launchGmaExactJackpot(presentation) {
                 context.arc(0, 0, particle.size * 0.32, 0, Math.PI * 2, true);
                 context.fill();
             }
-            context.restore();
         }
+        context.restore();
         particles.length = writeIndex;
         canvas.dataset.activeParticles = String(particles.length);
         frameId = window.requestAnimationFrame(drawFrame);
