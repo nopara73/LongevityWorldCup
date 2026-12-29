@@ -1361,7 +1361,15 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
     includePodiumGlobal = includePodium;
     maxAthletesGlobal = maxAthletes;
     athleteResultsReady = false;
-    if (!refresh) setLeaderboardLoadingState(includePodium, maxAthletes);
+    if (!refresh) {
+        setLeaderboardLoadingState(includePodium, maxAthletes);
+        // Published web contacts already have a destination. Show their network
+        // while the directory loads, keeping the original link and focus.
+        for (const link of runtimeRoot.querySelectorAll('a[data-contact-glyph]:not(:active)')) {
+            link.innerHTML = window.getIcon(link.href);
+            link.firstElementChild?.setAttribute('aria-hidden', 'true');
+        }
+    }
     const fullBoard = document.querySelector('main[data-leaderboard-page="full"]');
     if (fullBoard && !fullBoard.hasAttribute('data-lwc-refresh-ready')) {
         fullBoard.setAttribute('data-lwc-refresh-ready', '');
