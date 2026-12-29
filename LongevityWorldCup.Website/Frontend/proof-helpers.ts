@@ -1933,7 +1933,7 @@ class ProofReview {
     // Re-entering the step, or adding pages, closes every seat in one move.
     closeSeats(animate: boolean): void {
         if (!this.seats.length) return;
-        const motion = animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const motion = animate && typeof HTMLElement.prototype.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const before = motion ? this.tiles.map(({ card }) => ({ card, x: card.offsetLeft, y: card.offsetTop })) : [];
         for (const { element } of this.seats.splice(0)) element.remove();
         this.render();
