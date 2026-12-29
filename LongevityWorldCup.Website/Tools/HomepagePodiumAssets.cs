@@ -20,7 +20,7 @@ internal static partial class HomepagePodiumAssets
         "/versioned/vendor/flag-icons/css/flag-icons.min.css", "/css/entry-journey.css",
         "/css/prize-pool.css", "/css/merch-shelf.css", "/css/touch.css", "/css/pointer.css",
         "/css/motion.css", "/css/empty-state.css", "/css/form-controls.css", "/css/share-sheet.css",
-        "/css/charts.css", "/css/scroll-choreography.css", "/css/image-viewer.css",
+        "/css/charts.css", "/css/image-viewer.css",
         "/css/disclosure.css", "/css/celebration.css", "/css/leaderboard-ordering.css",
         "/css/leaderboard-filters.css", "/css/dark-system.css"
     };

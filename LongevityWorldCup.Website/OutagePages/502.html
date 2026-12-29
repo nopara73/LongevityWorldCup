@@ -276,7 +276,7 @@
           if (!timer || startedAt !== scheduledAt) return;
           card.getAnimations({ subtree: true }).forEach(function (animation) {
             if (animation.animationName === "fan-cam-countdown")
-              animation.currentTime = Math.min(20000, performance.now() - startedAt);
+              animation.startTime = startedAt;
           });
         });
       }

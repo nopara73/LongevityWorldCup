@@ -175,7 +175,7 @@ public sealed class AthleteProfileDocumentBrowserTests(
     [InlineData(844, 390)]
     [InlineData(667, 375)]
     [InlineData(932, 480)]
-    public async Task StickyHeader_KeepsTheCloseButtonInPlaceAndTracksProgressOnItsEdge(int width, int height)
+    public async Task StickyHeader_KeepsTheCloseButtonInPlaceBeforeTheName(int width, int height)
     {
         await using var context = await NewContextAsync(width, height, true);
         var page = await OpenProfileAsync(context);
@@ -188,18 +188,9 @@ public sealed class AthleteProfileDocumentBrowserTests(
         Assert.True(Math.Abs(sticky.X - top.X) <= 2,
             $"{width}px: the close button jumps from x={top.X:0} to x={sticky.X:0} when the header sticks.");
 
-        var edge = await page.EvaluateAsync<double[]>(
-            """
-            () => {
-                const header = document.getElementById('modalStickyHeader').getBoundingClientRect();
-                const bar = document.getElementById('modalScrollProgress').getBoundingClientRect();
-                const name = document.getElementById('stickyAthleteName').getBoundingClientRect();
-                return [header.bottom - bar.bottom, bar.left - header.left, name.left];
-            }
-            """);
-        Assert.True(Math.Abs(edge[0]) <= 2 && Math.Abs(edge[1]) <= 1,
-            $"{width}px: progress should run along the header's bottom edge (offset {edge[0]:0.#}, inset {edge[1]:0.#}).");
-        Assert.True(edge[2] > sticky.X + sticky.Width - 1, $"{width}px: the name should follow the close button.");
+        var name = await page.Locator("#stickyAthleteName").BoundingBoxAsync();
+        Assert.NotNull(name);
+        Assert.True(name.X > sticky.X + sticky.Width - 1, $"{width}px: the name should follow the close button.");
     }
 
     [Theory]

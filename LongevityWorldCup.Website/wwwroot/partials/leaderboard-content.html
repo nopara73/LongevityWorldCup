@@ -34,8 +34,10 @@
 <!--PODIUM-HEADER-RUNTIME-->
 <!--LEADERBOARD-STYLES-START-->
 <link rel="stylesheet" href="{{ASSET_LEADERBOARD_CONTENT_CSS}}">
+<link rel="stylesheet" href="{{ASSET_PAPER_CSS}}" media="print">
 <link rel="stylesheet" href="{{ASSET_LEADERBOARD_ORDERING_CSS}}">
 <link rel="stylesheet" href="{{ASSET_LEADERBOARD_FILTERS_CSS}}">
+<link rel="stylesheet" href="{{ASSET_RESULT_UNITS_CSS}}">
 <!--LEADERBOARD-STYLES-END-->
 
         <div class="leaderboard-controls">
@@ -56,7 +58,7 @@
                 </div>
             </div>
             <div class="search-wrapper">
-                <div class="search-container" data-aos="fade" data-aos-duration="700" data-aos-delay="700">
+                <div class="search-container">
                     <label for="athleteSearch" class="visually-hidden">Search athletes</label>
                     <input type="search" id="athleteSearch" name="athlete-search" placeholder="Search" aria-label="Search athletes" autocomplete="off" autocapitalize="none" spellcheck="false">
                     <span class="search-icon"><i class="fa fa-search"></i></span>
@@ -106,7 +108,7 @@
                         </div>
                     </div>
                 </div>
-                <button class="sidebar-toggle" aria-label="Show league filters" aria-controls="leaderboardFilters" aria-expanded="false" title="Show league filters" data-aos="fade" data-aos-duration="700" data-aos-delay="650">
+                <button class="sidebar-toggle" aria-label="Show league filters" aria-controls="leaderboardFilters" aria-expanded="false" title="Show league filters">
                     <i class="fa fa-sliders-h"></i>
                 </button>
                 </div>
@@ -135,7 +137,6 @@
         </div>
 
         <div class="leaderboard" id="athleteLeaderboard">
-            <!--LEADERBOARD-INITIAL-RAIL-->
             <div class="sidebar" id="leaderboardFilters" data-lwc-no-gesture>
                 <div class="sidebar-grab" aria-hidden="true"></div>
                 <button type="button" class="sidebar-rail" aria-label="Show league filters" aria-controls="leaderboardFilters" aria-expanded="false">
@@ -321,7 +322,6 @@
             <div class="modal-content">
                 <div class="athlete-header-anchor">
                     <div class="modal-sticky-header" id="modalStickyHeader">
-                        <div class="modal-scroll-progress" id="modalScrollProgress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Scroll progress"></div>
                         <button class="sticky-close-btn" id="stickyCloseBtn" aria-label="Close athlete details">&times;</button>
                         <div class="sticky-header-left">
                             <img class="sticky-athlete-portrait" id="stickyAthletePortrait" alt="" aria-hidden="true" hidden>
@@ -549,8 +549,8 @@
 <!--LEADERBOARD-RUNTIME-SCRIPTS-START-->
 <script type="application/json" id="leaderboardOrderCatalog"><!--ORDER-CATALOG--></script>
 <script src="{{ASSET_LEADERBOARD_ORDERING_JS}}"></script>
+<script src="{{ASSET_RESULT_UNITS_JS}}"></script>
 <script src="{{ASSET_LEADERBOARD_PAGE_JS}}" data-chart-library="{{ASSET_CHART_LIBRARY_JS}}" data-media="{{ASSET_ATHLETE_MEDIA_JS}}" data-media-style="{{ASSET_ATHLETE_MEDIA_CSS}}" data-catalog="{{ASSET_ATHLETE_MEDIA_JSON}}" data-default-profile-pic="{{ASSET_HD_LOGO_THUMB_SM}}"></script>
 <script src="{{ASSET_ATHLETE_BROWSE_MOTION_JS}}"></script>
-<script src="{{ASSET_ATHLETE_STORY_JS}}"></script>
 
 <script src="{{ASSET_ATHLETE_HIGHLIGHTS_JS}}" data-highlights-css="{{ASSET_ATHLETE_DIALOG_HIGHLIGHTS_CSS}}" data-events-js="{{ASSET_EVENTS_PAGE_JS}}" data-markup-js="{{ASSET_CUSTOM_EVENT_MARKUP_JS}}" data-default-profile-pic="{{ASSET_HD_LOGO_THUMB_SM}}"></script>

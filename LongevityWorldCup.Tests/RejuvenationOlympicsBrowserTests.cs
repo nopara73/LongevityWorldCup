@@ -91,35 +91,29 @@ public sealed class RejuvenationOlympicsBrowserTests(
     }
 
     [Theory]
-    [InlineData(1440, 900, 100)]
-    [InlineData(820, 1180, 100)]
-    [InlineData(768, 900, 100)]
-    [InlineData(701, 900, 100)]
-    [InlineData(390, 844, 100)]
-    [InlineData(320, 640, 100)]
-    [InlineData(1440, 900, 200)]
-    [InlineData(820, 1180, 200)]
-    [InlineData(768, 900, 200)]
-    [InlineData(701, 900, 200)]
-    [InlineData(390, 844, 200)]
-    [InlineData(320, 640, 200)]
-    public async Task Poster_KeepsTheStaticTrackInsideTheBannerAndClearOfTheWords(int width, int height, int textPercent)
+    [InlineData(100)]
+    [InlineData(200)]
+    public async Task Poster_KeepsTheStaticTrackInsideTheBannerAndClearOfTheWords(int textPercent)
     {
+        (int Width, int Height)[] sizes = [(1440, 900), (820, 1180), (768, 900), (701, 900), (390, 844), (320, 640)];
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.NoPreference
+            ViewportSize = new() { Width = sizes[0].Width, Height = sizes[0].Height }, ReducedMotion = ReducedMotion.NoPreference
         });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/rejuvenation-olympics");
         await page.EvaluateAsync("document.fonts.ready");
-        if (textPercent != 100)
-        {
-            await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textPercent}% !important; }}" });
-            await page.WaitForFunctionAsync(
-                "() => parseFloat(getComputedStyle(document.documentElement).fontSize) >= 32", null, new() { Timeout = 5000 });
-        }
+        if (textPercent != 100) await page.SetRootFontSizeAsync(textPercent);
         await page.Locator(".ro-milestones[data-ro-live]").WaitForAsync();
-        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        await Assert.AllAsync(sizes, async size =>
+        {
+            await page.SetViewportSizeAndWaitForLayoutAsync(size.Width, size.Height);
+            await AssertPosterLayoutAsync(page, size.Width, textPercent);
+        });
+    }
+
+    private static async Task AssertPosterLayoutAsync(IPage page, int width, int textPercent)
+    {
         var issues = await page.EvaluateAsync<string[]>(
             """
             readingEdge => {

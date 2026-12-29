@@ -174,9 +174,11 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
     internal void SkipUnattempted(string platform, string id, string reason, DateTimeOffset now) =>
         Update(platform, id, "skipped", reason, null, null, false, now, onlyIfUnattempted: true);
     internal void Reject(string platform, string id, string reason, DateTimeOffset now) => Update(platform, id, "failed", reason, null, null, false, now);
-    internal void RequireReview(string platform, string id, DateTimeOffset now) => Update(platform, id, "review", "UnconfirmedPost", null, null, false, now);
-    internal void Fail(string platform, string id, string code, TimeSpan retryDelay, bool clearFirstAttempt, DateTimeOffset now) =>
-        Update(platform, id, "pending", code, null, now.Add(retryDelay), clearFirstAttempt, now);
+    internal void RequireReview(string platform, string id, DateTimeOffset now, bool onlyIfUnattempted = false) =>
+        Update(platform, id, "review", "UnconfirmedPost", null, null, false, now, onlyIfUnattempted);
+    internal void Fail(string platform, string id, string code, TimeSpan retryDelay, bool clearFirstAttempt, DateTimeOffset now,
+        bool onlyIfUnattempted = false) =>
+        Update(platform, id, "pending", code, null, now.Add(retryDelay), clearFirstAttempt, now, onlyIfUnattempted);
 
     internal bool SuppressIfSuperseded(string platform, string id, SocialEventSkipReason? reason, DateTimeOffset now)
     {
@@ -250,7 +252,8 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
                     UpdatedAtUtc = @now
                 WHERE (@status NOT IN ('review', 'pending') OR SocialDeliveries.Status = 'pending')
                   AND (@platform <> 'webpush' OR SocialDeliveries.Status = 'pending')
-                  AND (@unattempted = 0 OR (SocialDeliveries.Status = 'pending' AND SocialDeliveries.FirstAttemptAtUtc IS NULL));
+                  AND (@unattempted = 0 OR (SocialDeliveries.Status = 'pending' AND SocialDeliveries.FirstAttemptAtUtc IS NULL
+                      AND (@status = 'skipped' OR SocialDeliveries.NextAttemptAtUtc IS NULL OR SocialDeliveries.NextAttemptAtUtc <= @now)));
                 """;
             cmd.Parameters.AddWithValue("@id", id);
             cmd.Parameters.AddWithValue("@platform", platform);

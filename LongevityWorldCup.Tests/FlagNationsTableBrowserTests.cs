@@ -11,7 +11,7 @@ namespace LongevityWorldCup.Tests;
 /// the same row rhythm and inline scores, open teams as one edged block with
 /// members on a thread, empty seats for incomplete teams, and the table's empty card.
 /// </summary>
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadD)]
 public sealed class FlagNationsTableBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {

@@ -179,11 +179,16 @@
             more.querySelector("a")?.setAttribute("aria-label", `${hidden} more highlights`);
             oldest.before(more);
         }
-        // A story that arrives above where the reader is looking leaves them there.
+        // A sliver of the proofs can be visible while the reader is comparing
+        // results. Only follow the proofs once they reach the middle of the
+        // view, have focus, or the reader has scrolled to the end.
         const scroller = host.closest<HTMLElement>(".modal-content");
         const below = host.nextElementSibling;
         const before = below?.getBoundingClientRect().top ?? 0;
-        const reading = !!scroller && !!below && before < scroller.getBoundingClientRect().bottom;
+        const viewport = scroller?.getBoundingClientRect();
+        const atEnd = scroller && scroller.scrollTop > 0 && scroller.scrollHeight - scroller.scrollTop <= scroller.clientHeight + 1;
+        const readingProofs = below && viewport && before < viewport.bottom &&
+            (below.contains(document.activeElement) || atEnd || before <= viewport.top + viewport.height / 2);
         host.hidden = false;
         if (returning?.slug === slug && scroller && !scroller.classList.contains("guess-mode")) {
             const saved = returning;
@@ -198,7 +203,7 @@
                 return;
             }
         }
-        if (scroller && below && reading) {
+        if (scroller && below && readingProofs) {
             const moved = below.getBoundingClientRect().top - before;
             if (Math.abs(moved) > 0.5) scroller.scrollTop += moved;
         }

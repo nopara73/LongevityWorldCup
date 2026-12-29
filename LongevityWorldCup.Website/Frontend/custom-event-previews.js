@@ -93,14 +93,51 @@ function previewCard(key, index) {
     return card;
 }
 
-function updatePreviewImage(card, title, content) {
+function releasePreviewImage(card) {
+    if (!card.image) return;
+    clearTimeout(card.image.timer);
+    card.image.controller.abort();
+    if (card.image.url) URL.revokeObjectURL(card.image.url);
+    card.image = null;
+}
+
+function requestPreviewImage(card, title, content) {
+    if (card.image && card.image.title === title && card.image.content === content) return;
+    releasePreviewImage(card);
+
+    // Show the text layout immediately. Only ask for artwork when typing pauses.
+    const controller = new AbortController();
+    const image = { title, content, controller };
+    card.image = image;
+    updatePreviewImage(card);
+    image.timer = setTimeout(async () => {
+        try {
+            const response = await fetch("/api/custom-event-preview/image", {
+                method: "POST",
+                headers: { "accept": "image/png", "content-type": "application/json" },
+                body: JSON.stringify({ title, content, platform: card.key }),
+                signal: controller.signal
+            });
+            if (!response.ok) throw new Error(`Image preview failed: ${response.status}`);
+            const blob = await response.blob();
+            if (card.image !== image) return;
+            image.url = URL.createObjectURL(blob);
+        } catch {
+            if (card.image !== image) return;
+            image.failed = true;
+        }
+        updatePreviewImage(card);
+    }, 250);
+}
+
+function updatePreviewImage(card) {
     const instagram = card.key === "instagram";
-    const url = imagePreviewCache.get(card.imageKey);
+    const { title, content, url, failed } = card.image;
     let html;
     if (url) {
         html = `<div class="custom-event-image-frame"><img alt="Generated custom event preview" src="${escapeHtml(url)}"></div>`;
     } else if (instagram) {
-        html = `<div class="custom-event-image-frame"><span>${imagePreviewCache.has(card.imageKey) ? "Image preview unavailable" : "Rendering image…"}</span></div>`;
+        html = `<div class="custom-event-image-frame"><span>${failed ? "Image preview unavailable" : "Rendering image…"}</span></div>`;
     } else {
         const layout = getImagePreviewLayout([title, content].filter(Boolean).join("\n\n"), card.key);
         html = `<div class="image-stage-frame">
@@ -119,6 +156,7 @@ function updateSocialPreviews(title, content) {
     const plans = getSelectedPlatformPlans(title, content, sendWebpage.checked);
     for (const [key, card] of socialCards) {
         if (key === "push" ? sendWebPush.checked : plans.some(plan => plan.key === key)) continue;
+        releasePreviewImage(card);
         card.element.remove();
         socialCards.delete(key);
     }
@@ -151,10 +189,10 @@ function updateSocialPreviews(title, content) {
         }
 
         card.ogUrl = getOgPreviewUrl(key, plan);
-        card.imageKey = image ? ensureImagePreview(key, title, content) : null;
         if (image) {
-            updatePreviewImage(card, title, content);
+            requestPreviewImage(card, title, content);
         } else {
+            releasePreviewImage(card);
             ensureOgPreview(card.ogUrl);
             setPreviewMarkup(card.attachment, renderOgCard(card.ogUrl, key !== "bluesky"));
         }
