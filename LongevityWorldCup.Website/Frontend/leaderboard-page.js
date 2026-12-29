@@ -2970,9 +2970,20 @@ function getAthleteFinderField() {
     return athleteResults.map(athlete => ({ athlete, rank: athlete.rank, metric: '' }));
 }
 
+let stepFromResult = null;
+
 function goToAthlete(target, { direction, place, paged = false } = {}) {
     const modalContent = modal.querySelector('.modal-content');
     if (!target || !canLeaveAthleteProfile(modalContent)) return;
+    // Step in place on the profile entry. Replacing its temporary results
+    // entry would leave the previous athlete underneath the next one.
+    if (history.state?.resultDomain) {
+        if (!stepFromResult) {
+            stepFromResult = () => goToAthlete(target, { direction, place, paged });
+            history.back();
+        }
+        return;
+    }
     if (direction) modalContent.dataset.athleteStep = direction;
     fetchFullAthleteData(target, { suppressGuessMyAge: true, historyMode: 'step', place, paged });
 }
@@ -7092,9 +7103,7 @@ function syncAthleteDialogHistory(athleteSlug, options) {
     } else if (historyMode === 'step') {
         // Stepping swaps the profile in place: Back and Close still return
         // to the page the dialog was opened from.
-        const step = { ...previousState, modal: 'details', athlete: athleteSlug };
-        delete step.resultDomain;
-        history.replaceState(step, '', `/athlete/${athleteSlug}`);
+        history.replaceState({ ...previousState, modal: 'details', athlete: athleteSlug }, '', `/athlete/${athleteSlug}`);
     } else if (historyMode === 'push') {
         const previousIsProfile = previousState?.modal === 'details' || previousState?.modal === 'enlarged';
         const previousDepth = previousState?.athleteDialogDepth;
@@ -9483,6 +9492,8 @@ window.addEventListener('hashchange', reconcileRestoredLeaderboard);
 
 // Ensure modal history cleanup
 window.addEventListener('popstate', function (event) {
+    const step = stepFromResult;
+    stepFromResult = null;
     if (event.state?.modal === 'enlarged') {
         const viewer = runtimeRoot.querySelector('.lwc-viewer');
         if (viewer?.getAttribute('aria-hidden') === 'false') {
@@ -9523,7 +9534,8 @@ window.addEventListener('popstate', function (event) {
             if (!restored) {
                 history.replaceState({}, '', originalAthletelessURL);
             }
-        } else if (!viewer) restoreResultDomain(event.state);
+        } else if (step && !event.state.resultDomain) step();
+        else if (!viewer) restoreResultDomain(event.state);
         return;
     }
 

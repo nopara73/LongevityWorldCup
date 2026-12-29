@@ -573,7 +573,9 @@ public sealed class BiomarkerHistoryBrowserTests(
             """, Convert.ToBase64String(pdf));
         Assert.Equal(2, sheets.Length);
         Assert.Contains("Tibor Konkoly", sheets[0]);
-        Assert.Contains("WBC", sheets[1]);
+        // Paper follows the radar order, from the first immune result to the final vitamin.
+        Assert.Contains("WBC", sheets[0]);
+        Assert.Contains("Vitamin D", sheets[1]);
         Assert.DoesNotContain("Benjamin", string.Concat(sheets));
         await Expect(search).ToBeFocusedAsync();
         await Expect(search).ToHaveValueAsync("Benjamin");

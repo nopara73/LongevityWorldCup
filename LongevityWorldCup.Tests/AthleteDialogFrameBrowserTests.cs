@@ -121,9 +121,15 @@ public sealed partial class AthleteDialogFrameBrowserTests(
         var slug = await page.EvaluateAsync<string>("() => document.querySelector('#detailsModal .modal-content').dataset.athleteSlug");
         Assert.Equal($"/athlete/{slug}", new Uri(page.Url).AbsolutePath);
 
+        // Paging from the results must consume the temporary radar visit.
+        var radar = page.Locator("#ageRadarChart[tabindex]");
+        await radar.PressAsync("Home");
+        await radar.PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".result-domain-lit").First).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("ArrowRight");
         await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync(names[2]);
         await WaitForProfileAsync(page);
+        Assert.Equal(1, await page.EvaluateAsync<int>("history.state.athleteDialogDepth"));
         await page.Keyboard.PressAsync("ArrowLeft");
         await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync(names[1]);
         await WaitForProfileAsync(page);
