@@ -2545,18 +2545,20 @@ public sealed class AestheticSystemBrowserTests(
         foreach (var condition in conditions)
         {
             var historyLayout = condition.Name == "athlete-results" && condition.Unit == "rem";
-            var standingLayout = condition.Name == "league-status" && condition.Unit == "rem";
+            var standingLayout = condition.Name == "league-status" && condition.Unit == "rem" && condition.Value == 15;
+            var searchLayout = condition.Name == "league-status" && condition.Unit == "rem" && !standingLayout;
             if (historyLayout) Assert.Equal(condition.Bound == "min" ? 18 : 16, condition.Value);
-            else if (standingLayout)
+            else if (standingLayout || searchLayout)
             {
                 Assert.Equal("max", condition.Bound);
-                Assert.Equal(15, condition.Value);
+                Assert.Contains(condition.Value, new double[] { 8.25, 11, 15 });
             }
             else Assert.Equal("em", condition.Unit);
             Assert.Contains(condition.Name, new[] { "league-filters", "league-status", "podium", "home-standings", "athlete-stats", "athlete-proofs", "athlete-results", "athlete-header", "finder", "leaderboard" });
             var desktop = condition.Name == "league-filters" || condition.Name == "podium" && condition.Value == 32;
             var route = condition.Name is "podium" or "home-standings" ? "/"
                 : standingLayout ? "/flag/hungary"
+                : searchLayout ? "/leaderboard?view=pheno&search=Michael"
                 : condition.Name == "athlete-header" ? "/athlete/benjamin-garden"
                 : condition.Name is "athlete-stats" or "athlete-proofs" or "athlete-results" or "finder" ? "/athlete/michael-lustgarten"
                 : "/leaderboard?filters=open,baby%20boomers";
@@ -2644,6 +2646,10 @@ public sealed class AestheticSystemBrowserTests(
                                 throw new Error('Country standing lost its arrow or overflowed at ' + arg.Width + 'px.');
                             applied = score.top >= arrow.bottom;
                         }
+                        else if (arg.searchLayout && arg.Value === 8.25) {
+                            const label = probe.querySelector('[data-chip-key="search"] span:first-child');
+                            applied = getComputedStyle(label).webkitLineClamp === '4';
+                        }
                         else if (arg.Name === 'league-status') {
                             const chips = probe.querySelector('.leaderboard-selection-chips').getBoundingClientRect();
                             const clear = probe.querySelector('.leaderboard-clear-all').getBoundingClientRect();
@@ -2690,7 +2696,7 @@ public sealed class AestheticSystemBrowserTests(
                         }
                         return [parseFloat(getComputedStyle(probe).width), applied ? 1 : 0];
                     }
-                    """, new { Width = width, condition.Name, condition.Value, condition.Bound, historyLayout, standingLayout });
+                    """, new { Width = width, condition.Name, condition.Value, condition.Bound, historyLayout, standingLayout, searchLayout });
                 Assert.True(Math.Abs(width - diagnostics[0]) <= .1,
                     $"{condition.Name} probe width was {diagnostics[0]}px; expected {width}px.");
                 var expected = condition.Bound == "min" ? width >= threshold : width <= threshold;
