@@ -497,7 +497,9 @@ function measureHeaderMotion(banner, bar, play) {
         setHeaderProperty(mainSiteHeader.style, '--condense-lift', -lift + 'px');
         setHeaderProperty(mainSiteHeader.style, '--condense-trim', (banner.height - bar.height - lift) + 'px');
     }
-    return { travel: lift ? 2 * lift : banner.height - bar.height, lift };
+    // Scroll positions can snap to whole pixels. A fractional endpoint can
+    // leave the banner just short of handing focus to the compact controls.
+    return { travel: Math.round(lift ? 2 * lift : banner.height - bar.height), lift };
 }
 
 function syncStickyHeaderVisibility(scrollPos, fitted = false) {
