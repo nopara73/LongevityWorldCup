@@ -10,6 +10,73 @@ public sealed class BioageFlowBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Fact]
+    public async Task CalculatorSwitch_OnlyAnEditedDestinationKeepsItsOwnDraw()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/bortz-age");
+        await page.WaitForSelectorAsync(".bioage-biomarker-entry-ready");
+        await page.GotoAsync("/pheno-age");
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, "2026-06-01");
+        await FlowActionDockBrowserTests.SetFormValuesAsync(page, new()
+        {
+            ["wbc"] = "5.5", ["lymphocyte"] = "32", ["mcv"] = "90", ["rcdw"] = "12.8",
+            ["albumin"] = "4.6", ["ap"] = "60", ["creatinine"] = "0.9"
+        });
+
+        await page.GotoAsync("/bortz-age");
+        await Assertions.Expect(page.Locator("#lwc-step-2")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#bortzBiomarkerProgress")).ToHaveTextAsync("7 of 22 biomarkers entered");
+        await Assertions.Expect(page.Locator("#dob-year")).ToHaveValueAsync("1980");
+        await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-06-01");
+        await Assertions.Expect(page.Locator("#lymphocyte_percentage")).ToHaveValueAsync("32");
+
+        // Merely viewing the same panel must not leave a second copy after completion.
+        await page.GotoAsync("/pheno-age");
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('bioageDraft:bortz:v1')"));
+        await page.GotoAsync("/bortz-age");
+        await page.Locator("#albumin").FillAsync("3.9");
+        await page.GotoAsync("/pheno-age");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("4.6");
+        await page.GotoAsync("/bortz-age");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("3.9");
+    }
+
+    [Fact]
+    public async Task CalculatorSwitch_PreservesDateOnlyEditsAndMapsCountAndLimitUnits()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/pheno-age");
+        await page.WaitForSelectorAsync(".bioage-biomarker-entry-ready");
+        await page.Locator("#blood-draw-date").FillAsync("2025-10-11");
+        await page.GotoAsync("/bortz-age");
+        await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2025-10-11");
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, "2026-06-01");
+        await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
+        await page.Locator("#lymphocyte_percentageUnit").SelectOptionAsync(new SelectOptionValue { Index = 2 });
+        await page.Locator("#lymphocyte_percentage").FillAsync("1.8");
+        await page.Locator("#crpUnit").SelectOptionAsync("0.1");
+        await page.Locator("#crp").FillAsync("<0.12");
+        await page.GotoAsync("/pheno-age");
+        await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2025-10-11");
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("");
+
+        await page.EvaluateAsync("window.LwcBioageFlow.clearBioageDraft('pheno')");
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#continueButton")).ToBeEnabledAsync();
+        await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-06-01");
+        await Assertions.Expect(page.Locator("#lymphocyte")).ToHaveValueAsync("1.8");
+        await Assertions.Expect(page.Locator("#lymphocyteUnit option:checked")).ToHaveTextAsync("10³/µL");
+        await Assertions.Expect(page.Locator("#crp")).ToHaveValueAsync("<0.12");
+        await Assertions.Expect(page.Locator("#crpUnit")).ToHaveValueAsync("1");
+        await Assertions.Expect(page.Locator("#crpUnit option:checked")).ToHaveTextAsync("mg/dL");
+    }
+
     [Theory]
     [InlineData("pheno", 390)]
     [InlineData("bortz", 1440)]
