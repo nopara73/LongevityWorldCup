@@ -238,6 +238,31 @@ function sameInvoice(record) {
         && invoice.submissionType === pendingPaymentInvoice.submissionType;
 }
 
+function clearPaidSubmission() {
+    if (!submissionId) return;
+    if (window.clearPendingApplicationSubmission) {
+        window.clearPendingApplicationSubmission(submissionId);
+        return;
+    }
+
+    // The receipt can appear before the shared module arrives. Clear both
+    // recovery paths now, even if the visitor leaves as soon as they see it.
+    const pendingKey = 'pendingApplicationSubmission';
+    try {
+        if (JSON.parse(getLocalItem(pendingKey))?.submissionId === submissionId) removeLocalItem(pendingKey);
+    } catch (_) {}
+
+    const retriesKey = 'pendingApplicationIds';
+    try {
+        const attempts = JSON.parse(getLocalItem(retriesKey));
+        if (!Array.isArray(attempts)) return;
+        const remaining = attempts.filter(item => item?.submissionId !== submissionId);
+        if (remaining.length === attempts.length) return;
+        if (remaining.length) setLocalItem(retriesKey, JSON.stringify(remaining));
+        else removeLocalItem(retriesKey);
+    } catch (_) {}
+}
+
 function ownsReview() {
     if (waitingApplication) return getLocalItem('applicationInReview') === waitingRecord;
     return getSessionItem('reviewSubmission') === receiptRecord
@@ -267,8 +292,19 @@ async function fetchCheckoutLink(signal) {
     if (response.status !== 200) throw new Error('Checkout unavailable');
     const receipt = await response.json();
     if (receipt?.success !== true || receipt.invoiceId !== pendingPaymentInvoice.invoiceId
+        || receipt.paymentRequired !== true
         || (receipt.paymentUnavailable != null && receipt.paymentUnavailable !== false)) return null;
-    return window.getApplicationCheckoutLink(receipt);
+
+    // Review can run without the shared form module. Validate the fresh link
+    // before offering it and again when the visitor continues to checkout.
+    const link = normalizeOptionalString(receipt.checkoutLink);
+    if (!link) return null;
+    try {
+        const url = new URL(link, window.location.origin);
+        return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+    } catch {
+        return null;
+    }
 }
 
 let paymentStep = null;
@@ -495,19 +531,7 @@ async function checkPendingPayment() {
             for (const [storage, key] of [['sessionStorage', PENDING_PAYMENT_INVOICE_KEY], ['localStorage', PENDING_PAYMENT_INVOICE_STORAGE_KEY]]) {
                 if (sameInvoice(getStorageItem(storage, key))) removeStorageItem(storage, key);
             }
-            if (submissionId) {
-                if (!window.clearPendingApplicationSubmission) {
-                    // Confirmation can beat the shared module. Stop automatic recovery
-                    // even if the visitor leaves or the module fails to load.
-                    const key = 'pendingApplicationSubmission';
-                    try {
-                        if (JSON.parse(getLocalItem(key))?.submissionId === submissionId) removeLocalItem(key);
-                    } catch (_) {}
-                    // Let the shared helper also remove the matching manual retry.
-                    await window.modulesReady.catch(() => {});
-                }
-                window.clearPendingApplicationSubmission?.(submissionId);
-            }
+            clearPaidSubmission();
         } else if (['expired', 'invalid', 'failed', 'cancelled', 'canceled'].includes(status)) {
             paymentCheckComplete = true;
             setPaymentStep('is-failed');
