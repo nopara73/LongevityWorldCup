@@ -120,7 +120,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         {
             await using var context = await NewContextAsync(Browser, App, new() { JavaScriptEnabled = javaScriptEnabled });
             var page = await context.NewPageAsync();
-            await NavigateAsync(page, "/leaderboard?sort=phenoReduction&then=phenoPercent");
+            await NavigateAsync(page, "/leaderboard?sort=phenoReduction&then=phenoPercent", javaScriptEnabled);
             if (javaScriptEnabled) await Loaded(page);
             await Assertions.Expect(page.Locator("th[data-order-key=phenoReduction] button")).ToHaveAccessibleNameAsync("Pheno age reduction (years), order by, ascending; reverse order");
             await Assertions.Expect(page.Locator("th[data-order-key=phenoPercent] button")).ToHaveAccessibleNameAsync("Pheno age reduction (%), then by, descending; reverse order");
@@ -139,7 +139,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         {
             await using var context = await NewContextAsync(Browser, App, new() { JavaScriptEnabled = javaScriptEnabled });
             var page = await context.NewPageAsync();
-            await NavigateAsync(page, "/leaderboard?sort=pheno");
+            await NavigateAsync(page, "/leaderboard?sort=pheno", javaScriptEnabled);
             if (javaScriptEnabled) await Loaded(page);
             await Assertions.Expect(page.Locator("th.leaderboard-order-column")).ToHaveCountAsync(1);
             await Assertions.Expect(Rows(page).First.Locator(".leaderboard-order-value")).ToHaveCountAsync(1);
@@ -155,7 +155,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     {
         await using var serverContext = await NewContextAsync(Browser, App, new() { JavaScriptEnabled = false });
         var server = await serverContext.NewPageAsync();
-        await NavigateAsync(server, url);
+        await NavigateAsync(server, url, javaScriptEnabled: false);
         var expected = await Snapshot(server);
         Assert.True(expected.Length > 10);
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
@@ -608,7 +608,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         // A shared swapped URL must render exactly the same rows and values before JavaScript.
         await using var serverContext = await NewContextAsync(Browser, App, new() { JavaScriptEnabled = false });
         var server = await serverContext.NewPageAsync();
-        await NavigateAsync(server, page.Url);
+        await NavigateAsync(server, page.Url, javaScriptEnabled: false);
         Assert.Equal(swapped, await Snapshot(server));
         await swap.ClickAsync();
         Assert.Equal(original, await Snapshot(page));
@@ -692,7 +692,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
             ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await NavigateAsync(page, "/leaderboard?sort=phenoPercent&dir=asc&then=bortzImprovement&thenDir=desc");
+        await NavigateAsync(page, "/leaderboard?sort=phenoPercent&dir=asc&then=bortzImprovement&thenDir=desc", javaScript);
         if (javaScript) await Loaded(page);
         await page.EvaluateAsync("percent => document.documentElement.style.fontSize = `${percent}%`", textPercent);
         // Disabled JavaScript cannot deliver the animation-frame callbacks used by the live-page helper.
@@ -1191,7 +1191,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         {
             await page.Locator("th[data-order-key=name] button").ClickAsync();
             await Assertions.Expect(page.Locator("th[data-order-key=name]")).ToHaveAttributeAsync("data-order-direction", direction);
-            await NavigateAsync(server, page.Url);
+            await NavigateAsync(server, page.Url, javaScriptEnabled: false);
             Assert.Equal(await Snapshot(server), await Snapshot(page));
         }
     }
@@ -1298,11 +1298,13 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         Assert.True(problems.Length == 0, string.Join("\n", problems));
     }
 
-    private static async Task NavigateAsync(IPage page, string path)
+    private static async Task NavigateAsync(IPage page, string path, bool javaScriptEnabled = true)
     {
-        // Ordering is ready independently of portrait downloads. Keep layout
-        // prerequisites and the callers' explicit data/hydration assertions.
-        await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        // Without page scripts, the stylesheet check cannot poll on animation
+        // frames if print CSS arrives late. Interactive pages can still skip
+        // waiting for portrait downloads.
+        var ready = javaScriptEnabled ? WaitUntilState.DOMContentLoaded : WaitUntilState.Load;
+        await page.GotoAsync(path, new() { WaitUntil = ready });
         await page.WaitForFunctionAsync(
             "() => [...document.querySelectorAll('link[rel=stylesheet]')].every(link => link.sheet !== null)");
         await page.EvaluateAsync("() => document.fonts.ready");
