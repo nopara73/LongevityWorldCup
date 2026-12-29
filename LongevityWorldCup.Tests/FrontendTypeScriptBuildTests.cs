@@ -16,6 +16,7 @@ public sealed class FrontendTypeScriptBuildTests
         "athlete-story",
         "bioage-dates",
         "bioage-flow",
+        "bioage-report",
         "charts",
         "celebration",
         "custom-event-markup",
