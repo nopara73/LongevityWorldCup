@@ -2648,6 +2648,15 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     --bioage-unit-cap: 7.5rem;
 }
 
+/* The base picker already includes its arrow. Let its auto margin use
+   the space left by the label, reserving 8rem for the longest pair. */
+@supports (appearance: base-select) {
+    #bortzAgeForm #lwc-step-2 :is(#hba1cUnit, #ureaUnit) {
+        padding-inline: clamp(2px, 50% - 4rem, 0.625rem);
+        column-gap: 0;
+    }
+}
+
 /* Make room for previous values such as “Saved 216.55”. Only the two
    longer unit menus need their own line on narrow Bortz updates. */
 @container bioage-entry (max-width: 18.5rem) {

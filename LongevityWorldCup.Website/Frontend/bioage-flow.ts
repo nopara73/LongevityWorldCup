@@ -990,6 +990,102 @@ interface Window {
         return { mgL, unit, valueWithLimit: bound[1]!, report: bound[1] + ' ' + unit };
     }
 
+    // A lab report prints a unit beside the number, and often a high or low
+    // flag. Only text the field refuses is read this way, and only a unit that
+    // names one of this field's own units is taken. Nothing else is guessed.
+    const SUPERSCRIPT_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+    function canonicalUnit(text: string): string {
+        // Keep 109/L distinct from 10⁹/L, and the prefix µ distinct from a
+        // unit of enzyme activity (U). Never join separate digits or words.
+        return text.trim().toLowerCase().replace(/\s*([/()])\s*/g, '$1')
+            .replace(/[µμ](?=[a-z])/g, 'u')
+            .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+(?=\/)/g, power => '^' + Array.from(power, digit => SUPERSCRIPT_DIGITS.indexOf(digit)).join(''))
+            .replace(/^(?:[x×*]\s*)?10\s*(?:\^|e|\*\*)\s*(?=\d)/, '10^');
+    }
+
+    function unitNames(label: string, field: string): string[] {
+        const names = [label];
+        const parts = /^(.*?)\s*\((.+)\)$/.exec(label.trim());
+        // "mmol/mol (IFCC)" also answers to "mmol/mol". "BUN (mg/dL)" answers to
+        // "mg/dL" on the Urea/BUN field, but "eAG (mg/dL)" is not HbA1c.
+        if (parts && /[/%]/.test(parts[1]!)) names.push(parts[1]!);
+        else if (parts && field.toLowerCase().includes(parts[1]!.toLowerCase())) names.push(parts[2]!);
+        return names.map(canonicalUnit);
+    }
+
+    function matchUnitOption(select: HTMLSelectElement, unit: string): HTMLOptionElement | null {
+        const wanted = canonicalUnit(unit);
+        const field = select.getAttribute('aria-label') ?? '';
+        // "mg/dL" names both urea units on Bortz. A name that fits two is refused.
+        const matches = Array.from(select.options).filter(option => unitNames(option.text, field).includes(wanted));
+        return matches.length === 1 ? matches[0]! : null;
+    }
+
+    // The editor owns the text history. Only pair unit switches with the
+    // corresponding raw/normalized edits, so undo can't rescore an old number
+    // in the new unit. Manual unit choices supersede these switches.
+    type LabUnitEdit = { raw: string; number: string; before: number; after: number; manual: boolean };
+    const labUnits = new WeakMap<HTMLInputElement, { undo: LabUnitEdit[]; redo: LabUnitEdit[] }>();
+
+    function setLabUnit(select: HTMLSelectElement, index: number, manual: boolean): void {
+        if (manual) explicitUnits.add(select);
+        else explicitUnits.delete(select);
+        if (select.selectedIndex === index) return;
+        select.selectedIndex = index;
+        // Refresh the unit's own listeners. The enclosing field edit already
+        // updates completion, drafts and the score for the entire form.
+        select.dispatchEvent(new Event('change'));
+        if (isLiveInstrumentBound()) morphUnitSelect(select);
+    }
+
+    function restoreLabUnit(input: HTMLInputElement, undo: boolean): void {
+        const history = labUnits.get(input);
+        if (!history) return;
+        const from = undo ? history.undo : history.redo;
+        const edit = from.at(-1);
+        if (!edit || input.value !== (undo ? edit.raw : edit.number)) return;
+        const select = document.getElementById(input.id + 'Unit');
+        if (!(select instanceof HTMLSelectElement) || select.selectedIndex !== (undo ? edit.after : edit.before)) return;
+        from.pop();
+        (undo ? history.redo : history.undo).push(edit);
+        setLabUnit(select, undo ? edit.before : edit.after, !undo || edit.manual);
+    }
+
+    function takeLabSpelling(input: HTMLInputElement): void {
+        const select = document.getElementById(input.id + 'Unit');
+        const raw = input.value;
+        let text = raw.trim();
+        if (!(select instanceof HTMLSelectElement) || !text || hasValidEntry(input)) return;
+        const lead = /^(?:\([HL]\)|[HL])\s+/.exec(text);
+        if (lead) text = text.slice(lead[0].length);
+        const trail = /\s+(?:\([HL]\)|[HL])$/.exec(text);
+        if (trail) {
+            if (lead) return;
+            text = text.slice(0, -trail[0].length);
+        }
+        const reading = /^([+-]?(?:\d[\d.,]*|[.,]\d+))\s*(\S.*)?$/.exec(text);
+        if (!reading || !Number.isFinite(parseBiomarkerInput(reading[1]))) return;
+        const option = reading[2] ? matchUnitOption(select, reading[2]) : null;
+        if (reading[2] ? !option : !(lead || trail)) return;
+        // Replace through the editor while the field has focus, so Ctrl+Z
+        // brings back the text exactly as it was pasted.
+        const number = reading[1]!;
+        const focused = document.activeElement === input;
+        if (focused) input.select();
+        const before = select.selectedIndex;
+        const manual = explicitUnits.has(select);
+        if (option) setLabUnit(select, option.index, true);
+        if (!focused || !document.execCommand('insertText', false, number)) {
+            input.value = number;
+            labUnits.delete(input);
+        } else if (option && option.index !== before) {
+            const history = labUnits.get(input) ?? { undo: [], redo: [] };
+            history.undo.push({ raw, number, before, after: option.index, manual });
+            history.redo.length = 0;
+            labUnits.set(input, history);
+        }
+    }
+
     function readCrpEntry(): BioageCrpEntry {
         const input = document.querySelector<HTMLInputElement>('#crp');
         const select = document.querySelector<HTMLSelectElement>('#crpUnit');
@@ -2246,6 +2342,18 @@ interface Window {
                 // A complete pasted result sets the existing unit control in this same edit.
                 restoreReportedCrp(input.value);
             }
+            if (event instanceof InputEvent && (event.inputType === 'historyUndo' || event.inputType === 'historyRedo')) {
+                restoreLabUnit(input, event.inputType === 'historyUndo');
+            } else {
+                // A new edit discards the browser's redo branch, even when
+                // the next number happens to match a previous lab reading.
+                const history = labUnits.get(input);
+                if (history && event.type === 'input') history.redo.length = 0;
+                if (event.type === 'change' || (event instanceof InputEvent && !event.isComposing
+                    && /^(?:insertFromPaste(?:AsQuotation)?|insertFromDrop|insertReplacementText)$/.test(event.inputType))) {
+                    takeLabSpelling(input);
+                }
+            }
             syncBiomarkerValidity(input);
         };
         controller.form.addEventListener('input', validateNumber, true);
@@ -2267,6 +2375,8 @@ interface Window {
             }
             if (!controller.restoring && event.target instanceof HTMLSelectElement && event.target.id.endsWith('Unit')) {
                 explicitUnits.add(event.target);
+                const input = getBiomarkerInputForUnitSelect(event.target);
+                if (input) labUnits.delete(input);
             }
             captureBioageDraftEdit(controller, event.target);
             syncBiomarkerCompletion(controller, event.target);
@@ -2361,6 +2471,8 @@ interface Window {
                     moveToNextBiomarker(controller, input);
                     return;
                 }
+                // Keyboard Next validates before blur can commit the typed unit.
+                takeLabSpelling(input);
                 if (!isCompleteBiomarkerInput(input)) {
                     setBiomarkerError(input, true);
                     ensureBioageControlVisible(input);
