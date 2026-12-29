@@ -677,6 +677,7 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await page.Clock.RunForAsync(800);
         await Assertions.Expect(card).ToBeVisibleAsync();
         await Assertions.Expect(card.GetByRole(AriaRole.Link)).ToHaveAttributeAsync("href", new System.Text.RegularExpressions.Regex("/athlete/markus-mattiasson$"));
+        if (touch) await Assertions.Expect(row).ToHaveCSSAsync("box-shadow", new System.Text.RegularExpressions.Regex("inset"));
 
         async Task ReadFact(string selector, string text)
         {
@@ -705,6 +706,7 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         if (touch) await identity.TapAsync(); else await identity.ClickAsync();
         await Assertions.Expect(page.Locator("#detailsModal .modal-content")).ToHaveAttributeAsync("data-athlete-slug", "markus-mattiasson");
         await Assertions.Expect(card).ToBeHiddenAsync();
+        if (touch) await Assertions.Expect(row).Not.ToHaveCSSAsync("box-shadow", new System.Text.RegularExpressions.Regex("inset"));
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         await Assertions.Expect(row.Locator(".athlete-name")).ToBeFocusedAsync();
