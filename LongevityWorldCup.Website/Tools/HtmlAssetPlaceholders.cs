@@ -112,6 +112,8 @@ public sealed partial class HtmlAssetPlaceholders(Func<string, string> appendVer
         ["{{ASSET_PROOF_DESK_CSS}}"] = "/css/proof-desk.css",
         ["{{ASSET_PROOF_DESK_JS}}"] = "/js/proof-desk.js",
         ["{{ASSET_PROOF_HELPERS_JS}}"] = "/js/proof-helpers.js",
+        ["{{ASSET_CONTACT_CARD_CSS}}"] = "/css/contact-card.css",
+        ["{{ASSET_CONTACT_CARD_JS}}"] = "/js/contact-card.js",
         ["{{ASSET_ROBOTO_BOLD}}"] = "/assets/fonts/Roboto-Bold.woff2",
         ["{{ASSET_ROBOTO_LIGHT}}"] = "/assets/fonts/Roboto-Light.woff2",
         ["{{ASSET_ROBOTO_REGULAR}}"] = "/assets/fonts/Roboto-Regular.woff2",

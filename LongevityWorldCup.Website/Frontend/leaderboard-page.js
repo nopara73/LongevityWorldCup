@@ -6588,6 +6588,8 @@ function copyTextToClipboard(text) {
         }
     });
 }
+// contact-card.ts copies an athlete's email address with the same helper.
+window.LwcCopyText = copyTextToClipboard;
 
 function shouldUseNativeAthleteShare(sharePayload) {
     const nav = window.navigator;
