@@ -1,7 +1,7 @@
 .leaderboard-order-tools { position:relative; display:flex; flex:0 0 auto; }
 .leaderboard-order-tools[hidden], .leaderboard-order-panel[hidden], .leaderboard-order-reset[hidden] { display:none !important; }
 .leaderboard-controls .search-wrapper { align-items:center; flex-wrap:wrap; gap:.5rem; min-width:0; }
-.leaderboard-controls .search-container { flex:1 1 10rem; min-width:min(10rem,100%); margin-right:0; }
+.leaderboard-controls .search-container { flex:1 1 10rem; margin-right:0; }
 .leaderboard-actions { display:flex; align-items:center; gap:.5rem; flex:0 0 auto; margin-left:auto; }
 .leaderboard-controls #athleteSearch { padding-right:max(44px,2.75rem); text-overflow:ellipsis; }
 .leaderboard-controls .search-container:has(#athleteSearch:not(:placeholder-shown)) .search-icon { display:none; }

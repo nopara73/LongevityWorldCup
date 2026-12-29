@@ -3980,9 +3980,21 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-row + .leaderboard-order-row{ grid-row:2; grid-column:2; }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls-status{ padding-inline:var(--bar-pad); }
 }
-/* Allow about 9rem for a typed name after the four tools, clear button
-   and padding. Below that, give Search the full line above the tools. */
 @container lwc-bar (max-width: 25.5rem){
+    /* Leave room for the name without reducing the Clear target. */
+    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-toolbar {
+        --bar-pad: var(--lwc-space-2);
+        & #athleteSearch { padding-inline-start:var(--lwc-space-2); }
+        & #athleteSearch:not(:placeholder-shown) { padding-inline-end:var(--search-clear-size); }
+        /* Fit the tint to the icon inside its 44px target. */
+        & .clear-icon.visible {
+            padding:clamp(0px, 22px - .875em, 8px);
+            border-color:transparent;
+            background-clip:content-box;
+        }
+    }
+
+    /* With a fourth tool, put Search on the line above. */
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-toolbar:has(.leaderboard-order-tools:not([hidden]) .leaderboard-order-reset:not([hidden])) {
         grid-template-columns:repeat(4, minmax(0, 1fr)); row-gap:var(--lwc-space-1); padding-bottom:var(--lwc-space-2);
         & .leaderboard-view-switcher { margin-bottom:var(--lwc-space-1); }
