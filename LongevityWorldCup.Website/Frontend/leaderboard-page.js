@@ -2664,8 +2664,12 @@ function trackAthleteHeader(modalContent) {
     let frame = 0;
     const render = () => {
         frame = 0;
+        // WebKit can clamp the scroller before the print media event.
+        // Keep the last screen position and header clearance intact.
+        if (paperMedia.matches) return;
+        update.screenTop = modalContent.scrollTop;
         const header = stickyHeader?.getBoundingClientRect();
-        const visible = modalContent.scrollTop > 0 && !!name && !!header && !modalContent.classList.contains('guess-mode')
+        const visible = update.screenTop > 0 && !!name && !!header && !modalContent.classList.contains('guess-mode')
             && name.getBoundingClientRect().bottom <= header.bottom;
 
         // Reserve focus clearance even before the pinned name appears.
@@ -8005,6 +8009,7 @@ function reserveResultUnitAxis(scale) {
 function disposeBiomarkerHistory() {
     removePaperResults();
     paperFocus = null;
+    paperTop = null;
     const history = getRuntimeElementById('athlete-biomarkers')?._biomarkerHistory;
     history?.expanded?.chart?.destroy();
     history?.clockHistoryObserver?.disconnect();
@@ -8618,6 +8623,7 @@ function removePaperResults() {
 // or an earlier unit selection, even when printing twice from the same row.
 const paperMedia = window.matchMedia('print');
 let paperFocus = null;
+let paperTop = null;
 
 // With only a media change, a hidden control can blur before the change
 // listener runs. Remember it without tracking focus during ordinary browsing.
@@ -8626,20 +8632,32 @@ runtimeRoot.addEventListener('focusout', event => {
 });
 
 function startPaper() {
+    const content = modal?.style.display === 'block' && modal.querySelector('.modal-content');
+    paperTop = paperMedia.matches ? content?._athleteHeaderListener?.screenTop : content?.scrollTop;
     removePaperResults();
     const active = document.activeElement;
     if (runtimeRoot.contains(active)) paperFocus = active;
-    if (modal?.style.display === 'block') buildPaperResults();
+    if (content) buildPaperResults();
 }
 
 function endPaper() {
     removePaperResults();
     const focus = paperFocus;
+    const top = paperTop;
     paperFocus = null;
-    if (!focus) return;
-    // Printing hides controls. Restore focus only if the browser dropped it.
+    paperTop = null;
+    if (!focus && top == null) return;
+    // Wait for the screen layout. Both the profile and the locked page
+    // behind it can lose their scroll position as the print layout ends.
     requestAnimationFrame(() => {
-        if (focus.isConnected && document.activeElement === document.body) focus.focus({ preventScroll: true });
+        if (top != null && modal.style.display === 'block') {
+            const content = modal.querySelector('.modal-content');
+            const moved = content.scrollTop !== top;
+            if (savedBodyScroll && document.body.scrollTop !== savedBodyScroll)
+                document.body.scrollTo({ top: savedBodyScroll, behavior: 'instant' });
+            if (moved) content.scrollTo({ top, behavior: 'instant' });
+        }
+        if (focus?.isConnected && document.activeElement === document.body) focus.focus({ preventScroll: true });
     });
 }
 

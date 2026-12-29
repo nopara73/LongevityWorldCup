@@ -504,6 +504,10 @@ public sealed class BiomarkerHistoryBrowserTests(
         // A previous print preview closed without firing afterprint.
         await page.EvaluateAsync("dispatchEvent(new Event('beforeprint'))");
         await toggle.PressAsync("Space");
+        await Expect(page.Locator("#modalStickyHeader.visible")).ToBeVisibleAsync();
+        var profile = page.Locator("#detailsModal .modal-content");
+        var top = await profile.EvaluateAsync<double>("el => el.scrollTop");
+        Assert.True(top > 0);
         await page.EvaluateAsync("dispatchEvent(new Event('beforeprint'))");
         await page.EmulateMediaAsync(new() { Media = Media.Print });
         var tables = page.Locator("table.result-paper");
@@ -516,9 +520,12 @@ public sealed class BiomarkerHistoryBrowserTests(
         await Expect(albumin.Locator(".is-latest")).ToHaveTextAsync("6.6");
         await Expect(albumin.Locator(".is-missing")).ToHaveCountAsync(7);
         await Expect(tables.Locator("tr[data-measure='CRP (mg/L)'] td")).ToHaveTextAsync(["0.8", "0", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8"]);
+        // WebKit can lose the dialog's scroll position when it becomes a scroll container again.
+        await profile.EvaluateAsync("el => matchMedia('print').addEventListener('change', () => { el.scrollTop = 0; }, { once: true })");
         await page.EmulateMediaAsync(new() { Media = Media.Screen });
         await Expect(tables).ToHaveCountAsync(0);
         await Expect(toggle).ToBeFocusedAsync();
+        await Expect(profile).ToHaveJSPropertyAsync("scrollTop", top);
         await Expect(toggle).ToHaveAttributeAsync("aria-checked", "true");
         await Expect(page.Locator(".result-detail-row:not([hidden])")).ToHaveCountAsync(0);
 
