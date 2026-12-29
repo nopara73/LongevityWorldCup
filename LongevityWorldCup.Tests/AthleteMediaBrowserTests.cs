@@ -443,7 +443,7 @@ public sealed class AthleteMediaBrowserTests(
             {
                 Story("Undated", null, new { first = "by" }),
                 Story("Repeat", "2026-12-25", new { first = "by" }),
-                Story("Today", "2026-12-29", new { other = "by" }),
+                Story("Today", "2026-12-29", new { other = "with" }),
                 Story("Shared", "2026-12-26", new { other = "by", first = "with" }),
                 Story("Featured", "2026-12-28", new { first = "by" }, featured: true)
             }
@@ -452,10 +452,14 @@ public sealed class AthleteMediaBrowserTests(
         await page.GotoAsync("/stories");
         var titles = page.Locator(".am-card strong");
         await Assertions.Expect(page.Locator(".am-lead strong")).ToHaveTextAsync("Featured");
+        await Assertions.Expect(page.Locator(".am-cover strong")).ToHaveTextAsync("Shared");
+        await Assertions.Expect(page.Locator(".am-cover time")).ToHaveAttributeAsync("datetime", "2026-12-26");
         await Assertions.Expect(titles).ToHaveTextAsync(["Shared", "Today", "Repeat", "Undated", "Featured"]);
-        await page.GetByRole(AriaRole.Button, new() { Name = "More filters" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Recent" }).ClickAsync();
         await Assertions.Expect(titles).ToHaveTextAsync(["Today", "Featured", "Shared", "Repeat"]);
+        await page.GetByRole(AriaRole.Button, new() { Name = "More filters" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "By athletes" }).ClickAsync();
+        await Assertions.Expect(titles).ToHaveTextAsync(["Featured", "Shared", "Repeat"]);
     }
 
     [Fact]
