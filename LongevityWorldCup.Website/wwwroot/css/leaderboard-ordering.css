@@ -296,14 +296,6 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .athlete-td { flex-direction:column; flex-wrap:nowrap; align-items:flex-start; }
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .athlete-td > .athlete-identity { align-self:flex-end; width:fit-content; min-width:100%; }
 }
-/* Keep both the values and long names out of the fixed rail. At very
-   narrow container widths leave room for the rank, portrait and name. */
-@media (max-width:768px) {
-    #athleteLeaderboard.has-rank-rail.leaderboard--ordered > table > thead:where(:not([data-short-search])) > tr,
-    #athleteLeaderboard.has-rank-rail.leaderboard--ordered > table > tbody:where(:not(.leaderboard-search-results)) > tr[data-athlete-name] {
-        padding-right:clamp(.75rem,100% - 10rem,calc(var(--rail-clearance, 48px) + 8px));
-    }
-}
 @media (max-width:360px) {
     .leaderboard-order-panel { padding:min(.75rem,12px); }
     .leaderboard-order-row { column-gap:.35rem; }

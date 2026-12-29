@@ -35,6 +35,33 @@ public sealed partial class BadgeFamilyBrowserTests(
         Assert.Equal(["LWC25 · Top 20/60", "LWC26 · Top 10/70", "/0", "/0"], results);
     }
 
+    [Fact]
+    public async Task SeasonResult_ReturnsToTheLinkedYearEvenWhenTheShelfHasTheSameMedal()
+    {
+        await using var context = await NewBadgeContextAsync(390, 844, false,
+            new JsonArray(new JsonObject { ["BadgeLabel"] = "S25", ["Place"] = 1 }));
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """
+                [{"Id":"season","Type":7,"Text":"slug[michael_lustgarten] season[2025] place[1] clock[PhenoAge] ageDiff[-22.1]","OccurredAt":"2026-01-16T07:41:50Z","Relevance":2}]
+                """
+        }));
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, $"/athlete/{Slug}");
+        await RevealAthleteStoryAsync(page);
+        const string href = "/history#season-2025-rank-1";
+        var year = page.Locator($"#athleteHighlights a.event-league-link[href='{href}']");
+        await Assertions.Expect(page.Locator($"#modalBadgeStrip a[href='{href}']")).ToBeVisibleAsync();
+        // A WebKit tap can activate the link without leaving focus on it.
+        await year.EvaluateAsync("link => link.addEventListener('click', () => link.blur(), { once: true })");
+        await year.TapAsync();
+        await Assertions.Expect(page.Locator("#season-2025-rank-1")).ToHaveAttributeAsync("aria-current", "location");
+        await page.GoBackAsync();
+        await Assertions.Expect(year).ToBeFocusedAsync();
+        await Assertions.Expect(year).ToBeInViewportAsync();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

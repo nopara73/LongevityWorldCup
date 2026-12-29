@@ -7,10 +7,10 @@ namespace LongevityWorldCup.Tests;
 
 // Browsing the competition as one motion: a row grows into the athlete's
 // profile and shrinks back into the row of whoever is on screen, steps slide
-// athletes in and out (also by swipe), ages count in, rows glide when the
+// athletes in and out (also by swipe), rows glide when the
 // ranking changes, and scroll and focus come back to the right row. Reduced
 // motion keeps the returns and drops every animation.
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadC)]
 public sealed class AthleteBrowseMotionBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)
@@ -23,18 +23,7 @@ public sealed class AthleteBrowseMotionBrowserTests(
     private const string Recorder =
         """
         (() => {
-            window.__motion = { animations: [], counts: [], visibility: [] };
-            const intersectionObserver = window.IntersectionObserver;
-            window.IntersectionObserver = new Proxy(intersectionObserver, {
-                construct(target, [callback, options]) {
-                    return new target((entries, observer) => {
-                        callback(entries, observer);
-                        entries.forEach(entry => window.__motion.visibility.push({
-                            id: entry.target.id, text: entry.target.textContent, visible: entry.isIntersecting
-                        }));
-                    }, options);
-                }
-            });
+            window.__motion = { animations: [], counts: [] };
             const animate = Element.prototype.animate;
             Element.prototype.animate = function (keyframes, options) {
                 const animation = animate.call(this, keyframes, options);
@@ -78,13 +67,11 @@ public sealed class AthleteBrowseMotionBrowserTests(
     {
         await using var context = await NewContextAsync(width, height, dark, reducedMotion: false);
         var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
         await NavigateToLeaderboardAsync(page, path);
         var source = path == "/" ? page.Locator(".podium-item[data-athlete-name]").First : page.Locator(Rows + ":visible").Nth(4);
         await source.ScrollIntoViewIfNeededAsync();
-        await page.EvaluateAsync("window.__motion.holdMotion = true");
-        await source.Locator("a.athlete-name").ClickAsync();
-        await WaitForProfileAsync(page);
-        await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content').getAnimations().some(a => a.playState === 'paused')");
+        await OpenWithPausedEntranceAsync(page, () => source.Locator("a.athlete-name").ClickAsync());
         await ExpectReadableProfileAsync(page);
         // Controls remain real hit targets in the intermediate frame.
         Assert.True(await page.EvaluateAsync<bool>("""
@@ -417,18 +404,21 @@ public sealed class AthleteBrowseMotionBrowserTests(
     {
         await using var context = await NewContextAsync(390, 844, false, reducedMotion);
         var page = await context.NewPageAsync();
+        if (!reducedMotion) await page.Clock.InstallAsync();
         await NavigateToLeaderboardAsync(page, "/leaderboard");
         var rows = page.Locator(Rows + ":visible");
         var next = await rows.Nth(2).Locator("a.athlete-name").GetAttributeAsync("href");
-        // Hold copies when they are created: waiting until profile readiness can
-        // miss the entire short animation on a loaded browser worker.
-        if (!reducedMotion) await page.EvaluateAsync("() => window.__motion.holdMotion = true");
-        await rows.Nth(1).Locator("a.athlete-name").TapAsync();
-        await WaitForProfileAsync(page);
-        if (!reducedMotion)
+        var link = rows.Nth(1).Locator("a.athlete-name");
+        if (reducedMotion)
         {
-            await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content').getAnimations().some(a => a.playState === 'paused')");
+            await link.TapAsync();
+            await WaitForProfileAsync(page);
         }
+        else
+        {
+            await OpenWithPausedEntranceAsync(page, () => link.TapAsync());
+        }
+
         var staleCopies = await page.EvaluateAsync<int>(
             """
             href => {
@@ -479,47 +469,21 @@ public sealed class AthleteBrowseMotionBrowserTests(
         Assert.Equal("", await page.EvaluateAsync<string>("() => document.body.style.position"));
     }
 
-    [Fact]
-    public async Task CountOverlays_PreserveSignedAndMissingValuesAndClearWhenMotionChanges()
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1440)]
+    public async Task Profile_ShowsLoadedAgesWithoutReplacingThemDuringScroll(int width)
     {
-        await using var context = await NewContextAsync(1440, 900, false, false);
+        await using var context = await NewContextAsync(width, 900, false, false);
         var page = await context.NewPageAsync();
-        await page.Clock.InstallAsync();
         await OpenWenProfileAsync(page);
         var figure = page.Locator("#ageRadarCenterBio");
         await figure.ScrollIntoViewIfNeededAsync();
-        var anyOverlay = new System.Text.RegularExpressions.Regex(".*");
-        await page.WaitForFunctionAsync("() => window.__motion.counts.some(c => c.id === 'ageRadarCenterBio')");
-        await Assertions.Expect(figure).Not.ToHaveAttributeAsync("data-lwc-count", anyOverlay);
-
-        // Synthetic values isolate formatting from the athlete calculation pipeline.
-        foreach (var value in new[] { "−5.4", "+3.2", "0.84", "—" })
-        {
-            // Begin recording with the value change in one browser task.
-            await figure.EvaluateAsync(
-                "(f, value) => { window.__motion.counts.length = 0; window.__motion.visibility.length = 0; f.textContent = value; }", value);
-            await page.WaitForFunctionAsync(
-                "value => window.__motion.visibility.some(c => c.id === 'ageRadarCenterBio' && c.text === value && c.visible)", value);
-            await Assertions.Expect(figure).Not.ToHaveAttributeAsync("data-lwc-count", anyOverlay);
-            Assert.Equal(value, await figure.InnerTextAsync());
-
-            var recordedText = await page.EvaluateAsync<string[]>(
-                "() => window.__motion.counts.filter(c => c.id === 'ageRadarCenterBio').map(c => c.text)");
-            if (value == "—") Assert.Empty(recordedText);
-            else
-            {
-                Assert.NotEmpty(recordedText);
-                Assert.All(recordedText, text => Assert.Equal(value, text));
-            }
-        }
-
-        // Hold an active overlay so only the motion preference change can clear it.
-        await GuessMyAgeBrowserTests.PauseClockAsync(page);
-        await figure.EvaluateAsync("f => { f.textContent = '28.0'; }");
-        await Assertions.Expect(figure).ToHaveAttributeAsync("data-lwc-count", anyOverlay);
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-        await Assertions.Expect(page.Locator("#detailsModal [data-lwc-count]")).ToHaveCountAsync(0);
-        Assert.Equal("28.0", await figure.InnerTextAsync());
+        await Assertions.Expect(figure).ToBeInViewportAsync();
+        await Assertions.Expect(figure).ToHaveTextAsync(new System.Text.RegularExpressions.Regex(@"biological age: \d"));
+        await page.Locator("#athlete-stats").ScrollIntoViewIfNeededAsync();
+        Assert.Empty(await page.EvaluateAsync<string[]>(
+            "() => window.__motion.counts.filter(c => c.id.startsWith('ageRadar')).map(c => c.shown + ' over ' + c.text)"));
     }
 
     [Fact]
@@ -562,6 +526,19 @@ public sealed class AthleteBrowseMotionBrowserTests(
             entry.GetProperty("id").GetString()!,
             entry.GetProperty("first").GetString()!,
             entry.GetProperty("last").GetString()!)).ToArray();
+    }
+
+    private static async Task OpenWithPausedEntranceAsync(IPage page, Func<Task> open)
+    {
+        // Locking the full board can take longer than the 1.5s window for a
+        // row entrance. Freeze time only for the input, then let the recorder
+        // pause the real animation as soon as the card starts moving.
+        await page.EvaluateAsync("window.__motion.holdMotion = true");
+        await PauseBrowserClockAsync(page);
+        await open();
+        await page.Clock.ResumeAsync();
+        await WaitForProfileAsync(page);
+        await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content').getAnimations().some(a => a.playState === 'paused')");
     }
 
     private static async Task ExpectReadableProfileAsync(IPage page)

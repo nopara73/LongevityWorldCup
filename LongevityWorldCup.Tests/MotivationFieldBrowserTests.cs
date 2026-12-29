@@ -168,6 +168,7 @@ public sealed class MotivationFieldBrowserTests(
     {
         await using var context = await CreateContextAsync(width, height);
         var (page, field) = await OpenAsync(context, application);
+        if (application) await ExpectFieldClearAsync(page, field);
         await page.EvaluateAsync("percent => document.documentElement.style.fontSize = `${percent}%`", textPercent);
         await SettleAsync(page);
         var text = string.Join('\n', Enumerable.Range(1, 20).Select(index => $"Line {index}"));

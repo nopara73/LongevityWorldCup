@@ -6,7 +6,7 @@ using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 namespace LongevityWorldCup.Tests;
 
 // On phones and tablets the folded contents stay under the site header as a bar that
-// names the section being read, fills with reading progress and opens over the document.
+// names the current section and opens over the document.
 [Collection(BrowserTestCollections.WorkloadB)]
 public sealed class DocumentationContentsBarBrowserTests(
     PlaywrightBrowserFixture browserFixture,
@@ -53,9 +53,6 @@ public sealed class DocumentationContentsBarBrowserTests(
                 if (!active || label.textContent.trim() !== active.textContent.replace(/\s+/g, ' ').trim())
                     issues.push(`the bar names "${label.textContent}" while reading "${active?.textContent}"`);
                 if (label.scrollWidth > label.clientWidth + 1 && getComputedStyle(label.firstElementChild).textOverflow !== 'ellipsis') issues.push('a long section name spills');
-                const fill = getComputedStyle(nav.querySelector('.documentation-nav-toggle'), '::after');
-                const scale = new DOMMatrixReadOnly(fill.transform).a;
-                if (fill.content === 'none' || !(scale > 0.05 && scale < 0.98)) issues.push(`reading progress is ${scale}`);
                 if (getComputedStyle(nav).boxShadow === 'none') issues.push('the stuck bar does not lift off the document');
                 return issues;
             }
@@ -143,6 +140,30 @@ public sealed class DocumentationContentsBarBrowserTests(
         Assert.Equal(previous, new Uri(page.Url).Fragment);
         await page.GoForwardAsync(new() { WaitUntil = WaitUntilState.Commit });
         Assert.Equal(current, new Uri(page.Url).Fragment);
+    }
+
+    [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
+    public async Task BackFromLeague_KeepsTabInTheRestoredRule(int width, int height)
+    {
+        var phone = width == 390;
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, HasTouch = phone, IsMobile = phone,
+            ReducedMotion = phone ? ReducedMotion.NoPreference : ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset#tracks");
+        var amateur = page.Locator("#tracks-body a[href='/league/amateur']");
+        if (phone) await amateur.Locator(".rs-emblem").TapAsync();
+        else await amateur.ClickAsync();
+        await Assertions.Expect(page).ToHaveURLAsync("/league/amateur");
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#tracks")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#tracks")).ToBeInViewportAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#tracks a")).ToBeFocusedAsync();
     }
 
     [Theory]

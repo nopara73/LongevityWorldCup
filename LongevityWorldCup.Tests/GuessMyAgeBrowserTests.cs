@@ -540,7 +540,14 @@ public sealed class GuessMyAgeBrowserTests(
             var session = await context.NewCDPSessionAsync(page);
             await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2.5 });
             var tap = await submit.EvaluateAsync<float[]>("""
-                button => {
+                async button => {
+                    // Enlarging the card can scroll the focused slider back into view.
+                    // Let its resize observer run before positioning the touch.
+                    await document.fonts.ready;
+                    await new Promise(resolve => {
+                        const observer = new ResizeObserver(() => { observer.disconnect(); resolve(); });
+                        observer.observe(button);
+                    });
                     button.scrollIntoView({ block: 'end', inline: 'center', behavior: 'instant' });
                     const r = button.getBoundingClientRect(), v = visualViewport;
                     return [r.left + r.width / 2 - v.offsetLeft, r.top + r.height / 2 - v.offsetTop];
@@ -717,7 +724,9 @@ public sealed class GuessMyAgeBrowserTests(
                         return Number.parseFloat(getComputedStyle(element).opacity);
                     };
                     const result = [duration, readAt(0), readAt(duration / 2), readAt(duration)];
-                    animation.finish();
+                    // Release the effect we paused to sample. In WebKit a finished
+                    // animation can keep the next round's buttons hidden.
+                    animation.cancel();
                     return result;
                 }
                 """);

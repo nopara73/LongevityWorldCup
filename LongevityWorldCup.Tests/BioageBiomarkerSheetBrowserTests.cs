@@ -54,8 +54,12 @@ public sealed class BioageBiomarkerSheetBrowserTests(
                     ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
                     // Chromium 159+ already excludes padding from text input clientWidth.
                     // Start at the border box for both values and units.
-                    const available = element.offsetWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+                    let available = element.offsetWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
                         - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                    if (element instanceof HTMLSelectElement && style.appearance === 'base-select') {
+                        const icon = getComputedStyle(element, '::picker-icon');
+                        available -= parseFloat(icon.width) + parseFloat(style.columnGap);
+                    }
                     return ctx.measureText(text).width <= available + 1;
                 };
                 for (const legend of document.querySelectorAll('#lwc-step-2 > fieldset > legend')) {
@@ -81,6 +85,7 @@ public sealed class BioageBiomarkerSheetBrowserTests(
                     const headerRect = header.getBoundingClientRect();
                     const markerRect = header.querySelector('.toggle-icon').getBoundingClientRect();
                     const inputRect = input.getBoundingClientRect();
+                    if (header.control !== input) issues.push(`${name}: name does not focus its value`);
                     if (inputRect.height < 40 || inputRect.width < 60) issues.push(`${name}: value field is collapsed`);
                     if (nameRect.width < 20) issues.push(`${name}: name is squeezed away`);
                     if (nameRect.left < headerRect.left - 1 || nameRect.right > headerRect.right + 1) issues.push(`${name}: name is clipped`);
@@ -105,7 +110,8 @@ public sealed class BioageBiomarkerSheetBrowserTests(
 
         // Keyboard entry runs value, unit, next value without stopping on headers.
         // Phones jump straight from value to value.
-        await page.Locator("#wbc").FocusAsync();
+        await page.Locator("label[for=wbc]").ClickAsync();
+        await Assertions.Expect(page.Locator("#wbc")).ToBeFocusedAsync();
         if (width > 600)
         {
             await page.Keyboard.PressAsync("Tab");

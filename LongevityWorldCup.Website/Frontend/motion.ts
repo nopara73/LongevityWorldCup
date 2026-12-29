@@ -128,7 +128,7 @@ interface Window {
         mutate();
 
         const duration = readToken("--lwc-motion-move", 260);
-        const easing = readEase("--lwc-ease-standard");
+        const easing = readEase("--lwc-ease-move");
         const arrivals = { duration: readToken("--lwc-motion-base", 200), easing: readEase("--lwc-ease-enter") };
         const pending: { element: HTMLElement; frames: Keyframe[]; options: KeyframeAnimationOptions }[] = [];
         let animated = 0;
@@ -148,7 +148,9 @@ interface Window {
             if (Math.abs(dy) < 1) continue;
             animated++;
             pending.push({ element,
-                frames: [{ translate: `0 ${dy}px` }, { translate: "0 0" }],
+                // Firefox can scroll again to follow a translated child. Keep
+                // the moving section out of scroll anchoring just for this glide.
+                frames: [{ translate: `0 ${dy}px`, overflowAnchor: "none" }, { translate: "0 0", overflowAnchor: "none" }],
                 options: { duration, easing, composite: "add" } });
         }
         // Finish every geometry/style read before starting animation writes.

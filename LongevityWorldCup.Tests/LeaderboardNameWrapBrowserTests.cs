@@ -5,7 +5,7 @@ using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadA)]
 public sealed class LeaderboardNameWrapBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)
@@ -35,14 +35,11 @@ public sealed class LeaderboardNameWrapBrowserTests(
     }
 
     [Theory]
-    [InlineData(320, 640, 100)]
-    [InlineData(390, 844, 200)]
-    [InlineData(320, 640, 200)]
-    [InlineData(390, 844, 100)]
-    [InlineData(390, 844, 125)]
+    [InlineData(320, 640, 100, 200)]
+    [InlineData(390, 844, 100, 125, 200)]
     [InlineData(768, 1024, 100)]
     [InlineData(1440, 900, 100)]
-    public async Task PhoneRows_KeepEveryNameWordWhole(int width, int height, int textPercent)
+    public async Task PhoneRows_KeepEveryNameWordWhole(int width, int height, params int[] textPercents)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -54,18 +51,22 @@ public sealed class LeaderboardNameWrapBrowserTests(
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textPercent}% !important; }}" });
-        await page.WaitForFunctionAsync(
-            "percent => parseFloat(getComputedStyle(document.documentElement).fontSize) >= 16 * percent / 100 - 0.5",
-            textPercent);
-        await page.EvaluateAsync("() => document.fonts.ready");
+        await Assert.AllAsync(textPercents, async percent =>
+        {
+            await page.SetRootFontSizeAsync(percent);
+            await AssertWholeWordsAsync(page, width, height, percent);
+        });
+    }
 
+    private static async Task AssertWholeWordsAsync(IPage page, int width, int height, int textPercent)
+    {
         // Three-digit ranks must also clear the change mark on tablets.
         if (width <= 768) await AssertNameGeometryAsync(page);
         var broken = await page.EvaluateAsync<string[]>(
             """
             () => {
                 const broken = [];
+                const context = document.createElement('canvas').getContext('2d');
                 const names = [...document.querySelectorAll('.leaderboard tbody tr[data-athlete-name] .athlete-name')]
                     .filter(name => name.getClientRects().length);
                 for (const name of names) {
@@ -92,8 +93,6 @@ public sealed class LeaderboardNameWrapBrowserTests(
                         ? athlete.getBoundingClientRect().width
                         : identity.getBoundingClientRect().width;
                     const style = getComputedStyle(name);
-                    const canvas = document.createElement('canvas');
-                    const context = canvas.getContext('2d');
                     context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
                     for (const part of text.matchAll(/[^\s \-\u2010]+/gu)) {
                         const lines = new Set(glyphs.slice(part.index, part.index + part[0].length)
@@ -122,7 +121,7 @@ public sealed class LeaderboardNameWrapBrowserTests(
             ReducedMotion = ReducedMotion.Reduce, HasTouch = true, IsMobile = true
         });
         const string lastResort = "AbcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-        var names = new[] { "HealthOptimisers", "EatBiohackLove", "Vishwamithra Shashishekara", "Élodie-Anne Đorđević", "山田太郎", lastResort };
+        var names = new[] { "HealthOptimisers", "EatBiohackLove", "Vishwamithra Shashishekara", "Élodie-Anne Đorđević", "山田太郎", "𝐀𝐝𝐚 Jose\u0301", lastResort };
         await RouteAthleteFixtureAsync(context, athletes =>
         {
             // A compact real-data fixture covers each spelling without duplicating
@@ -140,7 +139,13 @@ public sealed class LeaderboardNameWrapBrowserTests(
             var renderedNames = await page.Locator(".leaderboard tbody tr[data-athlete-name]:visible .athlete-name").AllTextContentsAsync();
             Assert.NotEmpty(renderedNames);
             Assert.All(renderedNames, name => Assert.Contains(name, names));
-            if (path == "/leaderboard") Assert.Contains(lastResort, renderedNames);
+            if (path == "/leaderboard")
+            {
+                Assert.Contains(lastResort, renderedNames);
+                await page.Locator("#athleteSearch").FillAsync("ada jose");
+                var name = page.Locator(".leaderboard .athlete-name:visible").Filter(new() { HasText = "𝐀𝐝𝐚" }).First;
+                await Assertions.Expect(name.Locator(".highlight")).ToHaveTextAsync(["𝐀𝐝𝐚", "Jose\u0301"]);
+            }
             await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
             await page.EvaluateAsync("async () => { await document.fonts.ready; for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); }");
             foreach (var query in new[] { "", "optim", "" })

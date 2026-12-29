@@ -164,11 +164,6 @@
             display: none !important;
         }
 
-        .phenoage-main [data-aos]:not(.aos-animate) {
-            opacity: 1;
-            transform: none;
-        }
-
         /* Visually Hidden Class for Accessibility */
         .visually-hidden {
             position: absolute !important;
@@ -271,7 +266,6 @@
             border-radius: var(--lwc-radius-lg, 12px);
             font-size: 1.5rem;
             opacity: 0;
-            transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
             position: relative;
             overflow: hidden;
         }
@@ -302,16 +296,9 @@
             color: var(--lwc-muted, #526373);
             text-align: center;
             margin-bottom: 1.5rem;
-            opacity: 0;
-            transform: translateY(4px);
             font-weight: 600;
             letter-spacing: 0;
             text-transform: uppercase;
-        }
-
-        #phenoAgeResult.show #validAgeInput > div:first-child {
-            opacity: 1;
-            transform: translateY(0);
         }
 
         /* Main age number container */
@@ -337,17 +324,9 @@
             text-shadow: none;
             line-height: 1;
             letter-spacing: 0;
-            opacity: 0;
-            transform: translateY(4px);
-            transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
             position: relative;
             z-index: 1;
             font-family: 'Roboto', sans-serif;
-        }
-
-        #phenoAgeResult.show #animatedAge {
-            opacity: 1;
-            transform: translateY(0);
         }
 
         /* Color variations based on performance */
@@ -375,15 +354,8 @@
             color: var(--lwc-muted, #526373);
             text-align: center;
             margin-top: 1rem;
-            opacity: 0;
-            transform: translateY(4px);
             font-weight: 500;
             letter-spacing: 0;
-        }
-
-        #phenoAgeResult.show #yearsText {
-            opacity: 1;
-            transform: translateY(0);
         }
 
         /* Responsive design */
@@ -438,17 +410,6 @@
 
             #yearsText {
                 font-size: 1rem;
-            }
-        }
-
-        /* Respect reduced motion preference */
-        @media (prefers-reduced-motion: reduce) {
-            #phenoAgeResult,
-            #animatedAge,
-            #validAgeInput > div:first-child,
-            #yearsText {
-                animation: none !important;
-                transition: none !important;
             }
         }
 
@@ -672,18 +633,18 @@
         <div class="lwc-steps-shell" id="lwcStepsShell">
             <!--MAIN-PROGRESS-BAR-->
             <!--SHARED-BIOAGE-RESULT-->
-            <h1 id="mainPageTitleH2" data-aos="fade" data-aos-duration="700" data-aos-delay="250">
+            <h1 id="mainPageTitleH2">
                 This is <span class="blood-sport-accent">blood</span> sport
             </h1>
-            <p id="mainInstructions" class="lab-reassurance" data-aos="fade" data-aos-duration="700" data-aos-delay="300">Calculate your <strong>biological age</strong>, known as <a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">pheno age</a>:</p>
-            <section id="phenoLabAccessPanel" class="lab-access-panel" data-aos="fade" data-aos-duration="700" data-aos-delay="325" aria-labelledby="phenoLabAccessTitle" hidden>
+            <p id="mainInstructions" class="lab-reassurance">Calculate your <strong>biological age</strong>, known as <a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">pheno age</a>:</p>
+            <section id="phenoLabAccessPanel" class="lab-access-panel" aria-labelledby="phenoLabAccessTitle" hidden>
                 <h2 id="phenoLabAccessTitle">Need the blood panel?</h2>
                 <p id="phenoLabAccessDescription">This New Zealand panel covers the biomarkers for pheno age. Created by <a href="/athlete/klaus-townsend" target="_blank" rel="noopener noreferrer">Klaus Townsend</a>.</p>
                 <a id="phenoLabAccessLink" class="lab-access-link" href="https://merch.longevityworldcup.com/product/amateur-league-test-package-new-zealand/" target="_blank" rel="noopener noreferrer">
                     Open New Zealand panel&nbsp;<i class="fas fa-external-link-alt" aria-hidden="true"></i>
                 </a>
             </section>
-            <form id="phenoAgeForm" class="bioageform" data-bioage-dates autocomplete="off" data-aos="fade" data-aos-duration="700" data-aos-delay="350">
+            <form id="phenoAgeForm" class="bioageform" data-bioage-dates autocomplete="off">
                 <div class="lwc-wizard-nav">
                     <div class="lwc-dot lwc-dot--on" id="lwcDot1" role="button" tabindex="0" aria-label="Go to Step 1"></div>
                     <div class="lwc-dot" id="lwcDot2" role="button" tabindex="0" aria-label="Go to Step 2"></div>
@@ -736,7 +697,7 @@
                             <input type="date" id="blood-draw-date" name="blood-draw-date" required aria-required="true" aria-label="Blood draw date" max="" onchange="calculateResultIfResultAlreadyCalculated()" autocomplete="off">
                             <span class="blood-draw-relative-label" aria-hidden="true" hidden></span>
                         </div>
-                        <span class="bioage-cal is-empty" aria-hidden="true"></span>
+                        <label class="bioage-cal is-empty" for="blood-draw-date" aria-hidden="true"></label>
                     </fieldset>
                     <div id="lwcStepOneActions" class="lwc-step-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body:not(.bioage-result-ready)">
                         <button type="button" id="lwcToStep2Btn" class="option-button green flow-action" aria-label="Continue to biomarkers">
@@ -759,10 +720,10 @@
                     <fieldset>
                         <legend><i class="fas fa-virus category-icon" aria-hidden="true"></i>Immune</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">
+                            <label class="biomarker-card-header" for="wbc">
                                 White blood cell count (WBC)
                                 <span class="toggle-icon" aria-hidden="true"></span>
-                            </div>
+                            </label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="wbc" name="wbc" required aria-required="true" aria-label="White blood cell count (WBC)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -776,10 +737,10 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">
+                            <label class="biomarker-card-header" for="lymphocyte">
                                 Lymphocytes
                                 <span class="toggle-icon" aria-hidden="true"></span>
-                            </div>
+                            </label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="lymphocyte" name="lymphocyte" required aria-required="true" aria-label="Lymphocytes" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -794,10 +755,10 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">
+                            <label class="biomarker-card-header" for="mcv">
                                 Mean corpuscular volume (MCV)
                                 <span class="toggle-icon" aria-hidden="true"></span>
-                            </div>
+                            </label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="mcv" name="mcv" required aria-required="true" aria-label="Mean corpuscular volume (MCV)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -810,10 +771,10 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">
+                            <label class="biomarker-card-header" for="rcdw">
                                 Red cell distribution width (RDW, RDW-CV)
                                 <span class="toggle-icon" aria-hidden="true"></span>
-                            </div>
+                            </label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="rcdw" name="rcdw" required aria-required="true" aria-label="Red cell distribution width (RDW, RDW-CV)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -829,10 +790,10 @@
                     <fieldset>
                         <legend><i class="fas fa-droplet category-icon" aria-hidden="true"></i>Liver</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">
+                            <label class="biomarker-card-header" for="albumin">
                                 Albumin
                                 <span class="toggle-icon" aria-hidden="true"></span>
-                            </div>
+                            </label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="albumin" name="albumin" required aria-required="true" aria-label="Albumin" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -846,10 +807,10 @@
                         </div>
 
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">
+                            <label class="biomarker-card-header" for="ap">
                                 Alkaline phosphatase (ALP)
                                 <span class="toggle-icon" aria-hidden="true"></span>
-                            </div>
+                            </label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="ap" name="ap" required aria-required="true" aria-label="Alkaline phosphatase (ALP)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -866,10 +827,10 @@
                     <fieldset>
                         <legend><i class="fas fa-toilet category-icon" aria-hidden="true"></i>Kidney</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">
+                            <label class="biomarker-card-header" for="creatinine">
                                 Creatinine
                                 <span class="toggle-icon" aria-hidden="true"></span>
-                            </div>
+                            </label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="creatinine" name="creatinine" required aria-required="true" aria-label="Creatinine" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -886,10 +847,10 @@
                     <fieldset>
                         <legend><i class="fas fa-fire category-icon" aria-hidden="true"></i>Metabolism</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">
+                            <label class="biomarker-card-header" for="glucose">
                                 Glucose
                                 <span class="toggle-icon" aria-hidden="true"></span>
-                            </div>
+                            </label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="glucose" name="glucose" required aria-required="true" aria-label="Glucose" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -906,10 +867,10 @@
                     <fieldset>
                         <legend><i class="fas fa-temperature-three-quarters category-icon" aria-hidden="true"></i>Inflammation</legend>
                         <div class="biomarker-card">
-                            <div class="biomarker-card-header">
+                            <label class="biomarker-card-header" for="crp">
                                 C-reactive protein (CRP)
                                 <span class="toggle-icon" aria-hidden="true"></span>
-                            </div>
+                            </label>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
                                     <input type="text" id="crp" name="crp" required aria-required="true" aria-label="C-reactive protein (CRP)" aria-describedby="crp-entry-help crp-score-note" inputmode="text" autocapitalize="none" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
@@ -936,16 +897,12 @@
                 </section>
             </form>
         </div>
-        <div id="phenoAgeResult" class="bioageform" data-aos="fade" data-aos-duration="700" data-aos-delay="400" inert aria-hidden="true">
+        <div id="phenoAgeResult" class="bioageform" inert aria-hidden="true">
             <button type="button" class="lwc-share-trigger bioage-result-share" data-lwc-share data-result-version="{{BIOAGE_RESULT_VERSION}}" data-share-url="/pheno-age" aria-label="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa fa-check lwc-share-trigger__done" aria-hidden="true"></i></button>
             <div id="validAgeInput">
                 <div data-bioage-result-context>pheno age:</div>
                 <div class="bio-age-number-container">
-                    <span class="bioage-result-value-stack">
-                        <span id="animatedAge">0</span>
-                        <span class="bioage-result-visual" data-bioage-result-visual aria-hidden="true">0.0</span>
-                        <span class="bioage-result-halo" aria-hidden="true"></span>
-                    </span>
+                    <span id="animatedAge"></span>
                 </div>
                 <div id="yearsText" data-bioage-result-difference>years</div>
                 <span class="visually-hidden" data-bioage-result-announcement role="status" aria-live="polite" aria-atomic="true"></span>
@@ -957,7 +914,7 @@
             <div id="phenoAgeRankPreview" class="bioage-rank-preview" data-bioage-result-rank hidden aria-live="polite"></div>
         </div>
 
-        <div class="options-container phenoage-result-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body.bioage-result-ready" data-aos="fade" data-aos-duration="700" data-aos-delay="450" hidden>
+        <div class="options-container phenoage-result-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body.bioage-result-ready" hidden>
             <button type="button" id="continueButton" class="option-button green flow-action" onclick="proceedToNextPage()">
                 <span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
             </button>
@@ -1010,7 +967,6 @@
 
         const bloodDrawDateInput = document.getElementById('blood-draw-date');
         const PENDING_PAYMENT_OFFER_KEY = 'pendingPaymentOffer';
-        const PHENO_LAB_GEO_CACHE_KEY = 'phenoLabGeoEligibility';
         const REQUEST_COUNTRY_CODE = '{{REQUEST_COUNTRY_CODE}}';
 
         if (isUpdate) {
@@ -1067,8 +1023,6 @@
                 return null;
             }
         }
-
-        let resumingBioageResult = false;
 
         function storePhenoResultForNextStep(biomarkerData, chronoPhenoDifference, chronoBortzDifference) {
             let serializedPaymentOffer = null;
@@ -1127,166 +1081,19 @@
             return true;
         }
 
-        function initializePhenoLabAccessGate() {
-            const panel = document.getElementById('phenoLabAccessPanel');
-            const description = document.getElementById('phenoLabAccessDescription');
-            const link = document.getElementById('phenoLabAccessLink');
-            if (!panel || !description || !link) return;
-
-            const labAccessByCountry = {
-                NZ: {
-                    href: 'https://merch.longevityworldcup.com/product/amateur-league-test-package-new-zealand/',
-                    linkLabel: 'Open New Zealand panel',
-                    descriptionHtml: 'This New Zealand panel covers the biomarkers for pheno age. Created by <a href="/athlete/klaus-townsend" target="_blank" rel="noopener noreferrer">Klaus Townsend</a>.'
-                },
-                AU: {
-                    href: 'https://merch.longevityworldcup.com/product/phenoage-league-test-package-australia/',
-                    linkLabel: 'Open Australian panel',
-                    descriptionHtml: 'This Australian panel covers the biomarkers for pheno age. Created by <a href="/athlete/klaus-townsend" target="_blank" rel="noopener noreferrer">Klaus Townsend</a>.'
-                }
-            };
-
-            function revealIfEligible(countryCode) {
-                const country = String(countryCode || '').trim().toUpperCase();
-                const config = labAccessByCountry[country];
-                const isEligible = country === 'NZ' || country === 'AU';
-
-                if (isEligible && config) {
-                    description.innerHTML = config.descriptionHtml;
-                    link.href = config.href;
-                    link.innerHTML = `${config.linkLabel}&nbsp;<i class="fas fa-external-link-alt" aria-hidden="true"></i>`;
-                    panel.hidden = false;
-                    return true;
-                }
-
-                panel.hidden = true;
-                return false;
+        window.lwcPhenoLabAccess = bioageFlow.bindLabAccess('pheno', REQUEST_COUNTRY_CODE, {
+            NZ: {
+                href: 'https://merch.longevityworldcup.com/product/amateur-league-test-package-new-zealand/',
+                linkLabel: 'Open New Zealand panel',
+                descriptionHtml: 'This New Zealand panel covers the biomarkers for pheno age. Created by <a href="/athlete/klaus-townsend" target="_blank" rel="noopener noreferrer">Klaus Townsend</a>.'
+            },
+            AU: {
+                href: 'https://merch.longevityworldcup.com/product/phenoage-league-test-package-australia/',
+                linkLabel: 'Open Australian panel',
+                descriptionHtml: 'This Australian panel covers the biomarkers for pheno age. Created by <a href="/athlete/klaus-townsend" target="_blank" rel="noopener noreferrer">Klaus Townsend</a>.'
             }
-
-            function getLocalPreviewGeo() {
-                const isLocalhost = window.location.hostname === 'localhost' ||
-                    window.location.hostname === '127.0.0.1' ||
-                    window.location.hostname === '[::1]';
-                if (!isLocalhost) return null;
-
-                const value = new URLSearchParams(window.location.search).get('labGeo');
-                const match = value && value.trim().toUpperCase().match(/^([A-Z]{2})(?:-[A-Z0-9]{2,3})?$/);
-                if (!match) return null;
-
-                return { countryCode: match[1] };
-            }
-
-            function getBrowserLocaleGeo() {
-                try {
-                    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-                    if (timeZone === 'Pacific/Auckland' || timeZone === 'Pacific/Chatham') {
-                        return { countryCode: 'NZ' };
-                    }
-                    if (timeZone && timeZone.startsWith('Australia/')) {
-                        return { countryCode: 'AU' };
-                    }
-                } catch (_) { /* ignore */ }
-
-                const languages = [];
-                try {
-                    if (Array.isArray(navigator.languages)) {
-                        languages.push(...navigator.languages);
-                    }
-                    if (navigator.language) {
-                        languages.push(navigator.language);
-                    }
-                } catch (_) { /* ignore */ }
-
-                for (const language of languages) {
-                    const match = String(language || '').trim().toUpperCase().match(/[-_]([A-Z]{2})(?:\b|$)/);
-                    if (match && (match[1] === 'NZ' || match[1] === 'AU')) {
-                        return { countryCode: match[1] };
-                    }
-                }
-
-                return null;
-            }
-
-            function readCachedEligibility() {
-                try {
-                    const raw = getLocalItem(PHENO_LAB_GEO_CACHE_KEY);
-                    if (!raw) return null;
-                    const cached = JSON.parse(raw);
-                    if (!cached || Date.now() - cached.timestamp > 24 * 60 * 60 * 1000) return null;
-                    return cached;
-                } catch (_) {
-                    return null;
-                }
-            }
-
-            function writeCachedEligibility(countryCode) {
-                try {
-                    setLocalItem(PHENO_LAB_GEO_CACHE_KEY, JSON.stringify({
-                        countryCode,
-                        timestamp: Date.now()
-                    }));
-                } catch (_) { /* ignore */ }
-            }
-
-            function fetchLabGeoWithTimeout() {
-                const timeoutMs = 3500;
-                const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-                const timer = controller
-                    ? window.setTimeout(() => controller.abort(), timeoutMs)
-                    : null;
-                return fetch('https://ipapi.co/json/', {
-                    cache: 'no-store',
-                    ...(controller ? { signal: controller.signal } : {})
-                }).finally(() => {
-                    if (timer) window.clearTimeout(timer);
-                });
-            }
-
-            const previewGeo = getLocalPreviewGeo();
-            if (previewGeo) {
-                revealIfEligible(previewGeo.countryCode);
-                return;
-            }
-
-            if (revealIfEligible(REQUEST_COUNTRY_CODE)) {
-                return;
-            }
-
-            const browserGeo = getBrowserLocaleGeo();
-            if (browserGeo) {
-                revealIfEligible(browserGeo.countryCode);
-                return;
-            }
-
-            const cached = readCachedEligibility();
-            if (cached) {
-                revealIfEligible(cached.countryCode);
-                return;
-            }
-
-            fetchLabGeoWithTimeout()
-                .then(response => response.ok ? response.json() : null)
-                .then(location => {
-                    if (!location) return;
-                    const countryCode = location.country_code || location.country || '';
-                    writeCachedEligibility(countryCode);
-                    revealIfEligible(countryCode);
-                })
-                .catch(() => {
-                    panel.hidden = true;
-                });
-        }
-
-        initializePhenoLabAccessGate();
-
-        if (typeof window !== 'undefined') {
-            window.lwcPhenoLabAccess = {
-                refresh: initializePhenoLabAccessGate,
-                clearCache: function () {
-                    removeLocalItem(PHENO_LAB_GEO_CACHE_KEY);
-                }
-            };
-        }
+        });
+        window.initializePhenoLabAccessGate = window.lwcPhenoLabAccess.refresh;
 
         function addSubmittedBiomarkerPlaceholder(placeholders, inputId, fieldNames, displayValueForUnit) {
             const latest = bioageFlow.getLatestBiomarkerValue(athlete, fieldNames, 'pheno');
@@ -1576,7 +1383,7 @@
                 updateCalculateButton();
                 resultElement.classList.add('show');
                 bioageFlow.syncBioageResultVisibility();
-                bioageFlow.animateBioageResult(resultElement, phenoAge, { instant: true });
+                bioageFlow.syncBioageResult(resultElement, phenoAge);
                 ensureCorrectInputSuggestion.style.display = 'block';
                 validAgeInput.style.display = 'none';
                 if (window.LwcBioAgeRankPreview) window.LwcBioAgeRankPreview.clear('phenoAgeRankPreview');
@@ -1587,13 +1394,9 @@
                 validAgeInput.style.display = 'block';
             }
 
-            // Present the complete result immediately; motion must never gate the next action.
-            const animatedAgeElement = document.getElementById('animatedAge');
             const yearsTextElement = document.getElementById('yearsText');
             
-            // Determine age category for color coding
             const ageDiff = phenoAge - chronologicalAgeAtTimeOfTest;
-            const ageCategory = ageDiff < -2 ? 'age-excellent' : (ageDiff < 0 ? 'age-good' : 'age-average');
             const phenoRankPreview = {
                 clock: 'pheno',
                 measurements: panel.values,
@@ -1617,9 +1420,6 @@
             bioageFlow.announceBioageResult(
                 resultElement,
                 `Your biological age is ${phenoAge.toFixed(1)} years.`);
-            animatedAgeElement.innerText = phenoAge.toFixed(1);
-            animatedAgeElement.classList.remove('age-excellent', 'age-good', 'age-average');
-            animatedAgeElement.classList.add(ageCategory);
 
             const yearsDelta = ageDiff < 0 ? `- ${Math.abs(ageDiff).toFixed(1)} ` : (ageDiff > 0 ? `+ ${ageDiff.toFixed(1)} ` : '');
             yearsTextElement.textContent = `${yearsDelta}years${ageDiff < 0 ? ' 🚀' : ''}`;
@@ -1628,8 +1428,7 @@
             document.getElementById('continueButton').classList.add('show');
             document.getElementById('continueButton').disabled = false;
             updateCalculateButton();
-            // A result the athlete returns to is already known: it stands, without counting up again.
-            bioageFlow.animateBioageResult(resultElement, phenoAge, { instant: resumingBioageResult });
+            bioageFlow.syncBioageResult(resultElement, phenoAge);
 
             isResultCalculated = true;
         }
@@ -1812,7 +1611,7 @@
         }
 
 
-        document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(function () {
+        window.LwcInitialView.run(function () {
             // Step navigation buttons
             bioageFlow.syncBiomarkerExamplePlaceholders();
 
@@ -1953,13 +1752,10 @@
                     lwcSetStep(1, { focus: false });
                 }
             }
-            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('pheno', () => {
-                resumingBioageResult = true;
-                try { calculateResult(); } finally { resumingBioageResult = false; }
-            })) return;
+            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('pheno', calculateResult)) return;
             bioageFlow.completeInitialView();
             if (isUpdate && hasSelectedAthlete) bioageFlow.resetUpdateModeScroll();
-        }));
+        });
 
         function updateModeFormInitializerUnique() {
             if (!isUpdate) return;
@@ -2173,7 +1969,7 @@
             .forEach(id => document.getElementById(id)
                 .addEventListener('change', checkMinor)
             );
-        document.addEventListener('DOMContentLoaded', checkMinor);
+        window.pageReady.then(checkMinor);
 
         function expandFieldCard(field) {
             bioageFlow.expandBiomarkerCard(field);

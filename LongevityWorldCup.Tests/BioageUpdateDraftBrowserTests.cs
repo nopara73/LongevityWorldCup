@@ -506,6 +506,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
 
         // Back from proofs returns to the result it left; the result's Back leads to the dashboard.
         await page.GetByRole(AriaRole.Button, new() { Name = "Back", Exact = true }).ClickAsync();
+        await WaitForEntryAsync(page);
         await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Back", Exact = true }).ClickAsync();
         await page.Locator($"[data-dashboard-destination='/{otherClock}-age']").ClickAsync();
@@ -844,6 +845,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
             clock => {
                 const athlete = JSON.parse(sessionStorage.selectedAthlete);
                 const draw = athlete.Biomarkers[0];
+                draw.Date = clock === 'pheno' ? '2026-6-1' : '2026-06-01T23:00:00-10:00';
                 delete draw.LymPc;
                 draw.Wbc1000cellsuL = 5;
                 draw.NeutrophilPc = 55;

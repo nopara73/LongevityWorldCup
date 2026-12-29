@@ -16,6 +16,11 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
         var published = false;
+        var submitted = new string('a', 64);
+        await page.RouteAsync("**/api/data/athletes/selected?portrait=" + submitted, route => route.FulfillAsync(new()
+        {
+            Json = published ? new[] { new { Name = "Alex North", ProfileImageId = submitted } } : []
+        }));
         await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
         {
             ContentType = "application/json",
@@ -147,6 +152,12 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         await row.EvaluateAsync("el => window.waitingLink = el");
         await search.PressSequentiallyAsync("ing");
         await Assertions.Expect(page.Locator("[data-chip-key=search]")).ToContainTextAsync("Zzx Pending");
+        await page.EmulateMediaAsync(new() { Media = Media.Print });
+        await Assertions.Expect(row).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("[data-chip-key=search]")).ToBeHiddenAsync();
+        await page.EmulateMediaAsync(new() { Media = Media.Screen });
+        await Assertions.Expect(row).ToBeVisibleAsync();
+        await Assertions.Expect(search).ToHaveValueAsync("Zzx Pending");
         Assert.True(await row.EvaluateAsync<bool>("el => el === window.waitingLink"));
         if (revise)
         {

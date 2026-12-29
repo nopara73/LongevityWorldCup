@@ -6,7 +6,12 @@
     const rail = document.querySelector('.event-pulse-rail');
     const page = calendar.closest('main');
     const wide = matchMedia('(min-width: 1280px)');
-    const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', calendar: 'gregory', timeZone: 'UTC' });
+    const dateFormat = options => new Intl.DateTimeFormat(undefined, { ...options, calendar: 'gregory', timeZone: 'UTC' });
+    const formatter = dateFormat({ dateStyle: 'full' });
+    const dayLabel = dateFormat({ weekday: 'short', month: 'short', day: 'numeric' });
+    const dayNumberLabel = new Intl.NumberFormat();
+    const monthLabel = dateFormat({ month: 'short' });
+    const railLabel = dateFormat({ month: 'long' });
     const years = document.createElement('div');
     years.className = 'event-pulse-years';
     calendar.appendChild(years);
@@ -28,6 +33,8 @@
     drop.hidden = true;
     page.appendChild(drop);
     let dropBand = null;
+    let dropWidth = window.innerWidth;
+    let leavingRail = false;
     let folding = null;
     let dropTurn = 0;
 
@@ -88,6 +95,66 @@
         return block;
     }
 
+    // The first few weeks have room for dates beside the squares.
+    // Keep all seven cells per week for focus, navigation and the rail.
+    function labelShortYear(block) {
+        const weeks = block.weeks.size;
+        const month = day => new Date(day * dayMs).getUTCMonth();
+        if (weeks > 5 || (weeks > 1 && month(block.from) !== month(block.to))) {
+            delete block.element.dataset.dated;
+            return;
+        }
+        const heading = weeks === 1 ? '' : railLabel.format(block.from * dayMs);
+        const changed = block.element.dataset.dated !== heading;
+        if (changed) block.element.dataset.dated = heading;
+        for (let day = block.from; day <= block.to; day++) {
+            const start = monday(day);
+            const cell = block.weeks.get(start).children[day - start];
+            if (!changed && cell.dataset.label) continue;
+            const date = new Date(day * dayMs);
+            cell.dataset.label = weeks === 1 ? dayLabel.format(date) : dayNumberLabel.format(date.getUTCDate());
+        }
+    }
+
+    // The card reads across, the rail down from the most recent week.
+    // Label a month at the leading edge of its run in each orientation.
+    function labelMonths(block, from, to) {
+        const months = [];
+        for (let start = monday(from); start <= to; start += 7) {
+            const week = block.weeks.get(start);
+            const end = new Date(Math.min(start + 6, to) * dayMs);
+            let run = months.at(-1);
+            if (!run || run.date.getUTCMonth() !== end.getUTCMonth()) {
+                run = { date: end, name: monthLabel.format(end), first: week, count: 0 };
+                months.push(run);
+            }
+            run.last = week;
+            run.count++;
+            delete week.dataset.month;
+            delete week.dataset.latest;
+            delete week.dataset.compact;
+        }
+        for (const { date, last } of months) last.dataset.latest = railLabel.format(date);
+
+        // Omit a short opening fragment. The newest month can borrow
+        // space from its neighbour by aligning to the right.
+        if (months.length > 1 && (months[0].count < 3 || block.weeks.size < 5)) months.shift();
+        const latest = months.at(-1);
+        const previous = months.at(-2);
+        if (latest.count < 3) {
+            if (previous) latest.count = previous.count = (previous.count + latest.count) / 2;
+            else latest.count = block.weeks.size;
+        }
+        // Narrow weeks can fit month numbers even in locales with long abbreviations.
+        // Use the same scale along the whole row.
+        const compact = months.some(({ name, count }) => count < 3.5 && name.length > 4);
+        for (const { date, name, first, count } of months) {
+            first.dataset.month = name;
+            if (compact) first.dataset.compact = dayNumberLabel.format(date.getUTCMonth() + 1);
+            first.style.setProperty('--pulse-month-weeks', count);
+        }
+    }
+
     // Midnight and backfills change the ends of a year. Keep the other weeks,
     // and any focused day in them, attached.
     function fillYear(block, first, last) {
@@ -120,6 +187,7 @@
                 else week.appendChild(replacement);
             }
         }
+        labelMonths(block, from, to);
         block.from = from;
         block.to = to;
     }
@@ -136,9 +204,11 @@
         const week = cell?.parentElement;
         if (!week || week.parentElement !== shown?.element) return;
         const vertical = wide.matches;
-        const start = vertical ? week.offsetTop : week.offsetLeft;
-        const size = vertical ? week.offsetHeight : week.offsetWidth;
         const view = vertical ? grid.clientHeight : grid.clientWidth;
+        // In a short rail the month label and the day may not fit together.
+        const dayOnly = vertical && week.offsetHeight + 6 > view;
+        const start = vertical ? week.offsetTop + (dayOnly ? cell.offsetTop : 0) : week.offsetLeft;
+        const size = vertical ? (dayOnly ? cell.offsetHeight : week.offsetHeight) : week.offsetWidth;
         const scroll = vertical ? grid.scrollTop : grid.scrollLeft;
         const end = start + size + 3;
         const next = start - 3 < scroll ? Math.max(0, start - 3) : end > scroll + view ? end - view : scroll;
@@ -169,6 +239,8 @@
     }
     placeCalendar();
     wide.addEventListener('change', () => {
+        // Let the title take its normal height before the feed picks its pinned month.
+        leavingRail = !wide.matches && calendar.contains(document.activeElement);
         if (wide.matches) closeDrop();
         placeCalendar();
     });
@@ -263,9 +335,10 @@
         drop.style.setProperty('--drop-width', `${edge.width + 2}px`);
     }
 
-    function openDrop(band, fromKeyboard) {
+    function openDrop(band, fromKeyboard, edge = band.getBoundingClientRect()) {
         if (wide.matches || calendar.hidden || !band.isConnected) return;
-        const edge = band.getBoundingClientRect();
+        const keepFocus = calendar.contains(document.activeElement);
+        dropWidth = window.innerWidth;
         dropTurn++;
         folding?.cancel();
         folding = null;
@@ -275,13 +348,13 @@
         bandButton(band)?.setAttribute('aria-expanded', 'true');
         drop.hidden = false;
         placeCalendar();
-        const day = currentCell || tabStop;
+        const day = keepFocus ? tabStop : currentCell || tabStop;
         const entry = day && entries.get(day.dataset.day);
         if (entry && blocks.get(entry.year) !== shown) show(blocks.get(entry.year));
         setTabStop(day);
         bringIntoView(day);
         if (fromKeyboard) (day || shown?.button)?.focus({ preventScroll: true });
-        if (drop.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (!keepFocus && drop.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
             drop.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 -40px 0)' }],
                 { duration: 260, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
         }
@@ -297,13 +370,14 @@
         const button = bandButton(band);
         const turn = ++dropTurn;
         button?.setAttribute('aria-expanded', 'false');
-        if (calendar.contains(document.activeElement)) button?.focus({ preventScroll: true });
+        if (!wide.matches && calendar.contains(document.activeElement)) button?.focus({ preventScroll: true });
         const finish = () => {
             if (turn !== dropTurn) return;
             folding = null;
             dropBand = null;
-            drop.hidden = true;
+            // On a move to the rail, carry the focused control out before hiding the sheet.
             placeCalendar();
+            drop.hidden = true;
         };
         if (fold && band.isConnected && drop.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
             const animation = drop.animate([{ clipPath: 'inset(0 0 -40px 0)' }, { clipPath: 'inset(0 0 100% 0)' }],
@@ -315,6 +389,11 @@
 
     // The next month takes the sheet over as it pins; with no band pinned the sheet goes home.
     function followBand(band, edge) {
+        if (leavingRail) {
+            leavingRail = false;
+            if (band && calendar.contains(document.activeElement)) openDrop(band, false, edge);
+            else revealCalendarFocus();
+        }
         if (!dropBand || folding || band === dropBand) return;
         if (!band) {
             closeDrop();
@@ -358,14 +437,28 @@
     });
     window.addEventListener('pagehide', () => closeDrop());
     window.addEventListener('popstate', () => closeDrop());
+    // The week scrolls inside the grid, but a short viewport can also clip
+    // the focused weekday or year inside the surrounding sheet.
+    function revealCalendarFocus() {
+        const active = document.activeElement;
+        if (leavingRail || !calendar.contains(active)) return;
+        if (dropBand) window.lwcKeepPanelFocusVisible?.(drop);
+        else if ((calendar.parentElement === rail) === wide.matches) {
+            active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
+    }
+    calendar.addEventListener('focusin', revealCalendarFocus);
     // Phone toolbars resize the window while scrolling; only a new width moves the bands.
-    let dropWidth = window.innerWidth;
     window.addEventListener('resize', () => {
         // A wider grid can expose a day and then hide it again in one frame.
         if (tabStop === document.activeElement) bringIntoView(tabStop);
-        if (window.innerWidth === dropWidth) return;
-        dropWidth = window.innerWidth;
-        closeDrop();
+        if (window.innerWidth !== dropWidth) {
+            dropWidth = window.innerWidth;
+            if (dropBand && !wide.matches && calendar.contains(document.activeElement)) {
+                placeDrop(dropBand.getBoundingClientRect());
+            } else closeDrop();
+        }
+        revealCalendarFocus();
     });
 
     function showLoading() {
@@ -438,6 +531,7 @@
             if (!block.latest || entry.day > block.latest.day) block.latest = entry;
         }
         entries = next;
+        for (const block of blocks.values()) labelShortYear(block);
         if (dropBand && (!dropBand.isConnected || !next.size)) closeDrop();
         calendar.toggleAttribute('hidden', !next.size);
         slot.toggleAttribute('hidden', !next.size);

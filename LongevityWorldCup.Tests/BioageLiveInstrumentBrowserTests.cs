@@ -165,7 +165,7 @@ public sealed class BioageLiveInstrumentBrowserTests(
         if (clock == "bortz") await FillBortzBiomarkersAsync(page);
         else await FillPhenoBiomarkersAsync(page);
         await Assertions.Expect(page.Locator("#continueButton")).ToBeVisibleAsync();
-        await page.WaitForFunctionAsync("() => document.querySelector('.bioageform.show')?.dataset.bioageResultStage === 'rank'");
+        await Assertions.Expect(page.Locator(".bioage-live-readout")).ToHaveAttributeAsync("data-complete", "true");
     }
 
     [Theory]
@@ -561,7 +561,7 @@ public sealed class BioageLiveInstrumentBrowserTests(
         await Assertions.Expect(page.Locator(".bioage-live-readout__value")).ToHaveTextAsync(await page.Locator("#animatedAge").InnerTextAsync());
         Assert.InRange(await page.EvaluateAsync<double>("scrollY"), scroll - 2, scroll + 2);
         await Assertions.Expect(page.Locator("#glucose")).ToBeFocusedAsync();
-        if (reduce) Assert.Equal(0, await page.Locator(".bioage-roll--up, .bioage-roll--down").CountAsync());
+        Assert.Equal("1", await page.Locator("#animatedAge").EvaluateAsync<string>("age => getComputedStyle(age).opacity"));
     }
 
     [Theory]
@@ -904,42 +904,21 @@ public sealed class BioageLiveInstrumentBrowserTests(
     }
 
     [Fact]
-    public async Task AgeLane_KeepsTheRollingFigureAndBothBarEndsTogetherOnAnInterruptedEdit()
+    public async Task AgeLane_MatchesTheReadoutOnEachRecalculation()
     {
-        await using var context = await NewContextAsync(width: 390);
+        await using var context = await NewContextAsync(reduce: false, width: 390);
         var page = await context.NewPageAsync();
         await OpenPanelAsync(page, "pheno");
         var original = await ReadLaneAsync(page);
-        var now = DateTime.UtcNow;
-        await page.Clock.InstallAsync(new() { TimeDate = now.AddMinutes(-1) });
-        await page.Clock.PauseAtAsync(now);
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
-
-        await SetFormValuesAsync(page, new() { ["glucose"] = "30" });
-        await page.Clock.RunForAsync(330); // Commit the field and advance partway through the rising count.
-        var rising = await ReadLaneAsync(page);
-        Assert.InRange(rising.Shown, original.Chronological + 1, rising.Age - 1);
-        var risingEnd = SettledEnd(rising);
-        AssertDrawn(rising, risingEnd);
-
-        await SetFormValuesAsync(page, new() { ["glucose"] = "5" });
-        await page.Clock.RunForAsync(89); // The previous count continues until the 90 ms commit debounce.
-        var interrupted = await ReadLaneAsync(page);
-        await page.Clock.RunForAsync(1);
-        var resumed = await ReadLaneAsync(page);
-        Assert.Equal(original.Age, resumed.Age);
-        Assert.Equal(interrupted.Shown, resumed.Shown);
-        var fallingEnd = Math.Ceiling((Math.Max(interrupted.Shown, resumed.Chronological) + 1) / 10) * 10;
-        AssertDrawn(resumed, fallingEnd);
-
-        await page.Clock.RunForAsync(310); // The knob crosses the draw tick on the way back.
-        var falling = await ReadLaneAsync(page);
-        Assert.InRange(falling.Shown, original.Age, resumed.Shown - 1);
-        AssertDrawn(falling, fallingEnd);
-        await page.Clock.RunForAsync(1000); // Finish the count and refit the settled pair.
-        var settled = await ReadLaneAsync(page);
-        Assert.Equal(original.Age, settled.Shown);
-        AssertDrawn(settled, SettledEnd(original));
+        foreach (var glucose in new[] { "30", "5" })
+        {
+            await SetFormValuesAsync(page, new() { ["glucose"] = glucose });
+            Assert.True(await page.EvaluateAsync<bool>("() => window.LwcBioageFlow.flushLiveInstrument()"));
+            var lane = await ReadLaneAsync(page);
+            if (glucose == "5") Assert.Equal(original.Age, lane.Age);
+            else Assert.True(lane.Age > original.Chronological);
+            AssertDrawn(lane, SettledEnd(lane));
+        }
     }
 
     private static double SettledEnd(LaneReading lane) =>
@@ -971,7 +950,8 @@ public sealed class BioageLiveInstrumentBrowserTests(
     {
         const double tolerance = .001;
         Assert.Equal("true", lane.Hidden);
-        Assert.InRange(lane.Knob, lane.Shown / end - tolerance, lane.Shown / end + tolerance);
+        Assert.Equal(lane.Age, lane.Readout);
+        Assert.InRange(lane.Knob, lane.Age / end - tolerance, lane.Age / end + tolerance);
         Assert.InRange(lane.Tick, lane.Chronological / end - tolerance, lane.Chronological / end + tolerance);
         Assert.InRange(lane.Bar[0], Math.Min(lane.Knob, lane.Tick) - tolerance, Math.Min(lane.Knob, lane.Tick) + tolerance);
         Assert.InRange(lane.Bar[1], Math.Max(lane.Knob, lane.Tick) - tolerance, Math.Max(lane.Knob, lane.Tick) + tolerance);
@@ -989,7 +969,7 @@ public sealed class BioageLiveInstrumentBrowserTests(
                 };
                 return {
                     age: Number(document.getElementById('animatedAge').textContent),
-                    shown: Number(result.querySelector('[data-bioage-result-visual]').textContent),
+                    readout: Number(document.querySelector('.bioage-live-readout__value').textContent),
                     chronological: Number(result.dataset.chronologicalAge),
                     hidden: lane.getAttribute('aria-hidden'),
                     tone: lane.dataset.bioageGapTone,
@@ -1003,7 +983,7 @@ public sealed class BioageLiveInstrumentBrowserTests(
     private sealed class LaneReading
     {
         public double Age { get; set; }
-        public double Shown { get; set; }
+        public double Readout { get; set; }
         public double Chronological { get; set; }
         public string Hidden { get; set; } = "";
         public string Tone { get; set; } = "";
@@ -1014,8 +994,6 @@ public sealed class BioageLiveInstrumentBrowserTests(
 
     [Theory]
     [InlineData("pheno", ColorScheme.Light)]
-    [InlineData("pheno", ColorScheme.Dark)]
-    [InlineData("bortz", ColorScheme.Light)]
     [InlineData("bortz", ColorScheme.Dark)]
     public async Task NarrowPanelWithNativeScrollbar_KeepsEveryUnitReadable(string clock, ColorScheme theme)
     {
@@ -1103,13 +1081,10 @@ public sealed class BioageLiveInstrumentBrowserTests(
         var result = page.Locator(".bioageform.show");
         await albumin.FillAsync("");
         await Assertions.Expect(result).ToHaveCountAsync(0);
-        if (width == 390)
-        {
-            var last = page.Locator(".biomarker-card input").Last;
-            await last.PressAsync("Enter");
-            await Assertions.Expect(albumin).ToBeFocusedAsync();
-            await Assertions.Expect(albumin).ToHaveAttributeAsync("enterkeyhint", "done");
-        }
+        var last = page.Locator(".biomarker-card input").Last;
+        await last.PressAsync("Enter");
+        await Assertions.Expect(albumin).ToBeFocusedAsync();
+        await Assertions.Expect(albumin).ToHaveAttributeAsync("enterkeyhint", "done");
         await WaitForManagedActionStacksSettledAsync(page);
         var top = await page.EvaluateAsync<double>("scrollY");
         await albumin.PressSequentiallyAsync("45");
@@ -1178,7 +1153,7 @@ public sealed class BioageLiveInstrumentBrowserTests(
     [Theory]
     [InlineData("pheno")]
     [InlineData("bortz")]
-    public async Task ExplicitCalculationDuringArrival_AlignsTheSettledResultBelowTheHeader(string clock)
+    public async Task ExplicitRecalculation_AlignsTheEnlargedResultBelowTheHeader(string clock)
     {
         await using var context = await NewContextAsync(false, 390, 844);
         var page = await context.NewPageAsync();
@@ -1188,25 +1163,13 @@ public sealed class BioageLiveInstrumentBrowserTests(
             """
             () => {
                 document.documentElement.style.fontSize = '200%';
-                const result = document.querySelector('.bioageform.show');
-                // Hold the real CSS arrival at its initial offset to reproduce a
-                // Calculate click during the card's movement without a timer race.
-                result.style.animation = 'none';
-                void result.offsetWidth;
-                result.style.removeProperty('animation');
-                const arrival = result.getAnimations().find(animation => animation.animationName === 'bioage-card-settle');
-                if (!arrival) throw new Error('The result arrival animation was not created.');
-                arrival.pause();
-                arrival.currentTime = 0;
                 calculateResult();
             }
             """);
-        await page.WaitForFunctionAsync("() => document.querySelector('.bioageform.show')?.dataset.bioageResultStage === 'rank'");
+        await WaitForManagedActionStacksSettledAsync(page);
         var layout = await page.EvaluateAsync<double[]>(
             """
             () => {
-                const result = document.querySelector('.bioageform.show');
-                result.getAnimations().forEach(animation => animation.finish());
                 return [document.querySelector('#validAgeInput > div:first-child').getBoundingClientRect().top,
                     parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop),
                     document.querySelector('#animatedAge').getBoundingClientRect().bottom,

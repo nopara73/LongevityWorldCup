@@ -45,7 +45,6 @@
     let dashboardWasShown = false;
     let dashboardStandingRun = 0;
     let dashboardRankAwaitsFocus = false;
-    let dashboardDialog: Promise<void> | null = null;
     let flow: PlayAthleteFlowApi | null = null;
     let athleteSelection: AthleteSelectionController | null = null;
     let refreshPlayStart: () => void;
@@ -577,7 +576,7 @@
         document.documentElement.classList.add('play-route-ready');
         document.body.classList.remove('play-route-hydrating');
         document.body.removeAttribute('aria-busy');
-        window.LwcInitialView.complete({ animate: panelName !== 'dashboard' });
+        window.LwcInitialView.complete();
         window.LwcFlowActionDock?.refreshNow?.();
     }
 
@@ -716,7 +715,16 @@
 
         if (panelName === 'selection') {
             const hydrated = athleteSelection.hydrateStoredAthleteSelection(activePlayPanelName === 'start');
-            const directory = athleteSelection.loadAthletes({ savedSelectionTransition: false }).catch(() => {});
+            const flags = window.installPlayAssets('playFlags').catch(() => {});
+            const directory = athleteSelection.loadAthletes({ savedSelectionTransition: false }).then(rows => {
+                if (rows.length) {
+                    window.__sharedAthletesRequest = Promise.resolve(rows);
+                    delete window.getPlayProfile;
+                    selected = null;
+                    renderRememberedCrest();
+                }
+            }, () => {});
+            void flags.then(athleteSelection.refreshAthleteFlags);
             if (activePlayPanelName !== 'dashboard' && (hydrated || athleteSelection.hasPendingSavedSelection())) {
                 // Let a quick preview settle, but never stack the list and image
                 // deadlines. A slow request can finish while the picker is usable.
@@ -780,49 +788,59 @@
             .find(command => command.dataset.dashboardDestination === destination) ?? null;
     }
 
-    async function installDashboardDialog(): Promise<void> {
-        const template = document.getElementById('playAthleteDialog');
-        if (!(template instanceof HTMLTemplateElement)) return;
-        // The picker may already have the complete roster or a request in flight.
-        // The dialog's index and its full profile must read the same snapshot.
-        const roster = requireAthleteSelection().loadAthletes({ preload: true, savedSelectionTransition: false });
-        window.__sharedAthletesRequest = roster;
-        roster.catch(() => {
-            if (window.__sharedAthletesRequest === roster) delete window.__sharedAthletesRequest;
+    // Keep a confirmed athlete separate from the directory. The profile shares
+    // this read, starting its comparison alongside the dialog on first activation.
+    const publicData = window as typeof window & {
+        initializeSharedPageData(): void;
+        fetchPublicJson<T>(path: string, options?: { force: boolean }): Promise<T>;
+    };
+    interface Selection {
+        key: string;
+        request: Promise<PlayAthlete[]>;
+        rows: PlayAthlete[];
+        profile?: Promise<PlayAthlete[]>;
+    }
+    let selected: Selection | null = null;
+
+    function readSelectedAthlete(name: string, refresh = false, portrait?: string): Promise<PlayAthlete[]> {
+        if (!refresh && window.__sharedAthletesRequest) return window.__sharedAthletesRequest;
+        const key = portrait ? 'portrait=' + encodeURIComponent(portrait) : 'name=' + encodeURIComponent(name);
+        if (!refresh && selected?.key === key) return selected.request;
+        publicData.initializeSharedPageData();
+        const request = publicData.fetchPublicJson<PlayAthlete[]>('/api/data/athletes/selected?' + key, { force: refresh });
+        selected = { key, request, rows: [] };
+        request.then(rows => {
+            if (selected?.request !== request) return;
+            selected.rows = rows;
+            window.LwcApplicationWait?.reconcile(rows);
+            window.LwcResultWait?.reconcile(rows);
+            const arrived = portrait && window.resolveRememberedAthlete(rows);
+            if (arrived) selected.key = 'name=' + encodeURIComponent(arrived.Name);
+        }, () => {
+            if (selected?.request === request) selected = null;
         });
-        const fragment = document.importNode(template.content, true);
-        const assets = Array.from(fragment.querySelectorAll('script[src], link[rel="stylesheet"]'), asset => {
-            // Keep the classic scripts in source order while fetching in parallel.
-            if (asset instanceof HTMLScriptElement) asset.async = false;
-            return new Promise<void>((resolve, reject) => {
-                asset.addEventListener('load', () => resolve(), { once: true });
-                asset.addEventListener('error', reject, { once: true });
-            });
-        });
-        template.replaceWith(fragment);
-        await Promise.all([...assets, window.athleteDialogModulesReady]);
+        return request;
     }
 
-    // A press can beat the dialog's scripts. Leave modified clicks native and
-    // replay one plain activation only if this card is still the destination.
-    function waitForDashboardDialog(event: MouseEvent): void {
-        const link = event.currentTarget;
-        if (!(link instanceof HTMLAnchorElement) || !dashboardDialog || event.defaultPrevented
-            || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        if (link.hasAttribute('aria-busy')) return;
-        link.setAttribute('aria-busy', 'true');
-        const run = playPanelPreparationRunId;
-        const cancel = (key: KeyboardEvent): void => {
-            if (key.key === 'Escape') link.removeAttribute('aria-busy');
-        };
-        window.addEventListener('keydown', cancel);
-        void dashboardDialog.catch(() => {}).then(() => {
-            window.removeEventListener('keydown', cancel);
-            const pending = link.hasAttribute('aria-busy');
-            link.removeAttribute('aria-busy');
-            if (pending && run === playPanelPreparationRunId && location.pathname === '/dashboard') link.click();
-        });
+    function savedAthlete(): PlayAthlete | null {
+        return selected ? window.resolveRememberedAthlete(selected.rows) : requireAthleteSelection().getSavedAthlete();
+    }
+
+    function dashboardAthlete(name: string, refresh: boolean): Promise<PlayAthlete[]> {
+        if (refresh) delete window.__sharedAthletesRequest;
+        const request = readSelectedAthlete(name, refresh);
+        const current = selected;
+        if (current?.request === request) {
+            window.getPlayProfile = () => {
+                if (current.profile) return current.profile;
+                const comparison = publicData.fetchPublicJson('/api/data/athlete-comparison?name=' + encodeURIComponent(name), { force: refresh });
+                current.profile = Promise.all([request, comparison]).then(([rows, context]) =>
+                    rows.filter(row => row.Name === name).map(row => ({ ...row, playComparison: context })));
+                current.profile.catch(() => { delete current.profile; });
+                return current.profile;
+            };
+        } else delete window.getPlayProfile;
+        return request;
     }
 
     function refreshDashboardStanding(): void {
@@ -832,17 +850,15 @@
         if (athlete && title) renderDashboardStanding(athlete, title, true);
     }
 
-    // The card opens the athlete's own profile in place. The rank by the name
-    // is the profile's own, from the same index, and leads to their row.
     function renderDashboardStanding(athlete: PlayAthlete, title: HTMLElement, refresh = false): void {
         const profile = document.getElementById('athleteDashboardProfile');
         if (!(profile instanceof HTMLAnchorElement)) return;
         const run = ++dashboardStandingRun;
-        const setProfile = (href: string): void => {
-            profile.href = href;
+        const setProfile = (record: PlayAthlete): void => {
+            profile.href = `/athlete/${encodeURIComponent(window.slugifyName(String(record.AthleteSlug || record.Name).replace(/_/g, '-'), true))}`;
             profile.dataset.dashboardDestination = new URL(profile.href).pathname;
         };
-        setProfile(`/athlete/${encodeURIComponent(window.slugifyName(String(athlete.AthleteSlug || athlete.Name).replace(/_/g, '-'), true))}`);
+        setProfile(athlete);
         profile.setAttribute('aria-label', `View stats of ${athlete.DisplayName?.trim() || athlete.Name}`);
         let open = title.querySelector<HTMLElement>(':scope > .play-dashboard-open');
         if (!open) {
@@ -868,15 +884,12 @@
             dashboardRankAwaitsFocus = false;
             link.remove();
         };
-        if (!dashboardDialog) {
-            profile.addEventListener('click', waitForDashboardDialog);
-            dashboardDialog = installDashboardDialog().finally(() => profile.removeEventListener('click', waitForDashboardDialog));
-        }
-        dashboardDialog.then(() => window.loadLeaderboardStanding?.(athlete.Name, refresh)).then(standing => {
+        dashboardAthlete(athlete.Name, refresh).then(roster => {
             if (run !== dashboardStandingRun || !link.isConnected) return;
-            if (standing?.profileHref) setProfile(standing.profileHref);
-            const rank = standing?.rank;
-            if (!rank) {
+            const current = roster.find(record => record.Name === athlete.Name && !record.Disqualification);
+            if (current) setProfile(current);
+            const rank = current?.CurrentPlacement;
+            if (!rank || !Number.isSafeInteger(rank) || rank < 1) {
                 dropRank();
                 return;
             }
@@ -968,6 +981,9 @@
         const panel = document.getElementById('joinTrackPanel');
         if (!panel || joinComparisonInitialized) return;
         joinComparisonInitialized = true;
+        void window.installPlayAssets('playSharing').then(() => {
+            panel.setAttribute('data-share-ready', '');
+        }).catch(() => {});
 
         panel.querySelectorAll('.play-join-biomarkers ul').forEach(list => {
             Array.from(list.children).forEach((item, index) => {
@@ -1173,7 +1189,7 @@
         const flow = requirePlayFlow();
         const crest = document.querySelector<HTMLElement>('.play-menu-crest');
         if (!crest || !athleteSelection) return;
-        const athlete = athleteSelection.getSavedAthlete();
+        const athlete = savedAthlete();
         const wait = athlete ? null : readCrestWait();
         if (athlete === crestAthlete && wait?.waitId === crestWait?.waitId) return;
         crestAthlete = athlete;
@@ -1206,7 +1222,7 @@
         if (athlete) portrait.dataset.athlete = name;
         portrait.src = source;
         portrait.decode().then(() => {
-            if (crestAthlete !== athlete || crestWait !== wait || (athlete && athleteSelection?.getSavedAthlete() !== athlete)
+            if (crestAthlete !== athlete || crestWait !== wait || (athlete && savedAthlete() !== athlete)
                 || crest.querySelector('.play-crest-portrait') || portrait.naturalWidth < 16 || portrait.naturalHeight < 16) return;
             crest.insertBefore(portrait, crest.querySelector('.play-crest-step'));
             crest.classList.add('is-remembered');
@@ -1223,7 +1239,7 @@
     // athlete" opens the picker. Until the athlete list is in, and for anyone
     // else, the picker opens as before, already showing the remembered athlete.
     function openRememberedDashboard(): void {
-        const rememberedAthlete = requireAthleteSelection().getSavedAthlete();
+        const rememberedAthlete = savedAthlete();
         // A fresh lab sheet needs an explicit choice even with a remembered face.
         if (!requirePlayFlow().getSessionItem('bioageForPlay')
             && rememberedAthlete && crestAthlete === rememberedAthlete && window.persistSelectedAthlete(rememberedAthlete)) {
@@ -1329,9 +1345,8 @@
                     }
                 }
                 renderRememberedCrest();
-                // The list decides whether a waiting applicant has arrived.
-                if ((rememberedName || crestWait) && !crestAthlete) {
-                    void requireAthleteSelection().loadAthletes({ preload: true, savedSelectionTransition: false })
+                if (getPlayPanelNameForPath() === 'start' && !crestAthlete && (rememberedName || crestWait?.profileImageId)) {
+                    void readSelectedAthlete(rememberedName, false, crestWait?.profileImageId ?? undefined)
                         .then(renderRememberedCrest, () => {});
                 }
             };

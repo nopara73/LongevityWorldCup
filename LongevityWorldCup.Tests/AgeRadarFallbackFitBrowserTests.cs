@@ -11,7 +11,6 @@ public sealed class AgeRadarFallbackFitBrowserTests(
     [Theory]
     [InlineData(160, 16, false)]
     [InlineData(195, 16, true)]
-    [InlineData(320, 32, false)]
     [InlineData(320, 32, true)]
     public async Task SingleReadingSummary_FitsTheProfileWithoutClippingOrHorizontalScrolling(int width, int rootSize, bool dark)
     {

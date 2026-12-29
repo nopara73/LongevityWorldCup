@@ -9,6 +9,7 @@
     if (!main || !controls || !toolbar || !search || !board || typeof window.matchMedia !== "function") return;
 
     const root = document.documentElement;
+    const paper = window.matchMedia("print");
     const compact = window.matchMedia("(max-width: 768px), (max-width: 932px) and (max-height: 480px) and (orientation: landscape)");
     const order = toolbar.querySelector<HTMLElement>("#leaderboardOrderPanel");
     const sidebar = board.querySelector<HTMLElement>(":scope > .sidebar");
@@ -43,7 +44,6 @@
     let measuredFont = 0;
     let measuredCompact = compact.matches;
     let layoutFrame = 0;
-    let rail: HTMLElement | null = null;
     const px = (value: string) => parseFloat(value) || 0;
     const inlineHeader = () => px(root.style.getPropertyValue("--site-visible-sticky-height")) || px(root.style.getPropertyValue("--site-sticky-height"));
     const locked = () => document.body.classList.contains("no-scroll");
@@ -79,11 +79,10 @@
             put(element, "--board-sticky-top", top);
             put(element, "--lb-deck-height", deckHeight ? deckHeight + "px" : "");
         }
-        rail ??= document.querySelector<HTMLElement>(".lb-rail");
-        put(rail, "--lb-dock-height", held ? dockHeight + "px" : "");
-        // The native desktop toolbar is inside the scrollport. Only the
-        // results below it need extra clearance when brought into view.
-        put(board, "--lb-result-clearance", !compact.matches && Number.isFinite(dockAt) ? dockHeight + "px" : "");
+        // On desktop the toolbar can cover a focused filter as well as a result.
+        const clearance = !compact.matches && Number.isFinite(dockAt) ? dockHeight + "px" : "";
+        put(board, "--lb-result-clearance", clearance);
+        put(status, "--lb-result-clearance", clearance);
         syncFocusedResult();
         put(root, "scroll-padding-top", compact.matches && held ? "calc(var(--site-sticky-height, 3.25rem) + " + dockHeight + "px)" : "");
     }
@@ -105,8 +104,17 @@
         if (awayChanged) offsets();
     }
 
+    // WebKit resets the viewport before the print media event. Keep the
+    // last board position from the existing layout and scroll-end updates.
+    let screenY = 0;
+    paper.addEventListener?.("change", event => {
+        if (!event.matches && !locked() && window.scrollY !== screenY)
+            window.scrollTo({ top: screenY, behavior: "instant" });
+    });
+
     function updateAt(y: number): void {
-        if (locked()) return;
+        if (locked() || paper.matches) return;
+        screenY = y;
         if ((compact.matches || y < deckAt) && sidebar?.classList.contains("docked-deck")) {
             sidebar.classList.remove("docked-deck");
         }
@@ -152,6 +160,8 @@
 
     function measure(): void {
         layoutFrame = 0;
+        // A hidden toolbar would replace the space reserved for it on screen.
+        if (paper.matches) return;
         // A profile locks the board in a fixed, scrolled body. Refit its
         // toolbar on rotation before measuring the return row for the fade.
         const behindProfile = document.body.classList.contains("athlete-scroll-locked");
@@ -274,6 +284,9 @@
         if (landing) return;
         landing = requestAnimationFrame(() => {
             landing = 0;
+            // Keyboard removal hands focus to a surviving chip after filtering.
+            // Jumping to the results would bury it under the dock.
+            if (document.activeElement?.matches(".leaderboard-selection-chip:focus-visible")) return;
             const y = window.scrollY;
             // Opening Sort can change the toolbar before its resize callback runs.
             // The compact toolbar still in flow needs its predicted docked height.

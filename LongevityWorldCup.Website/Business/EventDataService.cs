@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -11,6 +12,8 @@ namespace LongevityWorldCup.Website.Business;
 public record EventItem(string Id, EventType Type, string Text, DateTime OccurredAtUtc, double Relevance, bool VisibleOnWebsite)
 {
     internal string? RestorationsJson { get; init; }
+    internal bool IsAthleteMedia { get; init; }
+    internal string? MediaUrl => IsAthleteMedia ? CustomEventMarkup.GetSingleHyperlink(Text) : null;
 
     public JsonObject ToJson(AssetVersionProvider? assetVersions = null)
     {
@@ -25,6 +28,8 @@ public record EventItem(string Id, EventType Type, string Text, DateTime Occurre
         };
         if (RestorationsJson is not null)
             json["Restorations"] = JsonNode.Parse(RestorationsJson);
+        if (MediaUrl is { } source)
+            json["MediaUrl"] = source;
         if (Type == EventType.CustomEvent && Id == CompetitionRuling.MacLeod.Id.ToString("N"))
         {
             const string image = "/assets/content-images/macleod-amendment.png";
@@ -135,7 +140,7 @@ public sealed partial class EventDataService : BackgroundService
     private const double DefaultRelevanceSeasonFinalResult = 2d;
     private const double DefaultRelevanceCustomEvent = 15d;
     private const int MaxCustomEventRetries = 3;
-    private const int FailedCustomEventState = 3;
+    private enum CustomEventOutcome { Retry = 0, Processed = 1, Held = 3 }
     private const int MinimumActiveAthleteSlugCountForEventCleanup = 10;
     private static readonly TimeSpan AmateurAgeReductionGraduationCleanupWindow = TimeSpan.FromHours(2);
 
@@ -156,8 +161,8 @@ public sealed partial class EventDataService : BackgroundService
     private readonly TimeProvider _clock;
     private long? _cachedPublicRevision;
 
-    // Track failed attempts for custom events per platform: "eventId:platform" -> attempt count
-    private readonly Dictionary<string, int> _customEventRetryCount = new();
+    // An immediate attempt can be followed by a daily job on another thread.
+    private readonly ConcurrentDictionary<(string Id, string Platform), int> _customEventRetryCount = new();
 
     internal sealed class PublicFeedSnapshot(JsonArray events, IReadOnlyList<EventItem> items,
         Dictionary<string, EventItem> highlights, DateTime? nextPublicationUtc = null)
@@ -377,7 +382,6 @@ public sealed partial class EventDataService : BackgroundService
             if (stoppingToken.IsCancellationRequested) return;
             if (ClaimCustomEvent(id, processedColumn) is not { } post) continue;
             var (rawText, visibleOnWebsite) = post;
-            var retryKey = $"{id}:{processedColumn}";
 
             _log.LogInformation(
                 "Immediate custom event dispatch started for platform column {ProcessedColumn}, event {EventId}, visibleOnWebsite {VisibleOnWebsite}, textLength {TextLength}",
@@ -415,29 +419,13 @@ public sealed partial class EventDataService : BackgroundService
                 sent);
 
             if (sent)
-            {
-                FinalizeClaimedCustomEvent(processedColumn, id, succeeded: true);
-                _customEventRetryCount.Remove(retryKey);
-            }
+                ResolveCustomEventClaim(processedColumn, id, CustomEventOutcome.Processed);
             else if (terminalFailure)
-            {
-                MarkClaimedCustomEventFailed(processedColumn, id, SocialEventSkipReason.PermanentDeliveryFailure);
-                _customEventRetryCount.Remove(retryKey);
-            }
+                ResolveCustomEventClaim(processedColumn, id, CustomEventOutcome.Held, SocialEventSkipReason.PermanentDeliveryFailure);
+            else if (_customEventRetryCount.AddOrUpdate((id, processedColumn), 1, static (_, count) => count + 1) >= MaxCustomEventRetries)
+                ResolveCustomEventClaim(processedColumn, id, CustomEventOutcome.Held, SocialEventSkipReason.DeliveryRetriesExhausted);
             else
-            {
-                var attemptCount = _customEventRetryCount.GetValueOrDefault(retryKey) + 1;
-                if (attemptCount >= MaxCustomEventRetries)
-                {
-                    _customEventRetryCount.Remove(retryKey);
-                    MarkClaimedCustomEventFailed(processedColumn, id, SocialEventSkipReason.DeliveryRetriesExhausted);
-                }
-                else
-                {
-                    _customEventRetryCount[retryKey] = attemptCount;
-                    FinalizeClaimedCustomEvent(processedColumn, id, succeeded: false);
-                }
-            }
+                ResolveCustomEventClaim(processedColumn, id, CustomEventOutcome.Retry);
         }
     }
 
@@ -473,62 +461,44 @@ public sealed partial class EventDataService : BackgroundService
     public bool TryClaimPendingCustomEventForDispatch(string id, SocialPlatform platform) =>
         !string.IsNullOrWhiteSpace(id) && ClaimCustomEvent(id, GetProcessedColumn(platform)) is not null;
 
-    public void FinalizeClaimedCustomEventForDispatch(string id, SocialPlatform platform, bool succeeded)
-    {
-        FinalizeClaimedCustomEvent(GetProcessedColumn(platform), id, succeeded);
-    }
+    public void FinalizeClaimedCustomEventForDispatch(string id, SocialPlatform platform, bool succeeded) =>
+        ResolveCustomEventClaim(GetProcessedColumn(platform), id, succeeded ? CustomEventOutcome.Processed : CustomEventOutcome.Retry);
 
     public void MarkClaimedCustomEventSkippedForDispatch(string id, SocialPlatform platform, SocialEventSkipReason reason)
     {
         if (reason == SocialEventSkipReason.None)
             throw new ArgumentException("A skip reason is required.", nameof(reason));
 
-        var processedColumn = GetProcessedColumn(platform);
-        var skipReasonColumn = GetSkipReasonColumn(processedColumn);
-        if (skipReasonColumn is null)
-            return;
-
-        _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = $"UPDATE Events SET {processedColumn} = 1, {skipReasonColumn} = @reason WHERE Id = @id AND {processedColumn} = 2;";
-            cmd.Parameters.AddWithValue("@id", id);
-            cmd.Parameters.AddWithValue("@reason", reason.ToString());
-            cmd.ExecuteNonQuery();
-        });
+        ResolveCustomEventClaim(GetProcessedColumn(platform), id, CustomEventOutcome.Processed, reason);
     }
 
-    private void MarkClaimedCustomEventFailed(string processedColumn, string id, SocialEventSkipReason reason)
+    internal void HoldClaimedCustomEventForRepair(string id, SocialPlatform platform) =>
+        ResolveCustomEventClaim(GetProcessedColumn(platform), id, CustomEventOutcome.Held, SocialEventSkipReason.PermanentDeliveryFailure);
+
+    private void ResolveCustomEventClaim(string processedColumn, string id, CustomEventOutcome outcome, SocialEventSkipReason? reason = null)
     {
         var skipReasonColumn = GetSkipReasonColumn(processedColumn)
             ?? throw new ArgumentException("Unsupported platform column.", nameof(processedColumn));
-        _db.Run(sqlite =>
+        var changed = _db.RunDurable(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
-            // Keep failed delivery distinct from completed (1) and claimed (2).
-            // State 3 is held until an operator resets this destination for retry.
-            cmd.CommandText = $"UPDATE Events SET {processedColumn} = @state, {skipReasonColumn} = @reason WHERE Id = @id AND {processedColumn} = 2;";
-            cmd.Parameters.AddWithValue("@state", FailedCustomEventState);
+            // Only resolve a live claim (2). Held deliveries stay out of the
+            // queue until an operator resets that destination for repair.
+            var setReason = outcome == CustomEventOutcome.Retry ? "" : $", {skipReasonColumn} = @reason";
+            cmd.CommandText = $"UPDATE Events SET {processedColumn} = @state{setReason} WHERE Id = @id AND {processedColumn} = 2;";
+            cmd.Parameters.AddWithValue("@state", (int)outcome);
             cmd.Parameters.AddWithValue("@id", id);
-            cmd.Parameters.AddWithValue("@reason", reason.ToString());
-            cmd.ExecuteNonQuery();
-        });
-        _log.LogError("Custom event {EventId} delivery failed for {Platform}: {Reason}. Held for repair.", id, processedColumn, reason);
-    }
+            if (outcome != CustomEventOutcome.Retry)
+                cmd.Parameters.AddWithValue("@reason", (object?)reason?.ToString() ?? DBNull.Value);
+            if (cmd.ExecuteNonQuery() == 0) return false;
 
-    private void FinalizeClaimedCustomEvent(string processedColumn, string id, bool succeeded)
-    {
-        _db.RunDurable(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            var skipReasonColumn = GetSkipReasonColumn(processedColumn);
-            var clearSkipReason = succeeded && skipReasonColumn is not null ? $", {skipReasonColumn} = NULL" : "";
-            cmd.CommandText = $"UPDATE Events SET {processedColumn} = @state{clearSkipReason} WHERE Id = @id AND {processedColumn} = 2;";
-            cmd.Parameters.AddWithValue("@state", succeeded ? 1 : 0);
-            cmd.Parameters.AddWithValue("@id", id);
-            cmd.ExecuteNonQuery();
+            if (outcome != CustomEventOutcome.Retry)
+                _customEventRetryCount.TryRemove((id, processedColumn), out _);
+            return true;
         });
 
+        if (changed && outcome == CustomEventOutcome.Held)
+            _log.LogError("Custom event {EventId} delivery failed for {Platform}: {Reason}. Held for repair.", id, processedColumn, reason);
     }
 
     private void MarkPendingCustomEventsProcessedWithoutSend(string processedColumn)
@@ -1447,19 +1417,20 @@ public sealed partial class EventDataService : BackgroundService
 
     private static bool InsertCustomEvent(SqliteConnection sqlite, SqliteTransaction tx, string eventId,
         string combinedRaw, string occurredAt, double relevance, CustomEventStorageFlags storageFlags,
-        CustomEventDeliveryTargets? deliveryTargets)
+        CustomEventDeliveryTargets? deliveryTargets, string? mediaStoryId = null)
     {
         using var insertCmd = sqlite.CreateCommand();
         insertCmd.Transaction = tx;
         insertCmd.CommandText =
             """
-            INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed)
-            VALUES (@id, @type, @text, @occ, @rel, @visibleOnWebsite, @slackProcessed, @xProcessed, @threadsProcessed, @facebookProcessed)
+            INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed, MediaStoryId)
+            VALUES (@id, @type, @text, @occ, @rel, @visibleOnWebsite, @slackProcessed, @xProcessed, @threadsProcessed, @facebookProcessed, @mediaStoryId)
             ON CONFLICT(Id) DO NOTHING;
             """;
         insertCmd.Parameters.AddWithValue("@id", eventId);
         insertCmd.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
         insertCmd.Parameters.AddWithValue("@text", combinedRaw);
+        insertCmd.Parameters.AddWithValue("@mediaStoryId", (object?)mediaStoryId ?? DBNull.Value);
         insertCmd.Parameters.AddWithValue("@occ", occurredAt);
         insertCmd.Parameters.AddWithValue("@rel", relevance);
         insertCmd.Parameters.AddWithValue("@visibleOnWebsite", storageFlags.VisibleOnWebsite);
@@ -1515,7 +1486,7 @@ public sealed partial class EventDataService : BackgroundService
     }
 
     private const string SelectEventRows =
-        "SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, Restorations FROM Events";
+        "SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, Restorations, MediaStoryId FROM Events";
 
     internal EventSyndication GetSyndication()
     {
@@ -1866,7 +1837,8 @@ public sealed partial class EventDataService : BackgroundService
         var type = Enum.IsDefined(typeof(EventType), typeInt) ? (EventType)typeInt : EventType.General;
         return new EventItem(id, type, text, occurred, relevance, visibleOnWebsite)
         {
-            RestorationsJson = r.IsDBNull(6) ? null : r.GetString(6)
+            RestorationsJson = r.IsDBNull(6) ? null : r.GetString(6),
+            IsAthleteMedia = !r.IsDBNull(7)
         };
     }
 

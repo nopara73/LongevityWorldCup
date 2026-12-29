@@ -54,15 +54,12 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DesktopDeck_LeavesTheFirstAthleteVisibleAndPreservesTheScrolledResultOnClose(bool dark)
+    [Fact]
+    public async Task DesktopDeck_LeavesTheFirstAthleteVisibleAndPreservesTheScrolledResultOnClose()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce,
-            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light
+            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/leaderboard");

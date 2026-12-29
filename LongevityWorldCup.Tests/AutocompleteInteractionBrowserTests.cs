@@ -41,7 +41,11 @@ public sealed class AutocompleteInteractionBrowserTests(
             """));
         Assert.Equal("United", await input.InputValueAsync());
         Assert.Equal(0, await page.EvaluateAsync<int>("window.__autocompleteActionClicks"));
-        await input.PressAsync("Enter");
+
+        // Holding Enter after choosing a flag must not activate the form shortcut.
+        await page.Keyboard.DownAsync("Enter");
+        await page.Keyboard.DownAsync("Enter");
+        await page.Keyboard.UpAsync("Enter");
 
         Assert.Equal("United Kingdom", await input.InputValueAsync());
         Assert.Equal(0, await page.EvaluateAsync<int>("window.__autocompleteActionClicks"));
@@ -86,31 +90,51 @@ public sealed class AutocompleteInteractionBrowserTests(
     }
 
     [Theory]
-    [InlineData(390)]
-    [InlineData(1280)]
-    public async Task FlagKeyboardNavigation_KeepsTheActiveSuggestionInsideThePopup(int width)
+    [InlineData("/apply", "flag", 390, 844)]
+    [InlineData("/apply", "flag", 1280, 844)]
+    [InlineData("/edit-profile", "flagDisplayInput", 390, 400)]
+    public async Task FlagKeyboardNavigation_KeepsTheActiveSuggestionInsideThePopup(string path, string id, int width, int height)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 844 },
+            ViewportSize = new() { Width = width, Height = height },
             ReducedMotion = ReducedMotion.Reduce
         });
-        var page = await PrepareAsync(context, "/apply");
-        var input = page.Locator("#flag");
+        var page = await PrepareAsync(context, path);
+        var input = page.Locator("#" + id);
         await input.FillAsync("");
         await input.FocusAsync();
-        await page.Locator("#flag-autocomplete-list").WaitForAsync();
+        var list = page.Locator("#" + id + "-autocomplete-list");
+        await list.WaitForAsync();
+        if (width < 600)
+        {
+            // The form can scroll under the dock while the field still has focus.
+            await page.EvaluateAsync("() => window.scrollTo({ top: 0, behavior: 'instant' })");
+            Assert.True(await page.Locator(".flow-action-stack--docked > .back-button").EvaluateAsync<bool>("""
+                button => {
+                    const rect = button.getBoundingClientRect();
+                    return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+                }
+                """));
+        }
         for (var index = 0; index < 12; index++) await input.PressAsync("ArrowDown");
+        await AssertPopupFitsAsync(list);
 
         var activeId = await input.GetAttributeAsync("aria-activedescendant");
         Assert.NotNull(activeId);
         var activeBox = await page.Locator("#" + activeId).BoundingBoxAsync();
-        var listBox = await page.Locator("#flag-autocomplete-list").BoundingBoxAsync();
+        var listBox = await list.BoundingBoxAsync();
         Assert.NotNull(activeBox);
         Assert.NotNull(listBox);
         Assert.True(activeBox.Y >= listBox.Y && activeBox.Y + activeBox.Height <= listBox.Y + listBox.Height,
             "Keyboard selection moved outside the visible suggestion list.");
-        Assert.InRange(activeBox.Y, 0, 844 - activeBox.Height);
+        Assert.InRange(activeBox.Y, 0, height - activeBox.Height);
+
+        // Narrowing a deeply scrolled list must not leave the old selection's scroll range.
+        await input.FillAsync("United");
+        await Assertions.Expect(list.GetByRole(AriaRole.Option)).ToHaveCountAsync(2);
+        await Assertions.Expect(list.GetByRole(AriaRole.Option).First).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.True(await list.EvaluateAsync<bool>("el => el.scrollTop === 0 && el.scrollHeight <= el.clientHeight"));
     }
 
     [Theory]

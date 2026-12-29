@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Tools;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -92,6 +93,40 @@ public sealed class PublicRequestTimeoutTests(TestWebApplicationFactory sharedFa
             Assert.NotNull(timeout);
             Assert.Equal(PublicRequestTimeoutPolicies.ApplicationSubmission, timeout.PolicyName);
         });
+    }
+
+    [Fact]
+    public async Task Production_RequestBodyFailuresKeepTheirStatusWithoutExposingExceptionDetails()
+    {
+        await using var factory = new TestWebApplicationFactory(builder => builder.UseEnvironment("Production"));
+
+        async Task<int> PostAsync(Exception failure)
+        {
+            using var body = new InterruptedBody(failure);
+            var context = await factory.Server.SendAsync(ctx =>
+            {
+                ctx.Request.Method = HttpMethods.Post;
+                ctx.Request.Scheme = "https";
+                ctx.Request.Host = new HostString("localhost");
+                ctx.Request.Path = "/api/data/pheno-age";
+                ctx.Request.ContentType = "application/json";
+                ctx.Request.ContentLength = 100;
+                ctx.Request.Body = body;
+            });
+            Assert.Contains("no-store", context.Response.Headers.CacheControl.ToString());
+            using var reader = new StreamReader(context.Response.Body);
+            Assert.DoesNotContain(failure.Message, await reader.ReadToEndAsync());
+            return context.Response.StatusCode;
+        }
+
+        Assert.Equal(408, await PostAsync(new BadHttpRequestException("Interrupted read", 408)));
+        Assert.Equal(500, await PostAsync(new InvalidOperationException("Unexpected internal error")));
+    }
+
+    private sealed class InterruptedBody(Exception error) : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<int>(error);
     }
 
     [Fact]

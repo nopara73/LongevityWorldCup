@@ -106,6 +106,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             }
             await Assertions.Expect(page.Locator(".lmx-athlete-option")).ToHaveCountAsync(1);
             await Assertions.Expect(page.Locator(".lmx-athlete-option")).ToContainTextAsync("Second Athlete");
+            await StickyHeaderPopupBrowserTests.PositionAsync(input, 500);
+            await PhoneKeyboardTapBrowserTests.AssertAboveKeyboardAsync(input, page.Locator(".lmx-athlete-option"));
         }
         finally { releaseDirectory.TrySetResult(); }
     }

@@ -41,8 +41,43 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         if (!timeZone) await input.FillAsync("a");
         var list = page.Locator(timeZone ? "#" + id + "List" : "#lmxSignupAthlete-autocomplete-list");
         await list.GetByRole(AriaRole.Option).Nth(5).WaitForAsync();
+        // Resume keyboard navigation after scrolling the input behind the sticky header.
+        await input.EvaluateAsync("el => scrollBy({ top: el.getBoundingClientRect().top - 12, behavior: 'instant' })");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         await input.PressAsync("ArrowUp");
         await PhoneKeyboardTapBrowserTests.AssertSuggestionSurvivesResizeAsync(input, list);
+
+        await page.SetViewportSizeAsync(320, 640);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await input.FillAsync(timeZone ? "america" : "a");
+        await input.PressAsync("ArrowUp");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var active = page.Locator("#" + await input.GetAttributeAsync("aria-activedescendant"));
+        await Assertions.Expect(input).ToBeFocusedAsync();
+        Assert.True(await input.EvaluateAsync<bool>("e => e.clientWidth >= 3 * parseFloat(getComputedStyle(e).fontSize)"));
+        await Assertions.Expect(active).ToBeInViewportAsync(new() { Ratio = 1 });
+
+        // A tall result must begin at the city or athlete name when the keyboard opens.
+        await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 294);
+        Assert.True(await active.EvaluateAsync<bool>("""
+            option => {
+                const row = option.getBoundingClientRect();
+                const box = option.parentElement.getBoundingClientRect();
+                return row.top >= box.top - 1 && row.top < box.bottom;
+            }
+            """));
+        if (timeZone)
+        {
+            var top = await page.EvaluateAsync<double>("scrollY");
+            await input.PressAsync("PageDown");
+            await input.PressAsync("PageDown");
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            Assert.Equal(top, await page.EvaluateAsync<double>("scrollY"));
+            Assert.True(await active.EvaluateAsync<bool>(
+                "e => e.getBoundingClientRect().bottom <= e.parentElement.getBoundingClientRect().bottom + 1"));
+            await input.PressAsync("PageUp");
+            Assert.Equal(top, await page.EvaluateAsync<double>("scrollY"));
+        }
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(list).ToBeHiddenAsync();
         await Assertions.Expect(timeZone ? page.Locator("#" + id + "Button") : input).ToBeFocusedAsync();

@@ -399,7 +399,7 @@ const eventsPageAssets = document.currentScript.dataset;
         if(!a) return "";
         const map=lowerKeyMap(a);
         const keys=["profilepicthumb","profilepicturethumb","thumbnail","thumb","profilepic","profilepicture","profilepictureurl","image","avatar","photo","picture","profileimage","img","imageurl","pictureurl","avatarurl","imgurl","profile_img","profile_pic_url"];
-        for(const k of keys){ if(map[k]){ const v=String(a[map[k]]).trim(); if(v) return v; } }
+        for(const k of keys){ if(map[k]){ const v=String(a[map[k]] ?? "").trim(); if(v) return v; } }
         return "";
     }
     function getCurrentPlacement(a){
@@ -412,8 +412,8 @@ const eventsPageAssets = document.currentScript.dataset;
     }
 
     function athletePodcastUrl(athlete){
-        const id = athlete?.ProUpgradeStoryId;
-        return id ? `/stories#story/${encodeURIComponent(id)}` : '';
+        const url = athlete?.ProUpgradeStoryUrl;
+        return isSafeHttpUrl(url) ? url : '';
     }
 
     function extractSlugs(text){
@@ -601,7 +601,8 @@ const eventsPageAssets = document.currentScript.dataset;
             if(url){
                 const isPodcast=String(label||'').trim().toLowerCase()==='podcast';
                 const targetAttrs=isPodcast?' target="_blank" rel="noopener"':'';
-                const accessibleLabel=isPodcast?`${tip}. Open podcast`:`${tip}. Open league`;
+                const isSeason=/^S\d{2}$/i.test(String(label||'').trim());
+                const accessibleLabel=isPodcast?`${tip}. Open podcast`:isSeason?`${tip}. Open final standings`:`${tip}. Open league`;
                 return `<a class="badge-class ${familyClass} badge-clickable" href="${esc(url)}"${targetAttrs} aria-label="${esc(accessibleLabel)}" title="${esc(tip)}" style="${style}"${rarityAttr}><i class="fa ${icon}" aria-hidden="true"></i></a>`;
             }
             return `<span class="badge-class ${familyClass} badge-explained" role="button" aria-haspopup="dialog" tabindex="0" aria-label="${esc(tip)}" title="${esc(tip)}" style="${style}"${rarityAttr}><i class="fa ${icon}" aria-hidden="true"></i></span>`;
@@ -679,8 +680,10 @@ const eventsPageAssets = document.currentScript.dataset;
             const occurredAt=e[map["occurredat"]]??e[map["occurredAt"]]??e["OccurredAt"]??null;
             const relevance=Number(e[map["relevance"]]??e["Relevance"]??0);
             const artwork=e[map["artwork"]]??null;
+            const media=e[map["mediaurl"]];
             const path=e[map["articlepath"]];
-            const articlePath=type === EVENT_TYPE.CustomEvent && /^\/highlights\/[a-z0-9-]+$/.test(path) ? path : null;
+            const headlineUrl=type !== EVENT_TYPE.CustomEvent ? null
+                : isSafeHttpUrl(media) ? media : /^\/highlights\/[a-z0-9-]+$/.test(path) ? path : null;
             const restorations=e[map["restorations"]]??null;
 
             const slugTokens=extractSlugs(text).map(s=>slugifyLocal(normalizeLinkId(s)));
@@ -730,7 +733,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const eventImprovement = extractFloatToken(text, "improvement");
             const eventAgeReduction = extractFloatToken(text, "ageReduction");
 
-            return { id, type, text, occurredAt, relevance, artwork, articlePath, restorations, slugs: slugTokens, primarySlug, prevSlug, prevSlugs, isSolo, badgeBurstKey, rank, sats, milestoneCount, badgeLabel, leagueCategory, leagueValue, place, resultDate, seasonId, clockId, ageDiff, challengeKey, challengeDisplayName, checkedInDays, totalPoints, challengeDays, challengeCompleted, bioAgeFrom, bioAgeTo, previousPlace, eventCrowdAge, eventCrowdCount, eventImprovement, eventAgeReduction };
+            return { id, type, text, occurredAt, relevance, artwork, headlineUrl, restorations, slugs: slugTokens, primarySlug, prevSlug, prevSlugs, isSolo, badgeBurstKey, rank, sats, milestoneCount, badgeLabel, leagueCategory, leagueValue, place, resultDate, seasonId, clockId, ageDiff, challengeKey, challengeDisplayName, checkedInDays, totalPoints, challengeDays, challengeCompleted, bioAgeFrom, bioAgeTo, previousPlace, eventCrowdAge, eventCrowdCount, eventImprovement, eventAgeReduction };
         });
     }
 
@@ -1381,8 +1384,11 @@ const eventsPageAssets = document.currentScript.dataset;
         const { part, heading, fraction } = place;
         if (!scrollY || !part.isConnected || part.parentElement !== heading.parentElement) return false;
         const active = document.activeElement;
-        if (active !== place.active || active?.closest('dialog, [role=dialog]') ||
-            (active?.matches(':focus-visible') && !part.contains(active))) return false;
+        // A pinned story and the calendar can have different days. The calendar
+        // follows the viewport, so restoring the story won't hide its focused day.
+        if (active?.closest('dialog, [role=dialog]')) return false;
+        if (!active?.closest('.event-pulse') && (active !== place.active ||
+            (active?.matches(':focus-visible') && !part.contains(active)))) return false;
 
         // A deliberate scroll takes precedence. The browser can also
         // clamp a shorter page or keep a focused link in view.
@@ -1722,20 +1728,11 @@ const eventsPageAssets = document.currentScript.dataset;
         if (room > 0 && box.height) return { offset: box.top - top, room };
     }
 
-    // Chromium can blur the link and change the layout between pageswap
-    // and pagehide. Capture its position while the page is still visible.
-    function captureFeedFocus() {
-        const active = document.activeElement;
+    // Capture the outgoing link before the browser blurs it.
+    window.lwcReadingState?.capture('lwcEventFeeds', active => {
         const box = storyPosition(active);
         const position = box && box.offset >= 0 && box.offset <= box.room
             ? { width: innerWidth, fraction: box.offset / box.room } : null;
-        return { active, position };
-    }
-    let departingFocus;
-    window.addEventListener('pageswap', () => { departingFocus = captureFeedFocus(); });
-    window.addEventListener('pagehide', () => {
-        const { active, position } = departingFocus || captureFeedFocus();
-        departingFocus = null;
         const feeds = {};
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
             const rows = [...table.querySelectorAll('tr.main-row')];
@@ -1753,11 +1750,12 @@ const eventsPageAssets = document.currentScript.dataset;
                 } : null
             };
         });
-        if (Object.keys(feeds).length) history.replaceState({ ...history.state, lwcEventFeeds: feeds }, '');
+        return Object.keys(feeds).length ? feeds : null;
     });
-    if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward') {
+    const savedFeeds = window.lwcReadingState?.restored?.lwcEventFeeds;
+    if (savedFeeds) {
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
-            const saved = history.state?.lwcEventFeeds?.[historyFeedKey(table)];
+            const saved = savedFeeds[historyFeedKey(table)];
             if (saved?.height > 0) {
                 if (saved.focus) table._returnJump = watchFeedJump();
                 const board = table.closest('.events-board');
@@ -2250,8 +2248,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const eventHref = row => prefix + (row.isGroup || row.totalBadgeCount > 1 ? 'badges=' : 'event=') + encodeURIComponent(row.id);
         if (chapters) table._joinedRows = [];
         const timelineRows = [...table.querySelectorAll('tr.main-row')];
-        const restoredFeed = !profile && !timelineRows.length && performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
-            ? history.state?.lwcEventFeeds?.[historyFeedKey(table)] : null;
+        const restoredFeed = !profile && !timelineRows.length ? savedFeeds?.[historyFeedKey(table)] : null;
         const existingRows = new Map(timelineRows.map(row => [row.dataset.eventId, row]));
         const expandedEvents = new Set(timelineRows.filter(row => row.classList.contains('is-open')).map(row => row.dataset.eventId));
         restoredFeed?.expanded?.forEach(id => expandedEvents.add(id));
@@ -2760,6 +2757,11 @@ const eventsPageAssets = document.currentScript.dataset;
 
                 const seasonN = Number.isFinite(r.seasonId) ? r.seasonId : null;
                 const seasonText = seasonN ? String(seasonN) : "";
+                // The season leads to its final table when that table lists this place.
+                const standingsUrl = seasonN && typeof window.finalStandingsUrl === "function" ? window.finalStandingsUrl(seasonN, placeN) : null;
+                const seasonHtml = standingsUrl
+                    ? `<a href="${esc(standingsUrl)}" class="event-league-link"${openLinksInNewTab ? ` target="_blank" rel="noopener"` : linkNames ? ` target="_top"` : ``}>${esc(seasonText)}</a>`
+                    : esc(seasonText);
 
                 const clockRaw = r.clockId ? String(r.clockId).trim() : "";
                 const clockNorm = clockRaw.toLowerCase().replace(/\s+/g,"");
@@ -2774,7 +2776,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 const yearsHtml = `<strong class="age-years-accent">${esc(years)} years</strong>`;
 
                 msgHtml = seasonText
-                    ? `${nameWithRank} finished ${placeHtml} in ${esc(seasonText)} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`
+                    ? `${nameWithRank} finished ${placeHtml} in ${seasonHtml} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`
                     : `${nameWithRank} finished ${placeHtml} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`;
             } else if (r.type === EVENT_TYPE.LongevitymaxxingChallengeResult) {
                 const participantHtml = r.primarySlug
@@ -2819,14 +2821,14 @@ const eventsPageAssets = document.currentScript.dataset;
                 const titleSingle = normalizeNewlines(parts.title).replace(/\n+/g, " ").trim();
                 const hasDetails = String(parts.content || "").trim().length > 0 || isSafeHttpUrl(r.artwork?.ImageUrl);
 
-                const headline = r.articlePath
-                    ? `<a class="custom-event-headline" href="${esc(r.articlePath)}" target="_top">${esc(window.CustomEventMarkup.toPlainText(titleSingle, eventBoardMarkupOptions) || 'Longevity World Cup announcement')}</a>`
+                const headline = r.headlineUrl
+                    ? `<a class="custom-event-headline" href="${esc(r.headlineUrl)}" ${isSafeHttpUrl(r.headlineUrl) ? 'target="_blank" rel="noopener"' : 'target="_top"'}>${esc(window.CustomEventMarkup.toPlainText(titleSingle, eventBoardMarkupOptions) || 'Longevity World Cup announcement')}</a>`
                     : window.CustomEventMarkup.renderWebpageMarkup(titleSingle, eventBoardMarkupOptions);
                 msgHtml = `<span class="custom-event-title">${headline}${
                     hasDetails
                         ? `<button class="custom-event-expander" type="button" aria-expanded="false" aria-controls="${esc(detailsId)}" aria-label="Show details" title="Show details"></button>`
                         : ``
-                }${chapters && r.articlePath ? permalink(r.articlePath) : ''}</span>`;
+                }${chapters && r.headlineUrl ? permalink(r.headlineUrl) : ''}</span>`;
             } else {
                 const tokenHtml = renderTextWithSlugLinks(
                     r.text,

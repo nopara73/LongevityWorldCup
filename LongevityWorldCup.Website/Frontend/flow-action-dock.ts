@@ -1,5 +1,7 @@
 interface FlowActionDockEnsureClearOptions {
     feedback?: HTMLElement;
+    context?: Element | null;
+    stickyFooter?: HTMLElement | null;
     followingVisibleSiblingCount?: number;
     includeNextVisibleSibling?: boolean;
     margin?: number;
@@ -149,15 +151,23 @@ interface FlowActionDockApi {
         document.body.style.setProperty('--flow-input-keyboard-occlusion', occlusionValue);
     }
 
+    function needsViewportClearance(control: Element | null, layoutResized: boolean): boolean {
+        // Upload actions need clearance after a reflow without counting as
+        // editing controls when we estimate the on-screen keyboard height.
+        if (layoutResized && control instanceof HTMLButtonElement &&
+            control.matches(':focus-visible:is(.result-import > button, .flow-action-stack:has(> input[type=file]) > button)')) return true;
+        return (isKeyboardOpen || layoutResized) && isKeyboardEditingControl(control);
+    }
+
     function keepFocusedControlInVisualViewport(layoutResized: boolean): void {
-        if ((!isKeyboardOpen && !layoutResized) || !isKeyboardEditingControl(document.activeElement)) return;
+        if (!needsViewportClearance(document.activeElement, layoutResized)) return;
         if (keyboardClearFrame) window.cancelAnimationFrame(keyboardClearFrame);
 
         keyboardClearFrame = window.requestAnimationFrame(() => {
             keyboardClearFrame = 0;
             if (heldAction) return;
             const control = document.activeElement;
-            if ((!isKeyboardOpen && !layoutResized) || !isKeyboardEditingControl(control) || !isVisible(control)
+            if (!needsViewportClearance(control, layoutResized) || !isVisible(control)
                 || control.closest('[hidden], [inert], [aria-hidden="true"]')) return;
 
             const viewport = getInputViewportBounds();
@@ -587,30 +597,45 @@ interface FlowActionDockApi {
         if (!isVisible(element)) return null;
         refreshImmediately();
 
-        const dockHeight = parseFloat(getComputedStyle(document.documentElement)
+        let dockHeight = parseFloat(getComputedStyle(document.documentElement)
             .getPropertyValue('--flow-action-dock-height')) || 0;
-        if (!dockHeight && !isKeyboardOpen && !options.feedback) return null;
+        // A sticky message above the actions can wrap to several lines at text zoom.
+        const footer = options.stickyFooter;
+        if (hasLayoutBox(footer) && getComputedStyle(footer).position === 'sticky') {
+            dockHeight += footer.getBoundingClientRect().height;
+        }
+        if (!dockHeight && !isKeyboardOpen && !options.feedback && !options.context) return null;
 
         const requestedMargin = options.margin;
         const rect = getClearanceRect(element, options);
         const viewport = getInputViewportBounds();
         // Upload buttons and their feedback can live in different containers.
         // When the whole group cannot fit, keep the focused control in reach.
-        if (options.feedback && !options.feedback.hidden) {
+        if (hasLayoutBox(options.feedback)) {
             const error = options.feedback.getBoundingClientRect();
             if (error.bottom - rect.top <= viewport.height - dockHeight) {
                 rect.bottom = Math.max(rect.bottom, error.bottom);
             }
         }
         const desiredMargin = typeof requestedMargin === 'number' && Number.isFinite(requestedMargin) ? requestedMargin : 16;
+        // On a stage change, show as much of the heading or explanation
+        // as will fit around the focused control and its feedback.
+        if (hasLayoutBox(options.context)) {
+            const context = options.context.getBoundingClientRect();
+            const room = viewport.height - dockHeight - 2 * desiredMargin;
+            rect.top = Math.min(rect.top, Math.max(context.top, rect.bottom - room));
+            rect.bottom = Math.max(rect.bottom, Math.min(context.bottom, rect.top + room));
+        }
         // Keep both ends visible when a field and its counter nearly fill the viewport.
         const availableMargin = Math.max(0, (viewport.height - dockHeight - (rect.bottom - rect.top)) / 2);
         const margin = Math.min(desiredMargin, availableMargin);
         const bottomLimit = viewport.bottom - dockHeight - margin;
         const topLimit = viewport.top + margin;
         const fits = rect.bottom - rect.top <= viewport.height - dockHeight;
-        const scroll = rect.bottom > bottomLimit ? Math.ceil(rect.bottom - bottomLimit)
-            : fits && rect.top < topLimit ? Math.floor(rect.top - topLimit) : 0;
+        // Round to the same pixel from either direction, including when both
+        // edges just fit and this measurement runs again on the next frame.
+        const scroll = Math.round(rect.bottom > bottomLimit ? rect.bottom - bottomLimit
+            : fits && rect.top < topLimit ? rect.top - topLimit : 0);
         const start = window.scrollY;
         const target = Math.max(0, Math.min(start + scroll,
             document.documentElement.scrollHeight - window.innerHeight));
@@ -631,8 +656,18 @@ interface FlowActionDockApi {
 
     function ensureElementClear(element: Element | null | undefined, options: FlowActionDockEnsureClearOptions = {}): void {
         cancelDeferredElementClearance();
-        const scrollPath = scrollElementClear(element, options)
+        const start = window.scrollY;
+        let scrollPath = scrollElementClear(element, options)
             ?? { left: window.scrollX, minimumTop: window.scrollY, maximumTop: window.scrollY };
+        // The progress bar can resize the new stage's field as soon as it pins.
+        // Resolve that change before painting the newly focused field.
+        if (options.context && window.scrollY !== start && options.behavior === 'instant' && window.LwcStickyProgress) {
+            const pinned = document.documentElement.classList.contains('sticky-progress-visible');
+            window.LwcStickyProgress.refresh();
+            if (pinned !== document.documentElement.classList.contains('sticky-progress-visible')) {
+                scrollPath = scrollElementClear(element, options) ?? scrollPath;
+            }
+        }
         const focused = document.activeElement;
         // A sticky bar may appear after this scroll. Reconcile that edit once,
         // allowing our smooth scroll to advance, while yielding to a later scroll.

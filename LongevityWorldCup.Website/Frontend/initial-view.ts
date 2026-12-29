@@ -1,10 +1,11 @@
 interface InitialViewApi {
     prepare(): void;
-    complete(options?: { animate?: boolean }): void;
+    complete(): void;
     hold(): void;
     fail(): void;
     reload(): void;
-    run(initialize: () => void | Promise<void>): void;
+    cameFrom(path: string | null): boolean;
+    run(initialize: () => void | Promise<void>): Promise<void>;
 }
 
 interface Window {
@@ -15,20 +16,6 @@ interface Window {
     const documentRoot = document.documentElement;
     let deadline = 0;
     let recoveryObserver: MutationObserver | null = null;
-    let revealTimer = 0;
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const revealAnimations = new Set<Animation>();
-
-    function stopReveal(): void {
-        window.clearTimeout(revealTimer);
-        revealAnimations.forEach(animation => animation.cancel());
-        revealAnimations.clear();
-        delete documentRoot.dataset.lwcRevealed;
-    }
-
-    reducedMotion.addEventListener('change', event => {
-        if (event.matches) stopReveal();
-    });
 
     function hold(): void {
         window.clearTimeout(deadline);
@@ -38,7 +25,6 @@ interface Window {
     }
 
     function prepare(): void {
-        stopReveal();
         documentRoot.dataset.initialView = 'pending';
         document.querySelectorAll<HTMLElement>('.initial-view-main').forEach(view => {
             view.setAttribute('aria-busy', 'true');
@@ -52,31 +38,8 @@ interface Window {
         deadline = window.setTimeout(fail, 15000);
     }
 
-    // A resolved task fades in over its placeholder instead of replacing it in
-    // one frame. Input is never blocked; reduced motion skips the handover.
-    function reveal(): void {
-        stopReveal();
-        if (reducedMotion.matches) return;
-        documentRoot.dataset.lwcRevealed = '';
-        const style = getComputedStyle(documentRoot);
-        const duration = parseFloat(style.getPropertyValue('--lwc-duration-normal')) || 220;
-        const easing = style.getPropertyValue('--lwc-ease').trim() || 'ease';
-        // Animations compose over each panel's own CSS motion without restarting it.
-        document.querySelectorAll<HTMLElement>('.initial-view-main > :not(.initial-view-recovery, .play-start-panel, [hidden])').forEach(panel => {
-            const animation = panel.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration, easing });
-            if (!animation) return;
-            revealAnimations.add(animation);
-            const release = (): void => { revealAnimations.delete(animation); };
-            void animation.finished.then(release, release);
-        });
-        revealTimer = window.setTimeout(() => {
-            delete documentRoot.dataset.lwcRevealed;
-        }, duration + 80);
-    }
-
-    function complete({ animate = true }: { animate?: boolean } = {}): void {
+    function complete(): void {
         hold();
-        if (animate && documentRoot.dataset.initialView === 'pending') reveal();
         delete documentRoot.dataset.initialView;
         document.querySelectorAll<HTMLElement>('.initial-view-main').forEach(view => {
             view.setAttribute('aria-busy', 'false');
@@ -123,18 +86,23 @@ interface Window {
         });
     }
 
-    function run(initialize: () => void | Promise<void>): void {
+    async function run(initialize: () => void | Promise<void>): Promise<void> {
+        // The shared head waits for the DOM and the page's imports. Internal
+        // tools without that head already run from their own DOM listener.
+        if (window.pageReady && !await window.pageReady) {
+            // Fresh calculators have no stored content to hide at startup.
+            if (!documentRoot.hasAttribute('data-initial-view')) prepare();
+            fail();
+            return;
+        }
         document.querySelectorAll<HTMLElement>('.initial-view-main').forEach(view => {
             view.setAttribute('aria-busy', 'true');
         });
-        const onFailure = (error: unknown): void => {
+        try {
+            await initialize();
+        } catch (error) {
             console.error('Unable to initialize this view:', error);
             fail();
-        };
-        try {
-            Promise.resolve(initialize()).catch(onFailure);
-        } catch (error) {
-            onFailure(error);
         }
     }
 
@@ -144,5 +112,16 @@ interface Window {
         if (documentRoot.dataset.initialView === 'failed') fail();
     }, { once: true });
 
-    window.LwcInitialView = { prepare, complete, hold, fail, reload, run };
+    // A loading view can return immediately to its actual source. Use only
+    // same-origin history, never a saved address as a new destination.
+    function cameFrom(path: string | null): boolean {
+        if (!path?.startsWith('/')) return false;
+        const navigation = window.navigation;
+        const previous = navigation?.entries().find(entry =>
+            entry.index === (navigation.currentEntry?.index ?? 0) - 1);
+        const url = navigation ? previous?.url : history.length > 1 ? document.referrer : '';
+        return url === location.origin + path;
+    }
+
+    window.LwcInitialView = { prepare, complete, hold, fail, reload, cameFrom, run };
 })();

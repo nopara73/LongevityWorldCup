@@ -772,6 +772,7 @@ public sealed class GuessMyAgeStageBrowserTests(
         if (width == 320) await entry.TapAsync();
         await page.Keyboard.TypeAsync("37");
         await page.Keyboard.PressAsync("ArrowLeft");
+        if (width == 320) await PhoneKeyboardTapBrowserTests.AssertAboveKeyboardAsync(entry);
         await page.SetViewportSizeAsync(width, shortHeight);
         await Assertions.Expect(entry).ToBeFocusedAsync();
         await Assertions.Expect(entry).ToBeInViewportAsync(new() { Ratio = 1 });
@@ -971,17 +972,13 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Theory]
-    [InlineData(1920, 1080)]
-    [InlineData(1440, 900)]
-    [InlineData(1366, 768)]
-    [InlineData(1280, 720)]
-    [InlineData(1024, 768)]
-    [InlineData(768, 1024)]
-    [InlineData(390, 844)]
-    [InlineData(320, 640)]
-    public async Task GuessStage_FitsTheWholeGameInsideTheDialog(int width, int height)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GuessStage_FitsTheWholeGameInsideTheDialog(bool phone)
     {
-        var phone = width < 600;
+        (int Width, int Height)[] sizes = phone
+            ? [(390, 844), (320, 640)]
+            : [(1920, 1080), (1440, 900), (1366, 768), (1280, 720), (1024, 768), (768, 1024)];
         await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
         {
             BaseURL = App.BaseAddress.ToString(),
@@ -989,7 +986,7 @@ public sealed class GuessMyAgeStageBrowserTests(
             ReducedMotion = ReducedMotion.Reduce,
             IsMobile = phone,
             HasTouch = phone,
-            ViewportSize = new ViewportSize { Width = width, Height = height }
+            ViewportSize = new() { Width = sizes[0].Width, Height = sizes[0].Height }
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
@@ -998,6 +995,15 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageA, slug = "stage-fit-test", showSkipAll = true });
         await page.WaitForFunctionAsync("() => document.getElementById('gmaRange')?.getBoundingClientRect().width > 0");
 
+        await Assert.AllAsync(sizes, async size =>
+        {
+            await page.SetViewportSizeAndWaitForLayoutAsync(size.Width, size.Height);
+            await AssertStageFitsAsync(page);
+        });
+    }
+
+    private static async Task AssertStageFitsAsync(IPage page)
+    {
         var stage = await page.EvaluateAsync<JsonElement>(
             """
             () => {

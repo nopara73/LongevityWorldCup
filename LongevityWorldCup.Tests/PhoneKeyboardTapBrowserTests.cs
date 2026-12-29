@@ -28,6 +28,17 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
         await Assertions.Expect(input).ToBeFocusedAsync();
         for (var i = 0; i < 15; i++) await page.Keyboard.PressAsync("ArrowDown");
         await AssertSuggestionSurvivesResizeAsync(input, page.Locator("#athleteFinderList"));
+
+        // Reflow multi-line names back to one line while the highlight is deep in the directory.
+        await page.SetViewportSizeAsync(320, 640);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        for (var i = 0; i < 15; i++) await page.Keyboard.PressAsync("ArrowDown");
+        var active = page.Locator("#" + await input.GetAttributeAsync("aria-activedescendant"));
+        await page.SetViewportSizeAsync(844, 390);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(input).ToBeFocusedAsync();
+        await Assertions.Expect(active).ToBeInViewportAsync(new() { Ratio = 1 });
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(opener).ToBeFocusedAsync();
     }
@@ -60,14 +71,14 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
         await Assertions.Expect(list.Locator($"[id='{next}']")).ToBeInViewportAsync(new() { Ratio = 0.99f });
     }
 
-    internal static async Task AssertAboveKeyboardAsync(ILocator input, ILocator option)
+    internal static async Task AssertAboveKeyboardAsync(ILocator input, ILocator? option = null, int height = 310)
     {
         // A soft keyboard can leave both the layout viewport and vh unchanged.
         var page = input.Page;
-        await SetKeyboardViewportAsync(page, 310);
+        await SetKeyboardViewportAsync(page, height);
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         await Assertions.Expect(input).ToBeFocusedAsync();
-        foreach (var item in new[] { input, option })
+        foreach (var item in option is null ? new[] { input } : new[] { input, option })
         {
             await Assertions.Expect(item).ToBeInViewportAsync(new() { Ratio = 0.99f });
             Assert.True(await item.EvaluateAsync<bool>("""
@@ -266,6 +277,29 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Theory]
+    [InlineData("/", "emailInput")]
+    [InlineData("/unsubscribe", "email")]
+    public async Task NewsletterAddress_StaysVisibleWhenTheKeyboardOpens(string path, string id)
+    {
+        await using var context = await PhoneAsync();
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, path);
+        var input = page.Locator("#" + id);
+        await input.FillAsync("reader@example.test");
+        await PositionAsync(input, 540);
+        var label = page.Locator($"label[for='{id}']");
+        await AssertAboveKeyboardAsync(input, label);
+
+        // The footer can reach the end of the scroll range before the address clears a tablet keyboard.
+        await page.SetViewportSizeAsync(768, 1024);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var height = await page.EvaluateAsync<int>("document.documentElement.scrollHeight");
+        await AssertAboveKeyboardAsync(input, label, height: 512);
+        Assert.Equal(height, await page.EvaluateAsync<int>("document.documentElement.scrollHeight"));
+        await Assertions.Expect(input).ToHaveValueAsync("reader@example.test");
+    }
+
+    [Theory]
     [InlineData("/athlete/patrick-ruff?guessmyage=1", "#gmaEntry", "42", ".gma-btn--primary")]
     [InlineData("/", "#emailInput", "reader@example.test", ".enhanced-subscribe-btn")]
     public async Task FormAction_ReceivesTheTapAsKeyboardCloses(string path, string field, string text, string action)
@@ -275,6 +309,7 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
         await NavigateAndSettleAsync(page, path);
         var input = page.Locator(field);
         await input.FillAsync(text);
+        if (field == "#gmaEntry") await AssertAboveKeyboardAsync(input, page.Locator(action), height: 422);
         await page.SetViewportSizeAsync(390, 440);
         if (path == "/") await PositionAsync(input, 180);
         await ExpectClickAcrossResizeAsync(page.Locator(action));
@@ -297,6 +332,17 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
 
     // A locator tap would wait for stability and hit the new position. Split a native
     // touch so that both hit testing and activation must agree at the original point.
+    // A leaderboard row's name link is stretched over its row, so a finger on
+    // the rank lands on that link and the board finds the rank beneath it.
+    private const string ReachesPoint = """
+        (el, p) => {
+            const [top, ...below] = document.elementsFromPoint(p.x, p.y);
+            if (el.contains(top ?? null)) return true;
+            const link = top?.closest('.leaderboard tbody tr a.athlete-name');
+            return !!link && link.closest('tr').contains(el) && el.contains(below.find(e => !link.contains(e)) ?? null);
+        }
+        """;
+
     internal static Task TapAcrossResizeAsync(ILocator button, int to = 844,
         bool nearBottomEdge = false, bool visualOnly = false, bool cancel = false, float? topInset = null)
         => TapDuringUpdateAsync(button, () => visualOnly
@@ -313,17 +359,17 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
         var x = box.X + box.Width / 2;
         var y = box.Y + (topInset ?? (nearBottomEdge ? box.Height - 3 : box.Height / 2));
         Assert.InRange(y, 0, Math.Min(await page.EvaluateAsync<int>("visualViewport.height"), to));
-        Assert.True(await button.EvaluateAsync<bool>("(el, p) => el.contains(document.elementFromPoint(p.x, p.y))", new { x, y }));
+        Assert.True(await button.EvaluateAsync<bool>($"(el, p) => ({ReachesPoint})(el, p)", new { x, y }));
         var cdp = await page.Context.NewCDPSessionAsync(page);
         await cdp.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object>
         {
             ["type"] = "touchStart", ["touchPoints"] = new[] { new { x, y, id = 1 } }
         });
         await update();
-        var held = await button.EvaluateAsync<bool>("""
+        var held = await button.EvaluateAsync<bool>($$"""
             async (el, p) => {
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                const onTarget = () => el.contains(document.elementFromPoint(p.x, p.y));
+                const onTarget = () => ({{ReachesPoint}})(el, p);
                 if (!onTarget()) return false;
                 // Growing the portrait can move the row after the first resize frame.
                 const panel = document.querySelector('.play-athlete-panel');

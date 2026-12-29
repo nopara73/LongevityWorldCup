@@ -152,8 +152,8 @@ declare global {
 
     var athletePlaceholderImage = document.querySelector<HTMLMetaElement>('meta[name="lwc-athlete-placeholder"]')?.content
         || '/assets/content-images/play-athlete-placeholder.webp';
-    var sharedAthletesPromise: Promise<unknown[]> | null = null;
     var targetRenderTokens = new Map<string, number>();
+    const shownPreviews = new WeakMap<HTMLElement, string>();
 
     function advanceTargetRenderToken(targetId: string): number {
         var nextToken = (targetRenderTokens.get(targetId) || 0) + 1;
@@ -165,37 +165,22 @@ declare global {
         return targetRenderTokens.get(targetId) === token;
     }
 
-    function getSharedAthletes(): Promise<unknown[]> {
-        var sharedLoader = Reflect.get(window, 'getSharedAthletes');
-        if (typeof sharedLoader === 'function') {
-            const loaded: unknown = Reflect.apply(sharedLoader, window, []);
-            return Promise.resolve(loaded).then(function (payload: unknown) {
-                if (!Array.isArray(payload)) throw new TypeError('Athlete response was not an array.');
-                return payload;
-            });
-        }
-        if (!sharedAthletesPromise) {
-            sharedAthletesPromise = fetch('/api/data/athletes', {
-                cache: 'no-store',
-                headers: { accept: 'application/json' }
-            })
-                .then(function (response) {
-                    return response.ok ? response.json() : Promise.reject(response.status);
-                })
-                .then(function (payload: unknown) {
-                    if (!Array.isArray(payload)) throw new TypeError('Athlete response was not an array.');
-                    return payload;
-                })
-                .catch(function (error) {
-                    sharedAthletesPromise = null;
-                    throw error;
-                });
-        }
-        return sharedAthletesPromise;
+    async function getSharedAthletes(refresh = false): Promise<unknown[]> {
+        // The calculator does not prefetch the directory. Keep its first read
+        // fresh, then let later renders share the same request and its retries.
+        const directory: Window & {
+            initializeSharedPageData?(): void;
+            getSharedAthletes?(refresh?: boolean): Promise<unknown>;
+        } = window;
+        const firstRead = !directory.getSharedAthletes;
+        if (firstRead) directory.initializeSharedPageData?.();
+        const payload = await directory.getSharedAthletes?.(firstRead || refresh);
+        if (!Array.isArray(payload)) throw new TypeError('Athlete response was not an array.');
+        return payload;
     }
 
     function isCompletePhenoBiomarkerSet(set: unknown): set is PhenoBiomarkerSet {
-        if (!isObject(set) || !Reflect.get(set, 'Date')) return false;
+        if (!isObject(set) || !getOptionalString(set, 'Date')) return false;
         return hasFiniteProperties(set, phenoKeys) && Number(Reflect.get(set, 'CrpMgL')) > 0;
     }
 
@@ -203,11 +188,12 @@ declare global {
         return isCompletePhenoBiomarkerSet(set) && hasFiniteProperties(set, extraKeys);
     }
 
-    function ageAtLabDate(dob: Date, value: string): number {
+    function ageAtLabDate(dob: Date, day: string): number {
         // A lab result has a calendar day. The shared age calculator reads
         // local date fields, so give it the same day shown on the standings.
-        const timestamp = new Date(value);
-        const date = new Date(timestamp.getUTCFullYear(), timestamp.getUTCMonth(), timestamp.getUTCDate());
+        const date = new Date(day + 'T00:00:00');
+        // Skip a bad historical panel without rejecting the entire field.
+        if (!Number.isFinite(dob.getTime()) || date < dob) return NaN;
         var sharedCalculator = Reflect.get(window, 'calculateAgeAtDate');
         if (typeof sharedCalculator === 'function') {
             return (sharedCalculator as (dob: Date, date: Date) => number).call(window, dob, date);
@@ -227,13 +213,13 @@ declare global {
             : athlete && typeof athlete.Name === 'string' ? athlete.Name : '';
     }
 
-    function mapAthlete(value: unknown): RankRow | null {
+    function mapAthlete(value: unknown, clock: BioageRankClock | 'both'): RankRow | null {
         var athlete = toAthleteSource(value);
         if (!athlete) return null;
         var dob = new Date(athlete.DateOfBirth.Year, athlete.DateOfBirth.Month - 1, athlete.DateOfBirth.Day);
         var displayName = getDisplayName(athlete);
-        var phenoSummary = getPhenoSummary(athlete, dob);
-        var bortzSummary = getBortzSummary(athlete, dob);
+        const phenoSummary = clock === 'bortz' ? null : getPhenoSummary(athlete, dob);
+        const bortzSummary = clock === 'pheno' ? null : getBortzSummary(athlete, dob);
 
         if (!phenoSummary && !bortzSummary) return null;
 
@@ -314,13 +300,15 @@ declare global {
         let best: { ageReduction: number; draw: T } | null = null;
         for (const draw of athlete.Biomarkers) {
             if (!complete(draw)) continue;
-            const age = ageAtLabDate(dob, draw.Date);
+            const day = window.biomarkerTestDay(draw.Date);
+            if (!day) continue;
+            const age = ageAtLabDate(dob, day);
             if (!Number.isFinite(age)) continue;
             const ageReduction = calculate(draw, age) - age;
             if (!Number.isFinite(ageReduction)) continue;
             if (!best || ageReduction < best.ageReduction ||
-                (ageReduction === best.ageReduction && draw.Date < best.draw.Date)) {
-                best = { ageReduction, draw };
+                (ageReduction === best.ageReduction && day < best.draw.Date)) {
+                best = { ageReduction, draw: day === draw.Date ? draw : { ...draw, Date: day } };
             }
         }
         return best;
@@ -360,20 +348,25 @@ declare global {
         gap: number;
     }
 
+    function isUpdatingAthlete(row: RankRow, owner: BioageRankPreviewOptions['updating']): boolean {
+        if (!owner) return false;
+        const slug = typeof owner.AthleteSlug === 'string' && owner.AthleteSlug.trim();
+        return slug
+            ? slug.toLowerCase().replace(/-/g, '_') === row.slug?.trim().toLowerCase().replace(/-/g, '_')
+            : owner.Name === row.name;
+    }
+
     function closestBloodwork(rows: RankRow[], clock: BioageRankClock, options: BioageRankPreviewOptions) {
         const measurements = options.measurements;
         const keys = clock === 'pheno' ? phenoKeys : bortzKeys;
         if (!measurements || !hasFiniteProperties(measurements, keys)) return null;
 
         // Use published places, before inserting You. An update must never match its owner.
-        const owner = options.updating;
-        const field = rows.filter(row => !row.isYou).slice(0, 100);
+        const field = rows.slice(0, 100);
         const candidates = field.flatMap((row, index) => {
             const draw: Partial<BortzBiomarkerSet> | undefined = clock === 'pheno' ? row.phenoDraw : row.bortzDraw;
             if (!row.slug || !row.displayName || !draw?.Date) return [];
-            if (owner && (typeof owner.AthleteSlug === 'string' && owner.AthleteSlug
-                ? owner.AthleteSlug.replace(/_/g, '-') === row.slug.replace(/_/g, '-')
-                : owner.Name === row.name)) return [];
+            if (isUpdatingAthlete(row, options.updating)) return [];
             return [{ row, draw, rank: index + 1 }];
         });
         if (candidates.length < 2) return null;
@@ -544,7 +537,7 @@ declare global {
                 var profileSlug = String(row.slug).trim().replace(/_/g, '-');
                 nameHtml = '<a href="/athlete/' + encodeURIComponent(profileSlug) + '">' + nameHtml + '</a>';
             }
-            html += '<div class="bioage-rank-row' + (isYou ? ' current' : '') + '" style="--rank-row-offset:' + (i - youIndex) + '">' +
+            html += '<div class="bioage-rank-row' + (isYou ? ' current' : '') + '">' +
                 '<span class="bioage-rank-row-place">#' + (i + 1) + '</span>' +
                 buildAvatar(row) +
                 '<span class="bioage-rank-row-name">' + nameHtml + '</span>' +
@@ -563,7 +556,7 @@ declare global {
                 avatar.classList.add('bioage-rank-row-avatar-fallback');
                 avatar.textContent = initialsFromName(name);
             };
-            image.addEventListener('error', showInitials, { once: true });
+            image.onerror = showInitials;
             if (image.complete && image.naturalWidth === 0) showInitials();
         });
     }
@@ -653,11 +646,12 @@ declare global {
         if (!flags || !handoff || (clock !== 'pheno' && clock !== 'bortz')) return;
         // Rebuild from the exact lab panel being submitted. The stored differences
         // are rounded for display and can reverse two closely spaced teams.
+        const clocks = clock === 'bortz' ? 'both' : 'pheno';
         let entrant: RankRow | null;
-        try { entrant = mapAthlete(JSON.parse(handoff)); }
+        try { entrant = mapAthlete(JSON.parse(handoff), clocks); }
         catch { return; }
         if (!entrant || !Number.isFinite(getReduction(entrant, clock))) return;
-        const rows = athletes.map(mapAthlete).filter((row): row is RankRow => row !== null);
+        const rows = athletes.map(value => mapAthlete(value, clocks)).filter((row): row is RankRow => row !== null);
         if (!rows.length) return;
         const names = new Map(options.map(option => [option.key, option.name]));
         let lastFlag: string | undefined;
@@ -728,24 +722,12 @@ declare global {
         var bars = bins.map(function (count, index) {
             var height = count ? Math.max(8, Math.round(count / tallest * 100)) : 0;
             var state = index < youBin ? 'ahead' : index === youBin ? 'you' : 'behind';
-            return '<span class="bioage-rank-bin bioage-rank-bin--' + state + '" style="--bin-h:' + height + '%;--bin-i:' + index + '"></span>';
+            return '<span class="bioage-rank-bin bioage-rank-bin--' + state + '" style="--bin-h:' + height + '%"></span>';
         }).join('');
         return '<div class="bioage-rank-field" aria-hidden="true" style="--rank-you-x:' + youX.toFixed(2) + '%;--rank-bins:' + binCount + '">' +
             '<div class="bioage-rank-bins">' + bars + '</div>' +
             '<span class="bioage-rank-marker"><span class="bioage-rank-marker-dot"></span></span>' +
             '</div>';
-    }
-
-    // The actual rank and marker position are available immediately. Only the
-    // decorative field and nearby rows animate into place.
-    function playRankReveal(target: HTMLElement, renderToken: number): void {
-        target.classList.remove('bioage-rank-revealing');
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-        void target.offsetWidth;
-        target.classList.add('bioage-rank-revealing');
-        window.setTimeout(function () {
-            if (isCurrentTargetRenderToken(target.id, renderToken)) target.classList.remove('bioage-rank-revealing');
-        }, 1600);
     }
 
     function trackRankPreview(eventName: string, clock: BioageRankClock, outcome: string): void {
@@ -775,7 +757,7 @@ declare global {
         retryButton.className = 'bioage-rank-retry';
         retryButton.textContent = 'Retry';
         retryButton.addEventListener('click', function () {
-            void render(targetId, options);
+            void render(targetId, options, true);
         });
 
         recovery.append(message, retryButton);
@@ -783,20 +765,52 @@ declare global {
     }
 
     function clearTargetAccessibilityState(target: HTMLElement): void {
+        shownPreviews.delete(target);
         target.removeAttribute('role');
         target.removeAttribute('aria-atomic');
         target.removeAttribute('aria-busy');
         target.setAttribute('aria-live', 'polite');
     }
 
+    // The native click must finish on the original link, even if this athlete
+    // leaves the preview. A cold dialog load replays that click on the same link.
+    async function waitForActivation(target: HTMLElement): Promise<void> {
+        await window.LwcTouch?.waitForPress?.();
+        const loading = target.querySelector('a[aria-busy="true"]');
+        if (!loading) return;
+        await new Promise<void>(resolve => {
+            const ready = new MutationObserver(() => {
+                ready.disconnect();
+                resolve();
+            });
+            ready.observe(loading, { attributes: true, attributeFilter: ['aria-busy'] });
+        });
+        await window.LwcTouch?.waitForPress?.();
+    }
+
+    // Keep unchanged sections and controls in place. A changed athlete gets
+    // a new link, never a different destination on an existing focus target.
+    function updateParts(current: Element, next: ParentNode): void {
+        const parts = Array.from(next.children);
+        const previous = Array.from(current.children);
+        parts.forEach((part, index) => {
+            const old = previous[index];
+            if (!old) current.append(part);
+            else if (old.className === part.className && old.matches('.bioage-rank-neighbors, .bloodwork-match')) {
+                updateParts(old, part);
+            } else if (!old.isEqualNode(part)) old.replaceWith(part);
+        });
+        for (const extra of previous.slice(parts.length)) extra.remove();
+    }
+
     function render(
         targetId: string,
-        options: BioageRankPreviewOptions | null | undefined
+        options: BioageRankPreviewOptions | null | undefined,
+        refresh = false
     ): Promise<void> {
         const target = document.getElementById(targetId);
         if (!(target instanceof HTMLElement) || !options) return Promise.resolve();
         var renderToken = advanceTargetRenderToken(targetId);
-        target.classList.remove('bioage-rank-revealing');
 
         var clock: BioageRankClock = options.clock === 'bortz' ? 'bortz' : 'pheno';
         var ageReduction = Number(options.ageReduction);
@@ -807,56 +821,81 @@ declare global {
             return Promise.resolve();
         }
 
+        const key = JSON.stringify([clock, ageReduction, options.dateOfBirth.getTime(), options.measurements,
+            !!options.reportedCrp, options.updating?.AthleteSlug, options.updating?.Name, invitedFlag()]);
+        const shown = shownPreviews.get(target);
+        if (!refresh && shown === key && !target.hidden) {
+            // Returning to the displayed result also supersedes an in-flight edit.
+            if (target.getAttribute('aria-busy') === 'true') target.setAttribute('aria-busy', 'false');
+            return Promise.resolve();
+        }
         target.hidden = false;
         target.setAttribute('aria-live', 'polite');
         target.setAttribute('role', 'status');
         target.setAttribute('aria-atomic', 'true');
         target.setAttribute('aria-busy', 'true');
-        const loading = document.createElement('div');
-        loading.className = 'bioage-rank-loading';
-        loading.textContent = 'Calculating rank...';
-        target.replaceChildren(loading);
+        if (!shown) {
+            const loading = document.createElement('div');
+            loading.className = 'bioage-rank-loading';
+            loading.textContent = 'Calculating rank...';
+            target.replaceChildren(loading);
+        }
         trackRankPreview('rank_preview_requested', clock, 'requested');
 
-        return getSharedAthletes()
+        return getSharedAthletes(refresh)
+            .finally(() => shown ? waitForActivation(target) : undefined)
             .then(function (athletes: unknown[]) {
                 if (!isCurrentTargetRenderToken(targetId, renderToken)) return;
 
-                var summaries = athletes.map(mapAthlete).filter(function (athlete): athlete is RankRow {
-                    return athlete !== null;
-                });
-                var field = summaries.filter(function (athlete: RankRow) {
-                    var value = clock === 'bortz' ? athlete.bortzAgeReduction : athlete.ageReduction;
-                    return Number.isFinite(value);
-                });
+                const compare = compareByClock(clock);
+                const published = athletes.map(value => mapAthlete(value, clock))
+                    .filter((row): row is RankRow => row !== null)
+                    .sort(compare);
 
-                var you: RankRow = {
-                    name: 'You',
+                // A new result replaces the entrant's own place in the preview.
+                // Keep the published order intact for the bloodwork comparison.
+                const matches = options.updating ? published.filter(row => isUpdatingAthlete(row, options.updating)) : [];
+                // A legacy selection without a slug can have more than one namesake.
+                const prior = matches.length === 1 ? matches[0] : undefined;
+                const you: RankRow = {
+                    name: prior?.name ?? 'You',
                     displayName: 'You',
                     dateOfBirth: options.dateOfBirth,
                     ageReduction: clock === 'pheno' ? ageReduction : null,
                     bortzAgeReduction: clock === 'bortz' ? ageReduction : null,
                     isYou: true
                 };
-                var rows = field.concat([you]).sort(compareByClock(clock));
-                var youIndex = rows.indexOf(you);
-                if (youIndex < 0) throw new Error('Unable to place rank preview row.');
+                const rows = published.filter(row => row !== prior);
+                const next = rows.findIndex(row => compare(you, row) < 0);
+                const youIndex = next < 0 ? rows.length : next;
+                rows.splice(youIndex, 0, you);
 
                 var rank = youIndex + 1;
                 var rankedFieldSize = rows.length;
                 var topPercent = Math.max(1, Math.ceil(rank / rankedFieldSize * 100));
-                const team = flagImpact(projectFlag(summaries, you, clock, invitedFlag()));
-                target.innerHTML = (team ? '<div class="flag-impact">' + team + '</div>' : '')
+                const team = flagImpact(projectFlag(published, you, clock, invitedFlag()));
+                const html = (team ? '<div class="flag-impact">' + team + '</div>' : '')
                     + buildHtml(clock, rank, rankedFieldSize, topPercent, rows, youIndex)
-                    + bloodworkHtml(rows, clock, options);
+                    + bloodworkHtml(published, clock, options);
+                if (shown) {
+                    const next = document.createElement('template');
+                    next.innerHTML = html;
+                    if (target.querySelector('.bloodwork-match details[open]')) {
+                        next.content.querySelector('details')?.setAttribute('open', '');
+                    }
+                    updateParts(target, next.content);
+                } else {
+                    target.innerHTML = html;
+                }
+                shownPreviews.set(target, key);
                 installAvatarFallbacks(target);
                 target.setAttribute('aria-busy', 'false');
-                playRankReveal(target, renderToken);
             })
             .catch(function () {
                 if (!isCurrentTargetRenderToken(targetId, renderToken)) return;
 
                 target.hidden = false;
+                shownPreviews.delete(target);
                 target.removeAttribute('aria-live');
                 target.removeAttribute('role');
                 target.removeAttribute('aria-atomic');
@@ -870,7 +909,6 @@ declare global {
         var target = document.getElementById(targetId);
         if (!(target instanceof HTMLElement)) return;
         advanceTargetRenderToken(targetId);
-        target.classList.remove('bioage-rank-revealing');
         target.hidden = true;
         target.innerHTML = '';
         clearTargetAccessibilityState(target);

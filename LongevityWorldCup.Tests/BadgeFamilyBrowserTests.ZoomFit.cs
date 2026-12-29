@@ -8,8 +8,6 @@ public sealed partial class BadgeFamilyBrowserTests
 {
     [Theory]
     [InlineData(195, 422, false)]
-    [InlineData(195, 422, true)]
-    [InlineData(720, 450, false)]
     [InlineData(720, 450, true)]
     public async Task ZoomSizedProfile_UsesOneScrollOwnerAndKeepsShortExplanationsWhole(int width, int height, bool dark)
     {

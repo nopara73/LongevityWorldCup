@@ -461,45 +461,16 @@ function resetAthletePreview({ titleElement, frameElement, defaultTitle }: Athle
     transitionAthletePicture(frameElement, createDefaultAthleteImage(), getDefaultHeadshotJpeg());
 }
 
-function appendHighlightedText(container: HTMLElement, text: string, terms: string[]): void {
-    const searchText = normalizeAthleteSearch(text);
-    const sourceSpans: { start: number; end: number }[] = [];
+function appendHighlightedText(container: HTMLElement, text: string, terms: readonly string[]): void {
     let offset = 0;
-    // Folding can remove accents or expand a ligature. Keep highlights on the original text.
-    for (const character of text) {
-        const span = { start: offset, end: offset + character.length };
-        const foldedLength = normalizeAthleteSearch(character).length;
-        if (foldedLength) {
-            for (let index = 0; index < foldedLength; index++) sourceSpans.push(span);
-        } else {
-            const previous = sourceSpans.at(-1);
-            if (previous) previous.end = span.end;
-        }
-        offset = span.end;
+    for (const { start, end } of window.findHighlightRanges?.(text, terms) ?? []) {
+        if (start > offset) container.append(text.slice(offset, start));
+        const strong = document.createElement("strong");
+        strong.textContent = text.slice(start, end);
+        container.append(strong);
+        offset = end;
     }
-
-    const highlighted = new Array<boolean>(text.length).fill(false);
-    for (const term of terms) {
-        for (let match = searchText.indexOf(term); match >= 0; match = searchText.indexOf(term, match + term.length)) {
-            const start = sourceSpans[match]?.start;
-            const end = sourceSpans[match + term.length - 1]?.end;
-            if (start !== undefined && end !== undefined) highlighted.fill(true, start, end);
-        }
-    }
-
-    for (let start = 0; start < text.length;) {
-        let end = start + 1;
-        while (end < text.length && highlighted[end] === highlighted[start]) end++;
-        const content = text.slice(start, end);
-        if (highlighted[start]) {
-            const strong = document.createElement("strong");
-            strong.textContent = content;
-            container.append(strong);
-        } else {
-            container.append(document.createTextNode(content));
-        }
-        start = end;
-    }
+    if (offset < text.length) container.append(text.slice(offset));
 }
 
 const divisionIcons = new Map([
@@ -785,34 +756,13 @@ function createAthleteSelectionController(
         errorElement.classList.remove("athlete-search-empty");
     }
 
-    function createAthleteMatch(athlete: PlayAthlete): HTMLDivElement {
-        const item = document.createElement("div");
-        item.className = "athlete-option";
-        item.setAttribute("role", "option");
-        item.setAttribute("aria-selected", "false");
-        const name = document.createElement("span");
-        name.className = "athlete-option-name";
-        item.append(createAthleteOptionThumb(athlete), name);
-        optionAthletes.set(item, athlete);
+    function updateMatchDetails(item: HTMLDivElement, athlete: PlayAthlete): void {
         const waiting = athlete === waitingAthlete;
-        if (!waiting) item.dataset.value = athlete.Name;
-        if (!waiting && typeof athlete.ProfilePic === "string") item.dataset.profilePic = athlete.ProfilePic;
-
-        const displayName = getAthleteDisplayName(athlete);
-        const canonicalName = getAthleteCanonicalName(athlete);
-        const showCanonical = sharedDisplayNames.has(normalizeAthleteSearch(displayName)) && canonicalName !== displayName;
+        const canonical = item.querySelector(".athlete-option-canonical")?.textContent;
         const flag = window.LwcFlags?.getCanonicalFlagName(athlete.Flag) || "";
         const division = typeof athlete.Division === "string" ? athlete.Division.trim() : "";
-        item.setAttribute("aria-label", [displayName, showCanonical && canonicalName, flag, division, waiting && "Application review"].filter(Boolean).join(", "));
-        if (showCanonical) {
-            const alias = document.createElement("small");
-            alias.className = "athlete-option-canonical";
-            alias.textContent = canonicalName;
-            const names = document.createElement("span");
-            names.className = "athlete-option-names";
-            name.replaceWith(names);
-            names.append(name, alias);
-        }
+        item.setAttribute("aria-label", [getAthleteDisplayName(athlete), canonical, flag, division, waiting && "Application review"].filter(Boolean).join(", "));
+
         const meta = document.createElement("span");
         meta.className = "athlete-option-meta";
         meta.setAttribute("aria-hidden", "true");
@@ -829,7 +779,48 @@ function createAthleteSelectionController(
             wait.className = "fas fa-hourglass-half athlete-option-wait";
             meta.append(wait);
         }
+        item.querySelector(".athlete-option-meta")?.remove();
         if (meta.childElementCount) item.append(meta);
+    }
+
+    function refreshAthleteFlags(): void {
+        const list = document.getElementById(autocompleteListId);
+        if (!list || !window.LwcFlags) return;
+        // The roster can win the race with the flag module. Keep each option
+        // and its keyboard selection while completing its label and icons.
+        for (const item of getMatchOptions(list)) {
+            const athlete = optionAthletes.get(item);
+            if (athlete?.Flag) updateMatchDetails(item, athlete);
+        }
+        fitMatches();
+    }
+
+    function createAthleteMatch(athlete: PlayAthlete): HTMLDivElement {
+        const item = document.createElement("div");
+        item.className = "athlete-option";
+        item.setAttribute("role", "option");
+        item.setAttribute("aria-selected", "false");
+        const name = document.createElement("span");
+        name.className = "athlete-option-name";
+        item.append(createAthleteOptionThumb(athlete), name);
+        optionAthletes.set(item, athlete);
+        const waiting = athlete === waitingAthlete;
+        if (!waiting) item.dataset.value = athlete.Name;
+        if (!waiting && typeof athlete.ProfilePic === "string") item.dataset.profilePic = athlete.ProfilePic;
+
+        const displayName = getAthleteDisplayName(athlete);
+        const canonicalName = getAthleteCanonicalName(athlete);
+        const showCanonical = sharedDisplayNames.has(normalizeAthleteSearch(displayName)) && canonicalName !== displayName;
+        if (showCanonical) {
+            const alias = document.createElement("small");
+            alias.className = "athlete-option-canonical";
+            alias.textContent = canonicalName;
+            const names = document.createElement("span");
+            names.className = "athlete-option-names";
+            name.replaceWith(names);
+            names.append(name, alias);
+        }
+        updateMatchDetails(item, athlete);
 
         item.addEventListener("pointermove", event => {
             if (event.pointerType !== "touch" && item.hasAttribute("role")) activateOption(item, false);
@@ -938,7 +929,7 @@ function createAthleteSelectionController(
             const key = highlights.join(" ");
             if (name && name.dataset.highlights !== key) {
                 name.replaceChildren();
-                appendHighlightedText(name, getAthleteDisplayName(athlete), [...highlights]);
+                appendHighlightedText(name, getAthleteDisplayName(athlete), highlights);
                 name.dataset.highlights = key;
             }
             return item;
@@ -1237,7 +1228,7 @@ function createAthleteSelectionController(
         start,
         loadAthletes,
         retryAthleteLoad,
-        renderAthleteMatches,
+        refreshAthleteFlags,
         hydrateStoredAthleteSelection,
         hasPendingSavedSelection: () => Boolean(getSavedSelectedAthleteName()) && !currentAthlete,
         getSavedAthlete,

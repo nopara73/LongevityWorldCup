@@ -26,7 +26,11 @@ public sealed class ApplyJourneyBrowserTests(
             Body = accepted ? """{"success":true,"paymentRequired":false}""" : """{"message":"Rejected"}"""
         }));
         await page.GotoAsync("/apply");
-        await page.WaitForFunctionAsync("() => document.body.dataset.convergenceStage === '1'");
+        // Stage 1 is in the HTML before initialization adds the divisions that fillFakeData selects from.
+        await page.WaitForFunctionAsync("""
+            () => document.body.dataset.convergenceStage === '1'
+                && !document.documentElement.hasAttribute('data-initial-view')
+            """);
         await page.EvaluateAsync("""
             () => {
                 localStorage.selectedAthleteName = 'Another athlete';
@@ -308,16 +312,19 @@ public sealed class ApplyJourneyBrowserTests(
             IsMobile = width < 600,
             HasTouch = width < 600
         });
-        await context.RouteAsync("**/api/data/flags", route => route.FulfillAsync(new()
-        {
-            ContentType = "application/json", Body = """["United Kingdom","United States","Hungary"]"""
-        }));
+        var pending = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/data/flags", route => pending.TrySetResult(route));
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/apply");
+        await page.GotoAsync("/apply", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         var flag = page.Locator("#flag");
-        await Assertions.Expect(flag).ToHaveAttributeAsync("data-keydown-listener", "true");
         await page.Locator("#name").FillAsync("Review Athlete");
         await flag.FillAsync("United");
+        // The first query should get its matches even if it beats the directory.
+        var directory = await pending.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await directory.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """["United Kingdom","United States","Hungary"]"""
+        });
         await Assertions.Expect(page.Locator("#flag-autocomplete-list")).ToBeVisibleAsync();
         var positions = await page.EvaluateAsync<double[]>("""
             () => [document.getElementById('flag-autocomplete-list').getBoundingClientRect().top,
@@ -378,6 +385,7 @@ public sealed class ApplyJourneyBrowserTests(
         await page.GotoAsync("/apply");
         var flag = page.Locator("#flag");
         await Assertions.Expect(flag).ToHaveAttributeAsync("data-keydown-listener", "true");
+        await page.Locator("#name").FillAsync("Review Athlete");
         await flag.FillAsync("United");
         await page.WaitForFunctionAsync("""
             () => {
@@ -386,6 +394,13 @@ public sealed class ApplyJourneyBrowserTests(
                 return list && list.bottom <= (dock?.top ?? innerHeight);
             }
             """);
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const box = id => document.getElementById(id).getBoundingClientRect();
+                const gap = box('flag-autocomplete-list').top - box('flag').bottom;
+                return gap >= 0 && gap <= 12 && Math.abs(box('nameError').top - box('name').bottom) <= 1;
+            }
+            """), "The suggestions and name check should stay attached to their fields.");
         for (var index = 0; index < 15; index++)
         {
             await flag.PressAsync("ArrowDown");

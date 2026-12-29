@@ -32,7 +32,6 @@ public sealed class BioageRankFieldBrowserTests(
                 document.documentElement.style.fontSize = textPercent + '%';
                 const result = document.querySelector('#phenoAgeResult');
                 result.classList.add('show');
-                result.dataset.bioageResultStage = 'rank';
                 window.getSharedAthletes = () => Promise.resolve([]);
                 await window.LwcBioAgeRankPreview.render('phenoAgeRankPreview', {
                     clock: 'pheno', ageReduction: -5, dateOfBirth: new Date(1980, 0, 1)
@@ -94,7 +93,11 @@ public sealed class BioageRankFieldBrowserTests(
         await page.WaitForFunctionAsync("() => window.LwcBioAgeRankPreview && window.PhenoAge && window.BortzAge");
         await page.EvaluateAsync("""
             async ({clock, athlete, reduction}) => {
-                window.getSharedAthletes = () => Promise.resolve([JSON.parse(athlete)]);
+                const row = JSON.parse(athlete);
+                // An unreadable or pre-birth date cannot invalidate either valid result.
+                const panel = row.Biomarkers[0];
+                row.Biomarkers.push({ ...panel, Date: 'invalid' }, { ...panel, Date: '1500-01-01' });
+                window.getSharedAthletes = () => Promise.resolve([row]);
                 await window.LwcBioAgeRankPreview.render(clock + 'AgeRankPreview', {
                     clock, ageReduction: reduction, dateOfBirth: new Date(1980, 0, 1)
                 });

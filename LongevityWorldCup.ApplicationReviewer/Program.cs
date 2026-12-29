@@ -1,10 +1,10 @@
 using LongevityWorldCup.Website.Business;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;
-using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.ApplicationReviewer;
 
@@ -98,26 +98,28 @@ internal class Program
     {
         // Validate in staging before publishing any file, even if proofs come first in the ZIP.
         var tempDir = CreateTempDirectory(solutionRoot);
+        var keepForRecovery = false;
         try
         {
-            var incomingPath = Path.Combine(tempDir, "athlete.json");
+            var update = new StagedAthleteUpdate(tempDir, athleteFolder);
+            var incomingPath = Path.Combine(update.Incoming, "athlete.json");
             JObject incoming;
             try
             {
-                ZipFile.ExtractToDirectory(zip, tempDir);
+                ZipFile.ExtractToDirectory(zip, update.Incoming);
                 if (!File.Exists(incomingPath))
                 {
                     reason = "Missing athlete.json.";
                     return false;
                 }
-                incoming = JObject.Parse(File.ReadAllText(incomingPath));
+                incoming = ParseAthlete(File.ReadAllText(incomingPath));
             }
             catch (InvalidDataException)
             {
                 reason = "Unreadable application ZIP.";
                 return false;
             }
-            catch (Newtonsoft.Json.JsonException)
+            catch (JsonException)
             {
                 reason = "Unreadable athlete.json.";
                 return false;
@@ -134,7 +136,7 @@ internal class Program
 
             var approvedPath = Path.Combine(athleteFolder, "athlete.json");
             var existingFolder = Directory.Exists(athleteFolder);
-            var approved = File.Exists(approvedPath) ? JObject.Parse(File.ReadAllText(approvedPath)) : null;
+            var approved = File.Exists(approvedPath) ? ParseAthlete(File.ReadAllText(approvedPath)) : null;
             var previous = incoming["Biomarkers"] is JArray { Count: > 0 }
                 ? approved?["Biomarkers"]?.ToObject<Differential[]>() : null;
             reason = CheckDraws(incoming, previous);
@@ -145,12 +147,23 @@ internal class Program
                 MergeAthlete(approved, incoming);
                 File.WriteAllText(incomingPath, approved.ToString() + Environment.NewLine);
             }
-            if (existingFolder)
-                PublishStagedUpdate(tempDir, athleteFolder);
-            else
-                Directory.Move(tempDir, athleteFolder);
+            try
+            {
+                update.Publish(zip, existingFolder);
+            }
+            catch (AggregateException)
+            {
+                // Stop if recovery itself failed. Leave the originals outside
+                // wwwroot for manual recovery instead of deleting the staging area.
+                keepForRecovery = true;
+                throw;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or OverflowException)
+            {
+                reason = $"The athlete update could not be applied. {error.Message}";
+                return false;
+            }
 
-            File.Delete(zip);
             if (previous is { Length: > 0 })
                 FlagPendingUpdates(PendingRoot(solutionRoot), Path.GetFileName(athleteFolder) + ".zip",
                     previous, approved!["Biomarkers"]!.ToObject<Differential[]>()!, notices ?? Console.Out);
@@ -158,10 +171,16 @@ internal class Program
         }
         finally
         {
-            if (Directory.Exists(tempDir))
+            if (!keepForRecovery && Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    // Do not convert report timestamps to the reviewer's time zone on
+    // import or rewrite them when another field is approved.
+    private static JObject ParseAthlete(string json) =>
+        JsonConvert.DeserializeObject<JObject>(json, new JsonSerializerSettings { DateParseHandling = DateParseHandling.None })
+        ?? throw new JsonException("Missing athlete data.");
 
     private sealed record Differential(string? Date, double? LymPc, double? NeutrophilPc, double? MonocytePc);
 
@@ -181,11 +200,11 @@ internal class Program
                 using var archive = ZipFile.OpenRead(path);
                 var entry = archive.GetEntry("athlete.json") ?? throw new InvalidDataException();
                 using var reader = new StreamReader(entry.Open());
-                var pending = JObject.Parse(reader.ReadToEnd());
+                var pending = ParseAthlete(reader.ReadToEnd());
                 if (CheckDraws(pending, previous) is not null && CheckDraws(pending, current) is null)
                     notices.WriteLine($"WBC check passed. Pending update ready for manual review — {path}");
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Newtonsoft.Json.JsonException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
             {
                 notices.WriteLine($"Could not check pending update — {path}");
             }
@@ -198,7 +217,7 @@ internal class Program
         if (incoming["Biomarkers"] is not JArray panels) return "Invalid biomarker records.";
         Differential[] submitted;
         try { submitted = panels.ToObject<Differential[]>()!; }
-        catch (Newtonsoft.Json.JsonException) { return "Invalid biomarker records."; }
+        catch (JsonException) { return "Invalid biomarker records."; }
         if (submitted.Any(panel => !BloodDrawRules.HasDate(panel?.Date)))
             return "Missing or invalid blood draw date.";
 
@@ -226,103 +245,6 @@ internal class Program
         foreach (var item in panels)
             history.Add(item);
         approved["Biomarkers"] = history;
-    }
-
-    private static int? ProofNumber(string path)
-    {
-        var match = Regex.Match(Path.GetFileName(path), @"^proof_(\d+)\..+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        return match.Success && int.TryParse(match.Groups[1].ValueSpan, out var number) ? number : null;
-    }
-
-    private static void PublishStagedUpdate(string tempDir, string athleteFolder)
-    {
-        var currentMaxProof = Directory.EnumerateFiles(athleteFolder).Select(ProofNumber).Max() ?? 0;
-        // The archive and the file system can enumerate pages in different orders.
-        // Preserve the submitted sequence when appending to existing evidence.
-        var athleteJson = Path.Combine(tempDir, "athlete.json");
-        var athleteFolderName = Path.GetFileName(athleteFolder);
-        var files = Directory.EnumerateFiles(tempDir, "*", SearchOption.AllDirectories)
-            .Select(path => (Path: path, Page: ProofNumber(path)))
-            .OrderBy(item => item.Path == athleteJson) // Publish the new measurements after their proofs.
-            .ThenBy(item => item.Page ?? int.MaxValue)
-            .ThenBy(item => item.Path, StringComparer.Ordinal);
-
-        foreach (var (file, page) in files)
-        {
-            if (page.HasValue)
-            {
-                currentMaxProof = checked(currentMaxProof + 1);
-                var proof = $"proof_{currentMaxProof}{Path.GetExtension(file)}";
-                PublishFileAtomically(file, Path.Combine(athleteFolder, proof), overwrite: false);
-                continue;
-            }
-
-            var destination = Path.Combine(athleteFolder, Path.GetRelativePath(tempDir, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            PublishFileAtomically(file, destination, overwrite: true);
-
-            if (AthleteFiles.IsProfileImage(file, athleteFolderName))
-                DeleteObsoleteProfileImages(athleteFolder, athleteFolderName, destination);
-        }
-    }
-
-    private static void PublishFileAtomically(string sourcePath, string destinationPath, bool overwrite)
-    {
-        var destinationDirectory = Path.GetDirectoryName(destinationPath)!;
-        var pendingPath = Path.Combine(
-            destinationDirectory,
-            $".{Path.GetFileName(destinationPath)}.{Guid.NewGuid():N}.tmp");
-        try
-        {
-            File.Copy(sourcePath, pendingPath, overwrite: false);
-            File.SetLastWriteTimeUtc(pendingPath, DateTime.UtcNow);
-            RetryFileMutation(() => File.Move(pendingPath, destinationPath, overwrite));
-        }
-        finally
-        {
-            if (File.Exists(pendingPath))
-                File.Delete(pendingPath);
-        }
-    }
-
-    private static void DeleteObsoleteProfileImages(
-        string athleteFolder,
-        string athleteFolderName,
-        string activeProfilePath)
-    {
-        foreach (var candidate in Directory.EnumerateFiles(
-                     athleteFolder,
-                     $"{athleteFolderName}.*",
-                     SearchOption.TopDirectoryOnly))
-        {
-            if (string.Equals(candidate, activeProfilePath, StringComparison.OrdinalIgnoreCase) ||
-                !AthleteFiles.IsProfileImage(candidate, athleteFolderName))
-            {
-                continue;
-            }
-
-            RetryFileMutation(() => File.Delete(candidate));
-        }
-    }
-
-    private static void RetryFileMutation(Action mutation)
-    {
-        for (var attempt = 0; ; attempt++)
-        {
-            try
-            {
-                mutation();
-                return;
-            }
-            catch (IOException) when (attempt < 5)
-            {
-                Thread.Sleep(50);
-            }
-            catch (UnauthorizedAccessException) when (attempt < 5)
-            {
-                Thread.Sleep(50);
-            }
-        }
     }
 
     private static string CreateTempDirectory(string solutionRoot)

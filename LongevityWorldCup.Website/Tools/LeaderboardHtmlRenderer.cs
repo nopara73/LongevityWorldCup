@@ -141,7 +141,7 @@ public static class LeaderboardHtmlRenderer
     }
 
     public static string RenderRows(LeaderboardSnapshot snapshot, string metricLabel = "Age reduction", bool separateTracks = true,
-        LeaderboardOrderState? ordering = null, bool includeLane = false)
+        LeaderboardOrderState? ordering = null, LeaderboardSnapshot? scoreField = null)
     {
         ordering ??= new();
         if (snapshot.Rows.Count == 0)
@@ -151,7 +151,8 @@ public static class LeaderboardHtmlRenderer
 
         var sb = new StringBuilder();
         var previousTier = "";
-        var leading = includeLane ? snapshot.Rows.Min(row => row.EffectiveAgeReductionYears) ?? 0 : (double?)null;
+        // The homepage omits the podium and stops at ten. Keep the same scale as the complete standings.
+        double? leading = scoreField is null ? null : scoreField.Rows.Min(row => row.EffectiveAgeReductionYears) ?? 0;
         foreach (var row in snapshot.Rows)
         {
             if (separateTracks && !ordering.IsCustom && previousTier == "pro" && row.Tier == "amateur")
@@ -184,7 +185,7 @@ public static class LeaderboardHtmlRenderer
         if (leading.HasValue)
         {
             var reach = leading < 0 && row.EffectiveAgeReductionYears is < 0 ? row.EffectiveAgeReductionYears.Value / leading.Value : 0;
-            sb.Append(" data-reach=\"").Append(reach.ToString("0.###", CultureInfo.InvariantCulture)).Append('"');
+            sb.Append(" style=\"--lb-reach:").Append(reach.ToString("0.###", CultureInfo.InvariantCulture)).Append('"');
         }
         sb.Append('>');
         sb.Append("<td class=\"rank-td\"><span class=\"rank\"");
@@ -202,7 +203,8 @@ public static class LeaderboardHtmlRenderer
                 .Append(athletePath)
                 .Append("\" aria-label=\"")
                 .Append(EncodeAttribute($"View stats of {row.DisplayName}"))
-                .Append("\"><img src=\"")
+                // The row's name is its one keyboard stop; the portrait keeps its own press.
+                .Append("\" tabindex=\"-1\"><img src=\"")
                 .Append(EncodeAttribute(thumbnail))
                 .Append("\" alt=\"")
                 .Append(EncodeAttribute($"{row.DisplayName} portrait"))

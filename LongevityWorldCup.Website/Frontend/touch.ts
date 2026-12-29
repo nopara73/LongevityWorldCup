@@ -70,10 +70,10 @@ interface Window {
     const gestureExclusions = "a, button, input, select, textarea, canvas, iframe, video, [contenteditable]:not([contenteditable='false']), [role='button'], [role='slider'], [role='spinbutton'], [role='menu'], [role='listbox'], .cropper-container, .athlete-share-menu, .site-menu, .sidebar-filter-list, [data-lwc-no-gesture]";
     // The Highlights band, years and day squares own their touch targets.
     // Moving that calendar must not remeasure the feed or extend a date into another.
-    // Search evidence, filters, empty-state buttons and rank ticks own their touch targets in CSS.
-    // Growing them again can intercept nearby taps and rescan the page on each key.
+    // Search evidence, filters, empty states and row previews size their own targets.
+    // Growing them again can intercept nearby taps and rescan the board on each key or peek.
     const smallControls = [
-        "button:not(.event-pulse-cell, .event-pulse-year-button, .events-month-calendar, .search-reason, .leaderboard-selection-chip, .lb-rail-tick, .show-all-athletes-btn)",
+        "button:not(.event-pulse-cell, .event-pulse-year-button, .events-month-calendar, .search-reason, .leaderboard-selection-chip, .show-all-athletes-btn, .lb-peek button)",
         "[role='button']", "summary", "label.view-badge", "a.modal-link",
         ".athlete-step", ".close", ".sticky-close-btn", ".clear-icon", ".image-nav",
         // Follow icons already have 44px targets. Their menu entrance briefly scales them down.
@@ -93,6 +93,16 @@ interface Window {
 
     let owner: object | null = null;
     const cancellations = new Map<HTMLElement, Set<() => void>>();
+    // A board row's name link is stretched over its row. The board's swipes and
+    // pulls still start on the rest of the row as before; only the name itself
+    // owns its drag.
+    const stretchedLink = ".leaderboard table tbody tr:is([data-athlete-name], .leaderboard-waiting-row) a.athlete-name";
+    function ownTarget(target: Element, x: number, y: number): Element {
+        const link = target.closest(stretchedLink);
+        if (!link || document.documentElement.classList.contains("lb-rows-unlinked")) return target;
+        const onName = Array.from(link.getClientRects()).some(box => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
+        return onName ? target : link.closest("tr") ?? target;
+    }
     function registerCancellation(element: HTMLElement, cancel: () => void): void {
         const callbacks = cancellations.get(element) ?? new Set<() => void>();
         callbacks.add(cancel);
@@ -475,9 +485,12 @@ interface Window {
             pressedPointer = event.pointerId;
         }
         if (event.pointerType !== "touch" || !event.isPrimary || multipleTouches || !(event.target instanceof Element)) return;
-        holdViewportTap(event.target);
+        // The whole row is the link, so pressing its name presses the row too.
+        const hit = document.documentElement.classList.contains("lb-rows-unlinked")
+            ? event.target : event.target.closest(stretchedLink)?.closest("tr") ?? event.target;
+        holdViewportTap(hit);
         clearPress(press, 0);
-        const target = event.target.closest<HTMLElement>(tappable);
+        const target = hit.closest<HTMLElement>(tappable);
         if (!target || target.matches(notTappable) || target.closest("[inert]")) { press = null; return; }
         const state: Press = { id: event.pointerId, target, x: event.clientX, y: event.clientY, timer: 0, shown: false };
         state.timer = window.setTimeout(() => showPress(state), pressDelay);
@@ -542,16 +555,33 @@ interface Window {
         // Collapsed proof piles and inert backgrounds cannot receive a tap.
         // Use the same rectangle for collision checks and hit-area sizing.
         const measured: Array<{ element: HTMLElement; rect: DOMRect }> = [];
-        for (const element of scope.querySelectorAll(`${tappable}, ${smallControls}`)) {
-            if (!(element instanceof HTMLElement) || apiDocs?.contains(element) || element.closest("[hidden], [inert]")) continue;
+        function measure(element: Element): void {
+            if (!(element instanceof HTMLElement) || apiDocs?.contains(element) || element.closest("[hidden], [inert]")) return;
             // Measuring links inside a skipped row forces the browser to lay
             // out that athlete and its controls immediately after every sort.
-            if (orderedRows?.contains(element) && element.checkVisibility?.({ contentVisibilityAuto: true }) === false) continue;
+            if (orderedRows?.contains(element) && element.checkVisibility?.({ contentVisibilityAuto: true }) === false) return;
             const month = skippedMonths.size ? element.closest("tbody") : null;
-            if (month && skippedMonths.has(month)) continue;
+            if (month && skippedMonths.has(month)) return;
             const rect = element.getBoundingClientRect();
             if (rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden")
                 measured.push({ element, rect });
+        }
+
+        const controls = new Set(scope.querySelectorAll(smallControls));
+        controls.forEach(measure);
+        const candidates = measured.filter(({ rect }) => rect.width < minTarget || rect.height < minTarget);
+        if (!candidates.length) return;
+
+        // A full-height sort button grows sideways within its pinned band.
+        // The rows sliding behind it cannot compete for those taps.
+        const head = scope.querySelector('main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead');
+        const pinned = new Set(candidates.filter(({ element, rect }) =>
+            head?.contains(element) && rect.height >= minTarget && element.matches(".leaderboard-column-order"))
+            .map(({ element }) => element));
+        const inRows = (element: Element) => !!head && element.closest("tbody")?.parentElement === head.parentElement;
+        const onlyHead = pinned.size === candidates.length;
+        for (const element of scope.querySelectorAll(tappable)) {
+            if (!controls.has(element) && !(onlyHead && inRows(element))) measure(element);
         }
         // Only boxes within vertical reach can collide. Long feeds hold thousands
         // of controls, so every control is checked against its neighbours only.
@@ -567,14 +597,13 @@ interface Window {
             return low;
         };
         const extensions: Array<{ element: HTMLElement; slot: string; anchor: boolean }> = [];
-        for (const { element, rect } of measured) {
-            if (rect.width >= minTarget && rect.height >= minTarget) continue;
-            if (!element.matches(smallControls)) continue;
+        for (const { element, rect } of candidates) {
             const padX = Math.min(10, Math.max(0, (minTarget - rect.width) / 2));
             const padY = Math.min(10, Math.max(0, (minTarget - rect.height) / 2));
             const near = boxes.slice(firstFrom(rect.top - padY - 10 - tallest), firstFrom(rect.bottom + padY + 10));
             if (near.some(({ element: other, rect: box }) => {
                 if (other === element || other.contains(element) || element.contains(other)) return false;
+                if (pinned.has(element) && inRows(other)) return false;
                 const x = Math.min(10, Math.max(0, (minTarget - box.width) / 2));
                 const y = Math.min(10, Math.max(0, (minTarget - box.height) / 2));
                 return rect.left - padX < box.right + x && rect.right + padX > box.left - x
@@ -656,7 +685,7 @@ interface Window {
         gestureListener(surface, "pointerdown", event => {
             registerCancellation(surface, cancel);
             if (event.pointerType !== "touch" || !event.isPrimary || multipleTouches || !(event.target instanceof Element) || !window.getSelection()?.isCollapsed) return;
-            if (event.clientX < 20 || event.clientX > innerWidth - 20 || event.target.closest(gestureExclusions) || scrollsSideways(event.target, surface.parentElement)) return;
+            if (event.clientX < 20 || event.clientX > innerWidth - 20 || ownTarget(event.target, event.clientX, event.clientY).closest(gestureExclusions) || scrollsSideways(event.target, surface.parentElement)) return;
             drag = { id: event.pointerId, x: event.clientX, y: event.clientY, t: performance.now(), dx: 0, active: false };
         }, { passive: true });
 
@@ -739,7 +768,7 @@ interface Window {
             registerCancellation(main, cancel);
             if (event.pointerType !== "touch" || !event.isPrimary || multipleTouches || !(event.target instanceof Element) || !window.getSelection()?.isCollapsed) return;
             // Leave the outermost strip to the browser's own back gesture.
-            if (event.clientX < 20 || event.clientX > innerWidth - 20 || event.target.closest(gestureExclusions) || event.target.closest("[data-lwc-swipe-views], dialog, [role='dialog']")) return;
+            if (event.clientX < 20 || event.clientX > innerWidth - 20 || ownTarget(event.target, event.clientX, event.clientY).closest(gestureExclusions) || event.target.closest("[data-lwc-swipe-views], dialog, [role='dialog']")) return;
             if (scrollsSideways(event.target, main.parentElement)
                 || Array.from(document.querySelectorAll("[aria-modal='true']:not([hidden]), dialog[open]")).some(visible)) return;
             const button = currentBack();
@@ -819,7 +848,7 @@ interface Window {
             registerCancellation(overlay, cancel);
             if (event.pointerType !== "touch" || !event.isPrimary || multipleTouches || !options.isOpen() || !(event.target instanceof Element)) return;
             const panel = options.panel();
-            if (!panel || !panel.contains(event.target) || event.target.closest(gestureExclusions)) return;
+            if (!panel || !panel.contains(event.target) || ownTarget(event.target, event.clientX, event.clientY).closest(gestureExclusions)) return;
             const scroller = options.scroller?.() ?? panel;
             if (scroller.scrollTop > 0 || scrollsVertically(event.target, scroller) || scrollsSideways(event.target, panel)) return;
             const offset = returnMotion ? Math.max(0, parseFloat(getComputedStyle(panel).translate.split(/\s+/)[1] || "0") || 0) : 0;
@@ -931,7 +960,7 @@ interface Window {
             registerCancellation(surface, cancel);
             const touch = event.touches[0];
             if (busy || event.touches.length !== 1 || !touch || !(event.target instanceof Element)) { start = null; return; }
-            if (event.target.closest(gestureExclusions) || document.querySelector("[aria-modal='true']:not([hidden]), dialog[open]")?.contains(event.target)) return;
+            if (ownTarget(event.target, touch.clientX, touch.clientY).closest(gestureExclusions) || document.querySelector("[aria-modal='true']:not([hidden]), dialog[open]")?.contains(event.target)) return;
             if (window.scrollY > 0 || scrollsVertically(event.target, surface) || scrollsSideways(event.target, surface) || !window.getSelection()?.isCollapsed) return;
             start = { y: touch.clientY, x: touch.clientX };
             distance = 0;
@@ -1001,7 +1030,9 @@ interface Window {
         const chips = document.querySelector<HTMLElement>(".view-switcher-chips");
         const board = document.querySelector<HTMLElement>("#leaderboardTable, .leaderboard table")?.closest<HTMLElement>(".leaderboard, .table-container, .leaderboard-table-wrap") ?? null;
         if (chips && board) {
-            const labels = () => Array.from(chips.querySelectorAll<HTMLLabelElement>("label.view-badge")).filter(visible);
+            // Docking the search tools hides the entire tab strip on phones.
+            // The same rankings are still available to a swipe on a row.
+            const labels = () => Array.from(chips.querySelectorAll<HTMLLabelElement>("label.view-badge:not([hidden])"));
             views(board, {
                 items: labels,
                 current: () => labels().findIndex(label => label.control instanceof HTMLInputElement && label.control.checked),
@@ -1082,10 +1113,10 @@ interface Window {
             // Phone search moves the original cells, badges and hit areas into a
             // results row and back. New controls inside those cells still get
             // their own mutation records.
-            if (node instanceof HTMLTableRowElement && node.matches(".leaderboard-search-results > tr[data-ranked-stripe]")) continue;
+            if (node instanceof HTMLTableRowElement && node.matches(".leaderboard-search-results > tr[data-athlete-name]")) continue;
             if (node instanceof HTMLTableCellElement && node.closest("#athleteLeaderboard")) {
                 returnedCells ??= new Set(records.flatMap(({ target, removedNodes }) =>
-                    target instanceof HTMLTableRowElement && target.hasAttribute("data-ranked-stripe") ? [...removedNodes] : []));
+                    target instanceof HTMLTableRowElement && target.hasAttribute("data-athlete-name") ? [...removedNodes] : []));
                 if (returnedCells.has(node)) continue;
             }
             if (node instanceof HTMLStyleElement || node instanceof HTMLLinkElement) {

@@ -22,7 +22,7 @@
 .documentation-document .ruleset-faq-answer :is(.ruleset-figure, .rs-figure-link) {
     margin: 1rem 0 1.2rem;
     /* Reclaim the answer's side padding when a diagram has less than 9rem for its labels. */
-    margin-inline: clamp(-0.8rem, calc(50% - 4.5rem), 0rem);
+    margin-inline: clamp(calc(0.1rem - var(--ruleset-answer-padding, 0.9rem)), calc(50% - 4.5rem), 0rem);
 }
 
 .ruleset-figure svg {
@@ -861,6 +861,16 @@
     .documentation-nav > .rs-return:hover,
     .documentation-nav > .rs-return:focus-visible {
         transform: translateY(-2px);
+    }
+
+    /* Scaling the inline link drops its outlying emblem from touch hit testing
+       between pointerup and click. Press the emblem itself instead. */
+    :root[data-lwc-touch] .rs-track > strong > a[data-lwc-pressed] {
+        scale: none;
+    }
+
+    .rs-track > strong > a[data-lwc-pressed] > .rs-emblem {
+        transform: scale(var(--lwc-motion-press-scale, 0.97));
     }
 
     .documentation-nav > .rs-return {
