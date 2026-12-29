@@ -137,7 +137,7 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Fact]
-    public async Task AddingSearchEvidence_DoesNotRemeasureUnrelatedTouchTargets()
+    public async Task AddingSearchEvidenceOrARowPreview_DoesNotRemeasureUnrelatedTouchTargets()
     {
         await using var context = await ContextAsync();
         var page = await FixtureAsync(context);
@@ -153,6 +153,12 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
                     <button class="leaderboard-selection-chip">Search</button>
                     <button class="search-reason">Flag</button>
                     <button class="show-all-athletes-btn">Show all athletes</button>`);
+                await paint();
+                const preview = document.createElement('div');
+                preview.className = 'lb-peek';
+                document.body.append(preview);
+                await paint();
+                preview.innerHTML = '<button class="lb-peek-metric">-5 years</button>';
                 await paint();
                 return reads;
             }
