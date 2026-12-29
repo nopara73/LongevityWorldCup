@@ -4771,9 +4771,9 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     // Get leaderboard view (ultimate | bortz | pheno | improvement | bortz-improvement | crowd)
     const currentLeaderboardView = selectedState.view;
     runtimeRoot.querySelector('.leaderboard')?.classList.toggle('leaderboard--flags', selectedState.byFlag);
-    const searchLabel = selectedState.byFlag ? 'Search flags or athletes' : 'Search athletes';
     if (!searchOnly) {
-        searchInput.placeholder = selectedState.byFlag ? searchLabel : 'Search';
+        const searchLabel = selectedState.byFlag ? flagSearchLabel : 'Search athletes';
+        searchInput.placeholder = selectedState.byFlag ? flagSearchHint : 'Search';
         searchInput.setAttribute('aria-label', searchLabel);
         runtimeRoot.querySelector('label[for="athleteSearch"]').textContent = searchLabel;
     }
@@ -5748,6 +5748,22 @@ function displayNoResults(tableBody, anyVisible, query, wait, revised = false,
 let isInitialClick = true; // Track if it’s the first click after focusing
 
 const searchInput = getRuntimeElementById('athleteSearch');
+const flagSearchLabel = 'Search flags or athletes';
+let flagSearchHint = flagSearchLabel;
+if (searchInput && typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+        // Browsers disagree on the content box of a search input. Measure the
+        // space inside the icon padding and keep the full accessible name.
+        const style = getComputedStyle(searchInput);
+        const width = parseFloat(style.width) - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+            - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const room = width / parseFloat(style.fontSize);
+        const hint = room >= 11 ? flagSearchLabel : room >= 8 ? 'Flags or athletes' : 'Search';
+        if (flagSearchHint === hint) return;
+        flagSearchHint = hint;
+        if (getRuntimeElementById('group-flags')?.checked) searchInput.placeholder = hint;
+    }).observe(searchInput);
+}
 
 window.addEventListener('lwc-application-wait-change', () => {
     if (!athleteResultsReady || includePodiumGlobal || !searchInput?.value.trim()) return;
