@@ -1,12 +1,18 @@
 /* Full leaderboard only. The condensed headings also work with reduced motion. */
-main[data-leaderboard-page="full"] #athleteLeaderboard{ position:relative; }
+main[data-leaderboard-page="full"] #athleteLeaderboard{
+    position:relative;
+    /* The floating preview lives outside the board. Keep the site's header
+       height change from restyling every result when it comes into view. */
+    --site-visible-sticky-height:initial;
+}
 
 /* Column heads condense once they stick under the site header. */
 main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th{
     transition-property:height, padding, font-size, letter-spacing, background-color, box-shadow;
 }
 @media (min-width:769px){
-    main[data-leaderboard-page="full"] #athleteLeaderboard[data-head-stuck="true"]{ --board-head-height:48px; }
+    /* Condensing the header must not restyle the entire field. */
+    main[data-leaderboard-page="full"] #athleteLeaderboard[data-head-stuck="true"] > table > thead{ --board-head-height:48px; }
 }
 @media (min-width:481px){
     html body main[data-leaderboard-page="full"] #athleteLeaderboard[data-head-stuck="true"] > table > thead th{

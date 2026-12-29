@@ -191,8 +191,8 @@
             : marker.top + controls!.clientTop;
         const results = board!.getBoundingClientRect();
         const headHeight = head?.getBoundingClientRect().height || 52;
-        // The metric heading can wrap onto its own sticky line at high zoom.
-        put(board, "--lb-focus-head-height", Math.ceil(headHeight) + "px");
+        // The normal height is already in CSS. Allow a pixel for the border.
+        const normalHead = px(getComputedStyle(board!).getPropertyValue("--leaderboard-head-height"));
         const strip = order && !order.hidden ? order.getBoundingClientRect() : null;
         const tools = (strip && strip.height > 0 ? strip.top : box.bottom) - box.top;
         deckHeight = !compact.matches && sidebar?.classList.contains("expanded") ? panel?.offsetHeight || 0 : 0;
@@ -246,6 +246,9 @@
         const enteringDeck = sidebar?.classList.contains("docked-deck");
         watchCard(marker.bottom - (enteringDeck ? deckAt - y : start));
         watchBoard(sticky + dockHeight + headHeight + 60);
+        // Reserve extra space for wrapped headings after measuring. Changing
+        // an inherited offset restyles every row, even on first load.
+        put(board, "--lb-focus-head-height", headHeight > normalHead + 1 ? Math.ceil(headHeight) + "px" : "");
         offsets();
         updateAt(y);
         // Native sticky surfaces share these measurements. Until they exist,
