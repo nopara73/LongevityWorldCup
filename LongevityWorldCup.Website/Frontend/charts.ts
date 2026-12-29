@@ -632,13 +632,15 @@ interface Window {
                     line = document.createElement(index === 0 ? "strong" : "span");
                     if (index === 1) line.className = "lwc-readout-meta";
                     if (index === 2 && otherReading) line.append(document.createElement("span"));
+                    (line.firstElementChild ?? line).append(document.createTextNode(text));
                     panel.append(line);
+                } else {
+                    const content = (line.firstElementChild ?? line).firstChild!;
+                    if (content.nodeValue !== text) content.nodeValue = text;
                 }
                 // A result may also have a reading in another unit. Reserve
                 // its space without exposing it as a second spoken value.
                 if (index === 2 && otherReading) line.setAttribute("data-unit-room", otherReading(tip.dataPoints?.[0]?.raw));
-                const content = line.firstElementChild ?? line;
-                if (content.textContent !== text) content.textContent = text;
             });
             while (panel.childElementCount > lines.length) panel.lastElementChild!.remove();
             panel.toggleAttribute("data-own", tip.dataPoints[0]?.raw?.isAthlete === true);

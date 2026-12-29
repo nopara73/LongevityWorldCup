@@ -809,6 +809,8 @@ public sealed class BiomarkerHistoryBrowserTests(
         await toggle.PressAsync("Space");
         await Expect(toggle).ToBeFocusedAsync();
         await Expect(toggle).ToHaveAttributeAsync("aria-checked", "true");
+        // The open keyboard tip must still describe both choices after a switch.
+        await Expect(page.Locator("#lwc-tip")).ToHaveTextAsync("mmol/mol ↔ %");
         Assert.Equal(0, await page.EvaluateAsync<int>("() => window.resultWidthReads"));
         await Expect(table.Locator("tbody td")).ToHaveTextAsync(["5.0", "—", "5.1"]);
         await Expect(row.Locator(".biomarker-overview-change")).ToHaveTextAsync("+0.1");
