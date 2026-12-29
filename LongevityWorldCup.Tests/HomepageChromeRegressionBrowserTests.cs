@@ -140,6 +140,7 @@ public sealed class HomepageChromeRegressionBrowserTests(
             var about = description.Locator("a[href=\"/about\"]");
             await Assertions.Expect(about).ToHaveAccessibleNameAsync("About Longevity World Cup");
             await Assertions.Expect(link).ToHaveAttributeAsync("href", "/leaderboard");
+            await Assertions.Expect(link.Locator("#homeStandingsCount")).ToBeVisibleAsync();
             Assert.Equal("center", await description.EvaluateAsync<string>("element => getComputedStyle(element).textAlign"));
             Assert.True((await link.BoundingBoxAsync())?.Height >= 44, "The heading band must be tappable.");
             Assert.True(await about.EvaluateAsync<bool>("""

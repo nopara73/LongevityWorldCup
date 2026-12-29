@@ -2647,7 +2647,10 @@ public sealed class AestheticSystemBrowserTests(
                             applied = arg.Value === 20 ? identity.top >= Math.max(close.bottom, steps.bottom) - 1
                                 : pro.top >= portrait.bottom - 1;
                         }
-                        else if (arg.Name === 'home-standings') applied = getComputedStyle(probe.querySelector('#homeStandingsCount')).display !== 'none';
+                        else if (arg.Name === 'home-standings') {
+                            const count = getComputedStyle(probe.querySelector('#homeStandingsCount'));
+                            applied = arg.Value === 34 ? count.position === 'absolute' : count.display !== 'none';
+                        }
                         else if (arg.Name === 'leaderboard') {
                             const row = probe.querySelector('tbody tr:not(.no-results):not(.tier-separator)');
                             const identity = row.querySelector('.athlete-identity').getBoundingClientRect();

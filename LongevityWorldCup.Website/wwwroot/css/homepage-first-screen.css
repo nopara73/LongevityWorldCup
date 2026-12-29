@@ -99,6 +99,10 @@ html body main.homepage-main > .game-description {
 
 #homeStandings {
     container: home-standings / inline-size;
+    /* Keep both lines in the same tap target, even as the count appears or clears. */
+    min-height: max(44px, 2.2rem);
+    padding-block: .125rem;
+    align-content: center;
     padding-inline-end: var(--home-info-size);
     border-start-start-radius: 0;
 }
@@ -119,16 +123,28 @@ html body main.homepage-main > .game-description {
     right: 0;
 }
 
-#homeStandingsCount { display: none; }
-@container home-standings (min-width: 40em) {
+#homeStandingsCount {
+    display: none;
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
+    text-transform: none;
+    letter-spacing: 0;
+}
+@container home-standings (min-width: 16.5em) {
+    #homeStandingsCount:not(:empty) { display: block; }
+}
+@container home-standings (width < 34em) {
     #homeStandingsCount {
-        display: block;
+        color: var(--lwc-muted);
+        font-size: .75rem;
+        font-weight: 500;
+        line-height: 1.2;
+    }
+}
+@container home-standings (min-width: 34em) {
+    #homeStandingsCount {
         position: absolute;
         right: var(--home-info-size);
-        font-size: .875rem;
-        font-variant-numeric: tabular-nums;
-        text-transform: none;
-        letter-spacing: 0;
     }
 }
 
