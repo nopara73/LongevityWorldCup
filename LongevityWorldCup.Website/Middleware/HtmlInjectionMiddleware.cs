@@ -844,10 +844,14 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     : $"{total} {unit}{(total == 1 ? "" : "s")}";
                 html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardResultCount", count)
                     .Replace("id=\"leaderboardSelectionSummary\" hidden", "id=\"leaderboardSelectionSummary\"", StringComparison.Ordinal);
+                // Clear all stays on this board and keeps its column order.
+                var resetHref = total == 0
+                    ? (isPreview ? "/" : "/leaderboard") + StandingsQuery(context.Request.Query, filters: false, ordering: true)
+                    : "/leaderboard";
                 if (selection.ByFlag)
                 {
                     var logo = assets.Replace(FlagLeaderboardHtmlRenderer.DefaultPortrait);
-                    flagRows = FlagLeaderboardHtmlRenderer.Render(selection.FlagTeams, selection.View == "ultimate", isPreview ? 10 : null, logo);
+                    flagRows = FlagLeaderboardHtmlRenderer.Render(selection.FlagTeams, selection.View == "ultimate", isPreview ? 10 : null, logo, resetHref);
                 }
                 if (isPreview)
                 {
@@ -870,10 +874,6 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 var archivesOnly = table.Rows.Count == 0 && selection.Archives.Count > 0;
                 if (archivesOnly)
                     html = html.Replace("id=\"leaderboardColumns\"", "id=\"leaderboardColumns\" hidden", StringComparison.Ordinal);
-                // Clear all stays on this board and keeps its column order.
-                var resetHref = table.Rows.Count == 0
-                    ? (isPreview ? "/" : "/leaderboard") + StandingsQuery(context.Request.Query, filters: false, ordering: true)
-                    : "/leaderboard";
                 rows = archivesOnly ? "" : RenderLeaderboardRows(table, selection, isPreview, resetHref);
                 // Keep the existing "loaded" signal reserved for the fully
                 // initialized controls, even though the rows are readable now.

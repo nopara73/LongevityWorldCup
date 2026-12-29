@@ -1633,6 +1633,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             for (const row of [...tableBody.children]) {
                 const athlete = athletesByName.get(row.dataset.athleteName);
                 if (!fromServer || !athlete) {
+                    // Keep the visible empty result. Its reset link may already have focus.
+                    if (fromServer && row.classList.contains('no-results') && !tableBody.closest('.leaderboard--flags')) continue;
                     row.remove();
                     continue;
                 }
@@ -4456,8 +4458,9 @@ function renderFlagTeams(teams, state, cohort, searchOnly, revisedSearch) {
         else {
             empty = document.createElement('p');
             empty.className = 'flag-empty';
-            empty.textContent = 'No flags match this leaderboard.';
+            empty.innerHTML = '<span>No flags match this leaderboard.</span>';
         }
+        syncEmptyResultAction(empty, cohort.length);
         nextChildren.push(empty);
     }
     // Drop departing teams first. Moving the survivors ahead of them would
@@ -5690,10 +5693,24 @@ function createWaitingRow(wait) {
     return row;
 }
 
-// A search can hide an otherwise populated league. Only an empty league
-// needs the full reset, even if a search is also present.
-function canRestoreLeagueByClearingSearch() {
-    return !!searchInput?.value.trim() && leaderboardOrderingSnapshot?.field.length > 0;
+// Clear only the query when it hides a populated league. Use the size of
+// the field before searching, counting teams on By Flag and athletes elsewhere.
+function syncEmptyResultAction(host, fieldSize) {
+    const current = host.querySelector('.show-all-athletes-btn');
+    const action = current?.tagName === 'BUTTON' ? current : document.createElement('button');
+    const clearQuery = fieldSize > 0 && !!searchInput?.value.trim();
+    action.toggleAttribute('data-clear-search', clearQuery);
+    updateLeaderboardText(action, clearQuery ? 'Clear search' : 'Clear all');
+    if (action === current) return;
+
+    // The server link works until the board is ready for in-place resets.
+    action.type = 'button';
+    action.className = 'show-all-athletes-btn';
+    if (current) {
+        const focused = document.activeElement === current;
+        current.replaceWith(action);
+        if (focused) action.focus({ preventScroll: true });
+    } else host.append(action);
 }
 
 function displayNoResults(tableBody, anyVisible, query, wait, revised = false,
@@ -5708,10 +5725,10 @@ function displayNoResults(tableBody, anyVisible, query, wait, revised = false,
         existing?.remove();
         return;
     }
-    const action = canRestoreLeagueByClearingSearch() ? 'Clear search' : 'Clear all';
+    const fieldSize = leaderboardOrderingSnapshot?.field.length;
     const host = existing?.querySelector('.no-results-empty-state');
     if (host) {
-        updateLeaderboardText(host.querySelector('.show-all-athletes-btn'), action);
+        syncEmptyResultAction(host, fieldSize);
         window.LwcEmptyState?.decorate(host, query.trim() ? 'search' : 'filter', revised && !!query);
         return;
     }
@@ -5722,9 +5739,9 @@ function displayNoResults(tableBody, anyVisible, query, wait, revised = false,
         <td colspan="${tableBody.parentElement.tHead.rows[0].cells.length}">
             <div class="no-results-empty-state">
                 <p>No athletes match this leaderboard.</p>
-                <button type="button" class="show-all-athletes-btn">${action}</button>
             </div>
         </td>`;
+    syncEmptyResultAction(noResults.querySelector('.no-results-empty-state'), fieldSize);
     tableBody.appendChild(noResults);
 }
 
@@ -5842,10 +5859,11 @@ function focusAfterClearingSidebarFilters(focusVisible) {
     if (focusTarget) focusSidebarControl(focusTarget, focusVisible);
 }
 document.addEventListener('click', function (event) {
-    if (!event.target.closest('.show-all-athletes-btn')) return;
+    const action = event.target.closest('button.show-all-athletes-btn');
+    if (!action) return;
 
     event.preventDefault();
-    if (canRestoreLeagueByClearingSearch()) clearSearch();
+    if (action.hasAttribute('data-clear-search')) clearSearch();
     else showAllAthletes();
     // The empty state leaves with its button. Keep the next keyboard
     // query in reach without bringing up the on-screen keyboard on taps.
