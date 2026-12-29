@@ -18,15 +18,7 @@ public sealed class AthleteTransitionBrowserTests(
         var page = await OpenAsync(context);
         var expected = await page.Locator(".leaderboard tbody tr[data-athlete-name]:visible .athlete-name")
             .EvaluateAllAsync<string[]>("links => links.map(link => new URL(link.href).pathname)");
-        await HoldAthleteReadsAsync(page);
-        var requests = await page.EvaluateAsync<int>("""
-            () => {
-                const steps = document.querySelector('.modal-content > .athlete-steps');
-                for (const direction of ['next', 'next', 'next', 'previous'])
-                    steps.querySelector(`[data-step=${direction}]`).click();
-                return window.pendingAthleteReads.length;
-            }
-            """);
+        var requests = await HoldAthleteReadsAsync(page, ["next", "next", "next", "previous"]);
         Assert.Equal(4, requests);
         Assert.Equal(expected[3], new Uri(page.Url).AbsolutePath);
         await ExpectCompactLoadingAsync(page);
@@ -337,13 +329,23 @@ public sealed class AthleteTransitionBrowserTests(
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
     }
 
-    private static Task HoldAthleteReadsAsync(IPage page) => page.EvaluateAsync("""
-        async () => {
+    private static Task<int> HoldAthleteReadsAsync(IPage page, string[]? directions = null) => page.EvaluateAsync<int>("""
+        async directions => {
             window.heldAthletes = await window.getSharedAthletes();
             window.pendingAthleteReads = [];
+            const original = window.getSharedAthletes;
             window.getSharedAthletes = () => new Promise(resolve => window.pendingAthleteReads.push(resolve));
+            if (directions) {
+                // Highlights also reads the directory. Capture the burst in one
+                // browser task so a late feed load cannot become a pager read.
+                const steps = document.querySelector('.modal-content > .athlete-steps');
+                for (const direction of directions)
+                    steps.querySelector(`[data-step=${direction}]`).click();
+                window.getSharedAthletes = original;
+            }
+            return window.pendingAthleteReads.length;
         }
-        """);
+        """, directions);
 
     private Task AddBadgeFixtureAsync(IBrowserContext context) => RouteAthleteFixtureAsync(context, athletes =>
     {
