@@ -223,8 +223,12 @@ declare const EMBEDDED_CONTACT_ICONS: Readonly<Record<string, string>>;
             }
         });
         for (const type of ['input', 'change', 'focus', 'blur']) input.addEventListener(type, () => sync(field));
-        if (typeof ResizeObserver === 'function') new ResizeObserver(() => place(field)).observe(input, { box: 'border-box' });
-        else window.addEventListener('resize', () => place(field));
+        if (typeof ResizeObserver === 'function') {
+            const observer = new ResizeObserver(() => place(field));
+            observer.observe(input, { box: 'border-box' });
+            // A validation message or a row of network buttons above can move this input without resizing it.
+            if (input.parentElement) observer.observe(input.parentElement, { box: 'border-box' });
+        } else window.addEventListener('resize', () => place(field));
         sync(field);
     }
 
