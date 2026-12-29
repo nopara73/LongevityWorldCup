@@ -139,7 +139,7 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
             """));
 
         // Start at the last page, then follow the real tab order into the tracker.
-        await page.Locator(".proof-page-card button:visible").Last.FocusAsync();
+        await page.Locator(onboarding ? ".proof-page-move" : ".proof-page-remove").Last.FocusAsync();
         foreach (var checkbox in await page.Locator(".biomarker-checkbox").AllAsync())
         {
             await page.Keyboard.PressAsync("Tab");

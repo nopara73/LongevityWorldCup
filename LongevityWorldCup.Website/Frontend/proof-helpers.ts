@@ -1815,7 +1815,7 @@ interface ProofPageDrag {
     grabX: number;
     grabY: number;
     live: boolean;
-    order: string;
+    startIndex: number;
     frame: number;
 }
 
@@ -1828,6 +1828,7 @@ function preventRepeatedProofAction(event: KeyboardEvent): void {
 class ProofReview {
     private head = document.createElement('div');
     private heading = document.createElement('h3');
+    private position = document.createElement('span');
     private grid = document.createElement('div');
     private tiles: ProofTile[] = [];
     private trackerItems: HTMLFieldSetElement | null;
@@ -1880,7 +1881,9 @@ class ProofReview {
         this.head.className = 'proof-review-head';
         this.heading.className = 'proof-review-heading';
         this.grid.className = 'proof-page-grid';
-        this.head.appendChild(this.heading);
+        this.position.className = 'visually-hidden';
+        this.position.setAttribute('role', 'status');
+        this.head.append(this.heading, this.position);
         container.classList.add('proof-review-panel');
         container.replaceChildren(this.head, this.grid);
     }
@@ -1892,6 +1895,8 @@ class ProofReview {
     }
 
     setProgress(progress: { label: string; completed: number; total: number } | null): void {
+        // A paste can start while a pointer is still down.
+        if (progress) this.finishDrag();
         this.progress = progress;
         // Pages lay out for preparing files too, so the first page lands without a second layout.
         document.body?.classList.toggle('proof-upload-preparing', Boolean(progress));
@@ -1915,7 +1920,7 @@ class ProofReview {
         this.container.hidden = !this.images.length && !this.progress && !this.notice && !pending.length;
         const count = `${this.images.length} proof ${this.images.length === 1 ? 'page' : 'pages'}`;
         if (this.heading.textContent !== count) this.heading.textContent = count;
-        this.renderPages();
+        this.renderPages(pending.length > 0);
         this.renderFeedback(pending);
     }
 
@@ -1949,7 +1954,7 @@ class ProofReview {
         }
     }
 
-    private renderPages(): void {
+    private renderPages(savingEdits: boolean): void {
         const preparing = Boolean(this.progress);
         this.grid.setAttribute('aria-busy', String(preparing));
         // Keep the actual decoded image and its focused button in the document while
@@ -1964,24 +1969,14 @@ class ProofReview {
         });
         previous.forEach(tile => tile.card.remove());
 
+        const singlePage = this.images.length < 2;
+        const busy = preparing || savingEdits;
         this.tiles.forEach((tile, index) => {
             const next = this.grid.children[index];
             if (next !== tile.card) this.grid.insertBefore(tile.card, next ?? null);
-            const number = index + 1;
-            const page = `Page ${number}`;
-            if (tile.title.textContent !== page) {
-                tile.title.textContent = page;
-                tile.image.alt = `Proof image ${number}`;
-                tile.remove.setAttribute('aria-label', `Remove proof page ${number}`);
-                tile.move.setAttribute('aria-label', `Move proof page ${number}`);
-            }
-            // A single page has nowhere to go.
-            if (tile.move.hidden !== this.images.length < 2) tile.move.hidden = this.images.length < 2;
-            if (tile.move.disabled !== preparing) tile.move.disabled = preparing;
-            const label = this.labels.get(tile.source);
-            const action = preparing ? 'Inspect' : 'Hide details on';
-            const name = `${action} proof page ${number}${label ? ': ' + label : ''}`;
-            if (tile.preview.getAttribute('aria-label') !== name) tile.preview.setAttribute('aria-label', name);
+            this.numberTile(tile, index);
+            if (tile.move.hidden !== singlePage) tile.move.hidden = singlePage;
+            if (tile.move.disabled !== busy) tile.move.disabled = busy;
             if (tile.remove.disabled !== preparing) tile.remove.disabled = preparing;
         });
         this.updateInspectability();
@@ -1996,6 +1991,21 @@ class ProofReview {
             placeholder.innerHTML = '<span class="proof-page-pending-sheet"><i class="fas fa-file-medical"></i></span><span class="proof-page-pending-line"></span><span class="proof-page-pending-line"></span>';
             this.grid.appendChild(placeholder);
         }
+    }
+
+    private numberTile(tile: ProofTile, index: number): void {
+        const number = index + 1;
+        const page = `Page ${number}`;
+        if (tile.title.textContent !== page) {
+            tile.title.textContent = page;
+            tile.image.alt = `Proof image ${number}`;
+            tile.remove.setAttribute('aria-label', `Remove proof page ${number}`);
+            tile.move.setAttribute('aria-label', `Move proof page ${number}`);
+        }
+        const label = this.labels.get(tile.source);
+        const action = this.progress ? 'Inspect' : 'Hide details on';
+        const name = `${action} proof page ${number}${label ? ': ' + label : ''}`;
+        if (tile.preview.getAttribute('aria-label') !== name) tile.preview.setAttribute('aria-label', name);
     }
 
     private updateInspectability(): void {
@@ -2028,6 +2038,7 @@ class ProofReview {
             }
         }
         const preview = this.button('', 'proof-page-preview', () => {
+            this.finishDrag();
             if (this.progress) {
                 const images = this.tiles.filter(tile => !tile.preview.disabled).map(tile => tile.image);
                 void window.LwcImageViewer?.open(image, { images, pushHistory: false });
@@ -2058,16 +2069,21 @@ class ProofReview {
         label.textContent = this.labels.get(source) || 'Attached image';
         label.title = label.textContent;
         // The grip picks the page up; with a mouse, so does the whole caption.
-        const move = this.button('', 'proof-page-move', () => undefined);
+        const move = document.createElement('button');
+        move.type = 'button';
+        move.className = 'proof-page-move';
+        move.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowUp ArrowRight ArrowDown Home End');
         move.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>';
-        move.addEventListener('pointerdown', event => this.startDrag(event, card, move));
         move.addEventListener('keydown', event => this.moveByKey(event, card));
         caption.addEventListener('pointerdown', event => {
-            if (event.pointerType === 'mouse' && !move.contains(event.target as Node)) this.startDrag(event, card, caption);
+            if (move.disabled || move.hidden) return;
+            if (move.contains(event.target as Node)) this.startDrag(event, card, move);
+            else if (event.pointerType === 'mouse') this.startDrag(event, card, caption);
         });
         caption.append(title, label, move);
         const remove = this.button('Remove', 'proof-page-remove', () => {
             if (!card.isConnected || this.progress) return;
+            this.finishDrag();
             const bounds = image.getBoundingClientRect();
             // Submission state and validation change in this click, before any
             // animation. Only an inert copy of the sheet remains on screen.
@@ -2102,34 +2118,31 @@ class ProofReview {
     // it belongs. The moved card itself never leaves the DOM: its neighbours
     // step around it, so pointer capture and keyboard focus stay on it.
     private reorder(from: number, to: number): void {
-        const card = this.tiles[from]?.card;
-        if (!card || from === to) return;
-        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        // A card moved in the DOM would replay its arrival scan; that moment has passed.
-        this.tiles.forEach(tile => tile.card.classList.remove('is-arriving'));
-        const before = new Map(this.tiles.map(tile => [tile.card, [tile.card.offsetLeft, tile.card.offsetTop]]));
-        const cards = this.tiles.map(tile => tile.card);
-        if (to < from) {
-            const anchor = card.nextSibling;
-            cards.slice(to, from).forEach(other => this.grid.insertBefore(other, anchor));
-        } else {
-            cards.slice(from + 1, to + 1).forEach(other => this.grid.insertBefore(other, card));
+        const moved = this.tiles[from]!;
+        const neighbours = to < from ? this.tiles.slice(to, from) : this.tiles.slice(from + 1, to + 1);
+        const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const before = animate ? neighbours.map(({ card }) => ({ card, x: card.offsetLeft, y: card.offsetTop })) : [];
+
+        const anchor = to < from ? moved.card.nextSibling : moved.card;
+        for (const { card } of neighbours) {
+            card.classList.remove('is-arriving');
+            this.grid.insertBefore(card, anchor);
         }
-        const [source] = this.images.splice(from, 1);
-        this.images.splice(to, 0, source!);
-        this.renderPages();
-        if (reduce) return;
-        for (const tile of this.tiles) {
-            const was = before.get(tile.card);
-            if (tile.card === card || !was) continue;
-            const dx = was[0]! - tile.card.offsetLeft;
-            const dy = was[1]! - tile.card.offsetTop;
-            if (dx || dy) tile.card.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        // Move the tile by identity. Two sheets can have identical pixels after masking.
+        this.tiles.splice(from, 1);
+        this.tiles.splice(to, 0, moved);
+        this.images.splice(from, 1);
+        this.images.splice(to, 0, moved.source);
+        for (let i = Math.min(from, to); i <= Math.max(from, to); i++) this.numberTile(this.tiles[i]!, i);
+
+        const shifts = before.map(({ card, x, y }) => ({ card, dx: x - card.offsetLeft, dy: y - card.offsetTop }));
+        for (const { card, dx, dy } of shifts) {
+            if (dx || dy) card.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
         }
     }
 
     private moveByKey(event: KeyboardEvent, card: HTMLElement): void {
-        if (event.altKey || event.ctrlKey || event.metaKey || this.progress || this.drag) return;
+        if (event.altKey || event.ctrlKey || event.metaKey || this.drag) return;
         const from = this.tiles.findIndex(tile => tile.card === card);
         const last = this.tiles.length - 1;
         const step: Record<string, number> = { ArrowLeft: from - 1, ArrowUp: from - 1, ArrowRight: from + 1, ArrowDown: from + 1, Home: 0, End: last };
@@ -2139,6 +2152,7 @@ class ProofReview {
         if (to === from) return;
         this.reorder(from, to);
         const moved = this.tiles[to]!;
+        this.position.textContent = `Moved proof page ${from + 1} to ${to + 1} of ${this.tiles.length}.`;
         moved.move.focus({ preventScroll: true });
         moved.move.scrollIntoView({ block: 'nearest' });
         // The grip never lost focus, so the card's own focus handling has not run.
@@ -2147,105 +2161,123 @@ class ProofReview {
     }
 
     private startDrag(event: PointerEvent, card: HTMLElement, handle: HTMLElement): void {
-        if (this.drag || this.progress || this.images.length < 2 || event.button !== 0 || !event.isPrimary) return;
+        if (this.drag || event.button !== 0 || !event.isPrimary) return;
         // No text selection, and on touch the grip holds the page instead of scrolling.
         event.preventDefault();
         const bounds = card.getBoundingClientRect();
         this.drag = {
             card, handle, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
             grabX: event.clientX - bounds.left, grabY: event.clientY - bounds.top,
-            live: false, order: this.images.join('\n'), frame: 0
+            live: false, startIndex: this.tiles.findIndex(tile => tile.card === card), frame: 0
         };
         handle.setPointerCapture(event.pointerId);
         handle.addEventListener('pointermove', this.dragMove);
         handle.addEventListener('pointerup', this.dragEnd);
         handle.addEventListener('pointercancel', this.dragEnd);
         handle.addEventListener('lostpointercapture', this.dragEnd);
-        if (event.pointerType !== 'mouse') this.lift();
+        if (event.pointerType !== 'mouse') this.lift(this.drag);
     }
 
-    private lift(): void {
-        const drag = this.drag;
-        if (!drag) return;
+    private lift(drag: ProofPageDrag): void {
         drag.live = true;
         drag.card.classList.add('is-dragging');
         this.grid.classList.add('is-sorting');
-        this.follow();
     }
 
     private dragMove = (event: PointerEvent): void => {
         const drag = this.drag;
         if (!drag || event.pointerId !== drag.pointerId) return;
+        if (!drag.live) {
+            if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
+            this.lift(drag);
+        }
         drag.x = event.clientX;
         drag.y = event.clientY;
-        if (!drag.live) {
-            const bounds = drag.card.getBoundingClientRect();
-            if (Math.hypot(drag.x - bounds.left - drag.grabX, drag.y - bounds.top - drag.grabY) < 4) return;
-            this.lift();
-        } else this.follow();
-        if (!drag.frame) drag.frame = requestAnimationFrame(this.edgeScroll);
+        if (!drag.frame) drag.frame = requestAnimationFrame(this.dragFrame);
     };
 
-    // The lifted page rides under the pointer; its slot moves to the nearest page.
-    private follow(): void {
-        const drag = this.drag;
-        if (!drag?.live) return;
-        const grid = this.grid.getBoundingClientRect();
-        const { card } = drag;
-        const left = drag.x - grid.left - drag.grabX;
-        const top = drag.y - grid.top - drag.grabY;
-        const centreX = left + card.offsetWidth / 2;
-        const centreY = top + card.offsetHeight / 2;
-        let target = -1;
-        let best = Infinity;
-        this.tiles.forEach((tile, index) => {
-            const distance = Math.hypot(centreX - tile.card.offsetLeft - tile.card.offsetWidth / 2, centreY - tile.card.offsetTop - tile.card.offsetHeight / 2);
-            if (distance < best) { best = distance; target = index; }
-        });
-        const from = this.tiles.findIndex(tile => tile.card === card);
-        if (target >= 0 && target !== from) this.reorder(from, target);
-        card.style.translate = `${left - card.offsetLeft}px ${top - card.offsetTop}px`;
-    }
-
-    // Near the top or bottom of the window, the page scrolls toward the pointer.
-    private edgeScroll = (): void => {
+    private dragFrame = (): void => {
         const drag = this.drag;
         if (!drag) return;
         drag.frame = 0;
-        if (!drag.live) return;
-        const edge = 96;
-        const above = drag.y - edge;
-        const below = drag.y - (window.innerHeight - edge - 64);
-        const speed = above < 0 ? Math.max(-16, above / 5) : below > 0 ? Math.min(16, below / 5) : 0;
-        if (!speed) return;
-        window.scrollBy(0, speed);
-        this.follow();
-        drag.frame = requestAnimationFrame(this.edgeScroll);
+        this.follow(drag, true);
     };
+
+    // Measure the slots once per frame, ignoring any neighbour's animation.
+    // Use the grab point, not the centre of a row stretched by a long filename.
+    private follow(drag: ProofPageDrag, scroll: boolean): void {
+        const { card } = drag;
+        const grid = this.grid.getBoundingClientRect();
+        const left = drag.x - grid.left - drag.grabX;
+        const top = drag.y - grid.top - drag.grabY;
+        let from = -1;
+        let target = -1;
+        let best = Infinity;
+        this.tiles.forEach((tile, index) => {
+            if (tile.card === card) from = index;
+            const distance = Math.hypot(left - tile.card.offsetLeft, top - tile.card.offsetTop);
+            if (distance < best) { best = distance; target = index; }
+        });
+        if (from < 0) return;
+        if (target !== from) this.reorder(from, target);
+
+        // The 4% lift extends 2% on each side. Leave room for the halo too.
+        const width = card.offsetWidth;
+        const height = card.offsetHeight;
+        const x = Math.max(width * .02 + 3, Math.min(left, grid.width - width * 1.02 - 3));
+        const y = Math.max(height * .02 + 3, Math.min(top, this.grid.clientHeight - height * 1.02 - 3));
+        const translate = `${x - card.offsetLeft}px ${y - card.offsetTop}px`;
+        if (scroll) {
+            const upper = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(card) ?? 0);
+            let lower = window.lwcPopupBottom?.(card) ?? window.innerHeight;
+            const footer = this.container.querySelector<HTMLElement>('.proof-review-feedback');
+            if (footer && getComputedStyle(footer).position === 'sticky') lower = Math.min(lower, footer.getBoundingClientRect().top);
+            const edge = Math.min(96, Math.max(0, lower - upper) / 3);
+            // Stop once the first or last row is fully in view.
+            const up = Math.min(0, Math.max(-16, grid.top - upper, (drag.y - upper - edge) / 5));
+            const down = Math.max(0, Math.min(16, grid.bottom - lower, (drag.y - lower + edge) / 5));
+            const speed = Math.round(up + down);
+            if (speed < 0 ? window.scrollY > 0 : speed > 0 && window.scrollY + window.innerHeight < document.documentElement.scrollHeight) {
+                window.scrollBy({ top: speed, behavior: 'instant' });
+                drag.frame = requestAnimationFrame(this.dragFrame);
+            }
+        }
+        card.style.translate = translate;
+    }
 
     private dragEnd = (event: PointerEvent): void => {
         const drag = this.drag;
         if (!drag || event.pointerId !== drag.pointerId) return;
+        // A quick flick can land between frames. Commit its actual destination.
+        if (event.type === 'pointerup' && drag.live) {
+            drag.x = event.clientX;
+            drag.y = event.clientY;
+            this.follow(drag, false);
+        }
+        this.finishDrag();
+    };
+
+    private finishDrag(): void {
+        const drag = this.drag;
+        if (!drag) return;
         this.drag = null;
         cancelAnimationFrame(drag.frame);
-        const { card, handle } = drag;
+        const { card, handle, pointerId } = drag;
         handle.removeEventListener('pointermove', this.dragMove);
         handle.removeEventListener('pointerup', this.dragEnd);
         handle.removeEventListener('pointercancel', this.dragEnd);
         handle.removeEventListener('lostpointercapture', this.dragEnd);
-        if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
+        if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
         if (!drag.live) return;
         const from = card.style.translate || '0 0';
-        // Settle the slot before the lift ends, so no hover transition replays the drop.
         card.style.translate = '';
-        void getComputedStyle(card).translate;
         card.classList.remove('is-dragging');
         this.grid.classList.remove('is-sorting');
         if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
             card.animate([{ translate: from, scale: '1.04' }, { translate: '0 0', scale: '1' }], { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
         }
-        if (this.images.join('\n') !== drag.order) void this.changed();
-    };
+        if (this.tiles[drag.startIndex]?.card !== card) void this.changed();
+    }
 
     private removePage(source: string, index: number): void {
         if (this.images[index] !== source) index = this.images.indexOf(source);
