@@ -160,8 +160,9 @@ declare const EMBEDDED_CONTACT_ICONS: Readonly<Record<string, string>>;
         // while a finished field shows its check, and the networks must not move.
         const pad = parseFloat(computed.paddingLeft) || 0;
         layer.style.top = `${input.offsetTop}px`;
+        // Both edges rather than a width, so a narrowing form takes the layer with it.
         layer.style.left = `${input.offsetLeft}px`;
-        layer.style.width = `${input.offsetWidth}px`;
+        layer.style.right = `${(input.offsetParent?.clientWidth ?? 0) - input.offsetLeft - input.offsetWidth}px`;
         layer.style.height = `${input.offsetHeight}px`;
         layer.style.setProperty('--lwc-contact-field-pad', `${pad}px`);
         const start = icon.hidden ? pad : pad + icon.offsetWidth + 8;
