@@ -22,7 +22,6 @@ bitcoinAddressFallback.addEventListener('keydown', event => {
     bitcoinAddressFallback.hidden = true;
     bitcoinCopyHelp.hidden = true;
     bitcoinAddressLink.style.display = '';
-    adjustBitcoinAddressDisplay();
     bitcoinCopyButton.focus({ preventScroll: true });
 });
 bitcoinAddressFallback.addEventListener('focus', () => bitcoinAddressFallback.select());
@@ -48,7 +47,9 @@ fetch('/api/bitcoin/donation-address')
             bitcoinAddressLink.style.pointerEvents = '';
             bitcoinCopyButton.disabled = false;
             bitcoinCopyButton.setAttribute('aria-disabled', 'false');
-            adjustBitcoinAddressDisplay();
+            // The ticket shows both ends, even when the text wraps. Copy and the link use the full address.
+            bitcoinAddressLink.title = bitcoinDonationAddress;
+            bitcoinAddressLink.replaceChildren(bitcoinDonationAddress.slice(0, 6) + '...', document.createElement('wbr'), bitcoinDonationAddress.slice(-6));
         } else {
             setBitcoinAddressUnavailable();
         }
@@ -695,24 +696,6 @@ newsletterForm.addEventListener('submit', async function (e) {
 });
 newsletterSubmitButton.disabled = false;
 
-function adjustBitcoinAddressDisplay() {
-    const btcAddressLink = document.getElementById("btcAddressLink");
-    if (!btcAddressLink) return;
-    const fullAddress = bitcoinDonationAddress;
-    if (!fullAddress) return;
-    // Reset to full address initially
-    btcAddressLink.textContent = fullAddress;
-
-    // Measure overflow
-    if (btcAddressLink.scrollWidth > btcAddressLink.clientWidth) {
-        // Truncate and add ellipsis if the address overflows
-        btcAddressLink.replaceChildren(fullAddress.slice(0, 6) + '...', document.createElement('wbr'), fullAddress.slice(-6));
-    }
-
-    // Always ensure the tooltip shows the full address
-    btcAddressLink.title = fullAddress;
-}
-
 async function copyBitcoinAddress() {
     if (!bitcoinDonationAddress) {
         customAlert('Bitcoin donation address is unavailable right now.');
@@ -784,7 +767,6 @@ async function copyBitcoinAddress() {
                 if (!copiedTextElement.hidden) return;
                 copiedTextElement.textContent = '';
                 bitcoinAddressLink.style.display = '';
-                adjustBitcoinAddressDisplay();
             };
             if (window.LwcMotion) cancelBitcoinCopyExit = window.LwcMotion.afterExit(copiedTextElement, restoreAddress);
             else restoreAddress();
@@ -958,22 +940,6 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
     document.addEventListener('visibilitychange', hidden);
     if (reduced?.addEventListener) reduced.addEventListener('change', skip);
     else reduced?.addListener?.(skip);
-}
-
-window.addEventListener('DOMContentLoaded', adjustBitcoinAddressDisplay);
-// The stub also changes width when the deferred prize pool stylesheet arrives
-// or text is enlarged, so the address refits whenever the stub does.
-const bitcoinAddressStub = bitcoinAddressLink.closest('.btc-address');
-if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
-    let bitcoinAddressStubWidth = -1;
-    new ResizeObserver(entries => {
-        const width = entries[entries.length - 1].contentRect.width;
-        if (Math.abs(width - bitcoinAddressStubWidth) < 0.5) return;
-        bitcoinAddressStubWidth = width;
-        adjustBitcoinAddressDisplay();
-    }).observe(bitcoinAddressStub);
-} else {
-    window.addEventListener('resize', adjustBitcoinAddressDisplay);
 }
 
 // ===== Living scoreboard =====

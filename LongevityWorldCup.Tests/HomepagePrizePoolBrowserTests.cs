@@ -358,7 +358,7 @@ public sealed class HomepagePrizePoolBrowserTests(
     [Theory]
     [InlineData(390)]
     [InlineData(1440)]
-    public async Task DonationAddress_RefitsWhenTheTicketStylesheetArrivesAfterIt(int width)
+    public async Task DonationAddress_KeepsTheSelectionWhenTheTicketStylesheetArrivesLate(int width)
     {
         await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
         // The ticket's stylesheet is deferred. Drop the page's own request so the address is
@@ -373,10 +373,12 @@ public sealed class HomepagePrizePoolBrowserTests(
         await page.SetViewportSizeAsync(width, 844);
         await page.GotoAsync("/contribute", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => document.getElementById('btcAddressLink').href.includes('bc1q')");
-        await page.AddStyleTagAsync(new() { Url = "/css/prize-pool.css?late" });
-        await page.WaitForFunctionAsync("() => getComputedStyle(document.querySelector('.contribute-panel')).paddingTop === '0px'");
         var link = page.Locator("#btcAddressLink");
         await Assertions.Expect(link).ToHaveTextAsync("bc1qph...w7hxz7");
+        await link.SelectTextAsync();
+        await page.AddStyleTagAsync(new() { Url = "/css/prize-pool.css?late" });
+        await page.WaitForFunctionAsync("() => getComputedStyle(document.querySelector('.contribute-panel')).paddingTop === '0px'");
+        Assert.Equal("bc1qph...w7hxz7", await page.EvaluateAsync<string>("() => getSelection().toString()"));
         Assert.True(await link.EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth + 1"),
             $"The donation address must fit its stub without clipping at {width}px.");
     }
