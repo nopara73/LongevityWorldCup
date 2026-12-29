@@ -8,7 +8,7 @@ namespace LongevityWorldCup.Tests;
 // One interaction motion system (motion.css + motion.ts): overlays, menus,
 // toasts and accordions open and close on shared tokens, presses give way,
 // reordered rows glide, and reduced motion keeps everything instant.
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadD)]
 public sealed class InteractionMotionBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)

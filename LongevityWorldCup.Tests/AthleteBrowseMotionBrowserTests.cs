@@ -10,7 +10,7 @@ namespace LongevityWorldCup.Tests;
 // athletes in and out (also by swipe), rows glide when the
 // ranking changes, and scroll and focus come back to the right row. Reduced
 // motion keeps the returns and drops every animation.
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadC)]
 public sealed class AthleteBrowseMotionBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)
@@ -67,13 +67,11 @@ public sealed class AthleteBrowseMotionBrowserTests(
     {
         await using var context = await NewContextAsync(width, height, dark, reducedMotion: false);
         var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
         await NavigateToLeaderboardAsync(page, path);
         var source = path == "/" ? page.Locator(".podium-item[data-athlete-name]").First : page.Locator(Rows + ":visible").Nth(4);
         await source.ScrollIntoViewIfNeededAsync();
-        await page.EvaluateAsync("window.__motion.holdMotion = true");
-        await source.Locator("a.athlete-name").ClickAsync();
-        await WaitForProfileAsync(page);
-        await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content').getAnimations().some(a => a.playState === 'paused')");
+        await OpenWithPausedEntranceAsync(page, () => source.Locator("a.athlete-name").ClickAsync());
         await ExpectReadableProfileAsync(page);
         // Controls remain real hit targets in the intermediate frame.
         Assert.True(await page.EvaluateAsync<bool>("""
@@ -406,18 +404,21 @@ public sealed class AthleteBrowseMotionBrowserTests(
     {
         await using var context = await NewContextAsync(390, 844, false, reducedMotion);
         var page = await context.NewPageAsync();
+        if (!reducedMotion) await page.Clock.InstallAsync();
         await NavigateToLeaderboardAsync(page, "/leaderboard");
         var rows = page.Locator(Rows + ":visible");
         var next = await rows.Nth(2).Locator("a.athlete-name").GetAttributeAsync("href");
-        // Hold copies when they are created: waiting until profile readiness can
-        // miss the entire short animation on a loaded browser worker.
-        if (!reducedMotion) await page.EvaluateAsync("() => window.__motion.holdMotion = true");
-        await rows.Nth(1).Locator("a.athlete-name").TapAsync();
-        await WaitForProfileAsync(page);
-        if (!reducedMotion)
+        var link = rows.Nth(1).Locator("a.athlete-name");
+        if (reducedMotion)
         {
-            await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content').getAnimations().some(a => a.playState === 'paused')");
+            await link.TapAsync();
+            await WaitForProfileAsync(page);
         }
+        else
+        {
+            await OpenWithPausedEntranceAsync(page, () => link.TapAsync());
+        }
+
         var staleCopies = await page.EvaluateAsync<int>(
             """
             href => {
@@ -525,6 +526,19 @@ public sealed class AthleteBrowseMotionBrowserTests(
             entry.GetProperty("id").GetString()!,
             entry.GetProperty("first").GetString()!,
             entry.GetProperty("last").GetString()!)).ToArray();
+    }
+
+    private static async Task OpenWithPausedEntranceAsync(IPage page, Func<Task> open)
+    {
+        // Locking the full board can take longer than the 1.5s window for a
+        // row entrance. Freeze time only for the input, then let the recorder
+        // pause the real animation as soon as the card starts moving.
+        await page.EvaluateAsync("window.__motion.holdMotion = true");
+        await PauseBrowserClockAsync(page);
+        await open();
+        await page.Clock.ResumeAsync();
+        await WaitForProfileAsync(page);
+        await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content').getAnimations().some(a => a.playState === 'paused')");
     }
 
     private static async Task ExpectReadableProfileAsync(IPage page)
