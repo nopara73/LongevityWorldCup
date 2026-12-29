@@ -18,6 +18,7 @@ public sealed class FrontendTypeScriptBuildTests
         "bioage-flow",
         "charts",
         "celebration",
+        "contact-card",
         "custom-event-markup",
         "empty-state",
         "field-validation",
