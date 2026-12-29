@@ -147,6 +147,27 @@
         return Number(val).toFixed(2).replace(/\.?0+$/, '');
     }
 
+    // Markers a reader may read in their lab's US units (result-units.ts).
+    var PHENO_BIOMARKER_FIELDS: Readonly<Record<number, string>> = { 1: 'AlbGL', 2: 'CreatUmolL', 3: 'GluMmolL' };
+    var BORTZ_BIOMARKER_FIELDS: Readonly<Record<number, string>> = {
+        1: 'AlbGL', 3: 'UreaMmolL', 4: 'CholesterolMmolL', 5: 'CreatUmolL', 6: 'CystatinCMgL', 7: 'Hba1cMmolMol',
+        18: 'VitaminDNmolL', 19: 'GluMmolL', 21: 'ApoA1GL'
+    };
+    function tooltipReading(field: string | undefined, value: number | undefined, unit: string): string {
+        var text = formatTooltipValue(value);
+        var units = window.LwcResultUnits;
+        if (!units || value === undefined || !Number.isFinite(value)) return text + (unit ? ' ' + unit : '');
+        var shown = units.unit(field, unit);
+        return units.reading(field, value, text) + (shown ? ' ' + shown : '');
+    }
+    // A domain's readings are written when they are read, in the units chosen then.
+    function liveRadarData(labels: string[], values: number[], lines: Array<Array<() => string>>): RadarData {
+        return Object.defineProperty({ labels: labels, values: values }, 'tooltipContributors', {
+            enumerable: true,
+            get: function (): string[][] { return lines.map(function (domain) { return domain.map(function (line) { return line(); }); }); }
+        }) as RadarData;
+    }
+
     /** Capitalize biomarker id for tooltip (e.g. "glucose" -> "Glucose", "vitamin_d" -> "Vitamin D"). */
     function formatBortzLabel(id: string): string {
         if (!id) return '—';
@@ -197,7 +218,7 @@
     ): RadarData | null {
         var labels: string[] = [];
         var values: number[] = [];
-        var tooltipContributors: string[][] = [];
+        var tooltipContributors: Array<Array<() => string>> = [];
         var athletesWithPheno = getClosestAthletesByAge(
             currentChronoAge,
             (athleteResults || []).filter(function (a) { return a.bestBiomarkerValues && a.bestBiomarkerValues.length; }),
@@ -225,7 +246,7 @@
             var pct = scoreToPercentile(myScore, allScores);
             values.push(pct ?? Number.NaN);
             var indices = PHENO_DOMAIN_BIOMARKER_INDICES[dom.key];
-            var parts: string[] = [];
+            var parts: Array<() => string> = [];
             if (indices) {
                 for (var i = 0; i < indices.length; i++) {
                     var idx = indices[i];
@@ -233,14 +254,15 @@
                     var disp = PHENO_BIOMARKER_DISPLAY[idx];
                     var v = mv[idx];
                     if (disp) {
-                        var displayVal = disp.fromStored && v !== undefined ? disp.fromStored(v) : v;
-                        parts.push(disp.short + ': ' + formatTooltipValue(displayVal) + ' ' + disp.unit);
+                        const short = disp.short, unit = disp.unit, field = PHENO_BIOMARKER_FIELDS[idx];
+                        const displayVal = disp.fromStored && v !== undefined ? disp.fromStored(v) : v;
+                        parts.push(function () { return short + ': ' + tooltipReading(field, displayVal, unit); });
                     }
                 }
             }
             tooltipContributors.push(parts);
         }
-        return { labels: labels, values: values, tooltipContributors: tooltipContributors };
+        return liveRadarData(labels, values, tooltipContributors);
     }
 
     function getBortzRadarData(
@@ -250,7 +272,7 @@
     ): RadarData | null {
         var labels = BORTZ_DOMAIN_LABELS.slice();
         var values: number[] = [];
-        var tooltipContributors: string[][] = [];
+        var tooltipContributors: Array<Array<() => string>> = [];
         var athletesWithBortz = getClosestAthletesByAge(
             currentChronoAge,
             (athleteResults || []).filter(function (a) { return a.bestBortzValues && a.bestBortzValues.length; }),
@@ -270,7 +292,7 @@
             });
             var pct = scoreToPercentile(myScore, allScores);
             values.push(pct ?? Number.NaN);
-            var parts: string[] = [];
+            var parts: Array<() => string> = [];
             if (indices && features) {
                 for (var j = 0; j < indices.length; j++) {
                     var idx = indices[j];
@@ -279,16 +301,35 @@
                     var f = features[idx];
                     var v = bv[idx];
                     var shortName = f && f.id ? (f.id === 'alp' ? 'ALP' : f.id === 'crp' ? 'CRP' : f.id === 'hba1c' ? 'HbA1c' : f.id === 'ggt' ? 'GGT' : f.id === 'rbc' ? 'RBC' : f.id === 'mcv' ? 'MCV' : f.id === 'mch' ? 'MCH' : f.id === 'rdw' ? 'RDW' : f.id === 'alt' ? 'ALT' : f.id === 'apoa1' ? 'ApoA1' : f.id === 'monocyte_percentage' ? 'Monocytes' : f.id === 'neutrophil_percentage' ? 'Neutrophils' : f.id === 'lymphocyte_percentage' ? 'Lymphocytes' : f.id === 'cystatin_c' ? 'Cystatin C' : f.id === 'vitamin_d' ? 'Vitamin D' : f.id === 'shbg' ? 'SHBG' : formatBortzLabel(f.id)) : '—';
-                    var unit = BORTZ_BIOMARKER_UNITS[idx] || '';
-                    parts.push(shortName + ': ' + formatTooltipValue(v) + (unit ? ' ' + unit : ''));
+                    const name = shortName, unit = BORTZ_BIOMARKER_UNITS[idx] || '', field = BORTZ_BIOMARKER_FIELDS[idx], value = v;
+                    parts.push(function () { return name + ': ' + tooltipReading(field, value, unit); });
                 }
             }
             tooltipContributors.push(parts);
         }
-        return { labels: labels, values: values, tooltipContributors: tooltipContributors };
+        return liveRadarData(labels, values, tooltipContributors);
     }
 
     var radarChartInstance: RadarChartInstance | null = null;
+    // The drawn reading, so its tooltip and description follow the reader's
+    // lab units when they switch them (result-units.ts).
+    var radarUnitSource: RadarData | null = null;
+    document.addEventListener('lwc:result-units', function () {
+        const chart = radarChartInstance;
+        const data = radarUnitSource;
+        if (!chart || !data) return;
+        const contributors = data.tooltipContributors;
+        chart._radarTooltipContributors = contributors;
+        var canvas = document.querySelector('#ageVisualization canvas[aria-description]');
+        if (canvas) canvas.setAttribute('aria-description', contributors.flatMap(function (lines, i) {
+            return lines.length ? [data.labels[i] + '. ' + lines.join('. ')] : [];
+        }).join('. '));
+        var active = chart.getActiveElements()[0];
+        if (!active) return;
+        chart.setActiveElements([]);
+        chart.tooltip.setActiveElements([], { x: 0, y: 0 });
+        setRadarFocus(chart, active.index);
+    });
     var radarInput: AbortController | null = null;
     var radarResizeObserver: ResizeObserver | null = null;
     var clockTabResizeObserver: ResizeObserver | null = null;
@@ -353,6 +394,7 @@
         if (radarChartInstance) {
             radarChartInstance.destroy();
             radarChartInstance = null;
+            radarUnitSource = null;
         }
     }
 
@@ -637,6 +679,7 @@
         chart.data.labels = data.labels;
         if (dataset) dataset.data = data.values;
         chart._radarTooltipContributors = data.tooltipContributors;
+        radarUnitSource = data;
         if (radarAwaitingView || radarMotionPreference?.matches || !dataset) {
             radarDisplayValues = null;
             chart.update('none');
@@ -1462,6 +1505,7 @@
                 }
             });
             radarChartInstance._radarTooltipContributors = contributors;
+            radarUnitSource = data;
             bindRadarFocus(radarChartInstance, canvas);
             observeRadarViewport(radarChartInstance, wrapper);
         }

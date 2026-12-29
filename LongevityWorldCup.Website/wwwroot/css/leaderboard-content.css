@@ -4677,8 +4677,9 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 @media (max-width:360px){
     #detailsModal .modal-content > #athlete-biomarkers{
-        --result-name-width:40%;
-        --result-trend-width:30%;
+        /* Leave room for the 44px unit button across system fonts. */
+        --result-name-width:44%;
+        --result-trend-width:26%;
     }
     #detailsModal .result-clock .biomarker-overview-current{ font-size:1.25rem; }
     #detailsModal .biomarker-overview-table > tbody > .result-summary > td:last-child,
