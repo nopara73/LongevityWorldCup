@@ -63,6 +63,41 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
             """));
     }
 
+    [Fact]
+    public async Task Score_OpensTheAthleteInANewTabWithoutMovingTheBoard()
+    {
+        var (context, page) = await OpenAsync(reduce: true);
+        await using var _ = context;
+        var row = page.Locator(Rows + ":visible").Nth(20);
+        var name = row.Locator("a.athlete-name");
+        var href = await name.GetAttributeAsync("href");
+        await row.EvaluateAsync("r => r.scrollIntoView({block:'center', behavior:'instant'})");
+        var url = page.Url;
+        var position = await page.EvaluateAsync<double>("scrollY");
+        var score = (await row.Locator(".age-reduction").BoundingBoxAsync())!;
+        var x = score.X + score.Width / 2;
+        var y = score.Y + score.Height / 2;
+        Assert.True(await name.EvaluateAsync<bool>(
+            "(link, p) => document.elementFromPoint(p.x, p.y)?.closest('a') === link", new { x, y }));
+
+        await page.Keyboard.DownAsync("ControlOrMeta");
+        try
+        {
+            var tab = await context.RunAndWaitForPageAsync(() => page.Mouse.ClickAsync(x, y));
+            await tab.WaitForURLAsync(u => new Uri(u).AbsolutePath == href, new() { WaitUntil = WaitUntilState.Commit });
+            await tab.CloseAsync();
+        }
+        finally { await page.Keyboard.UpAsync("ControlOrMeta"); }
+        Assert.Equal(url, page.Url);
+        Assert.Equal(position, await page.EvaluateAsync<double>("scrollY"));
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+
+        // The portrait is a pointer shortcut, not a second keyboard stop.
+        await name.FocusAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(row.Locator("a.athlete-profile-link")).Not.ToBeFocusedAsync();
+    }
+
     [Theory]
     [InlineData(320)]
     [InlineData(390)]

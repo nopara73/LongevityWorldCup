@@ -6699,10 +6699,14 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
    keeps the name link and the row's own press, as before. */
 :root:not(.lb-rows-unlinked) .leaderboard table tbody tr:is([data-athlete-name], .leaderboard-waiting-row) {
     position: relative;
+    /* Keep the positioned score bar below the link and all three layers
+       within this row, below the sticky column headings. */
+    z-index: 0;
     & a.athlete-name::after {
         content: "";
         position: absolute;
         inset: 0;
+        z-index: 1;
         border-radius: inherit;
     }
     /* A pressed link's scale would make the name the link's box mid-press.
@@ -6713,7 +6717,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     }
     & :is(.portrait-wrapper, .badge-class, .search-reason, .media-contact, .media-contact-handle, .athlete-name-links > *) {
         position: relative;
-        z-index: 1;
+        z-index: 2;
     }
     /* One state per row: the row is the highlight, so the name drops its own
        chip, and its focus edge runs round the row it covers. The page's
