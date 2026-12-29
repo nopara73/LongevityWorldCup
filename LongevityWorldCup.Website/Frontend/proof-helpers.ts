@@ -2509,6 +2509,8 @@ class ProofReview {
         this.paintThumbnailSpots();
     }
 
+    private spotsQueued = false;
+
     // The other pages of the same file at the same size: a header printed on
     // every page sits at the same place on each. Another file never shares it.
     // Pages of the file taken out for now are reached too, so a page put back,
