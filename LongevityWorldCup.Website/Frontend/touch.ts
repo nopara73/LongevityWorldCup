@@ -1030,7 +1030,9 @@ interface Window {
         const chips = document.querySelector<HTMLElement>(".view-switcher-chips");
         const board = document.querySelector<HTMLElement>("#leaderboardTable, .leaderboard table")?.closest<HTMLElement>(".leaderboard, .table-container, .leaderboard-table-wrap") ?? null;
         if (chips && board) {
-            const labels = () => Array.from(chips.querySelectorAll<HTMLLabelElement>("label.view-badge")).filter(visible);
+            // Docking the search tools hides the entire tab strip on phones.
+            // The same rankings are still available to a swipe on a row.
+            const labels = () => Array.from(chips.querySelectorAll<HTMLLabelElement>("label.view-badge:not([hidden])"));
             views(board, {
                 items: labels,
                 current: () => labels().findIndex(label => label.control instanceof HTMLInputElement && label.control.checked),
