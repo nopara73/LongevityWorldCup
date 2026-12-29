@@ -1668,13 +1668,6 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 replacement?.focus({ preventScroll: true });
             }
             if (refreshScroll !== null) window.scrollTo({ top: refreshScroll, behavior: 'instant' });
-
-            // Pick up dynamically inserted [data-aos] nodes
-            if (window.AOS && typeof AOS.refreshHard === 'function') {
-                AOS.refreshHard();
-            } else if (window.AOS && typeof AOS.refresh === 'function') {
-                AOS.refresh();
-            }
         })
         .catch(async error => {
             await window.LwcTouch?.waitForPress?.();
@@ -5046,10 +5039,6 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         runtimeRoot.querySelectorAll('.leaderboard table tbody tr.podium-athlete').forEach(row => {
             row.style.display = 'none';
         });
-    }
-
-    if (!orderingSnapshot && !searchOnly && typeof AOS !== 'undefined') {
-        AOS.refresh();
     }
 
     finishLeaderboardFilter(selectedState, { updateUrl, orderingOnly });

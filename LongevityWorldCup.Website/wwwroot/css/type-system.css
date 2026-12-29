@@ -282,7 +282,6 @@ main :where(:is(
     .rank,
     .age-reduction,
     .podium-score,
-    .is-counting,
     [data-lwc-number],
     [data-bioage-result-visual],
     .traffic-metric strong,

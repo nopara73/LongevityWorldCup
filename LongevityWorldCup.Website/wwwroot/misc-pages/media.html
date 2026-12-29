@@ -38,11 +38,6 @@
             margin-bottom: var(--lwc-space-4);
         }
 
-        .media-kit-title[data-aos]:not(.aos-animate) {
-            opacity: 1;
-            transform: none;
-        }
-
         /* Every whole-kit download sits together in the cover: the ZIP, then the
            kit's own documents at the same height beside it. */
         .media-kit-panel .media-kit-actions {
@@ -201,6 +196,18 @@
 
         .media-kit-group:not(.media-kit-root) > .media-kit-file-list + .media-kit-file-list {
             margin-top: 0;
+        }
+
+        @media screen {
+            .media-kit-group-head {
+                position: sticky;
+                top: var(--site-visible-sticky-height, 0px);
+                z-index: 3;
+            }
+
+            .media-kit-group :is(a, button, input, [tabindex]) {
+                scroll-margin-block: calc(var(--folder-header-height, 0px) + 8px) 8px;
+            }
         }
 
         .media-kit-panel .media-kit-group-head {
@@ -778,7 +785,7 @@
     <main class="media-kit-main">
         <section class="media-kit-panel landing-sheet landing-sheet-bleed" aria-labelledby="media-kit-title">
             <div class="media-kit-head landing-cover">
-                <h1 id="media-kit-title" class="media-kit-title landing-title" data-aos="fade" data-aos-duration="700" data-aos-delay="250">Media kit</h1>
+                <h1 id="media-kit-title" class="media-kit-title landing-title">Media kit</h1>
                 <p class="media-kit-intro landing-lead">Press-ready assets for Longevity World Cup.</p>
 
                 <div class="media-kit-actions">
@@ -1398,6 +1405,7 @@
                     } else {
                         const head = document.createElement('div');
                         head.className = 'media-kit-group-head';
+                        head.dataset.lwcSticky = '';
                         const title = document.createElement('h2');
                         title.className = 'media-kit-group-title';
                         title.textContent = folder;
@@ -1419,6 +1427,14 @@
                     const observer = new ResizeObserver(sizeSheet);
                     observer.observe(listEl);
                     observer.observe(document.documentElement);
+
+                    // Keep focused downloads clear of their folder heading, even if it wraps.
+                    const headings = new ResizeObserver(entries => {
+                        for (const { target } of entries) {
+                            target.parentElement.style.setProperty('--folder-header-height', target.offsetHeight + 'px');
+                        }
+                    });
+                    listEl.querySelectorAll('.media-kit-group-head').forEach(head => headings.observe(head));
                 }
             } catch (e) {
                 console.error(e);

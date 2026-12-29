@@ -642,11 +642,10 @@ button:hover {
 
 .btc-status-fill {
     display: block;
-    width: 21%;
+    width: 0;
     height: 100%;
     border-radius: inherit;
     background: linear-gradient(90deg, #f7931a, #ffc107);
-    transition: width var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
 
 /* BTC address text */
@@ -2565,7 +2564,7 @@ html body:has(> main.homepage-main > .homepage-panel-pair:last-child) > .footer 
     }
 }
 
-/* Figures never shift their neighbours while they tick. */
+/* Align the digits in scores and the prize pool. */
 html body main.homepage-main #athleteLeaderboard .age-reduction-td .age-reduction,
 html body main.homepage-main .archive-table .age-reduction,
 html body main.homepage-main .btc-status-value {
@@ -2573,27 +2572,6 @@ html body main.homepage-main .btc-status-value {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    html body main.homepage-main #athleteLeaderboard tr.is-landed .age-reduction-td .age-reduction {
-        animation: home-figure-land var(--lwc-motion-base) var(--lwc-ease-pop) both;
-    }
-
-    /* Preserve the actual score for reading, copying and assistive technology.
-       Only the decorative overlay counts; its width cannot move neighbours. */
-    html body main.homepage-main [data-home-count] {
-        position: relative;
-        color: transparent !important;
-    }
-
-    html body main.homepage-main [data-home-count]::after {
-        content: attr(data-home-count) / "";
-        position: absolute;
-        inset: 0 auto auto 0;
-        min-width: 100%;
-        color: var(--home-count-color);
-        white-space: nowrap;
-        pointer-events: none;
-    }
-
     /* ---- Calls to action answer hover and press ---- */
     html body main.homepage-main .rankings-btn {
         position: relative;
