@@ -119,8 +119,14 @@ public sealed class SidebarResizeBrowserTests(PlaywrightBrowserFixture browserFi
         await FocusLastFlagAsync(page);
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         var list = page.Locator(".sidebar-filter-list");
-        await list.EvaluateAsync("list => list.scrollTop = 0");
-        await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 378);
+        // Shrink the keyboard viewport before the browser delivers the pending scroll event.
+        await list.EvaluateAsync("""
+            list => {
+                list.scrollTop = 0;
+                Object.defineProperty(visualViewport, 'height', { configurable: true, value: 378 });
+                visualViewport.dispatchEvent(new Event('resize'));
+            }
+            """);
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         Assert.Equal(0, await list.EvaluateAsync<int>("list => list.scrollTop"));
         await page.SetViewportSizeAsync(320, 420);

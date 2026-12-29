@@ -54,8 +54,12 @@ public sealed class BioageBiomarkerSheetBrowserTests(
                     ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
                     // Chromium 159+ already excludes padding from text input clientWidth.
                     // Start at the border box for both values and units.
-                    const available = element.offsetWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+                    let available = element.offsetWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
                         - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                    if (element instanceof HTMLSelectElement && style.appearance === 'base-select') {
+                        const icon = getComputedStyle(element, '::picker-icon');
+                        available -= parseFloat(icon.width) + parseFloat(style.columnGap);
+                    }
                     return ctx.measureText(text).width <= available + 1;
                 };
                 for (const legend of document.querySelectorAll('#lwc-step-2 > fieldset > legend')) {

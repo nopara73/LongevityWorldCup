@@ -209,7 +209,7 @@ interface Window {
         const schedule = (): void => { if (!queued) { queued = true; requestAnimationFrame(measure); } };
         window.addEventListener("scroll", schedule, { passive: true });
         window.addEventListener("resize", () => {
-            schedule();
+            resized();
             // The same focused print can move into a snap strip without a focusin event.
             const print = document.activeElement;
             if (!print?.matches(".history-evidence-card > img:focus-visible")) return;
@@ -222,11 +222,71 @@ interface Window {
         window.addEventListener("pageshow", schedule);
         window.addEventListener("pagehide", settleYear);
         reduced.addEventListener?.("change", () => { if (reduced.matches) settleYear(); });
-        new ResizeObserver(schedule).observe(timeline);
+        // The browser can place a fragment before the prints, type and sticky
+        // contents settle. Reuse the timeline resize, never realign on scroll.
+        function resized(): void {
+            schedule();
+            alignStanding();
+        }
+        new ResizeObserver(resized).observe(timeline, { box: "border-box" });
         timeline.addEventListener("load", schedule, true);
         measure();
 
-        window.LwcHistoryTimeline = { refresh: schedule };
+        window.LwcHistoryTimeline = { refresh: () => { markStanding(false); schedule(); } };
+        const visit = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+        markStanding(visit?.type !== "back_forward" && !window.lwcInitialJump?.aborted);
+        window.addEventListener("load", alignStanding, { once: true });
+        window.addEventListener("hashchange", () => markStanding(true));
+    }
+
+    let markedStanding: HTMLElement | null = null;
+    let landing: AbortController | null = null;
+    function markStanding(arriving: boolean): void {
+        let id = "";
+        try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* invalid fragment */ }
+        const row = /^season-\d{4}-rank-[1-9]\d*$/.test(id) ? document.getElementById(id) : null;
+        if (row === markedStanding) return;
+        landing?.abort();
+        markedStanding?.removeAttribute("aria-current");
+        markedStanding?.classList.remove("is-landing");
+        markedStanding = row;
+        if (!row) return;
+        row.setAttribute("aria-current", "location");
+        if (!arriving) return;
+        if (!reduced.matches) row.classList.add("is-landing");
+        const controller = new AbortController();
+        landing = controller;
+        for (const type of ["wheel", "touchstart", "pointerdown", "keydown", "beforeinput", "input", "pagehide"]) {
+            window.addEventListener(type, () => controller.abort(), { capture: true, passive: true, signal: controller.signal });
+        }
+        alignStanding();
+    }
+
+    // Keep the winning margin in view. Show the heading if it fits, otherwise
+    // keep the preceding athlete and as much of the rest of the table as fits.
+    let pending = false;
+    function alignStanding(): void {
+        if (pending || !landing || landing.signal.aborted) return;
+        pending = true;
+        requestAnimationFrame(() => {
+            pending = false;
+            const row = markedStanding;
+            if (!row || landing?.signal.aborted || !row.matches(":target")) return;
+            const box = row.getBoundingClientRect();
+            if (!box.height) return;
+            const inset = parseFloat(getComputedStyle(row).scrollMarginTop) || 0;
+            const padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+            const room = Math.max(0, document.documentElement.clientHeight - padding - inset - box.height);
+            const heading = row.closest(".documentation-timeline-entry")?.querySelector("h3");
+            const above = row.previousElementSibling;
+            const toHeading = heading ? box.top - heading.getBoundingClientRect().top : Infinity;
+            const sheet = row.closest(".documentation-table")?.getBoundingClientRect();
+            const toAbove = above ? box.top - above.getBoundingClientRect().top : 0;
+            const toFill = sheet ? room + box.height - (sheet.bottom - box.top) - 16 : 0;
+            const context = toHeading <= room * 0.8 ? toHeading : Math.min(Math.max(toAbove, toFill), room);
+            const delta = box.top - padding - inset - context;
+            if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+        });
     }
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });

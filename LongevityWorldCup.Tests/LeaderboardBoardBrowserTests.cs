@@ -50,8 +50,9 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
                 const tab = box('label[for="view-ultimate"]');
                 if (Math.abs(tab.bottom - box('.view-switcher-chips').bottom) > 1)
                     issues.push('ranking tab is off the band edge');
+                const search = box('#athleteSearch');
+                if ((search.top < tab.bottom) !== (innerWidth >= 1024)) issues.push('search is on the wrong row');
                 if (innerWidth >= 1024) {
-                    const search = box('#athleteSearch');
                     const filters = box('.leaderboard-controls .sidebar-toggle');
                     for (const tool of [box('.leaderboard-group-switcher .view-badge'), box('#leaderboardOrderToggle'), filters, search]) {
                         if (tool.height < 44) issues.push('toolbar target below 44px');
@@ -60,7 +61,8 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
                     const bar = document.querySelector('.leaderboard-toolbar');
                     const end = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
                     if (Math.abs(filters.right - end) > 1) issues.push('filters are off the toolbar edge');
-                    if ((search.top < tab.bottom) !== (innerWidth > 1100)) issues.push('search is on the wrong row');
+                    if (search.width < 192 || search.left - box('.leaderboard-view-switcher').right < 12)
+                        issues.push('search is squeezed against the ranking labels');
                 }
                 return issues;
             }

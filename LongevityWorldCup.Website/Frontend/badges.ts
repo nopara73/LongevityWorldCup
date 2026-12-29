@@ -338,11 +338,27 @@ function pickBackgroundForServerBadge(b: ServerBadge): string {
     return LEGACY_BG.default;
 }
 
+// The final tables published on /history, by season: how many places each lists.
+// A season leads to its table only once that table is there; until then its badge
+// and highlight keep explaining themselves.
+const FINAL_STANDINGS: Readonly<Record<number, number>> = { 2025: 20 };
+
+function finalStandingsUrl(season: unknown, place: unknown): string | null {
+    const year = Number(season);
+    const rank = Number(place);
+    const listed = FINAL_STANDINGS[year];
+    if (!listed || !Number.isInteger(rank) || rank < 1 || rank > listed) return null;
+    return `/history#season-${year}-rank-${rank}`;
+}
+
 // Optional link target (when clicking a medal/badge)
 function pickClickUrl(b: ServerBadge, athlete?: BadgeAthlete | null): string | null {
     const label = getLabel(b);
     const cat = (getCat(b) || '').toLowerCase();
     const val = getVal(b);
+
+    const season = getSeasonBadgeYear(label);
+    if (season !== null) return finalStandingsUrl(season, getPlace(b));
 
     if (label === 'Age reduction') {
         if (cat === 'global') return '/';
@@ -759,7 +775,7 @@ function describeServerBadge(b: ServerBadge, athlete: BadgeAthlete): RenderedBad
     }
     const tooltip = makeTooltipFromServerBadge(b, athlete);
     const url = pickClickUrl(b, athlete);
-    const ariaLabel = url ? tooltip + '. Open league' : tooltip;
+    const ariaLabel = url ? tooltip + (year !== null ? '. Open final standings' : '. Open league') : tooltip;
     return {
         order: computeOrder(b),
         searchText: tooltip,
@@ -1672,6 +1688,7 @@ window.pickIconForServerBadge = pickIconForServerBadge;
 window.pickBackgroundForServerBadge = pickBackgroundForServerBadge;
 window.makeTooltipFromServerBadge = makeTooltipFromServerBadge;
 window.pickClickUrl = pickClickUrl;
+window.finalStandingsUrl = finalStandingsUrl;
 window.getBadgeFamilyClass = getBadgeFamilyClass;
 window.getBadgeRarity = getBadgeRarity;
 window.styleWithBadgeVars = styleWithBadgeVars;
