@@ -528,7 +528,8 @@ html body main .podium .podium-item.first img.podium-portrait{
         grid-area: portrait;
         inset: -16px -16px auto;
         height: calc(var(--podium-portrait-size) + 32px);
-        background: repeating-conic-gradient(from -2deg, color-mix(in srgb, var(--lwc-gold) 22%, transparent) 0 4deg, transparent 4deg 15deg);
+        background: repeating-conic-gradient(from -2deg, var(--lwc-gold) 0 4deg, transparent 4deg 15deg);
+        opacity: .22;
         mask-image: radial-gradient(circle, #000 calc(var(--podium-portrait-size) / 2), transparent calc(var(--podium-portrait-size) / 2 + 15px));
     }
 
