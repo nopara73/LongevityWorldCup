@@ -1,6 +1,6 @@
 ---
 name: process-athlete-applications
-description: Review LWC application, result and profile-update emails. Verify athlete requests and proofs, preserve Gmail threads and unread state, and prepare replies for explicit approval.
+description: Review LWC applications, results and profile updates. Verify requests and proofs, prepare threaded replies for approval and mark handled messages read.
 ---
 
 # Process Athlete Submissions
@@ -9,9 +9,11 @@ description: Review LWC application, result and profile-update emails. Verify at
 
 - Use [the glossary](../../../UBIQUITOUS_LANGUAGE.md) for competition terms. Use the Gmail connector for discovery, history, metadata and drafts, the in-app browser for sender selection and the bundled helper for ZIPs.
 - Record the current submission's Gmail `thread_id` as `expectedThreadId`. Saved-draft, send-result, and sent-message thread IDs must each equal it exactly. Recipient, subject, and `SENT` labels are insufficient. Never fall back to Compose, an unthreaded draft, or historical correspondence as the reply destination. Stop on missing/mismatched thread IDs; after a send, report the incident without claiming success or retrying without fresh approval.
-- Keep new submissions and payment notices `UNREAD` through review and approval. After an explicitly approved reply is sent and its sender and exact thread are verified, mark the automated LWC submission notice read unless the reply answered an athlete-authored message.
+- Keep new submissions, payment notices and athlete messages `UNREAD` while awaiting review, action or approval. A draft alone never completes a request.
+- After verifying an approved send in Sent, including the exact thread, sender, recipient and reply target, automatically mark the messages it handles read. Include the athlete's question, confirmation or follow-up and the corresponding submission notice. This includes requests for verification or evidence when the next step is with the athlete. If a change was promised, verify completion first.
+- Mark a reviewed acknowledgment or reaction read when it needs no response or action. Mark confirmed fake or test submissions read without replying or retrying. Leave uncertain cases unread. If the operator explicitly closes a case without a reply, mark the handled messages read.
 - Automatically mark the matching automated LWC payment notice read once the payment is verified, recorded and resolved and the approved reply is verified sent. This applies even when replying to the athlete or when the notice arrives separately or later. Match the notice to the exact entry using its order, invoice or submission reference and the payment record. A shared thread or name alone is insufficient. Leave unresolved, disputed or ambiguous payments unread.
-- Apply `UNREAD` changes by individual message ID. Recheck and record each resulting state. Keep athlete correspondence, uncertain messages and notices for failed or unverified sends unread. Preserve previous read decisions on unchanged notices, including ledger-only reassessments. Leave all other labels and related history alone.
+- Change `UNREAD` only on individual reviewed message IDs. Never mark an entire thread read. Leave any newer or unanswered request, unresolved notice, or message awaiting a failed or unverified send unread. Verify the resulting states and record the IDs and reasons with the review. Preserve operator overrides, unrelated history, all other labels and prior decisions on unchanged notices, including ledger-only reassessments.
 - Never send, commit, or push without explicit approval of the prepared summary and draft. Preserve unrelated work and stage only accepted changes.
 - Keep temporary outputs and the private ledger in `.artifacts/`. Before any approval stop or blocked new-application handoff, move its untracked athlete folder to `.artifacts/pending-athlete-reviews/{folder_key}/` and verify it is absent from `wwwroot/athletes/`. Existing tracked athlete folders stay in place.
 
@@ -40,7 +42,7 @@ No matching unread messages and no eligible ledger reassessments means no unproc
 
 Before heavy work, check `.artifacts/lwc-submission-processing-ledger.jsonl`; never commit it. Use the latest entry per athlete/thread. Skip only general next/all candidates whose thread and latest message ID/date prove unchanged since review. Missing, malformed, or ambiguous entries require inspection. New messages, ZIPs, payment/context emails, or an explicit named request require reprocessing. Report skips briefly and continue.
 
-Before skipping a finalized entry with an unread automated payment notice, check the recorded payment and the verified sent reply against Gmail. If the notice matches that handled payment, mark it read, verify and record its message ID and state. Do not reopen the review, book the payment again or send another email. Investigate genuinely new or conflicting payment facts separately.
+Before skipping an unchanged case, reconcile unread messages against the latest decision and same-thread Sent replies. Apply the [read rules](#operating-invariants) to handled messages, including confirmations, no-action acknowledgments and previously resolved payment notices. Verify a payment notice against the exact recorded payment and approved sent reply. Respect any later explicit unread decision. Never repeat a review, payment or email just to fix a label. Investigate new or conflicting facts separately.
 
 Prior payment-blocked/unverified cases need one complete proof review if that was previously skipped. Once proofs otherwise support acceptance, reassess payment under the reasonable-confidence rule even when Gmail is unchanged or the automated notice is read: payment can arrive without email. Use a focused read-only provider check when needed. If confirmed proof blockers remain, defer payment requests/rechecks until new evidence or user direction; unchanged pending proof/security requests retain the normal skip rule. Record proof-review completeness, proof blockers, payment deferral, and any approved read-state change.
 
@@ -70,9 +72,9 @@ One-way welcomes/reminders corroborate but do not establish control. If trusted 
 Proceed only when current/newer conversation confirms this exact submission, or the user explicitly waives verification for this named submission; cite that evidence. Otherwise:
 
 1. Set `expectedThreadId` from the current submission. Group multiple submissions within that thread; separate threads need separate drafts. Report any excluded by the user's scope.
-2. Check for an equivalent verification sent after the latest submission in that thread. If no later confirmation follows, report it pending without another draft.
+2. Check for an equivalent verification sent after the latest submission in that thread. If no later confirmation follows, verify the sent reply and apply the read rules to the handled notice. Keep the verification pending without another draft.
 3. Reuse a draft only if its thread ID matches and its recipient is independently trusted. Otherwise create the threaded draft through the sender workflow below.
-4. Present the short security summary and stop that candidate. No ZIP, file/proof work, folder opening, ledger, or welcome/update email while verification is pending, unless explicitly overridden after the summary. Continue enforcing `UNREAD`.
+4. Present the short security summary and stop that candidate. No ZIP, file/proof work, folder opening, ledger, or welcome/update email while verification is pending, unless explicitly overridden after the summary. Follow the [read rules](#operating-invariants) and report security-only label checks without writing a ledger entry.
 
 Translate the template below into the chosen reply language and use the athlete's first name and the relevant submission type. Omit the greeting if a prior human reply in the thread already greeted them; no signature or proof details unless requested.
 

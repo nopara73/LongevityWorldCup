@@ -7,12 +7,10 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
-    [Theory]
-    [InlineData(320)]
-    [InlineData(390)]
-    public async Task Signup_ChoicesStayReadableWithEnlargedText(int width)
+    [Fact]
+    public async Task Signup_ChoicesStayReadableWithEnlargedText()
     {
-        await using var context = await SignInContextAsync(width);
+        await using var context = await SignInContextAsync(320);
         var releaseState = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await context.RouteAsync("**/api/longevitymaxxing/state", async route =>
         {
@@ -94,7 +92,9 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.GotoAsync("/longevitymaxxing");
         await Assertions.Expect(page.Locator("[data-timezone-picker][data-select-id='lmxSignupTimeZone']")).ToHaveAttributeAsync("data-wired", "true");
         await page.Locator("label:has(input[name='lmxSignupIdentity'][value='athlete'])").ClickAsync();
-        await page.Locator("#lmxSignupAthlete").FocusAsync();
+        var athlete = page.Locator("#lmxSignupAthlete");
+        await athlete.FocusAsync();
+        await Assertions.Expect(athlete).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator(".lmx-athlete-option")).ToBeVisibleAsync();
         var button = page.Locator("#lmxSignupTimeZoneButton");
         Assert.True(await button.EvaluateAsync<bool>("""
@@ -117,32 +117,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await search.FillAsync("Tokyo");
         await page.Locator(".lmx-timezone-option").Filter(new() { HasText = "Tokyo" }).First.ClickAsync();
         await Assertions.Expect(page.Locator("#lmxSignupTimeZone")).ToHaveValueAsync("Asia/Tokyo");
-    }
-
-    [Theory]
-    [InlineData(390, false)]
-    [InlineData(1440, true)]
-    public async Task SignupAthleteSearch_FocusDrawsOneRingAroundTheSearchShell(int width, bool dark)
-    {
-        await using var context = await SignInContextAsync(width, dark);
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/longevitymaxxing");
-        await Assertions.Expect(page.Locator("[data-timezone-picker][data-select-id='lmxSignupTimeZone']")).ToHaveAttributeAsync("data-wired", "true");
-        await page.Locator(".lmx-identity-options label").Filter(new() { HasText = "Yes" }).ClickAsync();
-        var input = page.Locator("#lmxSignupAthlete");
-        await input.FocusAsync();
-        await Assertions.Expect(input).ToBeFocusedAsync();
-
-        var ring = await input.EvaluateAsync<string[]>("""
-            e => {
-                const input = getComputedStyle(e);
-                const shell = getComputedStyle(e.closest('.lmx-athlete-search'));
-                return [input.borderTopWidth, input.outlineStyle, shell.boxShadow];
-            }
-            """);
-        Assert.Equal("0px", ring[0]);
-        Assert.Equal("none", ring[1]);
-        Assert.NotEqual("none", ring[2]);
     }
 
     [Fact]

@@ -298,6 +298,13 @@ window.addEventListener('drop', event => {
     const file = event.dataTransfer?.files[0];
     if (file && accepting()) void run(signal => open(file, signal));
 });
+window.addEventListener('paste', event => {
+    if (!accepting() || dialog.open) return;
+    const file = window.pastedUploadFiles(event)?.[0];
+    if (!file) return;
+    event.preventDefault();
+    void run(signal => open(file, signal));
+});
 window.addEventListener('blur', endDrag);
 clear.onclick = () => { reset(); choose.focus(); };
 back.onclick = () => run(signal => show(signal, index - 1));

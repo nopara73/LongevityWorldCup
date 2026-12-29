@@ -178,8 +178,9 @@ public sealed class AthleteReturnNavigationBrowserTests(
         var name = MichaelLink(page);
         var row = name.Locator("xpath=ancestor::tr");
         var opener = source == "portrait" ? row.Locator(".athlete-profile-link") : name;
+        // The row's name link covers its rank cell; the press lands on that link.
         if (source == "row")
-            await row.Locator("td").First.ClickAsync();
+            await row.Locator("td").First.ClickAsync(new() { Force = true });
         else if (source == "portrait")
             await row.Locator(".portrait").ClickAsync();
         else

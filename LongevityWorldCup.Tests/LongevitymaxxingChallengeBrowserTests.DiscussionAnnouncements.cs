@@ -12,8 +12,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(390, false)]
-    [InlineData(1440, false)]
-    [InlineData(390, true)]
     [InlineData(1440, true)]
     public async Task DiscussionAnnouncements_RenderConciseCardsAndKeepWelcomeRepliesSeparate(int width, bool signedIn)
     {

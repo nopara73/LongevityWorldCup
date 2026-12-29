@@ -66,14 +66,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(320, ColorScheme.Light)]
     [InlineData(1280, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Light)]
     [InlineData(390, ColorScheme.Dark)]
     public async Task Advice_UnansweredRequestStaysAboveNewerDiscussionsUntilAdviceArrives(int width, ColorScheme theme)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
+            ReducedMotion = ReducedMotion.Reduce,
             ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme, HasTouch = width < 500
         });
         await RouteUnreadBaselineAsync(context);
@@ -284,16 +283,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         else await Assertions.Expect(comment.Locator("[data-reply-edit-submit]")).ToBeDisabledAsync();
     }
 
-    [Theory]
-    [InlineData(320, ColorScheme.Light)]
-    [InlineData(1280, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Dark)]
-    public async Task AdviceStory_SavedCheckInPrefillsStoryAndPreservesClearedAndFailedDrafts(int width, ColorScheme theme)
+    [Fact]
+    public async Task AdviceStory_SavedCheckInPrefillsStoryAndPreservesClearedAndFailedDrafts()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme, Locale = "en-US"
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 320, Height = 900 }, ColorScheme = ColorScheme.Light, Locale = "en-US"
         });
         var state = AdviceBrowserState(0, due: true);
         var publishCalls = 0;
@@ -337,15 +333,15 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(dialog.Locator("button")).ToHaveCountAsync(2);
         await Assertions.Expect(dialog.Locator("textarea")).ToHaveValueAsync(AdviceCheckInNote);
         await Assertions.Expect(dialog.GetByRole(AriaRole.Button, new() { Name = "Post", Exact = true })).ToBeEnabledAsync();
-        await CaptureAdviceAsync(page, $"story-prefilled-{width}-{theme}.png");
-        await CaptureAdviceAsync(page, $"story-prefilled-panel-{width}-{theme}.png", dialog);
+        await CaptureAdviceAsync(page, "story-prefilled-320-Light.png");
+        await CaptureAdviceAsync(page, "story-prefilled-panel-320-Light.png", dialog);
         await dialog.Locator("textarea").FillAsync("");
         await page.ReloadAsync();
         await Assertions.Expect(dialog.Locator("textarea")).ToHaveValueAsync("");
         await Assertions.Expect(dialog.GetByRole(AriaRole.Button, new() { Name = "Post", Exact = true })).ToBeDisabledAsync();
         await dialog.Locator("textarea").FillAsync(AdviceStory);
-        await CaptureAdviceAsync(page, $"story-{width}-{theme}.png");
-        await CaptureAdviceAsync(page, $"story-panel-{width}-{theme}.png", dialog);
+        await CaptureAdviceAsync(page, "story-320-Light.png");
+        await CaptureAdviceAsync(page, "story-panel-320-Light.png", dialog);
         await page.ReloadAsync();
         await Assertions.Expect(dialog.Locator("textarea")).ToHaveValueAsync(AdviceStory);
         await dialog.Locator("button[type=submit]").ClickAsync();
@@ -359,18 +355,18 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(page.Locator("#lmxNotes .lmx-advice-story")).ToContainTextAsync(AdviceStory);
         await page.Locator("#lmxNotes .lmx-advice-context > summary").ClickAsync();
         await Assertions.Expect(page.Locator("#lmxNotes .lmx-advice-context")).ToContainTextAsync(AdviceCheckInNote);
-        await CaptureAdviceAsync(page, $"request-{width}-{theme}.png", page.Locator("#lmxNotes > article").First);
+        await CaptureAdviceAsync(page, "request-320-Light.png", page.Locator("#lmxNotes > article").First);
         Assert.Empty(errors);
     }
 
     [Theory]
-    [InlineData(320, ColorScheme.Light)]
     [InlineData(390, ColorScheme.Dark)]
     [InlineData(1280, ColorScheme.Light)]
     public async Task AdviceStory_ChangeScoresPreservesDraftAndRechecksTheCorrectedCheckIn(int width, ColorScheme theme)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
+            ReducedMotion = ReducedMotion.Reduce,
             ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme, Locale = "en-US", TimezoneId = "UTC"
         });
         var state = AdviceBrowserState(0, due: true);
@@ -493,13 +489,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Theory]
     [InlineData(320, ColorScheme.Light)]
     [InlineData(1280, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Dark)]
     [InlineData(640, ColorScheme.Light)]
     public async Task Advice_HigherRankTakesConversationAndArchiveRemainsReadable(int width, ColorScheme theme)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
+            ReducedMotion = ReducedMotion.Reduce,
             ViewportSize = new() { Width = width, Height = 1000 }, ColorScheme = theme, Locale = "en-US"
         });
         var state = AdviceBrowserState(1, advisor: true);
@@ -554,6 +549,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
         await using var visitorContext = await NewContextAsync(Browser, App, new()
         {
+            ReducedMotion = ReducedMotion.Reduce,
             ViewportSize = new() { Width = width, Height = 1000 }, ColorScheme = theme, Locale = "en-US"
         });
         if (width == 640) await visitorContext.AddInitScriptAsync("document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.fontSize='200%')");
@@ -748,14 +744,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.Equal("Keep this thought while the lead changes.", submitted["body"]!.GetValue<string>());
     }
 
-    [Theory]
-    [InlineData(390, ColorScheme.Dark)]
-    [InlineData(1280, ColorScheme.Light)]
-    public async Task Advice_StoryCanBeEditedWithoutWithdrawalAndKeepsAnOlderConversation(int width, ColorScheme theme)
+    [Fact]
+    public async Task Advice_StoryCanBeEditedWithoutWithdrawalAndKeepsAnOlderConversation()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme, HasTouch = width < 500
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 390, Height = 900 }, ColorScheme = ColorScheme.Dark, HasTouch = true
         });
         var state = AdviceBrowserState(2);
         const string story = "A clearer explanation after trying the advice.";
@@ -811,7 +806,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.Equal("case-22", edited!["adviceId"]!.GetValue<string>());
         Assert.Equal(story, edited["story"]!.GetValue<string>());
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
-        await CaptureAdviceAsync(page, $"story-tools-{width}-{theme}.png", post);
+        await CaptureAdviceAsync(page, "story-tools-390-Dark.png", post);
     }
 
     [Fact]

@@ -76,7 +76,7 @@ public sealed class LeaderboardPodiumBrowserTests(
         await CloseDetailsModalAsync(page);
 
         // Master treated neutral row chrome as a large hit area, not only the name control.
-        await finalVisibleRow.Locator(".rank").ClickAsync();
+        await finalVisibleRow.Locator(".rank").ClickAsync(new() { Force = true });
         await AssertDetailsModalShowsAthleteAsync(page, expectedName);
         await CloseDetailsModalAsync(page);
 

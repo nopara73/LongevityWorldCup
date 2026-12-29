@@ -9,6 +9,7 @@
     if (!main || !controls || !toolbar || !search || !board || typeof window.matchMedia !== "function") return;
 
     const root = document.documentElement;
+    const paper = window.matchMedia("print");
     const compact = window.matchMedia("(max-width: 768px), (max-width: 932px) and (max-height: 480px) and (orientation: landscape)");
     const order = toolbar.querySelector<HTMLElement>("#leaderboardOrderPanel");
     const sidebar = board.querySelector<HTMLElement>(":scope > .sidebar");
@@ -43,7 +44,6 @@
     let measuredFont = 0;
     let measuredCompact = compact.matches;
     let layoutFrame = 0;
-    let rail: HTMLElement | null = null;
     const px = (value: string) => parseFloat(value) || 0;
     const inlineHeader = () => px(root.style.getPropertyValue("--site-visible-sticky-height")) || px(root.style.getPropertyValue("--site-sticky-height"));
     const locked = () => document.body.classList.contains("no-scroll");
@@ -79,8 +79,6 @@
             put(element, "--board-sticky-top", top);
             put(element, "--lb-deck-height", deckHeight ? deckHeight + "px" : "");
         }
-        rail ??= document.querySelector<HTMLElement>(".lb-rail");
-        put(rail, "--lb-dock-height", held ? dockHeight + "px" : "");
         // On desktop the toolbar can cover a focused filter as well as a result.
         const clearance = !compact.matches && Number.isFinite(dockAt) ? dockHeight + "px" : "";
         put(board, "--lb-result-clearance", clearance);
@@ -106,8 +104,17 @@
         if (awayChanged) offsets();
     }
 
+    // WebKit resets the viewport before the print media event. Keep the
+    // last board position from the existing layout and scroll-end updates.
+    let screenY = 0;
+    paper.addEventListener?.("change", event => {
+        if (!event.matches && !locked() && window.scrollY !== screenY)
+            window.scrollTo({ top: screenY, behavior: "instant" });
+    });
+
     function updateAt(y: number): void {
-        if (locked()) return;
+        if (locked() || paper.matches) return;
+        screenY = y;
         if ((compact.matches || y < deckAt) && sidebar?.classList.contains("docked-deck")) {
             sidebar.classList.remove("docked-deck");
         }
@@ -153,6 +160,8 @@
 
     function measure(): void {
         layoutFrame = 0;
+        // A hidden toolbar would replace the space reserved for it on screen.
+        if (paper.matches) return;
         // A profile locks the board in a fixed, scrolled body. Refit its
         // toolbar on rotation before measuring the return row for the fade.
         const behindProfile = document.body.classList.contains("athlete-scroll-locked");
@@ -182,8 +191,8 @@
             : marker.top + controls!.clientTop;
         const results = board!.getBoundingClientRect();
         const headHeight = head?.getBoundingClientRect().height || 52;
-        // The metric heading can wrap onto its own sticky line at high zoom.
-        put(board, "--lb-focus-head-height", Math.ceil(headHeight) + "px");
+        // The normal height is already in CSS. Allow a pixel for the border.
+        const normalHead = px(getComputedStyle(board!).getPropertyValue("--leaderboard-head-height"));
         const strip = order && !order.hidden ? order.getBoundingClientRect() : null;
         const tools = (strip && strip.height > 0 ? strip.top : box.bottom) - box.top;
         deckHeight = !compact.matches && sidebar?.classList.contains("expanded") ? panel?.offsetHeight || 0 : 0;
@@ -237,6 +246,9 @@
         const enteringDeck = sidebar?.classList.contains("docked-deck");
         watchCard(marker.bottom - (enteringDeck ? deckAt - y : start));
         watchBoard(sticky + dockHeight + headHeight + 60);
+        // Reserve extra space for wrapped headings after measuring. Changing
+        // an inherited offset restyles every row, even on first load.
+        put(board, "--lb-focus-head-height", headHeight > normalHead + 1 ? Math.ceil(headHeight) + "px" : "");
         offsets();
         updateAt(y);
         // Native sticky surfaces share these measurements. Until they exist,

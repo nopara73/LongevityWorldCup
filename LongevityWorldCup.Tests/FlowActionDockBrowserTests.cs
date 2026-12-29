@@ -1617,7 +1617,7 @@ public sealed class FlowActionDockBrowserTests(
         public ElementRect Title { get; set; } = new();
         public ElementRect Picture { get; set; } = new();
         public ElementRect PictureButton { get; set; } = new();
-        public string OptionsAos { get; set; } = "";
+        public double CardOpacity { get; set; }
         public double ViewportHeight { get; set; }
     }
 

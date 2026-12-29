@@ -11,7 +11,7 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
     {
         "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt",
         "/.well-known/agent-card.json", "/ai/index.md", "/ai/leaderboard.md", "/ai/athlete-names.md",
-        McpDiscovery.CatalogPath, McpDiscovery.CardPath, McpDiscovery.ManifestPath, McpDiscovery.WellKnownPath, "/plugin/support"
+        McpDiscovery.CatalogPath, McpDiscovery.CardPath, McpDiscovery.ManifestPath, McpDiscovery.WellKnownPath
     };
 
     public async Task Invoke(HttpContext context, AthleteDataService athletes, HighlightCatalog highlights)

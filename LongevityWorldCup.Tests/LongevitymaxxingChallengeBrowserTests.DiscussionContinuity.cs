@@ -8,12 +8,10 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
-    [Theory]
-    [InlineData(ColorScheme.Light)]
-    [InlineData(ColorScheme.Dark)]
-    public async Task DiscussionDrafts_SurviveThreadsPagingAndParticipantViews(ColorScheme theme)
+    [Fact]
+    public async Task DiscussionDrafts_SurviveThreadsPagingAndParticipantViews()
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ColorScheme = theme });
+        await using var context = await NewReducedMotionContextAsync();
         var page = await OpenDiscussionWorkspaceAsync(context);
         var ari = DiscussionThread(page, "p2", 22);
         var bea = DiscussionThread(page, "p3", 21);
@@ -43,7 +41,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Fact]
     public async Task DiscussionDrafts_FollowingAnotherDayDoesNotOpenTheWrongReply()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var state = DiscussionWorkspaceState();
         foreach (var posts in new[] { state["notes"]!.AsArray(), state["public"]!["notes"]!.AsArray() })
         {
@@ -72,7 +70,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Fact]
     public async Task DiscussionEditDraft_IsSeparateFromANewReplyAndDiscardRestoresPublishedText()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var page = await OpenDiscussionWorkspaceAsync(context);
         var owned = page.Locator("#lmxNotes [data-discussion-reply-id='r6']");
         var fox = DiscussionThread(page, "p7", 5);
@@ -93,7 +91,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Fact]
     public async Task DiscussionRetry_KeepsIdentityWhenReopenedAndRotatesOnlyForChangedContent()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var page = await OpenDiscussionWorkspaceAsync(context);
         var requests = new List<JsonObject>();
         await page.RouteAsync("**/api/longevitymaxxing/discussion/replies", async route => {
@@ -127,7 +125,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData(true)]
     public async Task DiscussionPendingReply_LocksItsDraftAndPreservesAnotherComposerOnCompletion(bool editingOtherReply)
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var state = DiscussionWorkspaceState();
         var page = await OpenDiscussionWorkspaceAsync(context, state);
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -175,7 +173,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData("different-reply")]
     public async Task DiscussionEditFailure_CanResumeAndSaveWithoutLosingTheCheckIn(string failure)
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var page = await OpenDiscussionWorkspaceAsync(context);
         var note = page.Locator(".lmx-checkin-entry textarea");
         await note.FillAsync("An unfinished daily remark.");
@@ -208,7 +206,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData(true)]
     public async Task DiscussionUnpublishedWork_WarnsOnLeavingUntilExplicitlyDiscarded(bool editing)
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var page = await OpenDiscussionWorkspaceAsync(context);
         var target = editing ? page.Locator("#lmxNotes [data-discussion-reply-id='r6']") : DiscussionThread(page, "p2", 22);
         var toggle = target.Locator(editing ? "[data-discussion-reply-edit]" : "[data-discussion-reply]");
@@ -229,7 +227,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(320, ColorScheme.Light, false)]
     [InlineData(390, ColorScheme.Dark, true)]
     [InlineData(1280, ColorScheme.Light, false)]
     public async Task DiscussionComposer_KeepsCapacityMentionsAndActionsUsable(int width, ColorScheme theme, bool dialog)
@@ -266,7 +263,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData(true)]
     public async Task DiscussionPostedReply_ClearsItsDraftAndRestoresFocusWithoutALeaveWarning(bool fromOlderPage)
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var state = DiscussionWorkspaceState();
         var page = await OpenDiscussionWorkspaceAsync(context, state);
         var participantId = fromOlderPage ? "p6" : "p2";

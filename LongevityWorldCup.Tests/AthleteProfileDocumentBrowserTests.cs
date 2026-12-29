@@ -20,6 +20,11 @@ public sealed class AthleteProfileDocumentBrowserTests(
         Func<IRoute, Task> hold = async route => { await release.Task; await route.ContinueAsync(); };
         await context.RouteAsync("**/api/data/athletes", hold);
         await context.AddInitScriptAsync("""
+            // Capture errors before a failed link removes itself.
+            window.__profileStyleErrors = [];
+            document.addEventListener('error', ({ target }) => {
+                if (target.matches?.('link[rel=stylesheet]')) window.__profileStyleErrors.push(target.href);
+            }, true);
             window.__profileNavigation = [];
             navigation.addEventListener('navigate', event => window.__profileNavigation.push({
                 type: event.navigationType, sameDocument: event.destination.sameDocument, url: event.destination.url
@@ -29,6 +34,10 @@ public sealed class AthleteProfileDocumentBrowserTests(
         try
         {
             await page.GotoAsync(Profile, new() { WaitUntil = WaitUntilState.Load });
+
+            await using var documentStyles = await page.EvaluateHandleAsync(
+                "() => [...document.querySelectorAll('link[rel=stylesheet]')]");
+
             var stats = page.Locator("#athlete-stats");
             var top = await stats.EvaluateAsync<double>("""
                 element => {
@@ -48,13 +57,18 @@ public sealed class AthleteProfileDocumentBrowserTests(
                 }
                 """);
             Assert.InRange(await stats.EvaluateAsync<double>("e => e.getBoundingClientRect().top"), top - 2, top + 2);
-            var state = await page.EvaluateAsync<string>("""
-                () => JSON.stringify({ navigation: window.__profileNavigation, styles:
-                    [...document.querySelectorAll('link[rel="stylesheet"]')]
-                        .map(link => ({ href: link.href, disabled: link.disabled, loaded: !!link.sheet })) })
+            var navigation = await page.EvaluateAsync<string>("() => JSON.stringify(window.__profileNavigation)");
+            Assert.True(await page.EvaluateAsync<bool>("() => window.__profileNavigation.some(event => event.type === 'replace' && event.sameDocument)"), navigation);
+            Assert.Empty(await documentStyles.EvaluateAsync<string[]>("""
+                links => links.filter(link => !link.isConnected || !link.sheet || link.disabled).map(link => link.href)
+                """));
+
+            // Stories and Highlights can still be loading their own CSS after profile hydration.
+            await page.WaitForFunctionAsync("""
+                () => window.__profileStyleErrors.length > 0 ||
+                    [...document.querySelectorAll('link[rel=stylesheet]')].every(link => link.sheet && !link.disabled)
                 """);
-            Assert.True(await page.EvaluateAsync<bool>("() => window.__profileNavigation.some(event => event.type === 'replace' && event.sameDocument)"), state);
-            Assert.True(await page.EvaluateAsync<bool>("() => [...document.querySelectorAll('link[rel=stylesheet]')].every(link => !!link.sheet && !link.disabled)"), state);
+            Assert.Empty(await page.EvaluateAsync<string[]>("window.__profileStyleErrors"));
         }
         finally
         {
@@ -175,7 +189,7 @@ public sealed class AthleteProfileDocumentBrowserTests(
     [InlineData(844, 390)]
     [InlineData(667, 375)]
     [InlineData(932, 480)]
-    public async Task StickyHeader_KeepsTheCloseButtonInPlaceAndTracksProgressOnItsEdge(int width, int height)
+    public async Task StickyHeader_KeepsTheCloseButtonInPlaceBeforeTheName(int width, int height)
     {
         await using var context = await NewContextAsync(width, height, true);
         var page = await OpenProfileAsync(context);
@@ -188,18 +202,9 @@ public sealed class AthleteProfileDocumentBrowserTests(
         Assert.True(Math.Abs(sticky.X - top.X) <= 2,
             $"{width}px: the close button jumps from x={top.X:0} to x={sticky.X:0} when the header sticks.");
 
-        var edge = await page.EvaluateAsync<double[]>(
-            """
-            () => {
-                const header = document.getElementById('modalStickyHeader').getBoundingClientRect();
-                const bar = document.getElementById('modalScrollProgress').getBoundingClientRect();
-                const name = document.getElementById('stickyAthleteName').getBoundingClientRect();
-                return [header.bottom - bar.bottom, bar.left - header.left, name.left];
-            }
-            """);
-        Assert.True(Math.Abs(edge[0]) <= 2 && Math.Abs(edge[1]) <= 1,
-            $"{width}px: progress should run along the header's bottom edge (offset {edge[0]:0.#}, inset {edge[1]:0.#}).");
-        Assert.True(edge[2] > sticky.X + sticky.Width - 1, $"{width}px: the name should follow the close button.");
+        var name = await page.Locator("#stickyAthleteName").BoundingBoxAsync();
+        Assert.NotNull(name);
+        Assert.True(name.X > sticky.X + sticky.Width - 1, $"{width}px: the name should follow the close button.");
     }
 
     [Theory]

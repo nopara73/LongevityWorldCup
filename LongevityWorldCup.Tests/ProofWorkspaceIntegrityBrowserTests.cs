@@ -57,10 +57,13 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task OverlappingFileSelections_ArePreparedInOrderWithoutAReadyGap(bool onboarding, bool duringSave)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public async Task OverlappingFileSelections_ArePreparedInOrderWithoutAReadyGap(bool onboarding, bool duringSave, bool paste)
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await PrepareAsync(context, onboarding);
@@ -86,8 +89,15 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
             """, duringSave);
         await page.Locator("#proofPicInput").SetInputFilesAsync(files[1]);
         await page.WaitForFunctionAsync("() => window.__proofWaiters.length === 1");
-        // File selection APIs can deliver a second change while the input is disabled.
-        await page.Locator("#proofPicInput").SetInputFilesAsync(files[2]);
+        if (paste)
+        {
+            await PasteAsync(page, files[2].Buffer);
+        }
+        else
+        {
+            // File selection APIs can deliver a second change while the input is disabled.
+            await page.Locator("#proofPicInput").SetInputFilesAsync(files[2]);
+        }
         await page.EvaluateAsync("window.__proofWaiters[0]()");
         await page.WaitForFunctionAsync("() => window.__proofWaiters.length === 2");
         Assert.True(await page.Locator(onboarding ? "#nextButton" : "#submitButton").IsDisabledAsync());
@@ -97,6 +107,43 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
         await page.WaitForFunctionAsync("() => !document.querySelector('#proofPicInput').disabled");
         Assert.Equal(new[] { original[0], "data:image/png;base64," + Convert.ToBase64String(files[1].Buffer), "data:image/png;base64," + Convert.ToBase64String(files[2].Buffer) }, await SourcesAsync(page));
         Assert.Equal(0, await page.Locator(".proof-page-pending, .proof-preparation").CountAsync());
+    }
+
+    [Fact]
+    public async Task FailedQueuedPaste_ReportsTheProblemWithoutTakingFocusBackFromTheTracker()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, false);
+        var files = CreatePages(4);
+        await UploadAsync(page, [files[0]]);
+        await page.EvaluateAsync("""
+            () => {
+                const optimize = window.optimizeImageClient;
+                window.optimizeImageClient = async (...args) => {
+                    window.optimizeImageClient = optimize;
+                    await new Promise(resolve => window.releasePage = resolve);
+                    return optimize(...args);
+                };
+            }
+            """);
+        await PasteAsync(page, files[1].Buffer);
+        await page.WaitForFunctionAsync("() => !!window.releasePage");
+        await PasteAsync(page, [1, 2, 3]);
+        await PasteAsync(page, files[0].Buffer);
+        await PasteAsync(page, files[2].Buffer);
+        var box = page.Locator(".biomarker-checkbox").First;
+        await box.PressAsync("Space");
+        await page.EvaluateAsync("window.releasePage()");
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToContainTextAsync("could not be processed");
+        await Assertions.Expect(box).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator(".proof-upload-notice")).ToContainTextAsync("Duplicate proof images were skipped.");
+        var kept = await SourcesAsync(page);
+        Assert.Equal(3, kept.Length);
+        await PasteAsync(page, files[3].Buffer);
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(4);
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator(".proof-upload-notice")).ToBeHiddenAsync();
+        Assert.Equal(kept, (await SourcesAsync(page))[..3]);
     }
 
     [Fact]
@@ -232,6 +279,15 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
             await page.Locator(".proof-page-remove").First.ClickAsync();
         return page;
     }
+
+    private static async Task PasteAsync(IPage page, byte[] bytes) =>
+        Assert.True(await page.EvaluateAsync<bool>("""
+            bytes => {
+                const data = new DataTransfer();
+                data.items.add(new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], 'image.png', { type: 'image/png' }));
+                return !window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true }));
+            }
+            """, Convert.ToBase64String(bytes)));
 
     private static async Task UploadAsync(IPage page, FilePayload[] files)
     {

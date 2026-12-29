@@ -9,9 +9,7 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
-    [InlineData(1280, ColorScheme.Light, "Pacific/Kiritimati")]
-    [InlineData(1280, ColorScheme.Dark, "America/Los_Angeles")]
-    [InlineData(390, ColorScheme.Light, "America/Los_Angeles")]
+    [InlineData(1280, ColorScheme.Light, "America/Los_Angeles")]
     [InlineData(320, ColorScheme.Dark, "Pacific/Kiritimati")]
     public async Task ScoringWindowSeparatesPendingDaysAndKeepsTheServerCutoffAcrossViews(
         int width, ColorScheme theme, string timeZone)

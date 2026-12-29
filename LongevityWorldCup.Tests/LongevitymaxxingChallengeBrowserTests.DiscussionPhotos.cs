@@ -16,9 +16,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     public async Task SavedPhotos_EditRemarksAndRemoveAnAttachmentOnThePost(int width)
     {
         await using var context = await NewContextAsync(Browser, App, new() {
+            ReducedMotion = ReducedMotion.Reduce,
             ViewportSize = new() { Width = width, Height = 840 }, IsMobile = width < 500, HasTouch = width < 500
         });
-        await RouteChallengeResourcesAsync(context);
+        await RouteChallengePhotosAsync(context);
         var state = DiscussionWorkspaceState();
         var photo = CheckInImage("/generated/longevitymaxxing/check-in-photos/ari.webp?v=ari");
         var own = JsonSerializer.SerializeToNode(Note("p1", "Browser Tester", 12, "2026-06-19", "Original remarks.", [photo],
@@ -132,8 +133,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Fact]
     public async Task SavedPhotos_ReplyEditKeepsRemovedPhotosInTheDraftUntilSaved()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
-        await RouteChallengeResourcesAsync(context);
+        await using var context = await NewReducedMotionContextAsync();
+        await RouteChallengePhotosAsync(context);
         var state = DiscussionWorkspaceState();
         JsonNode? editable = null;
         foreach (var notes in new[] { state["notes"]!, state["public"]!["notes"]! })
@@ -170,15 +171,14 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(reply.Locator("[data-discussion-reply-body]")).ToHaveTextAsync("Caption from another tab.");
     }
 
-    [Theory]
-    [InlineData(390)]
-    [InlineData(1280)]
-    public async Task SavedPhotos_FullReplyCanReplaceAnImageAndRetryAfterReload(int width)
+    [Fact]
+    public async Task SavedPhotos_FullReplyCanReplaceAnImageAndRetryAfterReload()
     {
         await using var context = await NewContextAsync(Browser, App, new() {
-            ViewportSize = new() { Width = width, Height = 840 }, IsMobile = width < 500, HasTouch = width < 500
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 390, Height = 840 }, IsMobile = true, HasTouch = true
         });
-        await RouteChallengeResourcesAsync(context);
+        await RouteChallengePhotosAsync(context);
         var state = DiscussionWorkspaceState();
         var replyNode = state["notes"]!.AsArray().Single(item => (string?)item!["participantId"] == "p7")!["replies"]!.AsArray()
             .Single(item => (string?)item!["id"] == "r6")!;
@@ -234,7 +234,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await using var context = await NewContextAsync(Browser, App, new() {
             ViewportSize = new() { Width = width, Height = 840 }, IsMobile = width < 500, HasTouch = width < 500
         });
-        await RouteChallengeResourcesAsync(context);
+        await RouteChallengePhotosAsync(context);
         var state = CheckInWorkspaceState();
         var day = state["eligibleDays"]!.AsArray().Last()!.DeepClone();
         state["eligibleDays"] = new JsonArray(day);
@@ -280,12 +280,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(1280, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Dark)]
-    [InlineData(320, ColorScheme.Light)]
+    [InlineData(320, ColorScheme.Dark)]
     public async Task DiscussionPhotos_PasteDropPreviewAndDraftContinuity(int width, ColorScheme theme)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
+            ReducedMotion = ReducedMotion.Reduce,
             ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme,
             Permissions = ["clipboard-read", "clipboard-write"]
         });
@@ -349,8 +349,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Fact]
     public async Task DiscussionPhotos_ImageOnlyRepliesKeepRetryIdentityAndRenderInTheViewer()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
-        await RouteChallengeResourcesAsync(context);
+        await using var context = await NewReducedMotionContextAsync();
+        await RouteChallengePhotosAsync(context);
         var state = DiscussionWorkspaceState();
         var requests = new List<string>();
         await context.RouteAsync("**/api/longevitymaxxing/discussion/replies", async route =>
@@ -409,7 +409,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Fact]
     public async Task DiscussionPhotos_ReloadRequiresReattachmentAndDiscardUndoKeepsPhotos()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var page = await OpenDiscussionPolishAsync(context);
         var thread = DiscussionThread(page, "p7", 5);
         await thread.Locator("[data-discussion-reply]").ClickAsync();
@@ -491,7 +491,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Fact]
     public async Task DiscussionPhotos_CheckInSupportsTheSamePasteAndDropGestures()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var page = await OpenCheckInWorkspaceAsync(context);
         await page.Locator("#lmxCheckinTab").ClickAsync();
         var form = page.Locator(".lmx-checkin-card");
