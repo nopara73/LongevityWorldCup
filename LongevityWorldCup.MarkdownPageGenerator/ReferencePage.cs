@@ -131,12 +131,12 @@ internal static partial class ReferencePage
             content: counter(ruleset-rule, decimal-leading-zero);
         }
 
-        /* Collect flex lines using the longest word, not the entire title.
-           If even that word exceeds a full line, break-word can still reflow it. */
+        /* Keep the longest word intact. Below the number, the title can also
+           use the space under the controls, up to the full heading width. */
         .documentation-document a.ruleset-rule-title {
-            flex: 1 1 min-content;
+            flex: 1 0 min-content;
             min-width: 0;
-            max-width: 100%;
+            max-width: calc(100% + var(--rule-action-space));
             color: inherit;
             font-weight: inherit;
             text-decoration: none;
@@ -170,6 +170,7 @@ internal static partial class ReferencePage
 
         /* FAQ: every group is a card of questions; answers open in place. */
         .ruleset-faq-group {
+            container-type: inline-size;
             margin: 1.4rem 0 0;
             border: 1px solid var(--lwc-border);
             border-radius: var(--lwc-radius-lg);
@@ -482,17 +483,8 @@ internal static partial class ReferencePage
             }
         }
 
-        /* At large text sizes give the words their own line below the actions. */
-        .documentation-page-ruleset {
-            container-type: inline-size;
-        }
-
-        @container (width < 11rem) {
-            .documentation-document a.ruleset-rule-title {
-                flex: 0 0 calc(100% + var(--rule-action-space));
-                max-width: none;
-            }
-
+        /* The Contents sidebar can narrow a card even on a wide screen. */
+        @container (width < 13rem) {
             .ruleset-faq.is-enhanced .ruleset-faq-item > h4 {
                 grid-column: 1 / -1;
                 grid-row: 2;
