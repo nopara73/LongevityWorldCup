@@ -8,7 +8,7 @@ using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadC)]
 public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
@@ -160,6 +160,10 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Keep earlier redactions?" });
         await page.Locator("#proofPicInput").SetInputFilesAsync([reprint]);
         await dialog.WaitForAsync();
+        var viewport = page.ViewportSize!;
+        await page.SetViewportSizeAsync(844, 320);
+        Assert.True(await dialog.EvaluateAsync<bool>("d => d.scrollHeight <= d.clientHeight && d.scrollWidth <= d.clientWidth"));
+        await page.SetViewportSizeAsync(viewport.Width, viewport.Height);
         await DialogKeyboardBrowserTests.AssertTabLoopAsync(dialog.Locator(".proof-print-viewport, button").First,
             dialog.Locator(".proof-copy-skip"));
         Assert.Empty(await SourcesAsync(page));

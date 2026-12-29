@@ -5,9 +5,10 @@ public sealed class CrowdAgeGuessRateLimiter
     public static readonly TimeSpan DefaultWindow = TimeSpan.FromMinutes(15);
 
     private readonly TimeSpan _window;
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
+    private readonly RateLimitKeys _keys = new();
     private readonly Dictionary<string, DateTimeOffset> _acceptedUntilByKey = new(StringComparer.Ordinal);
-    private int _operationCount;
+    private readonly PriorityQueue<string, DateTimeOffset> _expirations = new();
 
     public CrowdAgeGuessRateLimiter()
         : this(DefaultWindow)
@@ -48,13 +49,18 @@ public sealed class CrowdAgeGuessRateLimiter
         if (string.IsNullOrWhiteSpace(athleteSlug) || string.IsNullOrWhiteSpace(profileImageId))
             return null;
 
-        var key = BuildKey(clientIdentifier, athleteSlug, profileImageId);
+        var key = _keys.For(string.Join('|',
+            clientIdentifier.Trim().ToUpperInvariant(),
+            athleteSlug.Trim().Replace('-', '_').ToUpperInvariant(),
+            profileImageId.Trim().ToUpperInvariant()));
 
         lock (_lock)
         {
-            _operationCount++;
-            if (_operationCount % 256 == 0)
-                RemoveExpiredEntries(nowUtc);
+            while (_expirations.TryPeek(out var oldKey, out var deadline) && deadline <= nowUtc)
+            {
+                _expirations.Dequeue();
+                RemoveIfCurrent(oldKey, deadline);
+            }
 
             if (_acceptedUntilByKey.TryGetValue(key, out var acceptedUntil) && acceptedUntil > nowUtc)
             {
@@ -70,17 +76,23 @@ public sealed class CrowdAgeGuessRateLimiter
 
     internal sealed class Reservation(CrowdAgeGuessRateLimiter owner, string key, DateTimeOffset until) : IDisposable
     {
-        private bool _committed;
+        private bool _finished;
 
-        public void Commit() => _committed = true;
+        public void Commit() => Finish(true);
 
-        public void Dispose()
+        public void Dispose() => Finish(false);
+
+        private void Finish(bool committed)
         {
-            if (_committed) return;
-            // An expired reservation may already have been replaced by a different vote.
             lock (owner._lock)
-                if (owner._acceptedUntilByKey.TryGetValue(key, out var current) && current == until)
-                    owner._acceptedUntilByKey.Remove(key);
+            {
+                if (_finished) return;
+                _finished = true;
+                if (committed)
+                    owner._expirations.Enqueue(key, until);
+                else
+                    owner.RemoveIfCurrent(key, until);
+            }
         }
     }
 
@@ -91,21 +103,10 @@ public sealed class CrowdAgeGuessRateLimiter
         out TimeSpan retryAfter)
         => TryAccept(clientIdentifier, athleteSlug, profileImageId, DateTimeOffset.UtcNow, out retryAfter);
 
-    private static string BuildKey(string clientIdentifier, string athleteSlug, string profileImageId)
-        => string.Join(
-            '|',
-            clientIdentifier.Trim().ToUpperInvariant(),
-            athleteSlug.Trim().Replace('-', '_').ToUpperInvariant(),
-            profileImageId.Trim().ToUpperInvariant());
-
-    private void RemoveExpiredEntries(DateTimeOffset nowUtc)
+    private void RemoveIfCurrent(string key, DateTimeOffset until)
     {
-        var expiredKeys = _acceptedUntilByKey
-            .Where(kv => kv.Value <= nowUtc)
-            .Select(kv => kv.Key)
-            .ToList();
-
-        foreach (var key in expiredKeys)
+        // A later vote may have replaced an expired reservation.
+        if (_acceptedUntilByKey.TryGetValue(key, out var current) && current == until)
             _acceptedUntilByKey.Remove(key);
     }
 }

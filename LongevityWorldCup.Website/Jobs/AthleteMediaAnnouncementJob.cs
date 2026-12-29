@@ -13,15 +13,16 @@ public sealed class AthleteMediaAnnouncementJob(
     public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var (stories, active) = athletes.GetMediaForAnnouncements();
+        var (stories, placements) = athletes.GetMediaForAnnouncements();
         // Enabling a channel later must not release a backlog. Website push and
         // Telegram broadcasts remain explicit choices in the Social Post Manager.
-        events.PublishNextAthleteStory(stories, active, new CustomEventDeliveryTargets(
+        events.PublishNextAthleteStory(stories, placements, new CustomEventDeliveryTargets(
             SendToWebpage: true, SendToSlack: !string.IsNullOrWhiteSpace(config.SlackWebhookUrl),
             SendToX: x.IsConfigured, SendToThreads: threads.IsConfigured, SendToFacebook: facebook.IsConfigured,
             SendToMastodon: mastodon.IsConfigured, SendToNostr: nostr.IsConfigured,
             SendToReddit: config.RedditDispatchEnabled && reddit.IsActive,
-            SendToBluesky: bluesky.IsConfigured, SendToInstagram: instagram.IsConfigured));
+            SendToBluesky: bluesky.IsConfigured, SendToInstagram: instagram.IsConfigured),
+            athletes.GetSocialDirectory().DisplayName);
         return ValueTask.CompletedTask;
     }
 }

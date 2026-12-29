@@ -164,11 +164,6 @@
             display: none !important;
         }
 
-        .bioage-main [data-aos]:not(.aos-animate) {
-            opacity: 1;
-            transform: none;
-        }
-
         /* Visually Hidden Class for Accessibility */
         .visually-hidden {
             position: absolute !important;
@@ -271,7 +266,6 @@
             border-radius: var(--lwc-radius-lg, 12px);
             font-size: 1.5rem;
             opacity: 0;
-            transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
             position: relative;
             overflow: hidden;
         }
@@ -302,17 +296,9 @@
             color: var(--lwc-muted, #526373);
             text-align: center;
             margin-bottom: 1.5rem;
-            opacity: 0;
-            transform: translateY(4px);
-            transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
             font-weight: 600;
             letter-spacing: 0;
             text-transform: uppercase;
-        }
-
-        #bortzAgeResult.show #validAgeInput > div:first-child {
-            opacity: 1;
-            transform: translateY(0);
         }
 
         /* Main age number container */
@@ -338,17 +324,9 @@
             text-shadow: none;
             line-height: 1;
             letter-spacing: 0;
-            opacity: 0;
-            transform: translateY(4px);
-            transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
             position: relative;
             z-index: 1;
             font-family: 'Roboto', sans-serif;
-        }
-
-        #bortzAgeResult.show #animatedAge {
-            opacity: 1;
-            transform: translateY(0);
         }
 
         /* Color variations based on performance */
@@ -381,18 +359,11 @@
             color: var(--lwc-muted, #526373);
             font-weight: 500;
             letter-spacing: 0;
-            opacity: 0;
-            transform: translateY(4px);
         }
 
         #phenoAgeRow {
             display: none;
             margin-top: 0.5rem;
-        }
-
-        #bortzAgeResult.show .result-years-block > div {
-            opacity: 1;
-            transform: translateY(0);
         }
 
         /* Responsive design */
@@ -449,17 +420,6 @@
 
             .result-years-block > div {
                 font-size: 1rem;
-            }
-        }
-
-        /* Respect reduced motion preference */
-        @media (prefers-reduced-motion: reduce) {
-            #bortzAgeResult,
-            #animatedAge,
-            #validAgeInput > div:first-child,
-            .result-years-block > div {
-                animation: none !important;
-                transition: none !important;
             }
         }
 
@@ -683,18 +643,18 @@
         <div class="lwc-steps-shell" id="lwcStepsShell">
             <!--MAIN-PROGRESS-BAR-->
             <!--SHARED-BIOAGE-RESULT-->
-            <h1 id="mainPageTitleH2" data-aos="fade" data-aos-duration="700" data-aos-delay="250">
+            <h1 id="mainPageTitleH2">
                 This is <span class="blood-sport-accent">blood</span> sport
             </h1>
-            <p id="mainInstructions" class="lab-reassurance" data-aos="fade" data-aos-duration="700" data-aos-delay="300">Calculate your <strong>biological age</strong> with two clocks at once: <a href="https://www.nature.com/articles/s42003-023-05456-z" target="_blank" rel="noopener">bortz age</a> and <a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">pheno age</a></p>
-            <section id="bortzLabAccessPanel" class="lab-access-panel" data-aos="fade" data-aos-duration="700" data-aos-delay="325" aria-labelledby="bortzLabAccessTitle" hidden>
+            <p id="mainInstructions" class="lab-reassurance">Calculate your <strong>biological age</strong> with two clocks at once: <a href="https://www.nature.com/articles/s42003-023-05456-z" target="_blank" rel="noopener">bortz age</a> and <a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">pheno age</a></p>
+            <section id="bortzLabAccessPanel" class="lab-access-panel" aria-labelledby="bortzLabAccessTitle" hidden>
                 <h2 id="bortzLabAccessTitle">Need the blood panel?</h2>
                 <p id="bortzLabAccessDescription">This US panel covers the biomarkers for both bortz age and pheno age. Created by <a href="/athlete/michael-lustgarten" target="_blank" rel="noopener noreferrer">Michael Lustgarten, PhD</a>, the 2025 champion.</p>
                 <a id="bortzLabAccessLink" class="lab-access-link" href="https://www.ultalabtests.com/partners/conqueragingordietrying/test/conquer-aging-or-die-trying-bortz-biological-age-panel" target="_blank" rel="noopener noreferrer">
                     Open Ulta panel&nbsp;<i class="fas fa-external-link-alt" aria-hidden="true"></i>
                 </a>
             </section>
-            <form id="bortzAgeForm" class="bioageform" data-bioage-dates autocomplete="off" data-aos="fade" data-aos-duration="700" data-aos-delay="350">
+            <form id="bortzAgeForm" class="bioageform" data-bioage-dates autocomplete="off">
                 <div class="lwc-wizard-nav">
                     <div class="lwc-dot lwc-dot--on" id="lwcDot1" role="button" tabindex="0" aria-label="Go to Step 1"></div>
                     <div class="lwc-dot" id="lwcDot2" role="button" tabindex="0" aria-label="Go to Step 2"></div>
@@ -746,6 +706,10 @@
                         <div class="input-group lwc-date-flex blood-draw-date-control">
                             <input type="date" id="blood-draw-date" name="blood-draw-date" required aria-required="true" aria-label="Blood draw date" max="" onchange="calculateResultIfResultAlreadyCalculated()" autocomplete="off">
                             <span class="blood-draw-relative-label" aria-hidden="true" hidden></span>
+                            <span class="season-stamp season-stamp--field" role="img" data-state="pending">
+                                <span class="badge-class badge-family-rank season-stamp-badge" aria-hidden="true"><i class="fa fa-ranking-star"></i></span>
+                                <span class="season-stamp-tag" aria-hidden="true"></span>
+                            </span>
                         </div>
                         <label class="bioage-cal is-empty" for="blood-draw-date" aria-hidden="true"></label>
                     </fieldset>
@@ -1114,16 +1078,12 @@
                 </section>
             </form>
         </div>
-        <div id="bortzAgeResult" class="bioageform" data-aos="fade" data-aos-duration="700" data-aos-delay="400" inert aria-hidden="true">
+        <div id="bortzAgeResult" class="bioageform" inert aria-hidden="true">
             <button type="button" class="lwc-share-trigger bioage-result-share" data-lwc-share data-result-version="{{BIOAGE_RESULT_VERSION}}" data-share-url="/bortz-age" aria-label="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa fa-check lwc-share-trigger__done" aria-hidden="true"></i></button>
             <div id="validAgeInput">
                 <div>bortz age:</div>
                 <div class="bio-age-number-container">
-                    <span class="bioage-result-value-stack">
-                        <span id="animatedAge">0</span>
-                        <span class="bioage-result-visual" data-bioage-result-visual aria-hidden="true">0.0</span>
-                        <span class="bioage-result-halo" aria-hidden="true"></span>
-                    </span>
+                    <span id="animatedAge"></span>
                 </div>
                 <div class="result-years-block">
                     <div id="yearsText" data-bioage-result-difference>years</div>
@@ -1138,7 +1098,7 @@
             <div id="bortzAgeRankPreview" class="bioage-rank-preview" data-bioage-result-rank hidden aria-live="polite"></div>
         </div>
 
-        <div class="options-container bioage-result-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body.bioage-result-ready" data-aos="fade" data-aos-duration="700" data-aos-delay="450" hidden>
+        <div class="options-container bioage-result-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body.bioage-result-ready" hidden>
             <button type="button" id="continueButton" class="option-button green flow-action" onclick="proceedToNextPage()">
                 <span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
             </button>
@@ -1282,8 +1242,6 @@
                 return null;
             }
         }
-
-        let resumingBioageResult = false;
 
         function storeBortzResultForNextStep(biomarkerData, chronoBortzDifference, chronoPhenoDifference) {
             let serializedPaymentOffer = null;
@@ -1768,7 +1726,7 @@
                 updateCalculateButton();
                 resultElement.classList.add('show');
                 bioageFlow.syncBioageResultVisibility();
-                bioageFlow.animateBioageResult(resultElement, bortzAge, { instant: true });
+                bioageFlow.syncBioageResult(resultElement, bortzAge);
                 ensureCorrectInputSuggestion.style.display = 'block';
                 validAgeInput.style.display = 'none';
                 if (window.LwcBioAgeRankPreview) window.LwcBioAgeRankPreview.clear('bortzAgeRankPreview');
@@ -1779,13 +1737,9 @@
                 validAgeInput.style.display = 'block';
             }
 
-            // Present the complete result immediately; motion must never gate the next action.
-            const animatedAgeElement = document.getElementById('animatedAge');
             const yearsTextElement = document.getElementById('yearsText');
             
-            // Determine age category for color coding
             const ageDiff = bortzAge - chronologicalAgeAtTimeOfTest;
-            const ageCategory = ageDiff < -2 ? 'age-excellent' : (ageDiff < 0 ? 'age-good' : 'age-average');
             const bortzRankPreview = {
                 clock: 'bortz',
                 measurements: panel.values,
@@ -1809,9 +1763,6 @@
             bioageFlow.announceBioageResult(
                 resultElement,
                 `Your Bortz Age is ${bortzAge.toFixed(1)} years.`);
-            animatedAgeElement.innerText = bortzAge.toFixed(1);
-            animatedAgeElement.classList.remove('age-excellent', 'age-good', 'age-average');
-            animatedAgeElement.classList.add(ageCategory);
 
             const yearsDelta = ageDiff < 0 ? `- ${Math.abs(ageDiff).toFixed(1)} ` : (ageDiff > 0 ? `+ ${ageDiff.toFixed(1)} ` : '');
             yearsTextElement.textContent = `${yearsDelta}years${ageDiff < 0 ? ' 🚀' : ''}`;
@@ -1838,8 +1789,7 @@
             document.getElementById('continueButton').classList.add('show');
             document.getElementById('continueButton').disabled = false;
             updateCalculateButton();
-            // A result the athlete returns to is already known: it stands, without counting up again.
-            bioageFlow.animateBioageResult(resultElement, bortzAge, { instant: resumingBioageResult });
+            bioageFlow.syncBioageResult(resultElement, bortzAge);
 
             isResultCalculated = true;
         }
@@ -2058,10 +2008,7 @@
                     lwcSetStep(1, { focus: false });
                 }
             }
-            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('bortz', () => {
-                resumingBioageResult = true;
-                try { calculateResult(); } finally { resumingBioageResult = false; }
-            })) return;
+            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('bortz', calculateResult)) return;
             bioageFlow.completeInitialView();
             if (isUpdate && hasSelectedAthlete) bioageFlow.resetUpdateModeScroll();
         });

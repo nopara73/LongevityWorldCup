@@ -48,7 +48,7 @@ interface LwcChartsApi {
     readonly token: (name: string, scope?: Element | null) => string;
     readonly motion: () => boolean;
     readonly install: (chart: unknown) => void;
-    readonly readout: (chart: unknown, host: HTMLElement, controls: HTMLElement) => void;
+    readonly readout: (chart: unknown, host: HTMLElement, controls: HTMLElement, otherReading?: (point: unknown) => string) => void;
 }
 
 interface Window {
@@ -601,7 +601,7 @@ interface Window {
 
     // Dock the tooltip's own text over `host` (a legend line) while a point is
     // read, so neither the pointer nor a finger lands under the reading.
-    function readout(target: unknown, host: HTMLElement, controls: HTMLElement): void {
+    function readout(target: unknown, host: HTMLElement, controls: HTMLElement, otherReading?: (point: unknown) => string): void {
         const chart = target as ChartInstance;
         const tooltip = chart?.options?.["plugins"]?.["tooltip"];
         if (!tooltip || !host || chart._lwcReadout) return;
@@ -631,11 +631,16 @@ interface Window {
                 if (!line) {
                     line = document.createElement(index === 0 ? "strong" : "span");
                     if (index === 1) line.className = "lwc-readout-meta";
-                    line.append(document.createTextNode(text));
+                    if (index === 2 && otherReading) line.append(document.createElement("span"));
+                    (line.firstElementChild ?? line).append(document.createTextNode(text));
                     panel.append(line);
-                } else if (line.firstChild?.nodeValue !== text) {
-                    line.firstChild!.nodeValue = text;
+                } else {
+                    const content = (line.firstElementChild ?? line).firstChild!;
+                    if (content.nodeValue !== text) content.nodeValue = text;
                 }
+                // A result may also have a reading in another unit. Reserve
+                // its space without exposing it as a second spoken value.
+                if (index === 2 && otherReading) line.setAttribute("data-unit-room", otherReading(tip.dataPoints?.[0]?.raw));
             });
             while (panel.childElementCount > lines.length) panel.lastElementChild!.remove();
             panel.toggleAttribute("data-own", tip.dataPoints[0]?.raw?.isAthlete === true);

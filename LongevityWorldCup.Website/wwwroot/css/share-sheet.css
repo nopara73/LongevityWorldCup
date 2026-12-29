@@ -651,6 +651,7 @@
     }
 
     .lwc-share *,
+    .lwc-share__copy::after,
     .lwc-share-trigger,
     .lwc-share-trigger > i {
         transition: none !important;

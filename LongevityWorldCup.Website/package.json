@@ -14,7 +14,7 @@
     "verify:outputs": "node Scripts/verify-frontend-outputs.mjs"
   },
   "devDependencies": {
-    "chart.js": "4.6.3",
+    "chart.js": "4.6.4",
     "cropperjs": "2.3.1",
     "heic-to": "1.6.7",
     "jszip": "3.10.2",

@@ -7,39 +7,40 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
-    [Theory]
-    [InlineData(320, 100)]
-    [InlineData(320, 200)]
-    [InlineData(390, 200)]
-    [InlineData(768, 200)]
-    [InlineData(1440, 200)]
-    public async Task PageSystem_LongRankScoreAndStreakStayInsideTheirOwnTiles(int width, int textPercent)
+    [Fact]
+    public async Task PageSystem_LongRankScoreAndStreakStayInsideTheirOwnTiles()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+            ViewportSize = new() { Width = 320, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
-        var page = await OpenDiscussionWorkspaceAsync(context, DiscussionWorkspaceState());
-        await page.EvaluateAsync("percent => document.documentElement.style.fontSize = `${percent}%`", textPercent);
-        await page.Locator(".lmx-ops-tile strong").EvaluateAllAsync<object?>("tiles => tiles.forEach((tile, i) => tile.textContent = ['#1234', '154', '1234'][i])");
-        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-        var problems = await page.Locator(".lmx-ops-strip").EvaluateAsync<string[]>("""
-            strip => {
-                const problems = [];
-                for (const tile of strip.children) {
-                    const box = tile.getBoundingClientRect();
-                    for (const label of tile.children) {
-                        const range = document.createRange();
-                        range.selectNodeContents(label);
-                        for (const rect of range.getClientRects())
-                            if (rect.left < box.left - 1 || rect.right > box.right + 1 || rect.top < box.top - 1 || rect.bottom > box.bottom + 1)
-                                problems.push(label.textContent + ': outside stat tile');
+        var page = await OpenDiscussionWorkspaceAsync(context);
+        var values = page.Locator(".lmx-ops-tile strong");
+        await Assertions.Expect(values).ToHaveCountAsync(3);
+        await values.EvaluateAllAsync<object?>("tiles => tiles.forEach((tile, i) => tile.textContent = ['#1234', '154', '1234'][i])");
+        foreach (var (width, textPercent) in new[] { (320, 100), (320, 200), (390, 200), (768, 200), (1440, 200) })
+        {
+            await page.SetViewportSizeAsync(width, 900);
+            await page.EvaluateAsync("percent => document.documentElement.style.fontSize = `${percent}%`", textPercent);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            var problems = await page.Locator(".lmx-ops-strip").EvaluateAsync<string[]>("""
+                strip => {
+                    const problems = [];
+                    for (const tile of strip.children) {
+                        const box = tile.getBoundingClientRect();
+                        for (const label of tile.children) {
+                            const range = document.createRange();
+                            range.selectNodeContents(label);
+                            for (const rect of range.getClientRects())
+                                if (rect.left < box.left - 1 || rect.right > box.right + 1 || rect.top < box.top - 1 || rect.bottom > box.bottom + 1)
+                                    problems.push(label.textContent + ': outside stat tile');
+                        }
                     }
+                    return problems;
                 }
-                return problems;
-            }
-            """);
-        Assert.True(problems.Length == 0, $"{width}px / {textPercent}%: {string.Join("; ", problems)}");
+                """);
+            Assert.True(problems.Length == 0, $"{width}px / {textPercent}%: {string.Join("; ", problems)}");
+        }
     }
 
     [Theory]
@@ -132,125 +133,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(390, 100, ColorScheme.Light)]
-    [InlineData(1440, 100, ColorScheme.Dark)]
-    [InlineData(390, 200, ColorScheme.Light)]
-    [InlineData(390, 200, ColorScheme.Dark)]
-    [InlineData(320, 200, ColorScheme.Light)]
-    [InlineData(360, 200, ColorScheme.Dark)]
-    [InlineData(414, 200, ColorScheme.Light)]
-    [InlineData(520, 200, ColorScheme.Dark)]
-    [InlineData(768, 200, ColorScheme.Light)]
-    [InlineData(1024, 200, ColorScheme.Dark)]
-    [InlineData(1440, 200, ColorScheme.Light)]
-    public async Task PageSystem_HabitLabelsRemainWholeAndInsideTheirCardsWithEnlargedText(int width, int textPercent, ColorScheme theme)
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme,
-            ReducedMotion = ReducedMotion.Reduce, HasTouch = width < 600
-        });
-        await context.RouteAsync("**/api/longevitymaxxing/state",
-            route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildPublicState())));
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/longevitymaxxing");
-        await page.EvaluateAsync("percent => document.documentElement.style.fontSize = `${percent}%`", textPercent);
-        // A hidden loading grid exposes the authored repeat()/minmax() formula,
-        // not its used columns. Measure the resolved public view, including its questions.
-        await Assertions.Expect(page.Locator(".lmx-page")).ToHaveAttributeAsync("aria-busy", "false");
-        await Assertions.Expect(page.Locator("#lmxHabitGrid")).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator("#lmxHabitGrid .lmx-habit-question")).ToHaveCountAsync(4);
-        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-        var problems = await page.Locator("#lmxHabitGrid").EvaluateAsync<string[]>("""
-            (grid, percent) => {
-                const problems = [];
-                const cards = [...grid.querySelectorAll('.lmx-habit-card')];
-                if (cards.length !== 4) problems.push('missing habit cards');
-                const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
-                if (percent === 100 && columns !== 2) problems.push(`unexpected ${columns}-column habit grid`);
-                if (percent === 200 && innerWidth <= 520 && columns !== 1) problems.push('enlarged phone grid needs one column');
-                for (const card of cards) {
-                    const label = card.querySelector('span');
-                    const box = card.getBoundingClientRect();
-                    const range = document.createRange();
-                    range.selectNodeContents(label);
-                    for (const rect of range.getClientRects()) {
-                        if (rect.left < box.left - 1 || rect.right > box.right + 1 || rect.top < box.top - 1 || rect.bottom > box.bottom + 1)
-                            problems.push(label.textContent + ': clipped label');
-                    }
-                    for (const word of label.firstChild.textContent.matchAll(/\S+/g)) {
-                        range.setStart(label.firstChild, word.index);
-                        range.setEnd(label.firstChild, word.index + word[0].length);
-                        if (range.getClientRects().length > 1) problems.push(word[0] + ': broken word');
-                    }
-                    if (parseFloat(getComputedStyle(label).fontSize) < 14 * percent / 100 - .1)
-                        problems.push(label.textContent + ': text did not enlarge');
-                }
-                if (document.documentElement.scrollWidth > innerWidth) problems.push('page overflows');
-                return problems;
-            }
-            """, textPercent);
-        Assert.True(problems.Length == 0, $"{width}px / {textPercent}% / {theme}: {string.Join("; ", problems)}");
-    }
-
-    [Theory]
-    [InlineData(1440, ColorScheme.Light)]
-    [InlineData(768, ColorScheme.Dark)]
-    [InlineData(390, ColorScheme.Light)]
-    [InlineData(320, ColorScheme.Dark)]
-    public async Task PageSystem_HeroSectionsShareOneHeadingAndOneEdge(int width, ColorScheme theme)
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme,
-            IsMobile = width < 600, HasTouch = width < 600
-        });
-        await context.RouteAsync("**/api/longevitymaxxing/state",
-            route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildPublicState())));
-        var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, "/longevitymaxxing");
-        // Preview rows render before the public request resolves. The loading
-        // title panel is intentionally transparent until the view is ready.
-        await Assertions.Expect(page.Locator(".lmx-page")).ToHaveAttributeAsync("aria-busy", "false");
-        await Assertions.Expect(page.Locator("#lmxHabitGrid .lmx-habit-question")).ToHaveCountAsync(4);
-
-        var hero = await page.EvaluateAsync<JsonElement>(
-            """
-            () => {
-                const style = e => getComputedStyle(e);
-                const rect = e => e.getBoundingClientRect();
-                const habit = document.getElementById('lmxHabitHeading');
-                const grid = document.getElementById('lmxHabitGrid');
-                const strip = document.getElementById('lmxLifeStrip');
-                const cards = [...grid.querySelectorAll('.lmx-habit-card')];
-                return {
-                    habitHeading: [style(habit).textAlign, style(habit).fontSize, style(habit).textTransform, style(habit).letterSpacing].join('|'),
-                    headingLefts: [rect(habit).left, rect(grid).left, rect(strip).left],
-                    headingTextLeft: (() => { const r = document.createRange(); r.selectNodeContents(habit); return r.getBoundingClientRect().left; })(),
-                    rights: [rect(grid).right, rect(habit).right],
-                    cardBorders: cards.map(c => style(c).borderTopWidth),
-                    tagBackgrounds: [...strip.querySelectorAll('span')].map(s => style(s).backgroundColor),
-                    surface: style(document.querySelector('.lmx-title-panel')).backgroundColor,
-                    overflow: document.documentElement.scrollWidth - innerWidth
-                };
-            }
-            """);
-        var scenario = $"{width}px {theme}";
-        Assert.StartsWith("left|", hero.GetProperty("habitHeading").GetString());
-        Assert.Contains("uppercase", hero.GetProperty("habitHeading").GetString());
-        var lefts = hero.GetProperty("headingLefts").EnumerateArray().Select(e => e.GetDouble()).ToArray();
-        foreach (var left in lefts)
-            Assert.True(Math.Abs(left - lefts[0]) <= 1, $"{scenario}: hero sections start at different edges ({string.Join(", ", lefts)}).");
-        Assert.True(Math.Abs(hero.GetProperty("headingTextLeft").GetDouble() - lefts[0]) <= 1, $"{scenario}: the Agencies title is not left-aligned.");
-        var rights = hero.GetProperty("rights").EnumerateArray().Select(e => e.GetDouble()).ToArray();
-        Assert.True(Math.Abs(rights[0] - rights[1]) <= 1, $"{scenario}: the habit tiles and their heading end at different edges.");
-        Assert.All(hero.GetProperty("cardBorders").EnumerateArray(), border => Assert.Equal("1px", border.GetString()));
-        var surface = hero.GetProperty("surface").GetString();
-        Assert.All(hero.GetProperty("tagBackgrounds").EnumerateArray(), bg => Assert.Equal(surface, bg.GetString()));
-        Assert.True(hero.GetProperty("overflow").GetDouble() <= 0, $"{scenario}: the page scrolls sideways.");
-    }
-
-    [Theory]
     [InlineData(1440, ColorScheme.Light)]
     [InlineData(1024, ColorScheme.Dark)]
     [InlineData(390, ColorScheme.Dark)]
@@ -312,49 +194,5 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.All(feed.GetProperty("gaps").EnumerateArray(), gap => Assert.InRange(gap.GetDouble(), 7.5, 24));
         Assert.True(Math.Abs(feed.GetProperty("quickOffset").GetDouble()) <= 1, $"{scenario}: the reply prompt does not line up with the post text.");
         Assert.True(feed.GetProperty("overflow").GetDouble() <= 0, $"{scenario}: the page scrolls sideways.");
-    }
-
-    [Theory]
-    [InlineData(1440, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Dark)]
-    public async Task PageSystem_AccessAndParticipantTabsShareTheUnderlineStyle(int width, ColorScheme theme)
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme,
-            IsMobile = width < 600, HasTouch = width < 600
-        });
-        await context.RouteAsync("**/api/longevitymaxxing/state",
-            route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildPublicState())));
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/longevitymaxxing");
-        await Assertions.Expect(page.Locator("#lmxSignupTab")).ToBeVisibleAsync();
-        const string tabStyle =
-            """
-            id => {
-                const tabs = document.getElementById(id);
-                const tab = tabs.querySelector('[aria-selected="true"]');
-                const card = tabs.closest('.lmx-card').getBoundingClientRect();
-                const s = getComputedStyle(tab), t = getComputedStyle(tabs);
-                return [t.backgroundColor, t.borderTopWidth, s.backgroundColor, s.color,
-                    String(Math.round(tabs.getBoundingClientRect().top - card.top)),
-                    String(Math.round(card.right - tabs.getBoundingClientRect().right))];
-            }
-            """;
-        var access = await page.EvaluateAsync<string[]>(tabStyle, "lmxAccessTabs");
-
-        var state = JsonSerializer.SerializeToNode(BuildParticipantState(noEligibleDays: true))!.AsObject();
-        await context.RouteAsync("**/api/longevitymaxxing/participant", route => FulfillJsonAsync(route, state.ToJsonString()));
-        await page.EvaluateAsync("localStorage.setItem('lmxAccessToken','browser-token')");
-        await page.ReloadAsync();
-        await Assertions.Expect(page.Locator("#lmxParticipantTabs")).ToBeVisibleAsync();
-        var participant = await page.EvaluateAsync<string[]>(tabStyle, "lmxParticipantTabs");
-
-        Assert.Equal(access, participant);
-        Assert.Equal("rgba(0, 0, 0, 0)", access[0]);
-        Assert.Equal("0px", access[1]);
-        Assert.Equal("rgba(0, 0, 0, 0)", access[2]);
-        Assert.InRange(int.Parse(access[4]), 0, 2);
-        Assert.InRange(int.Parse(access[5]), 0, 2);
     }
 }

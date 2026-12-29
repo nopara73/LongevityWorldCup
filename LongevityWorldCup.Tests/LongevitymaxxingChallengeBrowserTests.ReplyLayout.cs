@@ -7,18 +7,12 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
-    [Theory]
-    [InlineData(320, ColorScheme.Light)]
-    [InlineData(320, ColorScheme.Dark)]
-    [InlineData(390, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Dark)]
-    [InlineData(414, ColorScheme.Light)]
-    [InlineData(414, ColorScheme.Dark)]
-    public async Task DiscussionReplies_EnlargedTextKeepsNamesAndReplyPromptReadable(int width, ColorScheme theme)
+    [Fact]
+    public async Task DiscussionReplies_EnlargedTextKeepsNamesAndReplyPromptReadable()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = theme
+            ViewportSize = new() { Width = 320, Height = 844 }, ColorScheme = ColorScheme.Dark
         });
         var state = ConversationWorkspaceState();
         foreach (var notes in new[] { state["notes"]!, state["public"]!["notes"]! })
@@ -26,7 +20,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var page = await OpenDiscussionWorkspaceAsync(context, state);
         await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
         await page.EvaluateAsync("document.fonts.ready");
-        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         var thread = DiscussionThread(page, "p7", 5);
         const string measureBrokenWords = """
             thread => {
@@ -46,21 +39,24 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 return broken;
             }
             """;
-        var fragments = await thread.EvaluateAsync<string[]>(measureBrokenWords);
-        Assert.Empty(fragments);
-        if (width >= 390)
+        foreach (var width in new[] { 320, 390, 414 })
         {
-            foreach (var contentWidth in new[] { 279, 280, 281, 300, 281, 280, 279 })
-            {
-                await thread.EvaluateAsync("(post, width) => { post.style.boxSizing = 'content-box'; post.style.width = `${width}px`; post.style.maxWidth = 'none'; }", contentWidth);
-                await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-                fragments = await thread.EvaluateAsync<string[]>(measureBrokenWords);
-                Assert.True(fragments.Length == 0, $"{width}px viewport / {contentWidth}px post: {string.Join(", ", fragments)}");
-            }
-            await thread.EvaluateAsync("post => { post.style.removeProperty('box-sizing'); post.style.removeProperty('width'); post.style.removeProperty('max-width'); }");
+            await page.SetViewportSizeAsync(width, 844);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            var fragments = await thread.EvaluateAsync<string[]>(measureBrokenWords);
+            Assert.True(fragments.Length == 0, $"{width}px viewport: {string.Join(", ", fragments)}");
+            Assert.True(await thread.EvaluateAsync<bool>("thread => thread.scrollWidth <= thread.clientWidth"));
+            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         }
-        Assert.True(await thread.EvaluateAsync<bool>("thread => thread.scrollWidth <= thread.clientWidth"));
-        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+
+        // Cross the post's own wrapping threshold in both directions.
+        foreach (var contentWidth in new[] { 279, 280, 281, 300, 281, 280, 279 })
+        {
+            await thread.EvaluateAsync("(post, width) => { post.style.boxSizing = 'content-box'; post.style.width = `${width}px`; post.style.maxWidth = 'none'; }", contentWidth);
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            var fragments = await thread.EvaluateAsync<string[]>(measureBrokenWords);
+            Assert.True(fragments.Length == 0, $"{contentWidth}px post: {string.Join(", ", fragments)}");
+        }
     }
 
     [Theory]

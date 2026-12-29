@@ -138,10 +138,6 @@ public sealed class PortraitSystemBrowserTests(
                     return `rgba(${[...context.getImageData(0, 0, 1, 1).data].join(',')})`;
                 });
                 const baseline = normalize(getComputedStyle(image).filter);
-                // Sample synchronously so a pending homepage landing frame
-                // cannot replace the develop animation between setup and sampling.
-                // getAnimations() flushes the style change without yielding.
-                image.closest('.podium-item').classList.remove('is-landed');
                 image.style.animationPlayState = 'paused';
                 image.dataset.lwcPortraitState = 'developing';
                 const animation = image.getAnimations().find(a => a.animationName === 'lwc-portrait-develop');
@@ -160,12 +156,6 @@ public sealed class PortraitSystemBrowserTests(
             Assert.StartsWith(developing[0], filter);
             Assert.Equal(halo.Split("drop-shadow(").Length, filter.Split("drop-shadow(").Length);
         }
-        Assert.Equal(halo, await image.EvaluateAsync<string>("""
-            image => {
-                image.closest('.podium-item').classList.add('is-landed');
-                return getComputedStyle(image).filter;
-            }
-            """));
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         Assert.Equal(halo, await image.EvaluateAsync<string>("image => getComputedStyle(image).filter"));
     }

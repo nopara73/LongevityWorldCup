@@ -536,7 +536,7 @@ declare global {
                 var profileSlug = String(row.slug).trim().replace(/_/g, '-');
                 nameHtml = '<a href="/athlete/' + encodeURIComponent(profileSlug) + '">' + nameHtml + '</a>';
             }
-            html += '<div class="bioage-rank-row' + (isYou ? ' current' : '') + '" style="--rank-row-offset:' + (i - youIndex) + '">' +
+            html += '<div class="bioage-rank-row' + (isYou ? ' current' : '') + '">' +
                 '<span class="bioage-rank-row-place">#' + (i + 1) + '</span>' +
                 buildAvatar(row) +
                 '<span class="bioage-rank-row-name">' + nameHtml + '</span>' +
@@ -721,24 +721,12 @@ declare global {
         var bars = bins.map(function (count, index) {
             var height = count ? Math.max(8, Math.round(count / tallest * 100)) : 0;
             var state = index < youBin ? 'ahead' : index === youBin ? 'you' : 'behind';
-            return '<span class="bioage-rank-bin bioage-rank-bin--' + state + '" style="--bin-h:' + height + '%;--bin-i:' + index + '"></span>';
+            return '<span class="bioage-rank-bin bioage-rank-bin--' + state + '" style="--bin-h:' + height + '%"></span>';
         }).join('');
         return '<div class="bioage-rank-field" aria-hidden="true" style="--rank-you-x:' + youX.toFixed(2) + '%;--rank-bins:' + binCount + '">' +
             '<div class="bioage-rank-bins">' + bars + '</div>' +
             '<span class="bioage-rank-marker"><span class="bioage-rank-marker-dot"></span></span>' +
             '</div>';
-    }
-
-    // The actual rank and marker position are available immediately. Only the
-    // decorative field and nearby rows animate into place.
-    function playRankReveal(target: HTMLElement, renderToken: number): void {
-        target.classList.remove('bioage-rank-revealing');
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-        void target.offsetWidth;
-        target.classList.add('bioage-rank-revealing');
-        window.setTimeout(function () {
-            if (isCurrentTargetRenderToken(target.id, renderToken)) target.classList.remove('bioage-rank-revealing');
-        }, 1600);
     }
 
     function trackRankPreview(eventName: string, clock: BioageRankClock, outcome: string): void {
@@ -790,7 +778,6 @@ declare global {
         const target = document.getElementById(targetId);
         if (!(target instanceof HTMLElement) || !options) return Promise.resolve();
         var renderToken = advanceTargetRenderToken(targetId);
-        target.classList.remove('bioage-rank-revealing');
 
         var clock: BioageRankClock = options.clock === 'bortz' ? 'bortz' : 'pheno';
         var ageReduction = Number(options.ageReduction);
@@ -848,7 +835,6 @@ declare global {
                     + bloodworkHtml(published, clock, options);
                 installAvatarFallbacks(target);
                 target.setAttribute('aria-busy', 'false');
-                playRankReveal(target, renderToken);
             })
             .catch(function () {
                 if (!isCurrentTargetRenderToken(targetId, renderToken)) return;
@@ -867,7 +853,6 @@ declare global {
         var target = document.getElementById(targetId);
         if (!(target instanceof HTMLElement)) return;
         advanceTargetRenderToken(targetId);
-        target.classList.remove('bioage-rank-revealing');
         target.hidden = true;
         target.innerHTML = '';
         clearTargetAccessibilityState(target);

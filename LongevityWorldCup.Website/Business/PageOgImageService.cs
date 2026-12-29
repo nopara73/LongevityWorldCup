@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using LongevityWorldCup.Website.Tools;
 using IOPath = System.IO.Path;
 using SixLabors.Fonts;
@@ -131,6 +128,7 @@ public sealed class PageOgImageService
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<PageOgImageService> _log;
     private readonly string _logoPath;
+    private readonly ImageAssetRevision _revisions = new();
     private readonly ShareCardCanvas.Fonts _fonts;
     private readonly ShareCardCache _renders;
 
@@ -306,8 +304,6 @@ public sealed class PageOgImageService
 
     private string ComputeSignature(PageOgDefinition definition)
     {
-        var logoTicks = File.Exists(_logoPath) ? File.GetLastWriteTimeUtc(_logoPath).Ticks : 0L;
-
         var raw = string.Join("|",
             "page-og-v13",
             definition.Slug,
@@ -316,16 +312,15 @@ public sealed class PageOgImageService
             definition.Description,
             definition.AccentHex,
             string.Join(",", definition.Stats),
-            logoTicks.ToString(CultureInfo.InvariantCulture),
-            _fonts.Ticks);
+            _revisions.ForFile(_logoPath),
+            _fonts.Revision);
 
         if (CustomEventArtwork.ForUrl("https://longevityworldcup.com/" + definition.Slug) is { } artwork)
         {
             var path = artwork.FullPath(_env.WebRootPath);
-            raw += "|linked-artwork-v1|" + (File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0L).ToString(CultureInfo.InvariantCulture);
+            raw += "|linked-artwork-v1|" + _revisions.ForFile(path);
         }
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
-        return Convert.ToHexString(bytes).ToLowerInvariant()[..12];
+        return ImageAssetRevision.Signature(raw);
     }
 
     private static string NormalizeSlug(string slug)

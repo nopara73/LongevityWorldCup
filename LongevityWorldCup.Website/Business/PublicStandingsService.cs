@@ -11,9 +11,13 @@ public sealed class PublicStandingsService(IAthleteSnapshotProvider athletes, Ti
     private readonly object _gate = new();
     private DateTime _sourceDay;
     private string? _sourceETag;
-    private PublicStandings? _cached;
+    private sealed record Publication(PublicStandings Standings, PublicJsonSnapshot Json);
+    private Publication? _cached;
 
-    public PublicStandings Get()
+    public PublicStandings Get() => Current().Standings;
+    internal PublicJsonSnapshot GetJson() => Current().Json;
+
+    private Publication Current()
     {
         lock (_gate)
         {
@@ -25,8 +29,8 @@ public sealed class PublicStandingsService(IAthleteSnapshotProvider athletes, Ti
                 .Select(row => new PublicStanding(row.Rank, row.DisplayName, row.AthletePath,
                     row.LeaderboardThumbnailUrl, row.EffectiveAgeReductionYears, row.MetricDecimals,
                     PreviousPlacement(board.Athletes[row.Rank - 1].Source, PlacementPeriod.Monthly))).ToArray();
-            _cached = new PublicStandings(Array.AsReadOnly(rows),
-                PublicGetCacheHeaders.BuildWeakJsonETag(rows));
+            var json = PublicJsonSnapshot.FromList(rows);
+            _cached = new(new PublicStandings(Array.AsReadOnly(rows), json.ETag), json);
             _sourceDay = day;
             _sourceETag = tag;
             return _cached;

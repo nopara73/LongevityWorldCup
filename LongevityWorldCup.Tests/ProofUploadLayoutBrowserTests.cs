@@ -198,6 +198,16 @@ public sealed class ProofUploadLayoutBrowserTests(
             Assert.InRange(Math.Abs(proofs.Width - workspace.Width), 0, 1);
         }
         await ExpectNoHorizontalOverflowAsync(page);
+
+        // The tracker now scrolls with the page. Don't let the test scroll the checkbox back into view.
+        await page.SetViewportSizeAsync(320, 410);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(checkboxes.Last).ToBeFocusedAsync();
+        await Assertions.Expect(checkboxes.Last).ToBeCheckedAsync();
+        await Assertions.Expect(tracker.Locator("label").Last).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.True(await checkboxes.Last.EvaluateAsync<bool>("""
+            el => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === el; }
+            """));
     }
 
     [Theory]

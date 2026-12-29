@@ -375,8 +375,9 @@
             if (turn !== dropTurn) return;
             folding = null;
             dropBand = null;
-            drop.hidden = true;
+            // On a move to the rail, carry the focused control out before hiding the sheet.
             placeCalendar();
+            drop.hidden = true;
         };
         if (fold && band.isConnected && drop.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
             const animation = drop.animate([{ clipPath: 'inset(0 0 -40px 0)' }, { clipPath: 'inset(0 0 100% 0)' }],
