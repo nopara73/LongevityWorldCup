@@ -6,7 +6,7 @@ using static LongevityWorldCup.Tests.StickyHeaderPopupBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-[Collection(BrowserTestCollections.WorkloadC)]
+[Collection(BrowserTestCollections.WorkloadA)]
 public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {

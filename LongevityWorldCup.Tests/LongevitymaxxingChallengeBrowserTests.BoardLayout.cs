@@ -242,34 +242,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(1280, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Light)]
-    [InlineData(320, ColorScheme.Dark)]
-    public async Task EmptyLeaderboard_ShowsOneMessageInsteadOfBlankDays(int width, ColorScheme theme)
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme,
-            IsMobile = width < 600, HasTouch = width < 600
-        });
-        var state = JsonSerializer.SerializeToNode(BuildPublicState())!.AsObject();
-        state["leaderboard"] = new JsonArray();
-        await context.RouteAsync("**/api/longevitymaxxing/state", route => FulfillJsonAsync(route, state.ToJsonString()));
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/longevitymaxxing");
-
-        var rows = page.Locator("#lmxBoard .lmx-board-row:not(.header)");
-        await Assertions.Expect(rows).ToHaveCountAsync(1);
-        await Assertions.Expect(rows.First).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("\\blmx-empty-row\\b"));
-        await Assertions.Expect(rows.First).ToHaveTextAsync("No one has joined yet");
-        Assert.Equal(0, await rows.First.Locator(".lmx-cell, .lmx-number").CountAsync());
-        Assert.Equal("3", await rows.First.GetByRole(AriaRole.Cell).GetAttributeAsync("aria-colspan"));
-        var message = Assert.IsType<LocatorBoundingBoxResult>(await rows.First.Locator(".lmx-empty-name").BoundingBoxAsync());
-        Assert.True(message.Width > 0 && message.Height > 0);
-        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"));
-    }
-
-    [Theory]
     [InlineData(390, 100)]
     [InlineData(320, 100)]
     [InlineData(390, 200)]

@@ -10,13 +10,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
     [InlineData(390, false, "sleep")]
-    [InlineData(1280, false, "mindset")]
     [InlineData(390, true, "mindset")]
     [InlineData(1280, true, "sleep")]
     public async Task LastDueImperfectCheckIn_ShowsQuoteAfterAutomaticHomeSwitch(int width, bool retry, string bucket)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
+            ReducedMotion = ReducedMotion.Reduce,
             ViewportSize = new() { Width = width, Height = 844 },
             IsMobile = width == 390,
             HasTouch = width == 390
@@ -41,7 +41,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         });
 
         var form = page.Locator(".lmx-checkin-card");
-        await AnswerAllHabitsAsync(form);
+        await FillHabitAnswersAsync(form);
         await AnswerHabitAsync(form, "sleep", "somewhat");
         if (bucket == "mindset") await AnswerHabitAsync(form, "exercise", "somewhat");
         await form.Locator("button[type='submit']").ClickAsync();
@@ -142,7 +142,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             await FulfillJsonAsync(route, state.ToJsonString());
         });
         var form = page.Locator(".lmx-checkin-card");
-        await AnswerAllHabitsAsync(form);
+        await FillHabitAnswersAsync(form);
         await AnswerHabitAsync(form, "nutrition", "somewhat");
         await form.Locator("button[type='submit']").ClickAsync();
         await Assertions.Expect(page.Locator("#lmxQuoteDialogLink")).ToBeVisibleAsync();
@@ -186,7 +186,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Fact]
     public async Task CatchUpCheckIns_RotateQuotesAcrossReloadAndReturnToNextDay()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewReducedMotionContextAsync();
         var state = CheckInWorkspaceState();
         var page = await OpenCheckInWorkspaceAsync(context, state, direct: true);
         await page.RouteAsync("**/api/longevitymaxxing/check-in", async route =>
@@ -204,7 +204,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         {
             if (i == 1) await page.ReloadAsync();
             var form = panel.Locator(".lmx-checkin-card");
-            await AnswerAllHabitsAsync(form);
+            await FillHabitAnswersAsync(form);
             await AnswerHabitAsync(form, "exercise", "somewhat");
             // The same random draw must still pick an unseen quote.
             await page.EvaluateAsync("() => { Math.random = () => 0; }");

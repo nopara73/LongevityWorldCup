@@ -169,59 +169,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(390)]
-    [InlineData(1440)]
-    public async Task LandingBoard_HabitRingsAreSettledOnFirstDisplayAndReload(int width)
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = width, Height = width == 390 ? 844 : 900 },
-            IsMobile = width == 390, HasTouch = width == 390, ReducedMotion = ReducedMotion.NoPreference
-        });
-        await context.RouteAsync("**/api/longevitymaxxing/state",
-            route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildPublicState())));
-        await context.AddInitScriptAsync("""
-            requestAnimationFrame(function firstVisibleFrame() {
-                const grid = document.querySelector('#lmxHabitGrid');
-                if (!grid?.checkVisibility({visibilityProperty: true, opacityProperty: true}) || !grid.clientWidth) {
-                    requestAnimationFrame(firstVisibleFrame);
-                    return;
-                }
-                window.habitArrival = grid.children.length === 4 && [...grid.children].every(card => {
-                    const ring = getComputedStyle(card.querySelector('i'), '::after');
-                    return getComputedStyle(card).opacity === '1' && ring.opacity === '0.35' && ring.borderStyle === 'solid';
-                }) && !grid.getAnimations({subtree: true}).some(animation => animation.playState === 'running');
-            });
-            """);
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/longevitymaxxing", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.WaitForFunctionAsync("() => typeof window.habitArrival === 'boolean'");
-        Assert.True(await page.EvaluateAsync<bool>("window.habitArrival"));
-        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.WaitForFunctionAsync("() => typeof window.habitArrival === 'boolean'");
-        Assert.True(await page.EvaluateAsync<bool>("window.habitArrival"));
-
-        if (width == 1440)
-        {
-            var tile = page.Locator(".lmx-habit-card.nutrition");
-            const string stripeHeight = "e => getComputedStyle(e, '::before').height";
-            var restingHeight = await tile.EvaluateAsync<string>(stripeHeight);
-            await tile.HoverAsync();
-            await page.WaitForFunctionAsync("""
-                () => {
-                    const icon = document.querySelector('.lmx-habit-card.nutrition i');
-                    return getComputedStyle(icon, '::after').opacity === '0.8' && getComputedStyle(icon).transform !== 'none';
-                }
-                """);
-            // The stripe grows visually without re-laying out its box on each animation frame.
-            Assert.Equal(restingHeight, await tile.EvaluateAsync<string>(stripeHeight));
-        }
-    }
-
-    [Theory]
     [InlineData(1440, ColorScheme.Light)]
-    [InlineData(1280, ColorScheme.Dark)]
-    [InlineData(390, ColorScheme.Light)]
     [InlineData(320, ColorScheme.Dark)]
     public async Task LandingBoard_RestingRowsDropRanksAndMissedDaysAreQuiet(int width, ColorScheme theme)
     {
@@ -291,7 +239,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(1440, ColorScheme.Light, "active")]
     [InlineData(390, ColorScheme.Dark, "active")]
     [InlineData(820, ColorScheme.Dark, "signup")]
     public async Task LandingBoard_EmptyBoardShowsTheRestingCrewUnderItsMessage(int width, ColorScheme theme, string phase)

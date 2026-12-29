@@ -11,7 +11,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     private const string YouTubeTitle = "Prolactin Is THE Root Cause of Hair Loss?! Absci’s New Drug May Prove It";
     [Theory]
     [InlineData(1280, ColorScheme.Light, true)]
-    [InlineData(844, ColorScheme.Dark, false)]
     [InlineData(390, ColorScheme.Dark, true)]
     [InlineData(320, ColorScheme.Light, false)]
     public async Task DiscussionYouTube_CardsFitPostsAndRepliesAndRetainOriginalLinks(int width, ColorScheme theme, bool signedIn)

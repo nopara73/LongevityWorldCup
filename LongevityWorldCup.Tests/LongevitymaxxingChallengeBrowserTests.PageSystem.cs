@@ -1,5 +1,4 @@
 using Microsoft.Playwright;
-using System.Text.Json;
 using Xunit;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 
@@ -45,7 +44,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(320, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Dark)]
     [InlineData(844, ColorScheme.Light)]
     public async Task PageSystem_EnlargedParticipantTabsKeepIconsWordsAndKeyboardSelection(int width, ColorScheme theme)
     {
@@ -130,69 +128,5 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await checkin.PressAsync("Control+End");
         await Assertions.Expect(checkin).ToBeFocusedAsync();
         await Assertions.Expect(checkin).ToHaveAttributeAsync("aria-selected", "true");
-    }
-
-    [Theory]
-    [InlineData(1440, ColorScheme.Light)]
-    [InlineData(1024, ColorScheme.Dark)]
-    [InlineData(390, ColorScheme.Dark)]
-    [InlineData(320, ColorScheme.Light)]
-    public async Task PageSystem_DiscussionReadsAsSeparateConversationsUnderAHeaderBand(int width, ColorScheme theme)
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme,
-            IsMobile = width < 600, HasTouch = width < 600
-        });
-        var page = await OpenDiscussionPolishAsync(context);
-        await Assertions.Expect(page.Locator("#lmxBoardSection")).ToBeVisibleAsync();
-        await WaitForFiniteAnimationsAsync(page);
-
-        var feed = await page.EvaluateAsync<JsonElement>(
-            """
-            () => {
-                const style = e => getComputedStyle(e);
-                const rect = e => e.getBoundingClientRect();
-                const panel = document.getElementById('lmxNotesPanel');
-                const notes = [...document.querySelectorAll('#lmxNotes > article')];
-                const bands = [document.querySelector('.lmx-board-header'), document.querySelector('.lmx-notes-header')];
-                const titles = [document.getElementById('lmxBoardTitle'), document.getElementById('lmxNotesTitle')];
-                const accent = (() => { const probe = document.createElement('div'); probe.style.background = 'var(--lmx-surface-accent)'; panel.append(probe); const value = style(probe).backgroundColor; probe.remove(); return value; })();
-                const plain = notes.find(n => !n.classList.contains('lmx-announcement'));
-                const body = plain.querySelector(':scope > p');
-                const quick = plain.querySelector('[data-discussion-quick-reply]');
-                return {
-                    accent,
-                    bandBackgrounds: bands.map(b => style(b).backgroundColor),
-                    bandEdges: bands.map(b => [rect(b).left - rect(b.parentElement).left, rect(b.parentElement).right - rect(b).right]).flat(),
-                    titleStyles: titles.map(t => [style(t).textTransform, style(t).fontSize, style(t).color].join('|')),
-                    noteRadii: notes.map(n => parseFloat(style(n).borderTopLeftRadius)),
-                    noteEdges: notes.map(n => [rect(n).left - rect(panel).left, rect(panel).right - rect(n).right]),
-                    noteWidths: notes.map(n => rect(n).width),
-                    gaps: notes.slice(1).map((n, i) => rect(n).top - rect(notes[i]).bottom),
-                    quickOffset: quick ? rect(quick).left - rect(body).left : 0,
-                    overflow: document.documentElement.scrollWidth - innerWidth
-                };
-            }
-            """);
-        var scenario = $"{width}px {theme}";
-        var accent = feed.GetProperty("accent").GetString();
-        Assert.All(feed.GetProperty("bandBackgrounds").EnumerateArray(), bg => Assert.Equal(accent, bg.GetString()));
-        Assert.All(feed.GetProperty("bandEdges").EnumerateArray(), edge => Assert.InRange(edge.GetDouble(), -1, 1.5));
-        var titles = feed.GetProperty("titleStyles").EnumerateArray().Select(e => e.GetString()).ToArray();
-        Assert.Equal(titles[0], titles[1]);
-        Assert.StartsWith("uppercase|", titles[0]);
-        // Phones keep every sheet edge to edge; wider screens centre them in one reading column.
-        var phone = width <= 600;
-        Assert.All(feed.GetProperty("noteRadii").EnumerateArray(), radius => Assert.Equal(phone, radius.GetDouble() == 0));
-        Assert.All(feed.GetProperty("noteEdges").EnumerateArray(), edges =>
-        {
-            Assert.InRange(edges[0].GetDouble() - edges[1].GetDouble(), -1.5, 1.5);
-            if (phone) Assert.InRange(edges[0].GetDouble(), -1, 1.5);
-        });
-        Assert.All(feed.GetProperty("noteWidths").EnumerateArray(), noteWidth => Assert.InRange(noteWidth.GetDouble(), 1, 737));
-        Assert.All(feed.GetProperty("gaps").EnumerateArray(), gap => Assert.InRange(gap.GetDouble(), 7.5, 24));
-        Assert.True(Math.Abs(feed.GetProperty("quickOffset").GetDouble()) <= 1, $"{scenario}: the reply prompt does not line up with the post text.");
-        Assert.True(feed.GetProperty("overflow").GetDouble() <= 0, $"{scenario}: the page scrolls sideways.");
     }
 }

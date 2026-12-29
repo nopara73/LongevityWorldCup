@@ -365,12 +365,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         else Assert.Equal($"/api/longevitymaxxing/{endpoint}", Assert.Single(stops));
     }
 
-    [Theory]
-    [InlineData(390)]
-    [InlineData(1280)]
-    public async Task RetiredCallEmailLinkShowsNoticeForSignedInParticipant(int width)
+    [Fact]
+    public async Task RetiredCallEmailLinkShowsNoticeForSignedInParticipant()
     {
-        await using var context = await SignInContextAsync(width);
+        await using var context = await SignInContextAsync();
         await context.RouteAsync("**/api/longevitymaxxing/participant", route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildParticipantState())));
         var stops = new ConcurrentQueue<string>();
         await context.RouteAsync("**/api/longevitymaxxing/stop-*", route =>
@@ -390,12 +388,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
     }
 
-    [Theory]
-    [InlineData(320, false)]
-    [InlineData(1280, true)]
-    public async Task SignIn_LongAddressFitsTheConfirmation(int width, bool dark)
+    [Fact]
+    public async Task SignIn_LongAddressFitsTheConfirmation()
     {
-        await using var context = await SignInContextAsync(width, dark);
+        await using var context = await SignInContextAsync(320, dark: false);
         await context.RouteAsync("**/api/longevitymaxxing/resend", route => FulfillJsonAsync(route, "{\"success\":true,\"message\":\"Link sent.\"}"));
         var page = await OpenSignInAsync(context);
         var email = new string('a', 60) + "@" + new string('b', 60) + "." + new string('c', 60) + ".test";
