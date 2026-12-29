@@ -148,7 +148,7 @@ function buildFiltersHref(filters) {
         .map(filter => String(filter || '').trim())
         .filter(Boolean);
     return cleanFilters.length > 0
-        ? `/?filters=${serializeFiltersParam(cleanFilters)}`
+        ? `/leaderboard?filters=${serializeFiltersParam(cleanFilters)}`
         : '/leaderboard';
 }
 
