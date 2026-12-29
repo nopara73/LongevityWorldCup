@@ -779,7 +779,13 @@
             color: var(--lwc-ink) !important;
         }
 
-        :is(#site-sticky-header, .lb-peek-region, .lwc-pull-ring, .lwc-share-trigger, .leaderboard-toolbar, #leaderboardFilters, .lb-head-progress, .lb-dock-spacer, #leaderboardBackAction, .sponsor-th, .sponsor-td, .media-contact-td, .order-indicator, .leaderboard-rules-link, footer, .footer),
+        /* Keep the fixed header's measured height for screen scroll clearance. */
+        #site-sticky-header,
+        #site-sticky-header * {
+            visibility: hidden !important;
+        }
+
+        :is(.lb-peek-region, .lwc-pull-ring, .lwc-share-trigger, .leaderboard-toolbar, #leaderboardFilters, .lb-head-progress, .lb-dock-spacer, #leaderboardBackAction, .sponsor-th, .sponsor-td, .media-contact-td, .order-indicator, .leaderboard-rules-link, footer, .footer),
         #athleteLeaderboard thead th:last-child {
             display: none !important;
         }
