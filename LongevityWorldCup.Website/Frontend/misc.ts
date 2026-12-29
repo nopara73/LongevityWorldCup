@@ -1942,7 +1942,13 @@ window.tryRecoverPendingApplicationSubmission = async function (submissionKind: 
     const submitResult = await recoverApplicationSubmissionResponse(
         pending.submissionId,
         window.APPLICATION_SUBMISSION_TIMEOUT_MS || 310000);
-    return submitResult && matchesSubmissionEntry(pending) ? { pending, submitResult } : null;
+    if (!submitResult) return null;
+
+    // Another tab may have finished or replaced this request during the lookup.
+    const current = window.getPendingApplicationSubmission(submissionKind);
+    if (current?.submissionId !== pending.submissionId
+        || current.entryId !== pending.entryId || !matchesSubmissionEntry(pending)) return null;
+    return { pending, submitResult };
 };
 
 // Keep aligned with ApplicationUploadLimitMiddleware and the public proxy.
