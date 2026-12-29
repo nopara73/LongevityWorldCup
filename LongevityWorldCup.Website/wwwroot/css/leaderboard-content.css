@@ -2494,8 +2494,11 @@
          .leaderboard table thead tr > th:nth-child(1),
          .leaderboard table thead tr > th:nth-child(2) { overflow-wrap: normal; }
          .leaderboard table thead tr > th:nth-child(1) { flex: 0 0 2.25rem; text-align: center; }
-         .leaderboard table thead tr > th:nth-child(2) { flex: 1 0 min-content; }
-         .leaderboard table thead tr > th:nth-child(4) { flex: 0 1 auto; min-width: min-content; margin-inline-start: auto; text-align: right; overflow-wrap: normal; }
+         /* Reserve the whole Athlete label. The score can wrap between
+            words, or move to the next line when even that won't fit. */
+         .leaderboard table thead tr > th:nth-child(2) { flex: 0 0 max-content; }
+         .leaderboard table thead tr > th:nth-child(4) { flex: 1 1 min-content; min-width: min-content; margin-inline-start: auto; text-align: right; overflow-wrap: normal; }
+         #athleteLeaderboard:not(.leaderboard--ordered) .leaderboard-metric-heading > .leaderboard-column-order { display:block; min-width:min-content; }
 
          .leaderboard table thead tr > th:nth-child(4) a {
              display: inline-flex;
