@@ -7951,6 +7951,7 @@ function addResultUnitSwitch(history, heading, button, measure, current, change,
 function refreshResultUnits() {
     const history = getRuntimeElementById('athlete-biomarkers')?._biomarkerHistory;
     if (!history?.unitSwitches) return;
+    if (paperTables.length && !paperMedia.matches) removePaperResults();
     const state = history.expanded;
     if (state && window.LwcResultUnits.convertible(resultBiomarkers[state.measure.key]?.field)) {
         const { measure, detail, chart } = state;
@@ -8002,6 +8003,8 @@ function reserveResultUnitAxis(scale) {
 }
 
 function disposeBiomarkerHistory() {
+    removePaperResults();
+    paperFocus = null;
     const history = getRuntimeElementById('athlete-biomarkers')?._biomarkerHistory;
     history?.expanded?.chart?.destroy();
     history?.clockHistoryObserver?.disconnect();
@@ -8548,15 +8551,21 @@ function createResultHistoryTable(history, measure, rules) {
 // reading as the screen writes it, a column for each test. Long histories run
 // on in further tables so every column fits the sheet.
 const paperResultColumns = 7;
+const paperTables = [];
 
 function buildPaperResults() {
     const section = getRuntimeElementById('athlete-biomarkers');
     const history = section?._biomarkerHistory;
     const list = section?.querySelector('#biomarkerResultList');
-    if (modal?.style.display !== 'block' || !history?.labels.length || !list || list.querySelector('.result-paper')) return;
-    const rows = [...list.querySelectorAll('.biomarker-overview-table tr.result-summary[data-measure]')];
+    if (!history?.labels.length || !list || section.closest('.guess-mode, .is-loading, .has-load-error, [inert]')) return;
+    const rows = [...list.querySelectorAll('.biomarker-overview-table tr.result-summary[data-measure]')].map(summary => {
+        const measure = getResultSeries(history, summary.dataset.measure);
+        const latest = measure.values.reduce((last, value, index) => isBiomarkerHistoryValue(value) ? index : last, -1);
+        const label = summary.querySelector('th button')?.firstChild?.textContent || measure.key;
+        const unit = summary.querySelector('th .biomarker-history-unit')?.textContent;
+        return { measure, latest, label, unit };
+    });
     if (!rows.length) return;
-    const tables = [];
     for (let start = 0; start < history.labels.length; start += paperResultColumns) {
         const dates = history.labels.slice(start, start + paperResultColumns);
         const table = document.createElement('table');
@@ -8578,18 +8587,14 @@ function buildPaperResults() {
             head.appendChild(cell);
         });
         const body = table.createTBody();
-        rows.forEach(summary => {
-            const measure = getResultSeries(history, summary.dataset.measure);
-            const button = summary.querySelector('th button');
-            const latest = measure.values.reduce((last, value, index) => isBiomarkerHistoryValue(value) ? index : last, -1);
+        rows.forEach(({ measure, latest, label, unit }) => {
             const row = body.insertRow();
-            row.className = summary.classList.contains('result-clock') ? 'result-clock' : '';
-            row.dataset.measure = summary.dataset.measure;
+            if (measure.clock) row.className = 'result-clock';
+            row.dataset.measure = measure.key;
             const name = document.createElement('th');
             name.scope = 'row';
-            name.textContent = button?.firstChild?.textContent || summary.dataset.measure;
-            const unit = summary.querySelector('th .biomarker-history-unit');
-            if (unit) name.appendChild(resultUnit(unit.textContent));
+            name.textContent = label;
+            if (unit) name.appendChild(resultUnit(unit));
             row.appendChild(name);
             dates.forEach((date, offset) => {
                 const index = start + offset;
@@ -8599,42 +8604,53 @@ function buildPaperResults() {
                 cell.classList.toggle('is-missing', !isBiomarkerHistoryValue(measure.values[index]));
             });
         });
-        tables.push(table);
+        paperTables.push(table);
     }
-    list.append(...tables);
+    list.append(...paperTables);
 }
 
 function removePaperResults() {
-    runtimeRoot.querySelectorAll('#athlete-biomarkers .result-paper').forEach(table => table.remove());
+    for (const table of paperTables) table.remove();
+    paperTables.length = 0;
 }
 
-// Paper leaves out the controls, which drops the focus. Back on the screen the
-// focus returns to where it was, and nothing replays its way back from paper.
+// A preview can end without afterprint. Never reuse another athlete's table
+// or an earlier unit selection, even when printing twice from the same row.
+const paperMedia = window.matchMedia('print');
 let paperFocus = null;
 
+// With only a media change, a hidden control can blur before the change
+// listener runs. Remember it without tracking focus during ordinary browsing.
+runtimeRoot.addEventListener('focusout', event => {
+    if (!event.relatedTarget && paperMedia.matches) paperFocus = event.target;
+});
+
 function startPaper() {
-    if (!paperFocus && modal?.contains(document.activeElement)) paperFocus = document.activeElement;
-    buildPaperResults();
+    removePaperResults();
+    const active = document.activeElement;
+    if (runtimeRoot.contains(active)) paperFocus = active;
+    if (modal?.style.display === 'block') buildPaperResults();
 }
 
 function endPaper() {
     removePaperResults();
     const focus = paperFocus;
     paperFocus = null;
-    const settle = () => {
-        if (typeof CSSTransition !== 'undefined')
-            document.getAnimations().forEach(animation => { if (animation instanceof CSSTransition) animation.finish(); });
-        if (focus?.isConnected && document.activeElement === document.body) focus.focus({ preventScroll: true });
-    };
-    settle();
-    requestAnimationFrame(() => requestAnimationFrame(settle));
+    if (!focus) return;
+    // Printing hides controls. Restore focus only if the browser dropped it.
+    requestAnimationFrame(() => {
+        if (focus.isConnected && document.activeElement === document.body) focus.focus({ preventScroll: true });
+    });
 }
 
 window.addEventListener('beforeprint', startPaper);
 window.addEventListener('afterprint', endPaper);
 // Some browsers print from a share sheet without these events; the print media
 // query changes for them too.
-window.matchMedia('print').addEventListener?.('change', event => event.matches ? startPaper() : endPaper());
+paperMedia.addEventListener?.('change', event => {
+    if (!event.matches) endPaper();
+    else if (!paperTables.length) startPaper();
+});
 
 function getResultComparisonPoints(history, measure) {
     history.comparisonHistories ||= history.sourceAthletes.map(buildBiomarkerHistory);

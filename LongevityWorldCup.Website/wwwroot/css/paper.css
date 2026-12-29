@@ -97,7 +97,6 @@
 
         #detailsModal {
             position: static !important;
-            display: block !important;
             inset: auto !important;
             z-index: auto !important;
             width: auto !important;
@@ -200,6 +199,9 @@
 
         /* What only works on a screen. */
         #detailsModal :is(
+            .modal-content:is(.guess-mode, .is-loading, .has-load-error, [inert]),
+            #athleteFinder,
+            .modal-badge-explainer,
             .athlete-header-anchor,
             #closeAthleteDetailsModal,
             .athlete-steps,
@@ -210,7 +212,7 @@
             #ageVisualization,
             .age-lane,
             #athlete-proofs,
-            .guess-my-age-section,
+            #guessAgeContainer,
             .proofs-toggle,
             .biomarker-overview-arrow,
             .result-detail-row,
@@ -576,7 +578,6 @@
            its columns, so each value sits near its name and the heading's range
            ends where the table does. */
         #detailsModal #athlete-biomarkers {
-            container-type: normal !important;
             display: grid !important;
             grid-template-columns: minmax(0, max-content);
             justify-content: start;
@@ -778,7 +779,7 @@
             color: var(--lwc-ink) !important;
         }
 
-        :is(.lwc-pull-ring, .lwc-share-trigger, .leaderboard-toolbar, #leaderboardFilters, .lb-head-progress, .lb-dock-spacer, #leaderboardBackAction, .sponsor-th, .sponsor-td, .media-contact-td, .order-indicator, .leaderboard-metric-link, footer, .footer),
+        :is(#site-sticky-header, .lb-peek-region, .lwc-pull-ring, .lwc-share-trigger, .leaderboard-toolbar, #leaderboardFilters, .lb-head-progress, .lb-dock-spacer, #leaderboardBackAction, .sponsor-th, .sponsor-td, .media-contact-td, .order-indicator, .leaderboard-rules-link, footer, .footer),
         #athleteLeaderboard thead th:last-child {
             display: none !important;
         }
@@ -809,12 +810,11 @@
             border-bottom: 0.75pt solid var(--lwc-border-strong) !important;
         }
 
+        /* Chromium repeats the cells but drops the contents of button boxes
+           on subsequent sheets. Keep their labels in the table header. */
         #athleteLeaderboard thead button {
-            padding: 0 !important;
-            border: 0 !important;
-            background: none !important;
+            display: contents !important;
             color: inherit !important;
-            font: inherit !important;
         }
 
         #athleteLeaderboard tbody tr {

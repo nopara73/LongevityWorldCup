@@ -490,6 +490,89 @@ public sealed class BiomarkerHistoryBrowserTests(
     }
 
     [Fact]
+    public async Task PrintingAgain_UsesCurrentUnitsAndEveryDateWithoutOpeningRows()
+    {
+        await using var context = await NewContextAsync(390, true);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 66, partial: true);
+        for (var month = 3; month <= 8; month++)
+            athlete["Biomarkers"]!.AsArray().Add(new JsonObject { ["Date"] = $"2026-{month:00}-01", ["CrpMgL"] = month / 10.0 });
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var toggle = page.Locator(".result-summary[data-measure='Albumin (g/L)'] .result-unit-switch");
+        await Expect(toggle).ToBeEnabledAsync();
+        // A previous print preview closed without firing afterprint.
+        await page.EvaluateAsync("dispatchEvent(new Event('beforeprint'))");
+        await toggle.PressAsync("Space");
+        await page.EvaluateAsync("dispatchEvent(new Event('beforeprint'))");
+        await page.EmulateMediaAsync(new() { Media = Media.Print });
+        var tables = page.Locator("table.result-paper");
+        await Expect(tables).ToHaveCountAsync(2);
+        await Expect(tables.First).ToBeVisibleAsync();
+        await Expect(tables.Locator("time")).ToHaveCountAsync(8);
+        await Expect(tables.Locator("tbody tr")).ToHaveCountAsync(2 * await page.Locator(".result-summary").CountAsync());
+        var albumin = tables.Locator("tr[data-measure='Albumin (g/L)']");
+        await Expect(albumin.Locator(".biomarker-history-unit")).ToHaveTextAsync(["g/dL", "g/dL"]);
+        await Expect(albumin.Locator(".is-latest")).ToHaveTextAsync("6.6");
+        await Expect(albumin.Locator(".is-missing")).ToHaveCountAsync(7);
+        await Expect(tables.Locator("tr[data-measure='CRP (mg/L)'] td")).ToHaveTextAsync(["0.8", "0", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8"]);
+        await page.EmulateMediaAsync(new() { Media = Media.Screen });
+        await Expect(tables).ToHaveCountAsync(0);
+        await Expect(toggle).ToBeFocusedAsync();
+        await Expect(toggle).ToHaveAttributeAsync("aria-checked", "true");
+        await Expect(page.Locator(".result-detail-row:not([hidden])")).ToHaveCountAsync(0);
+
+        // A print-only container reset used to leave the wide layout on a narrow screen.
+        await page.AddStyleTagAsync(new() { Content = "html { font-size:200% !important; }" });
+        var list = page.Locator("#biomarkerResultList");
+        const string dimensions = "el => [el.clientWidth, el.scrollWidth, el.querySelector('.result-summary').offsetHeight]";
+        var before = await list.EvaluateAsync<int[]>(dimensions);
+        await page.PdfAsync(new() { Format = "Letter" });
+        Assert.Equal(before, await list.EvaluateAsync<int[]>(dimensions));
+        await Expect(toggle).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task ProfilePdf_PrintsOnlyTheViewedAthleteEvenWithTheFinderOpen()
+    {
+        await using var context = await NewContextAsync(1440, true);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.Locator("#athleteLeaderboard a.athlete-name[href='/athlete/tibor-konkoly']").ClickAsync();
+        await Expect(Row(page, "Albumin (g/L)")).ToBeVisibleAsync();
+        await page.Locator(".athlete-find:visible").ClickAsync();
+        var search = page.Locator("#athleteFinderSearch");
+        await search.FillAsync("Benjamin");
+        await Expect(page.Locator(".athlete-finder-row").First).ToContainTextAsync("Benjamin");
+        var pdf = await page.PdfAsync(new() { Format = "A4" });
+        var sheets = await page.EvaluateAsync<string[]>("""
+            async encoded => {
+                const pdf = await import('/js/pdf.min.js');
+                pdf.GlobalWorkerOptions.workerSrc = '/js/pdf.worker.min.js';
+                const task = pdf.getDocument({ data: Uint8Array.fromBase64(encoded) });
+                try {
+                    const doc = await task.promise;
+                    const pages = [];
+                    for (let i = 1; i <= doc.numPages; i++) {
+                        const content = await (await doc.getPage(i)).getTextContent();
+                        pages.push(content.items.map(item => item.str).join(''));
+                    }
+                    return pages;
+                } finally {
+                    await task.destroy();
+                }
+            }
+            """, Convert.ToBase64String(pdf));
+        Assert.Equal(2, sheets.Length);
+        Assert.Contains("Tibor Konkoly", sheets[0]);
+        Assert.Contains("WBC", sheets[1]);
+        Assert.DoesNotContain("Benjamin", string.Concat(sheets));
+        await Expect(search).ToBeFocusedAsync();
+        await Expect(search).ToHaveValueAsync("Benjamin");
+        await Expect(page.Locator(".result-paper")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
     public async Task SwitchingAthletes_ClearsExpandedHistoryAndReplacesValues()
     {
         await using var context = await NewContextAsync(390, true);
