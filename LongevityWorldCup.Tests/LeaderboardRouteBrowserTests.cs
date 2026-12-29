@@ -211,6 +211,7 @@ public sealed class LeaderboardRouteBrowserTests(
 
         var expectedCount = await GetActionCountAsync(page);
         Assert.True(expectedCount > 10, $"The Hungary fixture must exercise the former top-10 truncation; found {expectedCount} athletes.");
+        await Assertions.Expect(page.Locator("#viewAllAthletesBtn")).ToHaveAccessibleNameAsync($"View this leaderboard ({expectedCount})");
 
         var documentResponse = page.WaitForResponseAsync(response =>
             response.Request.ResourceType == "document" &&

@@ -3626,10 +3626,14 @@ function updateViewAllAthletesButton(state, count, updateSummary = true, allowMo
     count += archiveCount;
     const hasResults = Number.isFinite(count) && count > 0;
     const totalCount = Array.isArray(athleteResults) && athleteResults.length > 0 ? athleteResults.length : count;
-    const label = hasActiveLeaderboardState(state) && hasResults ? 'VIEW THIS LEADERBOARD' : 'VIEW ALL ATHLETES';
+    const filtered = hasActiveLeaderboardState(state) && hasResults;
+    const label = filtered ? 'View this leaderboard' : 'View all athletes';
     const displayCount = hasResults ? count : totalCount;
     button.dataset.useDefaultLeaderboardUrl = hasResults ? 'false' : 'true';
-    button.textContent = Number.isFinite(displayCount) ? `${label} (${displayCount})` : label;
+    const action = Number.isFinite(displayCount) ? `${label} (${displayCount})` : label;
+    const description = filtered ? action : `${action} on the leaderboard`;
+    updateLeaderboardText(button, action.toUpperCase());
+    if (button.getAttribute('aria-label') !== description) button.setAttribute('aria-label', description);
 }
 
 const selectionAnimations = new Set();

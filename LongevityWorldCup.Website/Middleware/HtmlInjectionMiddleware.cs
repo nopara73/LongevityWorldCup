@@ -296,7 +296,7 @@ namespace LongevityWorldCup.Website.Middleware
                         rows = board.Rows;
                         flagRows = board.FlagRows;
                         if (!isFullBoard)
-                            bodyContent = ApplyHomeStandingsLinks(bodyContent, context.Request.Query, board.HomeCount);
+                            bodyContent = ApplyHomeStandingsLinks(bodyContent, context.Request.Query, board.Home);
                         // The full board owns the heading. Only the preview needs it inside the shared controls.
                         const string titleSlot = "<!--LEADERBOARD-LEAGUE-TITLE-->";
                         var heading = LeaderboardHtmlRenderer.RenderLeagueTitle(board.LeagueTitle);
@@ -710,14 +710,23 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         }
 
         // Keep the header shortcut and both preview links usable before the directory loads.
-        private static string ApplyHomeStandingsLinks(string html, IQueryCollection query, string? count)
+        private static string ApplyHomeStandingsLinks(string html, IQueryCollection query, HomeStandings home)
         {
-            if (count is not null)
-                html = PublicProfileHtmlRenderer.SetContent(html, "homeStandingsCount", count);
+            if (home.Caption is not null)
+                html = PublicProfileHtmlRenderer.SetContent(html, "homeStandingsCount", home.Caption);
+
+            // Match the destination before scripts run. A badge search needs the
+            // client index, so its link gets a count only once results are known.
+            var label = home.Filtered ? "View this leaderboard" : "View all athletes";
+            var action = home.ActionCount is { } total ? $"{label} ({total})" : label;
+            var description = home.Filtered ? action : $"{action} on the leaderboard";
+            html = PublicProfileHtmlRenderer.SetContent(html, "viewAllAthletesBtn", action.ToUpperInvariant())
+                .Replace("aria-label=\"View all athletes on the leaderboard\"", $"aria-label=\"{description}\"", StringComparison.Ordinal);
             if (query.Count == 0) return html;
 
             var selection = QueryString.Create(query.Where(pair =>
-                pair.Key is "view" or "filters" or "search" or "group" or "sort" or "dir" or "then" or "thenDir" or "source" or "redact" or "redacted"));
+                pair.Key is "source" or "redact" or "redacted" ||
+                !home.Empty && pair.Key is ("view" or "filters" or "search" or "group" or "sort" or "dir" or "then" or "thenDir")));
             if (!selection.HasValue) return html;
             var href = System.Net.WebUtility.HtmlEncode("/leaderboard" + selection);
             foreach (var link in new[] { "id=\"homeStandings\"", "id=\"viewAllAthletesBtn\"", "class=\"home-standings-link\"" })
@@ -725,12 +734,14 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             return html;
         }
 
+        private readonly record struct HomeStandings(string? Caption, int? ActionCount, bool Filtered, bool Empty = false);
+
         private readonly record struct RenderedLeaderboard(
-            string Html, string? Rows, string? FlagRows, string? ChampionPortrait, string LeagueTitle, string? HomeCount);
+            string Html, string? Rows, string? FlagRows, string? ChampionPortrait, string LeagueTitle, HomeStandings Home);
 
         private RenderedLeaderboard ApplyPublicContent(string html, HttpContext context, PublicLeaderboardSelection? pageSelection, HtmlAssetPlaceholders assets)
         {
-            var board = new RenderedLeaderboard(html, null, null, null, pageSelection?.LeagueTitle ?? "", null);
+            var board = new RenderedLeaderboard(html, null, null, null, pageSelection?.LeagueTitle ?? "", default);
             try
             {
                 var path = GetRequestCanonicalPath(context);
@@ -779,12 +790,12 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             PublicLeaderboardSnapshot snapshot, PublicLeaderboardSelection selection, HtmlAssetPlaceholders assets)
         {
             string? championPortrait = null;
-            string? homeCount = null;
             string? rows = null;
             string? flagRows = null;
             // Search rows need the client badge index. When rows are ready,
             // discard the skeleton before filling the surrounding controls.
             var renderRows = ShouldRenderLeaderboardRows(context);
+            var home = new HomeStandings(null, null, Filtered: !renderRows);
             if (renderRows) html = PrepareLeaderboardRows(html);
             html = LeaderboardOrderingHtmlRenderer.ApplyControls(html, selection);
             if (selection.ByFlag)
@@ -836,7 +847,11 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 }
                 if (isPreview)
                 {
-                    if (total > 0 && selection.Archives.Count == 0) homeCount = count;
+                    var matches = total + selection.Archives.Count;
+                    home = new HomeStandings(
+                        total > 0 && selection.Archives.Count == 0 ? count : null,
+                        matches > 0 ? matches : snapshot.Athletes.Count,
+                        Filtered: matches > 0 && !selection.IsDefault, Empty: matches == 0);
                     var visible = table.Rows.Take(10).ToList();
                     var podium = selection.IsDefault ? table : snapshot.Select("/", QueryCollection.Empty).Snapshot;
                     if (path == "/" && IsHomepageRequest(context) && selection.IsDefault &&
@@ -857,7 +872,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardStatus", "Leaderboard available.");
             }
 
-            return new(html, rows, flagRows, championPortrait, selection.LeagueTitle, homeCount);
+            return new(html, rows, flagRows, championPortrait, selection.LeagueTitle, home);
         }
 
         private PublicLeaderboardSnapshot GetPublicLeaderboardSnapshot(HttpContext context)
