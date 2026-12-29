@@ -241,6 +241,11 @@
      pointer-events:none;
  }
 
+ /* The alternate row and the default shimmer share the same surface. */
+ .leaderboard table tbody.loading-skeleton .skeleton-shimmer{
+     --lwc-surface-muted:var(--lwc-border);
+ }
+
  .leaderboard table tbody.loading-skeleton .rank{
      display:inline-block;
      width:28px;
@@ -250,14 +255,15 @@
  }
 
  .leaderboard table tbody.loading-skeleton .portrait-wrapper{
+     min-height:44px;
      display:inline-flex;
      align-items:center;
      justify-content:center;
  }
 
  .leaderboard-portrait-skeleton{
-     width:60px;
-     height:60px;
+     width:var(--portrait-size);
+     height:var(--portrait-size);
      border-radius:50%;
      display:inline-block;
      border:none !important;
@@ -268,12 +274,14 @@
      display:none !important;
  }
 
- .leaderboard table tbody.loading-skeleton .athlete-name{
+ /* Keep the name in its column, including beside a narrow portrait. */
+ .leaderboard-name-skeleton{
      display:inline-block;
-     width:160px;
+     width:min(10rem, 100%);
      max-width:70%;
+     min-width:0;
      height:16px;
-     margin-left:.75rem;
+     padding:0;
      border-radius:999px;
      color:transparent;
  }
@@ -2655,7 +2663,7 @@
                  grid-area: portrait;
              }
 
-             .leaderboard table tbody td.athlete-td > .athlete-identity {
+             .leaderboard table tbody td.athlete-td > :is(.athlete-identity, .leaderboard-name-skeleton) {
                  grid-area: name;
              }
 
@@ -5872,12 +5880,12 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 
 /* =========================
-   18) Phone and tablet rows on the full board
-   On tablets the rank column stays a rank column instead of a seventh of the row.
+   18) Phone and tablet rows
+   Reserve the rank column before the names arrive on both boards.
    ========================= */
 @media (min-width: 481px) and (max-width: 768px){
-    main[data-leaderboard-page="full"] .leaderboard table thead th:first-child,
-    main[data-leaderboard-page="full"] .leaderboard table tbody td.rank-td{ width:64px; }
+    .leaderboard table thead th:first-child,
+    .leaderboard table tbody td.rank-td{ width:64px; }
 }
 
 /* =========================

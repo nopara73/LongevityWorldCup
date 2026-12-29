@@ -1826,7 +1826,7 @@ function buildLeaderboardSkeletonRows(count) {
             <td class="rank-td"><span class="rank skeleton-shimmer"></span></td>
             <td class="athlete-td">
                 <span class="portrait-wrapper"><span class="leaderboard-portrait-skeleton skeleton-shimmer"></span></span>
-                <span class="athlete-name skeleton-shimmer"></span>
+                <span class="leaderboard-name-skeleton skeleton-shimmer"></span>
             </td>
             <td class="sponsor-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
             <td data-label="Age reduction" class="age-reduction-td"><span class="age-reduction leaderboard-skeleton-block skeleton-shimmer"></span></td>
@@ -1921,6 +1921,9 @@ function setLeaderboardLoadingState(includePodium, maxAthletes) {
         return;
     }
 
+    // Search pages already include the loading rows. Replacing them
+    // restarts the animation and moves the content below the table.
+    if (tableBody.querySelector('.leaderboard-skeleton-row')) return;
     const skeletonCount = Number.isFinite(maxAthletes)
         ? Math.min(Math.max(maxAthletes, 4), 10)
         : 10;
