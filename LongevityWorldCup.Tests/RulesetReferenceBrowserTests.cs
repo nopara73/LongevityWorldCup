@@ -104,6 +104,14 @@ public sealed class RulesetReferenceBrowserTests(
         await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
         await page.WaitForFunctionAsync("top => Math.abs(scrollY - top) <= 1", top);
         Assert.Equal(question, new Uri(page.Url).Fragment);
+
+        // A native fragment jump can run last. Keep the actions above the
+        // enlarged question in view even when the browser aligns the heading.
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await page.SetViewportSizeAndWaitForLayoutAsync(320, 640);
+        await page.Locator(question).EvaluateAsync("heading => heading.scrollIntoView({ block: 'start', behavior: 'instant' })");
+        Assert.True(await card.EvaluateAsync<bool>("item => item.getBoundingClientRect().top >= document.querySelector('.documentation-nav-toggle').getBoundingClientRect().bottom"));
+        await Assertions.Expect(card.Locator("code")).ToBeInViewportAsync(new() { Ratio = 1 });
     }
 
     [Fact]

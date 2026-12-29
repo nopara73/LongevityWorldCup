@@ -486,9 +486,11 @@ internal static partial class ReferencePage
         /* The Contents sidebar can narrow a card even on a wide screen. */
         @container (width < 13rem) {
             .ruleset-faq.is-enhanced .ruleset-faq-item > h4 {
+                /* Anchor at the top of the card so native fragment jumps
+                   keep the controls above the question in view too. */
                 grid-column: 1 / -1;
-                grid-row: 2;
-                padding-top: 0;
+                grid-row: 1;
+                padding-top: calc(var(--documentation-action-size) + 0.7rem);
                 padding-inline: min(0.9rem, 16px);
             }
         }
