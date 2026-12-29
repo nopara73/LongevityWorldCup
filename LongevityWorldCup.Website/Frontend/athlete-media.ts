@@ -84,45 +84,17 @@ function loadStyle(url: string) {
     });
 }
 
-// A profile followed from a story closes back onto that story, the way a
-// profile opened in place closes back onto its page. The profile adopts the
-// story as its calling page. The story dialog restores its own credits; the
-// stories page notes a link it left by outside that dialog.
-const returnKey = 'lwc.athlete-media.profile-return';
-document.addEventListener('click', event => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href^="/athlete/"]') : null;
-    if (!link?.closest('#athlete-media, dialog.am-dialog')) return;
-    if (!link.closest('dialog')) history.replaceState({ ...history.state, storyVia: link.getAttribute('href') }, '');
+function followsProfile(event: MouseEvent) {
+    return !event.defaultPrevented && !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+// The site header consumes this once, before the server-rendered profile is interactive.
+function rememberProfile(link: HTMLAnchorElement) {
     try {
-        sessionStorage.setItem(returnKey, JSON.stringify({ from: location.href, to: link.href }));
-    } catch { /* Without storage, closing the profile reveals the board as before. */ }
-}, true);
-
-function adoptStoryReturn() {
-    const state = history.state;
-    const depth = state?.athleteDialogDepth;
-    if (state?.modal !== 'details' || (Number.isInteger(depth) && depth > 0)) return;
-    let saved: { from?: unknown; to?: unknown } | null = null;
-    try { saved = JSON.parse(sessionStorage.getItem(returnKey) ?? 'null'); } catch { return; }
-    const current = window.navigation?.currentEntry;
-    const previous = current && window.navigation!.entries()[current.index - 1];
-    if (!saved || !previous || previous.url !== saved.from || current.url !== saved.to) return;
-    // One visit above the story: every close control now steps back onto it.
-    history.replaceState({ ...state, athleteDialogDepth: 1 }, '');
+        const from = window.navigation?.activation ? window.navigation.currentEntry?.key : location.href.split('#')[0];
+        sessionStorage.setItem('lwc.athlete-media.profile-return', JSON.stringify({ from, to: link.href }));
+    } catch { /* Keep ordinary profile navigation when tab storage is unavailable. */ }
 }
-adoptStoryReturn();
-
-// Back on the stories page, focus lands on the link that was followed.
-function returnToFollowedLink() {
-    const via = history.state?.storyVia;
-    if (typeof via !== 'string') return;
-    const link = [...document.querySelectorAll<HTMLAnchorElement>('#athlete-media a[href]')].find(a => a.getAttribute('href') === via);
-    if (!link) return;
-    history.replaceState({ ...history.state, storyVia: undefined }, '');
-    link.focus({ preventScroll: true, focusVisible: true });
-}
-window.addEventListener('pageshow', event => { if (event.persisted) returnToFollowedLink(); });
 
 // Use current public names and portraits. A withdrawn profile cannot leave a
 // broken profile link in a panel, even with an older cached catalog.
@@ -650,10 +622,11 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         if (event.target === dialog || button?.hasAttribute('data-close')) return exit(event.detail === 0);
         if (!button) {
             const link = event.target.closest<HTMLAnchorElement>('.am-credits a');
-            if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            if (!link || !followsProfile(event)) return;
             const offset = link.getBoundingClientRect().top - storyScroller().getBoundingClientRect().top;
             const credit = { path: link.pathname, offset, focusVisible: link.matches(':focus-visible') };
             history.replaceState({ ...history.state, mediaView: { ...state, credit } }, '');
+            rememberProfile(link);
             return;
         }
         const { index: row, filter, move: step } = button.dataset;
@@ -728,7 +701,6 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     const items = stories.filter(s => s.people.some(p => p.slug === slug));
     const person = items[0]?.people.find(p => p.slug === slug);
     if (!person) return;
-    adoptStoryReturn();
     const isNew = prepareCollection(slug,items);
     const button = document.createElement('button');
     button.type = 'button';
@@ -1025,8 +997,25 @@ function browse(root: HTMLElement, stories: Story[]) {
     window.addEventListener('pageshow',syncViewed);
     window.addEventListener('storage',syncViewed);
     document.body.addEventListener('story-viewed',syncViewed);
+    function restoreProfileLink() {
+        const via = history.state?.storyVia;
+        if (!via || history.state.mediaView) return;
+        const link = selection.querySelector<HTMLAnchorElement>('a[href^="/athlete/"]');
+        if (!link || link.pathname !== via.path) return;
+        history.replaceState({ ...history.state, storyVia: undefined }, '');
+        link.focus({ preventScroll: true, focusVisible: via.focusVisible });
+    }
     restore();
-    returnToFollowedLink();
+    restoreProfileLink();
+    window.addEventListener('pageshow', event => { if (event.persisted) restoreProfileLink(); });
+    selection.addEventListener('click', event => {
+        if (!(event.target instanceof Element) || !followsProfile(event)) return;
+        const profile = event.target.closest<HTMLAnchorElement>('a[href^="/athlete/"]');
+        if (!profile) return;
+        const storyVia = { path: profile.pathname, focusVisible: profile.matches(':focus-visible') };
+        history.replaceState({ ...history.state, storyVia }, '');
+        rememberProfile(profile);
+    });
     root.addEventListener('click', e => {
         if (!(e.target instanceof Element)) return;
         const link = e.target.closest<HTMLAnchorElement>('#am-directory, #am-selection a[href="/stories"], .am-people-list a');

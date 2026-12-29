@@ -128,12 +128,15 @@ public sealed class AthleteMediaBrowserTests(
         await page.GotoAsync("/athlete/dave-pascoe");
         await page.Locator(".am-badge").ClickAsync();
         await page.Locator(".am-items button").Filter(new() { HasText = "Four sleep trackers" }).ClickAsync();
+        var storyUrl = page.Url;
         var guest = page.Locator(".am-credits a[href='/athlete/siim-land']");
         await guest.ClickAsync();
         await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync("Siim Land");
         await Assertions.Expect(page.Locator("#detailsModal .am-badge")).ToBeVisibleAsync();
+        // A cached history traversal restores the dialog without another load event.
         if (closeProfile) await page.Locator("#closeAthleteDetailsModal").ClickAsync();
-        else await page.GoBackAsync();
+        else await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await Assertions.Expect(page).ToHaveURLAsync(storyUrl);
         await Assertions.Expect(page.Locator(".am-detail h2")).ToContainTextAsync("Four sleep trackers");
         await Assertions.Expect(guest).ToBeFocusedAsync();
         await Assertions.Expect(guest).ToBeInViewportAsync();
@@ -143,6 +146,39 @@ public sealed class AthleteMediaBrowserTests(
         await Assertions.Expect(page.Locator(".am-items button").Filter(new() { HasText = "Four sleep trackers" })).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator(".am-ring")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task CollectionProfileClosesBackToItsLinkEvenWhenTheDirectoryFails()
+    {
+        await using var context = await ContextAsync(390);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/stories#athlete/martin-helstab");
+        var link = page.Locator("#am-selection a[href='/athlete/martin-helstab']");
+        await Assertions.Expect(link).ToBeVisibleAsync();
+        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { Status = 503 }));
+        await link.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#retryAthleteLoad")).ToBeVisibleAsync();
+        await page.UnrouteAsync("**/api/data/athletes");
+        await page.Locator("#closeAthleteDetailsModal").TapAsync();
+        await Assertions.Expect(link).ToBeFocusedAsync();
+        await Assertions.Expect(link).ToBeInViewportAsync();
+        Assert.True(await link.EvaluateAsync<bool>("a => a.getBoundingClientRect().height >= 38"));
+    }
+
+    [Fact]
+    public async Task ShortStoryKeepsTheCreditInViewAtDoublePhoneZoom()
+    {
+        await using var context = await ContextAsync(390);
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(195, 422);
+        await page.GotoAsync("/stories");
+        await page.Locator(".am-search input").FillAsync("How Martin trains");
+        await page.Locator(".am-card").Filter(new() { HasText = "How Martin trains" }).First.PressAsync("Enter");
+        var credit = page.Locator(".am-credits a");
+        await Assertions.Expect(credit).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.True(await page.Locator(".am-reader").EvaluateAsync<bool>("e => e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth"));
     }
 
     [Theory]
