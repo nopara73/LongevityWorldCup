@@ -231,6 +231,9 @@ interface Window {
                 tokens.push({ type: 'other', cell: index });
                 return;
             }
+            // "Serum" or "Whole blood" in a cell of its own, as a web page puts it
+            // under the name, says how the name's result was measured.
+            if (/[a-z]/i.test(cell) && !cell.toLowerCase().replace(QUALIFIERS, ' ').replace(/[^a-z0-9]+/g, '')) return;
             if (!named.length) {
                 // "Albumin: 46 g/L (35-52)" or "Alkaline phosphatase 58 U/L":
                 // a name, then a reading, in one cell.
@@ -359,16 +362,6 @@ interface Window {
         });
         close();
         return { readings, unsure };
-    }
-
-    // A table copied from a web page also arrives as HTML, with certain cells.
-    function textOf(data: DataTransfer): string {
-        const plain = data.getData('text/plain');
-        const html = data.getData('text/html');
-        if (!html || !/<tr[\s>]/i.test(html)) return plain;
-        const rows = Array.from(new DOMParser().parseFromString(html, 'text/html').querySelectorAll('tr'))
-            .map(row => Array.from(row.cells, cell => (cell.textContent ?? '').replace(/\s+/g, ' ').trim()).join('\t'));
-        return rows.filter(row => row.includes('\t')).length >= 2 ? rows.join('\n') : plain;
     }
 
     // --- Filling the fields ----------------------------------------------------
@@ -573,7 +566,9 @@ interface Window {
         if (event.defaultPrevented || !units || !event.clipboardData) return;
         const form = calculatorFor(event.target);
         if (!form) return;
-        const text = textOf(event.clipboardData);
+        // Only the text: a table copied from a web page has a tab between its
+        // cells there, or one cell per line where a cell holds a block.
+        const text = event.clipboardData.getData('text/plain');
         if (text.length > 20000 || !/\d/.test(text)) return;
         const active = document.activeElement;
         const origin = active instanceof HTMLElement && active !== document.body ? active : null;
