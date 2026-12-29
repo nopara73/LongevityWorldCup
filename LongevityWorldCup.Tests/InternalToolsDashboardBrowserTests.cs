@@ -215,6 +215,15 @@ public sealed class InternalToolsDashboardBrowserTests(
         await Assertions.Expect(editor).Not.ToBeFocusedAsync();
         await Assertions.Expect(editor).ToHaveValueAsync("Welcome [mention](team-ben)!");
         await Assertions.Expect(page.Locator("#eventContentPreview")).ToHaveTextAsync("Welcome Ben!");
+
+        // Insert a typed mention before the existing one without borrowing its closing parenthesis.
+        await editor.FocusAsync();
+        await editor.EvaluateAsync("field => field.setSelectionRange(8, 8)");
+        await page.Keyboard.TypeAsync("[mention](team-a");
+        await editor.PressAsync("Tab");
+        await page.Keyboard.TypeAsync(" and ");
+        Assert.Equal("Welcome [mention](team-ada) and [mention](team-ben)!", await editor.InputValueAsync());
+        await Assertions.Expect(page.Locator("#eventContentPreview")).ToHaveTextAsync("Welcome Ada and Ben!");
     }
 
     [Theory]

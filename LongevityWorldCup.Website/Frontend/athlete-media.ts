@@ -27,6 +27,7 @@ interface RecordEntry {
 interface Athlete {
     AthleteSlug: string;
     Name: string;
+    CurrentPlacement?: number | null;
     OlderStoryIds?: string[];
     DisplayName?: string;
     ProfilePicThumb?: string;
@@ -38,6 +39,7 @@ interface Contributor {
     name: string;
     slug: string;
     role: Role;
+    placement: number;
     olderStoryIds?: string[] | undefined;
     picture: string;
     thumb: string;
@@ -105,7 +107,9 @@ export async function loadStories(assets: DOMStringMap, roster: Athlete[],
             const athlete = bySlug.get(slug);
             if (!athlete) continue;
             const picture = athlete.ProfilePicLeaderboardThumb || athlete.ProfilePic || '';
+            const place = athlete.CurrentPlacement;
             people.push({ slug, role, name: athlete.DisplayName?.trim() || athlete.Name, olderStoryIds: athlete.OlderStoryIds,
+                placement: place && place > 0 ? place : Infinity,
                 picture, thumb: athlete.ProfilePicThumb || picture, large: athlete.ProfilePic || picture });
         }
         return { ...entry, people };
@@ -719,6 +723,26 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     };
 }
 
+const dayMs = 86_400_000;
+
+// Freshness halves after four weeks. The Ultimate rank bonus halves at #11.
+// Award the bonus once per story, with diminishing returns for repeat appearances
+// by the same leading athlete in these results. Keep catalog order for exact ties.
+function orderStories(items: Story[], today: number) {
+    const appearances = new Map<string, number>();
+    return items.map(story => {
+        const days = story.date ? today - Date.parse(story.date) / dayMs : Infinity;
+        const freshness = days >= 0 ? 28 / (28 + days) : 0;
+        return { story, freshness };
+    }).sort((a, b) => b.freshness - a.freshness).map(({ story, freshness }) => {
+        const leader = story.people.reduce((a, b) => a.placement <= b.placement ? a : b);
+        const count = (appearances.get(leader.slug) ?? 0) + 1;
+        appearances.set(leader.slug, count);
+        const bonus = 10 / (9 + leader.placement) / count;
+        return { story, score: 4 * freshness + bonus };
+    }).sort((a, b) => b.score - a.score).map(item => item.story);
+}
+
 function browse(root: HTMLElement, stories: Story[]) {
     const field = select<HTMLInputElement>(root,'.am-search input');
     const filters = select(root, '#am-filters');
@@ -741,7 +765,9 @@ function browse(root: HTMLElement, stories: Story[]) {
     }
     const people = [...athletes.values()].sort((a,b) => a.person.name.localeCompare(b.person.name,'en'));
     const portraits = people.slice(0,3).map(({person}) => portrait(person)).join('');
-    const gallery = [...stories.filter(s => !s.featured), ...picks];
+    // Freeze the day for pagination and Back, even if the page stays open past midnight.
+    const today = Math.floor(Date.now() / dayMs);
+    const gallery = stories.filter(s => !s.featured);
     const view = viewer(document.body, stories);
     let section: string;
     let selected: { person: Contributor; items: Story[] } | undefined;
@@ -846,6 +872,8 @@ function browse(root: HTMLElement, stories: Story[]) {
             const pool = selected?.items ?? (home ? gallery : stories);
             matches = filterStories(filterStories(pool,filter),collection).filter(s =>
                 (!language || s.language === language) && terms.every(t => text.get(s)!.includes(t)));
+            if (!selected && collection !== 'recent') matches = orderStories(matches, today);
+            if (home) matches.push(...picks);
             for (const button of root.querySelectorAll<HTMLElement>('[data-filter]')) {
                 button.setAttribute('aria-pressed', String(button.dataset.filter === (refine.contains(button) ? collection : filter)));
             }

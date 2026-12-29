@@ -30,6 +30,7 @@ runtimeRoot.querySelector('.leaderboard > table')?.addEventListener('focusout', 
 });
 
 const sidebar = runtimeRoot.querySelector('.sidebar');
+const filterSearch = sidebar?.querySelector('.sidebar-finder input');
 let athleteResults = [];
 let athletesByName = new Map();
 const athletesBySlug = new Map();
@@ -1488,7 +1489,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 generateExclusiveFilters(athleteResults);
                 generateLeagueTrackFilters(athleteResults);
                 if (selectedFilters) {
-                    runtimeRoot.querySelectorAll('.sidebar input').forEach(input => {
+                    runtimeRoot.querySelectorAll('.sidebar-filter-list input').forEach(input => {
                         input.checked = selectedFilters.has(`${input.name}\n${input.value}`);
                     });
                 }
@@ -1817,6 +1818,7 @@ function setLeaderboardStatus(message, isError = false) {
     if (!status) return;
     status.setAttribute('role', isError ? 'alert' : 'status');
     status.textContent = message;
+    if (!athleteResultsReady && filterSearch?.value) filterSidebarChoices();
 }
 
 function renderLeaderboardLoadError(tableBody) {
@@ -1914,6 +1916,7 @@ function updatePodiumPrizes(podium) {
     // Capture these exact panels so a late response cannot replace newer
     // cards, discard focus, or undo a leaderboard filter/refresh.
     const panels = [1, 2, 3].map(rank => ({
+        rank,
         panel: podium.querySelector(`.podium-item.${['', 'first', 'second', 'third'][rank]} .podium-item-lower`),
         share: [0, 0.6, 0.25, 0.15][rank]
     }));
@@ -1934,11 +1937,18 @@ function updatePodiumPrizes(podium) {
                 throw new Error('Prize fund is unavailable');
             }
             const prizeFundBTC = satoshis / 1e8 * 0.9;
-            panels.forEach(({ panel, share }) => {
+            panels.forEach(({ panel, rank, share }) => {
                 if (!panel?.isConnected) return;
                 const btc = prizeFundBTC * share;
-                panel.querySelector('.btc-amount').textContent = `(${btc.toFixed(8)} BTC)`;
-                panel.querySelector('.prize-money').textContent = rate === null ? '—' : `$${(btc * rate).toFixed(2)}`;
+                const bitcoin = panel.querySelector('.btc-amount');
+                const dollars = panel.querySelector('.prize-money');
+                bitcoin.textContent = `(${btc.toFixed(8)} BTC)`;
+                dollars.textContent = rate === null ? '—' : `$${(btc * rate).toFixed(2)}`;
+                panel.dataset.lwcTip = `${Math.round(share * 100)}% of the prize pool · Contribute`;
+                // The link's action has its own label. Also read the amounts as they appear.
+                bitcoin.id = `podium-btc-${rank}`;
+                dollars.id = `podium-usd-${rank}`;
+                panel.setAttribute('aria-describedby', rate === null ? bitcoin.id : `${dollars.id} ${bitcoin.id}`);
             });
         })
         .catch(error => console.error('Error fetching podium prize amounts:', error))
@@ -2074,12 +2084,7 @@ function renderMediaContact(contact, isPodium, athleteName) {
 }
 
 function updatePodiumLinks(row, athlete) {
-    const flag = athlete.canonicalFlag;
-    const title = escapeHtml(`${flag} leaderboard`);
-    const flagLink = getFlagRouteSlug(flag)
-        ? `<a href="${escapeHtml(buildFlagHref(flag))}" class="podium-flag-link" title="${title}" aria-label="${title}">${window.LwcFlags.renderFlagTile(flag)}<span>${escapeHtml(flag)}</span></a>`
-        : '';
-    updateAthleteLinks(row, flagLink + renderPersonalLink(athlete.personalLink, athlete.displayName)
+    updateAthleteLinks(row, renderPersonalLink(athlete.personalLink, athlete.displayName)
         + renderMediaContact(athlete.mediaContact, true, athlete.displayName));
 }
 
@@ -2088,14 +2093,12 @@ function updateAthleteLinks(row, html) {
         if (html) row.innerHTML = html;
         return;
     }
-    // Parse in the page's document so relative flag links resolve like the server links.
-    // A template's separate document would compare "/flag/..." to an absolute URL.
-    const container = document.createElement('div');
-    container.innerHTML = html;
+    const template = document.createElement('template');
+    template.innerHTML = html;
 
     // Keep the original link (and keyboard focus) when the live destination agrees.
     // Only the contact glyph needs the browser's platform-specific icon.
-    const desired = [...container.children];
+    const desired = [...template.content.children];
     for (const current of [...row.children]) {
         // The shared tooltip temporarily takes ownership of the focused link's title.
         const title = current.getAttribute('title') ?? current.dataset.lwcTipTitle ?? '';
@@ -3805,7 +3808,87 @@ function updateLeaderboardStateIndicator(state) {
     }
 }
 
+// Narrow the choices without touching the standings, checked filters or shared URL.
+// A tile can also be hidden by the active league, independently of this search.
+function filterSidebarChoices(resetScroll = false) {
+    const list = sidebar.querySelector('.sidebar-filter-list');
+    // The field is usable while flag aliases and the full list are still loading.
+    const typed = filterSearch.value.trim().replace(/['’]/g, '');
+    const query = window.LwcFlags?.getCanonicalFlagName(typed) ?? typed;
+    const matches = name => window.LwcFlags?.matchesFlagOption({ name: name.replace(/['’]/g, '') }, query);
+    let count = 0;
+    const focused = list.querySelector('input:focus-visible');
+    let firstMatch;
+    for (const section of list.querySelectorAll('.filter-section')) {
+        const all = !query || matches(section.querySelector('h3').textContent);
+        let shown = 0;
+        for (const input of section.querySelectorAll('input')) {
+            const tile = input.closest('li');
+            const name = input.name === 'agingClockView' ? tile.textContent.split('(')[0] : input.value;
+            const match = all || matches(name);
+            tile.toggleAttribute('data-filter-miss', !match && !input.checked);
+            if (!tile.hidden && (match || input.checked)) shown++;
+            if (match && !tile.hidden && !section.hidden) {
+                count++;
+                if (!input.disabled) firstMatch ??= input;
+            }
+        }
+        section.toggleAttribute('data-filter-miss', !!query && !shown);
+    }
+    const status = list.querySelector('.sidebar-finder-status');
+    status.classList.toggle('visually-hidden', !query || count > 0);
+    let message = '';
+    if (query && count) message = `${count} ${count === 1 ? 'filter' : 'filters'} found`;
+    else if (query && (athleteResultsReady || renderedLeaderboardSelection)) message = 'No matching filters';
+    else if (query) {
+        const board = getRuntimeElementById('leaderboardStatus');
+        message = board.getAttribute('role') === 'alert' ? board.textContent : 'Loading filters...';
+    }
+    updateLeaderboardText(status, message);
+    if (resetScroll) {
+        list.scrollTop = 0;
+        const flags = list.querySelector('#flag-filter-section ul');
+        flags.scrollTop = 0;
+        // Keep earlier selections in the list, but give a new match room above the keyboard.
+        if (query && firstMatch) {
+            const tile = firstMatch.closest('li');
+            window.lwcKeepPanelFocusVisible(flags, tile);
+            window.lwcKeepPanelFocusVisible(list, tile);
+        }
+    }
+    // A checked tile can disappear when unchecked during a different search.
+    if (focused?.closest('[data-filter-miss]')) (firstMatch ?? filterSearch).focus({ preventScroll: true });
+    return firstMatch;
+}
+
+function resetFilterSearch() {
+    if (!filterSearch?.value) return;
+    filterSearch.value = '';
+    filterSidebarChoices(true);
+}
+
+filterSearch?.addEventListener('input', () => filterSidebarChoices(true));
+sidebar?.querySelector('.sidebar-finder button')?.addEventListener('click', () => {
+    resetFilterSearch();
+    filterSearch.focus({ preventScroll: true });
+});
+filterSearch?.addEventListener('keydown', event => {
+    if (event.isComposing || event.keyCode === 229) {
+        if (event.key === 'Escape') event.stopPropagation();
+        return;
+    }
+    if (event.key === 'Escape' && filterSearch.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        resetFilterSearch();
+    } else if (event.key === 'Enter' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        filterSidebarChoices()?.focus({ preventScroll: true });
+    }
+});
+
 function clearSidebarFilters() {
+    resetFilterSearch();
     runtimeRoot.querySelectorAll('input[name="division"], input[name="flag"], input[name="generation"], input[name="exclusiveLeague"], input[name="leagueTrack"]').forEach(input => {
         input.checked = false;
     });
@@ -4551,6 +4634,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     // Immediate filter changes already consume the current query. A stale timer
     // must not rewrite a profile URL opened from those freshly filtered rows.
     debouncedFilter.cancel();
+    if (!searchOnly && !orderingOnly) refreshRankingIndicator?.();
     const searchInput = getRuntimeElementById('athleteSearch');
     if (!athleteResultsReady && !renderedLeaderboardSelection) {
         if (resetSearch) searchInput.value = '';
@@ -4975,7 +5059,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         !leagueTrackFilterActive && currentLeaderboardView === 'ultimate' && uniqueSearchTerms.length === 0;
     // Use the whole selected field before search or sorting. In Ultimate the
     // largest reduction need not be first because the tracks rank separately.
-    const leading = includePodiumGlobal ? 0 : field.reduce((best, entry) =>
+    const leading = field.reduce((best, entry) =>
         Number.isFinite(entry.metricValue) ? Math.min(best, entry.metricValue) : best, 0);
     const board = { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly, leading };
     if (boardArrival) boardArrival.board = board;
@@ -5070,11 +5154,9 @@ function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMo
             const ageReductionCell = metricCell.querySelector('.age-reduction');
             const displayMetric = entry.metric;
             if (ageReductionCell && displayMetric) updateLeaderboardText(ageReductionCell, displayMetric);
-            if (!includePodiumGlobal) {
-                const share = board.leading < 0 && entry.metricValue < 0 ? entry.metricValue / board.leading : 0;
-                const reach = String(Math.round(share * 1000) / 1000);
-                if (row.style.getPropertyValue('--lb-reach') !== reach) row.style.setProperty('--lb-reach', reach);
-            }
+            const share = board.leading < 0 && entry.metricValue < 0 ? entry.metricValue / board.leading : 0;
+            const reach = String(Math.round(share * 1000) / 1000);
+            if (row.style.getPropertyValue('--lb-reach') !== reach) row.style.setProperty('--lb-reach', reach);
         }
         const item = podiumByName.get(athleteName);
         if (item) {
@@ -5508,6 +5590,7 @@ function updateFilterCounts(state, getMatchingEntries, currentEntries, phoneSear
             }
         }
     }
+    if (filterSearch?.value) filterSidebarChoices();
 }
 
 // Reuse the column layout, but never give this local shortcut a rank,
@@ -5700,6 +5783,41 @@ document.addEventListener('click', function (event) {
 
 window.LwcLeaderboardOrder.bind(() => performFilter({ updateUrl: false, orderingOnly: true }));
 getRuntimeElementById('group-flags')?.addEventListener('change', () => performFilter());
+
+// Both boards keep the static underline until the selected label can be measured.
+function installRankingIndicator() {
+    const tabs = runtimeRoot.querySelector('.leaderboard-view-switcher .view-switcher-chips');
+    if (isAthleteDialogOnlyRuntime || !tabs || typeof ResizeObserver !== 'function') return;
+
+    const ink = document.createElement('span');
+    ink.className = 'lb-tab-ink';
+    ink.setAttribute('aria-hidden', 'true');
+    ink.hidden = true;
+    tabs.append(ink);
+    let previous = null;
+    function place() {
+        const label = tabs.querySelector('input:checked + .view-badge');
+        // Improvement rankings have no tab. A docked toolbar can also hide the entire strip.
+        if (!label?.offsetWidth) {
+            ink.hidden = true;
+            previous = null;
+            return;
+        }
+        ink.classList.toggle('is-gliding', !!previous && previous !== label);
+        ink.style.width = label.offsetWidth + 'px';
+        ink.style.transform = `translate(${label.offsetLeft}px, ${label.offsetTop + label.offsetHeight - 3}px)`;
+        ink.hidden = false;
+        previous = label;
+    }
+
+    const resize = new ResizeObserver(place);
+    resize.observe(tabs);
+    tabs.querySelectorAll('.view-badge').forEach(label => resize.observe(label));
+    const refresh = () => requestAnimationFrame(place);
+    window.addEventListener('pageshow', refresh);
+    return refresh;
+}
+const refreshRankingIndicator = installRankingIndicator();
 
 runtimeRoot.querySelectorAll('input[name="leaderboardView"]').forEach(radio => {
     radio.addEventListener('change', function () {
@@ -9660,6 +9778,7 @@ function closeSidebar(options = {}) {
         const anchor = result || sidebarToggle;
         const before = inFlow && anchor.getBoundingClientRect().top;
         sidebar.classList.remove('expanded', 'is-closing', 'docked-deck');
+        resetFilterSearch();
         sidebar.classList.add('button-collapsed');
         sidebar.setAttribute('aria-hidden', 'true');
         syncSidebarDrawerBackdrop();
@@ -10025,6 +10144,7 @@ window.getLeaderboardPeek = name => {
     if (!athlete) return null;
     return Object.freeze({
         ultimateRank: athlete.rank,
+        flag: athlete.canonicalFlag,
         chronologicalAge: athlete.chronologicalAge,
         bortzRankResult: athlete.bortzRankResult,
         phenoRankResult: athlete.phenoRankResult,

@@ -371,8 +371,20 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await first.EvaluateAsync("""
             row => row.addEventListener('pointerover', () => requestAnimationFrame(() => window.dispatchEvent(new Event('scroll'))), { once: true })
             """);
-        await first.Locator(".rank").HoverAsync();
+        var rank = first.Locator(".rank");
+        await rank.HoverAsync();
         await Assertions.Expect(name).ToHaveTextAsync(await first.Locator(".athlete-name").InnerTextAsync());
+
+        // WebKit repeats pointermove at unchanged coordinates when the page moves.
+        var box = (await rank.BoundingBoxAsync())!;
+        var x = (int)(box.X + box.Width / 2);
+        var y = (int)(box.Y + box.Height / 2);
+        await page.Mouse.MoveAsync(x, y);
+        await page.Keyboard.PressAsync("Escape");
+        await rank.DispatchEventAsync("pointermove", new { pointerType = "mouse", clientX = x, clientY = y });
+        await page.Clock.RunForAsync(500);
+        await Assertions.Expect(peek).ToBeHiddenAsync();
+
         var score = second.Locator(".age-reduction");
         await score.HoverAsync();
         await Assertions.Expect(name).ToHaveTextAsync(await second.Locator(".athlete-name").InnerTextAsync());
@@ -654,6 +666,8 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         var ultimateRank = await page.EvaluateAsync<int>("() => window.getLeaderboardStanding('Markus Mattiasson').rank");
         await ReadFact(".lb-peek-history", $"A year ago #21 · A month ago #13 · A week ago (no record) · Yesterday #9 · Today #{ultimateRank}.");
         await Assertions.Expect(card.Locator(".lb-peek-rank")).ToHaveTextAsync(await row.Locator(".rank").InnerTextAsync());
+        await Assertions.Expect(card.Locator(".lb-peek-team")).ToHaveTextAsync("Sweden");
+        await Assertions.Expect(card.GetByRole(AriaRole.Link)).ToHaveAccessibleDescriptionAsync("Sweden");
         if (!touch)
         {
             await tip.HoverAsync();

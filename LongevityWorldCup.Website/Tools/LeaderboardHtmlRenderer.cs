@@ -80,20 +80,6 @@ public static class LeaderboardHtmlRenderer
                 .Append(kind == "media" ? " data-contact-glyph" : "").Append("></a>");
         }
 
-        if (FlagRouteCatalog.TryCreate(row.Flag, out var flag))
-        {
-            var title = EncodeAttribute($"{flag.Name} leaderboard");
-            links.Append($"<a href=\"{EncodeAttribute(flag.Path)}\" class=\"podium-flag-link\" title=\"{title}\" aria-label=\"{title}\">");
-            if (FlagIconCatalog.GetCode(flag.Name) is { } code)
-                links.Append($"<span class=\"fi fi-{code} lwc-flag-icon lwc-flag-tile\" aria-hidden=\"true\"></span>");
-            else
-            {
-                var initial = flag.Name.EnumerateRunes().FirstOrDefault(Rune.IsLetterOrDigit, new Rune(flag.Slug[0]));
-                links.Append($"<span class=\"lwc-flag-tile lwc-flag-tile--mono\" aria-hidden=\"true\">{Rune.ToUpperInvariant(initial)}</span>");
-            }
-            links.Append($"<span>{EncodeText(flag.Name)}</span></a>");
-        }
-
         AddLink(PublicWebUrl(athlete.Source["PersonalLink"]?.ToString()), "personal", "Visit athlete's personal page", $"Visit personal page of {name}");
         var contact = row.MediaContact;
         if (contact.StartsWith('@'))
@@ -155,7 +141,7 @@ public static class LeaderboardHtmlRenderer
     }
 
     public static string RenderRows(LeaderboardSnapshot snapshot, string metricLabel = "Age reduction", bool separateTracks = true,
-        LeaderboardOrderState? ordering = null, bool includeLane = false)
+        LeaderboardOrderState? ordering = null, LeaderboardSnapshot? scoreField = null)
     {
         ordering ??= new();
         if (snapshot.Rows.Count == 0)
@@ -165,7 +151,8 @@ public static class LeaderboardHtmlRenderer
 
         var sb = new StringBuilder();
         var previousTier = "";
-        var leading = includeLane ? snapshot.Rows.Min(row => row.EffectiveAgeReductionYears) ?? 0 : (double?)null;
+        // The homepage omits the podium and stops at ten. Keep the same scale as the complete standings.
+        double? leading = scoreField is null ? null : scoreField.Rows.Min(row => row.EffectiveAgeReductionYears) ?? 0;
         foreach (var row in snapshot.Rows)
         {
             if (separateTracks && !ordering.IsCustom && previousTier == "pro" && row.Tier == "amateur")

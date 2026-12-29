@@ -2,6 +2,7 @@
 function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElement, body: HTMLTableSectionElement): void {
     type PeekAthlete = {
         readonly ultimateRank: number;
+        readonly flag: string;
         readonly chronologicalAge: number;
         readonly bortzRankResult: { readonly bio: number; readonly chrono: number } | null;
         readonly phenoRankResult: { readonly bio: number; readonly chrono: number } | null;
@@ -146,7 +147,16 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             picture.alt = "";
             top.append(picture);
         }
-        top.append(cell("lb-peek-id", cell("lb-peek-rank", rank), cell("lb-peek-name", displayName)));
+        const standing = cell("lb-peek-standing", cell("lb-peek-rank", rank));
+        if (athlete?.flag) {
+            const team = cell("lb-peek-team");
+            team.id = `${peek.id}-team`;
+            team.innerHTML = window.LwcFlags?.renderFlagIcon(athlete.flag) ?? "";
+            team.append(athlete.flag);
+            standing.append(team);
+            top.setAttribute("aria-describedby", team.id);
+        }
+        top.append(cell("lb-peek-id", standing, cell("lb-peek-name", displayName)));
         content.append(top);
         if (metric) {
             const label = improvement ? `${clock} age improvement` : "Age reduction";
@@ -228,6 +238,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         // The full-height measurement can clamp the reader's position before
         // we know how much room remains on the chosen side of the row.
         const scrollTop = peek.scrollTop;
+        peek.classList.remove("is-compact");
         peek.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
         peek.style.maxWidth = "";
         const preferred = peek.offsetWidth;
@@ -258,6 +269,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             placeBelow = height > above && below >= above;
             const space = Math.max(above, below);
             if (space >= 96 && height > space) {
+                peek.classList.add("is-compact");
                 peek.style.maxHeight = space + "px";
                 height = peek.offsetHeight;
             } else if (space < 96 && row.querySelector(".athlete-name:focus-visible")) {
@@ -334,6 +346,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     // Only a mouse move should start a dwell and put a card beside its path.
     table.addEventListener("pointermove", event => {
         if (!finePointer.matches || event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
+        if (window.LwcPointer?.isStationary(event)) return;
         const row = event.target.closest<HTMLTableRowElement>(rowSelector);
         // Badges and contact links own their own tooltips. The spaces between them belong to the row.
         if (!row || !rowAvailable(row) || event.target.closest(".badge-class, button, .media-contact-handle, a:not(.athlete-name, .athlete-profile-link)")) {

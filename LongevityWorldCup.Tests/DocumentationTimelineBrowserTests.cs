@@ -83,6 +83,28 @@ public sealed partial class DocumentationTimelineBrowserTests(
         Assert.True(problems.Length == 0, $"{width}px / {textPercent}% / {(dark ? "dark" : "light")}: {string.Join(", ", problems)}");
     }
 
+    [Fact]
+    public async Task FinalStandings_FollowLateLayoutChangesUntilTheReaderTakesOver()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        await context.RouteAsync(url => !url.StartsWith(App.BaseAddress.ToString(), StringComparison.Ordinal), route => route.AbortAsync());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/history#season-2025-rank-18");
+        var row = page.Locator("#season-2025-rank-18");
+        await Assertions.Expect(row).ToBeInViewportAsync(new() { Ratio = 1 });
+        await page.AddStyleTagAsync(new() { Content = "html { overflow-anchor:none } .documentation-timeline { padding-top:1000px }" });
+        await Assertions.Expect(row).ToBeInViewportAsync(new() { Ratio = 1 });
+        await page.Keyboard.PressAsync("Home");
+        await page.WaitForFunctionAsync("() => scrollY === 0");
+        await page.AddStyleTagAsync(new() { Content = ".documentation-timeline { padding-top:500px }" });
+        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        Assert.Equal(0, await page.EvaluateAsync<int>("scrollY"));
+    }
+
     [Theory]
     [InlineData("/about")]
     [InlineData("/ruleset")]
