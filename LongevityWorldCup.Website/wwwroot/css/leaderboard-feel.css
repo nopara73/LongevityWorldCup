@@ -6,6 +6,10 @@ main[data-leaderboard-page="full"] #athleteLeaderboard{
     --site-visible-sticky-height:initial;
 }
 
+/* The board has just one return action. */
+#leaderboardBackAction{ margin-top:var(--lwc-space-5); }
+#leaderboardBackAction > .back-button{ margin:0 auto; width:min(100%, 11rem); }
+
 /* Column heads condense once they stick under the site header. */
 main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th{
     transition-property:height, padding, font-size, letter-spacing, background-color, box-shadow;
