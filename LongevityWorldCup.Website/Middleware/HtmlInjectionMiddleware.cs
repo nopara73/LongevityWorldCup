@@ -167,6 +167,11 @@ namespace LongevityWorldCup.Website.Middleware
                         var ready = await ReadPartialFileAsync("page-ready.js", context.RequestAborted, "js");
                         head = head.Replace("{{PAGE_READY_SCRIPT}}", ready, StringComparison.Ordinal);
                     }
+                    // A checkout can return before the shared modules load. Keep the receipt
+                    // in the document so it can confirm payment without another script request.
+                    var reviewScript = templatePath == "onboarding/application-review.html"
+                        ? await ReadPartialFileAsync("application-review.js", context.RequestAborted, "js")
+                        : string.Empty;
                     var header = await ReadPartialAsync("header.html", bodyContent.Contains("<!--HEADER-->", StringComparison.Ordinal));
                     var footer = await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal));
                     if (footer.Length > 0)
@@ -374,6 +379,7 @@ namespace LongevityWorldCup.Website.Middleware
                     {
                         "{{SEO_PAGE_TITLE}}" => EncodeMeta(seo.PageTitle),
                         "{{BIOAGE_RESULT_VERSION}}" => resultVersion ?? slot.Value,
+                        "{{APPLICATION_REVIEW_SCRIPT}}" => reviewScript,
                         "<!--SHARED-HIGHLIGHT-->" => context.Items[typeof(SharedHighlight)] is SharedHighlight shared
                             ? SharedHighlightHtml.Render(shared) : string.Empty,
                         "<!--ATHLETE-DIALOG-RUNTIME-->" => dialogRuntime,
