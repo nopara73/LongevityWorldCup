@@ -378,7 +378,9 @@ interface Window {
     // Values this reader wrote, so a later report may replace them. A value the
     // visitor typed, or kept in a saved draft, is theirs and is never replaced.
     const written = new WeakMap<HTMLInputElement, string>();
-    let undo: { form: HTMLFormElement; states: FieldState[]; focus: HTMLElement | null } | null = null;
+    type Step = { form: HTMLFormElement; states: FieldState[]; focus: HTMLElement | null };
+    let undo: Step | null = null;
+    let redo: Step | null = null;
 
     function stateOf(field: Field, units: LwcBioageUnitsApi): FieldState {
         const { input, select } = field;
@@ -515,7 +517,10 @@ interface Window {
         certain += states.length;
         if (!certain) return false;
         // A paste that changed nothing leaves the last report's undo in place.
-        if (states.length) undo = { form, states, focus: origin };
+        if (states.length) {
+            undo = { form, states, focus: origin };
+            redo = null;
+        }
         const missing = fields.find(field => shown(field.input) && field.input.dataset['bioageComplete'] !== 'true')?.input;
         if (missing) units.focus(missing);
         else forward(document.activeElement, performance.now());
@@ -532,12 +537,12 @@ interface Window {
         else if (performance.now() - started < 1500) requestAnimationFrame(() => forward(holder, started));
     }
 
-    function takeBack(): void {
-        const units = window.LwcBioageUnits;
-        const last = undo;
-        undo = null;
-        if (!last || !units) return;
-        for (const state of last.states) {
+    // Puts a step's fields back, and returns the step that puts them as they are now.
+    function restore(step: Step, units: LwcBioageUnitsApi): Step {
+        const active = document.activeElement;
+        const now: Step = { form: step.form, states: step.states.map(state => stateOf(state, units)),
+            focus: active instanceof HTMLElement && active !== document.body ? active : null };
+        for (const state of step.states) {
             const unitChanged = state.select.selectedIndex !== state.unit;
             put(state, units);
             announce(state, unitChanged);
@@ -546,7 +551,23 @@ interface Window {
             if (state.written === undefined) written.delete(state.input);
             else written.set(state.input, state.written);
         }
-        if (last.focus?.isConnected) last.focus.focus();
+        if (step.focus?.isConnected) step.focus.focus();
+        return now;
+    }
+
+    function takeBack(): void {
+        const units = window.LwcBioageUnits;
+        const last = undo;
+        undo = null;
+        if (last && units) redo = restore(last, units);
+    }
+
+    // Redo right after taking a report back puts all of it in again.
+    function bringBack(): void {
+        const units = window.LwcBioageUnits;
+        const next = redo;
+        redo = null;
+        if (next && units) undo = restore(next, units);
     }
 
     function calculatorFor(target: EventTarget | null): HTMLFormElement | null {
@@ -577,29 +598,36 @@ interface Window {
         event.stopImmediatePropagation();
     }, true);
 
-    function undoTarget(target: EventTarget | null): boolean {
-        if (!undo) return false;
+    function stepTarget(step: Step | null, target: EventTarget | null): boolean {
+        if (!step) return false;
         const element = target instanceof Element ? target : null;
         const editable = element?.closest('input, textarea, [contenteditable]:not([contenteditable="false"])');
-        return !editable || undo.form.contains(editable);
+        return !editable || step.form.contains(editable);
     }
 
-    // Ctrl+Z, or the browser's own undo, right after a report takes all of it back.
+    // Ctrl+Z, or the browser's own undo, right after a report takes all of it
+    // back; Ctrl+Y or Ctrl+Shift+Z, or the browser's redo, then puts it in again.
     document.addEventListener('keydown', event => {
-        if (event.defaultPrevented || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
-        if (!undoTarget(event.target)) return;
+        if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+        const key = event.key.toLowerCase();
+        const back = key === 'z' && !event.shiftKey;
+        if (back ? !stepTarget(undo, event.target) : !((key === 'y' && !event.shiftKey) || (key === 'z' && event.shiftKey)) || !stepTarget(redo, event.target)) return;
         event.preventDefault();
-        takeBack();
+        if (back) takeBack();
+        else bringBack();
     }, true);
     document.addEventListener('beforeinput', event => {
-        if (event.inputType !== 'historyUndo' || !undoTarget(event.target)) return;
+        if (event.inputType === 'historyUndo' && stepTarget(undo, event.target)) takeBack();
+        else if (event.inputType === 'historyRedo' && stepTarget(redo, event.target)) bringBack();
+        else return;
         event.preventDefault();
-        takeBack();
     }, true);
     // The visitor's next edit, or the submitted form, is theirs to undo.
     for (const type of ['input', 'change', 'submit']) {
         document.addEventListener(type, event => {
-            if (undo && event.isTrusted && undo.form.contains(event.target as Node)) undo = null;
+            if (!event.isTrusted) return;
+            if (undo?.form.contains(event.target as Node)) undo = null;
+            if (redo?.form.contains(event.target as Node)) redo = null;
         }, true);
     }
 })();
