@@ -48,9 +48,12 @@ public static partial class RedditPost
         {
             var plan = CustomEventSocialComposer.BuildPlan(item.Id, item.Text, MaxTextLength, resolveName,
                 includeEventUrl: item.VisibleOnWebsite);
-            if (plan.Mode != CustomEventPostMode.Text) return null;
+            // Artwork keeps the full text. An Image caption can omit the body.
+            if (plan.Mode is not (CustomEventPostMode.Text or CustomEventPostMode.Artwork)) return null;
             title = plan.TitleText;
-            text = plan.PostText;
+            text = plan.Mode == CustomEventPostMode.Artwork && plan.BodyText.Length == 0
+                ? plan.EventUrl
+                : plan.PostText;
         }
         else
         {
