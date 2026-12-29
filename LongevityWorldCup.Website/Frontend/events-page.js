@@ -3746,7 +3746,7 @@ const eventsPageAssets = document.currentScript.dataset;
             clearEventsLoadingState(loadRoot, 'Events could not load.');
             const status = loadRoot.querySelector('#eventsStatus');
             if (status) status.setAttribute('role', 'alert');
-            renderEventsLoadError(loadRoot, options?.story?.retry ?? (() => scoped(() =>
+            renderEventsLoadError(loadRoot, options?.story?.retry ?? options?.retry ?? (() => scoped(() =>
                 window.loadEventsTable(maxRows, showViewAll, athleteId, linkNames, options))));
         }));
     };

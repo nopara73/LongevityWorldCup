@@ -436,10 +436,11 @@ public sealed class HomepageLoadingBrowserTests(
 
     [Theory]
     [InlineData("/api/data/athletes", 1440)]
+    [InlineData("/api/data/athletes", 320)]
     [InlineData("/api/events", 390)]
     public async Task StalledResponseBody_IsAbortedAndRetried_ThenOffersWorkingRecovery(string target, int width)
     {
-        await using var context = await NewContextAsync(width);
+        await using var context = await NewContextAsync(width, touch: width == 320);
         await context.AddInitScriptAsync(
             """
             (() => {
@@ -499,9 +500,13 @@ public sealed class HomepageLoadingBrowserTests(
         await CaptureAsync(page, $"failure-{width}");
 
         await page.EvaluateAsync("window.holdPublicData = false");
-        if (target == "/api/data/athletes") await page.Locator(".leaderboard-retry-button").ClickAsync();
-        await page.Locator("#events-root").GetByRole(AriaRole.Button, new() { Name = "Retry", Exact = true }).ClickAsync();
+        // Either Retry restores both sections after a shared failure.
+        if (target == "/api/data/athletes" && width > 768)
+            await page.Locator(".leaderboard-retry-button").ClickAsync();
+        else
+            await page.Locator("#events-root").GetByRole(AriaRole.Button, new() { Name = "Retry", Exact = true }).ClickAsync();
         await ExpectHomepageLoadedAsync(page);
+        await Assertions.Expect(page.Locator(".archive-face[data-champion] img").First).ToBeAttachedAsync();
         Assert.Equal(3, await page.EvaluateAsync<int>("path => window.publicDataAttempts[path]", target));
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         await CaptureAsync(page, $"recovered-{width}");

@@ -1356,7 +1356,7 @@ const rankMarkerObserver = window.IntersectionObserver && new IntersectionObserv
     }
 });
 
-function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh = false) {
+function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh = false, retry = null) {
     window.initializeSharedPageData();
     includePodiumGlobal = includePodium;
     maxAthletesGlobal = maxAthletes;
@@ -1704,7 +1704,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 tableBody.classList.remove('loading-skeleton');
                 tableBody.setAttribute('aria-busy', 'false');
                 tableBody.removeAttribute('data-hydrating');
-                renderLeaderboardLoadError(tableBody);
+                renderLeaderboardLoadError(tableBody, retry);
             }
             setLeaderboardStatus('Leaderboard could not load.', true);
             updateLeaderboardStructuredData(null);
@@ -1848,7 +1848,7 @@ function setLeaderboardStatus(message, isError = false) {
     if (!athleteResultsReady && filterSearch?.value) filterSidebarChoices();
 }
 
-function renderLeaderboardLoadError(tableBody) {
+function renderLeaderboardLoadError(tableBody, retry) {
     tableBody.querySelector('.leaderboard-load-error-row')?.remove();
 
     const row = document.createElement('tr');
@@ -1865,9 +1865,7 @@ function renderLeaderboardLoadError(tableBody) {
     retryButton.type = 'button';
     retryButton.className = 'leaderboard-retry-button';
     retryButton.textContent = 'Retry';
-    retryButton.addEventListener('click', () => {
-        LoadLeaderboard(includePodiumGlobal, maxAthletesGlobal);
-    });
+    retryButton.addEventListener('click', retry ?? (() => LoadLeaderboard(includePodiumGlobal, maxAthletesGlobal)));
 
     recovery.append(message, retryButton);
     const flags = getRuntimeElementById('flagLeaderboard');
@@ -1909,7 +1907,9 @@ function setLeaderboardLoadingState(includePodium, maxAthletes) {
 
     const tableBody = runtimeRoot.querySelector('.leaderboard table tbody');
     if (!tableBody) return;
-    tableBody.querySelector('.leaderboard-load-error-row')?.remove();
+    getRuntimeElementById('flagLeaderboard')?.querySelector('.leaderboard-recovery')?.remove();
+    const previousError = tableBody.querySelector('.leaderboard-load-error-row');
+    previousError?.remove();
     if (hasServerRenderedLeaderboardRows(tableBody)) {
         tableBody.classList.remove('loading-skeleton');
         tableBody.setAttribute('aria-busy', 'true');
@@ -1923,7 +1923,9 @@ function setLeaderboardLoadingState(includePodium, maxAthletes) {
 
     tableBody.classList.add('loading-skeleton');
     tableBody.setAttribute('aria-busy', 'true');
-    tableBody.innerHTML = buildLeaderboardSkeletonRows(skeletonCount);
+    // Match the error row on Retry. Ten new placeholders would push
+    // the section below it down by a screen.
+    tableBody.innerHTML = buildLeaderboardSkeletonRows(previousError ? 1 : skeletonCount);
 }
 
 function getDisplayAgeReductionValue(athlete) {
