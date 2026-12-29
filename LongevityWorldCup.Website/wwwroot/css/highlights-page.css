@@ -1345,7 +1345,7 @@ main.event-board-page {
     }
 }
 @media (min-width: 1280px) {
-    .event-pulse-drop { display: none; }
+    .event-pulse-drop:not(:focus-within) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
     .event-board-page .events-board tbody tr.events-month-row:is(.is-pinned, :focus-within) .events-month-calendar,
@@ -1401,7 +1401,11 @@ main.event-board-page { position: relative; }
     min-width: 0;
     container-type: inline-size;
 }
-.event-pulse-rail, .event-pulse-slot[hidden], .event-pulse[hidden], .event-pulse-year[hidden] { display: none; }
+/* The browser can drop focus before the resize handler moves the calendar. */
+@media (width < 1280px) {
+    .event-pulse-rail:not(:focus-within) { display: none; }
+}
+.event-pulse-slot[hidden], .event-pulse[hidden], .event-pulse-year[hidden] { display: none; }
 .event-pulse,
 :is(.event-pulse-slot, .event-pulse-rail)[data-waiting]::before {
     --pulse-step: clamp(14px, calc((var(--pulse-width, 100cqi) - 14px) / 53), 17px);
@@ -1560,7 +1564,7 @@ main.event-board-page { position: relative; }
     .event-board-heading,
     .event-board-page .events-board,
     .event-board-page .options-container { margin-inline: 0 auto; }
-    .event-pulse-slot { display: none; }
+    .event-pulse-slot:not(:focus-within) { display: none; }
     .event-pulse-rail {
         display: block;
         position: absolute;

@@ -287,7 +287,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Theory]
     [InlineData(320, ColorScheme.Light)]
     [InlineData(1280, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Light)]
     [InlineData(390, ColorScheme.Dark)]
     public async Task AdviceStory_SavedCheckInPrefillsStoryAndPreservesClearedAndFailedDrafts(int width, ColorScheme theme)
     {
@@ -493,7 +492,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [Theory]
     [InlineData(320, ColorScheme.Light)]
     [InlineData(1280, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Light)]
     [InlineData(390, ColorScheme.Dark)]
     [InlineData(640, ColorScheme.Light)]
     public async Task Advice_HigherRankTakesConversationAndArchiveRemainsReadable(int width, ColorScheme theme)

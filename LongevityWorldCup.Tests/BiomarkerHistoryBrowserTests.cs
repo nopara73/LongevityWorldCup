@@ -490,6 +490,96 @@ public sealed class BiomarkerHistoryBrowserTests(
     }
 
     [Fact]
+    public async Task PrintingAgain_UsesCurrentUnitsAndEveryDateWithoutOpeningRows()
+    {
+        await using var context = await NewContextAsync(390, true);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 66, partial: true);
+        for (var month = 3; month <= 8; month++)
+            athlete["Biomarkers"]!.AsArray().Add(new JsonObject { ["Date"] = $"2026-{month:00}-01", ["CrpMgL"] = month / 10.0 });
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var toggle = page.Locator(".result-summary[data-measure='Albumin (g/L)'] .result-unit-switch");
+        await Expect(toggle).ToBeEnabledAsync();
+        // A previous print preview closed without firing afterprint.
+        await page.EvaluateAsync("dispatchEvent(new Event('beforeprint'))");
+        await toggle.PressAsync("Space");
+        await Expect(page.Locator("#modalStickyHeader.visible")).ToBeVisibleAsync();
+        var profile = page.Locator("#detailsModal .modal-content");
+        var top = await profile.EvaluateAsync<double>("el => el.scrollTop");
+        Assert.True(top > 0);
+        await page.EvaluateAsync("dispatchEvent(new Event('beforeprint'))");
+        await page.EmulateMediaAsync(new() { Media = Media.Print });
+        var tables = page.Locator("table.result-paper");
+        await Expect(tables).ToHaveCountAsync(2);
+        await Expect(tables.First).ToBeVisibleAsync();
+        await Expect(tables.Locator("time")).ToHaveCountAsync(8);
+        await Expect(tables.Locator("tbody tr")).ToHaveCountAsync(2 * await page.Locator(".result-summary").CountAsync());
+        var albumin = tables.Locator("tr[data-measure='Albumin (g/L)']");
+        await Expect(albumin.Locator(".biomarker-history-unit")).ToHaveTextAsync(["g/dL", "g/dL"]);
+        await Expect(albumin.Locator(".is-latest")).ToHaveTextAsync("6.6");
+        await Expect(albumin.Locator(".is-missing")).ToHaveCountAsync(7);
+        await Expect(tables.Locator("tr[data-measure='CRP (mg/L)'] td")).ToHaveTextAsync(["0.8", "0", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8"]);
+        // WebKit can lose the dialog's scroll position when it becomes a scroll container again.
+        await profile.EvaluateAsync("el => matchMedia('print').addEventListener('change', () => { el.scrollTop = 0; }, { once: true })");
+        await page.EmulateMediaAsync(new() { Media = Media.Screen });
+        await Expect(tables).ToHaveCountAsync(0);
+        await Expect(toggle).ToBeFocusedAsync();
+        await Expect(profile).ToHaveJSPropertyAsync("scrollTop", top);
+        await Expect(toggle).ToHaveAttributeAsync("aria-checked", "true");
+        await Expect(page.Locator(".result-detail-row:not([hidden])")).ToHaveCountAsync(0);
+
+        // A print-only container reset used to leave the wide layout on a narrow screen.
+        await page.AddStyleTagAsync(new() { Content = "html { font-size:200% !important; }" });
+        var list = page.Locator("#biomarkerResultList");
+        const string dimensions = "el => [el.clientWidth, el.scrollWidth, el.querySelector('.result-summary').offsetHeight]";
+        var before = await list.EvaluateAsync<int[]>(dimensions);
+        await page.PdfAsync(new() { Format = "Letter" });
+        Assert.Equal(before, await list.EvaluateAsync<int[]>(dimensions));
+        await Expect(toggle).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task ProfilePdf_PrintsOnlyTheViewedAthleteEvenWithTheFinderOpen()
+    {
+        await using var context = await NewContextAsync(1440, true);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.Locator("#athleteLeaderboard a.athlete-name[href='/athlete/tibor-konkoly']").ClickAsync();
+        await Expect(Row(page, "Albumin (g/L)")).ToBeVisibleAsync();
+        await page.Locator(".athlete-find:visible").ClickAsync();
+        var search = page.Locator("#athleteFinderSearch");
+        await search.FillAsync("Benjamin");
+        await Expect(page.Locator(".athlete-finder-row").First).ToContainTextAsync("Benjamin");
+        var pdf = await page.PdfAsync(new() { Format = "A4" });
+        var sheets = await page.EvaluateAsync<string[]>("""
+            async encoded => {
+                const pdf = await import('/js/pdf.min.js');
+                pdf.GlobalWorkerOptions.workerSrc = '/js/pdf.worker.min.js';
+                const task = pdf.getDocument({ data: Uint8Array.fromBase64(encoded) });
+                try {
+                    const doc = await task.promise;
+                    const pages = [];
+                    for (let i = 1; i <= doc.numPages; i++) {
+                        const content = await (await doc.getPage(i)).getTextContent();
+                        pages.push(content.items.map(item => item.str).join(''));
+                    }
+                    return pages;
+                } finally {
+                    await task.destroy();
+                }
+            }
+            """, Convert.ToBase64String(pdf));
+        Assert.Equal(2, sheets.Length);
+        Assert.Contains("Tibor Konkoly", sheets[0]);
+        Assert.Contains("WBC", sheets[1]);
+        Assert.DoesNotContain("Benjamin", string.Concat(sheets));
+        await Expect(search).ToBeFocusedAsync();
+        await Expect(search).ToHaveValueAsync("Benjamin");
+        await Expect(page.Locator(".result-paper")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
     public async Task SwitchingAthletes_ClearsExpandedHistoryAndReplacesValues()
     {
         await using var context = await NewContextAsync(390, true);
@@ -756,6 +846,73 @@ public sealed class BiomarkerHistoryBrowserTests(
             Assert.Equal(value, Assert.Single(caps).GetDouble());
             Assert.True(plot.GetProperty("min").GetDouble() < value && value < plot.GetProperty("max").GetDouble(), key);
         }
+    }
+
+    [Fact]
+    public async Task SwitchingLabUnits_KeepsTheChartAndHistoryInPlaceFromTheFirstPress()
+    {
+        await using var context = await NewContextAsync(390, true);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 45, partial: true);
+        var first = athlete["Biomarkers"]![0]!;
+        first["Hba1cMmolMol"] = 31.15;
+        first["GluMmolL"] = 5.68;
+        first["CreatUmolL"] = 89;
+        first["VitaminDNmolL"] = 132.2;
+        athlete["Biomarkers"]!.AsArray().Add(new JsonObject
+        {
+            ["Date"] = "2026-03-01", ["Hba1cMmolMol"] = 10.929 * (5.1 - 2.15), ["GluMmolL"] = 83 / 18.016
+        });
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
+        var page = await context.NewPageAsync();
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var row = Row(page, "HbA1c (mmol/mol)");
+        await row.GetByRole(AriaRole.Button).PressAsync("Enter");
+        await WaitForChartAsync(page);
+        var toggle = row.GetByRole(AriaRole.Switch);
+        await page.Keyboard.PressAsync("Tab");
+        await Expect(toggle).ToBeFocusedAsync();
+        await WaitForFiniteAnimationsAsync(page, "#athlete-biomarkers *");
+        var table = page.Locator(".result-detail-row:not([hidden]) .biomarker-history-table");
+        var stored = await table.Locator("tbody td").AllTextContentsAsync();
+        const string positions = """
+            el => {
+                const canvas = document.querySelector('.result-plot canvas');
+                const chart = Chart.getChart(canvas);
+                const { x, y } = canvas.getBoundingClientRect();
+                return [chart.id, el.closest('.modal-content').scrollTop, x, y,
+                    ...chart.getDatasetMeta(0).data.flatMap(point => [point.x, point.y])];
+            }
+            """;
+        // Restarting a fade with offsetWidth used to force a layout per reading.
+        await page.EvaluateAsync("""
+            () => {
+                window.resultWidthReads = 0;
+                const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+                Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { ...width, get() {
+                    if (this.closest('.biomarker-history-table, .result-summary')) window.resultWidthReads++;
+                    return width.get.call(this);
+                }});
+            }
+            """);
+        var before = await toggle.EvaluateAsync<double[]>(positions);
+        await toggle.PressAsync("Space");
+        await Expect(toggle).ToBeFocusedAsync();
+        await Expect(toggle).ToHaveAttributeAsync("aria-checked", "true");
+        // The open keyboard tip must still describe both choices after a switch.
+        await Expect(page.Locator("#lwc-tip")).ToHaveTextAsync("mmol/mol ↔ %");
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.resultWidthReads"));
+        await Expect(table.Locator("tbody td")).ToHaveTextAsync(["5.0", "—", "5.1"]);
+        await Expect(row.Locator(".biomarker-overview-change")).ToHaveTextAsync("+0.1");
+        await Expect(page.Locator(".result-score-cap")).ToHaveTextAsync("Cap 4.5 %");
+        await Expect(Row(page, "Glucose (mmol/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("83");
+        await Expect(Row(page, "Creatinine (µmol/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("1.01");
+        await Expect(Row(page, "Vitamin D (nmol/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("52.88");
+        Assert.Equal("0", await page.EvaluateAsync<string>("() => LwcResultUnits.ticks('VitaminDNmolL', 0, 400, 100)[0].label"));
+        Assert.Equal(before, await toggle.EvaluateAsync<double[]>(positions));
+        await toggle.PressAsync("Enter");
+        await Expect(table.Locator("tbody td")).ToHaveTextAsync(stored);
+        Assert.Equal(before, await toggle.EvaluateAsync<double[]>(positions));
     }
 
     [Fact]

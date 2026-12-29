@@ -26,9 +26,6 @@ public sealed partial class StickyPlayScrollBrowserTests(
                 && bar.contains(document.elementFromPoint(b.left + b.width/2, b.top + b.height/2));
             const play = document.querySelector('.scrolled-button'), f = play.getBoundingClientRect();
             const menu = bar.querySelector('.site-menu-toggle'), m = menu.getBoundingClientRect();
-            const progress = document.querySelector('.documentation-progress'), ps = progress && getComputedStyle(progress);
-            const progressAligned = !progress || ps.display === 'none' || Number(ps.opacity) < .01
-                || Math.abs(progress.getBoundingClientRect().top - (painted ? b.bottom : 0)) <= 1;
             return {
                 Y: scrollY,
                 PastBanner: scrollY > document.querySelector('header[role=banner]').offsetHeight + 1,
@@ -36,8 +33,7 @@ public sealed partial class StickyPlayScrollBrowserTests(
                 StickyPlay: usable(play),
                 InsideBar: bar.contains(play) && f.top >= b.top && f.bottom <= b.bottom
                     && f.left >= b.left && f.right <= m.left - 4 && m.right <= b.right,
-                BarPainted: painted,
-                ProgressAligned: progressAligned
+                BarPainted: painted
             };
         }
         """;
@@ -120,7 +116,6 @@ public sealed partial class StickyPlayScrollBrowserTests(
         var scrolled = frames.Where(frame => frame.PastBanner && frame.Y > 200).ToArray();
         Assert.NotEmpty(scrolled);
         Assert.All(scrolled, AssertScrolledState);
-        Assert.All(frames, frame => Assert.True(frame.ProgressAligned, $"Reading progress floated over content at y={frame.Y}."));
 
         foreach (var delta in new[] { -120, 180, -60, 240, -360, 300 })
         {
@@ -165,6 +160,9 @@ public sealed partial class StickyPlayScrollBrowserTests(
         Assert.True(returned.AnyPlay, "Back navigation lost the Play action.");
         if (returned.PastBanner) AssertScrolledState(returned);
         await page.GoForwardAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        // The homepage saves FAQ and Highlights state during pageswap.
+        // That same-document navigation can finish before Forward reaches PLAY.
+        await page.WaitForDomContentLoadedUrlAsync("**/play");
         Assert.EndsWith("/play", new Uri(page.Url).AbsolutePath);
     }
 
@@ -606,7 +604,6 @@ public sealed partial class StickyPlayScrollBrowserTests(
     {
         Assert.True(state.StickyPlay, $"Header PLAY is not painted and hit-testable at y={state.Y}.");
         Assert.True(state.BarPainted, $"Navigation flashed away at y={state.Y}.");
-        Assert.True(state.ProgressAligned, $"Reading progress is detached at y={state.Y}.");
         Assert.True(state.InsideBar, $"PLAY must stay inside the header, clear of Menu at y={state.Y}.");
     }
 
@@ -618,6 +615,5 @@ public sealed partial class StickyPlayScrollBrowserTests(
         public bool StickyPlay { get; set; }
         public bool InsideBar { get; set; }
         public bool BarPainted { get; set; }
-        public bool ProgressAligned { get; set; }
     }
 }

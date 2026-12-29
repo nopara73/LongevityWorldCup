@@ -549,7 +549,7 @@ namespace LongevityWorldCup.Website.Controllers
                     if (!string.IsNullOrWhiteSpace(applicantData.ProfilePic) && !hasSubmittedProfileImage
                         && (kind != SubmissionKind.EditRequest || applicantData.ProfilePic.AsSpan().TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
                     {
-                        _logger.LogError(
+                        _logger.LogWarning(
                             "Application submission rejected because profile image was present but was not image data. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
                             diagnosticId,
                             submissionKind,
@@ -562,7 +562,7 @@ namespace LongevityWorldCup.Website.Controllers
                         var parsedProfile = ApplicationImages.Decode(applicantData.ProfilePic);
                         if (parsedProfile is null)
                         {
-                            _logger.LogError(
+                            _logger.LogWarning(
                                 "Application submission rejected because profile image could not be parsed. SubmissionId={SubmissionId} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
                                 diagnosticId,
                                 profilePicLength);
@@ -587,7 +587,7 @@ namespace LongevityWorldCup.Website.Controllers
                             var parsedProof = ApplicationImages.Decode(b64);
                             if (parsedProof is null)
                             {
-                                _logger.LogError(
+                                _logger.LogWarning(
                                     "Application submission rejected because proof image could not be parsed. SubmissionId={SubmissionId} ProofIndex={ProofIndex} ProofDataUrlLength={ProofDataUrlLength}",
                                     diagnosticId,
                                     idx,

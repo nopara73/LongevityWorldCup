@@ -15,6 +15,29 @@ function getRuntimeElementById(id) {
     return runtimeRoot.querySelector(`#${CSS.escape(id)}`);
 }
 
+// Each athlete row is its name's link, stretched over the row. Older WebKit
+// placed such a link against the table instead, where it would cover every
+// row; there the row keeps its own press and the name its own link. So does
+// a browser that cannot read the nested rule that stretches the link.
+(function checkRowLinks() {
+    if (!runtimeRoot.querySelector('.leaderboard > table')) return;
+    if (!window.CSS?.supports?.('selector(&)')) {
+        document.documentElement.classList.add('lb-rows-unlinked');
+        return;
+    }
+    const probe = document.createElement('table');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'position:absolute;top:0;left:0;visibility:hidden;border-spacing:0;pointer-events:none';
+    probe.innerHTML = '<tbody><tr><td style="padding:0;height:7px"></td></tr><tr style="position:relative"><td style="padding:0;height:5px"><i style="position:absolute;inset:0"></i></td></tr></tbody>';
+    document.body.append(probe);
+    const row = probe.rows[1].getBoundingClientRect();
+    const link = probe.querySelector('i').getBoundingClientRect();
+    probe.remove();
+    if (Math.abs(link.top - row.top) > 0.5 || Math.abs(link.height - row.height) > 0.5) {
+        document.documentElement.classList.add('lb-rows-unlinked');
+    }
+})();
+
 // Compact rows hide badges and contact links. Stay on that athlete, or
 // on a visible column heading if the wider heading lost its action.
 runtimeRoot.querySelector('.leaderboard > table')?.addEventListener('focusout', event => {
@@ -30,6 +53,7 @@ runtimeRoot.querySelector('.leaderboard > table')?.addEventListener('focusout', 
 });
 
 const sidebar = runtimeRoot.querySelector('.sidebar');
+const filterSearch = sidebar?.querySelector('.sidebar-finder input');
 let athleteResults = [];
 let athletesByName = new Map();
 const athletesBySlug = new Map();
@@ -1157,7 +1181,7 @@ function followSharedProfile(athlete) {
     const board = boardArrival?.board;
     if (!boardArrival?.pending || !board || board.matchingEntries[athlete.rank - 1]?.athlete !== athlete) return;
     const row = board.rowsByName.get(athlete.name);
-    if (athlete.rank <= maxAthletesGlobal || (row && !row.hidden)) return;
+    if (athlete.rank <= maxAthletesGlobal || (row && row.style.display !== 'none')) return;
     boardArrival.athlete = athlete;
     renderLeaderboardRows(board, getBoardPreview(board.matchingEntries));
 }
@@ -1486,7 +1510,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 generateExclusiveFilters(athleteResults);
                 generateLeagueTrackFilters(athleteResults);
                 if (selectedFilters) {
-                    runtimeRoot.querySelectorAll('.sidebar input').forEach(input => {
+                    runtimeRoot.querySelectorAll('.sidebar-filter-list input').forEach(input => {
                         input.checked = selectedFilters.has(`${input.name}\n${input.value}`);
                     });
                 }
@@ -1667,13 +1691,6 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 replacement?.focus({ preventScroll: true });
             }
             if (refreshScroll !== null) window.scrollTo({ top: refreshScroll, behavior: 'instant' });
-
-            // Pick up dynamically inserted [data-aos] nodes
-            if (window.AOS && typeof AOS.refreshHard === 'function') {
-                AOS.refreshHard();
-            } else if (window.AOS && typeof AOS.refresh === 'function') {
-                AOS.refresh();
-            }
         })
         .catch(async error => {
             await window.LwcTouch?.waitForPress?.();
@@ -1815,6 +1832,7 @@ function setLeaderboardStatus(message, isError = false) {
     if (!status) return;
     status.setAttribute('role', isError ? 'alert' : 'status');
     status.textContent = message;
+    if (!athleteResultsReady && filterSearch?.value) filterSidebarChoices();
 }
 
 function renderLeaderboardLoadError(tableBody) {
@@ -1912,6 +1930,7 @@ function updatePodiumPrizes(podium) {
     // Capture these exact panels so a late response cannot replace newer
     // cards, discard focus, or undo a leaderboard filter/refresh.
     const panels = [1, 2, 3].map(rank => ({
+        rank,
         panel: podium.querySelector(`.podium-item.${['', 'first', 'second', 'third'][rank]} .podium-item-lower`),
         share: [0, 0.6, 0.25, 0.15][rank]
     }));
@@ -1932,11 +1951,18 @@ function updatePodiumPrizes(podium) {
                 throw new Error('Prize fund is unavailable');
             }
             const prizeFundBTC = satoshis / 1e8 * 0.9;
-            panels.forEach(({ panel, share }) => {
+            panels.forEach(({ panel, rank, share }) => {
                 if (!panel?.isConnected) return;
                 const btc = prizeFundBTC * share;
-                panel.querySelector('.btc-amount').textContent = `(${btc.toFixed(8)} BTC)`;
-                panel.querySelector('.prize-money').textContent = rate === null ? '—' : `$${(btc * rate).toFixed(2)}`;
+                const bitcoin = panel.querySelector('.btc-amount');
+                const dollars = panel.querySelector('.prize-money');
+                bitcoin.textContent = `(${btc.toFixed(8)} BTC)`;
+                dollars.textContent = rate === null ? '—' : `$${(btc * rate).toFixed(2)}`;
+                panel.dataset.lwcTip = `${Math.round(share * 100)}% of the prize pool · Contribute`;
+                // The link's action has its own label. Also read the amounts as they appear.
+                bitcoin.id = `podium-btc-${rank}`;
+                dollars.id = `podium-usd-${rank}`;
+                panel.setAttribute('aria-describedby', rate === null ? bitcoin.id : `${dollars.id} ${bitcoin.id}`);
             });
         })
         .catch(error => console.error('Error fetching podium prize amounts:', error))
@@ -1965,7 +1991,16 @@ function getAthleteProfileHref(athlete) {
 function activateAthleteContainer(event) {
     if (!isPlainLinkActivation(event)) return;
     const target = event.target;
-    if (!(target instanceof Element) || !target.closest('tr[data-athlete-name], .podium-item[data-athlete-name]')) return;
+    if (!(target instanceof Element) || target.closest('.media-contact-handle')) return;
+    const container = target.closest('tr[data-athlete-name], .podium-item[data-athlete-name]');
+    if (!container) return;
+    // Releasing a text selection can send a click to the common ancestor
+    // of the drag endpoints, even when the press began on a contact handle.
+    const selection = window.getSelection();
+    if (event.detail && selection && !selection.isCollapsed && container.contains(selection.anchorNode)) {
+        event.preventDefault();
+        return;
+    }
 
     // Enhance profile links, leaving the rest of the row's controls native.
     // An empty part of the athlete row or podium card also opens the profile.
@@ -2088,8 +2123,10 @@ function updateAthleteLinks(row, html) {
     // Only the contact glyph needs the browser's platform-specific icon.
     const desired = [...template.content.children];
     for (const current of [...row.children]) {
+        // The shared tooltip temporarily takes ownership of the focused link's title.
+        const title = current.getAttribute('title') ?? current.dataset.lwcTipTitle ?? '';
         const index = desired.findIndex(link =>
-            link.className === current.className && link.href === current.href && link.title === current.title &&
+            link.className === current.className && link.href === current.href && link.title === title &&
             (link.tagName === 'A' || link.textContent === current.textContent));
         if (index < 0) {
             current.remove();
@@ -2318,7 +2355,7 @@ if (initialServerDialog) {
     initialServerDialog.classList.add('is-loading');
     lockAthleteModalBackground();
     activateAthleteModal();
-    if (initialServerDialog.hasAttribute('data-server-rendered-profile')) initializeScrollProgress(initialServerDialog);
+    if (initialServerDialog.hasAttribute('data-server-rendered-profile')) trackAthleteHeader(initialServerDialog);
     replaceAthleteDialogHistory(initialServerDialog.dataset.athleteSlug);
 }
 
@@ -2479,7 +2516,7 @@ function resetModalForLoading(athleteSlug, allowPaging = false) {
         activateAthleteModal();
         return modalContent;
     }
-    stopScrollProgress(modalContent);
+    stopTrackingAthleteHeader(modalContent);
     delete modalContent.dataset.serverRenderedProfile;
 
     modalContent.classList.remove('has-load-error', 'guess-mode', 'gma-fast', 'gma-result-ready');
@@ -2616,12 +2653,12 @@ function restoreBodyScroll() {
     savedBodyScroll = 0;
 }
 
-function stopScrollProgress(content) {
-    const listener = content._scrollProgressListener;
+function stopTrackingAthleteHeader(content) {
+    const listener = content._athleteHeaderListener;
     if (!listener) return;
     content.removeEventListener('scroll', listener);
     listener.dispose();
-    content._scrollProgressListener = null;
+    content._athleteHeaderListener = null;
 }
 
 function setAthleteHeaderPinned(header, pinned) {
@@ -2651,32 +2688,22 @@ function setAthleteHeaderPinned(header, pinned) {
     return true;
 }
 
-// A profile can grow without a scroll, for example when its proofs expand,
-// a history frame finishes loading, or a wider name wraps onto another line.
-function initializeScrollProgress(modalContent) {
-    stopScrollProgress(modalContent);
-    const progressBar = getRuntimeElementById('modalScrollProgress');
+// Pin the name and actions when the original name clears the header.
+function trackAthleteHeader(modalContent) {
+    stopTrackingAthleteHeader(modalContent);
     const stickyHeader = getRuntimeElementById('modalStickyHeader');
     const name = getRuntimeElementById('athleteName');
     let frame = 0;
-    let lastProgress = -1;
     const render = () => {
         frame = 0;
-        const y = modalContent.scrollTop;
-        const range = modalContent.scrollHeight - modalContent.clientHeight;
-        const progress = range > 0 ? Math.min(Math.max(y / range, 0), 1) : 0;
+        // WebKit can clamp the scroller before the print media event.
+        // Keep the last screen position and header clearance intact.
+        if (paperMedia.matches) return;
+        update.screenTop = modalContent.scrollTop;
         const header = stickyHeader?.getBoundingClientRect();
-        const visible = y > 0 && !!name && !!header && !modalContent.classList.contains('guess-mode')
+        const visible = update.screenTop > 0 && !!name && !!header && !modalContent.classList.contains('guess-mode')
             && name.getBoundingClientRect().bottom <= header.bottom;
 
-        if (progressBar) {
-            if (progress !== lastProgress) {
-                progressBar.style.setProperty('--modal-scroll-progress', String(progress));
-                progressBar.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
-                lastProgress = progress;
-            }
-            progressBar.classList.toggle('visible', range > 50);
-        }
         // Reserve focus clearance even before the pinned name appears.
         // Changing scroll-padding at the threshold can move WebKit's
         // scroll position by the full header height in either direction.
@@ -2692,21 +2719,20 @@ function initializeScrollProgress(modalContent) {
     const update = () => {
         if (!frame) frame = requestAnimationFrame(render);
     };
-    // Size observations already run after layout and before paint. Waiting
-    // another frame here can leave the wrong fraction visible during a refit.
+    // Update the pinned header before the resized profile is painted.
     const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
         if (frame) cancelAnimationFrame(frame);
         render();
     }) : null;
     resize?.observe(modalContent);
     if (stickyHeader) resize?.observe(stickyHeader);
-    for (const section of modalContent.children) resize?.observe(section);
+    if (name) resize?.observe(name);
     update.dispose = () => {
         resize?.disconnect();
         cancelAnimationFrame(frame);
         modalContent.style.removeProperty('--athlete-header-clearance');
     };
-    modalContent._scrollProgressListener = update;
+    modalContent._athleteHeaderListener = update;
     modalContent.addEventListener('scroll', update, { passive: true });
     update();
 }
@@ -3410,7 +3436,7 @@ function closeModal(options) {
         }
         resetAthleteShareState();
         setAthleteHeaderPinned(getRuntimeElementById('modalStickyHeader'), false);
-        stopScrollProgress(modalContent);
+        stopTrackingAthleteHeader(modalContent);
         disposeBiomarkerHistory();
         if (typeof window.destroyAgeRadarChart === 'function') window.destroyAgeRadarChart();
         // resetModalForLoading resets the scroll on the next open. Touching the
@@ -3641,7 +3667,7 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
     }
     const filterCount = choices.length;
     const search = getRuntimeElementById('athleteSearch');
-    if (search?.value.trim()) choices.push({ key: 'search', label: `Search: ${search.value.trim()}`, remove: () => { search.value = ''; toggleClearIcon(); } });
+    if (search?.value.trim()) choices.push({ key: 'search', label: `Search: ${search.value.trim()}` });
 
     const previous = new Map(Array.from(chips.children, chip => [chip.dataset.chipKey, chip]));
     const changed = previous.size !== choices.length || choices.some(choice => !previous.has(choice.key));
@@ -3763,7 +3789,87 @@ function updateLeaderboardStateIndicator(state) {
     }
 }
 
+// Narrow the choices without touching the standings, checked filters or shared URL.
+// A tile can also be hidden by the active league, independently of this search.
+function filterSidebarChoices(resetScroll = false) {
+    const list = sidebar.querySelector('.sidebar-filter-list');
+    // The field is usable while flag aliases and the full list are still loading.
+    const typed = filterSearch.value.trim().replace(/['’]/g, '');
+    const query = window.LwcFlags?.getCanonicalFlagName(typed) ?? typed;
+    const matches = name => window.LwcFlags?.matchesFlagOption({ name: name.replace(/['’]/g, '') }, query);
+    let count = 0;
+    const focused = list.querySelector('input:focus-visible');
+    let firstMatch;
+    for (const section of list.querySelectorAll('.filter-section')) {
+        const all = !query || matches(section.querySelector('h3').textContent);
+        let shown = 0;
+        for (const input of section.querySelectorAll('input')) {
+            const tile = input.closest('li');
+            const name = input.name === 'agingClockView' ? tile.textContent.split('(')[0] : input.value;
+            const match = all || matches(name);
+            tile.toggleAttribute('data-filter-miss', !match && !input.checked);
+            if (!tile.hidden && (match || input.checked)) shown++;
+            if (match && !tile.hidden && !section.hidden) {
+                count++;
+                if (!input.disabled) firstMatch ??= input;
+            }
+        }
+        section.toggleAttribute('data-filter-miss', !!query && !shown);
+    }
+    const status = list.querySelector('.sidebar-finder-status');
+    status.classList.toggle('visually-hidden', !query || count > 0);
+    let message = '';
+    if (query && count) message = `${count} ${count === 1 ? 'filter' : 'filters'} found`;
+    else if (query && (athleteResultsReady || renderedLeaderboardSelection)) message = 'No matching filters';
+    else if (query) {
+        const board = getRuntimeElementById('leaderboardStatus');
+        message = board.getAttribute('role') === 'alert' ? board.textContent : 'Loading filters...';
+    }
+    updateLeaderboardText(status, message);
+    if (resetScroll) {
+        list.scrollTop = 0;
+        const flags = list.querySelector('#flag-filter-section ul');
+        flags.scrollTop = 0;
+        // Keep earlier selections in the list, but give a new match room above the keyboard.
+        if (query && firstMatch) {
+            const tile = firstMatch.closest('li');
+            window.lwcKeepPanelFocusVisible(flags, tile);
+            window.lwcKeepPanelFocusVisible(list, tile);
+        }
+    }
+    // A checked tile can disappear when unchecked during a different search.
+    if (focused?.closest('[data-filter-miss]')) (firstMatch ?? filterSearch).focus({ preventScroll: true });
+    return firstMatch;
+}
+
+function resetFilterSearch() {
+    if (!filterSearch?.value) return;
+    filterSearch.value = '';
+    filterSidebarChoices(true);
+}
+
+filterSearch?.addEventListener('input', () => filterSidebarChoices(true));
+sidebar?.querySelector('.sidebar-finder button')?.addEventListener('click', () => {
+    resetFilterSearch();
+    filterSearch.focus({ preventScroll: true });
+});
+filterSearch?.addEventListener('keydown', event => {
+    if (event.isComposing || event.keyCode === 229) {
+        if (event.key === 'Escape') event.stopPropagation();
+        return;
+    }
+    if (event.key === 'Escape' && filterSearch.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        resetFilterSearch();
+    } else if (event.key === 'Enter' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        filterSidebarChoices()?.focus({ preventScroll: true });
+    }
+});
+
 function clearSidebarFilters() {
+    resetFilterSearch();
     runtimeRoot.querySelectorAll('input[name="division"], input[name="flag"], input[name="generation"], input[name="exclusiveLeague"], input[name="leagueTrack"]').forEach(input => {
         input.checked = false;
     });
@@ -3881,6 +3987,7 @@ function updateFullLeaderboardLink() {
     const url = window.getFullLeaderboardUrlWithCurrentState();
     viewAll.href = url;
     document.getElementById('homeStandings')?.setAttribute('href', url);
+    document.querySelectorAll('.home-standings-link').forEach(link => { link.href = url; });
 }
 
 function getLeaderboardSelectionKey(state = getSelectedLeaderboardState()) {
@@ -4328,7 +4435,7 @@ function moveLeaderboardRows(mutate, motion) {
     const next = mutate().filter(row => row.style.display !== 'none');
     if (!motion || motion.first === undefined) return;
     // Slot order supplies the direction without forcing layout halfway through
-    // the update. The browser can lay out rows, counts and the rail together.
+    // the update. The browser can lay out rows and counts together.
     const { before, duration, easing, first, last } = motion;
     for (let index = first; index <= Math.min(last, next.length - 1); index++) {
         const row = next[index];
@@ -4372,8 +4479,7 @@ const canSuspendRows = CSS.supports('content-visibility', 'hidden') && !!window.
 let searchBoard = null;
 
 // For large matches keep the ranked grid in place. Explanations are local to
-// each athlete. Only decorate rows on or near the screen, including after
-// scrubbing to a distant rank, without reading geometry on each keystroke.
+// each athlete. Only decorate nearby rows to avoid measuring on every keystroke.
 const nearbyRows = new Set();
 let broadSearch = null;
 const nearbyObserver = window.IntersectionObserver && new IntersectionObserver(changes => {
@@ -4402,7 +4508,7 @@ function filterRankedRows(body, rows, entries, terms, similarNames, view, matche
     const split = separator && !separator.hidden ? entries.findIndex(e => !Number.isFinite(e.athlete.bortzAgeReduction)) : -1;
     if (separator && !separator.hidden && split <= 0) excluded.add(separator);
     rows.forEach(row => {
-        if (!row.hidden && !matches.has(row)) excluded.add(row);
+        if (row.style.display !== 'none' && !matches.has(row)) excluded.add(row);
     });
     for (const row of broadSearch?.excluded ?? []) {
         if (!excluded.has(row)) row.removeAttribute('aria-hidden');
@@ -4451,7 +4557,6 @@ function showSearchRows(base, original, entries) {
     if (!searchBoard) {
         base.setAttribute('data-search-paused', '');
         base.setAttribute('aria-hidden', 'true');
-        base.parentElement.tHead.setAttribute('data-short-search', '');
         searchBoard = { base, original, results: base.parentElement.tBodies[1], rows: new Map() };
     }
     // Keep the result group bounded by the current query, even when someone
@@ -4470,9 +4575,6 @@ function showSearchRows(base, original, entries) {
         const source = original.get(athlete.name);
         const row = source.cloneNode(false);
         row.removeAttribute('data-lb-moved');
-        // Pro row tint and the bottom divider follow the physical ranked
-        // row, even when it is the only athlete in these results.
-        row.dataset.rankedStripe = source.sectionRowIndex % 2 ? 'even' : 'odd';
         if (source.nextElementSibling) row.setAttribute('data-ranked-divider', '');
         source.removeAttribute('id');
         source.removeAttribute('data-athlete-name');
@@ -4496,7 +4598,6 @@ function restoreRankedRows() {
     results.replaceChildren();
     base.removeAttribute('data-search-paused');
     base.removeAttribute('aria-hidden');
-    base.parentElement.tHead.removeAttribute('data-short-search');
     searchBoard = null;
 }
 
@@ -4508,6 +4609,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     // Immediate filter changes already consume the current query. A stale timer
     // must not rewrite a profile URL opened from those freshly filtered rows.
     debouncedFilter.cancel();
+    if (!searchOnly && !orderingOnly) refreshRankingIndicator?.();
     const searchInput = getRuntimeElementById('athleteSearch');
     if (!athleteResultsReady && !renderedLeaderboardSelection) {
         if (resetSearch) searchInput.value = '';
@@ -4551,11 +4653,13 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const phoneSearch = searchOnly && !includePodiumGlobal && phoneRows.matches;
     const rowMotion = renderedLeaderboardSelection && !phoneSearch ? captureLeaderboardRowMotion() : null;
     const selectedState = getSelectedLeaderboardState();
-    const query = resetSearch ? '' : window.normalizeString(searchInput.value.trim().toLowerCase());
+    // Keep the visitor's spelling in history. Only matching ignores case and accents.
+    const search = resetSearch ? '' : searchInput.value.trim();
+    const query = window.normalizeString(search);
     // Chromium reads scroll geometry when it updates history. Clearing the
     // field first would lay out the old results with an empty input, then
     // lay out the restored rankings again.
-    if (updateUrl) writeLeaderboardUrl(selectedState, query);
+    if (updateUrl) writeLeaderboardUrl(selectedState, search);
     if (resetSearch && searchInput.value) searchInput.value = '';
     const filterKey = JSON.stringify({ ...selectedState, ordering: undefined, search: searchInput.value });
     const podium = includePodiumGlobal && runtimeRoot.querySelector('.podium');
@@ -4843,8 +4947,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         if (!orderingSnapshot) window.highlightText(row.querySelector('.archive-name'), similarNames.get(entry.athlete) || uniqueSearchTerms);
     }
     const previous = searchOnly ? leaderboardOrderingSnapshot : null;
-    // Only an unchanged full ranking can be restored as a unit. For shorter
-    // result lists, including empty states, the rank rail is not needed.
+    // Only an unchanged full ranking can be restored as a unit.
     const inPlace = phoneSearch && previous?.rowsByName && field.length >= 30 && header.parentElement.tBodies[1]
         && (previous.fullField || searchBoard || broadSearch);
     const sameRows = (!inPlace || searchBoard) && previous?.rowsByName && !includePodiumGlobal && cohortEntries.length
@@ -4928,7 +5031,11 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     athleteDialogBoardSequence = matchingEntries.map(entry => entry.athlete);
     const hidePodiumRowsInTable = includePodiumGlobal && selectedState.ordering.sort === 'rank' && selectedDivisions.length === 0 && selectedFlags.length === 0 && selectedGenerations.length === 0 && selectedExclusiveLeagues.length === 0 &&
         !leagueTrackFilterActive && currentLeaderboardView === 'ultimate' && uniqueSearchTerms.length === 0;
-    const board = { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly };
+    // Use the whole selected field before search or sorting. In Ultimate the
+    // largest reduction need not be first because the tracks rank separately.
+    const leading = field.reduce((best, entry) =>
+        Number.isFinite(entry.metricValue) ? Math.min(best, entry.metricValue) : best, 0);
+    const board = { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly, leading };
     if (boardArrival) boardArrival.board = board;
     const { filteredAthletes, podiumItems, tableVisibleAthletes } = renderLeaderboardRows(board, preview, rowMotion);
 
@@ -4968,10 +5075,6 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         runtimeRoot.querySelectorAll('.leaderboard table tbody tr.podium-athlete').forEach(row => {
             row.style.display = 'none';
         });
-    }
-
-    if (!orderingSnapshot && !searchOnly && typeof AOS !== 'undefined') {
-        AOS.refresh();
     }
 
     finishLeaderboardFilter(selectedState, { updateUrl, orderingOnly });
@@ -5021,6 +5124,9 @@ function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMo
             const ageReductionCell = metricCell.querySelector('.age-reduction');
             const displayMetric = entry.metric;
             if (ageReductionCell && displayMetric) updateLeaderboardText(ageReductionCell, displayMetric);
+            const share = board.leading < 0 && entry.metricValue < 0 ? entry.metricValue / board.leading : 0;
+            const reach = String(Math.round(share * 1000) / 1000);
+            if (row.style.getPropertyValue('--lb-reach') !== reach) row.style.setProperty('--lb-reach', reach);
         }
         const item = podiumByName.get(athleteName);
         if (item) {
@@ -5066,10 +5172,13 @@ function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMo
     moveLeaderboardRows(() => {
         rowsByName.forEach(row => {
             const visible = visibleRows.has(row);
-            if (row.hidden === visible) row.hidden = !visible;
+            // display hides the row. Mark it for alternating stripes separately:
+            // changing [hidden] here makes WebKit recheck unrelated dialog
+            // selectors once for every athlete a search excludes.
+            row.toggleAttribute('data-filtered-out', !visible);
             const display = visible ? '' : 'none';
             if (row.style.display !== display) row.style.display = display;
-            if (display === 'none' && row.id) row.removeAttribute('id');
+            if (!visible && row.id) row.removeAttribute('id');
         });
         const orderedRows = [...visibleOrdered];
         const isProForOrder = (a) => a.bortzAgeReduction != null && Number.isFinite(a.bortzAgeReduction);
@@ -5088,7 +5197,7 @@ function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMo
         // the surviving rows in order without remounting their portraits and icons.
         for (const row of orderedRows) {
             if (row.hidden) continue;
-            while (nextRow && (nextRow.hidden || nextRow.classList.contains('no-results'))) nextRow = nextRow.nextElementSibling;
+            while (nextRow && (nextRow.hidden || nextRow.style.display === 'none' || nextRow.classList.contains('no-results'))) nextRow = nextRow.nextElementSibling;
             if (row === nextRow) nextRow = nextRow.nextElementSibling;
             else tableBody.insertBefore(row, nextRow);
         }
@@ -5454,6 +5563,7 @@ function updateFilterCounts(state, getMatchingEntries, currentEntries, phoneSear
             }
         }
     }
+    if (filterSearch?.value) filterSidebarChoices();
 }
 
 // Reuse the column layout, but never give this local shortcut a rank,
@@ -5587,12 +5697,18 @@ const clearSidebarFiltersButton = getRuntimeElementById('clearSidebarFiltersBtn'
 getRuntimeElementById('leaderboardSelectionChips')?.addEventListener('click', event => {
     const button = event.target.closest('button[data-chip-key]');
     if (!button || button.disabled) return;
-    const toggle = runtimeRoot.querySelector('.sidebar-toggle');
-    const neighbor = button.nextElementSibling || button.previousElementSibling || toggle;
-    currentSelectionChoices.find(item => item.key === button.dataset.chipKey)?.remove();
-    performFilter({ animateLeague: event.isTrusted });
-    // A collapsed masthead can move the next keyboard target out of view.
-    (neighbor?.isConnected ? neighbor : toggle)?.focus({ preventScroll: event.detail !== 0 });
+    const neighbor = button.nextElementSibling || button.previousElementSibling;
+    const removingSearch = button.dataset.chipKey === 'search';
+    if (removingSearch) {
+        clearSearch();
+    } else {
+        currentSelectionChoices.find(item => item.key === button.dataset.chipKey)?.remove();
+        performFilter({ animateLeague: event.isTrusted });
+    }
+    // With no chips left, let keyboard users type the next query. Tapping
+    // the chip should not bring up an on-screen keyboard.
+    const fallback = removingSearch && event.detail === 0 ? searchInput : sidebarToggle;
+    (neighbor?.isConnected ? neighbor : fallback)?.focus({ preventScroll: event.detail !== 0 });
 });
 getRuntimeElementById('clearLeaderboardSelection')?.addEventListener('click', event => {
     showAllAthletes();
@@ -5640,6 +5756,41 @@ document.addEventListener('click', function (event) {
 
 window.LwcLeaderboardOrder.bind(() => performFilter({ updateUrl: false, orderingOnly: true }));
 getRuntimeElementById('group-flags')?.addEventListener('change', () => performFilter());
+
+// Both boards keep the static underline until the selected label can be measured.
+function installRankingIndicator() {
+    const tabs = runtimeRoot.querySelector('.leaderboard-view-switcher .view-switcher-chips');
+    if (isAthleteDialogOnlyRuntime || !tabs || typeof ResizeObserver !== 'function') return;
+
+    const ink = document.createElement('span');
+    ink.className = 'lb-tab-ink';
+    ink.setAttribute('aria-hidden', 'true');
+    ink.hidden = true;
+    tabs.append(ink);
+    let previous = null;
+    function place() {
+        const label = tabs.querySelector('input:checked + .view-badge');
+        // Improvement rankings have no tab. A docked toolbar can also hide the entire strip.
+        if (!label?.offsetWidth) {
+            ink.hidden = true;
+            previous = null;
+            return;
+        }
+        ink.classList.toggle('is-gliding', !!previous && previous !== label);
+        ink.style.width = label.offsetWidth + 'px';
+        ink.style.transform = `translate(${label.offsetLeft}px, ${label.offsetTop + label.offsetHeight - 3}px)`;
+        ink.hidden = false;
+        previous = label;
+    }
+
+    const resize = new ResizeObserver(place);
+    resize.observe(tabs);
+    tabs.querySelectorAll('.view-badge').forEach(label => resize.observe(label));
+    const refresh = () => requestAnimationFrame(place);
+    window.addEventListener('pageshow', refresh);
+    return refresh;
+}
+const refreshRankingIndicator = installRankingIndicator();
 
 runtimeRoot.querySelectorAll('input[name="leaderboardView"]').forEach(radio => {
     radio.addEventListener('change', function () {
@@ -7052,8 +7203,7 @@ function fetchFullAthleteData(athleteData, options) {
                 if (Math.abs(shift) > 1) modalContent.scrollBy({ top: shift, behavior: 'instant' });
             }
 
-            // Initialize scroll progress indicator
-            initializeScrollProgress(modalContent);
+            trackAthleteHeader(modalContent);
             rememberOtherAthlete(athleteData, options);
             updateAthleteDialogSteps();
             if (options?.place?.element.getClientRects().length) {
@@ -7746,12 +7896,13 @@ function resultDisplayDecimals(measure, index) {
     return decimals;
 }
 
-function formatResultValue(measure, index, date) {
+function formatResultValue(measure, index, date, system) {
     const value = measure.values[index];
     if (!isBiomarkerHistoryValue(value)) return '—';
     if (measure.clock) return Number(value).toFixed(1);
     const decimals = resultDisplayDecimals(measure, index);
-    const reading = decimals < resultDecimalPlaces(value) ? String(Number(Number(value).toFixed(decimals))) : String(value);
+    const stored = decimals < resultDecimalPlaces(value) ? String(Number(Number(value).toFixed(decimals))) : String(value);
+    const reading = window.LwcResultUnits?.reading(resultBiomarkers[measure.key]?.field, Number(value), stored, system) ?? stored;
     return measure.upperBounds?.has(date) ? '<' + reading : reading;
 }
 
@@ -7762,11 +7913,139 @@ function resultUnit(text) {
     return span;
 }
 
+function resultUnitText(measure, system) {
+    return window.LwcResultUnits?.unit(resultBiomarkers[measure.key]?.field, measure.unit, system) ?? measure.unit;
+}
+
+function otherResultSystem() {
+    return window.LwcResultUnits?.system() === 'us' ? 'stored' : 'us';
+}
+
+// Overlay an invisible alternate reading in the same grid cell. Either
+// spelling can wrap at enlarged text sizes without moving the next row.
+function reserveResultText(node, other) {
+    const shown = document.createElement('span');
+    shown.append(...node.childNodes);
+    node.appendChild(shown);
+    node.dataset.unitRoom = other;
+}
+
+function swapResultText(node) {
+    const shown = node.lastElementChild;
+    [shown.firstChild.data, node.dataset.unitRoom] = [node.dataset.unitRoom, shown.textContent];
+}
+
+// The name and unit are independent targets on the same flex line. Both
+// readings take part in layout before the first switch.
+function addResultUnitSwitch(history, heading, button, measure, current, change, indices) {
+    if (!window.LwcResultUnits?.convertible(resultBiomarkers[measure.key]?.field)) return;
+    const group = document.createElement('div');
+    group.className = 'result-label';
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.className = 'result-unit-switch';
+    control.setAttribute('role', 'switch');
+    control.setAttribute('aria-label', measure.name + ' in ' + resultUnitText(measure, 'us'));
+    control.title = measure.unit + ' ↔ ' + resultUnitText(measure, 'us');
+    control.onclick = event => {
+        event.stopPropagation();
+        window.LwcResultUnits.toggle();
+    };
+    control.onkeydown = button.onkeydown;
+    const unit = button.querySelector('.biomarker-history-unit');
+    const date = button.querySelector('time');
+    control.appendChild(unit);
+    group.append(button, control);
+    if (date) group.appendChild(date);
+    heading.appendChild(group);
+
+    const index = indices.at(-1);
+    const alternate = otherResultSystem();
+    const otherReading = formatResultValue(measure, index, history.labels[index], alternate);
+    const otherChange = change && resultChange(measure, indices, alternate);
+    reserveResultText(current, otherReading);
+    if (otherChange) reserveResultText(change, otherChange.text);
+
+    function label() {
+        const shown = resultUnitText(measure);
+        const name = measure.name + ' ' + shown + (date ? ' ' + date.textContent : '');
+        heading.setAttribute('aria-label', name);
+        button.setAttribute('aria-label', name);
+        control.setAttribute('aria-checked', String(window.LwcResultUnits.system() === 'us'));
+        control.dataset.unitRoom = resultUnitText(measure, otherResultSystem());
+        unit.textContent = shown;
+    }
+    label();
+    (history.unitSwitches ||= []).push(() => {
+        label();
+        swapResultText(current);
+        if (change) setResultChange(change, measure, resultChange(measure, indices));
+    });
+    return { reading: otherReading.length, change: otherChange?.text.length || 0 };
+}
+
+function refreshResultUnits() {
+    const history = getRuntimeElementById('athlete-biomarkers')?._biomarkerHistory;
+    if (!history?.unitSwitches) return;
+    if (paperTables.length && !paperMedia.matches) removePaperResults();
+    const state = history.expanded;
+    if (state && window.LwcResultUnits.convertible(resultBiomarkers[state.measure.key]?.field)) {
+        const { measure, detail, chart } = state;
+        // Chart.js measures the axes. Do that before changing any table text.
+        if (chart) {
+            chart.update('none');
+            if (chart.tooltip?.getActiveElements().length) chart.tooltip.update(true);
+        }
+        detail.querySelector('.result-plot canvas')?.setAttribute('aria-label', resultPlotLabel(history, measure));
+        const ledger = detail.querySelector('.biomarker-history-table');
+        ledger.caption.textContent = resultHistoryCaption(history, measure);
+        for (const node of detail.querySelectorAll('.biomarker-history-table [data-unit-room], .result-score-cap [data-unit-room]')) swapResultText(node);
+    }
+    for (const update of history.unitSwitches) update();
+}
+
+document.addEventListener('lwc:result-units', refreshResultUnits);
+
+// Use the actual stored ticks, including the extra digit a step like 0.25
+// requires. The scale bounds and the data always stay in the stored unit.
+function resultUnitTicks(scale, measure, step) {
+    const units = window.LwcResultUnits;
+    const field = resultBiomarkers[measure.key]?.field;
+    if (!units?.convertible(field)) return;
+    const places = resultDecimalPlaces(Number(step.toPrecision(2)));
+    const format = new Intl.NumberFormat('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
+    const stored = scale.ticks.map(({ value }) => ({ value, label: format.format(value) }));
+    const us = units.ticks(field, scale.min, scale.max, step, 'us');
+    const [shown, alternate] = units.system() === 'us' ? [us, stored] : [stored, us];
+    scale._lwcOtherTicks = alternate;
+    scale._lwcUnitLabels = new Map(shown.map(tick => [tick.value, tick.label]));
+    scale.ticks = shown.map(({ value }) => ({ value }));
+}
+
+function resultUnitTickLabel(value, index, ticks) {
+    return this._lwcUnitLabels?.get(value) ?? window.Chart.Ticks.formatters.numeric.call(this, value, index, ticks);
+}
+
+// Fit both sets of labels on the first draw, including a remembered choice.
+function reserveResultUnitAxis(scale) {
+    if (!scale._lwcOtherTicks) return;
+    const context = scale.ctx;
+    context.save();
+    context.font = window.Chart.helpers.toFont(scale.options.ticks.font).string;
+    const widest = ticks => Math.max(0, ...ticks.map(tick => context.measureText(tick.label).width));
+    const extra = widest(scale._lwcOtherTicks) - widest(scale.ticks);
+    context.restore();
+    if (extra > 0) scale.width += extra;
+}
+
 function disposeBiomarkerHistory() {
+    removePaperResults();
+    paperFocus = null;
+    paperTop = null;
     const history = getRuntimeElementById('athlete-biomarkers')?._biomarkerHistory;
     history?.expanded?.chart?.destroy();
     history?.clockHistoryObserver?.disconnect();
-    if (history) history.expanded = null;
+    if (history) Object.assign(history, { expanded: null, unitSwitches: null });
 }
 
 function renderBiomarkerHistory(history, athletes) {
@@ -7881,6 +8160,11 @@ function renderBiomarkerHistory(history, athletes) {
             (measure.clock ? result : lane).appendChild(change);
             if (!measure.clock) changeChars = Math.max(changeChars, change.textContent.length);
         }
+        const room = addResultUnitSwitch(history, heading, button, measure, current, change, measuredIndices);
+        if (room) {
+            readingChars = Math.max(readingChars, room.reading);
+            changeChars = Math.max(changeChars, room.change);
+        }
         result.appendChild(arrow);
         row.appendChild(result);
         rows.append(row, detail);
@@ -7905,22 +8189,43 @@ function renderBiomarkerHistory(history, athletes) {
 }
 
 // Calculate from unrounded canonical readings; format at their displayed precision.
-function createResultChange(measure, indices) {
-    if (indices.length < 2) return null;
+function resultChange(measure, indices, system) {
     const firstIndex = indices[0];
     const latestIndex = indices.at(-1);
-    const first = Number(measure.values[firstIndex]);
-    const latest = Number(measure.values[latestIndex]);
-    if (!Number.isFinite(first) || !Number.isFinite(latest) || !Number.isFinite(latest - first)) return null;
-    const precision = Math.max(resultDisplayDecimals(measure, firstIndex), resultDisplayDecimals(measure, latestIndex));
-    const delta = precision <= 100 ? Number((latest - first).toFixed(precision)) : latest - first;
+    const field = resultBiomarkers[measure.key]?.field;
+    const units = window.LwcResultUnits;
+    const converted = (system ?? units?.system()) === 'us' && units.convertible(field);
+    // A tag describes the difference between the two figures the reader sees.
+    const read = index => converted ? formatResultValue(measure, index, undefined, system) : measure.values[index];
+    const first = read(firstIndex);
+    const latest = read(latestIndex);
+    const difference = Number(latest) - Number(first);
+    if (!Number.isFinite(difference)) return null;
+    const precision = converted ? Math.max(resultDecimalPlaces(first), resultDecimalPlaces(latest))
+        : Math.max(resultDisplayDecimals(measure, firstIndex), resultDisplayDecimals(measure, latestIndex));
+    const delta = precision <= 100 ? Number(difference.toFixed(precision)) : difference;
+    const magnitude = precision <= 12 ? Math.abs(delta).toFixed(precision) : String(Math.abs(delta));
+    return {
+        direction: delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat',
+        text: delta === 0 ? '±0' : (delta > 0 ? '+' : '−') + magnitude
+    };
+}
+
+function setResultChange(change, measure, { direction, text }) {
+    change.dataset.direction = direction;
+    if (change.hasAttribute('data-unit-room')) swapResultText(change);
+    else change.textContent = text;
+    change.setAttribute('aria-label', 'Change since first reading: ' + text + ' ' + resultUnitText(measure));
+}
+
+function createResultChange(measure, indices) {
+    if (indices.length < 2) return null;
+    const value = resultChange(measure, indices);
+    if (!value) return null;
     const change = document.createElement('span');
     change.className = 'biomarker-overview-change';
-    change.dataset.direction = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
-    const magnitude = precision <= 12 ? Math.abs(delta).toFixed(precision) : String(Math.abs(delta));
-    change.textContent = delta === 0 ? '±0' : `${delta > 0 ? '+' : '−'}${magnitude}`;
     change.setAttribute('role', 'img');
-    change.setAttribute('aria-label', `Change since first reading: ${change.textContent} ${measure.unit}`);
+    setResultChange(change, measure, value);
     return change;
 }
 
@@ -8005,14 +8310,25 @@ function createResultScoreGuide(measure, rules) {
         if (Number.isFinite(cap)) {
             const limit = document.createElement('span');
             limit.className = byCount ? 'result-count-cap' : 'result-score-cap';
-            const label = rules.length > 1 ? `${clock} cap` : 'Cap';
-            const unit = measure.unit.startsWith('10') ? '× ' + measure.unit.replace('^3', '³') : measure.unit;
-            limit.textContent = byCount ? `Count cap ${cap} × 10⁹/L` : `${label} ${cap} ${unit}`;
+            limit.textContent = byCount ? `Count cap ${cap} × 10⁹/L` : resultCapText(measure, rules, { clock, cap });
+            if (!byCount && window.LwcResultUnits?.convertible(resultBiomarkers[measure.key]?.field)) {
+                const value = document.createElement('span');
+                value.textContent = limit.textContent;
+                reserveResultText(value, resultCapText(measure, rules, { clock, cap }, otherResultSystem()));
+                limit.replaceChildren(value);
+            }
             row.appendChild(limit);
         }
         guide.appendChild(row);
     }
     return guide;
+}
+
+function resultCapText(measure, rules, { clock, cap }, system) {
+    const label = rules.length > 1 ? `${clock} cap` : 'Cap';
+    const unit = measure.unit.startsWith('10') ? '× ' + measure.unit.replace('^3', '³') : resultUnitText(measure, system);
+    const reading = window.LwcResultUnits?.reading(resultBiomarkers[measure.key]?.field, cap, String(cap), system) ?? cap;
+    return `${label} ${reading} ${unit}`;
 }
 
 function toggleResultDetail(history, measure, row, detail, button) {
@@ -8190,11 +8506,15 @@ function createResultHistoryStep(measure, scale, previous, reading, order) {
     return lane;
 }
 
+function resultHistoryCaption(history, measure) {
+    return `${history.athleteName}'s ${measure.name} history in ${resultUnitText(measure)}. Missing results are shown as a dash.`;
+}
+
 function createResultHistoryTable(history, measure, rules) {
     const table = document.createElement('table');
     table.className = 'biomarker-history-table';
     const caption = table.createCaption();
-    caption.textContent = `${history.athleteName}'s ${measure.name} history in ${measure.unit}. Missing results are shown as a dash.`;
+    caption.textContent = resultHistoryCaption(history, measure);
     const heading = table.createTHead().insertRow();
     ['Test date', measure.name].forEach(text => {
         const cell = document.createElement('th');
@@ -8202,7 +8522,7 @@ function createResultHistoryTable(history, measure, rules) {
         cell.textContent = text;
         heading.appendChild(cell);
     });
-    heading.lastElementChild.append(' ', resultUnit(`(${measure.unit})`));
+    heading.lastElementChild.append(' ', resultUnit(`(${resultUnitText(measure)})`));
     const body = table.createTBody();
     const rows = history.labels.map((date, index) => {
         const text = formatResultValue(measure, index, date);
@@ -8217,6 +8537,10 @@ function createResultHistoryTable(history, measure, rules) {
     let figureWidth = 4;
     let previous = null;
     let order = 0;
+    const convertible = window.LwcResultUnits?.convertible(resultBiomarkers[measure.key]?.field);
+    if (convertible) {
+        reserveResultText(heading.querySelector('.biomarker-history-unit'), '(' + resultUnitText(measure, otherResultSystem()) + ')');
+    }
     // Start at the first measurement, keeping all later gaps in date order.
     for (const current of rows.slice(measured[0]?.index)) {
         const { date, text, value } = current;
@@ -8230,24 +8554,153 @@ function createResultHistoryTable(history, measure, rules) {
         cell.appendChild(time);
         row.appendChild(cell);
         const result = row.insertCell();
-        if (value == null || !scale) {
+        if (value == null) {
             result.textContent = text;
-            if (value == null) result.setAttribute('aria-label', 'Not available');
-        } else {
-            const reading = document.createElement('span');
-            reading.className = 'result-history-reading';
-            const figure = document.createElement('span');
-            figure.textContent = text;
-            figureWidth = Math.max(figureWidth, text.length);
-            reading.append(createResultHistoryStep(measure, scale, previous, current, order++), figure);
-            result.appendChild(reading);
-            previous = current;
+            result.setAttribute('aria-label', 'Not available');
+            continue;
         }
+        if (!scale && !convertible) {
+            result.textContent = text;
+            continue;
+        }
+        const reading = document.createElement('span');
+        reading.className = 'result-history-reading';
+        if (scale) reading.appendChild(createResultHistoryStep(measure, scale, previous, current, order++));
+        const figure = document.createElement('span');
+        figure.textContent = text;
+        reading.appendChild(figure);
+        if (convertible) {
+            const other = formatResultValue(measure, current.index, date, otherResultSystem());
+            reading.dataset.unitRoom = other;
+            figureWidth = Math.max(figureWidth, other.length);
+        }
+        figureWidth = Math.max(figureWidth, text.length);
+        result.appendChild(reading);
+        previous = current;
     }
     // Reserve the same space for every value so dots and caps share one scale.
     table.style.setProperty('--history-figure', `${figureWidth}ch`);
     return table;
 }
+
+// Paper carries every dated result, which the screen folds away. The table is
+// built for a print and removed after it: the same rows in the same order, each
+// reading as the screen writes it, a column for each test. Long histories run
+// on in further tables so every column fits the sheet.
+const paperResultColumns = 7;
+const paperTables = [];
+
+function buildPaperResults() {
+    const section = getRuntimeElementById('athlete-biomarkers');
+    const history = section?._biomarkerHistory;
+    const list = section?.querySelector('#biomarkerResultList');
+    if (!history?.labels.length || !list || section.closest('.guess-mode, .is-loading, .has-load-error, [inert]')) return;
+    const rows = [...list.querySelectorAll('.biomarker-overview-table tr.result-summary[data-measure]')].map(summary => {
+        const measure = getResultSeries(history, summary.dataset.measure);
+        const latest = measure.values.reduce((last, value, index) => isBiomarkerHistoryValue(value) ? index : last, -1);
+        const label = summary.querySelector('th button')?.firstChild?.textContent || measure.key;
+        const unit = summary.querySelector('th .biomarker-history-unit')?.textContent;
+        return { measure, latest, label, unit };
+    });
+    if (!rows.length) return;
+    for (let start = 0; start < history.labels.length; start += paperResultColumns) {
+        const dates = history.labels.slice(start, start + paperResultColumns);
+        const table = document.createElement('table');
+        table.className = 'result-paper';
+        // Only paper shows it, even if a browser never says the print ended.
+        table.style.display = 'none';
+        const head = table.createTHead().insertRow();
+        const result = document.createElement('th');
+        result.scope = 'col';
+        result.textContent = 'Result';
+        head.appendChild(result);
+        dates.forEach(date => {
+            const cell = document.createElement('th');
+            cell.scope = 'col';
+            const time = document.createElement('time');
+            time.dateTime = date;
+            time.textContent = formatResultDate(date);
+            cell.appendChild(time);
+            head.appendChild(cell);
+        });
+        const body = table.createTBody();
+        rows.forEach(({ measure, latest, label, unit }) => {
+            const row = body.insertRow();
+            if (measure.clock) row.className = 'result-clock';
+            row.dataset.measure = measure.key;
+            const name = document.createElement('th');
+            name.scope = 'row';
+            name.textContent = label;
+            if (unit) name.appendChild(resultUnit(unit));
+            row.appendChild(name);
+            dates.forEach((date, offset) => {
+                const index = start + offset;
+                const cell = row.insertCell();
+                cell.textContent = formatResultValue(measure, index, date);
+                cell.classList.toggle('is-latest', index === latest);
+                cell.classList.toggle('is-missing', !isBiomarkerHistoryValue(measure.values[index]));
+            });
+        });
+        paperTables.push(table);
+    }
+    list.append(...paperTables);
+}
+
+function removePaperResults() {
+    for (const table of paperTables) table.remove();
+    paperTables.length = 0;
+}
+
+// A preview can end without afterprint. Never reuse another athlete's table
+// or an earlier unit selection, even when printing twice from the same row.
+const paperMedia = window.matchMedia('print');
+let paperFocus = null;
+let paperTop = null;
+
+// With only a media change, a hidden control can blur before the change
+// listener runs. Remember it without tracking focus during ordinary browsing.
+runtimeRoot.addEventListener('focusout', event => {
+    if (!event.relatedTarget && paperMedia.matches) paperFocus = event.target;
+});
+
+function startPaper() {
+    const content = modal?.style.display === 'block' && modal.querySelector('.modal-content');
+    paperTop = paperMedia.matches ? content?._athleteHeaderListener?.screenTop : content?.scrollTop;
+    removePaperResults();
+    const active = document.activeElement;
+    if (runtimeRoot.contains(active)) paperFocus = active;
+    if (content) buildPaperResults();
+}
+
+function endPaper() {
+    removePaperResults();
+    const focus = paperFocus;
+    const top = paperTop;
+    paperFocus = null;
+    paperTop = null;
+    if (!focus && top == null) return;
+    // Wait for the screen layout. Both the profile and the locked page
+    // behind it can lose their scroll position as the print layout ends.
+    requestAnimationFrame(() => {
+        if (top != null && modal.style.display === 'block') {
+            const content = modal.querySelector('.modal-content');
+            const moved = content.scrollTop !== top;
+            if (savedBodyScroll && document.body.scrollTop !== savedBodyScroll)
+                document.body.scrollTo({ top: savedBodyScroll, behavior: 'instant' });
+            if (moved) content.scrollTo({ top, behavior: 'instant' });
+        }
+        if (focus?.isConnected && document.activeElement === document.body) focus.focus({ preventScroll: true });
+    });
+}
+
+window.addEventListener('beforeprint', startPaper);
+window.addEventListener('afterprint', endPaper);
+// Some browsers print from a share sheet without these events; the print media
+// query changes for them too.
+paperMedia.addEventListener?.('change', event => {
+    if (!event.matches) endPaper();
+    else if (!paperTables.length) startPaper();
+});
 
 function getResultComparisonPoints(history, measure) {
     history.comparisonHistories ||= history.sourceAthletes.map(buildBiomarkerHistory);
@@ -8259,7 +8712,7 @@ function getResultComparisonPoints(history, measure) {
             if (!isBiomarkerHistoryValue(value) || !Number.isFinite(data.chronologicalAges[index])) return;
             points.push({ date, x: data.chronologicalAges[index], y: Number(value),
                 name: data.athleteName, athleteKey: data.athleteKey, isAthlete: data.athleteKey === history.athleteKey, index,
-                reading: formatResultValue(series, index, date) });
+                series });
         });
     });
     return points.sort((a, b) => a.x - b.x || a.date.localeCompare(b.date));
@@ -8391,14 +8844,18 @@ function createBiomarkerSparkline(labels, values) {
     return svg;
 }
 
+function resultPlotLabel(history, measure) {
+    return measure.clock
+        ? `${measure.name} across LWC: chronological age at the test versus biological age, in years. Highlighted points are ${history.athleteName}'s results. The dashed line is equal biological and chronological age. Exact dated results are in the table below.`
+        : `${measure.name} across LWC: chronological age at the test in years versus ${measure.name} in ${resultUnitText(measure)}. Highlighted points are ${history.athleteName}'s results. Exact dated results are in the table below.`;
+}
+
 function drawResultPlot(state) {
     const { history, measure, plot, points, caps } = state;
     const canvas = document.createElement('canvas');
     canvas.setAttribute('role', 'img');
     if (!measure.clock) canvas.setAttribute('aria-describedby', state.detail.id + '-scoring');
-    canvas.setAttribute('aria-label', measure.clock
-        ? `${measure.name} across LWC: chronological age at the test versus biological age, in years. Highlighted points are ${history.athleteName}'s results. The dashed line is equal biological and chronological age. Exact dated results are in the table below.`
-        : `${measure.name} across LWC: chronological age at the test in years versus ${measure.name} in ${measure.unit}. Highlighted points are ${history.athleteName}'s results. Exact dated results are in the table below.`);
+    canvas.setAttribute('aria-label', resultPlotLabel(history, measure));
     canvas.dataset.clock = measure.clock || '';
     plot.replaceChildren(canvas);
     plot.setAttribute('aria-busy', 'true');
@@ -8487,6 +8944,8 @@ function drawResultPlot(state) {
         // A reading docked over the legend line wraps as text; only a tooltip
         // painted on the canvas needs measured lines.
         const docked = typeof window.LwcCharts?.readout === 'function';
+        const reading = (point, system) => measure.name + ': ' +
+            formatResultValue(point.series, point.index, point.date, system) + ' ' + resultUnitText(measure, system);
         const titleLines = text => docked ? [String(text)] : wrapPlotText(text, Math.max(1, plot.clientWidth - 32));
         const plugins = [];
         if (raised.length > 1) plugins.push(resultEdgeMarkers);
@@ -8513,7 +8972,7 @@ function drawResultPlot(state) {
                             title: items => items.length ? titleLines(items[0].raw.name) : '',
                             beforeBody: items => items.length ? formatResultDate(items[0].raw.date) : '',
                             label: item => [
-                                ...titleLines(`${measure.name}: ${item.raw.reading} ${measure.unit}`),
+                                ...titleLines(reading(item.raw)),
                                 ...titleLines(`Chronological age: ${Number(item.raw.x).toFixed(1)} years`)
                             ]
                         }
@@ -8526,13 +8985,17 @@ function drawResultPlot(state) {
                             ? ['Chronological', 'age (years)'] : 'Chronological age (years)' },
                         afterBuildTicks: scale => { scale.ticks = ageTicks.map(value => ({ value })); },
                         ticks: { ...axis.ticks, autoSkipPadding: 8 } },
-                    y: { ...axis, min: yBounds.min, max: yBounds.max, ticks: { ...axis.ticks, stepSize: yBounds.step },
-                        title: { ...axis.title, text: `${measure.name} (${measure.unit})` } }
+                    y: { ...axis, min: yBounds.min, max: yBounds.max, ticks: { ...axis.ticks, stepSize: yBounds.step, callback: resultUnitTickLabel },
+                        afterBuildTicks: scale => resultUnitTicks(scale, measure, yBounds.step),
+                        afterFit: reserveResultUnitAxis,
+                        title: { ...axis.title, text: () => `${measure.name} (${resultUnitText(measure)})` } }
                 }
             }
         });
         if (docked) {
-            window.LwcCharts.readout(state.chart, state.head, state.controls);
+            const otherReading = window.LwcResultUnits?.convertible(resultBiomarkers[measure.key]?.field)
+                ? point => reading(point, otherResultSystem()) : undefined;
+            window.LwcCharts.readout(state.chart, state.head, state.controls, otherReading);
             addResultReadingControls(state, raised.length ? [0, 2, 1] : [0, 1]);
         }
     });
@@ -9590,6 +10053,7 @@ function closeSidebar(options = {}) {
         const anchor = result || sidebarToggle;
         const before = inFlow && anchor.getBoundingClientRect().top;
         sidebar.classList.remove('expanded', 'is-closing', 'docked-deck');
+        resetFilterSearch();
         sidebar.classList.add('button-collapsed');
         sidebar.setAttribute('aria-hidden', 'true');
         syncSidebarDrawerBackdrop();
@@ -9661,11 +10125,12 @@ if (hasLeaderboardSidebar) {
     };
     // A change in the number of columns can move the browser's scroll anchor
     // before resize runs. Only a scroll in the settled layout overrides focus.
-    list.addEventListener('scroll', () => {
+    const rememberFilterScroll = () => {
         if (!revealFrame && revealedFilter?.width === window.innerWidth && list.scrollTop !== revealedFilter.top) {
             revealedFilter.scrolled = true;
         }
-    });
+    };
+    list.addEventListener('scroll', rememberFilterScroll);
     const revealChosenFilter = () => {
         revealedFilter = null;
         scheduleFilterReveal();
@@ -9692,8 +10157,12 @@ if (hasLeaderboardSidebar) {
     const refitFilterSheet = () => {
         if (sidebar.classList.contains('expanded') && isMobileDrawerViewport()) window.lwcFitSheetViewport?.(sidebar);
     };
-    window.visualViewport?.addEventListener('resize', refitFilterSheet);
-    window.visualViewport?.addEventListener('resize', scheduleFilterReveal);
+    window.visualViewport?.addEventListener('resize', () => {
+        // A scroll can precede the keyboard resize but deliver its event after the refit.
+        rememberFilterScroll();
+        refitFilterSheet();
+        scheduleFilterReveal();
+    });
     window.visualViewport?.addEventListener('scroll', refitFilterSheet);
     installLeaderboardTableHeightObserver(() => {
         if (!isMobileDrawerViewport() && list.contains(document.activeElement)) scheduleFilterReveal();
@@ -9950,6 +10419,7 @@ window.getLeaderboardPeek = name => {
     if (!athlete) return null;
     return Object.freeze({
         ultimateRank: athlete.rank,
+        flag: athlete.canonicalFlag,
         chronologicalAge: athlete.chronologicalAge,
         bortzRankResult: athlete.bortzRankResult,
         phenoRankResult: athlete.phenoRankResult,
@@ -9969,24 +10439,6 @@ window.getLeaderboardStanding = name => {
         comparable: athleteResultsReady && renderedStandingsComparable,
         flag: athlete.canonicalFlag || ''
     });
-};
-// The desktop row lane reads a row's figure and its field's leading figure.
-window.getLeaderboardFigure = name => {
-    const snapshot = leaderboardOrderingSnapshot;
-    if (!snapshot) return null;
-    // Build this only when someone compares rows. Sorting reuses the same
-    // snapshot, and searching still compares against the complete league field.
-    if (!snapshot.figures) {
-        const byName = new Map();
-        let leading = null;
-        for (const { athlete, metricValue } of snapshot.field) {
-            byName.set(athlete.name, metricValue);
-            if (Number.isFinite(metricValue) && (leading === null || metricValue < leading)) leading = metricValue;
-        }
-        snapshot.figures = { byName, leading };
-    }
-    const { byName, leading } = snapshot.figures;
-    return byName.has(name) ? Object.freeze({ figure: byName.get(name), leading }) : null;
 };
 window.openEnlargedView = openEnlargedView;
 window.closeEnlargedView = closeEnlargedView;

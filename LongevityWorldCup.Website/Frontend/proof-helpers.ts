@@ -63,6 +63,7 @@ export interface PdfJsLibrary {
 }
 
 interface ProofHelpersWindowApi {
+    pastedUploadFiles: (event: ClipboardEvent) => FileList | null;
     clearProofRedactionDraft: (scope: string) => Promise<void>;
     getMainProofInstructionsInnerHTML: () => string;
     getSubProofInstructionsInnerHTML: () => string;
@@ -809,10 +810,7 @@ window.prepareResultProofs = async (name, images, tracker, submit) => {
     // Reload preserves a same-document Back step. Reuse it rather than
     // inserting another entry or mistaking the proof screen for the result.
     let attached = history.state?.proofPages === true;
-    const previous = window.navigation?.entries().find(entry =>
-        entry.index === (window.navigation.currentEntry?.index ?? 0) - (attached ? 2 : 1));
-    const previousUrl = window.navigation ? previous?.url : history.length > 1 ? document.referrer : '';
-    const fromResult = !!path && (attached || previousUrl === new URL(path, location.href).href);
+    const fromResult = !!path && (attached || window.LwcInitialView.cameFrom(path));
     function changed(labels: Map<string, string>): Promise<boolean> {
         if (!images.length) {
             const problem = document.getElementById('proofUploadError');
@@ -1887,6 +1885,12 @@ class ProofReview {
         container.replaceChildren(this.head, this.grid);
     }
 
+    revealPastedPage(): void {
+        // Keep Upload in the frame when it fits alongside the latest page.
+        const slot = this.grid.lastElementChild;
+        if (slot) window.LwcFlowActionDock?.ensureClear?.(slot, { context: this.uploadButton, behavior: 'instant' });
+    }
+
     setProgress(progress: { label: string; completed: number; total: number } | null): void {
         this.progress = progress;
         // Pages lay out for preparing files too, so the first page lands without a second layout.
@@ -2657,6 +2661,19 @@ class ProofReview {
 
 }
 
+// PDF readers and spreadsheets can supply both a picture and text. Leave the
+// text to the field, and never consume a paste intended for an open dialog.
+window.pastedUploadFiles = event => {
+    const data = event.clipboardData;
+    if (!data?.files.length || event.defaultPrevented || document.documentElement.hasAttribute('data-initial-view')
+        || document.querySelector(':modal')) return null;
+    const target = event.target instanceof Element ? event.target : document.activeElement;
+    if (target?.closest('textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], ' +
+        '[type="button"], [type="submit"], [type="reset"], [type="file"], [type="range"], [type="color"], [type="image"])')
+        && Array.from(data.types).some(type => type.startsWith('text/'))) return null;
+    return data.files;
+};
+
 window.setupProofUploadHTML = function (
     nextButton: HTMLButtonElement,
     uploadProofButton: HTMLButtonElement,
@@ -2761,7 +2778,7 @@ window.setupProofUploadHTML = function (
         if (!fileProblems.messages.includes(message)) fileProblems.messages.push(message);
     };
 
-    const showFileProblems = async (): Promise<void> => {
+    const showFileProblems = async (focus: boolean): Promise<void> => {
         const problems = fileProblems;
         if (!problems) return;
         // A page can be open for inspection when a later file fails. The upload
@@ -2775,19 +2792,29 @@ window.setupProofUploadHTML = function (
         // A late failure belongs to the proof step, even after Back. Keep
         // both reasons there without moving focus on the current step.
         if (fileProblem) window.showUploadProblem(problems.retryButton || uploadProofButton,
-            fileProblem, problems.messages.join('\n'), options?.isActive?.() !== false);
+            fileProblem, problems.messages.join('\n'), focus && options?.isActive?.() !== false);
     };
 
     const showProofUploadNotice: (message: string) => void = message => {
         review.announce(message);
     };
 
+    // Follow the queue's own pending slot, at most once per frame. A gesture
+    // gives the reader control of both the scroll position and the next focus.
+    let paste: AbortController | undefined;
+    let pasteFrame = 0;
+    const followPaste = (): void => {
+        if (!paste || paste.signal.aborted || pasteFrame) return;
+        pasteFrame = requestAnimationFrame(() => {
+            pasteFrame = 0;
+            if (paste && !paste.signal.aborted && options?.isActive?.() !== false) review.revealPastedPage();
+        });
+    };
+
     const handleProofFiles = async function (
         selectedFiles: File[],
         retryButton: HTMLButtonElement | null | undefined
     ): Promise<void> {
-        review.announce('');
-
         const unsupportedFiles = selectedFiles.filter(file => !isSupportedProofFile(file));
         const supportedFiles = selectedFiles.filter(file => isSupportedProofFile(file));
         if (supportedFiles.length === 0) {
@@ -2797,6 +2824,7 @@ window.setupProofUploadHTML = function (
         }
 
         review.setProgress({ label: 'Preparing proof files…', completed: 0, total: supportedFiles.length });
+        followPaste();
         try {
             await maskDraft.ready;
             if (!maskDraft.available && options?.redactionScope) {
@@ -3003,12 +3031,12 @@ window.setupProofUploadHTML = function (
 
     const handleProofSelection = async (
         files: FileList | null,
-        input: HTMLInputElement,
+        input: HTMLInputElement | null,
         retryButton: HTMLButtonElement | null | undefined
     ): Promise<void> => {
         // Snapshot each selection before another change can replace the FileList.
         const selected = Array.from(files || []);
-        input.value = '';
+        if (input) input.value = '';
         if (!selected.length) return;
         queuedProofSelections.push({ files: selected, retryButton });
         if (isProofUploadProcessing) return;
@@ -3016,6 +3044,8 @@ window.setupProofUploadHTML = function (
         const before = document.activeElement;
         isProofUploadProcessing = true;
         updateProcessing();
+        // A later page in this batch must not erase an earlier duplicate notice.
+        review.announce('');
         fileProblems = null;
         if (fileProblem) window.clearUploadProblem(fileProblem);
         try {
@@ -3031,16 +3061,23 @@ window.setupProofUploadHTML = function (
             isProofUploadProcessing = false;
             review.setProgress(null);
             updateProcessing();
+            const pasted = !!paste;
+            const restore = !paste?.signal.aborted && options?.isActive?.() !== false;
+            paste?.abort();
+            paste = undefined;
+            if (pasteFrame) cancelAnimationFrame(pasteFrame);
+            pasteFrame = 0;
             // A picker or password dialog can return focus while the upload button is disabled.
-            if (document.activeElement === document.body && options?.isActive?.() !== false) {
+            if (restore && document.activeElement === document.body) {
                 const target = before instanceof HTMLButtonElement && before.isConnected && !before.disabled &&
                     (before === cameraButton || proofImageContainer.contains(before)) ? before : uploadProofButton;
                 target.focus({ preventScroll: true });
-                if (before !== document.body && target.matches(':focus-visible') && !proofImageContainer.contains(target)) {
+                if (!pasted && before !== document.body && target.matches(':focus-visible') && !proofImageContainer.contains(target)) {
                     window.LwcFlowActionDock?.ensureClear?.(target, { context: target, behavior: 'instant' });
                 }
             }
-            void showFileProblems();
+            if (pasted && restore && !fileProblems) review.revealPastedPage();
+            void showFileProblems(restore);
         }
     };
 
@@ -3050,6 +3087,24 @@ window.setupProofUploadHTML = function (
             await handleProofSelection(proofPicInput.files, proofPicInput, uploadProofButton);
         });
         proofPicInput.setAttribute('data-listener', 'true');
+        window.addEventListener('paste', event => {
+            if (options?.isActive?.() === false || isProofEditPending) return;
+            if (!isProofUploadProcessing && (proofPicInput.disabled || uploadProofButton.disabled)) return;
+            const files = window.pastedUploadFiles(event);
+            if (!files) return;
+            event.preventDefault();
+            if (!paste || paste.signal.aborted) {
+                paste = new AbortController();
+                const stop = () => paste?.abort();
+                for (const type of ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown', 'pagehide']) {
+                    window.addEventListener(type, stop, { passive: true, capture: true, signal: paste.signal });
+                }
+            }
+            void handleProofSelection(files, null, uploadProofButton);
+            followPaste();
+            const section = document.getElementById('proofUploadSection');
+            if (section) window.LwcApplyFeel?.pulseUpload(section);
+        });
     }
 
     if (cameraInput && !cameraInput.hasAttribute('data-listener')) {

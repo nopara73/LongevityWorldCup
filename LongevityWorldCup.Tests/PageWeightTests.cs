@@ -1,6 +1,11 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using LongevityWorldCup.Website.Middleware;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -88,6 +93,61 @@ public sealed class PageWeightTests(TestWebApplicationFactory factory)
             request.Headers.IfNoneMatch.Add(response.Headers.ETag);
             using var cached = await client.SendAsync(request);
             Assert.Equal(HttpStatusCode.NotModified, cached.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task PublishedScripts_RespectEncodingExclusionsAndKeepValidatorsSeparate()
+    {
+        var root = Directory.CreateTempSubdirectory("lwc-published-");
+        try
+        {
+            var script = Path.Combine(root.CreateSubdirectory("js").FullName, "test.js");
+            var source = Encoding.UTF8.GetBytes(new string(' ', 1024) + "run();");
+            await File.WriteAllBytesAsync(script, source);
+            await using (var br = new BrotliStream(File.Create(script + ".br"), CompressionLevel.SmallestSize))
+                await br.WriteAsync(source);
+
+            var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
+            {
+                WebRootPath = root.FullName,
+                EnvironmentName = "Production"
+            });
+            builder.WebHost.UseTestServer();
+            builder.Services.AddResponseCompression();
+            await using var app = builder.Build();
+            app.UseWebsiteCompression();
+            app.UseWebsiteFiles();
+            await app.StartAsync();
+            using var browser = app.GetTestClient();
+
+            const string path = "/js/test.js?v=1";
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.AcceptEncoding.ParseAdd("gzip, br");
+            using var encoded = await browser.SendAsync(request);
+            Assert.Equal("br", Assert.Single(encoded.Content.Headers.ContentEncoding));
+            Assert.Equal(await File.ReadAllBytesAsync(script + ".br"), await encoded.Content.ReadAsByteArrayAsync());
+            Assert.Contains("Accept-Encoding", encoded.Headers.Vary);
+
+            using var recheck = new HttpRequestMessage(HttpMethod.Get, path);
+            recheck.Headers.AcceptEncoding.ParseAdd("*, br;q=0, gzip;q=0");
+            recheck.Headers.IfNoneMatch.Add(encoded.Headers.ETag!);
+            using var plain = await browser.SendAsync(recheck);
+            Assert.Empty(plain.Content.Headers.ContentEncoding);
+            Assert.NotEqual(encoded.Headers.ETag, plain.Headers.ETag);
+            Assert.Equal(source, await plain.Content.ReadAsByteArrayAsync());
+
+            using var mismatch = new HttpRequestMessage(HttpMethod.Get, path);
+            mismatch.Headers.AcceptEncoding.ParseAdd("br");
+            mismatch.Headers.IfMatch.Add(plain.Headers.ETag!);
+            using var failed = await browser.SendAsync(mismatch);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, failed.StatusCode);
+            Assert.Empty(failed.Content.Headers.ContentEncoding);
+            Assert.True(failed.Headers.CacheControl?.NoStore);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
         }
     }
 

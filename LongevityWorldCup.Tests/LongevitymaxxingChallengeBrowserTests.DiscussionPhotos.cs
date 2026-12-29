@@ -462,6 +462,25 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(remove.Last).ToBeFocusedAsync();
         await Assertions.Expect(add).ToBeEnabledAsync();
 
+        var preview = composer.Locator(".is-local-photo").First;
+        await preview.PressAsync("Enter");
+        var viewer = page.Locator("dialog.lwc-viewer");
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+        await page.WaitForFunctionAsync("""
+            () => {
+                const v = visualViewport, close = document.querySelector('.lwc-viewer-close').getBoundingClientRect();
+                return v.scale >= 1.9 && close.top >= v.offsetTop && close.right <= v.offsetLeft + v.width;
+            }
+            """);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 1 });
+        await page.SetViewportSizeAsync(320, 440);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(preview).ToBeFocusedAsync();
+        await Assertions.Expect(preview).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        await Assertions.Expect(preview).ToHaveAttributeAsync("aria-label", "Preview walk.png");
+
         await page.SetViewportSizeAsync(320, 568);
         var target = composer.Locator(reply ? "textarea" : ".is-local-photo").First;
         await target.FocusAsync();

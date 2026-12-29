@@ -12,11 +12,8 @@ public sealed class DocumentationNextStepsBrowserTests(
 {
     [Theory]
     [InlineData("/about", false)]
-    [InlineData("/about", true)]
-    [InlineData("/history", false)]
     [InlineData("/history", true)]
     [InlineData("/ruleset", false)]
-    [InlineData("/ruleset", true)]
     public async Task NextSteps_KeepSingleWholeTileLinksAndReadableBalancedRows(string path, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, new()

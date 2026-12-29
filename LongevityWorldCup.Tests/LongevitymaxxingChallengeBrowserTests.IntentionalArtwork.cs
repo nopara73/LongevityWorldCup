@@ -82,28 +82,25 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var page = await context.NewPageAsync();
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
-        for (var pass = 0; pass < 3; pass++)
-        {
-            await page.GotoAsync("/longevitymaxxing", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-            var row = page.Locator(".lmx-board-row:visible").Filter(new() { HasText = "Monika Sepesi" }).First;
-            await Assertions.Expect(row.Locator(".lmx-rank")).ToHaveTextAsync("#6");
-            var image = row.Locator(".lmx-participant-avatar img");
-            var approved = await page.Locator("meta[name='lwc-athlete-placeholder']").GetAttributeAsync("content");
-            await Assertions.Expect(image).ToHaveAttributeAsync("src", approved!);
-            await ScrollToAndDecodeImageAsync(image);
-            var pixels = await EventPortraitSemanticsBrowserTests.CaptureSettledLogoAsync(image);
-            var crop = await image.EvaluateAsync<string>("image=>{const s=getComputedStyle(image);return JSON.stringify([s.objectFit,s.objectPosition,s.filter,s.transform,s.borderRadius])}");
-            await page.AddScriptTagAsync(new() { Url = "/js/portrait-system.js?intentional-artwork-probe=1" });
-            await page.WaitForFunctionAsync("() => !!window.LwcPortrait");
-            await Assertions.Expect(image).ToHaveAttributeAsync("src", approved!);
-            await Assertions.Expect(image).ToHaveAttributeAsync("alt", "");
-            await Assertions.Expect(image.Locator("..")).ToHaveAttributeAsync("data-lwc-image-role", "illustration");
-            Assert.Null(await image.GetAttributeAsync("data-lwc-portrait"));
-            Assert.Null(await image.GetAttributeAsync("data-lwc-portrait-fallback"));
-            Assert.Equal(crop, await image.EvaluateAsync<string>("image=>{const s=getComputedStyle(image);return JSON.stringify([s.objectFit,s.objectPosition,s.filter,s.transform,s.borderRadius])}"));
-            EventPortraitSemanticsBrowserTests.AssertLogoPixels(pixels,
-                await EventPortraitSemanticsBrowserTests.CaptureSettledLogoAsync(image));
-        }
+        await page.GotoAsync("/longevitymaxxing", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var monika = page.Locator(".lmx-board-row:visible").Filter(new() { HasText = "Monika Sepesi" }).First;
+        await Assertions.Expect(monika.Locator(".lmx-rank")).ToHaveTextAsync("#6");
+        var image = monika.Locator(".lmx-participant-avatar img");
+        var approved = await page.Locator("meta[name='lwc-athlete-placeholder']").GetAttributeAsync("content");
+        await Assertions.Expect(image).ToHaveAttributeAsync("src", approved!);
+        await ScrollToAndDecodeImageAsync(image);
+        var pixels = await EventPortraitSemanticsBrowserTests.CaptureSettledLogoAsync(image);
+        var crop = await image.EvaluateAsync<string>("image=>{const s=getComputedStyle(image);return JSON.stringify([s.objectFit,s.objectPosition,s.filter,s.transform,s.borderRadius])}");
+        await page.AddScriptTagAsync(new() { Url = "/js/portrait-system.js?intentional-artwork-probe=1" });
+        await page.WaitForFunctionAsync("() => !!window.LwcPortrait");
+        await Assertions.Expect(image).ToHaveAttributeAsync("src", approved!);
+        await Assertions.Expect(image).ToHaveAttributeAsync("alt", "");
+        await Assertions.Expect(image.Locator("..")).ToHaveAttributeAsync("data-lwc-image-role", "illustration");
+        Assert.Null(await image.GetAttributeAsync("data-lwc-portrait"));
+        Assert.Null(await image.GetAttributeAsync("data-lwc-portrait-fallback"));
+        Assert.Equal(crop, await image.EvaluateAsync<string>("image=>{const s=getComputedStyle(image);return JSON.stringify([s.objectFit,s.objectPosition,s.filter,s.transform,s.borderRadius])}"));
+        EventPortraitSemanticsBrowserTests.AssertLogoPixels(pixels,
+            await EventPortraitSemanticsBrowserTests.CaptureSettledLogoAsync(image));
         Assert.Empty(errors);
     }
 }

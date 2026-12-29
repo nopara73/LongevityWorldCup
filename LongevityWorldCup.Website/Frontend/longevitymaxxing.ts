@@ -4770,7 +4770,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const author = preview?.authorName || "";
         // Keep timestamps on the original link; metadata is shared by video ID.
         // YouTube's external thumbnails are keyed by ID, not local asset versions.
-        return `<a class="lmx-discussion-video${preview === undefined ? " is-loading" : ""}" data-youtube-video-id="${videoId}" href="${escAttr(url.href)}" target="_blank" rel="noopener noreferrer ugc" aria-label="${escAttr(youTubePreviewLabel(preview))}">
+        return `<a class="lmx-discussion-video${preview === undefined ? " is-loading" : ""}" data-youtube-video-id="${videoId}" tabindex="0" href="${escAttr(url.href)}" target="_blank" rel="noopener noreferrer ugc" aria-label="${escAttr(youTubePreviewLabel(preview))}">
             <span class="lmx-discussion-video-details"><span class="lmx-discussion-video-provider">YouTube<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><path d="M14 4h6v6M20 4l-9 9M10 4H4v16h16v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lmx-discussion-video-title">${esc(title)}</span><span class="lmx-discussion-video-author">${esc(author)}</span></span>
             <span class="lmx-discussion-video-media"><img src="https://i.ytimg.com/vi/${videoId}/hqdefault.jpg" alt="" width="480" height="360" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="lmx-discussion-video-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></span></a>`;
     }
@@ -4863,6 +4863,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         document.body.append(tooltip);
         let tooltipOwner: HTMLElement | null = null;
         let ownerInViewAt: number | null = null;
+        let pendingFocus: { min: number; max: number } | null = null;
         const hideTooltip = () => {
             tooltipResize.disconnect();
             tooltip.hidden = true;
@@ -4879,22 +4880,39 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const preferred = above >= topEdge ? above : bounds.bottom + 8;
             tooltip.style.left = `${Math.max(12, Math.min(bounds.left, document.documentElement.clientWidth - width - 12))}px`;
             tooltip.style.top = `${Math.max(topEdge, Math.min(preferred, bottomEdge - height))}px`;
+            return bounds;
         };
         // A font swap can resize the tooltip or move its anchor as the rest of
         // the page reflows after the viewport event.
         const tooltipResize = new ResizeObserver(placeTooltip);
+        const rememberTooltipScroll = () => {
+            // The focus scroll can arrive after a resize with the same scroll
+            // position but a different layout.
+            const y = window.scrollY;
+            if (!tooltipOwner || y === ownerInViewAt) return;
+            const bounds = tooltipOwner.getBoundingClientRect();
+            const focusScroll = pendingFocus && y > pendingFocus.min && y < pendingFocus.max;
+            pendingFocus = null;
+            ownerInViewAt = focusScroll || (bounds.top < innerHeight && bounds.bottom > 0) ? y : null;
+        };
         const showTooltip = (target: EventTarget | null) => {
             const owner = target instanceof Element ? target.closest<HTMLElement>("[data-discussion-exact-time]") : null;
             if (!owner) return;
             hideTooltip();
             tooltipOwner = owner;
-            ownerInViewAt = window.scrollY;
             tooltip.textContent = owner.dataset.discussionExactTime || "";
             owner.setAttribute("aria-describedby", tooltip.id);
             tooltip.hidden = false;
             tooltipResize.observe(tooltip);
             tooltipResize.observe(document.body);
-            placeTooltip();
+            // WebKit can focus an offscreen link before scrolling to it. If a
+            // resize intervenes, recognize that scroll in the original layout.
+            const bounds = placeTooltip();
+            const y = window.scrollY;
+            pendingFocus = bounds && document.activeElement === owner && (bounds.bottom <= 0 || bounds.top >= innerHeight)
+                ? { min: y + bounds.top - innerHeight, max: y + bounds.bottom }
+                : null;
+            ownerInViewAt = pendingFocus ? null : y;
         };
         document.addEventListener("mouseover", event => showTooltip(event.target));
         document.addEventListener("focusin", event => showTooltip(event.target));
@@ -4913,12 +4931,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             // Resize sees the new layout, where the date may already be off screen.
             // Preserve a visible date without undoing a deliberate scroll away.
             if (event.type === "scroll") {
-                // A scroll queued by focus can arrive after resize, with the
-                // same scroll position but a different layout.
-                if (window.scrollY !== ownerInViewAt) {
-                    const bounds = tooltipOwner.getBoundingClientRect();
-                    ownerInViewAt = bounds.top < innerHeight && bounds.bottom > 0 ? window.scrollY : null;
-                }
+                rememberTooltipScroll();
                 placeTooltip();
                 return;
             }
@@ -4927,6 +4940,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const owner = tooltipOwner;
             requestAnimationFrame(() => {
                 if (tooltipOwner !== owner || document.activeElement !== owner) return;
+                // A deliberate scroll may still be waiting to deliver its event.
+                rememberTooltipScroll();
                 if (ownerInViewAt !== null) owner.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
                 placeTooltip();
             });
@@ -6333,8 +6348,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             onLoad(loaded) {
                 const button = loaded.closest<HTMLButtonElement>('button.lmx-note-photo');
                 if (!button) return;
-                button.classList.remove('has-error');
-                button.setAttribute('aria-label', 'Open discussion photo');
+                if (button.classList.contains('has-error')) {
+                    button.classList.remove('has-error');
+                    button.setAttribute('aria-label', button.classList.contains('is-local-photo') ? `Preview ${button.title}` : 'Open discussion photo');
+                }
                 if (!loaded.naturalWidth) loaded.src = button.dataset.photoSrc || loaded.src;
             }
         });
@@ -7974,6 +7991,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         root.querySelectorAll<HTMLAnchorElement>("[data-youtube-video-id]").forEach(card => {
             if (card.dataset.previewWired) return;
             card.dataset.previewWired = "true";
+            // Firefox can stop at the first visible line while the play button is offscreen.
+            card.addEventListener("focus", () => requestAnimationFrame(() => {
+                if (card.matches(":focus-visible")) card.scrollIntoView({ block: "nearest", behavior: "instant" });
+            }));
             void hydrateYouTubePreview(card);
         });
         root.querySelectorAll<HTMLButtonElement>("[data-discussion-quick-reply], [data-discussion-fold], [data-discussion-replies-expand], [data-discussion-replies-collapse]").forEach(button => {
