@@ -1819,6 +1819,10 @@ export class ProofRedaction {
         const pressed = String(this.tool === 'move');
         if (this.moveButton.getAttribute('aria-pressed') !== pressed) this.moveButton.setAttribute('aria-pressed', pressed);
         this.undoButton.toggleAttribute('disabled', !page.undo.length);
+        // The pages an area went to save with this one, and say so here when they fail.
+        const others = this.reach?.(page) ?? [];
+        const failed = page.failed || others.some(other => other.failed);
+        const saving = page.revision !== page.savedRevision || others.some(other => other.revision !== other.savedRevision);
         const selected = page.areas[page.selected];
         this.deleteButton.hidden = !selected || !!this.gesture || !!this.pinch || moving;
         if (!this.deleteButton.hidden && selected) {
@@ -1837,7 +1841,7 @@ export class ProofRedaction {
             // The way to the other pages sits beside removal, lined up with it,
             // and never over the selection or its corner targets.
             let spot: [number, number] | undefined;
-            if (!this.deleteButton.hidden && this.reach?.(page).length) {
+            if (!this.deleteButton.hidden && others.length) {
                 const [left, top] = position;
                 const inside = ([l, t]: [number, number]) => l >= 8 && t >= 8 && l + 44 <= width - 8 && t + 44 <= height - 8;
                 const clear = ([l, t]: [number, number]) => l + 44 <= x - 22 || l >= right + 22 || t + 44 <= y - 22 || t >= bottom + 22;
@@ -1850,14 +1854,14 @@ export class ProofRedaction {
                 this.spreadButton.style.top = `${spot[1]}px`;
             }
         } else this.spreadButton.hidden = true;
-        this.retryButton.toggleAttribute('hidden', !page.failed);
-        this.element.dataset.saveState = page.failed ? 'failed' : page.revision !== page.savedRevision ? 'saving' : 'saved';
+        this.retryButton.toggleAttribute('hidden', !failed);
+        this.element.dataset.saveState = failed ? 'failed' : saving ? 'saving' : 'saved';
         this.element.setAttribute('aria-label', `Hide details on proof page${page.selected >= 0 ? `, area ${page.selected + 1} of ${page.areas.length} selected` : ''}`);
         const keyboard = this.element.matches(':focus-visible');
         // Do not reflow the page underneath an active finger or pointer.
         if (this.gesture || this.pinch) return;
-        const hint = page.failed ? 'Could not save. Retry to continue.'
-            : page.revision !== page.savedRevision ? 'Saving…' : page.selected >= 0
+        const hint = failed ? 'Could not save. Retry to continue.'
+            : saving ? 'Saving…' : page.selected >= 0
             ? keyboard ? 'Arrows: move · Shift: resize · Delete: remove' : 'Drag to adjust'
             : keyboard ? page.areas.length ? 'Enter: add · Page ↑ / ↓: select · Arrows: pan' : 'Enter: add area · Arrows: pan · + / −: zoom'
                 : moving ? 'Drag to move page' : 'Drag to hide';
@@ -2507,6 +2511,8 @@ class ProofReview {
 
     // The other pages of the same file at the same size: a header printed on
     // every page sits at the same place on each. Another file never shares it.
+    private spotsQueued = false;
+
     private documentPages(page: ProofEditPage): ProofEditPage[] {
         const file = (other: ProofEditPage) => other.draftPage?.keys.map(key => /^(.+):page:\d+$/.exec(key)?.[1]).find(Boolean);
         const own = file(page);
@@ -2787,7 +2793,11 @@ class ProofReview {
         // Disable progression synchronously, before the first encoder await.
         this.editingPending(true);
         if (!this.saveTask) this.render();
-        this.paintThumbnailSpots();
+        // One press can queue every page of a file: paint the strip once for all of them.
+        if (!this.spotsQueued) {
+            this.spotsQueued = true;
+            queueMicrotask(() => { this.spotsQueued = false; this.paintThumbnailSpots(); });
+        }
         void this.savePending();
     }
 
@@ -2796,8 +2806,12 @@ class ProofReview {
         this.pendingPages().forEach(page => page.failed = false);
         this.editor?.render();
         this.saveTask = Promise.resolve().then(async () => {
+            // Let the press that queued the pages paint before the first page encodes.
+            await new Promise(resolve => setTimeout(resolve));
             while (this.pendingPages().length) {
-                const batch = this.pendingPages().map(page => ({ page, source: page.current,
+                // A few pages at a time, so a whole file reached by one press
+                // never swaps every page into the grid in one long task.
+                const batch = this.pendingPages().slice(0, 6).map(page => ({ page, source: page.current,
                     revision: page.revision, areas: page.committedAreas.map(area => ({ ...area })) }));
                 try {
                     const replacements = new Map<string, string>();
