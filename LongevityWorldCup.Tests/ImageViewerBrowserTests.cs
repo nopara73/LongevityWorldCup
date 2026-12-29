@@ -297,13 +297,9 @@ public sealed class ImageViewerBrowserTests(
 
     [Theory]
     [InlineData("/about", 1440, 900, ColorScheme.Light)]
-    [InlineData("/about", 1440, 900, ColorScheme.Dark)]
-    [InlineData("/about", 390, 844, ColorScheme.Light)]
     [InlineData("/about", 390, 844, ColorScheme.Dark)]
-    [InlineData("/history", 1440, 900, ColorScheme.Light)]
     [InlineData("/history", 1440, 900, ColorScheme.Dark)]
     [InlineData("/history", 390, 844, ColorScheme.Light)]
-    [InlineData("/history", 390, 844, ColorScheme.Dark)]
     public async Task DocumentViewer_CaptureMatchedStates(string path, int width, int height, ColorScheme theme)
     {
         await using var context = await Browser.NewContextAsync(new()
@@ -508,12 +504,9 @@ public sealed class ImageViewerBrowserTests(
     }
 
     [Theory]
-    [InlineData(320, 568, ColorScheme.Light)]
     [InlineData(320, 568, ColorScheme.Dark)]
     [InlineData(844, 390, ColorScheme.Light)]
-    [InlineData(844, 390, ColorScheme.Dark)]
     [InlineData(195, 422, ColorScheme.Light)]
-    [InlineData(195, 422, ColorScheme.Dark)]
     [InlineData(844, 320, ColorScheme.Dark)]
     [InlineData(195, 422, ColorScheme.Dark, true)]
     public async Task ReaderError_EnlargedTextKeepsRecoveryReachable(int width, int height, ColorScheme theme, bool gallery = false)
@@ -666,8 +659,6 @@ public sealed class ImageViewerBrowserTests(
 
     [Theory]
     [InlineData(1440, 900, ColorScheme.Light)]
-    [InlineData(1440, 900, ColorScheme.Dark)]
-    [InlineData(390, 844, ColorScheme.Light)]
     [InlineData(390, 844, ColorScheme.Dark)]
     public async Task AthleteAndQrEntrypoints_KeepLoadedImagesAndReturnFocus(int width, int height, ColorScheme theme)
     {

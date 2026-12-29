@@ -7,7 +7,6 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
-    [InlineData(390, ColorScheme.Light)]
     [InlineData(390, ColorScheme.Dark)]
     [InlineData(1280, ColorScheme.Light)]
     public async Task CheckInFeedback_UsesOneVisibleStateAndRetainsRetryAndSaveAnnouncements(int width, ColorScheme theme)

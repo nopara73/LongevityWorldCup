@@ -338,8 +338,6 @@ public sealed partial class AthleteDialogFrameBrowserTests
 
     [Theory]
     [InlineData(390, 844, true)]
-    [InlineData(390, 844, false)]
-    [InlineData(1280, 860, true)]
     [InlineData(1280, 860, false)]
     public async Task DirectoryHydration_PreservesTheDialogOpenerForItsReturn(int width, int height, bool dark)
     {

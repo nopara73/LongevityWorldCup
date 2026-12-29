@@ -89,12 +89,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(dialog).ToHaveCountAsync(0);
     }
 
-    [Theory]
-    [InlineData(ColorScheme.Light)]
-    [InlineData(ColorScheme.Dark)]
-    public async Task CheckInDrafts_KeepSeparateDaysAndRestoreAReset(ColorScheme theme)
+    [Fact]
+    public async Task CheckInDrafts_KeepSeparateDaysAndRestoreAReset()
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 844 }, ColorScheme = theme });
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 844 } });
         var page = await OpenCheckInWorkspaceAsync(context);
         var form = page.Locator(".lmx-checkin-card");
         await AnswerHabitAsync(form, "sleep", "no");

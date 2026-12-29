@@ -62,17 +62,15 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(1440, ColorScheme.Light)]
-    [InlineData(1024, ColorScheme.Dark)]
-    [InlineData(600, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Dark)]
-    [InlineData(320, ColorScheme.Light)]
-    public async Task LandingBoard_SignedOutHabitTilesCarryTheirOwnDailyQuestion(int width, ColorScheme theme)
+    [InlineData(true, ColorScheme.Dark)]
+    [InlineData(false, ColorScheme.Light)]
+    public async Task LandingBoard_SignedOutHabitTilesCarryTheirOwnDailyQuestion(bool mobile, ColorScheme theme)
     {
+        int[] widths = mobile ? [390, 320, 360, 414, 520, 600] : [1440, 768, 1024];
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = theme,
-            IsMobile = width <= 600, HasTouch = width <= 600
+            ViewportSize = new() { Width = widths[0], Height = 844 }, ColorScheme = theme,
+            IsMobile = mobile, HasTouch = mobile, ReducedMotion = ReducedMotion.Reduce
         });
         await context.RouteAsync("**/api/longevitymaxxing/state",
             route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildPublicState())));
@@ -80,7 +78,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await NavigateAndSettleAsync(page, "/longevitymaxxing");
         await Assertions.Expect(page.Locator(".lmx-page")).ToHaveAttributeAsync("aria-busy", "false");
 
-        // The four habits are named once: the separate question list stays hidden signed out.
+        await Assertions.Expect(page.Locator("#lmxHabitGrid")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#lmxQuestionPreview")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#lmxHabitGrid .lmx-habit-question")).ToHaveTextAsync(new[]
         {
@@ -90,11 +88,34 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             "Were your vices under control yesterday?"
         });
 
-        var problems = await page.Locator("#lmxHabitGrid").EvaluateAsync<string[]>("""
+        var grid = page.Locator("#lmxHabitGrid");
+        foreach (var textPercent in new[] { 100, 200 })
+        {
+            await page.EvaluateAsync("percent => document.documentElement.style.fontSize = `${percent}%`", textPercent);
+            foreach (var width in widths)
+            {
+                await page.SetViewportSizeAsync(width, 844);
+                await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+                if (textPercent == 100) await AssertHabitQuestionsAsync(grid, width);
+                await AssertHabitLabelsAsync(grid, width, textPercent);
+            }
+        }
+    }
+
+    private static async Task AssertHabitQuestionsAsync(ILocator grid, int width)
+    {
+        var problems = await grid.EvaluateAsync<string[]>("""
             grid => {
                 const problems = [];
                 const actual = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
                 if (actual !== 2) problems.push(`${actual} habit columns`);
+                const heading = document.getElementById('lmxHabitHeading');
+                const strip = document.getElementById('lmxLifeStrip');
+                const rect = grid.getBoundingClientRect();
+                const title = heading.getBoundingClientRect();
+                if (Math.abs(title.left - rect.left) > 1 || Math.abs(title.right - rect.right) > 1
+                    || Math.abs(strip.getBoundingClientRect().left - rect.left) > 1)
+                    problems.push('habit grid does not align with the heading and life strip');
                 for (const card of grid.querySelectorAll('.lmx-habit-card')) {
                     const box = card.getBoundingClientRect();
                     const name = card.querySelector('span').getBoundingClientRect();
@@ -108,11 +129,43 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 }
                 if (innerWidth === 390 && document.querySelector('#lmxSignupTab').getBoundingClientRect().bottom > innerHeight)
                     problems.push('sign up tab is below the fold');
-                if (document.documentElement.scrollWidth > innerWidth) problems.push('page overflows');
                 return problems;
             }
             """);
-        Assert.True(problems.Length == 0, $"{width}px / {theme}: {string.Join("; ", problems)}");
+        Assert.True(problems.Length == 0, $"{width}px: {string.Join("; ", problems)}");
+    }
+
+    private static async Task AssertHabitLabelsAsync(ILocator grid, int width, int textPercent)
+    {
+        var problems = await grid.EvaluateAsync<string[]>("""
+            (grid, percent) => {
+                const problems = [];
+                const cards = [...grid.querySelectorAll('.lmx-habit-card')];
+                if (cards.length !== 4) problems.push('missing habit cards');
+                const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+                if (percent === 200 && innerWidth <= 520 && columns !== 1) problems.push('enlarged phone grid needs one column');
+                for (const card of cards) {
+                    const label = card.querySelector('span');
+                    const box = card.getBoundingClientRect();
+                    const range = document.createRange();
+                    range.selectNodeContents(label);
+                    for (const rect of range.getClientRects()) {
+                        if (rect.left < box.left - 1 || rect.right > box.right + 1 || rect.top < box.top - 1 || rect.bottom > box.bottom + 1)
+                            problems.push(label.textContent + ': clipped label');
+                    }
+                    for (const word of label.firstChild.textContent.matchAll(/\S+/g)) {
+                        range.setStart(label.firstChild, word.index);
+                        range.setEnd(label.firstChild, word.index + word[0].length);
+                        if (range.getClientRects().length > 1) problems.push(word[0] + ': broken word');
+                    }
+                    if (parseFloat(getComputedStyle(label).fontSize) < 14 * percent / 100 - .1)
+                        problems.push(label.textContent + ': text did not enlarge');
+                }
+                if (document.documentElement.scrollWidth > innerWidth) problems.push('page overflows');
+                return problems;
+            }
+            """, textPercent);
+        Assert.True(problems.Length == 0, $"{width}px / {textPercent}%: {string.Join("; ", problems)}");
     }
 
     [Theory]

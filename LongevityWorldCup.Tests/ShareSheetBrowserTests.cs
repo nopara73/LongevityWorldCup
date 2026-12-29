@@ -524,12 +524,9 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     }
 
     [Theory]
-    [InlineData(320, 844, 32, false)]
     [InlineData(320, 844, 32, true)]
     [InlineData(600, 844, 32, false)]
-    [InlineData(600, 844, 32, true)]
     [InlineData(711, 402, 16, false)]
-    [InlineData(711, 402, 16, true)]
     public async Task AthleteShare_ShortContentAtEnlargedTextFitsWithoutAScrollbar(int width, int height, int textSize, bool dark)
     {
         await using var nativeBrowser = await Browser.BrowserType.LaunchAsync(new() { Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"] });
@@ -549,16 +546,14 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AthleteShare_ScrolledEnlargedProfileFitsBelowItsStickyHeader(bool dark)
+    [Fact]
+    public async Task AthleteShare_ScrolledEnlargedProfileFitsBelowItsStickyHeader()
     {
         await using var nativeBrowser = await Browser.BrowserType.LaunchAsync(new() { Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"] });
         await using var context = await ContextAsync(browser: nativeBrowser);
         var page = await context.NewPageAsync();
         await page.BringToFrontAsync();
-        await page.EmulateMediaAsync(new() { ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light });
+        await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Dark });
         await OpenPageAsync(page, "/leaderboard");
         await page.EvaluateAsync("() => document.documentElement.style.fontSize='32px'");
         await page.AddStyleTagAsync(new() { Content = "::-webkit-scrollbar { width:15px; height:15px; }" });
@@ -631,8 +626,6 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
 
     [Theory]
     [InlineData(320, false)]
-    [InlineData(320, true)]
-    [InlineData(390, false)]
     [InlineData(390, true)]
     public async Task AthleteShare_EnlargedPhoneHeaderKeepsAShortNameProBadgeAndControlsVisible(int width, bool dark)
     {

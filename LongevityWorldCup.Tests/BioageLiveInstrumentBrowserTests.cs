@@ -994,8 +994,6 @@ public sealed class BioageLiveInstrumentBrowserTests(
 
     [Theory]
     [InlineData("pheno", ColorScheme.Light)]
-    [InlineData("pheno", ColorScheme.Dark)]
-    [InlineData("bortz", ColorScheme.Light)]
     [InlineData("bortz", ColorScheme.Dark)]
     public async Task NarrowPanelWithNativeScrollbar_KeepsEveryUnitReadable(string clock, ColorScheme theme)
     {

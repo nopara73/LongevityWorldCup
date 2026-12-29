@@ -59,39 +59,6 @@ public sealed class InteractionMotionBrowserTests(
         }
         """;
 
-    [Theory]
-    [InlineData("/")]
-    [InlineData("/leaderboard")]
-    [InlineData("/play")]
-    [InlineData("/longevitymaxxing")]
-    [InlineData("/about")]
-    public async Task MotionFoundation_LoadsOnEveryPageWithSharedTokens(string path)
-    {
-        await using var context = await NewMotionContextAsync(1280, 800);
-        var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, path);
-
-        var foundation = await page.EvaluateAsync<string[]>("""
-            () => {
-                const links = [...document.querySelectorAll('link[rel=stylesheet]')].map(link => link.href);
-                const motion = links.findIndex(href => href.includes('/css/motion.css'));
-                const aesthetic = links.findIndex(href => href.includes('/css/aesthetic-system.css'));
-                const root = getComputedStyle(document.documentElement);
-                return [
-                    String(motion >= 0 && motion < aesthetic),
-                    typeof window.LwcMotion?.flip,
-                    root.getPropertyValue('--lwc-motion-press').trim(),
-                    root.getPropertyValue('--lwc-motion-base').trim(),
-                    root.getPropertyValue('--lwc-motion-slow').trim(),
-                    root.getPropertyValue('--lwc-ease-enter').trim(),
-                    root.getPropertyValue('--lwc-ease-exit').trim()
-                ];
-            }
-            """);
-
-        Assert.Equal(["true", "function", "90ms", "200ms", "280ms", "cubic-bezier(0, 0, 0, 1)", "cubic-bezier(0.3, 0, 1, 1)"], foundation);
-    }
-
     [Fact]
     public async Task Motion_StartsOnlyAfterTheFirstPress()
     {

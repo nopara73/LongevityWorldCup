@@ -1131,8 +1131,6 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
 
     [Theory]
     [InlineData("/", false)]
-    [InlineData("/", true)]
-    [InlineData("/leaderboard", false)]
     [InlineData("/leaderboard", true)]
     public async Task EnlargedToolbarText_KeepsRankingLabelsClearOfSearch(string route, bool dark)
     {

@@ -114,8 +114,11 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
     {
         await using var staticContext = await NewContextAsync(Browser, App, new() { JavaScriptEnabled = false });
         var staticPage = await staticContext.NewPageAsync();
-        await staticPage.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await WaitForLocalStylesheetsAsync(staticPage);
+        // Chromium cannot poll requestAnimationFrame with scripts disabled. Wait for
+        // the load event, then report any local stylesheets that failed to load.
+        await staticPage.GotoAsync(path, new() { WaitUntil = WaitUntilState.Load });
+        Assert.Empty(await staticPage.Locator("link[rel=stylesheet]").EvaluateAllAsync<string[]>(
+            "links => links.filter(link => new URL(link.href).origin === location.origin && !link.sheet).map(link => link.href)"));
         var initial = await ReadRows(staticPage);
         await Assertions.Expect(staticPage.Locator(".leaderboard table tbody")).ToHaveAttributeAsync("data-server-rendered", "true");
         if (!path.Contains("crowd")) Assert.NotEmpty(initial);
