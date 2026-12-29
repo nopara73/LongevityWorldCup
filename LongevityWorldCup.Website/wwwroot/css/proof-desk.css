@@ -345,11 +345,6 @@
     }
 }
 
-/* Leave room for the focus ring when tabbing into inline actions. */
-.proof-upload-main > .proof-upload-final-actions > .option-button {
-    scroll-margin-block: 0.5rem;
-}
-
 /* On narrow screens give enlarged labels the space beside their icons. */
 @media (max-width: 768px) {
     .proof-upload-main .proof-upload-final-actions > .option-button.flow-action {
