@@ -32,6 +32,9 @@ concurrency:
 
 env:
   TEST_SHARDS: 10
+  # Let checkout retry when a Git transfer stays below 1 KiB/s for 90 seconds.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1024"
+  GIT_HTTP_LOW_SPEED_TIME: "90"
 
 jobs:
   prepare:
