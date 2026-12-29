@@ -2526,7 +2526,7 @@ public sealed class AestheticSystemBrowserTests(
             }
             else Assert.Equal("em", condition.Unit);
             Assert.Contains(condition.Name, new[] { "league-filters", "league-status", "podium", "home-standings", "athlete-stats", "athlete-proofs", "athlete-results", "athlete-header", "finder", "leaderboard" });
-            var desktop = condition.Name == "league-filters" || condition.Name == "podium" && condition.Value is 32 or 50;
+            var desktop = condition.Name == "league-filters" || condition.Name == "podium" && condition.Value == 32;
             var railLayout = condition.Name == "leaderboard" && condition.Value is 16 or 20;
             var route = condition.Name is "podium" or "home-standings" ? "/"
                 : railLayout ? "/leaderboard"
@@ -2659,8 +2659,7 @@ public sealed class AestheticSystemBrowserTests(
                             applied = arg.Value === 17 ? identity.top >= portrait.bottom - 1
                                 : identity.left >= portrait.right && score.top >= identity.bottom - 1
                                     && Math.abs(score.left - identity.left) < 1 && score.height >= 44;
-                        } else if (arg.Value === 50) applied = getComputedStyle(probe.querySelector('.podium-flag-link .lwc-flag-tile + span')).display === 'none';
-                        else if (arg.Value === 32) applied = Math.abs(probe.querySelector('.podium-item.first').getBoundingClientRect().width - probe.getBoundingClientRect().width) <= 2;
+                        } else if (arg.Value === 32) applied = Math.abs(probe.querySelector('.podium-item.first').getBoundingClientRect().width - probe.getBoundingClientRect().width) <= 2;
                         else {
                             const card = probe.querySelector('.podium-item.first');
                             applied = card.querySelector('.name-row').getBoundingClientRect().top >= card.querySelector('.podium-portrait').getBoundingClientRect().bottom - 1;

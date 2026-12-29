@@ -213,7 +213,7 @@ interface Window {
         const railGrid = owner.closest(".event-pulse-rail .event-pulse-grid");
         const fitsAbove = above >= Math.max(topEdge, railGrid?.getBoundingClientRect().top ?? 0);
         const fitsBelow = bounds.bottom + gap + height <= bottomEdge;
-        // Prize amounts sit directly below the flag, profile and contact links.
+        // Prize amounts sit directly below the profile and contact links.
         const placeBelow = fitsBelow && (!fitsAbove || owner.matches(".podium-item-lower"));
         const top = Math.max(topEdge, Math.min(placeBelow ? bounds.bottom + gap : above, bottomEdge - height));
         // Remember the path into the tip without measuring during a pointer sweep.

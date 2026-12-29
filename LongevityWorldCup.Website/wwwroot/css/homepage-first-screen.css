@@ -239,18 +239,8 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
         background-image: var(--champion-light);
     }
 
-    html body main.homepage-main .podium-item.second::after {
-        content: "";
-        position: absolute;
-        inset: 0 0 0 auto;
+    html body main.homepage-main .podium-item.second {
         border-right: 1px solid var(--lwc-border);
-        pointer-events: none;
-    }
-
-    /* Make room for three 44px links per placing, right down to two 132px columns. */
-    html body main.homepage-main .podium-item:not(.first) .podium-link-row {
-        width: max-content;
-        max-width: calc(100% + 2 * var(--lwc-space-2));
     }
 }
 
@@ -282,7 +272,6 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
     /* The champion's row centres on the stage instead of hugging its left
        edge; the medal shares the portrait's cell so it follows the portrait. */
     html body main.homepage-main .podium-item.first {
-        --podium-portrait-size: clamp(84px, 100cqi - 132px - 3 * var(--lwc-space-4), 104px);
         grid-template-columns: minmax(var(--lwc-space-4), 1fr) var(--podium-portrait-size) var(--lwc-space-4) minmax(0, max-content) minmax(var(--lwc-space-4), 1fr);
         grid-template-areas:
             ". portrait . name ."
@@ -324,14 +313,12 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
         margin-block: 0;
     }
 
-    html body main.homepage-main .podium-item.second::after { content: none; }
-
     html body main.homepage-main .podium-item:not(:last-child) {
+        border-right: 0;
         border-bottom: 1px solid var(--lwc-border);
     }
 
     html body main.homepage-main .podium-item.first {
-        --podium-portrait-size: 104px;
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas: "portrait" "name" "score" "links" "prize";
         padding-inline: var(--lwc-space-3);
