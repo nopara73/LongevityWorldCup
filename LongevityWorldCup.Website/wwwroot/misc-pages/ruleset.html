@@ -1408,7 +1408,8 @@
             }
 
             .ruleset-faq-answer {
-                padding-inline: min(0.9rem, 16px);
+                --ruleset-answer-padding: min(0.9rem, 16px);
+                padding-inline: var(--ruleset-answer-padding);
             }
 
             .ruleset-faq.is-enhanced .ruleset-faq-toggle {
