@@ -133,9 +133,20 @@ public class XDailyPostJob : IJob
                 return;
             }
 
-            var sent = mediaIds is { Count: > 0 }
-                ? await _xEvents.TrySendAsync(msg, mediaIds)
-                : await _xEvents.TrySendEventAsync(type, text, id, visibleOnWebsite);
+            bool sent;
+            try
+            {
+                sent = mediaIds is { Count: > 0 }
+                    ? await _xEvents.TrySendAsync(msg, mediaIds)
+                    : await _xEvents.TrySendEventAsync(type, text, id, visibleOnWebsite);
+            }
+            catch (NonRetryableCustomEventDispatchException ex) when (claimedCustomEvent)
+            {
+                _logger.LogWarning(ex, "XDailyPostJob media upload failed permanently for custom event {Id}", id);
+                _events.HoldClaimedCustomEventForRepair(id, SocialPlatform.X);
+                return;
+            }
+
             if (!sent)
             {
                 if (claimedCustomEvent)

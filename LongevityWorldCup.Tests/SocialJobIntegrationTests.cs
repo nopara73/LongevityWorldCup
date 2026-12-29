@@ -1468,13 +1468,7 @@ public sealed class SocialJobIntegrationTests
             Assert.Empty(DonationRequests(fixture, other));
 
         repaired = true;
-        fixture.Database.Run(sqlite =>
-        {
-            using var command = sqlite.CreateCommand();
-            command.CommandText = $"UPDATE Events SET {platform}Processed = 0 WHERE Id = @id;";
-            command.Parameters.AddWithValue("@id", eventId);
-            Assert.Equal(1, command.ExecuteNonQuery());
-        });
+        fixture.ResetDelivery(eventId, platform);
         await fixture.Events.DispatchPendingEventsAsync();
         Assert.Equal((1, null), fixture.ReadPlatformState(eventId, platform));
         var sentRequestCount = DonationRequests(fixture, platform).Count;
@@ -1486,21 +1480,43 @@ public sealed class SocialJobIntegrationTests
     }
 
     [Fact]
-    public async Task ImmediateCustomDispatch_PermanentMediaFailureIsHeldWithoutClaimingSuccess()
+    public async Task CustomDispatch_PermanentMediaFailureIsHeldUntilResetAcrossSenders()
     {
+        var status = HttpStatusCode.Forbidden;
         using var fixture = SocialJobFixture.Create(seedLeaderboardAssets: true, responseOverride: _ =>
-            new HttpResponseMessage(HttpStatusCode.Forbidden)
+            new HttpResponseMessage(status)
             {
-                Content = new StringContent("""{"error":"Media permission rejected"}""")
+                Content = new StringContent("""{"error":"Media upload rejected"}""")
             });
         var eventId = fixture.InsertEvent(EventType.CustomEvent, "Image announcement\n\n" + new string('a', 300), DateTime.UtcNow,
             xProcessed: 0);
 
         await fixture.Events.DispatchPendingEventsAsync();
-        Assert.Equal((3, SocialEventSkipReason.PermanentDeliveryFailure.ToString()), fixture.ReadPlatformState(eventId, "X"));
-        Assert.Equal("/1.1/media/upload.json", Assert.Single(fixture.XRequests).RequestUri?.AbsolutePath);
+        await VerifyHeldAndResetAsync(1);
+
+        // Two temporary failures precede a permanent rejection in the daily job.
+        status = HttpStatusCode.ServiceUnavailable;
         await fixture.Events.DispatchPendingEventsAsync();
-        Assert.Single(fixture.XRequests);
+        await fixture.Events.DispatchPendingEventsAsync();
+        Assert.Equal(0, fixture.ReadPlatformState(eventId, "X").Processed);
+        status = HttpStatusCode.Forbidden;
+        await fixture.CreateXJob().Execute(TestJobExecutionContext.At(XDailyPostSlot()));
+        await VerifyHeldAndResetAsync(4);
+
+        // The old attempts cannot exhaust the repaired destination's retry budget.
+        status = HttpStatusCode.ServiceUnavailable;
+        await fixture.Events.DispatchPendingEventsAsync();
+        Assert.Equal(5, fixture.XRequests.Count);
+        Assert.Equal(0, fixture.ReadPlatformState(eventId, "X").Processed);
+        Assert.All(fixture.XRequests, request => Assert.Equal("/1.1/media/upload.json", request.RequestUri?.AbsolutePath));
+
+        async Task VerifyHeldAndResetAsync(int attempts)
+        {
+            Assert.Equal((3, nameof(SocialEventSkipReason.PermanentDeliveryFailure)), fixture.ReadPlatformState(eventId, "X"));
+            await fixture.Events.DispatchPendingEventsAsync();
+            Assert.Equal(attempts, fixture.XRequests.Count);
+            fixture.ResetDelivery(eventId, "X");
+        }
     }
 
     private static IJob DonationJob(SocialJobFixture fixture, string platform) => platform switch
@@ -1810,6 +1826,17 @@ public sealed class SocialJobIntegrationTests
             });
             Events.ReloadIntoCache();
             return id;
+        }
+
+        public void ResetDelivery(string id, string platform)
+        {
+            Database.Run(sqlite =>
+            {
+                using var command = sqlite.CreateCommand();
+                command.CommandText = $"UPDATE Events SET {platform}Processed = 0 WHERE Id = @id AND {platform}Processed = 3;";
+                command.Parameters.AddWithValue("@id", id);
+                Assert.Equal(1, command.ExecuteNonQuery());
+            });
         }
 
         public (int Processed, string? SkipReason) ReadPlatformState(string id, string platform)
