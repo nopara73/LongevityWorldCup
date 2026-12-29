@@ -152,7 +152,6 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
                 document.querySelector('#board').insertAdjacentHTML('beforeend', `
                     <button class="leaderboard-selection-chip">Search</button>
                     <button class="search-reason">Flag</button>
-                    <button class="lb-rail-tick">3</button>
                     <button class="show-all-athletes-btn">Show all athletes</button>`);
                 await paint();
                 return reads;
@@ -181,7 +180,6 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
 
                 const source = document.querySelector('tr');
                 const result = source.cloneNode(false);
-                result.dataset.rankedStripe = 'odd';
                 result.append(...source.cells);
                 document.querySelector('.leaderboard-search-results').append(result);
                 await paint();
@@ -352,7 +350,6 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
         var name = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible .athlete-name").Nth(1);
         await name.HoverAsync();
         await Expect(page.Locator("#leaderboard-peek")).ToBeVisibleAsync();
-        await Expect(page.Locator("tr.is-laned")).ToHaveCountAsync(1);
         await page.EvaluateAsync("""
             () => {
                 window.cancellations = 0;
@@ -361,7 +358,7 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
             """);
         await EnableTouchDuringAsync(page, """
             () => {
-                const name = document.querySelector('tr.is-laned .athlete-name');
+                const name = document.querySelector('#athleteLeaderboard tbody tr[data-athlete-name]:hover .athlete-name');
                 for (const type of ['pointerover', 'pointermove'])
                     name.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'mouse' }));
                 LwcTouch.refresh();
@@ -370,7 +367,6 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
         Assert.True(await page.EvaluateAsync<bool>("() => LwcTouch.isTouch()"));
         Assert.Equal(1, await page.EvaluateAsync<int>("() => window.cancellations"));
         await Expect(page.Locator("#leaderboard-peek")).ToBeHiddenAsync();
-        await Expect(page.Locator("tr.is-laned, .lb-lane.is-on")).ToHaveCountAsync(0);
     }
 
     [Fact]

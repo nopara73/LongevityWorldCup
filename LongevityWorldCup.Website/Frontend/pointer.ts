@@ -213,7 +213,7 @@ interface Window {
         const railGrid = owner.closest(".event-pulse-rail .event-pulse-grid");
         const fitsAbove = above >= Math.max(topEdge, railGrid?.getBoundingClientRect().top ?? 0);
         const fitsBelow = bounds.bottom + gap + height <= bottomEdge;
-        // Prize amounts sit directly below the flag, profile and contact links.
+        // Prize amounts sit directly below the profile and contact links.
         const placeBelow = fitsBelow && (!fitsAbove || owner.matches(".podium-item-lower"));
         const top = Math.max(topEdge, Math.min(placeBelow ? bounds.bottom + gap : above, bottomEdge - height));
         // Remember the path into the tip without measuring during a pointer sweep.
@@ -465,16 +465,9 @@ interface Window {
         ringFrame = 0;
     }
 
-    // A board row's name link covers its whole row, so its ring is the row's.
-    function ringShape(element: HTMLElement): HTMLElement {
-        if (root.classList.contains("lb-rows-unlinked") || !element.matches("a.athlete-name")) return element;
-        return element.closest<HTMLElement>(".leaderboard table tbody tr:is([data-athlete-name], .leaderboard-waiting-row)") ?? element;
-    }
-
     function measureRing(): boolean {
         if (!ringTarget || !ringTarget.isConnected) { hideRing(); return false; }
-        const shape = ringShape(ringTarget);
-        const rect = shape.getBoundingClientRect();
+        const rect = ringTarget.getBoundingClientRect();
         if (rect.width === 0 && rect.height === 0) { hideRing(); return false; }
         // Adjacent grid tracks can differ by a fraction of a physical pixel.
         // Give their rings the same size so gliding only changes position.
@@ -485,7 +478,7 @@ interface Window {
         if (key === lastRect) return false;
         lastRect = key;
         // A row draws its focus edge inside itself; the halo hugs it outside.
-        const offset = shape === ringTarget ? 3 : 0;
+        const offset = ringTarget.matches("tr[data-athlete-name], tr.leaderboard-waiting-row") ? 0 : 3;
         ring.style.setProperty("--lwc-ring-x", `${rect.left - offset}px`);
         ring.style.setProperty("--lwc-ring-y", `${rect.top - offset}px`);
         ring.style.setProperty("--lwc-ring-w", `${width + offset * 2}px`);
@@ -507,9 +500,9 @@ interface Window {
     }
 
     function radiusFor(element: HTMLElement): string {
+        if (element.matches("tr")) return "6px";
         const style = getComputedStyle(element);
         const radius = parseFloat(style.borderTopLeftRadius) || 0;
-        if (element.matches("tr")) return "6px";
         // A circle stays a circle; everything else gets a soft corner plus the gap.
         const rect = element.getBoundingClientRect();
         if (style.borderTopLeftRadius.endsWith("%") || radius >= Math.min(rect.width, rect.height) / 2 - 1) return "999px";
@@ -520,9 +513,12 @@ interface Window {
         if (!ring.isConnected) document.body.append(ring);
         const glide = ringTarget !== null && ring.classList.contains("is-on") && !reduced.matches;
         ring.classList.toggle("is-gliding", glide);
-        ringTarget = element;
+        // Follow the box the link covers, including a whole Hall of fame placing.
+        const row = element.matches("a.athlete-name") && !root.classList.contains("lb-rows-unlinked")
+            ? element.closest<HTMLElement>(".leaderboard table tbody tr:is([data-athlete-name], .leaderboard-waiting-row)") : null;
+        ringTarget = row ?? element.closest<HTMLElement>(".archive-table td[data-place]") ?? element;
         lastRect = "";
-        ring.style.setProperty("--lwc-ring-radius", radiusFor(ringShape(element)));
+        ring.style.setProperty("--lwc-ring-radius", radiusFor(ringTarget));
         ring.hidden = false;
         if (!glide) {
             // Appear in place: no travel from wherever the ring last rested.
@@ -607,7 +603,6 @@ interface Window {
         "#athleteLeaderboard > table > tbody",
         ".leaderboard table tbody",
         ".events-board table tbody",
-        ".archive-table tbody",
         ".flag-leaderboard tbody",
         "[data-lwc-arrows='rows']",
     ].join(", ");
@@ -619,6 +614,7 @@ interface Window {
         ".site-menu nav",
         ".footer-links",
         ".podium",
+        ".archive-table tbody",
         ".lmx-tabs",
         "[data-lwc-arrows='line']",
     ].join(", ");
@@ -681,7 +677,7 @@ interface Window {
             const scroller = next.closest<HTMLElement>("[data-lwc-scroller], .view-switcher-chips, .leaderboard-selection-chips, .table-wrapper, .archive-table-wrapper");
             if (scroller) next.scrollIntoView({ block: "nearest", inline: "nearest", behavior });
         }
-        if (row && !reduced.matches) {
+        if (row && !reduced.matches && !row.closest(".archive-table")) {
             window.clearTimeout(arrivals.get(row));
             row.classList.add("lwc-key-arrive");
             arrivals.set(row, window.setTimeout(() => {
@@ -768,7 +764,9 @@ interface Window {
         const items = focusablesIn(list).filter(item => item.closest(lineLists) === list);
         const index = items.indexOf(current);
         if (index < 0) return false;
-        const vertical = list.matches("[role='menu'], .site-menu nav, [aria-orientation='vertical']");
+        // The Hall of fame keeps its table markup when its placings stack.
+        const vertical = list.matches("[role='menu'], .site-menu nav, [aria-orientation='vertical']")
+            || (list.matches(".archive-table tbody") && getComputedStyle(list).display === "block");
         const forward = vertical ? "ArrowDown" : "ArrowRight";
         const backward = vertical ? "ArrowUp" : "ArrowLeft";
         let target = index;

@@ -25,7 +25,7 @@
 
     :where(body) :is(
         .section-container, .events-board, .leaderboard,
-        .archive-table-wrapper, .archive-mobile-card,
+        .archive-table-wrapper,
         .documentation-document, .documentation-nav,
         .track-card, .play-track-card, .convergence-form,
         .form-container, .bioage-form-container, .filter-section,

@@ -109,8 +109,6 @@
         .flow-action,
         .lmx-button,
         .copy-btn,
-        .leaderboard-order-toggle,
-        label.view-badge,
         [data-lwc-hover="control"]
     ):not(:disabled, [aria-disabled="true"], :active):hover {
         translate: 0 var(--lwc-hover-lift-control);
@@ -149,7 +147,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    :root :is(.proof-page-card, .lmx-habit-card, [data-lwc-hover="card"], .option-button, .flow-action, .lmx-button, label.view-badge):hover {
+    :root :is(.proof-page-card, .lmx-habit-card, [data-lwc-hover="card"], .option-button, .flow-action, .lmx-button):hover {
         translate: none;
     }
 }
@@ -311,7 +309,7 @@
 }
 
 /* Keyboard visitors see the row they are in even when the pointer is elsewhere. */
-:root :is(.leaderboard, .events-board, .archive-table) tbody tr[data-lwc-keyboard-row]:focus-within > td {
+:root :is(.leaderboard, .events-board) tbody tr[data-lwc-keyboard-row]:focus-within > td {
     background-color: var(--lwc-hover-tint);
 }
 

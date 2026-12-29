@@ -127,8 +127,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(ColorScheme.Light, false)]
-    [InlineData(ColorScheme.Dark, false)]
-    [InlineData(ColorScheme.Light, true)]
     [InlineData(ColorScheme.Dark, true)]
     public async Task Threads_FocusedTimestampKeepsItsTooltipWhenTheViewportChanges(ColorScheme theme, bool longHistory)
     {

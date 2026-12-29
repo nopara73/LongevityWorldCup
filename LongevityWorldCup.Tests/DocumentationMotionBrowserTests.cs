@@ -96,18 +96,18 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
     }
 
     [Fact]
-    public async Task MotionPreferenceChange_SettlesFoldsAndRevealsPermanently()
+    public async Task MotionPreferenceChange_SettlesFoldsAndPreservesTheClosedRule()
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/ruleset");
         await page.Locator(".ruleset-rule-toggle").First.ClickAsync();
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-        await page.WaitForFunctionAsync("() => !document.querySelector('.documentation-reveal:not(.is-revealed)')");
+        await WaitForFoldsAsync(page);
         Assert.Equal("until-found", await page.Locator(".ruleset-rule-body").First.GetAttributeAsync("hidden"));
         Assert.Equal(0, await page.EvaluateAsync<int>("document.getAnimations().filter(a => a.id === 'documentation-fold').length"));
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
-        Assert.Equal(0, await page.Locator(".documentation-reveal:not(.is-revealed)").CountAsync());
+        Assert.Equal("until-found", await page.Locator(".ruleset-rule-body").First.GetAttributeAsync("hidden"));
     }
 
     [Fact]
@@ -196,20 +196,22 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
     }
 
     [Fact]
-    public async Task RestoredScroll_RevealsTheReadingPositionWithoutAnEntrance()
+    public async Task History_DatesAndStandingsAreVisibleBeforeScrollAndOnRestore()
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/history");
-        var hidden = await page.EvaluateAsync<int>("""
+        var results = page.Locator(".documentation-timeline-heading, .documentation-standings, .documentation-standings tbody tr");
+        Task<bool> VisibleAsync() => results.EvaluateAllAsync<bool>(
+            "elements => elements.length > 0 && elements.every(e => getComputedStyle(e).opacity === '1')");
+        Assert.True(await VisibleAsync());
+        await page.EvaluateAsync("""
             () => {
                 scrollTo({ top: document.body.scrollHeight / 2, behavior: 'instant' });
                 dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-                return [...document.querySelectorAll('.documentation-reveal:not(.is-revealed)')]
-                    .filter(e => e.getBoundingClientRect().top < innerHeight).length;
             }
             """);
-        Assert.Equal(0, hidden);
+        Assert.True(await VisibleAsync());
     }
 
     [Fact]

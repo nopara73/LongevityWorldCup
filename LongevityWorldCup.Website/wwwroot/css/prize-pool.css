@@ -2,14 +2,9 @@
    address as one ticket (QR, a tear, and the address stub), beside the
    yearly newsletter. Loaded after homepage.css. Colours: the pool's existing
    orange/amber fill plus shared tokens.
-   Both columns share the card's 20px inset.
-   homepage.js drives the motion: the fill and figure count what is new since
-   this browser last saw the meter, copy stamps the ticket, and a subscription
-   sends the plane. */
+   Both columns share the card's 20px inset. */
 
 html body main.homepage-main #contribute {
-    --pool-orange: #f7931a;
-    --pool-amber: #ffc107;
     --pool-pad: 20px;
     --pool-qr: 128px;
 }
@@ -57,19 +52,7 @@ html body main.homepage-main #contribute .contribute-panel {
     }
 }
 
-/* ---------- Meter ----------
-   The figure stands on its track like the Rejuvenation Olympics chase: a notch
-   marks where the pool has reached, pointing lights the distance still to
-   run, and the trophy at the goal end answers by lifting. In the wide layout
-   the title holds the top edge and the figure, track and goal hold the bottom,
-   level with the ticket's stub, so the column never floats. */
-
-@property --pool-gap {
-    syntax: "<color>";
-    inherits: false;
-    initial-value: transparent;
-}
-
+/* Prize amount, track and goal. */
 html body main.homepage-main #contribute .btc-status {
     grid-template-rows: auto minmax(0, 1fr) auto auto;
     align-self: stretch;
@@ -90,23 +73,6 @@ html body main.homepage-main #contribute .btc-status-value {
     letter-spacing: -0.02em;
     line-height: 1;
     font-variant-numeric: tabular-nums;
-}
-
-/* Generated content is decorative; selection and assistive technology retain
-   the confirmed amount throughout the count. The count's states are attributes:
-   on this page every class change restyles the whole document. */
-@supports (content: attr(data-pool-count) / "") {
-    html body main.homepage-main #contribute #current-btc[data-pool-count] {
-        position: relative;
-        color: transparent;
-    }
-
-    html body main.homepage-main #contribute #current-btc[data-pool-count]::after {
-        content: attr(data-pool-count) / "";
-        position: absolute;
-        inset: 0;
-        color: var(--lwc-ink);
-    }
 }
 
 html body main.homepage-main #contribute .btc-status-unit {
@@ -139,67 +105,12 @@ html body main.homepage-main #contribute .btc-status-meter {
 }
 
 html body main.homepage-main #contribute .btc-status-track {
-    position: relative;
     flex: 1 1 auto;
     height: 0.75rem;
-    overflow: visible;
     border-radius: var(--lwc-radius-pill);
-    background:
-        linear-gradient(90deg,
-            transparent 0 calc(var(--pool-fill, 0) * 100%),
-            var(--pool-gap) calc(var(--pool-fill, 0) * 100%)),
-        color-mix(in srgb, var(--lwc-muted) 16%, transparent);
-    transition: --pool-gap 200ms var(--lwc-ease, ease);
+    background: color-mix(in srgb, var(--lwc-muted) 16%, transparent);
 }
 
-html body main.homepage-main #contribute .btc-status-fill,
-html body main.homepage-main.home-scoreboard-live #contribute .btc-status-fill {
-    position: relative;
-    min-width: 0;
-    width: 0;
-    max-width: 100%;
-    overflow: hidden;
-    border-radius: inherit;
-    background: linear-gradient(90deg, var(--pool-orange), var(--pool-amber));
-    /* homepage.js owns the fill; the older scroll-linked fill stays off. */
-    animation: none;
-    transform: none;
-    transition: none;
-}
-
-/* One sheen crosses the fill after it lands. */
-html body main.homepage-main #contribute .btc-status-fill::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(100deg, transparent 25%, rgba(255, 255, 255, 0.5) 50%, transparent 75%);
-    transform: translateX(-120%);
-}
-
-html body main.homepage-main #contribute .btc-status.is-landed .btc-status-fill::before {
-    animation: pool-sheen 800ms var(--lwc-ease, ease) both;
-}
-
-/* The notch stands where the pool has reached; it rises once a count lands. */
-html body main.homepage-main #contribute .btc-status-track[aria-valuenow]::after {
-    content: "";
-    position: absolute;
-    top: -5px;
-    bottom: -5px;
-    left: calc(var(--pool-fill, 0) * 100% - 1px);
-    width: 2px;
-    border-radius: 2px;
-    background: var(--pool-orange);
-    transition: opacity 240ms var(--lwc-ease, ease), transform 320ms var(--lwc-ease-pop, var(--lwc-ease, ease));
-}
-
-html body main.homepage-main #contribute .btc-status:is([data-pool-waiting], .is-counting) .btc-status-track::after {
-    opacity: 0;
-    transform: scaleY(0);
-    transition: none;
-}
-
-/* The goal end of the track: a trophy that answers when the fill lands. */
 html body main.homepage-main #contribute .btc-status-post {
     display: grid;
     flex: none;
@@ -210,11 +121,6 @@ html body main.homepage-main #contribute .btc-status-post {
     background: color-mix(in srgb, var(--lwc-gold) 18%, var(--lwc-surface));
     color: color-mix(in srgb, var(--lwc-gold) 65%, var(--lwc-ink));
     font-size: 0.95rem;
-    transition: translate 220ms var(--lwc-ease, ease), box-shadow 220ms var(--lwc-ease, ease);
-}
-
-html body main.homepage-main #contribute .btc-status.is-landed .btc-status-post {
-    animation: pool-post 420ms var(--lwc-ease, ease) 120ms both;
 }
 
 /* The goal sits under the trophy it names. */
@@ -222,31 +128,6 @@ html body main.homepage-main #contribute .btc-status-goal {
     justify-self: end;
     margin: calc(-1 * var(--lwc-space-1, 0.25rem)) 0 0;
     font-variant-numeric: tabular-nums;
-}
-
-/* Pointing at the meter lights the distance still to run. */
-@media (hover: hover) and (pointer: fine) {
-    html body main.homepage-main #contribute .btc-status:not([data-pool-waiting], .is-counting):hover .btc-status-track[aria-valuenow] {
-        --pool-gap: color-mix(in srgb, var(--pool-amber) 30%, transparent);
-    }
-
-    html body main.homepage-main #contribute .btc-status:not([data-pool-waiting], .is-counting):hover .btc-status-track[aria-valuenow]::after {
-        transform: scaleY(1.35);
-    }
-
-    html body main.homepage-main #contribute .btc-status:not([data-pool-waiting], .is-counting):hover:has(.btc-status-track[aria-valuenow]) .btc-status-post {
-        translate: 0 -3px;
-        box-shadow: 0 6px 14px -6px var(--lwc-gold);
-    }
-}
-
-/* A press shows it on touch, and a count that lands lights it once. */
-html body main.homepage-main #contribute .btc-status:not([data-pool-waiting], .is-counting):active .btc-status-track[aria-valuenow] {
-    --pool-gap: color-mix(in srgb, var(--pool-amber) 30%, transparent);
-}
-
-html body main.homepage-main #contribute .btc-status.is-landed .btc-status-track {
-    animation: pool-gap 1400ms var(--lwc-ease, ease) 200ms;
 }
 
 /* ---------- Ticket: QR above the tear, address stub below ---------- */
@@ -476,20 +357,6 @@ html body main.homepage-main #newsletter #newsletter-form.is-sent .shared-email-
 
 /* ---------- Motion ---------- */
 
-@keyframes pool-gap {
-    35% { --pool-gap: color-mix(in srgb, var(--pool-amber) 30%, transparent); }
-}
-
-@keyframes pool-sheen {
-    from { transform: translateX(-120%); }
-    to { transform: translateX(120%); }
-}
-
-@keyframes pool-post {
-    0%, 100% { scale: 1; }
-    50% { scale: 1.15; }
-}
-
 @keyframes pool-stamp {
     from { transform: scale(0.5); opacity: 0; }
     to { transform: scale(1); opacity: 1; }
@@ -503,16 +370,12 @@ html body main.homepage-main #newsletter #newsletter-form.is-sent .shared-email-
 }
 
 @media (prefers-reduced-motion: reduce) {
-    html body main.homepage-main #contribute .btc-status.is-landed .btc-status-fill::before,
-    html body main.homepage-main #contribute .btc-status.is-landed .btc-status-track,
-    html body main.homepage-main #contribute .btc-status.is-landed .btc-status-post,
     html body main.homepage-main #contribute .btc-ticket .btc-address.is-copied .copy-btn i,
     html body main.homepage-main #newsletter #newsletter-form.is-sent .shared-email-button i {
         animation: none;
     }
 
-    html body main.homepage-main #contribute :is(.btc-status-track, .btc-status-post, .btc-ticket-card, .btc-ticket-tear, .btc-address),
-    html body main.homepage-main #contribute .btc-status-track::after,
+    html body main.homepage-main #contribute :is(.btc-ticket-card, .btc-ticket-tear, .btc-address),
     html body main.homepage-main #contribute .btc-ticket-tear::before,
     html body main.homepage-main #contribute .btc-ticket-tear::after {
         transition: none;

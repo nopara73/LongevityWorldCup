@@ -40,6 +40,8 @@ jobs:
     timeout-minutes: 20
     outputs:
       sdk: ${{ steps.repo_sdk.outputs.version }}
+      test-slots: ${{ env.TEST_SHARDS }}
+      thumbnail-key: ${{ steps.test_plan.outputs.thumbnail-key }}
       matrix: ${{ steps.test_plan.outputs.matrix }}
       build-artifact: ${{ steps.upload_build.outputs.artifact-id }}
       plan-artifact: ${{ steps.upload_plan.outputs.artifact-id }}
@@ -114,6 +116,217 @@ jobs:
         -p:WarningsAsErrors=NU1900%3BNU1901%3BNU1902%3BNU1903%3BNU1904%3BNU1905
     - name: Build
       run: dotnet build --no-restore -p:BuildFrontend=false
+    - name: Restore measured test durations
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/lwc-ci-timings.json
+        key: ci-test-timings-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: ci-test-timings-${{ runner.os }}-
+    - name: Validate optional timing seed
+      if: github.event_name == 'workflow_dispatch' && inputs.timing_seed_run != ''
+      env:
+        TIMING_SEED_RUN: ${{ inputs.timing_seed_run }}
+      run: '[[ "$TIMING_SEED_RUN" =~ ^[1-9][0-9]*$ ]]'
+    - name: Read seed discovery plan
+      if: github.event_name == 'workflow_dispatch' && inputs.timing_seed_run != ''
+      uses: actions/download-artifact@v8
+      with:
+        pattern: ci-build*
+        path: ${{ runner.temp }}/ci-seed-build
+        run-id: ${{ inputs.timing_seed_run }}
+        github-token: ${{ github.token }}
+    - name: Read seed test reports
+      if: github.event_name == 'workflow_dispatch' && inputs.timing_seed_run != ''
+      uses: actions/download-artifact@v8
+      with:
+        pattern: test-results-*
+        path: ${{ runner.temp }}/ci-seed-results
+        run-id: ${{ inputs.timing_seed_run }}
+        github-token: ${{ github.token }}
+    - name: Validate complete seed reports and use their measured durations
+      if: github.event_name == 'workflow_dispatch' && inputs.timing_seed_run != ''
+      run: |
+        python3 .github/scripts/ci_tests.py extract-seed-plan \
+          --builds "$RUNNER_TEMP/ci-seed-build" --output "$RUNNER_TEMP/ci-seed-plan/plan.json"
+        python3 .github/scripts/ci_tests.py aggregate \
+          --plan "$RUNNER_TEMP/ci-seed-plan/plan.json" \
+          --results "$RUNNER_TEMP/ci-seed-results" --output "$RUNNER_TEMP/ci-seed-report"
+        cp "$RUNNER_TEMP/ci-seed-report/timings.json" "$RUNNER_TEMP/lwc-ci-timings.json"
+    - name: Discover and balance the complete suite
+      id: test_plan
+      shell: bash
+      run: |
+        mkdir -p .artifacts/ci-tests
+        assembly=LongevityWorldCup.Tests/bin/Debug/net10.0/LongevityWorldCup.Tests.dll
+        dotnet vstest "$assembly" \
+          /ListFullyQualifiedTests /ListTestsTargetPath:.artifacts/ci-tests/discovered.txt
+        pwsh -NoProfile -File .github/scripts/get-test-collections.ps1 "$assembly" > "$RUNNER_TEMP/lwc-ci-collections.json"
+        python3 .github/scripts/ci_tests.py plan \
+          --discovery .artifacts/ci-tests/discovered.txt \
+          --collections "$RUNNER_TEMP/lwc-ci-collections.json" \
+          --timings "$RUNNER_TEMP/lwc-ci-timings.json" \
+          --output .artifacts/ci-tests --revision "$GITHUB_SHA" --shards "$TEST_SHARDS" --queued-shards 3
+        echo "matrix=$(jq -c '{shard: [.shards[].index]}' .artifacts/ci-tests/plan.json)" >> "$GITHUB_OUTPUT"
+        # Hash tracked inputs without rereading hundreds of megabytes of images.
+        thumbnails=$(git ls-tree -r HEAD -- global.json Directory.Build.props \
+          LongevityWorldCup.Website/LongevityWorldCup.Website.csproj \
+          LongevityWorldCup.Website/Business/AthleteDataService.Portraits.cs \
+          LongevityWorldCup.Website/Business/GeneratedImage.cs \
+          LongevityWorldCup.Website/Tools/ImageInput.cs \
+          LongevityWorldCup.Website/wwwroot/athletes | sha256sum)
+        echo "thumbnail-key=ci-thumbs-$RUNNER_OS-$RUNNER_ARCH-${thumbnails%% *}" >> "$GITHUB_OUTPUT"
+    - name: Upload the discovery plan for result verification
+      id: upload_plan
+      uses: actions/upload-artifact@v7
+      with:
+        name: ci-plan-attempt-${{ github.run_attempt }}
+        path: .artifacts/ci-tests/plan.json
+        include-hidden-files: true
+        retention-days: 3
+        if-no-files-found: error
+    - name: Package the verified build
+      shell: bash
+      run: |
+        collector="$(dotnet msbuild LongevityWorldCup.Tests/LongevityWorldCup.Tests.csproj -getProperty:Pkgcoverlet_collector)"
+        cp -R "$collector/build/net10.0" .artifacts/ci-tests/coverlet
+        # Keep Playwright executable and omit native packages for other operating systems.
+        tar -czf "$RUNNER_TEMP/ci-build.tgz" \
+          --exclude='LongevityWorldCup.Tests/bin/Debug/net10.0/runtimes/'{android,browser,ios,maccatalyst,osx,win}'*' \
+          --exclude=LongevityWorldCup.Tests/obj --exclude=LongevityWorldCup.Tests/TestResults \
+          LongevityWorldCup.Tests \
+          LongevityWorldCup.Website/obj/Debug/net10.0/compressed \
+          LongevityWorldCup.Website/wwwroot/js \
+          LongevityWorldCup.Website/wwwroot/versioned \
+          LongevityWorldCup.Website/wwwroot/error/50[234].html \
+          LongevityWorldCup.Website/wwwroot/css/athlete-dialog \
+          LongevityWorldCup.Website/wwwroot/css/documentation-reading.css \
+          LongevityWorldCup.Website/wwwroot/assets/media-kit/MediaKit.zip \
+          .artifacts/ci-tests
+    - uses: actions/upload-artifact@v7
+      id: upload_build
+      with:
+        name: ci-build-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/ci-build.tgz
+        compression-level: 0
+        retention-days: 1
+        if-no-files-found: error
+
+  test:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      # Start the full shards first. Actions dispatches the short batches as slots open.
+      max-parallel: ${{ fromJSON(needs.prepare.outputs.test-slots) }}
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    env:
+      SHARD: ${{ matrix.shard }}
+      DOTNET_CLI_UI_LANGUAGE: en-US
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: ${{ needs.prepare.outputs.sdk }}
+    - uses: actions/download-artifact@v8
+      with:
+        artifact-ids: ${{ needs.prepare.outputs.build-artifact }}
+        path: ${{ runner.temp }}
+    - name: Unpack the verified build
+      run: |
+        tar -xzf "$RUNNER_TEMP/ci-build.tgz"
+        python3 - <<'PY'
+        import json
+        from pathlib import Path
+
+        manifest = Path('LongevityWorldCup.Tests/bin/Debug/net10.0/LongevityWorldCup.Website.staticwebassets.runtime.json')
+        for root in json.loads(manifest.read_text())['ContentRoots']:
+            if not Path(root).is_dir():
+                raise SystemExit(f'Build artifact is missing static assets: {root}')
+        PY
+    - name: Install Playwright Chromium
+      run: pwsh LongevityWorldCup.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
+    - name: Reuse generated athlete thumbnails
+      # Leave the first short batch cold to exercise rendering the full roster.
+      if: matrix.shard != fromJSON(needs.prepare.outputs.test-slots)
+      id: thumbnails
+      uses: actions/cache/restore@v6
+      continue-on-error: true
+      with:
+        path: LongevityWorldCup.Website/wwwroot/generated/thumbs/athletes/*.webp
+        key: ${{ needs.prepare.outputs.thumbnail-key }}
+    - name: Test with coverage
+      run: >
+        dotnet test LongevityWorldCup.Tests/bin/Debug/net10.0/LongevityWorldCup.Tests.dll
+        --settings ".artifacts/ci-tests/shard-$SHARD.runsettings"
+        --test-adapter-path .artifacts/ci-tests/coverlet
+        --collect "XPlat Code Coverage;Format=json"
+        --logger "trx;LogFileName=tests.trx"
+        --results-directory "$RUNNER_TEMP/test-results"
+        --blame-hang-timeout 10m --blame-hang-dump-type none
+    - name: Report interrupted test sequence
+      if: failure()
+      shell: bash
+      run: |
+        python3 - <<'PY'
+        import os
+        from pathlib import Path
+        import xml.etree.ElementTree as ET
+
+        for path in (Path(os.environ['RUNNER_TEMP']) / 'test-results').rglob('Sequence*.xml'):
+            print(f'Interrupted test sequence: {path}')
+            tests = list(ET.parse(path).getroot().iter('Test'))
+            unfinished = [test for test in tests if any(test.get(key, '').lower() == 'false'
+                          for key in ('Completed', 'IsCompleted'))]
+            for test in unfinished or tests[-20:]:
+                print(test.attrib)
+        PY
+    - name: Save generated athlete thumbnails
+      if: success() && github.event_name == 'push' && matrix.shard == 0 && steps.thumbnails.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      continue-on-error: true
+      with:
+        path: LongevityWorldCup.Website/wwwroot/generated/thumbs/athletes/*.webp
+        key: ${{ needs.prepare.outputs.thumbnail-key }}
+    - name: Preserve shard results and diagnostics
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: test-results-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+        # The TRX includes its own copy of the coverage attachments.
+        path: |
+          ${{ runner.temp }}/test-results/
+          !${{ runner.temp }}/test-results/*/coverage.*
+          !${{ runner.temp }}/test-results/proof-redaction/**
+        retention-days: 3
+        if-no-files-found: error
+    - name: Preserve proof editor review images
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: proof-redaction-review-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/test-results/proof-redaction/
+        retention-days: 30
+        if-no-files-found: ignore
+
+  publish:
+    # Exercise the same generated files as the tests, in an independent checkout.
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: ${{ needs.prepare.outputs.sdk }}
+    - uses: actions/download-artifact@v8
+      with:
+        artifact-ids: ${{ needs.prepare.outputs.build-artifact }}
+        path: ${{ runner.temp }}
+    - name: Restore website and prepared frontend assets
+      run: |
+        tar -xzf "$RUNNER_TEMP/ci-build.tgz" --wildcards 'LongevityWorldCup.Website/wwwroot/*'
+        dotnet restore LongevityWorldCup.Website/LongevityWorldCup.Website.csproj -p:BuildFrontend=false
     - name: Verify Node-free publish contract
       shell: bash
       run: |
@@ -185,187 +398,23 @@ jobs:
             "$publish_output/wwwroot/css/documentation-reading.css"
         cmp LongevityWorldCup.Documentation/MediaKit.zip \
             "$publish_output/wwwroot/assets/media-kit/MediaKit.zip"
-    - name: Restore measured test durations
-      uses: actions/cache/restore@v6
-      with:
-        path: ${{ runner.temp }}/lwc-ci-timings.json
-        key: ci-test-timings-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: ci-test-timings-${{ runner.os }}-
-    - name: Validate optional timing seed
-      if: github.event_name == 'workflow_dispatch' && inputs.timing_seed_run != ''
-      env:
-        TIMING_SEED_RUN: ${{ inputs.timing_seed_run }}
-      run: '[[ "$TIMING_SEED_RUN" =~ ^[1-9][0-9]*$ ]]'
-    - name: Read seed discovery plan
-      if: github.event_name == 'workflow_dispatch' && inputs.timing_seed_run != ''
-      uses: actions/download-artifact@v8
-      with:
-        pattern: ci-build*
-        path: ${{ runner.temp }}/ci-seed-build
-        run-id: ${{ inputs.timing_seed_run }}
-        github-token: ${{ github.token }}
-    - name: Read seed test reports
-      if: github.event_name == 'workflow_dispatch' && inputs.timing_seed_run != ''
-      uses: actions/download-artifact@v8
-      with:
-        pattern: test-results-*
-        path: ${{ runner.temp }}/ci-seed-results
-        run-id: ${{ inputs.timing_seed_run }}
-        github-token: ${{ github.token }}
-    - name: Validate complete seed reports and use their measured durations
-      if: github.event_name == 'workflow_dispatch' && inputs.timing_seed_run != ''
-      run: |
-        python3 .github/scripts/ci_tests.py extract-seed-plan \
-          --builds "$RUNNER_TEMP/ci-seed-build" --output "$RUNNER_TEMP/ci-seed-plan/plan.json"
-        python3 .github/scripts/ci_tests.py aggregate \
-          --plan "$RUNNER_TEMP/ci-seed-plan/plan.json" \
-          --results "$RUNNER_TEMP/ci-seed-results" --output "$RUNNER_TEMP/ci-seed-report"
-        cp "$RUNNER_TEMP/ci-seed-report/timings.json" "$RUNNER_TEMP/lwc-ci-timings.json"
-    - name: Discover and balance the complete suite
-      id: test_plan
-      shell: bash
-      run: |
-        mkdir -p .artifacts/ci-tests
-        assembly=LongevityWorldCup.Tests/bin/Debug/net10.0/LongevityWorldCup.Tests.dll
-        dotnet vstest "$assembly" \
-          /ListFullyQualifiedTests /ListTestsTargetPath:.artifacts/ci-tests/discovered.txt
-        pwsh -NoProfile -File .github/scripts/get-test-collections.ps1 "$assembly" > "$RUNNER_TEMP/lwc-ci-collections.json"
-        python3 .github/scripts/ci_tests.py plan \
-          --discovery .artifacts/ci-tests/discovered.txt \
-          --collections "$RUNNER_TEMP/lwc-ci-collections.json" \
-          --timings "$RUNNER_TEMP/lwc-ci-timings.json" \
-          --output .artifacts/ci-tests --revision "$GITHUB_SHA" --shards "$TEST_SHARDS"
-        echo "matrix=$(jq -c '{shard: [.shards[].index]}' .artifacts/ci-tests/plan.json)" >> "$GITHUB_OUTPUT"
-    - name: Upload the discovery plan for result verification
-      id: upload_plan
-      uses: actions/upload-artifact@v7
-      with:
-        name: ci-plan-attempt-${{ github.run_attempt }}
-        path: .artifacts/ci-tests/plan.json
-        include-hidden-files: true
-        retention-days: 3
-        if-no-files-found: error
-    - name: Package the verified build
-      shell: bash
-      run: |
-        collector="$(dotnet msbuild LongevityWorldCup.Tests/LongevityWorldCup.Tests.csproj -getProperty:Pkgcoverlet_collector)"
-        cp -R "$collector/build/net10.0" .artifacts/ci-tests/coverlet
-        # Keep Playwright executable and omit native packages for other operating systems.
-        tar -czf "$RUNNER_TEMP/ci-build.tgz" \
-          --exclude='LongevityWorldCup.Tests/bin/Debug/net10.0/runtimes/'{android,browser,ios,maccatalyst,osx,win}'*' \
-          --exclude=LongevityWorldCup.Tests/obj --exclude=LongevityWorldCup.Tests/TestResults \
-          LongevityWorldCup.Tests \
-          LongevityWorldCup.Website/obj/Debug/net10.0/compressed \
-          LongevityWorldCup.Website/wwwroot/js \
-          LongevityWorldCup.Website/wwwroot/versioned \
-          LongevityWorldCup.Website/wwwroot/error/50[234].html \
-          LongevityWorldCup.Website/wwwroot/css/athlete-dialog \
-          LongevityWorldCup.Website/wwwroot/css/documentation-reading.css \
-          LongevityWorldCup.Website/wwwroot/assets/media-kit/MediaKit.zip \
-          .artifacts/ci-tests
-    - uses: actions/upload-artifact@v7
-      id: upload_build
-      with:
-        name: ci-build-attempt-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/ci-build.tgz
-        compression-level: 0
-        retention-days: 1
-        if-no-files-found: error
-
-  test:
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
-    env:
-      SHARD: ${{ matrix.shard }}
-      DOTNET_CLI_UI_LANGUAGE: en-US
-    steps:
-    - uses: actions/checkout@v7
-    - uses: actions/setup-dotnet@v6
-      with:
-        dotnet-version: ${{ needs.prepare.outputs.sdk }}
-    - uses: actions/download-artifact@v8
-      with:
-        artifact-ids: ${{ needs.prepare.outputs.build-artifact }}
-        path: ${{ runner.temp }}
-    - name: Unpack the verified build
-      run: |
-        tar -xzf "$RUNNER_TEMP/ci-build.tgz"
-        python3 - <<'PY'
-        import json
-        from pathlib import Path
-
-        manifest = Path('LongevityWorldCup.Tests/bin/Debug/net10.0/LongevityWorldCup.Website.staticwebassets.runtime.json')
-        for root in json.loads(manifest.read_text())['ContentRoots']:
-            if not Path(root).is_dir():
-                raise SystemExit(f'Build artifact is missing static assets: {root}')
-        PY
-    - name: Install Playwright Chromium
-      run: pwsh LongevityWorldCup.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
-    - name: Test with coverage
-      run: >
-        dotnet test LongevityWorldCup.Tests/bin/Debug/net10.0/LongevityWorldCup.Tests.dll
-        --settings ".artifacts/ci-tests/shard-$SHARD.runsettings"
-        --test-adapter-path .artifacts/ci-tests/coverlet
-        --collect "XPlat Code Coverage;Format=json"
-        --logger "trx;LogFileName=tests.trx"
-        --results-directory "$RUNNER_TEMP/test-results"
-        --blame-hang-timeout 10m --blame-hang-dump-type none
-    - name: Report interrupted test sequence
-      if: failure()
-      shell: bash
-      run: |
-        python3 - <<'PY'
-        import os
-        from pathlib import Path
-        import xml.etree.ElementTree as ET
-
-        for path in (Path(os.environ['RUNNER_TEMP']) / 'test-results').rglob('Sequence*.xml'):
-            print(f'Interrupted test sequence: {path}')
-            tests = list(ET.parse(path).getroot().iter('Test'))
-            unfinished = [test for test in tests if any(test.get(key, '').lower() == 'false'
-                          for key in ('Completed', 'IsCompleted'))]
-            for test in unfinished or tests[-20:]:
-                print(test.attrib)
-        PY
-    - name: Preserve shard results and diagnostics
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: test-results-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
-        # The TRX includes its own copy of the coverage attachments.
-        path: |
-          ${{ runner.temp }}/test-results/
-          !${{ runner.temp }}/test-results/*/coverage.*
-          !${{ runner.temp }}/test-results/proof-redaction/**
-        retention-days: 3
-        if-no-files-found: error
-    - name: Preserve proof editor review images
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: proof-redaction-review-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/test-results/proof-redaction/
-        retention-days: 30
-        if-no-files-found: ignore
 
   build:
-    # Keep the existing required check name; it succeeds only after all shards.
+    # Keep the required check name and gate it on both parallel branches.
     if: always()
-    needs: [prepare, test]
+    needs: [prepare, test, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-    - name: Require a successful build and all test shards
+    - name: Require a successful build, publish check and all test shards
       env:
         PREPARE_RESULT: ${{ needs.prepare.result }}
         TEST_RESULT: ${{ needs.test.result }}
+        PUBLISH_RESULT: ${{ needs.publish.result }}
       run: |
         test "$PREPARE_RESULT" = success
         test "$TEST_RESULT" = success
+        test "$PUBLISH_RESULT" = success
     - uses: actions/checkout@v7
       with:
         sparse-checkout: .github/scripts

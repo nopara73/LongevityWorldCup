@@ -167,6 +167,11 @@ namespace LongevityWorldCup.Website.Middleware
                         var ready = await ReadPartialFileAsync("page-ready.js", context.RequestAborted, "js");
                         head = head.Replace("{{PAGE_READY_SCRIPT}}", ready, StringComparison.Ordinal);
                     }
+                    // A checkout can return before the shared modules load. Keep the receipt
+                    // in the document so it can confirm payment without another script request.
+                    var reviewScript = templatePath == "onboarding/application-review.html"
+                        ? await ReadPartialFileAsync("application-review.js", context.RequestAborted, "js")
+                        : string.Empty;
                     var header = await ReadPartialAsync("header.html", bodyContent.Contains("<!--HEADER-->", StringComparison.Ordinal));
                     var footer = await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal));
                     if (footer.Length > 0)
@@ -374,6 +379,7 @@ namespace LongevityWorldCup.Website.Middleware
                     {
                         "{{SEO_PAGE_TITLE}}" => EncodeMeta(seo.PageTitle),
                         "{{BIOAGE_RESULT_VERSION}}" => resultVersion ?? slot.Value,
+                        "{{APPLICATION_REVIEW_SCRIPT}}" => reviewScript,
                         "<!--SHARED-HIGHLIGHT-->" => context.Items[typeof(SharedHighlight)] is SharedHighlight shared
                             ? SharedHighlightHtml.Render(shared) : string.Empty,
                         "<!--ATHLETE-DIALOG-RUNTIME-->" => dialogRuntime,
@@ -842,8 +848,6 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     html = html.Replace("class=\"podium\" aria-busy=\"true\" style=\"display:none;\"", $"class=\"podium\" data-server-rendered=\"true\" aria-busy=\"false\" style=\"display:{podiumDisplay};\"", StringComparison.Ordinal);
                     table = new LeaderboardSnapshot(selection.IsDefault ? visible.Skip(3).ToList() : visible);
                 }
-                if (!isPreview && !selection.ByFlag)
-                    html = html.Replace("<!--LEADERBOARD-INITIAL-RAIL-->", $"<script>reserveRankRail({total})</script>", StringComparison.Ordinal);
                 var archivesOnly = table.Rows.Count == 0 && selection.Archives.Count > 0;
                 if (archivesOnly)
                     html = html.Replace("id=\"leaderboardColumns\"", "id=\"leaderboardColumns\" hidden", StringComparison.Ordinal);
@@ -974,7 +978,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 ? html.IndexOf("<script id=\"homepage-startup\">", 0, headEnd, StringComparison.Ordinal)
                 : -1;
             var assets = PortraitAssets() + TouchAssets() + PointerAssets() + AestheticAssets(play)
-                + DepthAssets() + ScrollAssets() + (play ? "" : ImageViewerAssets() + DisclosureAssets());
+                + DepthAssets() + (play ? "" : ImageViewerAssets() + DisclosureAssets());
             return html.Insert(startup >= 0 ? startup : headEnd, assets);
         }
 
@@ -1026,13 +1030,6 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         {
             return $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/depth-system.css")}\">{Environment.NewLine}"
                 + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/depth-system.js")}\" defer></script>{Environment.NewLine}";
-        }
-
-        // Sections, cards, lists and numbers arrive through one shared scroll vocabulary.
-        private string ScrollAssets()
-        {
-            return $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/scroll-choreography.css")}\">{Environment.NewLine}"
-                + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/scroll-choreography.js")}\" defer></script>{Environment.NewLine}";
         }
 
         // Pictures open into one shared viewer: flight from the page, zoom, pan, swipe and dismiss.
@@ -1452,6 +1449,26 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     canonicalUrl,
                     "Privacy Policy | Longevity World Cup",
                     "Privacy Policy",
+                    noCardDescription,
+                    defaultOgImage
+                ),
+                "/plugin/support" => new SeoMeta(
+                    canonicalPath,
+                    "Send questions, corrections and data requests about Longevity World Cup for ChatGPT.",
+                    "index, follow",
+                    canonicalUrl,
+                    "Plugin support | Longevity World Cup",
+                    "Plugin support",
+                    noCardDescription,
+                    defaultOgImage
+                ),
+                "/plugin/terms" => new SeoMeta(
+                    canonicalPath,
+                    "Terms for using Longevity World Cup for ChatGPT.",
+                    "index, follow",
+                    canonicalUrl,
+                    "Plugin terms | Longevity World Cup",
+                    "Plugin terms",
                     noCardDescription,
                     defaultOgImage
                 ),
@@ -2174,6 +2191,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             {
                 "/contribute" => "Contribute",
                 "/privacy" => "Privacy Policy",
+                "/plugin/support" => "Plugin support",
+                "/plugin/terms" => "Plugin terms",
                 "/swagger/index.html" => "Longevity World Cup Public API",
                 "/longevitymaxxing" => "Longevitymaxxing Challenge",
                 "/events" => "Highlights",

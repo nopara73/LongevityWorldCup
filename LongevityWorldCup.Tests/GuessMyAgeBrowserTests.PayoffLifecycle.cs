@@ -362,7 +362,11 @@ public sealed partial class GuessMyAgePayoffBrowserTests
         var page = await OpenStageAsync(context, "payoff-enlarged-jackpot", 41);
         await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
         await SubmitAndSettleAsync(page);
-        await page.Clock.RunForAsync(12100);
+        // The waves are scheduled together. Advance to the finale without painting
+        // every intervening confetti frame, then sample the actual CSS pulse.
+        await AdvanceRevealUntilAsync(page, "() => !!document.querySelector('.gma-exact-jackpot')");
+        await page.Clock.FastForwardAsync(12100);
+        Assert.Equal("finale", await page.Locator(".gma-exact-jackpot").GetAttributeAsync("data-phase"));
         await page.EvaluateAsync("""
             async () => {
                 await document.fonts.ready;

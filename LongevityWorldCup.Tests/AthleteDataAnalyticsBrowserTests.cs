@@ -9,7 +9,7 @@ namespace LongevityWorldCup.Tests;
 
 // The profile dialog's data sections read as one analytics view: Results over
 // time, the radar, the proofs and the proof viewer.
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadA)]
 public sealed class AthleteDataAnalyticsBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)
