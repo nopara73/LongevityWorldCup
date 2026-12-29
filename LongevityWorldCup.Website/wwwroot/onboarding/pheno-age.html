@@ -266,7 +266,6 @@
             border-radius: var(--lwc-radius-lg, 12px);
             font-size: 1.5rem;
             opacity: 0;
-            transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
             position: relative;
             overflow: hidden;
         }
@@ -297,16 +296,9 @@
             color: var(--lwc-muted, #526373);
             text-align: center;
             margin-bottom: 1.5rem;
-            opacity: 0;
-            transform: translateY(4px);
             font-weight: 600;
             letter-spacing: 0;
             text-transform: uppercase;
-        }
-
-        #phenoAgeResult.show #validAgeInput > div:first-child {
-            opacity: 1;
-            transform: translateY(0);
         }
 
         /* Main age number container */
@@ -332,17 +324,9 @@
             text-shadow: none;
             line-height: 1;
             letter-spacing: 0;
-            opacity: 0;
-            transform: translateY(4px);
-            transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
             position: relative;
             z-index: 1;
             font-family: 'Roboto', sans-serif;
-        }
-
-        #phenoAgeResult.show #animatedAge {
-            opacity: 1;
-            transform: translateY(0);
         }
 
         /* Color variations based on performance */
@@ -370,15 +354,8 @@
             color: var(--lwc-muted, #526373);
             text-align: center;
             margin-top: 1rem;
-            opacity: 0;
-            transform: translateY(4px);
             font-weight: 500;
             letter-spacing: 0;
-        }
-
-        #phenoAgeResult.show #yearsText {
-            opacity: 1;
-            transform: translateY(0);
         }
 
         /* Responsive design */
@@ -433,17 +410,6 @@
 
             #yearsText {
                 font-size: 1rem;
-            }
-        }
-
-        /* Respect reduced motion preference */
-        @media (prefers-reduced-motion: reduce) {
-            #phenoAgeResult,
-            #animatedAge,
-            #validAgeInput > div:first-child,
-            #yearsText {
-                animation: none !important;
-                transition: none !important;
             }
         }
 
@@ -936,11 +902,7 @@
             <div id="validAgeInput">
                 <div data-bioage-result-context>pheno age:</div>
                 <div class="bio-age-number-container">
-                    <span class="bioage-result-value-stack">
-                        <span id="animatedAge">0</span>
-                        <span class="bioage-result-visual" data-bioage-result-visual aria-hidden="true">0.0</span>
-                        <span class="bioage-result-halo" aria-hidden="true"></span>
-                    </span>
+                    <span id="animatedAge"></span>
                 </div>
                 <div id="yearsText" data-bioage-result-difference>years</div>
                 <span class="visually-hidden" data-bioage-result-announcement role="status" aria-live="polite" aria-atomic="true"></span>
@@ -1061,8 +1023,6 @@
                 return null;
             }
         }
-
-        let resumingBioageResult = false;
 
         function storePhenoResultForNextStep(biomarkerData, chronoPhenoDifference, chronoBortzDifference) {
             let serializedPaymentOffer = null;
@@ -1423,7 +1383,7 @@
                 updateCalculateButton();
                 resultElement.classList.add('show');
                 bioageFlow.syncBioageResultVisibility();
-                bioageFlow.animateBioageResult(resultElement, phenoAge, { instant: true });
+                bioageFlow.syncBioageResult(resultElement, phenoAge);
                 ensureCorrectInputSuggestion.style.display = 'block';
                 validAgeInput.style.display = 'none';
                 if (window.LwcBioAgeRankPreview) window.LwcBioAgeRankPreview.clear('phenoAgeRankPreview');
@@ -1434,13 +1394,9 @@
                 validAgeInput.style.display = 'block';
             }
 
-            // Present the complete result immediately; motion must never gate the next action.
-            const animatedAgeElement = document.getElementById('animatedAge');
             const yearsTextElement = document.getElementById('yearsText');
             
-            // Determine age category for color coding
             const ageDiff = phenoAge - chronologicalAgeAtTimeOfTest;
-            const ageCategory = ageDiff < -2 ? 'age-excellent' : (ageDiff < 0 ? 'age-good' : 'age-average');
             const phenoRankPreview = {
                 clock: 'pheno',
                 measurements: panel.values,
@@ -1464,9 +1420,6 @@
             bioageFlow.announceBioageResult(
                 resultElement,
                 `Your biological age is ${phenoAge.toFixed(1)} years.`);
-            animatedAgeElement.innerText = phenoAge.toFixed(1);
-            animatedAgeElement.classList.remove('age-excellent', 'age-good', 'age-average');
-            animatedAgeElement.classList.add(ageCategory);
 
             const yearsDelta = ageDiff < 0 ? `- ${Math.abs(ageDiff).toFixed(1)} ` : (ageDiff > 0 ? `+ ${ageDiff.toFixed(1)} ` : '');
             yearsTextElement.textContent = `${yearsDelta}years${ageDiff < 0 ? ' 🚀' : ''}`;
@@ -1475,8 +1428,7 @@
             document.getElementById('continueButton').classList.add('show');
             document.getElementById('continueButton').disabled = false;
             updateCalculateButton();
-            // A result the athlete returns to is already known: it stands, without counting up again.
-            bioageFlow.animateBioageResult(resultElement, phenoAge, { instant: resumingBioageResult });
+            bioageFlow.syncBioageResult(resultElement, phenoAge);
 
             isResultCalculated = true;
         }
@@ -1800,10 +1752,7 @@
                     lwcSetStep(1, { focus: false });
                 }
             }
-            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('pheno', () => {
-                resumingBioageResult = true;
-                try { calculateResult(); } finally { resumingBioageResult = false; }
-            })) return;
+            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('pheno', calculateResult)) return;
             bioageFlow.completeInitialView();
             if (isUpdate && hasSelectedAthlete) bioageFlow.resetUpdateModeScroll();
         });

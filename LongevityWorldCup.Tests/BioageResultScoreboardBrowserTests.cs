@@ -86,7 +86,7 @@ public sealed partial class BioageResultScoreboardBrowserTests(
         var page = await context.NewPageAsync();
         await CalculateAsync(page, path);
         await page.WaitForFunctionAsync("() => document.querySelector('[data-bioage-result-rank]')?.getAttribute('aria-busy') === 'true'");
-        await page.WaitForFunctionAsync("() => document.querySelector('.bioageform.show')?.dataset.bioageResultStage === 'rank'");
+        await WaitForManagedActionStacksSettledAsync(page);
         await page.WaitForFunctionAsync("() => { const age = document.querySelector('#animatedAge').getBoundingClientRect(); return age.top >= 0 && age.bottom <= innerHeight; }");
         var pendingScroll = await page.EvaluateAsync<double>("scrollY");
         await page.EvaluateAsync("window.__releaseRank()");
@@ -133,7 +133,7 @@ public sealed partial class BioageResultScoreboardBrowserTests(
             """);
         var page = await context.NewPageAsync();
         await CalculateAsync(page, "/pheno-age");
-        await page.WaitForFunctionAsync("() => document.querySelector('.bioageform.show')?.dataset.bioageResultStage === 'rank'");
+        await WaitForManagedActionStacksSettledAsync(page);
         await page.WaitForFunctionAsync("() => { const age = document.querySelector('#animatedAge').getBoundingClientRect(); return age.top >= 0 && age.bottom <= innerHeight; }");
         var initialY = await page.EvaluateAsync<double>("scrollY");
         await page.Mouse.WheelAsync(0, -120);
@@ -184,7 +184,7 @@ public sealed partial class BioageResultScoreboardBrowserTests(
             """
             () => {
                 const result = document.querySelector('.bioageform.show').getBoundingClientRect();
-                return Array.from(document.querySelectorAll('#validAgeInput, #animatedAge, [data-bioage-result-visual], #yearsText, [data-bioage-result-rank], .bioage-rank-number, .bioage-rank-row, .bioage-rank-row > *'))
+                return Array.from(document.querySelectorAll('#validAgeInput, #animatedAge, #yearsText, [data-bioage-result-rank], .bioage-rank-number, .bioage-rank-row, .bioage-rank-row > *'))
                     .filter(element => {
                         const rect = element.getBoundingClientRect();
                         return rect.width > 0 && (rect.left < result.left || rect.right > result.right || element.scrollWidth > element.clientWidth + 1);
@@ -209,7 +209,7 @@ public sealed partial class BioageResultScoreboardBrowserTests(
     [Theory]
     [InlineData("/pheno-age")]
     [InlineData("/bortz-age")]
-    public async Task Result_EnlargedMotionSettlesWithItsLabelAndScoreVisible(string path)
+    public async Task Result_EnlargedTextKeepsItsLabelAndScoreVisible(string path)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -220,7 +220,7 @@ public sealed partial class BioageResultScoreboardBrowserTests(
         await page.GotoAsync(path);
         await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
         await FillAndCalculateAsync(page, path);
-        await page.WaitForFunctionAsync("() => document.querySelector('.bioageform.show')?.dataset.bioageResultStage === 'rank'");
+        await WaitForManagedActionStacksSettledAsync(page);
         var layout = await page.EvaluateAsync<double[]>(
             """
             () => [document.querySelector('#validAgeInput > div:first-child').getBoundingClientRect().top,
