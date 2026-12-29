@@ -1251,6 +1251,40 @@ export interface ProofEditPage {
     y: number;
     pdfAppearance?: PdfProofAppearance;
     pdfRedactionRevision?: number;
+    width?: number;
+    height?: number;
+}
+
+// One press can hide an area on several pages. Undo on any of them takes it
+// back from every page it reached, as one step.
+const proofSpreadSteps = new WeakMap<ProofArea[], Map<ProofEditPage, ProofArea[]>>();
+// Where an area's copies went, so pressing again after moving it moves them too.
+const proofSpreadCopies = new WeakMap<ProofArea, Map<ProofEditPage, ProofArea>>();
+
+function proofAreaOverlap(a: ProofArea, b: ProofArea): number {
+    const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+    const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+    return width > 0 && height > 0 ? width * height : 0;
+}
+
+function sameProofArea(a: ProofArea, b: ProofArea): boolean {
+    return Math.abs(a.x - b.x) < .5 && Math.abs(a.y - b.y) < .5 && Math.abs(a.width - b.width) < .5 && Math.abs(a.height - b.height) < .5;
+}
+
+// Place a copy of an area on a page. An area already hiding most of the same
+// spot absorbs it instead of stacking a second box on top.
+function placeProofArea(areas: readonly ProofArea[], copy: ProofArea): { areas: ProofArea[]; placed: ProofArea; merged: boolean } {
+    let placed = { ...copy }, merged = false;
+    const kept: ProofArea[] = [];
+    for (const area of areas) {
+        if (proofAreaOverlap(area, placed) >= .5 * Math.min(area.width * area.height, placed.width * placed.height)) {
+            const x = Math.min(area.x, placed.x), y = Math.min(area.y, placed.y);
+            placed = { x, y, width: Math.max(area.x + area.width, placed.x + placed.width) - x, height: Math.max(area.y + area.height, placed.y + placed.height) - y };
+            merged = true;
+        } else kept.push(area);
+    }
+    kept.push(placed);
+    return { areas: kept, placed, merged };
 }
 
 // Editable originals live only in this tab's working state. Upload/submission
@@ -1289,12 +1323,16 @@ export class ProofRedaction {
     private retryButton: HTMLButtonElement;
     private undoButton: HTMLButtonElement;
     private deleteButton: HTMLButtonElement;
+    private spreadButton: HTMLButtonElement;
     private moveButton: HTMLButtonElement;
     private fitButton: HTMLButtonElement;
     private changed: (page: ProofEditPage) => void;
+    private reach: ((page: ProofEditPage) => readonly ProofEditPage[]) | undefined;
 
-    constructor(changed: (page: ProofEditPage) => void, retry: () => void) {
+    // `reach` names the other pages an area can go to: the same file, the same size.
+    constructor(changed: (page: ProofEditPage) => void, retry: () => void, reach?: (page: ProofEditPage) => readonly ProofEditPage[]) {
         this.changed = changed;
+        this.reach = reach;
         this.element.className = 'proof-edit-stage';
         this.element.setAttribute('data-lwc-no-gesture', '');
         this.element.tabIndex = 0;
@@ -1322,7 +1360,12 @@ export class ProofRedaction {
             this.element.focus({ preventScroll: true });
         });
         this.deleteButton.hidden = true;
-        this.element.append(this.deleteButton);
+        this.spreadButton = this.iconButton('Hide on the other pages of this file', 'proof-edit-spread', 'M8 8V4h12v12h-5M4 8h11v12H4zM7 12.5h5M15.5 6.5h2', () => {
+            this.spread();
+            this.element.focus({ preventScroll: true });
+        });
+        this.spreadButton.hidden = true;
+        this.element.append(this.deleteButton, this.spreadButton);
         tools.append(this.undoButton, this.moveButton);
         const actions = document.createElement('div');
         actions.className = 'proof-edit-actions';
@@ -1349,7 +1392,7 @@ export class ProofRedaction {
         // This surface owns touch drawing/panning. Suppress the compatibility
         // mouse gesture so the next tap can activate a toolbar control directly.
         for (const type of ['touchstart', 'touchmove']) this.element.addEventListener(type, event => {
-            if (this.page && !this.deleteButton.contains(event.target as Node)) event.preventDefault();
+            if (this.page && !this.deleteButton.contains(event.target as Node) && !this.spreadButton.contains(event.target as Node)) event.preventDefault();
         }, { passive: false });
         this.element.addEventListener('keydown', event => this.keydown(event));
         // A drag can start immediately after using a zoom button. Track Space
@@ -1418,6 +1461,7 @@ export class ProofRedaction {
         this.index = index;
         this.page = null;
         this.deleteButton.hidden = true;
+        this.spreadButton.hidden = true;
         this.sheet.hidden = true;
         this.image.src = page.original;
         this.status.textContent = 'Loading page…';
@@ -1426,6 +1470,8 @@ export class ProofRedaction {
             if (this.index !== index || !this.element.isConnected) return;
             this.page = page;
             page.selected = -1;
+            page.width = this.image.naturalWidth;
+            page.height = this.image.naturalHeight;
             this.sheet.style.width = `${this.image.naturalWidth}px`;
             this.sheet.style.height = `${this.image.naturalHeight}px`;
             this.overlay.setAttribute('viewBox', `0 0 ${this.image.naturalWidth} ${this.image.naturalHeight}`);
@@ -1492,7 +1538,7 @@ export class ProofRedaction {
     }
 
     private pointerDown(event: PointerEvent): void {
-        if (!this.page || event.button > 1 || this.deleteButton.contains(event.target as Node)) return;
+        if (!this.page || event.button > 1 || this.deleteButton.contains(event.target as Node) || this.spreadButton.contains(event.target as Node)) return;
         if (event.pointerType !== 'touch') event.preventDefault();
         this.element.focus({ preventScroll: true });
         this.element.setPointerCapture(event.pointerId);
@@ -1594,7 +1640,54 @@ export class ProofRedaction {
         if (!this.page) return;
         this.finishGesture(true);
         const areas = this.page.undo.pop();
-        if (areas) { this.page.areas = areas; this.page.selected = -1; this.changed(this.page); }
+        if (areas) {
+            const step = proofSpreadSteps.get(areas);
+            const same = JSON.stringify(areas) === JSON.stringify(this.page.areas);
+            this.page.areas = areas;
+            this.page.selected = -1;
+            if (!same) this.changed(this.page);
+            // A page changed again since keeps its own later edit.
+            if (step) for (const [other, before] of step) {
+                if (other === this.page || other.undo[other.undo.length - 1] !== before) continue;
+                other.undo.pop();
+                other.areas = before;
+                other.selected = -1;
+                this.changed(other);
+            }
+        }
+        this.render();
+    }
+
+    // Hide the selected area at the same place and size on every page it reaches.
+    private spread(): void {
+        const page = this.page, area = page?.areas[page.selected];
+        if (!page || !area || !this.ready || !this.reach) return;
+        const copy = { x: area.x, y: area.y, width: area.width, height: area.height };
+        const earlier = proofSpreadCopies.get(area);
+        const copies = new Map<ProofEditPage, ProofArea>();
+        const step = new Map<ProofEditPage, ProofArea[]>();
+        for (const other of this.reach(page)) {
+            const before = other.areas.map(a => ({ ...a }));
+            // Its copy from an earlier press follows the area to its new place.
+            const previous = earlier?.get(other);
+            const start = previous ? other.areas.filter(a => !sameProofArea(a, previous)) : other.areas;
+            const { areas, placed, merged } = placeProofArea(start, copy);
+            if (!merged) copies.set(other, placed);
+            const sorted = (list: readonly ProofArea[]) => JSON.stringify(list.map(a => [a.x, a.y, a.width, a.height]).sort());
+            if (sorted(areas) === sorted(other.areas)) continue;
+            other.undo.push(before);
+            step.set(other, before);
+            other.areas = areas;
+            other.selected = -1;
+            this.changed(other);
+        }
+        proofSpreadCopies.set(area, copies);
+        if (step.size) {
+            const own = this.copyAreas();
+            page.undo.push(own);
+            step.set(page, own);
+            for (const before of step.values()) proofSpreadSteps.set(before, step);
+        }
         this.render();
     }
 
@@ -1741,7 +1834,22 @@ export class ProofRedaction {
             this.deleteButton.style.left = `${position[0]}px`;
             this.deleteButton.style.top = `${position[1]}px`;
             this.deleteButton.hidden = right < 0 || bottom < 0 || x > width || y > height;
-        }
+            // The way to the other pages sits beside removal, lined up with it,
+            // and never over the selection or its corner targets.
+            let spot: [number, number] | undefined;
+            if (!this.deleteButton.hidden && this.reach?.(page).length) {
+                const [left, top] = position;
+                const inside = ([l, t]: [number, number]) => l >= 8 && t >= 8 && l + 44 <= width - 8 && t + 44 <= height - 8;
+                const clear = ([l, t]: [number, number]) => l + 44 <= x - 22 || l >= right + 22 || t + 44 <= y - 22 || t >= bottom + 22;
+                const spots: [number, number][] = [[left + 52, top], [left, top + 52], [left, top - 52], [left - 52, top]];
+                spot = spots.find(s => inside(s) && clear(s)) ?? spots.find(inside);
+            }
+            this.spreadButton.hidden = !spot;
+            if (spot) {
+                this.spreadButton.style.left = `${spot[0]}px`;
+                this.spreadButton.style.top = `${spot[1]}px`;
+            }
+        } else this.spreadButton.hidden = true;
         this.retryButton.toggleAttribute('hidden', !page.failed);
         this.element.dataset.saveState = page.failed ? 'failed' : page.revision !== page.savedRevision ? 'saving' : 'saved';
         this.element.setAttribute('aria-label', `Hide details on proof page${page.selected >= 0 ? `, area ${page.selected + 1} of ${page.areas.length} selected` : ''}`);
@@ -2365,7 +2473,7 @@ class ProofReview {
             void document.fonts.ready.then(() => this.fitNavigation());
         }
         this.editor?.dispose();
-        this.editor = new ProofRedaction(page => this.queueSave(page), () => { void this.savePending(); });
+        this.editor = new ProofRedaction(page => this.queueSave(page), () => { void this.savePending(); }, page => this.documentPages(page));
         this.dialog.querySelector('.proof-review-toolbar')!.after(this.editor.element);
         this.dialog.append(this.editor.controls);
         this.buildFilmstrip();
@@ -2393,6 +2501,49 @@ class ProofReview {
             sheet.style.backgroundImage = `url("${source}")`;
             thumb.appendChild(sheet);
             strip.appendChild(thumb);
+        });
+        this.paintThumbnailSpots();
+    }
+
+    // The other pages of the same file at the same size: a header printed on
+    // every page sits at the same place on each. Another file never shares it.
+    private documentPages(page: ProofEditPage): ProofEditPage[] {
+        const file = (other: ProofEditPage) => other.draftPage?.keys.map(key => /^(.+):page:\d+$/.exec(key)?.[1]).find(Boolean);
+        const own = file(page);
+        if (!own || !page.width || !page.height) return [];
+        const pages: ProofEditPage[] = [];
+        for (const source of this.images) {
+            const other = this.editPages.get(source);
+            if (!other || other === page || pages.includes(other) || file(other) !== own) continue;
+            const width = other.width ?? other.draftPage?.width, height = other.height ?? other.draftPage?.height;
+            if (width === page.width && height === page.height) pages.push(other);
+        }
+        return pages;
+    }
+
+    // Until a page's hidden areas are saved into its pixels, its thumbnail
+    // shows them on top, so the strip tells at once where an area went.
+    private paintThumbnailSpots(): void {
+        this.dialog?.querySelectorAll<HTMLElement>('.proof-review-thumb-sheet').forEach((sheet, index) => {
+            const page = this.editPages.get(this.images[index] ?? '');
+            const width = page?.width ?? page?.draftPage?.width, height = page?.height ?? page?.draftPage?.height;
+            const areas = page && width && height && page.revision !== page.savedRevision ? page.committedAreas : [];
+            let spots = sheet.querySelector<SVGSVGElement>('.proof-review-thumb-spots');
+            if (!areas.length) { spots?.remove(); return; }
+            if (!spots) {
+                spots = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                spots.classList.add('proof-review-thumb-spots');
+                spots.setAttribute('aria-hidden', 'true');
+                spots.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+                sheet.append(spots);
+            }
+            spots.setAttribute('viewBox', `0 0 ${width} ${height}`);
+            // Reuse the boxes already shown; only a new one arrives.
+            areas.forEach((area, i) => {
+                const rect = spots!.children.item(i) ?? spots!.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'rect'));
+                for (const key of ['x', 'y', 'width', 'height'] as const) rect.setAttribute(key, String(area[key]));
+            });
+            while (spots.children.length > areas.length) spots.lastElementChild!.remove();
         });
     }
 
@@ -2636,6 +2787,7 @@ class ProofReview {
         // Disable progression synchronously, before the first encoder await.
         this.editingPending(true);
         if (!this.saveTask) this.render();
+        this.paintThumbnailSpots();
         void this.savePending();
     }
 
@@ -2652,9 +2804,12 @@ class ProofReview {
                     for (const item of batch) replacements.set(item.source, await flattenProofAreas(item.page.original, item.areas));
                     // Keep editing responsive during encoding; obsolete work must
                     // never replace a newer selection or briefly enable submission.
-                    if (batch.some(item => item.page.revision !== item.revision)) continue;
-                    await this.replaceSources(replacements);
-                    for (const item of batch) {
+                    // Pages finished meanwhile keep their work, so an edit on one
+                    // page never sends every other page of the file back to encoding.
+                    const fresh = batch.filter(item => item.page.revision === item.revision);
+                    if (!fresh.length) continue;
+                    await this.replaceSources(new Map(fresh.map(item => [item.source, replacements.get(item.source)!])));
+                    for (const item of fresh) {
                         this.replacePageImage(item.page, replacements.get(item.source)!);
                         item.page.savedRevision = item.revision;
                         item.page.failed = false;
@@ -2665,6 +2820,7 @@ class ProofReview {
                     this.dialog?.querySelectorAll<HTMLElement>('.proof-review-thumb-sheet').forEach((sheet, index) => {
                         sheet.style.backgroundImage = `url("${this.images[index]}")`;
                     });
+                    this.paintThumbnailSpots();
                 } catch (_) {
                     if (batch.some(item => item.page.revision !== item.revision)) continue;
                     batch.forEach(item => item.page.failed = true);

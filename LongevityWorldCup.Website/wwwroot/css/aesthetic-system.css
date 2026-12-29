@@ -1580,7 +1580,14 @@ body.proof-review-open { overflow: hidden; }
 }
 .proof-review-dialog .proof-review-thumb:hover { opacity: 1; background: var(--lwc-surface); border-color: var(--lwc-accent); }
 .proof-review-dialog .proof-review-thumb[aria-current="true"] { opacity: 1; border-color: var(--lwc-accent); box-shadow: 0 0 0 2px var(--lwc-accent); }
-.proof-review-thumb-sheet { display: block; width: 100%; height: 100%; background: #ffffff center / contain no-repeat; }
+.proof-review-thumb-sheet { position: relative; display: block; width: 100%; height: 100%; background: #ffffff center / contain no-repeat; }
+/* A hidden area not yet saved into a page's pixels, shown on its thumbnail.
+   Every page an area reaches receives it in the same short move. */
+.proof-review-thumb-spots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.proof-review-thumb-spots rect { fill: #000; transform-box: fill-box; transform-origin: center; animation: proof-thumb-spot 260ms var(--lwc-ease) both; }
+@keyframes proof-thumb-spot { from { opacity: 0; transform: scale(1.5); } }
+@media (prefers-reduced-motion: reduce) { .proof-review-thumb-spots rect { animation: none; } }
+@media (forced-colors: active) { .proof-review-thumb-spots rect { fill: CanvasText; } }
 /* Keep the filename visible while editing, even when enlarged text needs its own row. */
 .proof-review-dialog.is-compact-title .proof-review-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .proof-review-dialog.is-compact-title .proof-review-title { display: contents; }
@@ -1611,7 +1618,7 @@ body.proof-review-open { overflow: hidden; }
 .proof-edit-tools, .proof-edit-zoom { display: flex; align-items: stretch; flex: 0 0 auto; }
 .proof-edit-controls button { min-width: 44px; min-height: 44px; margin: 0; padding: 8px; line-height: 1.25; }
 .proof-review-dialog .proof-edit-tools button { padding: 10px; border-color: transparent; background: transparent; }
-.proof-edit-controls svg, .proof-edit-delete svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.proof-edit-controls svg, .proof-edit-delete svg, .proof-edit-spread svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .proof-edit-zoom button + button { margin-left: -1px; }
 .proof-edit-zoom button { border-radius: 0; }
 .proof-edit-zoom button:first-child { border-radius: var(--lwc-radius-sm) 0 0 var(--lwc-radius-sm); }
@@ -1620,8 +1627,8 @@ body.proof-review-open { overflow: hidden; }
 .proof-edit-controls button:focus-visible { position: relative; z-index: 2; }
 .proof-edit-fit { white-space: nowrap; }
 .proof-edit-status { display: block; min-height: 1.5em; margin: 6px 0 0; color: var(--lwc-muted); font-size: var(--lwc-type-xs); line-height: 1.5; }
-.proof-edit-stage .proof-edit-delete { position: absolute; z-index: 1; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 10px; background: var(--lwc-surface); box-shadow: 0 2px 8px #0003; }
-.proof-edit-delete[hidden], .proof-edit-move[hidden], .proof-edit-retry[hidden] { display: none; }
+.proof-edit-stage :is(.proof-edit-delete, .proof-edit-spread) { position: absolute; z-index: 1; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 10px; background: var(--lwc-surface); box-shadow: 0 2px 8px #0003; }
+.proof-edit-delete[hidden], .proof-edit-spread[hidden], .proof-edit-move[hidden], .proof-edit-retry[hidden] { display: none; }
 .proof-edit-retry { margin-left: auto !important; }
 @media (min-width: 540px) and (max-height: 550px) {
     .proof-review-dialog.is-editing .proof-review-toolbar { padding: 4px 8px; }

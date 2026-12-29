@@ -7,6 +7,10 @@ import type { PdfDocument, ProofEditPage } from './proof-helpers.js';
 type Area = ProofEditPage['areas'][number];
 type Marks = { crop?: Area; masks: Area[] };
 const marks = new Map<number, Marks>();
+// Each page's editing state, kept while the file is open, so an area sent to
+// the other pages can be undone from any of them. Sizes are the rendered pages'.
+const edits = new Map<number, ProofEditPage>();
+const sizes = new Map<number, [number, number]>();
 const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
 const choose = button('choose'), clear = button('clear'), crop = button('crop'), review = button('review');
 const back = button('back'), next = button('next'), suggest = button('suggest');
@@ -64,6 +68,8 @@ function reset(): void {
     if (pdf) void disposePdf(pdf);
     pdf = undefined;
     marks.clear();
+    edits.clear();
+    sizes.clear();
     suggestions = [];
     work.hidden = clear.hidden = true;
     picker.hidden = false;
@@ -170,6 +176,37 @@ async function raster(number: number, cropMode: boolean, bounds?: Area): Promise
     return { canvas: context.canvas, suggestions };
 }
 
+const sameCrop = (a?: Area, b?: Area) => a === b || !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+// The other pages of the PDF with the same size and the same crop, where a
+// header printed on every page sits at the same place.
+function otherPages(number: number, crop: Area | undefined, current: ProofEditPage): ProofEditPage[] {
+    const pages: ProofEditPage[] = [];
+    for (let n = 1; n <= (pdf?.numPages ?? 1); n++) {
+        const saved = marks.get(n);
+        const size: readonly [number, number] | undefined = crop ? [crop.width, crop.height] : sizes.get(n);
+        if (n === number || !sameCrop(saved?.crop, crop) || !size || size[0] !== current.width || size[1] !== current.height) continue;
+        let other = edits.get(n);
+        if (!other) {
+            other = newProofEditPage('');
+            other.areas = saved?.masks.map(area => ({ ...area })) ?? [];
+            edits.set(n, other);
+        }
+        other.width = size[0];
+        other.height = size[1];
+        pages.push(other);
+    }
+    return pages;
+}
+
+function marksFor(other: ProofEditPage): Marks | undefined {
+    const number = [...edits].find(([, edit]) => edit === other)?.[0];
+    if (number === undefined) return undefined;
+    let saved = marks.get(number);
+    if (!saved) marks.set(number, saved = { masks: [] });
+    return saved;
+}
+
 async function show(signal: AbortSignal, number: number, cropMode = false, saved: Marks = marks.get(number) ?? { masks: [] }): Promise<void> {
     // Keep the current page and its undo history until the replacement renders and decodes.
     const { canvas, suggestions: nextSuggestions } = await raster(number, cropMode, saved.crop);
@@ -177,12 +214,16 @@ async function show(signal: AbortSignal, number: number, cropMode = false, saved
     const source = canvas.toDataURL('image/png');
     canvas.width = 0;
     if (!source.startsWith('data:image/png')) throw new Error('Cannot render page');
-    const nextPage = newProofEditPage(source);
+    // The same page with the same crop keeps its undo history.
+    const known = !cropMode && marks.get(number) === saved ? edits.get(number) : undefined;
+    const nextPage = known ?? newProofEditPage(source);
+    nextPage.original = nextPage.current = source;
     if (!cropMode) nextPage.areas = saved.masks.map(area => ({ ...area }));
     const nextEditor = new ProofRedaction(changed => {
-        if (!cropMode) saved.masks = changed.areas.map(area => ({ ...area }));
+        const target = changed === nextPage ? saved : marksFor(changed);
+        if (!cropMode && target) target.masks = changed.areas.map(area => ({ ...area }));
         updateActions();
-    }, () => {});
+    }, () => {}, cropMode ? undefined : current => otherPages(number, saved.crop, current));
     mount(nextEditor);
     picker.hidden = true;
     work.hidden = clear.hidden = false;
@@ -200,6 +241,7 @@ async function show(signal: AbortSignal, number: number, cropMode = false, saved
     page = nextPage;
     index = number;
     cropping = cropMode;
+    if (!cropMode) edits.set(number, nextPage);
     suggestions = nextSuggestions;
     marks.set(index, saved);
     surface.classList.toggle('cropping', cropping);
@@ -218,6 +260,11 @@ async function open(file: File, signal: AbortSignal): Promise<void> {
             const loaded = await waitForPdfWorker(task.promise);
             signal.throwIfAborted();
             pdf = loaded;
+            for (let n = 1; n <= loaded.numPages; n++) {
+                const viewport = (await waitForPdfWorker(loaded.getPage(n))).getViewport({ scale: 3 });
+                sizes.set(n, [Math.ceil(viewport.width), Math.ceil(viewport.height)]);
+            }
+            signal.throwIfAborted();
         } catch { void disposePdf(task); throw new Error('Cannot read PDF'); }
     } else {
         if (!['image/jpeg','image/png','image/webp'].includes(file.type)) throw new Error('Unsupported format');
