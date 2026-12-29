@@ -2131,6 +2131,11 @@ header[role="banner"] .join-game:not(.scrolled-button) .join-game-end {
         width: 34px;
         height: 34px;
     }
+
+    /* Keep the mark beside the full name when text is doubled on a narrow phone. */
+    :where(body.home-page) header[role="banner"] { --chrome-gutter: min(var(--space-4), 16px); }
+    :where(body.home-page) header[role="banner"] .header-link { column-gap: 8px; }
+    :where(body.home-page) header[role="banner"] .header-link > .main-logo-image { min-width: 28px; }
 }
 
 @media (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {

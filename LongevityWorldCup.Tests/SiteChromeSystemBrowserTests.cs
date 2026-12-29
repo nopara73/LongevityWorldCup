@@ -169,6 +169,11 @@ public sealed class SiteChromeSystemBrowserTests(
         Assert.True(box[2] >= Math.Min(26 * 16, box[0] - 32) - 1, $"Play spans {box[2]:F0}px of a {box[0]:F0}px header.");
         Assert.True(box[3] >= 8, "Play should sit below the lockup.");
         await ExpectNoHorizontalOverflowAsync(page);
+
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        var logo = await page.Locator("header[role=banner] .main-logo-image").BoundingBoxAsync();
+        Assert.True(logo is { Width: >= 24, Height: >= 24 }, "The enlarged title should leave the logo recognizable.");
+        await ExpectNoHorizontalOverflowAsync(page);
     }
 
     [Theory]
