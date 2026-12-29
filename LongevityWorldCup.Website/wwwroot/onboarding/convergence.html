@@ -186,11 +186,6 @@
             margin-left: 0 !important; /* Resets left margin */
         }
 
-        .convergence-main [data-aos]:not(.aos-animate) {
-            opacity: 1;
-            transform: none;
-        }
-
         @media (pointer: coarse) {
             #takeProfileSelfieButton,
             #proofUploadSection .camera-capture-action {
@@ -1036,7 +1031,7 @@
     <main class="convergence-main initial-view-main">
         <!--MAIN-PROGRESS-BAR-->
         <div class="convergence-stage-layout">
-            <form id="descriptionForm" class="bioageform" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
+            <form id="descriptionForm" class="bioageform">
                 <div class="convergence-visual">
                     <picture id="illustrationPicture" style="display:''">
                         <source type="image/webp" srcset="../assets/content-images/apply-arena-640.webp 640w, ../assets/content-images/apply-arena-1280.webp 1280w, ../assets/content-images/apply-arena.webp 2170w"
@@ -1084,7 +1079,7 @@
                 <div id="finalDetailsText" style="display:none"></div>
             </form>
     
-            <form autocomplete="off" id="inputForm" class="bioageform" aria-labelledby="applicationStageTitle" data-aos="fade" data-aos-duration="700" data-aos-delay="500">
+            <form autocomplete="off" id="inputForm" class="bioageform" aria-labelledby="applicationStageTitle">
                 <fieldset id="personalDetails">
     
                     <!-- Name Field -->
@@ -1334,10 +1329,7 @@
             const hasDetails = Object.values(fields).some(value => value.length > 0);
             try {
                 if (hasDetails) {
-                    sessionStorage.setItem(APPLICATION_DRAFT_KEY, JSON.stringify({
-                        fields,
-                        emailFromMediaContact: document.getElementById('accountEmail').dataset.prefilledFrom === 'mediaContact'
-                    }));
+                    sessionStorage.setItem(APPLICATION_DRAFT_KEY, JSON.stringify({ fields }));
                 } else {
                     sessionStorage.removeItem(APPLICATION_DRAFT_KEY);
                 }
@@ -1365,9 +1357,8 @@
                         if (id === 'division') applicationDraftDivision = value;
                         else document.getElementById(id).value = value;
                     });
-                    if (draft.emailFromMediaContact === true) {
-                        document.getElementById('accountEmail').dataset.prefilledFrom = 'mediaContact';
-                    }
+                    // Older drafts marked addresses copied from the public contact.
+                    if (draft.emailFromMediaContact === true) document.getElementById('accountEmail').value = '';
                 }
             } catch (_) {
                 removeSessionItem(APPLICATION_DRAFT_KEY);
@@ -1602,28 +1593,6 @@
                 return `https://${trimmed}`;
             }
             return trimmed;
-        }
-
-        function prefillAccountEmailFromMediaContact() {
-            const accountEmailInput = document.getElementById('accountEmail');
-            const mediaContactInput = document.getElementById('mediaContact');
-            if (!accountEmailInput || !mediaContactInput) return;
-            if (accountEmailInput.value.trim() && accountEmailInput.dataset.prefilledFrom !== 'mediaContact') return;
-
-            const mediaContact = normalizeContactEmail(mediaContactInput.value);
-            if (mediaContact) {
-                accountEmailInput.value = mediaContact;
-                accountEmailInput.dataset.prefilledFrom = 'mediaContact';
-            } else if (accountEmailInput.dataset.prefilledFrom === 'mediaContact') {
-                accountEmailInput.value = '';
-                delete accountEmailInput.dataset.prefilledFrom;
-            }
-        }
-
-        function handleAccountEmailInput() {
-            const accountEmailInput = document.getElementById('accountEmail');
-            delete accountEmailInput.dataset.prefilledFrom;
-            checkFormValidityStage7();
         }
 
         function getProfilePictureFileExtension(file) {
@@ -2336,8 +2305,7 @@
                     setNextButtonToApply();
 
                     const accountEmailInput = document.getElementById('accountEmail');
-                    prefillAccountEmailFromMediaContact();
-                    addStageListenerOnce(accountEmailInput, 'input', handleAccountEmailInput, 'stage7ValidityListener');
+                    addStageListenerOnce(accountEmailInput, 'input', checkFormValidityStage7, 'stage7ValidityListener');
 
                     // Run checkFormValidityStage7 initially
                     updateFinalDetailsReadiness();
@@ -2423,9 +2391,7 @@
         const existingAthletesByName = new Map();
         const applicationFieldValidation = new Map();
         // Flag Autocomplete Implementation
-        document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
-            await window.modulesReady;
-
+        window.LwcInitialView.run(async function () {
             // Back can reach this step after the user started an athlete update.
             // Keep that result for /proofs and the applicant's details for re-entry.
             if (!isFake && getSessionItem('biomarkerDraftKey')?.includes(':update:')) {
@@ -2607,7 +2573,7 @@
             });
             window.LwcInitialView.complete();
             window.LwcApplyFeel?.callKitStops();
-        }));
+        });
 
         // "Next" Button Click Event Handler
         document.getElementById('nextButton').addEventListener('click', async function (event) {
@@ -3174,7 +3140,6 @@
             if (!mediaContactInput) return;
 
             mediaContactInput.value = normalizeMediaContact(mediaContactInput.value);
-            prefillAccountEmailFromMediaContact();
             checkFormValidityStage6();
         }
 

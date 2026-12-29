@@ -33,6 +33,8 @@
     drop.hidden = true;
     page.appendChild(drop);
     let dropBand = null;
+    let dropWidth = window.innerWidth;
+    let leavingRail = false;
     let folding = null;
     let dropTurn = 0;
 
@@ -202,9 +204,11 @@
         const week = cell?.parentElement;
         if (!week || week.parentElement !== shown?.element) return;
         const vertical = wide.matches;
-        const start = vertical ? week.offsetTop : week.offsetLeft;
-        const size = vertical ? week.offsetHeight : week.offsetWidth;
         const view = vertical ? grid.clientHeight : grid.clientWidth;
+        // In a short rail the month label and the day may not fit together.
+        const dayOnly = vertical && week.offsetHeight + 6 > view;
+        const start = vertical ? week.offsetTop + (dayOnly ? cell.offsetTop : 0) : week.offsetLeft;
+        const size = vertical ? (dayOnly ? cell.offsetHeight : week.offsetHeight) : week.offsetWidth;
         const scroll = vertical ? grid.scrollTop : grid.scrollLeft;
         const end = start + size + 3;
         const next = start - 3 < scroll ? Math.max(0, start - 3) : end > scroll + view ? end - view : scroll;
@@ -235,6 +239,8 @@
     }
     placeCalendar();
     wide.addEventListener('change', () => {
+        // Let the title take its normal height before the feed picks its pinned month.
+        leavingRail = !wide.matches && calendar.contains(document.activeElement);
         if (wide.matches) closeDrop();
         placeCalendar();
     });
@@ -329,9 +335,10 @@
         drop.style.setProperty('--drop-width', `${edge.width + 2}px`);
     }
 
-    function openDrop(band, fromKeyboard) {
+    function openDrop(band, fromKeyboard, edge = band.getBoundingClientRect()) {
         if (wide.matches || calendar.hidden || !band.isConnected) return;
-        const edge = band.getBoundingClientRect();
+        const keepFocus = calendar.contains(document.activeElement);
+        dropWidth = window.innerWidth;
         dropTurn++;
         folding?.cancel();
         folding = null;
@@ -341,13 +348,13 @@
         bandButton(band)?.setAttribute('aria-expanded', 'true');
         drop.hidden = false;
         placeCalendar();
-        const day = currentCell || tabStop;
+        const day = keepFocus ? tabStop : currentCell || tabStop;
         const entry = day && entries.get(day.dataset.day);
         if (entry && blocks.get(entry.year) !== shown) show(blocks.get(entry.year));
         setTabStop(day);
         bringIntoView(day);
         if (fromKeyboard) (day || shown?.button)?.focus({ preventScroll: true });
-        if (drop.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (!keepFocus && drop.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
             drop.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 -40px 0)' }],
                 { duration: 260, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
         }
@@ -363,13 +370,14 @@
         const button = bandButton(band);
         const turn = ++dropTurn;
         button?.setAttribute('aria-expanded', 'false');
-        if (calendar.contains(document.activeElement)) button?.focus({ preventScroll: true });
+        if (!wide.matches && calendar.contains(document.activeElement)) button?.focus({ preventScroll: true });
         const finish = () => {
             if (turn !== dropTurn) return;
             folding = null;
             dropBand = null;
-            drop.hidden = true;
+            // On a move to the rail, carry the focused control out before hiding the sheet.
             placeCalendar();
+            drop.hidden = true;
         };
         if (fold && band.isConnected && drop.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
             const animation = drop.animate([{ clipPath: 'inset(0 0 -40px 0)' }, { clipPath: 'inset(0 0 100% 0)' }],
@@ -381,6 +389,11 @@
 
     // The next month takes the sheet over as it pins; with no band pinned the sheet goes home.
     function followBand(band, edge) {
+        if (leavingRail) {
+            leavingRail = false;
+            if (band && calendar.contains(document.activeElement)) openDrop(band, false, edge);
+            else revealCalendarFocus();
+        }
         if (!dropBand || folding || band === dropBand) return;
         if (!band) {
             closeDrop();
@@ -424,14 +437,28 @@
     });
     window.addEventListener('pagehide', () => closeDrop());
     window.addEventListener('popstate', () => closeDrop());
+    // The week scrolls inside the grid, but a short viewport can also clip
+    // the focused weekday or year inside the surrounding sheet.
+    function revealCalendarFocus() {
+        const active = document.activeElement;
+        if (leavingRail || !calendar.contains(active)) return;
+        if (dropBand) window.lwcKeepPanelFocusVisible?.(drop);
+        else if ((calendar.parentElement === rail) === wide.matches) {
+            active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
+    }
+    calendar.addEventListener('focusin', revealCalendarFocus);
     // Phone toolbars resize the window while scrolling; only a new width moves the bands.
-    let dropWidth = window.innerWidth;
     window.addEventListener('resize', () => {
         // A wider grid can expose a day and then hide it again in one frame.
         if (tabStop === document.activeElement) bringIntoView(tabStop);
-        if (window.innerWidth === dropWidth) return;
-        dropWidth = window.innerWidth;
-        closeDrop();
+        if (window.innerWidth !== dropWidth) {
+            dropWidth = window.innerWidth;
+            if (dropBand && !wide.matches && calendar.contains(document.activeElement)) {
+                placeDrop(dropBand.getBoundingClientRect());
+            } else closeDrop();
+        }
+        revealCalendarFocus();
     });
 
     function showLoading() {

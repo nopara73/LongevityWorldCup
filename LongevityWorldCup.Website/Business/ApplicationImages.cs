@@ -5,6 +5,7 @@ using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Processing;
 using System.Buffers.Text;
+using System.Buffers.Binary;
 using System.IO.Compression;
 
 namespace LongevityWorldCup.Website.Business;
@@ -61,6 +62,7 @@ internal sealed class ApplicationImages(ILogger logger)
                 return new(bytes, extension);
 
             using var image = ImageInput.Load(bytes);
+            if (ImageInput.IsPlaceholder(image.Width, image.Height)) return null;
             image.Mutate(x => x.AutoOrient());
             if (Math.Max(image.Width, image.Height) > maxDimension)
             {
@@ -78,6 +80,13 @@ internal sealed class ApplicationImages(ILogger logger)
             image.Save(output, encoder);
             return new(output.ToArray(), "webp");
         }
+        catch (Exception ex) when (ex is UnknownImageFormatException or InvalidImageContentException)
+        {
+            logger.LogWarning(
+                "Rejected unreadable application image. SubmissionId={SubmissionId} ProofIndex={ProofIndex} ExceptionType={ExceptionType} Bytes={Bytes}",
+                submissionId, proofIndex, ex.GetType().Name, bytes.Length);
+            return null;
+        }
         catch (Exception ex)
         {
             logger.LogError(
@@ -93,15 +102,18 @@ internal sealed class ApplicationImages(ILogger logger)
         using var stream = new MemoryStream(bytes, writable: false);
         var image = ImageInput.Identify(stream);
         var metadata = image.Metadata;
-        if (image.Width > MaxProofDimension || image.Height > MaxProofDimension
+        if (ImageInput.IsPlaceholder(image.Width, image.Height)
+            || image.Width > MaxProofDimension || image.Height > MaxProofDimension
             || metadata.ExifProfile is not null || metadata.IptcProfile is not null || metadata.XmpProfile is not null)
             return null;
 
+        // An unusual file ending falls back to decoding and re-encoding the pixels.
         return metadata.DecodedImageFormat switch
         {
-            JpegFormat => "jpg",
-            PngFormat when metadata.GetPngMetadata().TextData.Count == 0 => "png",
-            WebpFormat => "webp",
+            JpegFormat when bytes.AsSpan().EndsWith((ReadOnlySpan<byte>)[0xff, 0xd9]) => "jpg",
+            PngFormat when metadata.GetPngMetadata().TextData.Count == 0
+                && bytes.AsSpan().EndsWith((ReadOnlySpan<byte>)[0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]) => "png",
+            WebpFormat when BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4)) == bytes.Length - 8 => "webp",
             _ => null
         };
     }

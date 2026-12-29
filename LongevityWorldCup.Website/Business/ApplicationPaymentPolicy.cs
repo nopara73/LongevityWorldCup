@@ -34,15 +34,14 @@ internal static partial class ApplicationPaymentPolicy
 
     public static ApplicationPaymentDecision Evaluate(
         ApplicantData applicantData,
-        bool isResultSubmissionOnly,
-        bool isEditSubmissionOnly,
+        SubmissionKind kind,
         IReadOnlyDictionary<string, string?> existingAthleteFields,
         JsonObject? existingAthlete)
     {
         ArgumentNullException.ThrowIfNull(applicantData);
         ArgumentNullException.ThrowIfNull(existingAthleteFields);
 
-        if (isResultSubmissionOnly || isEditSubmissionOnly)
+        if (kind != SubmissionKind.Application)
         {
             if (existingAthleteFields.Count == 0)
             {
@@ -53,7 +52,7 @@ internal static partial class ApplicationPaymentPolicy
 
             var existingAthleteIsPro = ExistingAthleteHasBortz(existingAthleteFields, existingAthlete);
 
-            if (isEditSubmissionOnly)
+            if (kind == SubmissionKind.EditRequest)
                 return new ApplicationPaymentDecision(null, "profile-update", IsPro: existingAthleteIsPro);
 
             var submittedBortzResult = !string.IsNullOrWhiteSpace(applicantData.ChronoBortzDifference);

@@ -263,7 +263,7 @@ public sealed class ShareCardLayoutTests(TestWebApplicationFactory factory)
     }
 
     [Fact]
-    public void AthleteSignature_ExpiresWhenAMissingPortraitArrives()
+    public void AthleteSignature_TracksPortraitAvailabilityAndContent()
     {
         var directory = Path.Combine(Path.GetTempPath(), "LwcSharePortrait-" + Guid.NewGuid().ToString("N"));
         try
@@ -278,6 +278,14 @@ public sealed class ShareCardLayoutTests(TestWebApplicationFactory factory)
             Assert.Equal(before.MetricValue, after.MetricValue);
             Assert.Equal(before.Rank, after.Rank);
             Assert.NotEqual(before.Signature, after.Signature);
+
+            File.SetLastWriteTimeUtc(imagePath, DateTime.UnixEpoch);
+            Assert.True(images.TryGetCurrentPayload("michael-lustgarten", out var restored));
+            Assert.Equal(after.Signature, restored.Signature);
+
+            using (var image = new Image<Rgba32>(20, 20, Color.Blue)) image.SaveAsPng(imagePath);
+            Assert.True(images.TryGetCurrentPayload("michael-lustgarten", out var changed));
+            Assert.NotEqual(restored.Signature, changed.Signature);
         }
         finally
         {

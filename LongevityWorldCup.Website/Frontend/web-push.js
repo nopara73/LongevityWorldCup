@@ -21,7 +21,6 @@
     let quietTimer;
     let hideTimer;
     const refused = 'Announcement notifications were not enabled.';
-    const turnedOff = 'Announcement notifications off.';
     // The footer and menu bell leads here. Back and reload return to the
     // reader's place instead of calling again.
     let called = location.hash === '#' + button.id && performance.getEntriesByType('navigation')[0]?.type === 'navigate';
@@ -36,7 +35,7 @@
     const canOptOutDuringCheck = () => !!quietTimer && button.dataset.state === 'on';
     const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    function render(message) {
+    function render(requested) {
         const blocked = Notification.permission === 'denied';
         const enabled = !blocked && Notification.permission === 'granted' && preference.enabled
             && preference.current && preference.synced === push.identity(preference.current) && !failure;
@@ -63,8 +62,11 @@
             button.dataset.intent = preference.enabled ? 'on' : 'off';
         }
         if (!busy && status) {
+            // Permission or another tab can change the preference while a request is in flight.
+            const confirmation = requested === 'on' ? (enabled ? 'Announcement notifications on.' : refused)
+                : requested === 'off' && !preference.enabled ? 'Announcement notifications off.' : '';
             const text = failure && preference.enabled ? 'Notifications need syncing. Retrying automatically.'
-                : failure || message || (recovery ? 'Notification preferences need syncing.' : '');
+                : failure || confirmation || (recovery ? 'Notification preferences need syncing.' : '');
             const tone = failure || recovery ? 'warning' : enabled ? 'success' : 'info';
             // A background check with the same result leaves the current confirmation alone.
             if (text || status.dataset.tone !== tone || (blocked && status.textContent !== refused)) say(text, tone);
@@ -126,7 +128,7 @@
         return value;
     }
 
-    async function finish(error, message) {
+    async function finish(error, requested) {
         failure = error ? (error instanceof Error ? error.message : 'Notifications could not be updated. Try again.') : '';
         try { preference = await push.state(); } catch { failure ||= 'Notification preferences are unavailable. Try again.'; }
         // An early opt-out owns the final state, even if the background read
@@ -134,13 +136,13 @@
         if (earlyOptOut) {
             const result = await earlyOptOut;
             earlyOptOut = null;
-            return finish(result, turnedOff);
+            return finish(result, 'off');
         }
         busy = false;
         checked = true;
         clearTimeout(quietTimer);
         quietTimer = undefined;
-        render(message);
+        render(requested);
         const show = !!(publicKey || preference.enabled || preference.pending.length || failure);
         try {
             if (show) localStorage.setItem('lwcPush', button.dataset.state === 'on' ? 'on' : 'off');
@@ -209,9 +211,7 @@
         busy = true;
         if (status) say('', 'info');
         render();
-        if (preference.enabled) return finish(await turnOff(), turnedOff);
-        let message;
-        let optedIn = false;
+        if (preference.enabled) return finish(await turnOff(), 'off');
         try {
             // Safari requires the permission request directly in the explicit click.
             const permission = !failure && publicKey && Notification.permission === 'default'
@@ -219,15 +219,12 @@
             if (failure || preference.pending.length) {
                 publicKey = (await push.request('configuration')).publicKey;
                 await push.sync(worker || await registration());
-            } else if (await permission === 'granted') {
-                await push.enable(worker || await registration(), publicKey);
-                message = 'Announcement notifications on.';
-                optedIn = true;
-            } else {
-                message = refused;
+                await finish(null);
+                return;
             }
-            await finish(null, message);
-            if (optedIn && button.dataset.state === 'on') cue('is-ringing');
+            if (await permission === 'granted') await push.enable(worker || await registration(), publicKey);
+            await finish(null, 'on');
+            if (button.dataset.state === 'on') cue('is-ringing');
         } catch (error) { await finish(error); }
     });
 

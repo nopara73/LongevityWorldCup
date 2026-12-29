@@ -56,7 +56,7 @@ public sealed class AthleteReturnNavigationBrowserTests(
         Assert.Equal(filteredPaths, await links.EvaluateAllAsync<string[]>(readPaths));
 
         await page.GoBackAsync();
-        Assert.Equal("/about", new Uri(page.Url).AbsolutePath);
+        await Assertions.Expect(page).ToHaveURLAsync("/about");
     }
 
     [Theory]
@@ -178,8 +178,9 @@ public sealed class AthleteReturnNavigationBrowserTests(
         var name = MichaelLink(page);
         var row = name.Locator("xpath=ancestor::tr");
         var opener = source == "portrait" ? row.Locator(".athlete-profile-link") : name;
+        // The row's name link covers its rank cell; the press lands on that link.
         if (source == "row")
-            await row.Locator("td").First.ClickAsync();
+            await row.Locator("td").First.ClickAsync(new() { Force = true });
         else if (source == "portrait")
             await row.Locator(".portrait").ClickAsync();
         else
@@ -217,7 +218,7 @@ public sealed class AthleteReturnNavigationBrowserTests(
         var returned = new Uri(page.Url);
         Assert.Equal(expectedReturn, returned.PathAndQuery + returned.Fragment);
         await page.GoBackAsync();
-        Assert.Equal("/about", new Uri(page.Url).AbsolutePath);
+        await Assertions.Expect(page).ToHaveURLAsync("/about");
     }
 
     [Fact]
@@ -257,7 +258,7 @@ public sealed class AthleteReturnNavigationBrowserTests(
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         Assert.Equal(FilteredPath, new Uri(page.Url).PathAndQuery);
         await page.GoBackAsync();
-        Assert.Equal("/about", new Uri(page.Url).AbsolutePath);
+        await Assertions.Expect(page).ToHaveURLAsync("/about");
     }
 
     [Fact]
@@ -350,7 +351,7 @@ public sealed class AthleteReturnNavigationBrowserTests(
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         Assert.Equal(FilteredPath, new Uri(page.Url).PathAndQuery);
         await page.GoBackAsync();
-        Assert.Equal("/about", new Uri(page.Url).AbsolutePath);
+        await Assertions.Expect(page).ToHaveURLAsync("/about");
     }
 
     [Theory]

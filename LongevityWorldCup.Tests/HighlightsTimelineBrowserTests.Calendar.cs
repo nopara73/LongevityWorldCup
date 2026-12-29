@@ -10,6 +10,7 @@ public sealed partial class HighlightsTimelineBrowserTests
 {
     [Theory]
     [InlineData(390, 844)]
+    [InlineData(520, 284)]
     [InlineData(640, 320)]
     [InlineData(768, 960)]
     public async Task PinnedCalendarFollowsASwipeAcrossNewYearAndKeepsFocusInTheFeed(int width, int height)
@@ -34,7 +35,8 @@ public sealed partial class HighlightsTimelineBrowserTests
         var button = page.Locator(".events-month-row.is-pinned .events-month-calendar");
         var sheet = page.Locator("#eventPulseDrop");
         await page.Locator("tr.main-row[data-event-id='story-71']").WaitForAsync(new() { State = WaitForSelectorState.Attached });
-        await page.Locator("tr.main-row[data-event-id='story-12']").ScrollIntoViewIfNeededAsync();
+        await page.Locator("tr.main-row[data-event-id='story-12']")
+            .EvaluateAsync("row => row.scrollIntoView({ block: 'center', behavior: 'instant' })");
         // The pinned class can change before the browser updates hit testing for the sticky row.
         await Assertions.Expect(button).ToBeInViewportAsync();
         // WebKit need not synthesize a click on a non-interactive text span.
@@ -49,7 +51,7 @@ public sealed partial class HighlightsTimelineBrowserTests
         await Assertions.Expect(sheet).ToBeVisibleAsync();
         Assert.True(await sheet.EvaluateAsync<bool>("""
             sheet => sheet.getBoundingClientRect().bottom <= innerHeight + 1 &&
-                sheet.scrollHeight <= sheet.clientHeight + 1 && sheet.scrollWidth <= sheet.clientWidth + 1
+                sheet.scrollHeight <= sheet.clientHeight && sheet.scrollWidth <= sheet.clientWidth
             """));
         // Only five weeks of 2026 exist. Keep the sheet close to its controls.
         if (width == 768)
@@ -99,6 +101,27 @@ public sealed partial class HighlightsTimelineBrowserTests
         await Assertions.Expect(sheet).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("tr.main-row.is-current-day")).ToHaveAttributeAsync("data-event-id", "story-25");
         await Assertions.Expect(page.Locator("tr.main-row.is-current-day .custom-event-expander")).ToBeFocusedAsync();
+        if (width == 390)
+        {
+            // Follow the keyboard choice, even when the pinned story is a different day.
+            await button.PressAsync("Enter");
+            await sheet.Locator("button[data-day='2025-12-26']").PressAsync("ArrowDown");
+            var chosen = page.Locator(".event-pulse button[data-day='2025-12-27']");
+            await Assertions.Expect(chosen).ToBeFocusedAsync();
+            await page.SetViewportSizeAsync(1440, 900);
+            await Assertions.Expect(page.Locator(".event-pulse-rail").Locator(chosen)).ToBeFocusedAsync();
+            await AssertReadingDayAsync(page, "story-25");
+            await page.SetViewportSizeAsync(width, 240);
+            await Assertions.Expect(chosen).ToBeFocusedAsync();
+            await Assertions.Expect(chosen).ToBeInViewportAsync(new() { Ratio = 1 });
+            await AssertReadingDayAsync(page, "story-25");
+            await page.Keyboard.PressAsync("ArrowDown");
+            var sunday = page.Locator(".event-pulse button[data-day='2025-12-28']");
+            await Assertions.Expect(sunday).ToBeFocusedAsync();
+            await Assertions.Expect(sunday).ToBeInViewportAsync(new() { Ratio = 1 });
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(button).ToBeFocusedAsync();
+        }
     }
 
     [Theory]
@@ -173,6 +196,8 @@ public sealed partial class HighlightsTimelineBrowserTests
         var last = calendar.Locator("button[data-day='2026-11-28']");
 
         await last.FocusAsync();
+        await page.SetViewportSizeAsync(width, 240);
+        await Assertions.Expect(last).ToBeInViewportAsync(new() { Ratio = 1 });
         await page.Keyboard.PressAsync(width >= 1280 ? "ArrowRight" : "ArrowDown");
         await Assertions.Expect(last).ToBeFocusedAsync();
         await page.Keyboard.PressAsync(width >= 1280 ? "ArrowLeft" : "ArrowUp");
@@ -181,6 +206,8 @@ public sealed partial class HighlightsTimelineBrowserTests
         await Assertions.Expect(first).ToBeFocusedAsync();
         await page.Keyboard.PressAsync(width >= 1280 ? "ArrowRight" : "ArrowDown");
         await Assertions.Expect(last).ToBeFocusedAsync();
+        await Assertions.Expect(last).ToBeInViewportAsync(new() { Ratio = 1 });
+        await page.SetViewportSizeAsync(width, 844);
 
         await first.FocusAsync();
         await page.Keyboard.PressAsync(width >= 1280 ? "ArrowUp" : "ArrowRight");
@@ -366,7 +393,8 @@ public sealed partial class HighlightsTimelineBrowserTests
                 button.closest('.event-pulse-year').querySelector('button').click();
                 const firstBatch = count();
                 window.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
-                await scheduler.yield();
+                // Resume after the feed's next batch would have run, including in WebKit.
+                await (window.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0)));
                 return firstBatch < 200 && count() === firstBatch;
             }
             """));

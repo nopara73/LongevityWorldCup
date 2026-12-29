@@ -18,15 +18,7 @@ public sealed class AthleteTransitionBrowserTests(
         var page = await OpenAsync(context);
         var expected = await page.Locator(".leaderboard tbody tr[data-athlete-name]:visible .athlete-name")
             .EvaluateAllAsync<string[]>("links => links.map(link => new URL(link.href).pathname)");
-        await HoldAthleteReadsAsync(page);
-        var requests = await page.EvaluateAsync<int>("""
-            () => {
-                const steps = document.querySelector('.modal-content > .athlete-steps');
-                for (const direction of ['next', 'next', 'next', 'previous'])
-                    steps.querySelector(`[data-step=${direction}]`).click();
-                return window.pendingAthleteReads.length;
-            }
-            """);
+        var requests = await HoldAthleteReadsAsync(page, ["next", "next", "next", "previous"]);
         Assert.Equal(4, requests);
         Assert.Equal(expected[3], new Uri(page.Url).AbsolutePath);
         await ExpectCompactLoadingAsync(page);
@@ -201,59 +193,39 @@ public sealed class AthleteTransitionBrowserTests(
     }
 
     [Fact]
-    public async Task PagerCounterUpdates_MeasureFiguresBeforeChangingTheirStyles()
+    public async Task PagerStep_DoesNotForceLayoutOfTheNewAgeFiguresBeforePaint()
     {
         await using var context = await NewContextAsync(1440, false);
         var page = await OpenAsync(context);
         await page.EvaluateAsync("""
             () => {
-                window.counterLayoutAudit = { writes: 0, readsAfterWrite: 0, readsBeforePaint: 0 };
-                let wrote = false;
+                window.profileReadsBeforePaint = [];
                 let beforePaint = false;
                 document.addEventListener('click', event => {
                     if (!event.target.closest('[data-step]')) return;
                     beforePaint = true;
                     requestAnimationFrame(() => beforePaint = false);
                 }, true);
-                for (const name of ['setProperty', 'removeProperty']) {
-                    const original = CSSStyleDeclaration.prototype[name];
-                    CSSStyleDeclaration.prototype[name] = function(property, ...args) {
-                        if (property === '--lwc-count-color') {
-                            window.counterLayoutAudit.writes++;
-                            wrote = true;
-                            queueMicrotask(() => wrote = false);
-                        }
-                        return original.call(this, property, ...args);
-                    };
-                }
                 for (const name of ['getClientRects', 'getBoundingClientRect']) {
                     const original = Element.prototype[name];
                     Element.prototype[name] = function(...args) {
                         if (this.matches('.age-board-figure,#ageRadarCenterValue,#ageRadarCenterBio')) {
-                            if (wrote) window.counterLayoutAudit.readsAfterWrite++;
-                            if (beforePaint) window.counterLayoutAudit.readsBeforePaint++;
+                            if (beforePaint) window.profileReadsBeforePaint.push(this.id || this.className);
                         }
                         return original.apply(this, args);
                     };
                 }
                 const checkVisibility = Element.prototype.checkVisibility;
                 Element.prototype.checkVisibility = function(...args) {
-                    if (beforePaint && this.id === 'modalProfilePic') window.counterLayoutAudit.readsBeforePaint++;
+                    if (beforePaint && this.id === 'modalProfilePic') window.profileReadsBeforePaint.push(this.id);
                     return checkVisibility.apply(this, args);
                 };
             }
             """);
         await page.Locator(".modal-content > .athlete-steps [data-step=next]").ClickAsync();
         await WaitForProfileAsync(page);
-        await page.Locator("#ageRadarCenterBio").ScrollIntoViewIfNeededAsync();
-        await page.WaitForFunctionAsync("() => window.counterLayoutAudit.writes > 0");
-        var audit = await page.EvaluateAsync<int[]>("""
-            () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
-                resolve([window.counterLayoutAudit.writes, window.counterLayoutAudit.readsAfterWrite, window.counterLayoutAudit.readsBeforePaint]))))
-            """);
-        Assert.True(audit[0] > 0, "The real counter update must run during the pager step.");
-        Assert.Equal(0, audit[1]);
-        Assert.Equal(0, audit[2]);
+        await Assertions.Expect(page.Locator("#ageRadarCenterBio")).ToContainTextAsync("biological age");
+        Assert.Empty(await page.EvaluateAsync<string[]>("window.profileReadsBeforePaint"));
     }
 
     [Fact]
@@ -357,13 +329,23 @@ public sealed class AthleteTransitionBrowserTests(
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
     }
 
-    private static Task HoldAthleteReadsAsync(IPage page) => page.EvaluateAsync("""
-        async () => {
+    private static Task<int> HoldAthleteReadsAsync(IPage page, string[]? directions = null) => page.EvaluateAsync<int>("""
+        async directions => {
             window.heldAthletes = await window.getSharedAthletes();
             window.pendingAthleteReads = [];
+            const original = window.getSharedAthletes;
             window.getSharedAthletes = () => new Promise(resolve => window.pendingAthleteReads.push(resolve));
+            if (directions) {
+                // Highlights also reads the directory. Capture the burst in one
+                // browser task so a late feed load cannot become a pager read.
+                const steps = document.querySelector('.modal-content > .athlete-steps');
+                for (const direction of directions)
+                    steps.querySelector(`[data-step=${direction}]`).click();
+                window.getSharedAthletes = original;
+            }
+            return window.pendingAthleteReads.length;
         }
-        """);
+        """, directions);
 
     private Task AddBadgeFixtureAsync(IBrowserContext context) => RouteAthleteFixtureAsync(context, athletes =>
     {

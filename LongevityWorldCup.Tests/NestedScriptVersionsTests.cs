@@ -10,6 +10,7 @@ public sealed class NestedScriptVersionsTests(TestWebApplicationFactory factory)
     [Theory]
     [InlineData("/events", "web-push-worker.js", "/js/web-push-sync.js")]
     [InlineData("/plugin/censor", "proof-censor.js", "./proof-helpers.js")]
+    [InlineData("/apply", "proof-helpers.js", "./athlete-status.js")]
     [InlineData("/apply", "proof-helpers.js", "./pdf.min.js")]
     [InlineData("/proofs", "proof-helpers.js", "./pdf.worker.min.js")]
     public async Task ScriptAndImportEachUseTheirOwnContentHash(string page, string script, string dependency)
@@ -37,14 +38,26 @@ public sealed class NestedScriptVersionsTests(TestWebApplicationFactory factory)
 
     [Theory]
     [InlineData("/plugin/censor", "/css/aesthetic-system.css")]
-    [InlineData("/plugin/support", "/css/world-cup-card.css")]
-    [InlineData("/plugin/terms", "/css/world-cup-card.css")]
     public async Task PluginStylesUseTheirContentHash(string page, string path)
     {
         using var client = factory.CreateClient();
         var html = await client.GetStringAsync(page);
         var css = await client.GetByteArrayAsync(path);
         var hash = WebEncoders.Base64UrlEncode(SHA256.HashData(css));
+        Assert.Contains($"href=\"{path}?v={hash}\"", html);
+        Assert.DoesNotContain($"href=\"{path}\"", html);
+    }
+
+    // Support and terms are static site pages; their asset tokens carry the site's content version.
+    [Theory]
+    [InlineData("/plugin/support", "/css/landing-page.css")]
+    [InlineData("/plugin/terms", "/css/landing-page.css")]
+    public async Task StaticPluginStylesUseTheirContentHash(string page, string path)
+    {
+        using var client = factory.CreateClient();
+        var html = await client.GetStringAsync(page);
+        var css = await client.GetByteArrayAsync(path);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(css))[..16];
         Assert.Contains($"href=\"{path}?v={hash}\"", html);
         Assert.DoesNotContain($"href=\"{path}\"", html);
     }

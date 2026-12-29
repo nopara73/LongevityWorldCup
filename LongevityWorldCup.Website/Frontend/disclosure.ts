@@ -70,27 +70,7 @@ interface Window {
         for (const el of new Set([...running.keys(), ...pendingReveals.keys()])) stop(el);
     }
     window.matchMedia(reduced.media).addEventListener('change', event => { if (event.matches) stopAll(); });
-    let viewportWidth = window.innerWidth;
-    window.addEventListener("resize", () => {
-        stopAll();
-        const reflow = window.innerWidth !== viewportWidth;
-        viewportWidth = window.innerWidth;
-        const target = document.activeElement;
-        if (!target?.matches(
-            "details > summary, details[open] a, details[open] [tabindex], .play-join-biomarkers-share, .age-clock-switch [role=tab]"
-        )) return;
-        // At a breakpoint, rows above the target can wrap or unwrap. On a
-        // height-only change leave a reader who scrolled past the heading alone.
-        const reveal = () => {
-            if (!target.matches(":focus-visible")) return;
-            if (!reflow && target.getBoundingClientRect().bottom <= 0) return;
-            target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
-        };
-        // The rankings toolbar writes the new scroll margins in its own
-        // layout frame. Scroll once, after those margins have landed.
-        if (target.closest(".flag-team")) requestAnimationFrame(() => requestAnimationFrame(reveal));
-        else requestAnimationFrame(reveal);
-    });
+    window.addEventListener('resize', stopAll);
     window.addEventListener('pagehide', stopAll);
     // Fixed copies cannot follow document or nested scroll containers.
     document.addEventListener('scroll', () => {

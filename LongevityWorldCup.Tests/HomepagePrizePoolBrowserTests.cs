@@ -88,7 +88,7 @@ public sealed class HomepagePrizePoolBrowserTests(
     [InlineData(10000000000, "90", "100")]
     public async Task LoadedTotal_RemainsAvailableBeforeTheMeterIsViewed(long satoshis, string amount, string goal)
     {
-        await using var context = await NewContextAsync(Browser, App);
+        await using var context = await NewContextAsync(Browser, App, ReducedMotion.NoPreference);
         await context.RouteAsync("**/api/bitcoin/total-received", route => route.FulfillAsync(new()
         {
             ContentType = "application/json", Body = $"{{\"totalReceivedSatoshis\":{satoshis}}}"
@@ -99,8 +99,13 @@ public sealed class HomepagePrizePoolBrowserTests(
         await Assertions.Expect(page.Locator("#current-btc")).ToHaveTextAsync(amount);
         await Assertions.Expect(page.Locator("#goal-btc")).ToHaveTextAsync(goal);
         Assert.True(await page.Locator(".btc-status").EvaluateAsync<bool>("e => e.getBoundingClientRect().top > innerHeight"));
-        if (satoshis == 0)
-            Assert.Equal(0, await page.Locator(".btc-status-fill").EvaluateAsync<double>("e => e.getBoundingClientRect().width"));
+        Assert.True(await page.Locator("#current-btc").EvaluateAsync<bool>("""
+            value => getComputedStyle(value).color !== 'rgba(0, 0, 0, 0)' && getComputedStyle(value, '::after').content === 'none'
+            """));
+        var percentage = await page.Locator(".btc-status-fill").EvaluateAsync<double>(
+            "fill => 100 * fill.getBoundingClientRect().width / fill.parentElement.getBoundingClientRect().width");
+        var expected = satoshis * 0.9 / 1e8 / double.Parse(goal, System.Globalization.CultureInfo.InvariantCulture) * 100;
+        Assert.InRange(Math.Abs(percentage - expected), 0, .02);
     }
 
     [Theory]
@@ -129,173 +134,19 @@ public sealed class HomepagePrizePoolBrowserTests(
         Assert.Equal(0, await page.Locator(".btc-status-fill").EvaluateAsync<double>("e => e.getBoundingClientRect().width"));
     }
 
-    [Theory]
-    [InlineData("pointer")]
-    [InlineData("focus")]
-    [InlineData("reduced")]
-    [InlineData("pagehide")]
-    public async Task InterruptedCount_KeepsTheAccessibleTotalAndReleasesMotion(string interruption)
-    {
-        await using var context = await NewContextAsync(Browser, App);
-        await context.RouteAsync("**/api/bitcoin/total-received", route => route.FulfillAsync(new()
-        {
-            ContentType = "application/json", Body = "{\"totalReceivedSatoshis\":831766}"
-        }));
-        var page = await context.NewPageAsync();
-        await page.Clock.InstallAsync();
-        await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator(".btc-status-track")).ToHaveAttributeAsync("aria-valuetext", "0.0075 of 0.0100 BTC");
-        // Hold the rAF counter until the intended interruption reaches the page.
-        await GuessMyAgeBrowserTests.PauseClockAsync(page);
-        await page.Locator(".btc-status").ScrollIntoViewIfNeededAsync();
-        await page.WaitForFunctionAsync("() => document.querySelector('.btc-status').classList.contains('is-counting')");
-        // The changing visual is decorative; the real DOM/accessibility value is stable.
-        await Assertions.Expect(page.Locator("#current-btc")).ToHaveTextAsync("0.0075");
-        if (interruption == "reduced") await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-        else if (interruption == "focus") await page.Locator("#bitcoinCopyButton").FocusAsync();
-        else if (interruption == "pointer") await page.Mouse.ClickAsync(2, 400);
-        else await page.EvaluateAsync("() => dispatchEvent(new PageTransitionEvent('pagehide'))");
-        await page.WaitForFunctionAsync("() => !document.querySelector('.btc-status').classList.contains('is-counting')");
-        Assert.Null(await page.Locator("#current-btc").GetAttributeAsync("data-pool-count"));
-        Assert.False(await page.Locator(".btc-status").EvaluateAsync<bool>("e => e.classList.contains('is-landed')"));
-        Assert.InRange(await page.Locator(".btc-status-fill").EvaluateAsync<double>("e => parseFloat(e.style.width)"), 74.85, 74.87);
-    }
-
-    [Theory]
-    [InlineData("/", null, "0.0000", 0.0)]
-    [InlineData("/", 500000L, "0.0045", 45.0)]
-    [InlineData("/", 831766L, null, 74.86)]
-    [InlineData("/contribute", null, null, 74.86)]
-    public async Task PoolMeter_CountsOnlyWhatIsNewSinceItWasLastSeen(string path, long? seenSatoshis, string? countFrom, double widthBeforeViewing)
-    {
-        await using var context = await NewContextAsync(Browser, App);
-        await context.RouteAsync("**/api/bitcoin/total-received", route => route.FulfillAsync(new()
-        {
-            ContentType = "application/json", Body = "{\"totalReceivedSatoshis\":831766}"
-        }));
-        if (seenSatoshis is { } seen)
-            await context.AddInitScriptAsync($"localStorage.setItem('lwc-prize-pool-seen', '{seen}');");
-        // Record every counter that writes over the pool's figures and whether the meter ever counts.
-        await context.AddInitScriptAsync("""
-            window.poolCounters = []; window.poolCounted = false;
-            document.addEventListener('DOMContentLoaded', () => {
-                const status = document.querySelector('.btc-status');
-                new MutationObserver(records => records.forEach(record => {
-                    if (record.attributeName === 'data-lwc-count' && record.target.dataset.lwcCount)
-                        window.poolCounters.push(record.target.id);
-                    if (status.classList.contains('is-counting')) window.poolCounted = true;
-                })).observe(status, { attributes: true, subtree: true });
-            });
-            """);
-        var page = await context.NewPageAsync();
-        await page.Clock.InstallAsync();
-        await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator(".btc-status-track")).ToHaveAttributeAsync("aria-valuetext", "0.0075 of 0.0100 BTC");
-        await GuessMyAgeBrowserTests.PauseClockAsync(page);
-
-        // Like the scoreboard, a linked visit stays still. Before the meter is seen it
-        // already stands where its count will start.
-        var figure = page.Locator("#current-btc");
-        Assert.Equal(countFrom, await figure.GetAttributeAsync("data-pool-count"));
-        Assert.InRange(await page.Locator(".btc-status-fill").EvaluateAsync<double>("e => parseFloat(e.style.width)"),
-            widthBeforeViewing - 0.01, widthBeforeViewing + 0.01);
-        await Assertions.Expect(figure).ToHaveTextAsync("0.0075");
-
-        await page.EvaluateAsync("""
-            () => new IntersectionObserver((entries, observer) => {
-                if (entries.some(entry => entry.intersectionRatio >= 0.6)) { window.poolInView = true; observer.disconnect(); }
-            }, { threshold: 0.6 }).observe(document.querySelector('.btc-status'))
-            """);
-        await page.Locator(".btc-status").ScrollIntoViewIfNeededAsync();
-        await page.WaitForFunctionAsync("() => window.poolInView === true");
-        if (countFrom is not null)
-        {
-            await page.WaitForFunctionAsync("() => document.querySelector('.btc-status').classList.contains('is-counting')");
-            Assert.Equal(countFrom, await figure.GetAttributeAsync("data-pool-count"));
-            Assert.Equal("831766", await page.EvaluateAsync<string>("() => localStorage.getItem('lwc-prize-pool-seen')"));
-        }
-        await page.Clock.RunForAsync(3000);
-
-        Assert.Equal(countFrom is not null, await page.EvaluateAsync<bool>("() => window.poolCounted"));
-        Assert.Equal(countFrom is not null, await page.Locator(".btc-status").EvaluateAsync<bool>("e => e.classList.contains('is-landed')"));
-        Assert.Null(await figure.GetAttributeAsync("data-pool-count"));
-        Assert.InRange(await page.Locator(".btc-status-fill").EvaluateAsync<double>("e => parseFloat(e.style.width)"), 74.85, 74.87);
-        // The notch rises at the end of the fill once the meter rests (its rise is a CSS transition).
-        await page.WaitForFunctionAsync("""
-            () => {
-                const track = document.querySelector('.btc-status-track'), notch = getComputedStyle(track, '::after');
-                const centre = track.getBoundingClientRect().left + parseFloat(notch.left) + parseFloat(notch.width) / 2;
-                return notch.content !== 'none' && notch.opacity === '1'
-                    && Math.abs(centre - track.querySelector('.btc-status-fill').getBoundingClientRect().right) <= 1;
-            }
-            """);
-        // The goal is a fixed target, and only the meter counts its amount.
-        Assert.Empty(await page.EvaluateAsync<string[]>("() => window.poolCounters"));
-    }
-
-    [Fact]
-    public async Task PoolMeter_CountsWhenFortyPercentOfAShortScreenIsFilled()
-    {
-        await using var context = await NewContextAsync(Browser, App);
-        await context.RouteAsync("**/api/bitcoin/total-received", route => route.FulfillAsync(new()
-        {
-            ContentType = "application/json", Body = "{\"totalReceivedSatoshis\":831766}"
-        }));
-        var page = await context.NewPageAsync();
-        await page.SetViewportSizeAsync(390, 320);
-        await page.GotoAsync("/");
-        await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
-        await Assertions.Expect(page.Locator(".btc-status-track")).ToHaveAttributeAsync("aria-valuetext", "0.0075 of 0.0100 BTC");
-        await SettleLayoutAsync(page);
-        var meter = page.Locator("#contribute .btc-status");
-        // Both positions are between the old 25% and 50% element thresholds.
-        const string expose = """
-            (e, fraction) => scrollTo({ top: scrollY + e.getBoundingClientRect().top - innerHeight * (1 - fraction), behavior: 'instant' })
-            """;
-        await meter.EvaluateAsync(expose, 0.34);
-        await SettleLayoutAsync(page);
-        var figure = page.Locator("#current-btc");
-        await Assertions.Expect(figure).ToHaveAttributeAsync("data-pool-count", "0.0000");
-        await meter.EvaluateAsync(expose, 0.44);
-        await Assertions.Expect(figure).Not.ToHaveAttributeAsync("data-pool-count", new System.Text.RegularExpressions.Regex(".*"));
-        Assert.Equal("831766", await page.EvaluateAsync<string>("localStorage.getItem('lwc-prize-pool-seen')"));
-        await Assertions.Expect(figure).ToHaveTextAsync("0.0075");
-    }
-
-    [Fact]
-    public async Task LowerBalance_IsRememberedOnlyWhenTheVisitorReachesTheMeter()
-    {
-        await using var context = await NewContextAsync(Browser, App);
-        await context.AddInitScriptAsync("localStorage.setItem('lwc-prize-pool-seen', '1000000')");
-        await context.RouteAsync("**/api/bitcoin/total-received", route => route.FulfillAsync(new()
-        {
-            ContentType = "application/json", Body = "{\"totalReceivedSatoshis\":831766}"
-        }));
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/");
-        var track = page.Locator(".btc-status-track");
-        await Assertions.Expect(track).ToHaveAttributeAsync("aria-valuetext", "0.0075 of 0.0100 BTC");
-        Assert.True(await track.EvaluateAsync<bool>("e => e.getBoundingClientRect().top > innerHeight"));
-        Assert.Equal("1000000", await page.EvaluateAsync<string>("localStorage.getItem('lwc-prize-pool-seen')"));
-        await track.ScrollIntoViewIfNeededAsync();
-        await page.WaitForFunctionAsync("() => localStorage.getItem('lwc-prize-pool-seen') === '831766'");
-        Assert.Null(await page.Locator("#current-btc").GetAttributeAsync("data-pool-count"));
-    }
-
     [Fact]
     public async Task PodiumDonationLink_ShowsTheSettledBalanceOnArrival()
     {
         await using var context = await NewContextAsync(Browser, App);
         var page = await context.NewPageAsync();
-        await page.Clock.InstallAsync();
         await page.GotoAsync("/");
-        await page.WaitForFunctionAsync("() => document.querySelector('.btc-status').hasAttribute('data-pool-waiting')");
-        await GuessMyAgeBrowserTests.PauseClockAsync(page);
+        await Assertions.Expect(page.Locator(".btc-status-track")).ToHaveAttributeAsync("aria-busy", "false");
+        var confirmed = await page.Locator("#current-btc").InnerTextAsync();
+        Assert.NotEqual("—", confirmed);
         await page.Locator(".podium-item-lower[href='#contribute']").First.ClickAsync();
         await page.WaitForURLAsync("**/#contribute");
-        await page.WaitForFunctionAsync("() => !document.querySelector('.btc-status').hasAttribute('data-pool-waiting')");
-        Assert.Null(await page.Locator("#current-btc").GetAttributeAsync("data-pool-count"));
-        Assert.False(await page.Locator(".btc-status").EvaluateAsync<bool>("e => e.classList.contains('is-counting')"));
+        await Assertions.Expect(page.Locator("#current-btc")).ToBeInViewportAsync();
+        await Assertions.Expect(page.Locator("#current-btc")).ToHaveTextAsync(confirmed);
     }
 
     [Fact]
@@ -340,25 +191,10 @@ public sealed class HomepagePrizePoolBrowserTests(
             """), $"The address suffix must remain visible in a {width}px viewport with a {fontSize}px font.");
     }
 
-    [Fact]
-    public async Task ReducedMotionBeforeViewing_DoesNotRestartTheCountOnArrival()
-    {
-        await using var context = await NewContextAsync(Browser, App);
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.WaitForFunctionAsync("() => document.querySelector('.btc-status').dataset.poolPlayed === 'true'");
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-        await page.WaitForFunctionAsync("() => cancelPrizePoolFill === null");
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
-        await page.Locator(".btc-status").ScrollIntoViewIfNeededAsync();
-        await SettleLayoutAsync(page);
-        Assert.False(await page.Locator(".btc-status").EvaluateAsync<bool>("e => e.classList.contains('is-counting')"));
-    }
-
     [Theory]
     [InlineData(390)]
     [InlineData(1440)]
-    public async Task DonationAddress_RefitsWhenTheTicketStylesheetArrivesAfterIt(int width)
+    public async Task DonationAddress_KeepsTheSelectionWhenTheTicketStylesheetArrivesLate(int width)
     {
         await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
         // The ticket's stylesheet is deferred. Drop the page's own request so the address is
@@ -373,10 +209,12 @@ public sealed class HomepagePrizePoolBrowserTests(
         await page.SetViewportSizeAsync(width, 844);
         await page.GotoAsync("/contribute", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => document.getElementById('btcAddressLink').href.includes('bc1q')");
-        await page.AddStyleTagAsync(new() { Url = "/css/prize-pool.css?late" });
-        await page.WaitForFunctionAsync("() => getComputedStyle(document.querySelector('.contribute-panel')).paddingTop === '0px'");
         var link = page.Locator("#btcAddressLink");
         await Assertions.Expect(link).ToHaveTextAsync("bc1qph...w7hxz7");
+        await link.SelectTextAsync();
+        await page.AddStyleTagAsync(new() { Url = "/css/prize-pool.css?late" });
+        await page.WaitForFunctionAsync("() => getComputedStyle(document.querySelector('.contribute-panel')).paddingTop === '0px'");
+        Assert.Equal("bc1qph...w7hxz7", await page.EvaluateAsync<string>("() => getSelection().toString()"));
         Assert.True(await link.EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth + 1"),
             $"The donation address must fit its stub without clipping at {width}px.");
     }

@@ -53,7 +53,7 @@ On January 1, 2026, Bryan Johnson secured first place on the Rejuvenation Olympi
 
 ### 2026 January 15 - Longevity World Cup season 2025 ended
 
-The inaugural Longevity World Cup concluded. The top 20 athletes by age reduction are listed below:
+Top 20 athletes by age reduction
 
 | Rank | Athlete | Age reduction |
 |------|---------|---------------|

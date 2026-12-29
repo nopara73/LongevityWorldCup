@@ -46,7 +46,7 @@
     <script src="{{ASSET_HIGHLIGHTS_CALENDAR_JS}}"></script>
     <script src="{{ASSET_HIGHLIGHTS_FIGURES_JS}}"></script>
     <!--EVENT-BOARD-CONTENT-->
-    <div class="options-container" data-aos="fade" data-aos-duration="700" data-aos-delay="700">
+    <div class="options-container">
         <button class="option-button back-button" onclick="history.length > 1 ? history.back() : window.location.assign('/')">
             <i class="fas fa-arrow-left"></i>&nbsp;Back
         </button>
@@ -65,11 +65,7 @@
         }
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initEventBoard);
-    } else {
-        initEventBoard();
-    }
+    window.pageReady.then(initEventBoard);
 </script>
 </body>
 </html>

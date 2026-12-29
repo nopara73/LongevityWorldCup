@@ -14,7 +14,8 @@ public sealed partial class AthleteDialogFrameBrowserTests
         var page = await context.NewPageAsync();
         await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/");
         var opener = page.Locator(".leaderboard tbody a.athlete-name").First;
-        await opener.ScrollIntoViewIfNeededAsync();
+        // The first row can already fit below the podium on a laptop.
+        await opener.EvaluateAsync("link => link.scrollIntoView({ block: 'center', behavior: 'instant' })");
         await page.Locator("#site-sticky-header.visible").WaitForAsync();
         await opener.ClickAsync();
         await WaitForProfileAsync(page);

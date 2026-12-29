@@ -648,28 +648,30 @@ public sealed class ApplyStageLifecycleBrowserTests(
         await ReadyAsync(page);
         await page.WaitForFunctionAsync("() => document.getElementById('illustrationPicture').dataset.bannerState === 'ready'");
         Assert.EndsWith("apply-arena" + size, await page.Locator("#illustrationImage").EvaluateAsync<string>("image => image.currentSrc"));
-        // From here every new download takes over a second, like a phone network.
-        await cdp.SendAsync("Network.emulateNetworkConditions", new Dictionary<string, object>
-        {
-            ["offline"] = false, ["latency"] = 1200, ["downloadThroughput"] = 250_000, ["uploadThroughput"] = 250_000
-        });
         var banners = new[] { "apply-encouragement", "apply-interview", "apply-reveal", "apply-bloodwork", "apply-daydream", "apply-first-step" };
         for (var stage = 2; stage <= 7; stage++)
         {
             var file = banners[stage - 2] + size;
             // The next stage's banner downloads while the visitor reads the current one.
             await page.WaitForFunctionAsync("file => performance.getEntriesByType('resource').some(entry => entry.name.endsWith(file) && entry.responseEnd > 0)", file);
-            var arrival = await page.EvaluateAsync<double[]>("""
-                async stage => {
-                    const picture = document.getElementById('illustrationPicture');
+            // Check cache reuse directly. Elapsed time includes all of Next's layout
+            // and rendering work, which can exceed a network delay on a busy runner.
+            var arrival = await page.EvaluateAsync<string>("""
+                async ({ stage, file }) => {
+                    const image = document.getElementById('illustrationImage');
                     const started = performance.now();
                     document.getElementById('nextButton').click();
-                    while (picture.dataset.bannerState === 'loading') await new Promise(requestAnimationFrame);
-                    return [performance.now() - started, currentStage === stage && picture.dataset.bannerState === 'ready' ? 1 : 0];
+                    await new Promise(requestAnimationFrame);
+                    if (currentStage !== stage || !image.currentSrc.endsWith(file)) return 'wrong banner';
+                    if (!image.complete || !image.naturalWidth) return 'not available on the first frame';
+                    await image.decode();
+                    await new Promise(requestAnimationFrame);
+                    if (performance.getEntriesByName(image.currentSrc).some(entry => entry.startTime >= started && entry.transferSize > 0))
+                        return 'downloaded again';
+                    return image.parentElement.dataset.bannerState;
                 }
-                """, stage);
-            Assert.True(arrival[1] == 1 && arrival[0] < 600, $"Stage {stage}'s banner must already be there on Next; it took {arrival[0]:F0}ms.");
-            Assert.EndsWith(file, await page.Locator("#illustrationImage").EvaluateAsync<string>("image => image.currentSrc"));
+                """, new { stage, file });
+            Assert.True(arrival == "ready", $"Stage {stage}'s banner on Next ({file}): {arrival}.");
         }
     }
 

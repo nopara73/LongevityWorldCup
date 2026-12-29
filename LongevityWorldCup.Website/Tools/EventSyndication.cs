@@ -107,6 +107,8 @@ internal sealed class EventSyndication(IReadOnlyList<EventItem> items)
             foreach (var (item, text) in entries)
             {
                 var url = Origin + "/events?event=" + Uri.EscapeDataString(item.Id);
+                var source = item.MediaUrl;
+                var destination = source ?? url;
                 var plain = XmlText(text!);
                 var firstNewline = plain.IndexOf('\n');
                 var title = (firstNewline < 0 ? plain : plain[..firstNewline]).Trim();
@@ -122,14 +124,15 @@ internal sealed class EventSyndication(IReadOnlyList<EventItem> items)
                         html += $"<p><a href=\"{encoded}\">{encoded}</a></p>";
                     }
                 }
-                html += $"<p><a href=\"{WebUtility.HtmlEncode(url)}\">View on Longevity World Cup</a></p>";
+                if (source is null)
+                    html += $"<p><a href=\"{WebUtility.HtmlEncode(url)}\">View on Longevity World Cup</a></p>";
                 writer.WriteStartElement(atom ? "entry" : "item", atom ? AtomNamespace : "");
                 if (atom)
                 {
                     AtomText("id", url);
                     AtomText("title", title);
                     AtomText("updated", AtomDate(Utc(item.OccurredAtUtc)));
-                    AtomLink("alternate", url, "text/html");
+                    AtomLink("alternate", destination, "text/html");
                     writer.WriteStartElement("content", AtomNamespace);
                     writer.WriteAttributeString("type", "html");
                     writer.WriteString(html);
@@ -138,7 +141,7 @@ internal sealed class EventSyndication(IReadOnlyList<EventItem> items)
                 else
                 {
                     writer.WriteElementString("title", title);
-                    writer.WriteElementString("link", url);
+                    writer.WriteElementString("link", destination);
                     writer.WriteStartElement("guid");
                     writer.WriteAttributeString("isPermaLink", "true");
                     writer.WriteString(url);

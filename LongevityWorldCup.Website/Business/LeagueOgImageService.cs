@@ -1,7 +1,4 @@
 using LongevityWorldCup.Website.Tools;
-using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using IOPath = System.IO.Path;
 using SixLabors.Fonts;
 using SixLabors.ImageSharp;
@@ -58,6 +55,7 @@ public sealed class LeagueOgImageService
     private readonly IAthleteSnapshotProvider _athletes;
     private readonly ILogger<LeagueOgImageService> _log;
     private readonly string _logoPath;
+    private readonly ImageAssetRevision _revisions = new();
     private readonly ShareCardCanvas.Fonts _fonts;
     private readonly ShareCardCache _renders;
 
@@ -204,12 +202,12 @@ public sealed class LeagueOgImageService
             : rows.Select(row => selection.View == "ultimate" ? row.Track : selection.MetricLabel).ToArray();
         var flagPath = selection.Flag is { } flag ? ResolveFlagPath(flag.Name) : null;
         var rowFlags = teams.Select(team => ResolveFlagPath(team.Flag.Name)).ToArray();
-        var key = share.LegacySlug ?? "board-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(share.ImageQuery))).ToLowerInvariant()[..16];
+        var key = share.LegacySlug ?? "board-" + ImageAssetRevision.Signature(share.ImageQuery, length: 16);
         var signature = ComputeSignature(key, share.Title, slugs, names, GetProfileImageIds(slugs, snapshot), profiles);
         var visualState = string.Join('|', signature, share.Subtitle, share.Neutral, selection.ByFlag,
-            string.Join(',', scores), string.Join(',', scoreLabels), string.Join(',', ranks), ImageAssetRevision.ForFile(flagPath),
-            string.Join(',', rowFlags.Select(ImageAssetRevision.ForFile)));
-        signature = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(visualState))).ToLowerInvariant()[..12];
+            string.Join(',', scores), string.Join(',', scoreLabels), string.Join(',', ranks), _revisions.ForFile(flagPath),
+            string.Join(',', rowFlags.Select(_revisions.ForFile)));
+        signature = ImageAssetRevision.Signature(visualState);
         payload = new LeagueOgPayload(key, share.LegacySlug ?? "leaderboard", share.Title, slugs, names, signature)
         {
             ProfilePaths = profiles, Subtitle = share.Subtitle, SharePath = share.Path,
@@ -446,8 +444,6 @@ public sealed class LeagueOgImageService
     private string ComputeSignature(string leagueSlug, string leagueDisplayName, IReadOnlyList<string> top3Slugs,
         IReadOnlyList<string> top3Names, IReadOnlyList<string> profileImageIds, IReadOnlyList<string?> profilePaths)
     {
-        var logoTicks = File.Exists(_logoPath) ? File.GetLastWriteTimeUtc(_logoPath).Ticks : 0L;
-
         var raw = string.Join("|",
             "league-og-v43",
             leagueSlug,
@@ -456,12 +452,11 @@ public sealed class LeagueOgImageService
             string.Join("\n", top3Names),
             string.Join(",", profileImageIds),
             string.Join(",", profilePaths.Select(path => path is null ? "" : IOPath.GetRelativePath(_env.WebRootPath, path).Replace('\\', '/'))),
-            string.Join(",", profilePaths.Select(ImageAssetRevision.ForFile)),
-            logoTicks.ToString(CultureInfo.InvariantCulture),
-            _fonts.Ticks);
+            string.Join(",", profilePaths.Select(_revisions.ForFile)),
+            _revisions.ForFile(_logoPath),
+            _fonts.Revision);
 
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
-        return Convert.ToHexString(bytes).ToLowerInvariant()[..12];
+        return ImageAssetRevision.Signature(raw);
     }
 
     private static IReadOnlyList<string> GetProfileImageIds(IEnumerable<string> athleteSlugs, PublicLeaderboardSnapshot snapshot) =>

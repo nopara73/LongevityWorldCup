@@ -46,9 +46,8 @@
     transition: translate 220ms var(--lwc-ease-exit, ease-in), opacity 160ms ease, visibility 0s linear 220ms;
 }
 
-/* What else is held under the header moves below the dock. */
-:root .lb-rail {
-    top: calc(var(--site-sticky-height, 52px) + 88px + var(--lb-dock-height, 0px));
+.leaderboard-selection-summary button {
+    scroll-margin-block: calc(var(--lb-result-clearance, 0px) + 8px) 8px;
 }
 
 /* Native keyboard scrolling needs the same space on phones, where
@@ -81,6 +80,11 @@ main[data-leaderboard-page="full"] #athleteLeaderboard :where(.flag-section-head
         top: calc(var(--site-sticky-height, 52px) - var(--lb-status-height, 0px) - 1px);
         z-index: 5;
         margin-bottom: var(--lb-slot-adjustment, 0px);
+    }
+    /* Let the browser reach the tag's natural position while tabbing.
+       Otherwise the status row stays pinned behind its own toolbar. */
+    :root main[data-leaderboard-page="full"].has-dock-layout .leaderboard-controls:has(.leaderboard-selection-summary :focus-visible) {
+        top: auto;
     }
     :root main[data-leaderboard-page="full"].has-dock-layout .leaderboard-controls:not(.dock-too-tall) .leaderboard-toolbar {
         position: sticky;

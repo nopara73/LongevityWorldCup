@@ -204,6 +204,19 @@ public sealed class WebPushRecoveryBrowserTests(PlaywrightBrowserFixture browser
         await page.EvaluateAsync("dispatchEvent(new Event('online'))");
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-label", "Get announcement notifications");
 
+        // Permission can change in browser settings before the subscription request returns.
+        await context.RouteAsync("**/api/web-push/subscribe", async route =>
+        {
+            await page.EvaluateAsync("localStorage.setItem('permission', 'denied')");
+            await route.ContinueAsync();
+        }, new() { Times = 1 });
+        await bell.ClickAsync();
+        await Assertions.Expect(bell).ToHaveAttributeAsync("data-state", "blocked");
+        await Assertions.Expect(page.Locator("#webPushStatus")).ToHaveTextAsync("Announcement notifications were not enabled.");
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('subscription')"));
+
+        await page.EvaluateAsync("localStorage.setItem('permission', 'granted'); dispatchEvent(new Event('online'))");
+        await Assertions.Expect(bell).ToHaveAttributeAsync("aria-label", "Get announcement notifications");
         await bell.ClickAsync(); // A fresh provider identity can explicitly opt back in.
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "true");
         await page.EvaluateAsync("localStorage.setItem('permission', 'denied'); dispatchEvent(new Event('online'))");

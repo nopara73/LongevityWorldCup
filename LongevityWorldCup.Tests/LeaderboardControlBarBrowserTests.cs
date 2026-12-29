@@ -74,6 +74,7 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
     [InlineData("/", 390, 844, false)]
     [InlineData("/leaderboard", 320, 640, false)]
     [InlineData("/", 320, 640, true)]
+    [InlineData("/", 320, 640, false)]
     public async Task SearchFlagOrderAndFilters_AreOneJoinedBar(string path, int width, int height, bool dark)
     {
         var (context, page) = await OpenAsync(width, height, dark, path);
@@ -81,6 +82,7 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
 
         AssertJoinedBar(await page.EvaluateAsync<double[][]>(ReadBar), 4, "default");
         if (width <= 768) await AssertEdgeToEdgeTabsAsync(page);
+        await AssertOrderComposerAsync(page, width);
 
         // By Flag hides Order; the bar closes up around the remaining segments.
         await page.Locator("label[for='group-flags']").ClickAsync();
@@ -111,15 +113,8 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
         await Assertions.Expect(page.Locator(".leaderboard-view-switcher")).ToHaveAccessibleNameAsync("Ranking");
     }
 
-    [Theory]
-    [InlineData("/leaderboard", 1440, 900, false)]
-    [InlineData("/", 1024, 768, true)]
-    [InlineData("/leaderboard", 390, 844, true)]
-    [InlineData("/", 320, 640, false)]
-    public async Task OrderComposer_FollowsTheBarTabOrderAndOpensInsideTheCard(string path, int width, int height, bool dark)
+    private static async Task AssertOrderComposerAsync(IPage page, int width)
     {
-        var (context, page) = await OpenAsync(width, height, dark, path);
-        await using var _ = context;
         await AssertKeyboardOrderAsync(page);
         var statusBefore = await ReadElementRectAsync(page, ".leaderboard-controls-status");
         var documentTopBefore = statusBefore.Top + await page.EvaluateAsync<double>("scrollY");
@@ -224,6 +219,36 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
             Assert.False(bool.Parse(diagnostics[4]), $"'{diagnostics[0]}' overlaps its dropdown arrow at {width}px and {textPercent}% text.");
         }
         await ExpectNoHorizontalOverflowAsync(page);
+    }
+
+    [Theory]
+    [InlineData("/", 390)]
+    [InlineData("/leaderboard", 1440)]
+    public async Task RankingArrows_VisitTheVisibleLabelsWithoutShiftingThem(string path, int width)
+    {
+        var (context, page) = await OpenAsync(width, 900, false, path);
+        await using var _ = context;
+        await page.Locator("#view-ultimate").FocusAsync();
+        const string readLabels = """
+            () => [...document.querySelectorAll('.leaderboard-view-switcher .view-badge')].map(label => {
+                const range = document.createRange();
+                range.selectNodeContents(label);
+                return range.getBoundingClientRect().left;
+            })
+            """;
+        var initial = await page.EvaluateAsync<double[]>(readLabels);
+        Assert.Equal(4, initial.Length);
+        foreach (var view in new[] { "bortz", "pheno", "crowd", "ultimate" })
+        {
+            await page.Keyboard.PressAsync("ArrowRight");
+            var selected = page.Locator($"#view-{view}");
+            await Assertions.Expect(selected).ToBeFocusedAsync();
+            await Assertions.Expect(selected).ToBeCheckedAsync();
+            var positions = await page.EvaluateAsync<double[]>(readLabels);
+            Assert.Equal(initial.Length, positions.Length);
+            for (var i = 0; i < initial.Length; i++)
+                Assert.InRange(Math.Abs(positions[i] - initial[i]), 0, 1);
+        }
     }
 
     private static async Task AssertKeyboardOrderAsync(IPage page)

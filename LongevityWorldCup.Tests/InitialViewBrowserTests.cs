@@ -539,6 +539,22 @@ public sealed class InitialViewBrowserTests(PlaywrightBrowserFixture browserFixt
     }
 
     [Fact]
+    public async Task FreshCalculator_OffersRetryWhenItsClockFailsToLoad()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.RouteAsync("**/js/pheno-age.js*", route => route.AbortAsync(), new() { Times = 1 });
+        await page.GotoAsync("/pheno-age", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+
+        var retry = page.GetByRole(AriaRole.Button, new() { Name = "Retry", Exact = true });
+        await Assertions.Expect(retry).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#dob-year")).ToBeHiddenAsync();
+        await retry.ClickAsync();
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, DateTime.UtcNow.AddDays(-9).ToString("yyyy-MM-dd"));
+        await Assertions.Expect(page.Locator("#creatinine")).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task FailedProfileInitialization_OffersRecoveryWithoutRevealingAnEmptyEditor()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });

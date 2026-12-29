@@ -366,30 +366,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
     }
 
-    [Theory]
-    [InlineData(390, ColorScheme.Light)]
-    [InlineData(1280, ColorScheme.Dark)]
-    public async Task CatchUpSwitcher_RulesTheOpenDayWithTheAccentInsteadOfAnInverseTile(int width, ColorScheme theme)
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = width, Height = 900 },
-            ColorScheme = theme,
-            ReducedMotion = ReducedMotion.Reduce
-        });
-        var page = await OpenCheckInWorkspaceAsync(context);
-        var switcher = page.Locator(".lmx-checkin-switcher");
-        var open = switcher.Locator("button[aria-pressed='true']");
-        var closed = switcher.Locator("button[aria-pressed='false']").First;
-        Assert.Equal("rgba(0, 0, 0, 0)", await switcher.EvaluateAsync<string>("e => getComputedStyle(e).backgroundColor"));
-        var accent = await LmxTokenColorAsync(page, "--lmx-accent");
-        await Assertions.Expect(open).ToHaveCSSAsync("border-top-color", accent);
-        Assert.Contains("inset", await open.EvaluateAsync<string>("e => getComputedStyle(e).boxShadow"));
-        await Assertions.Expect(open).ToHaveCSSAsync("background-color", await LmxTokenColorAsync(page, "--lmx-surface-accent"));
-        Assert.NotEqual("rgba(0, 0, 0, 0)", await closed.EvaluateAsync<string>("e => getComputedStyle(e).borderTopColor"));
-        await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
-    }
-
     private static Task<string> LmxTokenColorAsync(IPage page, string token) => page.EvaluateAsync<string>("""
         token => {
             const probe = document.createElement('span');

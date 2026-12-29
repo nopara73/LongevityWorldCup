@@ -46,6 +46,9 @@ public static class PhenoStatsCalculator
         public double? CrowdAge { get; init; }
         public int CrowdCount { get; init; }
         public double[]? BestBortzValues { get; init; }
+        // Preserve these inputs for the browser's exact percentile tie comparisons.
+        internal double? BestCrpMgL { get; init; }
+        internal (double Wbc, double MonocytePc, double NeutrophilPc) LowestBortzCells { get; init; }
     }
 
     public static Dictionary<string, Result> BuildAll(JsonArray athletes, DateTime asOf)
@@ -88,6 +91,7 @@ public static class PhenoStatsCalculator
 
         double? bestAlb = null, bestCreat = null, bestGlu = null, bestCrp = null, bestWbc = null, bestLym = null, bestMcv = null, bestRdw = null, bestAlp = null;
         double[]? bestBortzValues = null;
+        (double Wbc, double MonocytePc, double NeutrophilPc) lowestBortzCells = default;
 
         if (dob is { } birthDate && o["Biomarkers"] is JsonArray biomArr)
         {
@@ -101,7 +105,7 @@ public static class PhenoStatsCalculator
                 var ageAtEntry = AthleteBirthDate.AgeAt(birthDate, entryDate);
 
                 if ((!bortzSeasonYear.HasValue || entryDate.Year == bortzSeasonYear) &&
-                    TryBuildBortzInput(entry, ageAtEntry, out var bortzInput))
+                    TryBuildBortzInput(entry, ageAtEntry, out var bortzInput, out var cells))
                 {
                     var bortzAge = BortzAgeHelper.CalculateBortzAgeFromRaw(ageAtEntry, bortzInput);
                     if (!double.IsNaN(bortzAge) && !double.IsInfinity(bortzAge))
@@ -114,6 +118,7 @@ public static class PhenoStatsCalculator
                             lowestBortzDateUtc = entryDate;
                             chronoAtLowestBortz = ageAtEntry;
                             bestBortzValues = bortzInput;
+                            lowestBortzCells = cells;
                         }
                     }
                 }
@@ -248,7 +253,9 @@ public static class PhenoStatsCalculator
             BortzAgeImprovementFromWorst = bortzHistory.FromWorst,
             CrowdAge = crowdAge,
             CrowdCount = crowdCount,
-            BestBortzValues = bestBortzValues
+            BestBortzValues = bestBortzValues,
+            BestCrpMgL = bestCrp,
+            LowestBortzCells = lowestBortzCells
         };
     }
 
@@ -277,8 +284,10 @@ public static class PhenoStatsCalculator
             ? BloodDrawRules.ReportDay(date)?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
             : null;
 
-    private static bool TryBuildBortzInput(JsonObject entry, double ageAtEntry, out double[] values)
+    private static bool TryBuildBortzInput(JsonObject entry, double ageAtEntry, out double[] values,
+        out (double Wbc, double MonocytePc, double NeutrophilPc) cells)
     {
+        cells = default;
         values = Array.Empty<double>();
         if (!double.IsFinite(ageAtEntry))
             return false;
@@ -309,6 +318,7 @@ public static class PhenoStatsCalculator
             return false;
         }
 
+        cells = (wbc, monocytePc, neutrophilPc);
         values = new[]
         {
             ageAtEntry,

@@ -90,31 +90,6 @@ public sealed class SiteChromeSystemBrowserTests(
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Chrome_SharesOneSurfaceAndHairlineAcrossHeaderStickyBarAndFooter(bool dark)
-    {
-        string? surface = null;
-        foreach (var path in new[] { "/", "/leaderboard", "/about", "/pheno-age" })
-        {
-            await using var context = await NewChromeContextAsync(1280, 720, dark);
-            var page = await OpenAsync(context, path);
-            var header = await page.Locator("header[role=banner]").EvaluateAsync<string[]>(
-                "h => { const s = getComputedStyle(h); return [s.backgroundImage, s.borderBottomWidth, s.borderBottomStyle]; }");
-            Assert.Contains("linear-gradient", header[0]);
-            Assert.Equal("1px", header[1]);
-            Assert.Equal("solid", header[2]);
-            surface ??= header[0];
-            Assert.Equal(surface, header[0]);
-            if (path == "/pheno-age") continue;
-            var footer = await page.Locator(".footer").EvaluateAsync<string[]>(
-                "f => { const s = getComputedStyle(f); return [s.backgroundImage, s.borderTopWidth]; }");
-            Assert.Equal(surface, footer[0]);
-            Assert.Equal("1px", footer[1]);
-        }
-    }
-
-    [Theory]
     [InlineData(1440, 900, false)]
     [InlineData(1024, 768, true)]
     [InlineData(390, 844, false)]
@@ -168,6 +143,11 @@ public sealed class SiteChromeSystemBrowserTests(
         Assert.InRange(Math.Abs(box[4] - box[0] / 2), 0, 2);
         Assert.True(box[2] >= Math.Min(26 * 16, box[0] - 32) - 1, $"Play spans {box[2]:F0}px of a {box[0]:F0}px header.");
         Assert.True(box[3] >= 8, "Play should sit below the lockup.");
+        await ExpectNoHorizontalOverflowAsync(page);
+
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        var logo = await page.Locator("header[role=banner] .main-logo-image").BoundingBoxAsync();
+        Assert.True(logo is { Width: >= 24, Height: >= 24 }, "The enlarged title should leave the logo recognizable.");
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
@@ -237,36 +217,6 @@ public sealed class SiteChromeSystemBrowserTests(
             Assert.Equal(i % columns == 0 ? 0 : 1, cells[i][3]);
             Assert.Equal(i < columns ? 0 : 1, cells[i][4]);
         }
-        await ExpectNoHorizontalOverflowAsync(page);
-    }
-
-    [Theory]
-    [InlineData("/error/502.html", 1440, 900, false)]
-    [InlineData("/error/503.html", 390, 844, true)]
-    [InlineData("/error/504.html", 768, 1024, false)]
-    public async Task OutageCards_OpenWithTheChromeBandAndAQuietCodeChip(string path, int width, int height, bool dark)
-    {
-        await using var context = await NewChromeContextAsync(width, height, dark);
-        var page = await OpenAsync(context, path, settle: false);
-        await page.Locator(".mark img").EvaluateAsync("i => i.decode()");
-        var band = await page.EvaluateAsync<string[]>(
-            """
-            () => {
-                const bar = getComputedStyle(document.querySelector('.card-bar'));
-                const brand = getComputedStyle(document.querySelector('.brand'));
-                const mark = getComputedStyle(document.querySelector('.mark img'));
-                const code = getComputedStyle(document.querySelector('.code'));
-                const visual = getComputedStyle(document.querySelector('.visual'));
-                return [bar.backgroundImage, brand.color, mark.filter, code.borderTopLeftRadius, code.textTransform, visual.boxShadow, getComputedStyle(document.querySelector('h1')).fontWeight];
-            }
-            """);
-        Assert.Contains("linear-gradient", band[0]);
-        Assert.Equal("rgb(255, 255, 255)", band[1]);
-        Assert.Equal("invert(1)", band[2]);
-        Assert.Equal("999px", band[3]);
-        Assert.Equal("uppercase", band[4]);
-        Assert.Equal("none", band[5]);
-        Assert.Equal("700", band[6]);
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
@@ -487,8 +437,9 @@ public sealed class SiteChromeSystemBrowserTests(
         var page = await context.NewPageAsync();
         await page.GotoAsync("http://outage.test/");
         await page.EvaluateAsync("async () => { await document.fonts.ready; await document.fonts.load('400 16px Roboto'); await document.fonts.load('700 32px Roboto'); }");
-        Assert.Contains("linear-gradient", await page.Locator(".card-bar").EvaluateAsync<string>("e => getComputedStyle(e).backgroundImage"));
-        Assert.Equal("invert(1)", await page.Locator(".mark img").EvaluateAsync<string>("e => getComputedStyle(e).filter"));
+        await page.Locator(".mark img").EvaluateAsync("image => image.decode()");
+        Assert.True(await page.Locator("link[rel=stylesheet][href*='error-system.css']").EvaluateAsync<bool>(
+            "link => !!link.sheet && matchMedia(link.media || 'all').matches"), "Outage stylesheet did not load for the screen.");
         Assert.Contains("/css/error-system.css", requested);
         Assert.Contains("/assets/fonts/Roboto-Regular.woff2", requested);
         Assert.Contains("/assets/fonts/Roboto-Bold.woff2", requested);

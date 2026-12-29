@@ -20,6 +20,7 @@
 
 interface LwcPointerApi {
     readonly modality: () => "pointer" | "keyboard" | "touch";
+    readonly isStationary: (event: PointerEvent) => boolean;
     readonly refreshRing: () => void;
     readonly hideTip: () => void;
     readonly hasTextSelection: (scope: Node) => boolean;
@@ -42,6 +43,7 @@ interface Window {
     // Phones start as touch, so nothing hover-only is ever armed before the first tap.
     let modality: Modality = window.matchMedia("(hover: none)").matches ? "touch" : "pointer";
     let hoverNeedsMovement = false;
+    const stationaryMoves = new WeakSet<PointerEvent>();
     let mouseX = 0;
     let mouseY = 0;
     // Switching from typing to touch should not invalidate every table cell.
@@ -75,6 +77,8 @@ interface Window {
     document.addEventListener("pointermove", event => {
         if (event.pointerType !== "mouse") return;
         const moved = event.clientX !== mouseX || event.clientY !== mouseY || event.movementX !== 0 || event.movementY !== 0;
+        // WebKit can send pointermove when the page moves under a stationary mouse.
+        if (!moved) stationaryMoves.add(event);
         mouseX = event.clientX;
         mouseY = event.clientY;
         const fromTouch = modality === "touch";
@@ -209,7 +213,8 @@ interface Window {
         const railGrid = owner.closest(".event-pulse-rail .event-pulse-grid");
         const fitsAbove = above >= Math.max(topEdge, railGrid?.getBoundingClientRect().top ?? 0);
         const fitsBelow = bounds.bottom + gap + height <= bottomEdge;
-        const placeBelow = !fitsAbove && fitsBelow;
+        // Prize amounts sit directly below the profile and contact links.
+        const placeBelow = fitsBelow && (!fitsAbove || owner.matches(".podium-item-lower"));
         const top = Math.max(topEdge, Math.min(placeBelow ? bounds.bottom + gap : above, bottomEdge - height));
         // Remember the path into the tip without measuring during a pointer sweep.
         const gapTop = placeBelow ? bounds.bottom : top + height;
@@ -472,7 +477,8 @@ interface Window {
         const key = `${rect.left}|${rect.top}|${width}|${height}`;
         if (key === lastRect) return false;
         lastRect = key;
-        const offset = 3;
+        // A row draws its focus edge inside itself; the halo hugs it outside.
+        const offset = ringTarget.matches("tr[data-athlete-name], tr.leaderboard-waiting-row") ? 0 : 3;
         ring.style.setProperty("--lwc-ring-x", `${rect.left - offset}px`);
         ring.style.setProperty("--lwc-ring-y", `${rect.top - offset}px`);
         ring.style.setProperty("--lwc-ring-w", `${width + offset * 2}px`);
@@ -494,9 +500,9 @@ interface Window {
     }
 
     function radiusFor(element: HTMLElement): string {
+        if (element.matches("tr")) return "6px";
         const style = getComputedStyle(element);
         const radius = parseFloat(style.borderTopLeftRadius) || 0;
-        if (element.matches("tr")) return "6px";
         // A circle stays a circle; everything else gets a soft corner plus the gap.
         const rect = element.getBoundingClientRect();
         if (style.borderTopLeftRadius.endsWith("%") || radius >= Math.min(rect.width, rect.height) / 2 - 1) return "999px";
@@ -507,9 +513,12 @@ interface Window {
         if (!ring.isConnected) document.body.append(ring);
         const glide = ringTarget !== null && ring.classList.contains("is-on") && !reduced.matches;
         ring.classList.toggle("is-gliding", glide);
-        ringTarget = element;
+        // Follow the box the link covers, including a whole Hall of fame placing.
+        const row = element.matches("a.athlete-name") && !root.classList.contains("lb-rows-unlinked")
+            ? element.closest<HTMLElement>(".leaderboard table tbody tr:is([data-athlete-name], .leaderboard-waiting-row)") : null;
+        ringTarget = row ?? element.closest<HTMLElement>(".archive-table td[data-place]") ?? element;
         lastRect = "";
-        ring.style.setProperty("--lwc-ring-radius", radiusFor(element));
+        ring.style.setProperty("--lwc-ring-radius", radiusFor(ringTarget));
         ring.hidden = false;
         if (!glide) {
             // Appear in place: no travel from wherever the ring last rested.
@@ -594,7 +603,6 @@ interface Window {
         "#athleteLeaderboard > table > tbody",
         ".leaderboard table tbody",
         ".events-board table tbody",
-        ".archive-table tbody",
         ".flag-leaderboard tbody",
         "[data-lwc-arrows='rows']",
     ].join(", ");
@@ -606,6 +614,7 @@ interface Window {
         ".site-menu nav",
         ".footer-links",
         ".podium",
+        ".archive-table tbody",
         ".lmx-tabs",
         "[data-lwc-arrows='line']",
     ].join(", ");
@@ -668,7 +677,7 @@ interface Window {
             const scroller = next.closest<HTMLElement>("[data-lwc-scroller], .view-switcher-chips, .leaderboard-selection-chips, .table-wrapper, .archive-table-wrapper");
             if (scroller) next.scrollIntoView({ block: "nearest", inline: "nearest", behavior });
         }
-        if (row && !reduced.matches) {
+        if (row && !reduced.matches && !row.closest(".archive-table")) {
             window.clearTimeout(arrivals.get(row));
             row.classList.add("lwc-key-arrive");
             arrivals.set(row, window.setTimeout(() => {
@@ -755,7 +764,9 @@ interface Window {
         const items = focusablesIn(list).filter(item => item.closest(lineLists) === list);
         const index = items.indexOf(current);
         if (index < 0) return false;
-        const vertical = list.matches("[role='menu'], .site-menu nav, [aria-orientation='vertical']");
+        // The Hall of fame keeps its table markup when its placings stack.
+        const vertical = list.matches("[role='menu'], .site-menu nav, [aria-orientation='vertical']")
+            || (list.matches(".archive-table tbody") && getComputedStyle(list).display === "block");
         const forward = vertical ? "ArrowDown" : "ArrowRight";
         const backward = vertical ? "ArrowUp" : "ArrowLeft";
         let target = index;
@@ -941,6 +952,7 @@ interface Window {
 
     window.LwcPointer = {
         modality: () => modality,
+        isStationary: event => stationaryMoves.has(event),
         refreshRing,
         hideTip: () => hideTip(true),
         hasTextSelection,

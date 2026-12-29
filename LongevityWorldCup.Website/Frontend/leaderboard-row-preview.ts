@@ -2,6 +2,7 @@
 function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElement, body: HTMLTableSectionElement): void {
     type PeekAthlete = {
         readonly ultimateRank: number;
+        readonly flag: string;
         readonly chronologicalAge: number;
         readonly bortzRankResult: { readonly bio: number; readonly chrono: number } | null;
         readonly phenoRankResult: { readonly bio: number; readonly chrono: number } | null;
@@ -146,7 +147,16 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             picture.alt = "";
             top.append(picture);
         }
-        top.append(cell("lb-peek-id", cell("lb-peek-rank", rank), cell("lb-peek-name", displayName)));
+        const standing = cell("lb-peek-standing", cell("lb-peek-rank", rank));
+        if (athlete?.flag) {
+            const team = cell("lb-peek-team");
+            team.id = `${peek.id}-team`;
+            team.innerHTML = window.LwcFlags?.renderFlagIcon(athlete.flag) ?? "";
+            team.append(athlete.flag);
+            standing.append(team);
+            top.setAttribute("aria-describedby", team.id);
+        }
+        top.append(cell("lb-peek-id", standing, cell("lb-peek-name", displayName)));
         content.append(top);
         if (metric) {
             const label = improvement ? `${clock} age improvement` : "Age reduction";
@@ -217,6 +227,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         const rowBox = row.getBoundingClientRect();
         const nameBox = (row.querySelector(".athlete-name") ?? row).getBoundingClientRect();
         const x = clientX ?? nameBox.right;
+        const score = clientX === undefined ? null : row.querySelector(".age-reduction")?.getBoundingClientRect();
         // Leave the pointer's column clear to scan vertically in either direction.
         const viewportWidth = document.documentElement.clientWidth;
         const roomRight = viewportWidth - x - 24;
@@ -227,14 +238,26 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         // The full-height measurement can clamp the reader's position before
         // we know how much room remains on the chosen side of the row.
         const scrollTop = peek.scrollTop;
+        peek.classList.remove("is-compact");
         peek.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
         peek.style.maxWidth = "";
         const preferred = peek.offsetWidth;
-        const right = roomRight >= preferred || (roomLeft < preferred && roomRight >= roomLeft);
-        const room = clientX === undefined ? viewportWidth - 24 : right ? roomRight : roomLeft;
+        let right = roomRight >= preferred || (roomLeft < preferred && roomRight >= roomLeft);
+        let room = clientX === undefined ? viewportWidth - 24 : right ? roomRight : roomLeft;
+        // Leave the scores and their heading visible. Use the gap beside the name
+        // if we can do so without narrowing the card by more than 30%.
+        let edge = x;
+        const readable = preferred * .7;
+        if (score && x >= score.left && x <= score.right && score.left - 24 >= readable) {
+            right = false;
+            const label = table.tHead?.querySelector("#leaderboardMetricHeader")?.getBoundingClientRect();
+            edge = Math.max(readable + 24, Math.min(label?.left || score.left, score.left));
+            const gap = edge - nameBox.right - 24;
+            room = gap >= readable ? gap : edge - 24;
+        }
         if (room < preferred) peek.style.maxWidth = `${Math.max(0, room)}px`;
         const width = peek.offsetWidth;
-        const left = Math.max(12, Math.min(viewportWidth - width - 12, right ? x + 12 : x - 12 - width));
+        const left = Math.max(12, Math.min(viewportWidth - width - 12, right ? x + 12 : edge - 12 - width));
         let height = peek.offsetHeight;
         const stickyTop = parseFloat(getComputedStyle(main).getPropertyValue("--site-sticky-height")) || 52;
         const above = rowBox.top - 8 - topEdge;
@@ -246,6 +269,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             placeBelow = height > above && below >= above;
             const space = Math.max(above, below);
             if (space >= 96 && height > space) {
+                peek.classList.add("is-compact");
                 peek.style.maxHeight = space + "px";
                 height = peek.offsetHeight;
             } else if (space < 96 && row.querySelector(".athlete-name:focus-visible")) {
@@ -257,6 +281,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (scrollTop) peek.scrollTop = scrollTop;
         peekRegion.classList.toggle("to-right", right);
         peekRegion.classList.toggle("below", placeBelow);
+        peekRegion.style.setProperty("--peek-bridge", `${x - edge + 8}px`);
         peekRegion.style.left = left + "px";
         peekRegion.style.top = Math.max(topEdge, Math.min(bottomEdge - height, top)) + "px";
     }
@@ -321,6 +346,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     // Only a mouse move should start a dwell and put a card beside its path.
     table.addEventListener("pointermove", event => {
         if (!finePointer.matches || event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
+        if (window.LwcPointer?.isStationary(event)) return;
         const row = event.target.closest<HTMLTableRowElement>(rowSelector);
         // Badges and contact links own their own tooltips. The spaces between them belong to the row.
         if (!row || !rowAvailable(row) || event.target.closest(".badge-class, button, .media-contact-handle, a:not(.athlete-name, .athlete-profile-link)")) {
@@ -351,24 +377,45 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     // A finger can inspect the rank or score directly. The name, portrait and
     // remaining row area retain their usual one-tap profile action.
     const previewCells = ".rank-td, .age-reduction-td";
+    // The row's name link is stretched over the whole row, so a finger on the
+    // rank or score lands on that link. Find the cell under the finger instead.
+    function previewCellAt(event: PointerEvent): Element | null {
+        if (!(event.target instanceof Element)) return null;
+        const link = event.target.closest("a, button");
+        if (!link) return event.target.closest(previewCells);
+        const row = link.matches("a.athlete-name") ? link.closest(rowSelector) : null;
+        if (!row || Array.from(link.getClientRects()).some(box => event.clientX >= box.left && event.clientX <= box.right
+            && event.clientY >= box.top && event.clientY <= box.bottom)) return null;
+        return document.elementsFromPoint(event.clientX, event.clientY)
+            .find(element => element.matches(previewCells) && row.contains(element)) ?? null;
+    }
     let touchRelease: Element | null = null;
     table.addEventListener("pointerup", event => {
         // WebKit can label the click following a finger release as a mouse
         // click. Only match that release within its original rank or score.
-        touchRelease = event.pointerType === "touch" && event.target instanceof Element
-            ? event.target.closest(previewCells) : null;
+        touchRelease = event.pointerType === "touch" && event.isPrimary ? previewCellAt(event) : null;
+    }, true);
+    // A finger on the rank or score inspects the row; it does not focus the
+    // row's link, so a re-render after the tap keeps the preview open.
+    table.addEventListener("mousedown", event => {
+        if (touchRelease && event.target instanceof Element && event.target.closest("a.athlete-name")
+            && touchRelease.closest(rowSelector)?.contains(event.target)) event.preventDefault();
     }, true);
     table.addEventListener("click", event => {
         const released = touchRelease;
         touchRelease = null;
-        if (!(event.target instanceof Element) || event.target.closest("a, button")) return;
-        const cell = event.target.closest(previewCells);
-        if (!cell) return;
+        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
+            || !(event.target instanceof Element)) return;
         const input = event instanceof PointerEvent && event.pointerType
             ? event.pointerType : document.documentElement.dataset["lwcInput"];
-        if (input !== "touch" && !(input === "mouse" && event.detail > 0 && cell === released)) return;
-        const row = cell.closest<HTMLTableRowElement>(rowSelector);
-        if (!row) return;
+        if (input !== "touch" && !(released && input === "mouse" && event.detail > 0)) return;
+        // Use the finger's release point even if the viewport moves before
+        // click. Never hit-test a keyboard activation or a mouse click.
+        const control = event.target.closest("a, button");
+        const cell = control ? (control.matches("a.athlete-name") ? released : null) : event.target.closest(previewCells);
+        const row = cell?.closest<HTMLTableRowElement>(rowSelector);
+        if (!row?.contains(event.target) || (input === "mouse" && cell !== released)) return;
+        event.preventDefault();
         event.stopPropagation();
         showPeek(row, "touch");
     }, true);
@@ -399,7 +446,10 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     peekRegion.addEventListener("focusout", event => {
         if (!refreshing && !peekRegion.contains(event.relatedTarget as Node | null) && event.relatedTarget !== peekRow?.querySelector(".athlete-name")) hidePeek();
     });
-    document.addEventListener("pointerdown", event => { if (!peekRegion.contains(event.target as Node | null)) hidePeek(); }, true);
+    document.addEventListener("pointerdown", event => {
+        touchRelease = null;
+        if (!peekRegion.contains(event.target as Node | null)) hidePeek();
+    }, true);
     function refitTouchPeek(): void {
         if (!peekRow && !pendingPeekRow) return;
         if (peekRow && openedByTouch) placePeek(peekRow, placedAtX);

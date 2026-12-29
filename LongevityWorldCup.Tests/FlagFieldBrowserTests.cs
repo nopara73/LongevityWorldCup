@@ -153,6 +153,10 @@ public sealed class FlagFieldBrowserTests(
         await Assertions.Expect(input).ToHaveValueAsync("United Kingdom");
         await Assertions.Expect(input).ToBeFocusedAsync();
         await Assertions.Expect(input).ToHaveAttributeAsync("aria-expanded", "false");
+        // A field restore supersedes the animation immediately, even mid-flight.
+        await input.EvaluateAsync("field => { field.value = 'Japan'; }");
+        Assert.Equal(0, await page.Locator(".lwc-flag-flight, .lwc-flag-input--landed").CountAsync());
+        await Assertions.Expect(page.Locator(".lwc-flag-slot .fi-jp")).ToHaveCountAsync(1);
         await Assertions.Expect(page.Locator(".lwc-flag-flight, .lwc-flag-suggestions--leaving")).ToHaveCountAsync(0);
     }
 
@@ -212,9 +216,10 @@ public sealed class FlagFieldBrowserTests(
         var still = await page.EvaluateAsync<bool>("""
             () => {
                 const row = document.querySelector('#flag-autocomplete-list [aria-selected=true]');
-                return ['.lwc-flag-glider', '.lwc-flag-tile', '.lwc-flag-share'].every(selector =>
+                return ['.autocomplete-item', '.lwc-flag-tile', '.lwc-flag-share'].every(selector =>
                     [...document.querySelectorAll('#flag-autocomplete-list ' + selector)]
                         .every(el => getComputedStyle(el).transitionDuration.split(',').every(t => parseFloat(t) === 0)))
+                    && getComputedStyle(row).boxShadow !== 'none'
                     && getComputedStyle(row.querySelector('.lwc-flag-tile')).transform === 'none';
             }
             """);

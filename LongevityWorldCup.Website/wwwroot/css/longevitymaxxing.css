@@ -1323,9 +1323,10 @@
 }
 
 .lmx-athlete-picker {
+    container: lmx-athlete / inline-size;
     position: relative;
     display: grid;
-    gap: 0.45rem;
+    gap: min(0.45rem, 8px);
 }
 
 .lmx-athlete-search {
@@ -1521,6 +1522,44 @@
     background: var(--lmx-surface-muted);
 }
 
+/* Leave the query and the full name room when text is enlarged in the signup rail. */
+@container lmx-athlete (max-width: 14rem) {
+    .lmx-athlete-search {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px;
+        padding-inline: 8px 2px;
+    }
+
+    .lmx-athlete-search > i {
+        display: none;
+    }
+
+    .lmx-athlete-clear {
+        width: 44px;
+        height: 44px;
+    }
+
+    .lmx-athlete-options {
+        max-height: min(14rem, var(--lmx-options-room, 60vh));
+        margin-top: 0;
+        padding: 4px;
+    }
+
+    .lmx-athlete-option,
+    .lmx-athlete-selected {
+        grid-template-columns: 32px minmax(0, 1fr);
+        gap: 6px;
+        padding: 4px;
+    }
+
+    .lmx-athlete-option img,
+    .lmx-athlete-selected img,
+    .lmx-athlete-fallback {
+        width: 32px;
+        height: 32px;
+    }
+}
+
 .lmx-athlete-option strong {
     color: var(--lmx-accent);
     font-weight: 700;
@@ -1701,6 +1740,8 @@
 
 .lmx-timezone-list {
     max-height: min(16rem, 42vh, var(--lmx-zone-room, 42vh));
+    /* The scroll limit rounds to whole pixels, while the last row can end on a fraction. */
+    padding-block-end: 1px;
     overflow-y: auto;
     display: grid;
     grid-auto-rows: max-content;
@@ -1726,6 +1767,17 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
+}
+
+@container lmx-signup-timezone (max-width: 14rem) {
+    .lmx-timezone-list {
+        max-height: min(16rem, var(--lmx-zone-room, 60vh));
+    }
+
+    .lmx-timezone-option {
+        padding: 6px;
+        gap: 4px;
+    }
 }
 
 .lmx-timezone-option:hover,
@@ -1783,6 +1835,7 @@
 }
 
 .lmx-profile-upload {
+    container: lmx-profile-upload / inline-size;
     display: grid;
     grid-template-columns: 3.25rem minmax(0, 1fr);
     gap: var(--lwc-space-2);
@@ -1820,6 +1873,16 @@
     align-items: center;
     gap: 0.55rem;
     flex-wrap: wrap;
+}
+
+@container lmx-profile-upload (max-width: 13rem) {
+    .lmx-profile-upload > .lmx-profile-preview { grid-column: 1 / -1; justify-self: center; }
+    .lmx-profile-upload-actions { grid-column: 1 / -1; }
+    .lmx-profile-upload-actions .lmx-button {
+        flex-wrap: wrap;
+        width: 100%;
+        padding-inline: 8px;
+    }
 }
 
 .lmx-profile-filename {
@@ -2702,6 +2765,7 @@ a.lmx-discussion-author-identity:focus-visible {
     display: block;
     width: min(100%, 22.5rem);
     margin-block: var(--lwc-space-2);
+    scroll-margin-block: 8px;
     overflow: hidden;
     border: 1px solid var(--lmx-border);
     border-radius: var(--lwc-radius-md);
@@ -2769,6 +2833,21 @@ a.lmx-discussion-author-identity:focus-visible {
     width: 100%;
     height: 100%;
     object-fit: cover;
+}
+
+/* Keep the title and play button together below the header in short landscape. */
+@media (min-width: 600px) and (max-height: 384px) {
+    .lmx-discussion-video {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 38%;
+        align-items: center;
+        padding-right: var(--lwc-space-3);
+    }
+
+    .lmx-discussion-video-media {
+        overflow: hidden;
+        border-radius: var(--lwc-radius-sm);
+    }
 }
 
 .lmx-discussion-video.has-error img { visibility: hidden; }
@@ -3388,7 +3467,7 @@ a.lmx-discussion-context-link:hover { text-decoration: underline; }
 .lmx-discussion-reply-composer textarea {
     width: 100%;
     min-height: 5rem;
-    max-height: 16rem;
+    max-height: min(16rem, 100dvh - var(--site-sticky-height, 3.25rem) - 12px);
     box-sizing: border-box;
     resize: vertical;
     padding: 0.65rem 0.7rem;
@@ -6160,6 +6239,7 @@ html[data-header-condense] .lmx-notes-header {
     }
 
     .lmx-page .lmx-action-card {
+        --lmx-pad: min(var(--lwc-space-4), 16px);
         padding-top: 0;
     }
 
@@ -6529,6 +6609,12 @@ html body .lmx-page #lmxAccessTabs .lmx-tab[aria-selected="true"] {
     border-color: var(--lmx-accent);
     outline: none;
     box-shadow: 0 0 0 3px rgba(0, 188, 212, 0.22);
+}
+
+/* Keep the focused thumbnail between the check-in heading and Save. */
+.lmx-checkin-dialog-panel .lmx-pending-photo-frame {
+    max-width: max(44px, var(--lmx-fields-height, 100dvh) - 12px);
+    margin-inline: auto;
 }
 
 /* Pending photos: square thumbnails with a small corner remove mark. */

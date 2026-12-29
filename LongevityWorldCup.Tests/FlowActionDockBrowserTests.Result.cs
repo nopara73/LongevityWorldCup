@@ -784,11 +784,7 @@ public sealed class FlowActionDockResultBrowserTests(
         await page.WaitForSelectorAsync("#phenoAgeResult.show");
         await page.WaitForFunctionAsync(
             "() => document.getElementById('phenoAgeRankPreview')?.getAttribute('aria-busy') === 'true'");
-        await page.WaitForFunctionAsync(
-            """
-            () => document.getElementById('phenoAgeResult')?.dataset.bioageResultStage === 'rank'
-                && document.querySelector('#phenoAgeResult .bio-age-number-container')?.dataset.bioageRevealState === 'complete'
-            """);
+        Assert.Equal("1", await page.Locator("#animatedAge").EvaluateAsync<string>("age => getComputedStyle(age).opacity"));
         await ExpectActionStackDockedInViewportAsync(page, ".phenoage-result-actions");
         await ExpectBioageResultReadableWithDockAsync(page, "#phenoAgeResult", ".phenoage-result-actions");
 

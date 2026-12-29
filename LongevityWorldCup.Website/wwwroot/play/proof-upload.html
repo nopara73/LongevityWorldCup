@@ -23,11 +23,6 @@
             align-items: center;
         }
 
-        .proof-upload-main [data-aos]:not(.aos-animate) {
-            opacity: 1;
-            transform: none;
-        }
-
         .proof-upload-title {
             margin: 0 0 1.25rem;
             text-align: center;
@@ -649,20 +644,20 @@
     <main class="proof-upload-main initial-view-main">
         <div class="proof-upload-head">
             <span class="proof-upload-portrait" aria-hidden="true"><img class="proof-upload-portrait-image" alt="" width="1024" height="1024" decoding="async"></span>
-            <h1 id="character-title" class="proof-upload-title" data-aos="fade" data-aos-duration="700" data-aos-delay="250">Upload proofs and results</h1>
+            <h1 id="character-title" class="proof-upload-title">Upload proofs and results</h1>
         </div>
         <div class="proof-upload-start">
             <div class="proof-upload-intro">
-                <div class="proof-upload-visual" data-aos="fade" data-aos-duration="700" data-aos-delay="300">
+                <div class="proof-upload-visual">
                     <div class="proof-upload-symbol" aria-hidden="true"><i class="fas fa-file-medical"></i></div>
                 </div>
                 <div class="proof-upload-intro-copy">
-                    <p id="mainProofInstructions" class="proof-upload-copy" data-aos="fade" data-aos-duration="700" data-aos-delay="350"></p>
-                    <p id="subProofInstructions" class="proof-upload-copy smaller-text" data-aos="fade" data-aos-duration="700" data-aos-delay="400"></p>
+                    <p id="mainProofInstructions" class="proof-upload-copy"></p>
+                    <p id="subProofInstructions" class="proof-upload-copy smaller-text"></p>
                 </div>
             </div>
 
-            <div class="options-container proof-upload-primary-action flow-action-stack" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
+            <div class="options-container proof-upload-primary-action flow-action-stack">
                 <input type="file" id="proofPicInput" accept="image/*,application/pdf,.heic,.heif,.pdf" style="display: none;" multiple>
                 <input type="file" id="proofCameraInput" accept="image/*,.heic,.heif" capture="environment" style="display: none;">
                 <button type="button" id="takeProofPhotoButton" class="option-button flow-action flow-action--secondary camera-capture-action" aria-describedby="proofUploadError">
@@ -682,8 +677,11 @@
             <div id="biomarker-checklist"></div>
         </div>
 
-        <div class="options-container proof-upload-final-actions flow-action-stack flow-action-stack--hide-disabled-primary" data-flow-dock="auto" data-flow-dock-inline-back-first data-flow-dock-max-height-ratio="0.3" data-flow-dock-when="body.proof-upload-has-proofs, body.proof-upload-preparing" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
-            <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" aria-describedby="proofUploadError" onclick="window.returnFromProofs ? window.returnFromProofs() : window.navigateToFlowDestination('/dashboard')">
+        <div class="options-container proof-upload-final-actions flow-action-stack flow-action-stack--hide-disabled-primary" data-flow-dock="auto" data-flow-dock-inline-back-first data-flow-dock-max-height-ratio="0.3" data-flow-dock-when="body.proof-upload-has-proofs, body.proof-upload-preparing">
+            <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" aria-describedby="proofUploadError"
+                    onclick="if (window.returnFromProofs) window.returnFromProofs();
+                             else if (window.LwcInitialView.cameFrom(getSessionItem('bioageResultPath'))) history.back();
+                             else window.navigateToFlowDestination('/dashboard')">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i><span class="flow-action__label">Back</span>
             </button>
             <button id="submitButton" type="submit" class="option-button green flow-action"><span class="flow-action__label">Submit new results</span><i class="fa fa-rocket" aria-hidden="true"></i></button>
@@ -770,28 +768,14 @@
             return emailInput.validity.valid ? contactEmail : null;
         }
 
-        // The last review's contactEmail can belong to a different athlete or tab.
-        function getAthleteContactEmailStorageKey(athleteName) {
-            const name = typeof athleteName === 'string' ? athleteName.trim() : '';
-            return name ? 'contactEmailFor:' + name : null;
-        }
-
+        // Only a matched application records this address. Older contactEmailFor entries may be public.
         function readStoredAthleteContactEmail(athleteName) {
-            const key = getAthleteContactEmailStorageKey(athleteName);
-            return key ? normalizeContactEmail(getLocalItem(key)) : null;
-        }
-
-        function rememberAthleteContactEmail(athleteName, email) {
-            const key = getAthleteContactEmailStorageKey(athleteName);
-            const contactEmail = normalizeContactEmail(email);
-            if (key && contactEmail) {
-                setLocalItem(key, contactEmail);
-            }
+            const name = typeof athleteName === 'string' ? athleteName.trim() : '';
+            return name ? normalizeContactEmail(getLocalItem('accountEmailFor:' + name)) : null;
         }
 
         function readResultUploadContactEmail() {
             return normalizeContactEmail(athlete && athlete.AccountEmail)
-                || normalizeContactEmail(athlete && athlete.MediaContact)
                 || readStoredAthleteContactEmail(athlete && athlete.Name);
         }
 
@@ -956,7 +940,6 @@
             setSessionItem('reviewSubmission', JSON.stringify({ kind: 'result', id: submissionId, paymentUnavailable }));
 
             if (reviewContactEmail) {
-                if (applicantName) rememberAthleteContactEmail(applicantName, reviewContactEmail);
                 setSessionItem('contactEmail', reviewContactEmail);
                 setLocalItem('contactEmail', reviewContactEmail);
             } else {
@@ -1028,14 +1011,6 @@
             image.src = source.trim();
         }
 
-        async function waitForPageModules() {
-            try {
-                await Promise.resolve(window.modulesReady || undefined);
-            } catch (error) {
-                console.error('Page modules failed to load:', error);
-            }
-        }
-
         function applyProofInstructionCopy() {
             const mainProofInstructions = document.getElementById('mainProofInstructions');
             if (mainProofInstructions && typeof window.getMainProofInstructionsInnerHTML === 'function') {
@@ -1072,9 +1047,7 @@
 
         setSubmitButtonLabel();
 
-        document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
-            await waitForPageModules();
-
+        window.LwcInitialView.run(async function () {
             const draftKey = getSessionItem('biomarkerDraftKey');
             if (draftKey && !draftKey.includes(':update:' + encodeURIComponent(athlete.Name) + ':')) {
                 // A new entrant's result still belongs to /apply. Only discard
@@ -1262,7 +1235,7 @@
                     first?.scrollIntoView({ block: 'center', behavior: 'instant' });
                 }
             }
-        }));
+        });
 
         function setSubmitButtonLabel() {
             const submitButton = document.getElementById('submitButton');

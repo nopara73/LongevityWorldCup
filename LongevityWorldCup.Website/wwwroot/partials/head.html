@@ -60,17 +60,7 @@
 <link rel="stylesheet" href="{{ASSET_FLOW_CONTROLS_CSS}}">
 <link rel="stylesheet" href="{{ASSET_FLAG_ICONS_CSS}}">
 
-<script>
-    window.modulesReady = Promise.resolve();
-
-    // Inline Back handlers can run before the asynchronous page modules load.
-    window.navigateToFlowDestination = function (destination) {
-        const target = typeof destination === 'string' && destination.trim()
-            ? destination
-            : '/';
-        window.location.replace(target);
-    };
-</script>
+<script>{{PAGE_READY_SCRIPT}}</script>
 
 <script>
     (function () {
@@ -176,27 +166,6 @@
 </script>
 
 <!--PAYMENT-OFFERS-->
-
-<script>
-    ; (function () {
-        const origAdd = document.addEventListener.bind(document);
-        document.addEventListener = function (type, listener, options) {
-            if (type === 'DOMContentLoaded') {
-                // wrap every DOMContentLoaded handler to await modulesReady first
-                origAdd('DOMContentLoaded', event => {
-                    window.modulesReady
-                        .then(() => listener.call(this, event))
-                        .catch(err => {
-                            console.error('module load failed before DOMContentLoaded:', err);
-                            listener.call(this, event);
-                        });
-                }, options);
-            } else {
-                origAdd(type, listener, options);
-            }
-        };
-    })();
-</script>
 
 {{MODULES_BOOTSTRAP}}
 

@@ -1,3 +1,5 @@
+import { PROOF_CHECKLIST_ORDER, hasFiniteBiomarkerValue, isProofObject } from './athlete-status.js';
+
 interface ResultProofReturn {
     labels: string[];
     checked: string[];
@@ -61,6 +63,7 @@ export interface PdfJsLibrary {
 }
 
 interface ProofHelpersWindowApi {
+    pastedUploadFiles: (event: ClipboardEvent) => FileList | null;
     clearProofRedactionDraft: (scope: string) => Promise<void>;
     getMainProofInstructionsInnerHTML: () => string;
     getSubProofInstructionsInnerHTML: () => string;
@@ -99,10 +102,6 @@ declare global {
     }
 }
 
-function isProofObject(value: unknown): value is object {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 window.getMainProofInstructionsInnerHTML = function (): string {
     return "Upload <strong>proofs</strong> showing each submitted biomarker, the collection date, and the lab or report source (e.g., screenshots of PDF results or photos of physical documents)";
 }
@@ -110,13 +109,6 @@ window.getMainProofInstructionsInnerHTML = function (): string {
 window.getSubProofInstructionsInnerHTML = function (): string {
     return "If your upload shows your name, it stays visible on the <strong>public</strong> proof. We hide personal addresses. We may use the payer’s name and address privately for a required invoice if they are visible on your upload. You can cover personal details before uploading.";
 }
-
-// Canonical display order: matches bortz-age.html UI (card order in DOM). Pheno-age-only users see the same order for their 9 biomarkers.
-var PROOF_CHECKLIST_ORDER = [
-    'Wbc1000cellsuL', 'LymPc', 'NeutrophilPc', 'MonocytePc', 'Rbc10e12L', 'McvFL', 'MchPg', 'RdwPc',
-    'AlbGL', 'AltUL', 'AlpUL', 'GgtUL', 'UreaMmolL', 'CreatUmolL', 'CystatinCMgL', 'GluMmolL',
-    'Hba1cMmolMol', 'CholesterolMmolL', 'ApoA1GL', 'CrpMgL', 'ShbgNmolL', 'VitaminDNmolL'
-] as const;
 
 type ProofBiomarkerKey = typeof PROOF_CHECKLIST_ORDER[number];
 
@@ -180,26 +172,6 @@ window.getResultPanelStatus = function (draws, approved) {
     }
     return { valid: true, pheno, bortz };
 };
-
-// A later partial draw does not change an athlete's existing Pro status.
-window.isAthletePro = function (athlete: unknown): boolean {
-    if (!isProofObject(athlete)) return false;
-    const biomarkers = Reflect.get(athlete, 'Biomarkers');
-    return (Array.isArray(biomarkers) && biomarkers.some((entry: unknown) =>
-        isProofObject(entry) && PROOF_CHECKLIST_ORDER.every(key => hasFiniteBiomarkerValue(Reflect.get(entry, key)))))
-        || ['LowestBortzAge', 'BortzAgeDifference', 'BortzAgeDiffFromBaseline']
-            .some(key => hasFiniteBiomarkerValue(Reflect.get(athlete, key)));
-};
-
-function hasFiniteBiomarkerValue(value: unknown): boolean {
-    if (value === null || value === undefined || typeof value === 'boolean') return false;
-    if (typeof value === 'number') return Number.isFinite(value);
-    if (typeof value === 'string') {
-        var trimmed = value.trim();
-        return trimmed !== '' && Number.isFinite(Number(trimmed));
-    }
-    return false;
-}
 
 function getProofSessionItem(key: string): string | null {
     try {
@@ -838,10 +810,7 @@ window.prepareResultProofs = async (name, images, tracker, submit) => {
     // Reload preserves a same-document Back step. Reuse it rather than
     // inserting another entry or mistaking the proof screen for the result.
     let attached = history.state?.proofPages === true;
-    const previous = window.navigation?.entries().find(entry =>
-        entry.index === (window.navigation.currentEntry?.index ?? 0) - (attached ? 2 : 1));
-    const previousUrl = window.navigation ? previous?.url : history.length > 1 ? document.referrer : '';
-    const fromResult = !!path && (attached || previousUrl === new URL(path, location.href).href);
+    const fromResult = !!path && (attached || window.LwcInitialView.cameFrom(path));
     function changed(labels: Map<string, string>): Promise<boolean> {
         if (!images.length) {
             const problem = document.getElementById('proofUploadError');
@@ -1836,6 +1805,12 @@ interface ProofTile {
     remove: HTMLButtonElement;
 }
 
+// Removing a page moves focus to the next Remove button or back to Upload.
+// Only a new Enter press should activate the control that receives focus.
+function preventRepeatedProofAction(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && event.repeat) event.preventDefault();
+}
+
 class ProofReview {
     private head = document.createElement('div');
     private heading = document.createElement('h3');
@@ -1893,6 +1868,12 @@ class ProofReview {
         this.head.appendChild(this.heading);
         container.classList.add('proof-review-panel');
         container.replaceChildren(this.head, this.grid);
+    }
+
+    revealPastedPage(): void {
+        // Keep Upload in the frame when it fits alongside the latest page.
+        const slot = this.grid.lastElementChild;
+        if (slot) window.LwcFlowActionDock?.ensureClear?.(slot, { context: this.uploadButton, behavior: 'instant' });
     }
 
     setProgress(progress: { label: string; completed: number; total: number } | null): void {
@@ -2013,8 +1994,19 @@ class ProofReview {
         card.className = 'proof-page-card';
         if (!this.shown.has(source)) {
             this.shown.add(source);
-            card.classList.add('is-arriving');
-            card.style.setProperty('--proof-elapsed', `${elapsed}ms`);
+            if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                card.classList.add('is-arriving');
+                card.style.setProperty('--proof-elapsed', `${elapsed}ms`);
+                // The page is already here when the media preference or visibility changes later.
+                const finish = (event: AnimationEvent) => {
+                    if (event.animationName !== 'proof-sheet-scan') return;
+                    card.classList.remove('is-arriving');
+                    card.removeEventListener('animationend', finish);
+                    card.removeEventListener('animationcancel', finish);
+                };
+                card.addEventListener('animationend', finish);
+                card.addEventListener('animationcancel', finish);
+            }
         }
         const preview = this.button('', 'proof-page-preview', () => {
             if (this.progress) {
@@ -2072,6 +2064,8 @@ class ProofReview {
             exit.addEventListener('finish', () => sheet.remove(), { once: true });
             exit.addEventListener('cancel', () => sheet.remove(), { once: true });
         });
+        remove.addEventListener('keydown', preventRepeatedProofAction);
+        card.addEventListener('focusin', () => revealProofPage(document.activeElement));
         card.append(preview, caption, remove);
         return { source, card, preview, image, title, remove };
     }
@@ -2490,6 +2484,19 @@ class ProofReview {
 
 }
 
+// PDF readers and spreadsheets can supply both a picture and text. Leave the
+// text to the field, and never consume a paste intended for an open dialog.
+window.pastedUploadFiles = event => {
+    const data = event.clipboardData;
+    if (!data?.files.length || event.defaultPrevented || document.documentElement.hasAttribute('data-initial-view')
+        || document.querySelector(':modal')) return null;
+    const target = event.target instanceof Element ? event.target : document.activeElement;
+    if (target?.closest('textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], ' +
+        '[type="button"], [type="submit"], [type="reset"], [type="file"], [type="range"], [type="color"], [type="image"])')
+        && Array.from(data.types).some(type => type.startsWith('text/'))) return null;
+    return data.files;
+};
+
 window.setupProofUploadHTML = function (
     nextButton: HTMLButtonElement,
     uploadProofButton: HTMLButtonElement,
@@ -2571,6 +2578,7 @@ window.setupProofUploadHTML = function (
 
     // Attach event listener to the Upload Proof button
     if (uploadProofButton && !uploadProofButton.hasAttribute('data-listener')) {
+        uploadProofButton.addEventListener('keydown', preventRepeatedProofAction);
         uploadProofButton.addEventListener('click', function () {
             if (isProofUploadProcessing || isProofEditPending) return;
             proofPicInput.click();
@@ -2579,6 +2587,7 @@ window.setupProofUploadHTML = function (
     }
 
     if (cameraButton && cameraInput && !cameraButton.hasAttribute('data-listener')) {
+        cameraButton.addEventListener('keydown', preventRepeatedProofAction);
         cameraButton.addEventListener('click', function () {
             if (isProofUploadProcessing || isProofEditPending) return;
             cameraInput.click();
@@ -2592,7 +2601,7 @@ window.setupProofUploadHTML = function (
         if (!fileProblems.messages.includes(message)) fileProblems.messages.push(message);
     };
 
-    const showFileProblems = async (): Promise<void> => {
+    const showFileProblems = async (focus: boolean): Promise<void> => {
         const problems = fileProblems;
         if (!problems) return;
         // A page can be open for inspection when a later file fails. The upload
@@ -2606,19 +2615,29 @@ window.setupProofUploadHTML = function (
         // A late failure belongs to the proof step, even after Back. Keep
         // both reasons there without moving focus on the current step.
         if (fileProblem) window.showUploadProblem(problems.retryButton || uploadProofButton,
-            fileProblem, problems.messages.join('\n'), options?.isActive?.() !== false);
+            fileProblem, problems.messages.join('\n'), focus && options?.isActive?.() !== false);
     };
 
     const showProofUploadNotice: (message: string) => void = message => {
         review.announce(message);
     };
 
+    // Follow the queue's own pending slot, at most once per frame. A gesture
+    // gives the reader control of both the scroll position and the next focus.
+    let paste: AbortController | undefined;
+    let pasteFrame = 0;
+    const followPaste = (): void => {
+        if (!paste || paste.signal.aborted || pasteFrame) return;
+        pasteFrame = requestAnimationFrame(() => {
+            pasteFrame = 0;
+            if (paste && !paste.signal.aborted && options?.isActive?.() !== false) review.revealPastedPage();
+        });
+    };
+
     const handleProofFiles = async function (
         selectedFiles: File[],
         retryButton: HTMLButtonElement | null | undefined
     ): Promise<void> {
-        review.announce('');
-
         const unsupportedFiles = selectedFiles.filter(file => !isSupportedProofFile(file));
         const supportedFiles = selectedFiles.filter(file => isSupportedProofFile(file));
         if (supportedFiles.length === 0) {
@@ -2628,6 +2647,7 @@ window.setupProofUploadHTML = function (
         }
 
         review.setProgress({ label: 'Preparing proof files…', completed: 0, total: supportedFiles.length });
+        followPaste();
         try {
             await maskDraft.ready;
             if (!maskDraft.available && options?.redactionScope) {
@@ -2834,17 +2854,21 @@ window.setupProofUploadHTML = function (
 
     const handleProofSelection = async (
         files: FileList | null,
-        input: HTMLInputElement,
+        input: HTMLInputElement | null,
         retryButton: HTMLButtonElement | null | undefined
     ): Promise<void> => {
         // Snapshot each selection before another change can replace the FileList.
         const selected = Array.from(files || []);
-        input.value = '';
+        if (input) input.value = '';
         if (!selected.length) return;
         queuedProofSelections.push({ files: selected, retryButton });
         if (isProofUploadProcessing) return;
+        // Processing a drop temporarily disables Remove and the camera too.
+        const before = document.activeElement;
         isProofUploadProcessing = true;
         updateProcessing();
+        // A later page in this batch must not erase an earlier duplicate notice.
+        review.announce('');
         fileProblems = null;
         if (fileProblem) window.clearUploadProblem(fileProblem);
         try {
@@ -2860,11 +2884,23 @@ window.setupProofUploadHTML = function (
             isProofUploadProcessing = false;
             review.setProgress(null);
             updateProcessing();
+            const pasted = !!paste;
+            const restore = !paste?.signal.aborted && options?.isActive?.() !== false;
+            paste?.abort();
+            paste = undefined;
+            if (pasteFrame) cancelAnimationFrame(pasteFrame);
+            pasteFrame = 0;
             // A picker or password dialog can return focus while the upload button is disabled.
-            if (document.activeElement === document.body && options?.isActive?.() !== false) {
-                uploadProofButton.focus({ preventScroll: true });
+            if (restore && document.activeElement === document.body) {
+                const target = before instanceof HTMLButtonElement && before.isConnected && !before.disabled &&
+                    (before === cameraButton || proofImageContainer.contains(before)) ? before : uploadProofButton;
+                target.focus({ preventScroll: true });
+                if (!pasted && before !== document.body && target.matches(':focus-visible') && !proofImageContainer.contains(target)) {
+                    window.LwcFlowActionDock?.ensureClear?.(target, { context: target, behavior: 'instant' });
+                }
             }
-            void showFileProblems();
+            if (pasted && restore && !fileProblems) review.revealPastedPage();
+            void showFileProblems(restore);
         }
     };
 
@@ -2874,6 +2910,24 @@ window.setupProofUploadHTML = function (
             await handleProofSelection(proofPicInput.files, proofPicInput, uploadProofButton);
         });
         proofPicInput.setAttribute('data-listener', 'true');
+        window.addEventListener('paste', event => {
+            if (options?.isActive?.() === false || isProofEditPending) return;
+            if (!isProofUploadProcessing && (proofPicInput.disabled || uploadProofButton.disabled)) return;
+            const files = window.pastedUploadFiles(event);
+            if (!files) return;
+            event.preventDefault();
+            if (!paste || paste.signal.aborted) {
+                paste = new AbortController();
+                const stop = () => paste?.abort();
+                for (const type of ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown', 'pagehide']) {
+                    window.addEventListener(type, stop, { passive: true, capture: true, signal: paste.signal });
+                }
+            }
+            void handleProofSelection(files, null, uploadProofButton);
+            followPaste();
+            const section = document.getElementById('proofUploadSection');
+            if (section) window.LwcApplyFeel?.pulseUpload(section);
+        });
     }
 
     if (cameraInput && !cameraInput.hasAttribute('data-listener')) {
@@ -3165,6 +3219,72 @@ window.updateProofUploadButtons = function (
     }
 }
 
+// Keep the page number and filename beside keyboard focus when they fit.
+function revealProofPage(control: Element | null): void {
+    if (!control?.matches(':focus-visible')) return;
+    const card = control.closest<HTMLElement>('.proof-page-card');
+    if (!card) return;
+    const footer = card.closest('.proof-review-panel')?.querySelector<HTMLElement>('.proof-review-feedback');
+    const margin = 8;
+    if (footer && !footer.style.position) {
+        const top = window.lwcPageHeaderInset?.(control) ?? 0;
+        const bottom = window.lwcPopupBottom?.(control) ?? window.innerHeight;
+        const preview = card.querySelector<HTMLElement>('.proof-page-preview')!;
+        // Give the preview priority when a pinned notice would cover it.
+        if (preview.offsetHeight + footer.offsetHeight + 2 * margin > bottom - top) {
+            footer.style.position = 'static';
+            control.addEventListener('blur', () => footer.style.removeProperty('position'), { once: true });
+        }
+    }
+    window.LwcFlowActionDock?.ensureClear?.(control, {
+        context: card, stickyFooter: footer ?? null, margin, behavior: 'instant'
+    });
+}
+
+function revealProofCheckbox(box: Element | null): void {
+    if (!(box instanceof HTMLInputElement) || !box.matches('.biomarker-checkbox:focus-visible')) return;
+    const row = box.closest('label');
+    const panel = box.closest<HTMLElement>('.proof-tracker');
+    const head = panel?.querySelector<HTMLElement>('.proof-tracker-head');
+    if (!row || !panel || !head) return;
+
+    const header = getComputedStyle(head).position === 'sticky' ? head.offsetHeight : 0;
+    const top = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(box) ?? 0) + header;
+    const bottom = window.lwcPopupBottom?.(box) ?? window.innerHeight;
+    const label = row.getBoundingClientRect();
+    // On a short screen keep the box visible even if the whole row cannot fit.
+    const offset = (start: number, end: number, shift = 0): number => {
+        const target = label.height <= end - start ? label : box.getBoundingClientRect();
+        const margin = Math.max(0, Math.min(6, (end - start - target.height) / 2));
+        return Math.round(target.bottom - shift > end - margin
+            ? target.bottom - shift - end + margin
+            : Math.min(0, target.top - shift - start - margin));
+    };
+    // On desktop the tracker scrolls independently. Account for the movement
+    // available inside it before scrolling the page, using the same layout.
+    let inside = 0;
+    if (getComputedStyle(panel).overflowY === 'auto') {
+        const start = panel.getBoundingClientRect().top + panel.clientTop;
+        const delta = offset(start + header, start + panel.clientHeight);
+        inside = Math.max(-panel.scrollTop, Math.min(delta, panel.scrollHeight - panel.clientHeight - panel.scrollTop));
+    }
+    const outside = offset(top, bottom, inside);
+    if (inside) panel.scrollBy({ top: inside, behavior: 'instant' });
+    if (outside) window.scrollBy({ top: outside, behavior: 'instant' });
+}
+
+// A breakpoint can transfer scrolling from the tracker to the page without
+// another focus event. Allow the action dock to settle before measuring.
+window.addEventListener('resize', () => {
+    const control = document.activeElement;
+    if (!control?.matches(':focus-visible:is(.biomarker-checkbox, .proof-page-preview, .proof-page-remove)')) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (document.activeElement !== control) return;
+        if (control instanceof HTMLInputElement) revealProofCheckbox(control);
+        else revealProofPage(control);
+    }));
+});
+
 function generateBiomarkerChecklist(
     biomarkerChecklistContainer: HTMLElement | null,
     biomarkers: readonly string[],
@@ -3203,7 +3323,11 @@ function generateBiomarkerChecklist(
     items.setAttribute('aria-labelledby', title.id);
     items.disabled = true;
     biomarkerChecklistContainer.appendChild(items);
+    items.addEventListener('focusin', () => revealProofCheckbox(document.activeElement));
     const entered = readProofChecklistValues();
+    const list = document.createElement('div');
+    list.className = 'proof-tracker-list';
+    items.appendChild(list);
     const groups = new Map<boolean, HTMLElement>();
     const groupFor = (isContext: boolean): HTMLElement => {
         let group = groups.get(isContext);
@@ -3211,7 +3335,7 @@ function generateBiomarkerChecklist(
             group = document.createElement('div');
             group.className = isContext ? 'proof-tracker-group proof-tracker-group--context' : 'proof-tracker-group';
             groups.set(isContext, group);
-            items.appendChild(group);
+            list.appendChild(group);
         }
         return group;
     };
@@ -3241,6 +3365,12 @@ function generateBiomarkerChecklist(
         const span = document.createElement('span');
         span.textContent = name;
 
+        // Focus before the label activates its checkbox so the browser doesn't recenter the page.
+        label.addEventListener('click', event => {
+            if (event.detail && event.target !== input && !event.defaultPrevented) {
+                input.focus({ preventScroll: true, focusVisible: false });
+            }
+        });
         label.appendChild(input);
         label.appendChild(span);
         const value = entered.get(name);

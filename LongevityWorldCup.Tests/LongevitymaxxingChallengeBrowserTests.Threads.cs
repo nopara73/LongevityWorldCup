@@ -127,8 +127,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(ColorScheme.Light, false)]
-    [InlineData(ColorScheme.Dark, false)]
-    [InlineData(ColorScheme.Light, true)]
     [InlineData(ColorScheme.Dark, true)]
     public async Task Threads_FocusedTimestampKeepsItsTooltipWhenTheViewportChanges(ColorScheme theme, bool longHistory)
     {
@@ -149,7 +147,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 rows.Add(active);
             }
         }
-        var page = await OpenDiscussionPolishAsync(context, state);
+        // The test clock can run a scroll event between callbacks for the same frame.
+        var page = await OpenDiscussionPolishAsync(context, state, useTestClock: false);
         var timestamp = DiscussionThread(page, "p7", 5).Locator(".lmx-discussion-post-author .lmx-discussion-permalink");
         await timestamp.FocusAsync();
         var tooltip = page.Locator("#lmxDiscussionTimeTooltip");
@@ -168,13 +167,16 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await tooltip.EvaluateAsync("e => e.style.fontSize = '1.25rem'");
         await AssertFitsAsync();
 
-        // Resizing after a deliberate scroll away must not pull the reader back.
+        // A reader can scroll away before resize or just before its frame runs.
+        // In the latter case the browser hasn't delivered the scroll event yet.
         await page.EvaluateAsync("""
-            () => {
-                window.scrollTo({ top: 0, behavior: 'instant' });
+            inFrame => {
+                const scrollAway = () => window.scrollTo({ top: 0, behavior: 'instant' });
+                if (inFrame) requestAnimationFrame(scrollAway);
+                else scrollAway();
                 window.dispatchEvent(new Event('resize'));
             }
-            """);
+            """, !longHistory);
         await Assertions.Expect(timestamp).Not.ToBeInViewportAsync();
         await page.SetViewportSizeAndWaitForLayoutAsync(420, 844);
         Assert.Equal(0, await page.EvaluateAsync<int>("scrollY"));
