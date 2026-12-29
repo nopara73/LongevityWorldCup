@@ -81,10 +81,13 @@ interface BioageDraftField {
     value: string;
 }
 
+type BioageDraftSource = 'preview' | 'prefill' | 'input';
+
 interface BioageDraft {
     athleteName?: string;
     clock: BioageClock;
     fields: Record<string, BioageDraftField>;
+    source: BioageDraftSource;
     step: 1 | 2;
     version: 1;
 }
@@ -98,6 +101,7 @@ interface BioageBiomarkerEntryController {
     draftFields: Record<string, BioageDraftField>;
     draftKey: string | null;
     draftPersistenceSuppressed: boolean;
+    draftSource: BioageDraftSource;
     form: HTMLFormElement;
     hasPersistedDraft: boolean;
     inputs: HTMLInputElement[];
@@ -1555,6 +1559,24 @@ interface Window {
         return value === 'pheno' || value === 'bortz';
     }
 
+    function localDate(date: Date): string {
+        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    }
+
+    // Older drafts saved the entire form, including December 31 and today's
+    // draw on an untouched visit. Preserve any evidence of a deliberate edit.
+    function legacyDraftSource(fields: Record<string, BioageDraftField>, clock: BioageClock): BioageDraftSource {
+        const draw = fields['blood-draw-date'];
+        if (fields['dob-year']?.value || (fields['dob-month']?.value || '12') !== '12'
+            || (fields['dob-day']?.value || '31') !== '31' || draw?.customDate
+            || (draw?.value && draw.value !== localDate(new Date()))) return 'input';
+        for (const id of Object.values(panelFields(clock))) {
+            const value = fields[id]?.value;
+            if ((typeof value === 'string' && value.trim()) || fields[id + 'Unit']?.manualUnit) return 'input';
+        }
+        return 'preview';
+    }
+
     function readBioageDraft(clock: BioageClock, athleteName?: string | null, preserveInvalid = false): BioageDraft | null {
         const key = getBioageDraftKey(clock, athleteName);
         const raw = getSessionItem(key);
@@ -1571,11 +1593,15 @@ interface Window {
             }
 
             const stepValue = Reflect.get(draft, 'step');
+            const fields = Reflect.get(draft, 'fields') as Record<string, BioageDraftField>;
+            const source = Reflect.get(draft, 'source');
             return {
                 version: BIOAGE_DRAFT_VERSION,
                 clock,
                 step: stepValue === 2 ? 2 : 1,
-                fields: Reflect.get(draft, 'fields') as Record<string, BioageDraftField>
+                fields,
+                source: source === 'preview' || source === 'prefill' || source === 'input'
+                    ? source : legacyDraftSource(fields, clock)
             };
         } catch (_) {
             if (!preserveInvalid) removeSessionItem(key);
@@ -1658,6 +1684,7 @@ interface Window {
             version: BIOAGE_DRAFT_VERSION,
             clock: controller.clock,
             step: controller.step,
+            source: controller.draftSource,
             // Calculations fill blank DOM inputs from published results. Only
             // explicit edits belong in an update draft, including on pagehide.
             fields: controller.isUpdate ? controller.draftFields : serializeDraftFields(controller.form, false),
@@ -1746,64 +1773,56 @@ interface Window {
         }
     }
 
-    // Leaving a page saves its draft even when nothing was typed. Only a birth
-    // year or a marker makes a draft somebody's work.
-    function hasTypedBioageDraft(draft: BioageDraft | null, clock: BioageClock): boolean {
-        return !!draft && (!!draft.fields['dob-year']?.value
-            || Object.values(panelFields(clock)).some(id => draft.fields[id]?.value?.trim()));
+    function otherClock(clock: BioageClock): BioageClock {
+        return clock === 'pheno' ? 'bortz' : 'pheno';
     }
 
-    // A visitor can start on one clock and find their report suits the other.
-    // The other clock opens with the same birth date, draw and every shared
-    // marker, unless something was already typed into it.
-    function carriedBioageDraft(clock: BioageClock): BioageDraft | null {
-        if (isUpdateMode() || hasTypedBioageDraft(readBioageDraft(clock, null, true), clock)) return null;
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('fake') === '1' || hasPanelPrefill(clock, params) || getSessionItem('biomarkerData')) return null;
-        const from: BioageClock = clock === 'pheno' ? 'bortz' : 'pheno';
-        const draft = readBioageDraft(from, null, true);
-        if (!draft) return null;
-        const shared = Object.entries(panelFields(from)).filter(([key]) => key in panelFields(clock));
-        const carries = !!draft.fields['dob-year']?.value || shared.some(([, id]) => draft.fields[id]?.value?.trim());
-        return carries ? draft : null;
+    function otherEntry(clock: BioageClock): BioageDraft | null {
+        const draft = readBioageDraft(otherClock(clock), null, true);
+        return draft?.source === 'input' ? draft : null;
     }
 
-    function takeCarriedDraft(controller: BioageBiomarkerEntryController): void {
-        const { clock, draftKey, form } = controller;
-        const draft = draftKey && carriedBioageDraft(clock);
-        if (!draft) return;
-        const from: BioageClock = clock === 'pheno' ? 'bortz' : 'pheno';
+    // Map only shared measurements. Keep a preview replaceable on a second
+    // switch until the visitor makes an edit in this calculator.
+    function carryBioageDraft({ clock, form }: BioageBiomarkerEntryController, draft: BioageDraft): BioageDraft {
         const fields: Record<string, BioageDraftField> = {};
         for (const id of ['dob-year', 'dob-month', 'dob-day', 'blood-draw-date']) {
-            if (draft.fields[id]) fields[id] = { ...draft.fields[id] };
+            const field = draft.fields[id];
+            if (typeof field?.value === 'string') fields[id] = field;
         }
+        if (!fields['blood-draw-date']?.value) fields['blood-draw-date'] = { value: '', customDate: true };
         const target = panelFields(clock);
-        for (const [key, fromId] of Object.entries(panelFields(from))) {
+        let carriedMarker = false;
+        for (const [key, fromId] of Object.entries(panelFields(draft.clock))) {
             const id = target[key];
             const value = draft.fields[fromId]?.value;
             if (!id || typeof value !== 'string' || !value.trim()) continue;
-            fields[id] = { value };
-            // Both clocks list a shared marker's units in the same order, but a
-            // unit's option value can differ. Carry the position, not the value.
+            // Shared units have the same order. CRP conversion factors differ
+            // between clocks, while lymphocyte counts and percentages share one.
             const unit = draft.fields[fromId + 'Unit'];
-            const option = form.querySelector<HTMLSelectElement>('#' + id + 'Unit')?.options[Number(unit?.selectedIndex)];
-            if (unit && option) {
-                fields[id + 'Unit'] = { value: option.value, selectedIndex: option.index, ...(unit.manualUnit ? { manualUnit: true } : {}) };
-            }
+            if (typeof unit?.selectedIndex !== 'number') continue;
+            const option = form.querySelector<HTMLSelectElement>('#' + id + 'Unit')?.options[unit.selectedIndex];
+            if (!option || (id !== 'crp' && unit.value !== option.value)) continue;
+            fields[id] = { value };
+            fields[id + 'Unit'] = { ...unit, value: option.value, selectedIndex: option.index };
+            carriedMarker = true;
         }
         // Open on the markers that came along, once the dates allow it.
-        const carriedMarker = Object.values(target).some(id => fields[id]);
         const step = carriedMarker && fields['dob-year']?.value && fields['blood-draw-date']?.value ? 2 : 1;
-        setSessionItem(draftKey, JSON.stringify({ version: BIOAGE_DRAFT_VERSION, clock, step, fields }));
+        return { version: BIOAGE_DRAFT_VERSION, clock, step, fields, source: 'preview' };
     }
 
     function restoreBioageDraft(controller: BioageBiomarkerEntryController): boolean {
         if (!controller.draftKey) return false;
-        const draft = readBioageDraft(controller.clock, controller.athleteName);
+        const saved = readBioageDraft(controller.clock, controller.athleteName);
+        const other = !controller.isUpdate && (!saved || saved.source === 'preview') && !getSessionItem('biomarkerData')
+            ? otherEntry(controller.clock) : null;
+        const draft = other ? carryBioageDraft(controller, other) : saved;
         if (!draft) return false;
 
         controller.draftFields = draft.fields;
-        controller.hasPersistedDraft = true;
+        controller.draftSource = draft.source;
+        controller.hasPersistedDraft = !!saved;
         controller.restoring = true;
         try {
             if (!controller.isUpdate) {
@@ -2411,14 +2430,16 @@ interface Window {
         controller.form.addEventListener('change', validateNumber, true);
         const params = new URLSearchParams(location.search);
         const shared = !!document.querySelector('.bioage-shared-result');
+        const demo = params.get('fake') === '1';
         // Viewing someone else's result must neither restore nor replace the
         // reader's personal draft, even on pagehide. Their first edit starts it.
         if (shared) controller.draftKey = null;
-        let prefilled = shared || (params.get('fake') !== '1' && hasPanelPrefill(controller.clock, params));
+        let prefilled = shared || (!demo && hasPanelPrefill(controller.clock, params));
         let editedPanel = !controller.isUpdate && getSessionItem('bioageForPlay') === controller.clock
             && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload';
         const recordDraftInput = (event: Event) => {
             if (!controller.restoring) {
+                if (!demo) controller.draftSource = 'input';
                 if (event.target instanceof HTMLInputElement && controller.inputs.includes(event.target)) editedPanel = true;
                 if (shared && !controller.draftKey) controller.draftKey = getBioageDraftKey(controller.clock);
                 clearStoredBiomarkerHandoff();
@@ -2561,7 +2582,7 @@ interface Window {
             const saved = saveBioageDraft(controller);
             // Offer PLAY only the panel just entered here. Merely opening an
             // old draft, another person's shared result or a demo isn't an edit.
-            if (!controller.isUpdate && saved && params.get('fake') !== '1'
+            if (!controller.isUpdate && saved && !demo
                 && (editedPanel || controller.draftKey === getSessionItem('biomarkerDraftKey'))
                 && controller.inputs.some(input => input.value.trim())) {
                 setSessionItem('bioageForPlay', controller.clock);
@@ -2641,8 +2662,6 @@ interface Window {
         if (!input || !control || !label) return;
 
         const season = form.id === 'bortzAgeForm' ? initializeBortzSeason(input, control) : undefined;
-        const localDate = (date: Date) =>
-            `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
         if (!input.value && defaultToToday) input.value = localDate(new Date());
 
         const sync = () => {
@@ -2779,6 +2798,7 @@ interface Window {
             draftFields: {},
             draftKey: options.isUpdate && !athleteName ? null : getBioageDraftKey(options.clock, athleteName),
             draftPersistenceSuppressed: false,
+            draftSource: options.restoreDraft === false ? 'prefill' : 'preview',
             form: options.form,
             hasPersistedDraft: false,
             inputs: Array.from(options.form.querySelectorAll<HTMLInputElement>(
@@ -2803,7 +2823,6 @@ interface Window {
         watchSectionBandOffset();
 
         takePublicDraft(controller, options.restoreDraft !== false);
-        if (options.restoreDraft !== false && !controller.isUpdate) takeCarriedDraft(controller);
         const restoredDraft = options.restoreDraft !== false && restoreBioageDraft(controller);
         offerResultImport(controller);
         initializeBloodDrawDate(controller.form, !restoredDraft || controller.draftFields['blood-draw-date']?.customDate !== true);
@@ -2887,8 +2906,8 @@ interface Window {
 
     function prepareInitialView(clock: BioageClock): void {
         const params = new URLSearchParams(window.location.search);
-        if (isUpdateMode() || readBioageDraft(clock) || carriedBioageDraft(clock) || params.get('fake') === '1'
-            || hasPanelPrefill(clock, params) || getBrowserStorageItem('sessionStorage', 'biomarkerData')) {
+        if (isUpdateMode() || readBioageDraft(clock) || params.get('fake') === '1'
+            || hasPanelPrefill(clock, params) || getSessionItem('biomarkerData') || otherEntry(clock)) {
             window.LwcInitialView.prepare();
         } else if (clock === 'bortz') {
             const now = new Date();
@@ -3795,15 +3814,20 @@ interface Window {
         controller.form.addEventListener('focusout', event => {
             if (liveTimer && event.target instanceof HTMLInputElement) scheduleLiveInstrument(true);
         });
+        const otherKey = getBioageDraftKey(otherClock(controller.clock));
         let draftOnHide: string | null | undefined;
+        let otherOnHide: string | null | undefined;
         window.addEventListener('pageshow', event => {
             if (event.persisted && draftOnHide !== undefined && controller.draftKey) {
-                if (getSessionItem(controller.draftKey) !== draftOnHide) {
+                const newEntry = otherOnHide !== undefined && getSessionItem(otherKey) !== otherOnHide
+                    && !getSessionItem('biomarkerData') && otherEntry(controller.clock);
+                if (getSessionItem(controller.draftKey) !== draftOnHide || newEntry) {
                     window.LwcInitialView.reload();
                     return;
                 }
                 controller.restoring = false;
                 draftOnHide = undefined;
+                otherOnHide = undefined;
             }
             // Back/Forward can restore controls without input/change events,
             // including after the old submission cleared its saved draft.
@@ -3822,6 +3846,7 @@ interface Window {
             // writes if the tab still has that draft when we return.
             if (event.persisted && controller.draftKey) {
                 draftOnHide = getSessionItem(controller.draftKey);
+                if (controller.draftSource === 'preview') otherOnHide = getSessionItem(otherKey);
                 controller.restoring = true;
             }
         });
