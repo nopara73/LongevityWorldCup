@@ -22,7 +22,6 @@ bitcoinAddressFallback.addEventListener('keydown', event => {
     bitcoinAddressFallback.hidden = true;
     bitcoinCopyHelp.hidden = true;
     bitcoinAddressLink.style.display = '';
-    adjustBitcoinAddressDisplay();
     bitcoinCopyButton.focus({ preventScroll: true });
 });
 bitcoinAddressFallback.addEventListener('focus', () => bitcoinAddressFallback.select());
@@ -48,7 +47,9 @@ fetch('/api/bitcoin/donation-address')
             bitcoinAddressLink.style.pointerEvents = '';
             bitcoinCopyButton.disabled = false;
             bitcoinCopyButton.setAttribute('aria-disabled', 'false');
-            adjustBitcoinAddressDisplay();
+            // The ticket shows both ends, even when the text wraps. Copy and the link use the full address.
+            bitcoinAddressLink.title = bitcoinDonationAddress;
+            bitcoinAddressLink.replaceChildren(bitcoinDonationAddress.slice(0, 6) + '...', document.createElement('wbr'), bitcoinDonationAddress.slice(-6));
         } else {
             setBitcoinAddressUnavailable();
         }
@@ -81,8 +82,7 @@ function stabilizeHomepageFragmentTarget(initialContentReady) {
     if (!requestedHash || requestedHash === '#') return;
     // Back already has a reading position. Replaying the original fragment
     // would pull the reader away from the link they just followed.
-    if (history.state?.lwcHomepageFaq?.focus
-        && performance.getEntriesByType('navigation')[0]?.type === 'back_forward') return;
+    if (window.lwcReadingState?.restored?.lwcHomepageFaq?.focus) return;
 
     let targetId;
     try {
@@ -696,24 +696,6 @@ newsletterForm.addEventListener('submit', async function (e) {
 });
 newsletterSubmitButton.disabled = false;
 
-function adjustBitcoinAddressDisplay() {
-    const btcAddressLink = document.getElementById("btcAddressLink");
-    if (!btcAddressLink) return;
-    const fullAddress = bitcoinDonationAddress;
-    if (!fullAddress) return;
-    // Reset to full address initially
-    btcAddressLink.textContent = fullAddress;
-
-    // Measure overflow
-    if (btcAddressLink.scrollWidth > btcAddressLink.clientWidth) {
-        // Truncate and add ellipsis if the address overflows
-        btcAddressLink.replaceChildren(fullAddress.slice(0, 6) + '...', document.createElement('wbr'), fullAddress.slice(-6));
-    }
-
-    // Always ensure the tooltip shows the full address
-    btcAddressLink.title = fullAddress;
-}
-
 async function copyBitcoinAddress() {
     if (!bitcoinDonationAddress) {
         customAlert('Bitcoin donation address is unavailable right now.');
@@ -785,7 +767,6 @@ async function copyBitcoinAddress() {
                 if (!copiedTextElement.hidden) return;
                 copiedTextElement.textContent = '';
                 bitcoinAddressLink.style.display = '';
-                adjustBitcoinAddressDisplay();
             };
             if (window.LwcMotion) cancelBitcoinCopyExit = window.LwcMotion.afterExit(copiedTextElement, restoreAddress);
             else restoreAddress();
@@ -961,22 +942,6 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
     else reduced?.addListener?.(skip);
 }
 
-window.addEventListener('DOMContentLoaded', adjustBitcoinAddressDisplay);
-// The stub also changes width when the deferred prize pool stylesheet arrives
-// or text is enlarged, so the address refits whenever the stub does.
-const bitcoinAddressStub = bitcoinAddressLink.closest('.btc-address');
-if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
-    let bitcoinAddressStubWidth = -1;
-    new ResizeObserver(entries => {
-        const width = entries[entries.length - 1].contentRect.width;
-        if (Math.abs(width - bitcoinAddressStubWidth) < 0.5) return;
-        bitcoinAddressStubWidth = width;
-        adjustBitcoinAddressDisplay();
-    }).observe(bitcoinAddressStub);
-} else {
-    window.addEventListener('resize', adjustBitcoinAddressDisplay);
-}
-
 // ===== Living scoreboard =====
 // A fresh visit plays the standings like a scoreboard lighting up: podium
 // years count up to their totals, then the preview rows settle in canonical
@@ -994,7 +959,7 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
     let cancelled = reduce.matches
         || !!location.hash
         || (navigation && navigation.type === 'back_forward')
-        || ['athlete', 'filters', 'search', 'view'].some(key => query.has(key))
+        || ['athlete', 'filters', 'search', 'view', 'group', 'sort'].some(key => query.has(key))
         || document.visibilityState === 'hidden'
         || !Element.prototype.animate;
     const allowBoardTransition = !cancelled;
@@ -1340,8 +1305,7 @@ document.getElementById('hall-of-fame')?.addEventListener('focusout', event => {
     const grid = document.querySelector('.homepage-faq-grid');
     if (!grid || typeof window.matchMedia !== 'function') return;
     const phone = window.matchMedia('(max-width: 600px)');
-    const saved = performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
-        ? history.state?.lwcHomepageFaq : null;
+    const saved = window.lwcReadingState?.restored?.lwcHomepageFaq;
     const expanded = new Set(saved?.open ?? [0]);
 
     grid.querySelectorAll('.homepage-faq-item').forEach((item, index) => {
@@ -1391,13 +1355,25 @@ document.getElementById('hall-of-fame')?.addEventListener('focusout', event => {
     });
 
     const links = [...document.querySelectorAll('#hall-of-fame a, #faq a')];
-    // On Back, WebKit can already be reading the next entry during pagehide.
-    window.addEventListener('onpageswap' in window ? 'pageswap' : 'pagehide', () => {
+    window.lwcReadingState?.capture('lwcHomepageFaq', () => {
         const focus = links.includes(document.activeElement) ? document.activeElement.getAttribute('href') : null;
-        history.replaceState({ ...history.state, lwcHomepageFaq: { open: [...expanded], focus } }, '');
+        return { open: [...expanded], focus };
     });
-    if (saved?.focus) {
-        const link = links.find(a => a.getAttribute('href') === saved.focus && a.getClientRects().length);
-        if (document.activeElement === document.body) link?.focus({ preventScroll: true });
+    if (!saved?.focus || document.activeElement !== document.body) return;
+    const link = links.find(a => a.getAttribute('href') === saved.focus && a.getClientRects().length);
+    if (!link) return;
+    link.focus({ preventScroll: true });
+
+    // Firefox and WebKit can blur the link when they scroll back to #faq.
+    // Restore it only if the reader hasn't already taken control.
+    if (!location.hash || document.readyState === 'complete') return;
+    const pending = new AbortController();
+    const cancel = () => pending.abort();
+    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'focusin', 'hashchange', 'pagehide']) {
+        window.addEventListener(type, cancel, { capture: true, passive: true, signal: pending.signal });
     }
+    window.addEventListener('pageshow', () => {
+        cancel();
+        if (document.activeElement === document.body) link.focus({ preventScroll: true });
+    }, { once: true, signal: pending.signal });
 })();

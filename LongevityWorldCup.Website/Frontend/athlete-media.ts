@@ -27,6 +27,7 @@ interface RecordEntry {
 interface Athlete {
     AthleteSlug: string;
     Name: string;
+    CurrentPlacement?: number | null;
     OlderStoryIds?: string[];
     DisplayName?: string;
     ProfilePicThumb?: string;
@@ -38,6 +39,7 @@ interface Contributor {
     name: string;
     slug: string;
     role: Role;
+    placement: number;
     olderStoryIds?: string[] | undefined;
     picture: string;
     thumb: string;
@@ -60,7 +62,8 @@ const dateLabel = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short'
 const languages = new Intl.DisplayNames(['en'], { type: 'language' });
 const storiesLabel = (n: number) => n === 1 ? '1 story' : `${n} stories`;
 const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-const external = (url: string) => `href="${escape(url)}" target="_blank" rel="noopener noreferrer"`;
+// WebKit can skip ordinary links when tabbing between the dialog buttons.
+const external = (url: string) => `href="${escape(url)}" tabindex="0" target="_blank" rel="noopener noreferrer"`;
 const select = <T extends HTMLElement = HTMLElement>(root: ParentNode, selector: string) => root.querySelector<T>(selector)!;
 
 let catalog: Promise<RecordEntry[]> | undefined;
@@ -104,7 +107,9 @@ export async function loadStories(assets: DOMStringMap, roster: Athlete[],
             const athlete = bySlug.get(slug);
             if (!athlete) continue;
             const picture = athlete.ProfilePicLeaderboardThumb || athlete.ProfilePic || '';
+            const place = athlete.CurrentPlacement;
             people.push({ slug, role, name: athlete.DisplayName?.trim() || athlete.Name, olderStoryIds: athlete.OlderStoryIds,
+                placement: place && place > 0 ? place : Infinity,
                 picture, thumb: athlete.ProfilePicThumb || picture, large: athlete.ProfilePic || picture });
         }
         return { ...entry, people };
@@ -176,7 +181,7 @@ function credits(story: Story) {
     const roles: Role[] = ['by', 'with', 'about'];
     return roles.map(role => {
         const names = story.people.filter(person => person.role === role).map(person =>
-            `<a href="/athlete/${encodeURIComponent(person.slug.replaceAll('_', '-'))}">${portrait(person)}${escape(person.name)}</a>`);
+            `<a tabindex="0" href="/athlete/${encodeURIComponent(person.slug.replaceAll('_', '-'))}">${portrait(person)}${escape(person.name)}</a>`);
         if (role === 'with' && story.guests) names.push(...story.guests.map(name => `<span>${escape(name)}</span>`));
         return names.length ? `<div class="am-credits"><small>${role}</small>${names.join('')}</div>` : '';
     }).join('');
@@ -366,7 +371,7 @@ function collection(stories: Story[], person: Contributor, filter: Filter) {
         </div><button class="am-circle" data-close aria-label="Close collection">${icon('close',22)}</button></div>
         ${multiple ? `<nav aria-label="Filter stories">${tabs(stories,filter)}</nav>` : ''}
         <div class="am-items">${items}</div>
-        <a class="am-all" href="/stories">All athlete media ${icon('right',16)}</a>
+        <a class="am-all" href="/stories" tabindex="0">All athlete media ${icon('right',16)}</a>
     </section>`;
 }
 
@@ -381,11 +386,6 @@ type View = {
     openerId?: string;
     credit?: { path: string; offset: number; focusVisible: boolean };
 };
-
-function creditScroller(credit: HTMLElement) {
-    const reader = credit.closest<HTMLElement>('.am-reader')!;
-    return reader.clientHeight ? reader : credit.closest<HTMLElement>('.am-copy')!;
-}
 
 // One history entry per layer. Moving between stories stays on that layer,
 // so a trip to a panel guest's profile and Back restores the very same story.
@@ -411,6 +411,10 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     let index = -1;
     let lastStory = '';
     let closing: FocusOptions | undefined;
+    // Portrait scrolls the cover with the story. Landscape scrolls just the copy.
+    function storyScroller(reader = select(dialog, '.am-reader')) {
+        return reader.clientHeight ? reader : select(reader, '.am-copy');
+    }
     function syncCollection() {
         const shelf = dialog.querySelector<HTMLElement>('.am-shelf');
         // Forward may reopen a story from a different filter than the mounted shelf.
@@ -432,14 +436,15 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             : view.featured ? '.am-lead'
             : `.am-card[data-index="${opener >= 0 ? opener : index}"]`;
         const trigger = parent.querySelector<HTMLElement>(selector);
-        if (!trigger) return;
-        trigger.focus({ preventScroll: true });
-        dialog.addEventListener('close', () => {
-            // The restored scroll position can predate a screen rotation.
-            if (trigger === document.activeElement)
-                trigger.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-        }, { once: true });
+        trigger?.focus({ preventScroll: true });
     }
+    // Back restores the old scroll offset after popstate. By close, native
+    // focus has returned, but a rotation may have moved the card to a new row.
+    dialog.addEventListener('close', () => {
+        const trigger = document.activeElement;
+        if (trigger?.matches('.am-card, .am-lead, .am-ring') && parent.contains(trigger))
+            trigger.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    });
     function render() {
         const returnFocus = closing;
         closing = undefined;
@@ -495,7 +500,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             const credit = [...dialog.querySelectorAll<HTMLAnchorElement>('.am-credits a')]
                 .find(link => link.pathname === path);
             if (credit) {
-                const panel = creditScroller(credit);
+                const panel = storyScroller();
                 const rect = credit.getBoundingClientRect();
                 const target = Math.max(6, Math.min(offset, panel.clientHeight - rect.height - 6));
                 panel.scrollTop += rect.top - panel.getBoundingClientRect().top - target;
@@ -603,7 +608,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         if (!button) {
             const link = event.target.closest<HTMLAnchorElement>('.am-credits a');
             if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            const offset = link.getBoundingClientRect().top - creditScroller(link).getBoundingClientRect().top;
+            const offset = link.getBoundingClientRect().top - storyScroller().getBoundingClientRect().top;
             const credit = { path: link.pathname, offset, focusVisible: link.matches(':focus-visible') };
             history.replaceState({ ...history.state, mediaView: { ...state, credit } }, '');
             return;
@@ -630,9 +635,8 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         const reader = panel.closest<HTMLElement>('.am-reader');
         // Leave a partially visible row under the pointer until the click finishes.
         if (!reader && !e.target.matches(':focus-visible')) return;
-        // Landscape scrolls the copy alone. Portrait scrolls the cover with it.
         const resize = new ResizeObserver(() => {
-            api.lwcKeepPanelFocusVisible?.(reader?.clientHeight ? reader : panel);
+            api.lwcKeepPanelFocusVisible?.(reader ? storyScroller(reader) : panel);
         });
         resize.observe(panel);
         resize.observe(e.target);
@@ -641,7 +645,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     });
     dialog.addEventListener('keydown', e => {
         // The shared keyboard layer handles the scrollable story list.
-        if (e.key === 'Home' || e.key === 'End') return;
+        if (index < 0 && (e.key === 'Home' || e.key === 'End')) return;
         e.stopPropagation();
         if (e.key === 'Tab') {
             // Firefox can tab to a scrollable pane between controls. Let Tab continue
@@ -654,6 +658,15 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             e.preventDefault();
             move(e.key === 'ArrowLeft' ? -1 : 1);
+        } else if (!e.shiftKey && e.target instanceof HTMLElement && !e.target.closest('.am-reader') &&
+            ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
+            // Fixed controls sit outside the scrollable story. Leave keys on
+            // links inside the reader to the browser, including text selection.
+            e.preventDefault();
+            const panel = storyScroller();
+            const distance = e.key.startsWith('Page') ? panel.clientHeight * .875
+                : e.key.startsWith('Arrow') ? 40 : panel.scrollHeight;
+            panel.scrollBy({ top: e.key.endsWith('Up') || e.key === 'Home' ? -distance : distance, behavior: 'instant' });
         }
     });
     dialog.addEventListener('error', onImageError, true);
@@ -710,6 +723,26 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
     };
 }
 
+const dayMs = 86_400_000;
+
+// Freshness halves after four weeks. The Ultimate rank bonus halves at #11.
+// Award the bonus once per story, with diminishing returns for repeat appearances
+// by the same leading athlete in these results. Keep catalog order for exact ties.
+function orderStories(items: Story[], today: number) {
+    const appearances = new Map<string, number>();
+    return items.map(story => {
+        const days = story.date ? today - Date.parse(story.date) / dayMs : Infinity;
+        const freshness = days >= 0 ? 28 / (28 + days) : 0;
+        return { story, freshness };
+    }).sort((a, b) => b.freshness - a.freshness).map(({ story, freshness }) => {
+        const leader = story.people.reduce((a, b) => a.placement <= b.placement ? a : b);
+        const count = (appearances.get(leader.slug) ?? 0) + 1;
+        appearances.set(leader.slug, count);
+        const bonus = 10 / (9 + leader.placement) / count;
+        return { story, score: 4 * freshness + bonus };
+    }).sort((a, b) => b.score - a.score).map(item => item.story);
+}
+
 function browse(root: HTMLElement, stories: Story[]) {
     const field = select<HTMLInputElement>(root,'.am-search input');
     const filters = select(root, '#am-filters');
@@ -732,7 +765,9 @@ function browse(root: HTMLElement, stories: Story[]) {
     }
     const people = [...athletes.values()].sort((a,b) => a.person.name.localeCompare(b.person.name,'en'));
     const portraits = people.slice(0,3).map(({person}) => portrait(person)).join('');
-    const gallery = [...stories.filter(s => !s.featured), ...picks];
+    // Freeze the day for pagination and Back, even if the page stays open past midnight.
+    const today = Math.floor(Date.now() / dayMs);
+    const gallery = stories.filter(s => !s.featured);
     const view = viewer(document.body, stories);
     let section: string;
     let selected: { person: Contributor; items: Story[] } | undefined;
@@ -837,6 +872,8 @@ function browse(root: HTMLElement, stories: Story[]) {
             const pool = selected?.items ?? (home ? gallery : stories);
             matches = filterStories(filterStories(pool,filter),collection).filter(s =>
                 (!language || s.language === language) && terms.every(t => text.get(s)!.includes(t)));
+            if (!selected && collection !== 'recent') matches = orderStories(matches, today);
+            if (home) matches.push(...picks);
             for (const button of root.querySelectorAll<HTMLElement>('[data-filter]')) {
                 button.setAttribute('aria-pressed', String(button.dataset.filter === (refine.contains(button) ? collection : filter)));
             }

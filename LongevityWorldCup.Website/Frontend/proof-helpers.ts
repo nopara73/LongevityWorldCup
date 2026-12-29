@@ -809,10 +809,7 @@ window.prepareResultProofs = async (name, images, tracker, submit) => {
     // Reload preserves a same-document Back step. Reuse it rather than
     // inserting another entry or mistaking the proof screen for the result.
     let attached = history.state?.proofPages === true;
-    const previous = window.navigation?.entries().find(entry =>
-        entry.index === (window.navigation.currentEntry?.index ?? 0) - (attached ? 2 : 1));
-    const previousUrl = window.navigation ? previous?.url : history.length > 1 ? document.referrer : '';
-    const fromResult = !!path && (attached || previousUrl === new URL(path, location.href).href);
+    const fromResult = !!path && (attached || window.LwcInitialView.cameFrom(path));
     function changed(labels: Map<string, string>): Promise<boolean> {
         if (!images.length) {
             const problem = document.getElementById('proofUploadError');

@@ -302,3 +302,134 @@
         }
     }
 }
+
+/* ==========================================================================
+   Final standings: a season's closing table reads as the standings it froze,
+   in the board's own language. Its numerals, the podium medals, the names in
+   ink and the age reduction in the accent. A season badge or result lands on
+   its athlete's row (history-timeline.ts), marked the way #rank-N marks a row
+   on the board.
+   ========================================================================== */
+.documentation-document .documentation-standings :is(th, td).is-numeric:first-child {
+    width: 3.25rem;
+    text-align: center;
+}
+
+.documentation-document .documentation-standings tbody td.is-numeric:first-child {
+    vertical-align: middle;
+}
+
+.documentation-document .documentation-standings .documentation-rank {
+    color: var(--lwc-ink);
+    font-family: Orbitron, Roboto, sans-serif;
+    font-size: var(--lwc-type-body, 1rem);
+    font-weight: 700;
+}
+
+.documentation-document .documentation-standings .documentation-rank[data-place] {
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    color: #17212b;
+    font-size: var(--lwc-type-sm, .875rem);
+    background-image: linear-gradient(160deg, rgba(255, 255, 255, .4), transparent 65%);
+    box-shadow: inset 0 0 0 2px rgba(23, 33, 43, .14);
+}
+
+.documentation-document .documentation-standings .documentation-rank[data-place="1"] { background-color: var(--lwc-gold); }
+.documentation-document .documentation-standings .documentation-rank[data-place="2"] { background-color: var(--lwc-silver); }
+.documentation-document .documentation-standings .documentation-rank[data-place="3"] { background-color: var(--lwc-bronze); }
+
+.documentation-document .documentation-standings tbody td {
+    padding-block: .7rem;
+    vertical-align: middle;
+}
+
+.documentation-document .documentation-standings td[data-label="Athlete"] a {
+    color: var(--lwc-ink);
+    font-weight: 700;
+    text-decoration-color: var(--lwc-border-strong);
+}
+
+.documentation-document .documentation-standings td[data-label="Athlete"] a:hover {
+    color: var(--lwc-accent);
+    text-decoration-color: currentColor;
+}
+
+.documentation-document .documentation-standings tbody td.is-numeric:last-child {
+    color: var(--lwc-accent);
+    font-weight: 700;
+}
+
+.documentation-document .documentation-standings tbody tr[aria-current="location"],
+.documentation-document .documentation-standings tbody tr[aria-current="location"]:hover {
+    background: var(--lwc-accent-soft);
+}
+
+.documentation-document .documentation-standings tbody tr[aria-current="location"] > td:first-child {
+    box-shadow: inset 3px 0 0 var(--lwc-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .documentation-document .documentation-standings tbody tr.is-landing,
+    .documentation-document .documentation-standings tbody tr.is-landing > td:first-child {
+        animation: standings-land 280ms var(--lwc-ease-enter, ease-out) both;
+    }
+}
+
+@keyframes standings-land {
+    from {
+        background-color: transparent;
+        box-shadow: inset 0 0 0 var(--lwc-accent);
+    }
+}
+
+/* Narrow sheets read as compact rows: the board's phone language, bare numerals
+   and smaller medals, with the marked row's bar on the row itself. */
+@container documentation-table (max-width: 24rem) {
+    .documentation-document .documentation-standings.documentation-table tbody td {
+        padding-block: 0;
+    }
+
+    .documentation-document .documentation-standings.documentation-table tbody td.is-numeric:first-child {
+        width: auto;
+    }
+
+    .documentation-document .documentation-standings .documentation-rank {
+        color: var(--lwc-muted);
+        font-size: var(--lwc-type-sm, .875rem);
+    }
+
+    .documentation-document .documentation-standings .documentation-rank[data-place] {
+        width: 1.75rem;
+        font-size: var(--lwc-type-xs, .75rem);
+    }
+
+    .documentation-document .documentation-standings tbody tr[aria-current="location"] {
+        box-shadow: inset 3px 0 0 var(--lwc-accent);
+    }
+
+    .documentation-document .documentation-standings tbody tr[aria-current="location"] > td:first-child {
+        box-shadow: none;
+    }
+}
+
+/* One-line rows hold the rank in a fixed lane without the reading chip. */
+@container documentation-table (min-width: 18rem) and (max-width: 24rem) {
+    .documentation-document .documentation-standings.documentation-table tbody tr > td.is-numeric:first-child {
+        width: 2rem;
+        height: auto;
+        background: none;
+        color: inherit;
+    }
+
+    .documentation-document .documentation-standings.documentation-table tbody tr:has(> td:nth-child(3):last-child) {
+        grid-template-columns: 2rem minmax(0, 1fr) auto;
+    }
+
+    .documentation-document .documentation-standings.documentation-table tbody tr:has(> td:nth-child(3):last-child) > td.is-numeric:nth-child(3) {
+        color: var(--lwc-accent);
+    }
+}

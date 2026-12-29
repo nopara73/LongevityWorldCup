@@ -311,7 +311,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         hasEarlier = false, nextBeforeCreatedAtUtc = (string?)null, nextBeforeReplyId = (string?)null
     });
 
-    private static async Task<IPage> OpenDiscussionPolishAsync(IBrowserContext context, JsonObject? state = null, string hash = "", bool signedIn = true)
+    private static async Task<IPage> OpenDiscussionPolishAsync(IBrowserContext context, JsonObject? state = null, string hash = "", bool signedIn = true, bool useTestClock = true)
     {
         state ??= DiscussionWorkspaceState();
         foreach (var day in state["eligibleDays"]!.AsArray()) day!["existing"] = SavedCheckIn("");
@@ -319,7 +319,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await context.RouteAsync("**/api/longevitymaxxing/state", r => FulfillJsonAsync(r, state["public"]!.ToJsonString()));
         await context.RouteAsync("**/api/longevitymaxxing/participant", r => FulfillJsonAsync(r, state.ToJsonString()));
         var page = await context.NewPageAsync();
-        await page.Clock.InstallAsync(new() { Time = "2026-07-01T10:00:00Z" });
+        if (useTestClock) await page.Clock.InstallAsync(new() { Time = "2026-07-01T10:00:00Z" });
         await page.GotoAsync("/longevitymaxxing" + hash);
         await page.Locator("#lmxNotes > article").First.WaitForAsync();
         return page;
