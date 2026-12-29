@@ -98,7 +98,8 @@
         const result: ResultUnitTick[] = [];
         for (let shown = Math.ceil(low / step - 1e-9) * step; shown <= high + step * 1e-9; shown += step) {
             const value = Math.min(max, Math.max(min, conversion.from(Number(shown.toFixed(10)))));
-            result.push({ value, label: format.format(shown) });
+            // Math.ceil(-1e-9) starts a zero-based axis at negative zero.
+            result.push({ value, label: format.format(shown || 0) });
         }
         return result;
     }
