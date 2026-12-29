@@ -27,6 +27,7 @@ public sealed class HomepageChromeRegressionBrowserTests(
 
         Assert.True(athleteCount > 0);
         Assert.Equal($"VIEW ALL ATHLETES ({athleteCount})", (await button.InnerTextAsync()).Trim());
+        await Assertions.Expect(button).ToHaveAccessibleNameAsync($"View all athletes ({athleteCount}) on the leaderboard");
         await Assertions.Expect(page.Locator("#homeStandingsCount")).ToHaveTextAsync($"{athleteCount} athletes");
         Assert.Equal("false", await button.GetAttributeAsync("data-use-default-leaderboard-url"));
     }
