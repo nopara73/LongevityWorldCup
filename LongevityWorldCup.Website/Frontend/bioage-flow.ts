@@ -2523,21 +2523,31 @@ interface Window {
 
     // The stamp describes this sample's date window. The hypothetical rank
     // still compares it with the current field, including other years.
-    function initializeBortzSeason(input: HTMLInputElement, control: HTMLElement) {
+    function readBortzSeason() {
         const meta = document.querySelector<HTMLMetaElement>('meta[name="lwc-season"]');
         const year = Number(meta?.content);
         const close = Date.parse(meta?.dataset.closesAt ?? '');
         if (!Number.isInteger(year) || year < 1 || !Number.isFinite(close)) return;
 
-        const field = document.createElement('span');
-        field.className = 'season-stamp season-stamp--field';
-        field.setAttribute('role', 'img');
-        field.hidden = true;
-        field.innerHTML = '<span class="badge-class badge-family-rank season-stamp-badge"><i class="fa fa-ranking-star" aria-hidden="true"></i></span>'
-            + `<span class="season-stamp-tag" aria-hidden="true">LWC${String(year).slice(-2)}</span>`;
+        function stampState(now: Date, sample: number | undefined) {
+            if (sample === undefined) return;
+            if (now.getTime() >= close) return sample === year ? 'misses' : undefined;
+            if (now.getFullYear() <= year) return;
+            return sample === year ? 'counts' : 'misses';
+        }
+        return { year, close, stampState };
+    }
+
+    function initializeBortzSeason(input: HTMLInputElement, control: HTMLElement) {
+        delete document.documentElement.dataset.pendingSeasonStamp;
+        const season = readBortzSeason();
+        const field = control.querySelector<HTMLElement>('.season-stamp--field');
+        const tag = field?.querySelector<HTMLElement>('.season-stamp-tag');
+        if (!season || !field || !tag) return;
+        const { year, close, stampState } = season;
+        tag.textContent = `LWC${String(year).slice(-2)}`;
         const rank = field.cloneNode(true) as HTMLElement;
         rank.className = 'season-stamp season-stamp--rank';
-        control.append(field);
 
         // The preview replaces its immediate children on load, retry and clear.
         const preview = document.getElementById('bortzAgeRankPreview');
@@ -2548,16 +2558,13 @@ interface Window {
 
         const sync = (now: Date) => {
             // A native date input exposes the chosen calendar day at UTC midnight.
-            const sample = input.valueAsDate?.getUTCFullYear();
-            const closed = now.getTime() >= close;
-            const visible = sample !== undefined && input.validity.valid && (closed ? sample === year : now.getFullYear() > year);
-            const counts = !closed && sample === year;
-            const state = visible ? (counts ? 'counts' : 'misses') : undefined;
+            const sample = input.validity.valid ? input.valueAsDate?.getUTCFullYear() : undefined;
+            const state = stampState(now, sample);
             if (field.dataset.state === state) return;
 
             // Date validation owns aria-describedby and takes precedence on errors.
-            const label = closed ? `The ${year} Bortz season has closed.`
-                : counts ? `This draw is in ${year} and must be accepted before the season closes.`
+            const label = now.getTime() >= close ? `The ${year} Bortz season has closed.`
+                : state === 'counts' ? `This draw is in ${year} and must be accepted before the season closes.`
                 : `This draw is outside the ${year} Bortz season.`;
             if (state) input.setAttribute('aria-description', label);
             else input.removeAttribute('aria-description');
@@ -2831,6 +2838,11 @@ interface Window {
         if (isUpdateMode() || readBioageDraft(clock) || params.get('fake') === '1'
             || hasPanelPrefill(clock, params) || getBrowserStorageItem('sessionStorage', 'biomarkerData')) {
             window.LwcInitialView.prepare();
+        } else if (clock === 'bortz') {
+            const now = new Date();
+            if (readBortzSeason()?.stampState(now, now.getFullYear())) {
+                document.documentElement.dataset.pendingSeasonStamp = '';
+            }
         }
     }
 
