@@ -22,7 +22,7 @@
 .documentation-document .ruleset-faq-answer :is(.ruleset-figure, .rs-figure-link) {
     margin: 1rem 0 1.2rem;
     /* Reclaim the answer's side padding when a diagram has less than 9rem for its labels. */
-    margin-inline: clamp(-0.8rem, calc(50% - 4.5rem), 0rem);
+    margin-inline: clamp(calc(0.1rem - var(--ruleset-answer-padding, 0.9rem)), calc(50% - 4.5rem), 0rem);
 }
 
 .ruleset-figure svg {

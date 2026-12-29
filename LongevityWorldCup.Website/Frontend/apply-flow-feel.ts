@@ -12,6 +12,7 @@
 // every animation off (drag and drop still works).
 
 interface LwcApplyFeelApi {
+    readonly pulseUpload: (section: HTMLElement) => void;
     readonly callKitStops: () => void;
     readonly bindProofHistory: (current: () => number, move: (stage: number) => void) => void;
     readonly beginStage: (previousStage: number, stage: number) => () => void;
@@ -131,7 +132,7 @@ declare const applicationProfilePending: boolean;
         });
     }
 
-    window.LwcApplyFeel = { beginStage, bindProofHistory, callKitStops };
+    window.LwcApplyFeel = { beginStage, bindProofHistory, callKitStops, pulseUpload };
 
     // 2) Field errors open their space -----------------------------------------------
 
@@ -271,14 +272,31 @@ declare const applicationProfilePending: boolean;
             disarm();
             if (!target || !inside || !event.dataTransfer?.files.length) return;
             event.preventDefault();
-            const transfer = new DataTransfer();
-            const files = Array.from(event.dataTransfer.files);
-            for (const file of target.single ? files.slice(0, 1) : files) transfer.items.add(file);
-            target.input.files = transfer.files;
-            target.input.dispatchEvent(new Event("change", { bubbles: true }));
-            play(target.section, [{ scale: "1" }, { scale: "0.985" }, { scale: "1" }], { duration: 260, easing: standard });
+            deliver(target, Array.from(event.dataTransfer.files));
         });
         window.addEventListener("dragend", disarm);
+        // Proof pages have their own queue. A portrait goes straight to the cropper.
+        window.addEventListener("paste", event => {
+            if (document.body.dataset.convergenceStage !== "4") return;
+            const file = window.pastedUploadFiles?.(event)?.[0];
+            if (!file) return;
+            const target = dropTarget();
+            if (!target?.single) return;
+            event.preventDefault();
+            deliver(target, [file]);
+        });
+    }
+
+    function deliver(target: { section: HTMLElement; input: HTMLInputElement; single: boolean }, files: File[]): void {
+        const transfer = new DataTransfer();
+        for (const file of target.single ? files.slice(0, 1) : files) transfer.items.add(file);
+        target.input.files = transfer.files;
+        target.input.dispatchEvent(new Event("change", { bubbles: true }));
+        pulseUpload(target.section);
+    }
+
+    function pulseUpload(section: HTMLElement): void {
+        play(section, [{ scale: "1" }, { scale: "0.985" }, { scale: "1" }], { duration: 260, easing: standard });
     }
 
     // 4) Portrait reveal ----------------------------------------------------------------

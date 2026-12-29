@@ -8,9 +8,13 @@ The original 23 podcast guests keep their free Pro upgrade. Only the guest slugs
 
 ## Update the collection
 
-Adding a story also announces it. Once the catalog is deployed, the World Cup publishes a single Event that mentions every credited athlete. The Event, feeds, configured social accounts and Slack all link directly to the publication in `url`. Correcting that URL updates the Event and feeds without sending another announcement. Previously delivered posts retain the link they were sent. Leave the Social Post Manager for separate announcements, including any website push or Telegram broadcast.
+Adding a story puts it on Athlete media and the credited athletes’ profiles. Athletes’ own shows, articles and guest appearances on other shows stay there. If an outside story covers the World Cup, use the [Social Post Manager](CustomEvent.md) to choose whether and where to share it. Look for a direct connection to the competition, such as an athlete discussing their results or why they entered.
 
-All stories appear in Athlete media immediately. Announcements are at least 24 hours apart. Two of every three picks favor releases from the past seven days. The third goes to the oldest waiting batch. Undated stories qualify too. Use the original publication date when known. Corrections and merged links keep their place without a second announcement. The catalog already present when announcements first start stays quiet.
+Only new Immortal Combat episodes with an athlete guest (`with`) get automatic announcements. Each episode gets one Event shared across Highlights, feeds, Slack and configured social accounts. All link directly to the publication in `url`. Correcting that URL updates the Event and feeds without sending another announcement. Previously delivered posts retain the link they were sent. Website push and Telegram broadcasts are separate choices in the Social Post Manager.
+
+Announcements are at least 24 hours apart. Each time a slot opens, the first eligible episode still waiting in the default [Athlete media](https://longevityworldcup.com/stories) order goes out. That order reflects the original publication date and the best current Ultimate placement among the credited athletes. Repeat appearances by the same leading athlete get a smaller rank bonus, even after the earlier story goes out.
+
+Undated episodes and unranked guests still qualify. Use the original publication date when known. An episode waits until its publication date and all credited athletes must be active. Corrections and merged links do not trigger a second announcement. The catalog already present when announcements first start stays quiet.
 
 Choose standalone stories. Skip Shorts, teasers and brief highlights cut from interviews, panels or longer videos, including uploads with ordinary YouTube watch links. Check the transcript against the original when in doubt. List the full recording once. A new excerpt does not give an older recording a new publication date. An athlete’s own short video can qualify when it tells a complete, original story.
 

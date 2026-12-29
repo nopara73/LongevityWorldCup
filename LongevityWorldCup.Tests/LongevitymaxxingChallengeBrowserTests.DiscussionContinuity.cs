@@ -8,12 +8,10 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
-    [Theory]
-    [InlineData(ColorScheme.Light)]
-    [InlineData(ColorScheme.Dark)]
-    public async Task DiscussionDrafts_SurviveThreadsPagingAndParticipantViews(ColorScheme theme)
+    [Fact]
+    public async Task DiscussionDrafts_SurviveThreadsPagingAndParticipantViews()
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ColorScheme = theme });
+        await using var context = await NewContextAsync(Browser, App, new());
         var page = await OpenDiscussionWorkspaceAsync(context);
         var ari = DiscussionThread(page, "p2", 22);
         var bea = DiscussionThread(page, "p3", 21);

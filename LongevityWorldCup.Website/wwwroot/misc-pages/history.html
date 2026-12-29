@@ -677,6 +677,7 @@
         }
 
         .documentation-timeline-entry.is-announced::before {
+            border-style: dashed;
             background: var(--lwc-surface, #ffffff);
         }
 
@@ -824,19 +825,6 @@
 
             .documentation-nav:is(.is-enhanced, .documentation-js *).is-open .documentation-nav-toggle {
                 border-radius: calc(var(--lwc-radius-lg, 8px) - 1px) calc(var(--lwc-radius-lg, 8px) - 1px) 0 0;
-            }
-
-            .documentation-nav:is(.is-enhanced, .documentation-js *) .documentation-nav-toggle::after {
-                content: "";
-                position: absolute;
-                right: 0;
-                bottom: 0;
-                left: 0;
-                height: 3px;
-                background: var(--lwc-accent, var(--primary-color));
-                transform: scaleX(var(--documentation-progress, 0));
-                transform-origin: left center;
-                pointer-events: none;
             }
 
             .documentation-nav-current {
@@ -1152,8 +1140,8 @@
 </section>
 <section class="documentation-timeline-entry">
 <h3 id="2026-january-15---longevity-world-cup-season-2025-ended" class="documentation-timeline-heading"><span class="documentation-timeline-date">2026 January 15</span><span class="documentation-timeline-separator"> - </span><span class="documentation-timeline-title">Longevity World Cup season 2025 ended</span></h3>
-<p>The inaugural Longevity World Cup concluded. The top 20 athletes by age reduction are listed below:</p>
-<div class="documentation-table">
+<p>Top 20 athletes by age reduction</p>
+<div class="documentation-table documentation-standings">
 <table>
 <thead>
 <tr>
@@ -1163,103 +1151,103 @@
 </tr>
 </thead>
 <tbody>
-<tr>
-<td class="is-numeric" data-label="Rank">1</td>
+<tr id="season-2025-rank-1">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank" data-place="1">1</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/michael-lustgarten">Michael Lustgarten, PhD</a></td>
 <td class="is-numeric" data-label="Age reduction">-22.1 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">2</td>
+<tr id="season-2025-rank-2">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank" data-place="2">2</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/zdenek-sipek">Zdenek Sipek</a></td>
 <td class="is-numeric" data-label="Age reduction">-20.6 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">3</td>
+<tr id="season-2025-rank-3">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank" data-place="3">3</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/wen-z">Wen Z</a></td>
 <td class="is-numeric" data-label="Age reduction">-20.1 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">4</td>
+<tr id="season-2025-rank-4">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">4</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/philipp-schmeing">Philipp Schmeing</a></td>
 <td class="is-numeric" data-label="Age reduction">-19.6 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">5</td>
+<tr id="season-2025-rank-5">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">5</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/angela-buzzeo">Angela Buzzeo</a></td>
 <td class="is-numeric" data-label="Age reduction">-19.5 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">6</td>
+<tr id="season-2025-rank-6">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">6</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/deelicious">deelicious</a></td>
 <td class="is-numeric" data-label="Age reduction">-18.9 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">7</td>
+<tr id="season-2025-rank-7">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">7</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/juan-robalino">Juan Robalino</a></td>
 <td class="is-numeric" data-label="Age reduction">-18.3 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">8</td>
+<tr id="season-2025-rank-8">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">8</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/max">Max</a></td>
 <td class="is-numeric" data-label="Age reduction">-18.3 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">9</td>
+<tr id="season-2025-rank-9">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">9</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/anicca">anicca</a></td>
 <td class="is-numeric" data-label="Age reduction">-17.8 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">10</td>
+<tr id="season-2025-rank-10">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">10</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/ilhui">Ilhui</a></td>
 <td class="is-numeric" data-label="Age reduction">-17.7 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">11</td>
+<tr id="season-2025-rank-11">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">11</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/larsemann">Larsemann</a></td>
 <td class="is-numeric" data-label="Age reduction">-17.4 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">12</td>
+<tr id="season-2025-rank-12">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">12</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/lauren">Lauren</a></td>
 <td class="is-numeric" data-label="Age reduction">-17.4 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">13</td>
+<tr id="season-2025-rank-13">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">13</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/john">John</a></td>
 <td class="is-numeric" data-label="Age reduction">-17.4 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">14</td>
+<tr id="season-2025-rank-14">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">14</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/maria-olenina">Maria Olenina</a></td>
 <td class="is-numeric" data-label="Age reduction">-17.4 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">15</td>
+<tr id="season-2025-rank-15">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">15</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/david-x">David X</a></td>
 <td class="is-numeric" data-label="Age reduction">-17.0 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">16</td>
+<tr id="season-2025-rank-16">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">16</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/david-lo">David Lo</a></td>
 <td class="is-numeric" data-label="Age reduction">-16.9 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">17</td>
+<tr id="season-2025-rank-17">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">17</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/julie-jiang">Julie Jiang</a></td>
 <td class="is-numeric" data-label="Age reduction">-16.8 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">18</td>
+<tr id="season-2025-rank-18">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">18</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/qingqingzhuo">QingqingZhuo</a></td>
 <td class="is-numeric" data-label="Age reduction">-16.7 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">19</td>
+<tr id="season-2025-rank-19">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">19</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/dave-pascoe">Dave Pascoe</a></td>
 <td class="is-numeric" data-label="Age reduction">-16.6 years</td>
 </tr>
-<tr>
-<td class="is-numeric" data-label="Rank">20</td>
+<tr id="season-2025-rank-20">
+<td class="is-numeric" data-label="Rank"><span class="documentation-rank">20</span></td>
 <td data-label="Athlete"><a href="https://www.longevityworldcup.com/athlete/keith-blondin">Keith Blondin</a></td>
 <td class="is-numeric" data-label="Age reduction">-16.4 years</td>
 </tr>

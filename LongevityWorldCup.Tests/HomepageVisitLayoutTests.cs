@@ -14,6 +14,8 @@ public sealed class HomepageVisitLayoutTests(
     [InlineData("/index.html", 4)]
     [InlineData("/?search=michael", 3)]
     [InlineData("/?view=pheno", 3)]
+    [InlineData("/?group=flags", 3)]
+    [InlineData("/?sort=age", 3)]
     [InlineData("/?athlete=michael-lustgarten", 3)]
     public async Task HomepageVisitCounter_IsGuardedToHomepageRoutes(string path, int expectedVisits)
     {

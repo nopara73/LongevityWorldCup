@@ -6,9 +6,40 @@ namespace LongevityWorldCup.Website.Business;
 
 internal sealed record AthleteMediaStory(
     string Id, string Title, string Source, string Kind, string Format,
-    Dictionary<string, string> Credits, string Url, DateOnly? Date = null, string[]? FormerIds = null)
+    Dictionary<string, string> Credits, string Url, DateOnly? Date = null, string[]? FormerIds = null, bool Featured = false)
 {
     internal IEnumerable<string> Ids => (FormerIds ?? []).Prepend(Id);
+
+    // A credit on someone else's show belongs in the catalog. Only our own
+    // episodes with an athlete guest get an automatic World Cup announcement.
+    internal bool IsImmortalCombatGuestEpisode => Source == "Immortal Combat"
+        && (Kind == "listen" || Kind == "watch" && Format is "interview" or "panel" or "podcast")
+        && Credits.ContainsValue("with");
+
+    // Match orderStories in Frontend/athlete-media.ts. Count appearances before
+    // skipping handled stories, so sending one never restores the full bonus to its follow-up.
+    internal static IEnumerable<AthleteMediaStory> InStoryOrder(IReadOnlyList<AthleteMediaStory> stories,
+        IReadOnlyDictionary<string, int?> placements, DateOnly today)
+    {
+        double Placement(string slug) => placements[slug] is int rank && rank > 0 ? rank : double.PositiveInfinity;
+
+        var appearances = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var scored = new List<(AthleteMediaStory Story, double Score)>();
+        foreach (var story in stories.Where(s => !s.Featured).OrderByDescending(s => s.Date))
+        {
+            var leader = story.Credits.Keys.MinBy(Placement)!;
+            var count = appearances.GetValueOrDefault(leader) + 1;
+            appearances[leader] = count;
+            var days = today.DayNumber - story.Date?.DayNumber;
+            var freshness = days is >= 0 ? 28d / (28 + days.Value) : 0;
+            var bonus = 10 / (9 + Placement(leader)) / count;
+            scored.Add((story, 4 * freshness + bonus));
+        }
+
+        // Both sorts are stable. The separate featured picks keep their catalog order.
+        return scored.OrderByDescending(item => item.Score).Select(item => item.Story)
+            .Concat(stories.Where(s => s.Featured));
+    }
 
     internal static string SourceUrl(string? url)
     {
@@ -30,8 +61,7 @@ internal sealed record AthleteMediaStory(
             : string.Join(", ", names.SkipLast(1)) + " and " + names[^1];
 
         // Preserve the original Podcast Event wording. Only "with" credits are guests.
-        if (Source == "Immortal Combat" && (Kind == "listen" || Kind == "watch" && Format is "interview" or "panel" or "podcast")
-            && Credits.ContainsValue("with"))
+        if (IsImmortalCombatGuestEpisode)
         {
             List<string> Mentions(string role) => Credits.Where(c => c.Value == role)
                 .Select(c => $"[mention]({c.Key})").ToList();
@@ -118,8 +148,8 @@ public sealed partial class EventDataService
         if (changed > 0) RefreshPublicEvents();
     }
 
-    internal void PublishNextAthleteStory(IReadOnlyList<AthleteMediaStory> stories, IReadOnlySet<string> active,
-        CustomEventDeliveryTargets targets, Func<string, string>? displayName = null)
+    internal void PublishNextAthleteStory(IReadOnlyList<AthleteMediaStory> stories,
+        IReadOnlyDictionary<string, int?> placements, CustomEventDeliveryTargets targets, Func<string, string>? displayName = null)
     {
         if (!_dispatchConfigured || stories.Count == 0) return;
 
@@ -130,7 +160,6 @@ public sealed partial class EventDataService
             var today = DateOnly.FromDateTime(now);
             var pending = new Dictionary<string, DateTime>(StringComparer.Ordinal);
             var handled = new HashSet<string>(StringComparer.Ordinal);
-            var publishedCount = 0;
             DateTime? lastPublished = null;
             using var command = sqlite.CreateCommand();
             command.Transaction = tx;
@@ -145,7 +174,6 @@ public sealed partial class EventDataService
                     if (reader.IsDBNull(2)) continue;
                     var publishedAt = reader.GetDateTimeOffset(2).UtcDateTime;
                     if (lastPublished is null || publishedAt > lastPublished) lastPublished = publishedAt;
-                    publishedCount++;
                 }
             }
 
@@ -169,35 +197,32 @@ public sealed partial class EventDataService
                 command.ExecuteNonQuery();
             }
 
-            var candidates = new List<(AthleteMediaStory Story, DateTime QueuedAt)>();
+            var currentStories = new List<AthleteMediaStory>();
             foreach (var story in stories)
             {
-                if (baseline || story.Ids.Any(handled.Contains))
+                // Keep the full Stories ranking, but retire catalog-only entries
+                // and their aliases even if an earlier release queued them.
+                if (baseline || !story.IsImmortalCombatGuestEpisode || story.Ids.Any(handled.Contains))
                 {
                     foreach (var id in story.Ids)
                         if (handled.Add(id)) Save(id);
-                    continue;
                 }
-                if (story.Date > today || story.Credits.Count == 0 || !active.IsSupersetOf(story.Credits.Keys)) continue;
-                var queuedAt = story.Ids.Select(id => pending.GetValueOrDefault(id, now)).Min();
-                if (!pending.ContainsKey(story.Id)) Save(story.Id, queuedAt);
-                candidates.Add((story, queuedAt));
+                if (story.Date > today || story.Credits.Count == 0 || !story.Credits.Keys.All(placements.ContainsKey)) continue;
+                currentStories.Add(story);
+                if (!handled.Contains(story.Id) && !pending.ContainsKey(story.Id))
+                    Save(story.Id, story.Ids.Select(id => pending.GetValueOrDefault(id, now)).Min());
             }
 
             // Charge the interval at actual publication, never at an overdue
             // scheduled time. A restart after downtime releases at most one story.
-            if (candidates.Count == 0 || lastPublished?.AddDays(1) > now)
+            var next = baseline || lastPublished?.AddDays(1) > now ? null
+                : AthleteMediaStory.InStoryOrder(currentStories, placements, today).FirstOrDefault(s => !handled.Contains(s.Id));
+            if (next is null)
             {
                 tx.Commit();
                 return null;
             }
 
-            // Give recent releases priority, reserving every third turn for the
-            // oldest batch so steady weekly imports cannot starve older work.
-            var preferRecent = publishedCount % 3 != 2;
-            var next = candidates.OrderByDescending(c => preferRecent && c.Story.Date >= today.AddDays(-6))
-                .ThenBy(c => c.QueuedAt).ThenByDescending(c => c.Story.Date)
-                .ThenBy(c => c.Story.Id, StringComparer.Ordinal).First().Story;
             if (!InsertCustomEvent(sqlite, tx, Guid.NewGuid().ToString("N"), next.Announcement(displayName), now.ToString("o"),
                     DefaultRelevanceCustomEvent, targets.ToStorageFlags(), targets, next.Id))
                 throw new InvalidOperationException($"Could not publish media story {next.Id}.");

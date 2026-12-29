@@ -63,11 +63,18 @@ public sealed class ThreadsApiClientTests
             Json(HttpStatusCode.OK, """{"id":"threads-post-1"}""")
         });
         var requests = new List<RecordedRequest>();
-        var client = CreateClient(responses, requests);
+        var delays = new List<TimeSpan>();
+        var client = CreateClient(responses, requests, delay: duration =>
+        {
+            delays.Add(duration);
+            if (duration == TimeSpan.FromSeconds(30)) Assert.Single(requests);
+            return Task.CompletedTask;
+        });
 
         var postId = await client.SendPostAsync("hello Threads");
 
         Assert.Equal("threads-post-1", postId);
+        Assert.Equal([TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1)], delays);
         Assert.Collection(
             requests,
             request =>
@@ -251,23 +258,35 @@ public sealed class ThreadsApiClientTests
         Assert.DoesNotContain(logger.Entries, entry => entry.Level >= LogLevel.Error);
     }
 
-    [Fact]
-    public async Task SendPostAsync_DoesNotRetryPermanentPublishFailure()
+    [Theory]
+    [InlineData("text")]
+    [InlineData("image")]
+    public async Task PermanentPublishFailureAlertsWithOnlySafeDiagnosticsAndDoesNotRetry(string kind)
     {
         var responses = new Queue<HttpResponseMessage>(new[]
         {
-            Json(HttpStatusCode.OK, """{"id":"creation-1"}"""),
-            Json(HttpStatusCode.OK, """{"id":"creation-1","status":"FINISHED"}"""),
-            Json(HttpStatusCode.BadRequest, """{"error":{"message":"Invalid container.","type":"OAuthException","code":100}}""")
+            Json(HttpStatusCode.OK, """{"id":"private-container"}"""),
+            Json(HttpStatusCode.OK, """{"id":"private-container","status":"FINISHED"}"""),
+            Json(HttpStatusCode.BadRequest, """{"error":{"message":"private-response","type":"OAuthException","code":100,"error_subcode":12345}}""")
         });
         var requests = new List<RecordedRequest>();
-        var client = CreateClient(responses, requests);
+        var webhook = new SlackErrorLoggerProviderTests.Webhook();
+        using var provider = new SlackErrorLoggerProvider("https://hooks.example.test/errors", TimeProvider.System, webhook);
+        using var factory = LoggerFactory.Create(builder => builder.AddProvider(provider));
+        var client = CreateClient(responses, requests, factory.CreateLogger<ThreadsApiClient>());
 
-        var postId = await client.SendPostAsync("hello Threads");
+        var postId = kind == "text"
+            ? await client.SendPostAsync("private-post")
+            : await client.SendImagePostAsync("private-post", "https://example.test/private-image");
 
         Assert.Null(postId);
         Assert.Equal(3, requests.Count);
         Assert.Equal("/me/threads_publish", requests[2].RequestUri!.AbsolutePath);
+        var alert = await webhook.NextAsync();
+        Assert.Contains($"Threads {kind} publish failed", alert);
+        Assert.Contains("BadRequest (Permanent, Meta code 100, subcode 12345)", alert);
+        Assert.DoesNotContain("private-", alert);
+        Assert.DoesNotContain("{", alert);
     }
 
     [Theory]
@@ -306,12 +325,14 @@ public sealed class ThreadsApiClientTests
     private static ThreadsApiClient CreateClient(
         Queue<HttpResponseMessage> responses,
         List<RecordedRequest> requests,
-        ILogger<ThreadsApiClient>? logger = null)
+        ILogger<ThreadsApiClient>? logger = null,
+        Func<TimeSpan, Task>? delay = null)
     {
         return new ThreadsApiClient(
             new HttpClient(new QueueHttpHandler(responses, requests)),
             new Config { ThreadsAccessToken = "threads-token" },
-            logger ?? NullLogger<ThreadsApiClient>.Instance);
+            logger ?? NullLogger<ThreadsApiClient>.Instance,
+            delay ?? (_ => Task.CompletedTask));
     }
 
     private static HttpResponseMessage Json(HttpStatusCode statusCode, string content)

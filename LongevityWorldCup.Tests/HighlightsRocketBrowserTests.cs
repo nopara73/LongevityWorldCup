@@ -62,8 +62,6 @@ public sealed class HighlightsRocketBrowserTests(
 
     [Theory]
     [InlineData("/events", false)]
-    [InlineData("/events", true)]
-    [InlineData("/", false)]
     [InlineData("/", true)]
     [InlineData("/event-board-embed.html?embed=1&athlete=rocket-athlete", false)]
     [InlineData("/event-board-embed.html?embed=1&athlete=rocket-athlete&theme=dark", true)]

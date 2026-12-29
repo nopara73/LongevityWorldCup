@@ -93,7 +93,7 @@ async function run(action: (signal: AbortSignal) => Promise<void>): Promise<void
     if (pending) return;
     pending = new AbortController();
     const { signal } = pending;
-    const opening = !picker.hidden;
+    const revealPage = !picker.hidden || !!work.querySelector('.censor-pager :focus-visible');
     const pickerFocused = document.activeElement === choose;
     work.inert = clear.disabled = choose.disabled = true;
     status.textContent = 'Preparing page…';
@@ -109,8 +109,8 @@ async function run(action: (signal: AbortSignal) => Promise<void>): Promise<void
         if (!signal.aborted) {
             pending = undefined;
             work.inert = clear.disabled = choose.disabled = false;
-            // Reveal the initial page, but keep the reader's position during edits.
-            if (!dialog.open && editor) editor.element.focus({ preventScroll: !opening });
+            // Show the new page for keyboard navigation, but keep the view steady during edits.
+            if (!dialog.open && editor) editor.element.focus({ preventScroll: !revealPage });
         }
     }
 }
@@ -298,6 +298,13 @@ window.addEventListener('drop', event => {
     const file = event.dataTransfer?.files[0];
     if (file && accepting()) void run(signal => open(file, signal));
 });
+window.addEventListener('paste', event => {
+    if (!accepting() || dialog.open) return;
+    const file = window.pastedUploadFiles(event)?.[0];
+    if (!file) return;
+    event.preventDefault();
+    void run(signal => open(file, signal));
+});
 window.addEventListener('blur', endDrag);
 clear.onclick = () => { reset(); choose.focus(); };
 back.onclick = () => run(signal => show(signal, index - 1));
@@ -315,6 +322,20 @@ viewport.onkeydown = event => {
     event.preventDefault();
     if (!event.repeat) viewport.click();
 };
+// The action row sits outside the zoomable page. Let the preview itself
+// scroll natively and keep keyboard focus on the action when paging from it.
+dialog.querySelector('footer')!.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        event.isComposing || !preview.classList.contains('full')) return;
+    const { key } = event;
+    if (!['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) return;
+    event.preventDefault();
+    const direction = key === 'Home' || key.endsWith('Up') || key === 'ArrowLeft' ? -1 : 1;
+    const distance = key.startsWith('Page') ? viewport.clientHeight * .875
+        : key.startsWith('Arrow') ? 40 : viewport.scrollHeight;
+    const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+    viewport.scrollBy(horizontal ? direction * distance : 0, horizontal ? 0 : direction * distance);
+});
 button('edit').onclick = () => dialog.close();
 dialog.onclose = () => {
     if (dialog.open) return;

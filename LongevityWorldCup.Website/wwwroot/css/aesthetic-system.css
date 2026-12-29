@@ -385,7 +385,6 @@ html body #lmxAccessTabs .lmx-tab[aria-selected="true"] {
 .events-board,
 .leaderboard,
 .archive-table-wrapper,
-.archive-mobile-card,
 .dialog-content,
 .modal-content,
 .track-card,
@@ -1130,6 +1129,44 @@ html body #biomarker-checklist .proof-tracker-head h4 {
 .proof-page-remove:hover { background: transparent; color: var(--lwc-on-accent, #ffffff); }
 .proof-page-remove:hover::before { border-color: var(--lwc-danger); background: var(--lwc-danger); }
 
+/* A page is picked up by the grip beside its number (or, with a mouse, by the
+   whole caption) and dropped into another page's place. The file name below
+   keeps the card's full width. */
+.proof-page-grid { position: relative; }
+.proof-page-caption { position: relative; }
+.proof-page-caption:has(> .proof-page-move:not([hidden])) strong { padding-right: 34px; }
+.proof-page-move {
+    /* On the page number's line, centred under the remove mark and the pencil. */
+    position: absolute; top: 0; right: 2px; display: grid; place-items: start center;
+    width: 44px; height: 44px; margin: 0;
+    padding: calc(var(--lwc-space-2) + 0.65 * var(--lwc-type-xs) - 10px) 0 0;
+    border: 0; border-radius: var(--lwc-radius-md); background: transparent;
+    color: var(--lwc-subtle); cursor: grab; touch-action: none;
+    transition: color var(--lwc-duration-fast) var(--lwc-ease);
+}
+/* Outranks the touch layer's tap rule: on the grip a finger moves the page, not the window. */
+:root[data-lwc-touch] .proof-page-card .proof-page-move { touch-action: none; }
+.proof-page-move[hidden] { display: none; }
+.proof-page-move svg { display: block; width: 20px; height: 20px; fill: currentColor; }
+.proof-page-move:hover,
+.proof-page-card.is-dragging .proof-page-move { color: var(--lwc-accent); }
+.proof-page-move:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: -3px; }
+.proof-page-move:disabled { visibility: hidden; }
+@media (hover: hover) and (pointer: fine) {
+    .proof-page-caption:has(> .proof-page-move:not([hidden], :disabled)) { cursor: grab; }
+}
+.proof-page-grid.is-sorting,
+.proof-page-grid.is-sorting * { cursor: grabbing; -webkit-user-select: none; user-select: none; }
+/* The pages it passes over make way without answering the pointer. */
+.proof-page-grid.is-sorting .proof-page-card:not(.is-dragging) { pointer-events: none; }
+.proof-page-card.is-dragging {
+    z-index: 2;
+    scale: 1.04;
+    border-color: var(--lwc-accent);
+    box-shadow: var(--lwc-hover-shadow, var(--lwc-shadow-md)), 0 0 0 3px var(--lwc-accent-soft);
+    transition: none;
+}
+
 /* Files still being prepared hold their place as blank sheets. */
 .proof-page-pending { border-style: dashed; background: transparent; }
 .proof-page-pending-sheet {
@@ -1409,11 +1446,13 @@ html body #biomarker-checklist .biomarker-checkbox:focus-visible { outline: 3px 
 }
 
 .proof-file-dialog {
+    container-type: inline-size;
     box-sizing: border-box;
-    width: min(25rem, calc(100% - 2rem));
+    width: min(25rem, calc(100% - 24px));
+    max-width: none;
     max-height: calc(100% - 2rem);
     margin: auto;
-    padding: clamp(1rem, 4vw, 1.5rem);
+    padding: clamp(12px, 4vw, 24px);
     overflow: auto;
     border: 1px solid var(--lwc-border);
     border-radius: var(--lwc-radius-lg);
@@ -1439,6 +1478,28 @@ html body #biomarker-checklist .biomarker-checkbox:focus-visible { outline: 3px 
 .proof-password-actions button { width: auto; min-height: 44px; padding: .55rem 1rem; margin: 0; font: inherit; font-weight: 700; }
 .proof-password-actions button:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
 
+/* On narrow dialogs leave the full width for the report name and actions. */
+@container (max-width: 320px) {
+    .proof-file-dialog form, .proof-password-actions { gap: 8px; }
+    .proof-password-heading, .proof-password-actions { margin: 0; }
+    .proof-password-heading > i { display: none; }
+    .proof-password-dialog input { padding: 8px 12px; }
+    .proof-password-dialog form { line-height: 1.2; }
+    .proof-password-actions button { flex: 1 1 auto; padding: 6px; }
+}
+@media (max-height: 500px) {
+    .proof-password-dialog { padding-block: 8px; }
+    @container (min-width: 520px) {
+        .proof-password-dialog form { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; }
+        .proof-password-dialog .proof-password-heading { grid-column: 1 / -1; margin: 0; }
+        .proof-password-dialog p { line-height: 1.3; }
+        .proof-password-dialog input { padding-block: 6px; }
+        .proof-password-dialog .proof-password-actions {
+            grid-area: 2 / 2 / 5; flex-direction: column; align-self: center; gap: 8px; margin: 0;
+        }
+        .proof-password-dialog .proof-password-actions button { padding: 6px 12px; }
+    }
+}
 .proof-copy-dialog .proof-password-heading { margin-bottom: 0; }
 .proof-copy-dialog figure { margin: var(--lwc-space-2) 0 0; text-align: center; }
 .proof-copy-dialog figure img { display: block; width: 100%; height: clamp(5rem, 21vh, 9rem); object-fit: contain; }
@@ -1451,7 +1512,19 @@ html body #biomarker-checklist .biomarker-checkbox:focus-visible { outline: 3px 
 .proof-copy-dialog .proof-password-actions { margin-top: var(--lwc-space-2); }
 .proof-copy-dialog .proof-copy-skip { justify-self: center; width: auto; min-height: 44px; margin: 0; padding: 0 .5rem; color: var(--lwc-muted); background: none; border: none; font: inherit; text-decoration: underline; cursor: pointer; }
 
+/* Keep the reprint in view beside the decision on short screens. */
+@media (min-width: 560px) and (max-height: 500px) {
+    .proof-copy-dialog { width: min(54rem, 100% - 24px); padding: 12px; }
+    .proof-copy-dialog form { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 6px 16px; }
+    .proof-copy-dialog .proof-password-heading > i { display: none; }
+    .proof-copy-dialog .proof-password-actions { margin: 0; gap: 8px; }
+    .proof-copy-dialog figure { grid-area: 1 / 2 / 5; margin: 0; align-self: center; min-width: 0; }
+    .proof-copy-dialog .proof-print-viewport { max-height: 72dvh; }
+    .proof-copy-dialog .proof-password-actions button { flex: 1; padding: 6px; line-height: 1.2; }
+}
+
 /* Viewer: the card opened full screen, with every page as a thumbnail below. */
+html:has(> body.proof-review-open, > body > .proof-file-dialog[open]),
 body.proof-review-open { overflow: hidden; }
 .proof-review-dialog { width: min(100% - 32px, 1040px); height: min(100dvh - 32px, 1000px); max-width: none; max-height: none; padding: 0; border: 1px solid var(--lwc-border); border-radius: var(--lwc-radius-lg); background: var(--lwc-surface); color: var(--lwc-ink); box-shadow: var(--lwc-shadow-md); box-sizing: border-box; overflow: auto; }
 .proof-review-dialog[open] { display: flex; flex-direction: column; }
@@ -1565,8 +1638,10 @@ body.proof-review-open { overflow: hidden; }
 .proof-page-card .proof-page-remove:disabled { background: transparent; }
 .proof-page-card .proof-page-preview:focus-visible,
 .proof-page-card .proof-page-remove:focus-visible { outline-offset: -3px; }
-@media (max-width: 600px) {
+@media (max-width: 600px), (max-height: 360px) {
     .proof-review-dialog { width: 100%; height: 100dvh; border: 0; border-radius: 0; }
+}
+@media (max-width: 600px) {
     .proof-review-filmstrip { padding-inline: var(--lwc-space-3); }
     .proof-edit-controls { padding-inline: 12px; }
 }
@@ -1660,10 +1735,11 @@ label {
 }
 
 /* Ranking is comparison-heavy: keep the table quiet, aligned, and numeric. */
+main[data-leaderboard-page="full"] {
+    margin-block-start: min(var(--lwc-page-top), var(--lwc-space-5));
+}
 main[data-leaderboard-page="full"] > .leaderboard-masthead {
-    margin-block: 0 var(--lwc-space-5);
-    /* The page scrolls this title to the sticky header; the padding keeps it clear of it. */
-    padding-top: var(--lwc-space-5);
+    margin-block: 0 var(--lwc-space-4);
 }
 main[data-leaderboard-page="full"] .leaderboard-masthead-row > h1 {
     margin: 0;
@@ -1671,11 +1747,16 @@ main[data-leaderboard-page="full"] .leaderboard-masthead-row > h1 {
     font-size: clamp(1.6rem, 3vw, 2rem);
     text-align: left;
 }
+/* On portrait phones the page already leaves space below the header. */
+@media (max-width: 480px) and (orientation: portrait) {
+    main[data-leaderboard-page="full"]:not([data-league]) > .leaderboard-masthead {
+        margin-bottom: var(--lwc-space-3);
+    }
+}
 /* A phone on its side keeps the title's compact line. */
 @media (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
     main[data-leaderboard-page="full"] > .leaderboard-masthead {
         margin-bottom: 0.65rem;
-        padding-top: 0;
     }
     main[data-leaderboard-page="full"] #leaderboardTitle {
         margin: 0;
@@ -1771,10 +1852,6 @@ html body .leaderboard table th {
 .leaderboard table tbody tr:not(.no-results):not(.tier-separator) > td {
     padding-block: var(--lwc-space-3);
     border-bottom: 1px solid var(--lwc-border);
-}
-
-.leaderboard table tbody tr.tier-pro:is(:nth-child(even):where(:not([data-ranked-stripe])), [data-ranked-stripe="even"]):not(:hover):not(:target) {
-    background: color-mix(in srgb, var(--lwc-surface-muted) 35%, var(--lwc-surface));
 }
 
 .leaderboard .portrait {
@@ -2092,7 +2169,6 @@ html body .leaderboard .athlete-name {
     html body .events-board,
     html body .leaderboard,
     html body .archive-table-wrapper,
-    html body .archive-mobile-card,
     html body .dialog-content,
     html body .modal-content,
     html body .track-card,
@@ -2306,8 +2382,7 @@ main.homepage-main .section-container .homepage-section-footer a {
     font-size: inherit;
 }
 
-main.homepage-main .archive-table-wrapper,
-main.homepage-main .archive-mobile-card {
+main.homepage-main .archive-table-wrapper {
     max-width: none;
     margin: 0;
     border: 0;

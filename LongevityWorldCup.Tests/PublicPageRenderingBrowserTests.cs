@@ -114,8 +114,11 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
     {
         await using var staticContext = await NewContextAsync(Browser, App, new() { JavaScriptEnabled = false });
         var staticPage = await staticContext.NewPageAsync();
-        await staticPage.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await WaitForLocalStylesheetsAsync(staticPage);
+        // Chromium cannot poll requestAnimationFrame with scripts disabled. Wait for
+        // the load event, then report any local stylesheets that failed to load.
+        await staticPage.GotoAsync(path, new() { WaitUntil = WaitUntilState.Load });
+        Assert.Empty(await staticPage.Locator("link[rel=stylesheet]").EvaluateAllAsync<string[]>(
+            "links => links.filter(link => new URL(link.href).origin === location.origin && !link.sheet).map(link => link.href)"));
         var initial = await ReadRows(staticPage);
         await Assertions.Expect(staticPage.Locator(".leaderboard table tbody")).ToHaveAttributeAsync("data-server-rendered", "true");
         if (!path.Contains("crowd")) Assert.NotEmpty(initial);
@@ -138,6 +141,8 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
             Assert.Equal(await ReadPodiumScoreStyles(staticPage), await ReadPodiumScoreStyles(page));
             Assert.Equal(await staticPage.Locator(".podium a.athlete-profile-link").EvaluateAllAsync<string[]>("links => links.map(link => link.getAttribute('href'))"),
                 await page.Locator(".podium a.athlete-profile-link").EvaluateAllAsync<string[]>("links => links.map(link => link.getAttribute('href'))"));
+            foreach (var view in new[] { staticPage, page })
+                Assert.Equal(0, await view.Locator(".podium a[href^='/flag/']").CountAsync());
             Assert.Equal(7, initial.Length);
         }
     }
@@ -320,7 +325,10 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
     }
 
     private static Task<string[]> ReadRows(IPage page) => page.Locator(".leaderboard table tbody tr[data-athlete-name]:visible").EvaluateAllAsync<string[]>(
-        "rows => rows.map(row => [row.id, row.dataset.athleteName, row.querySelector('.rank').textContent, row.querySelector('.age-reduction').textContent].join('|'))");
+        """
+        rows => rows.map(row => [row.id, row.dataset.athleteName, row.querySelector('.rank').textContent,
+            row.querySelector('.age-reduction').textContent, row.style.getPropertyValue('--lb-reach')].join('|'))
+        """);
 
     private static Task WaitForLocalStylesheetsAsync(IPage page) => page.WaitForFunctionAsync(
         """
