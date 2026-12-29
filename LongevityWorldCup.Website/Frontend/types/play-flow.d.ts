@@ -2,6 +2,7 @@ type PlayBrowserStorageName = "localStorage" | "sessionStorage";
 
 interface PlayAthlete {
     Name: string;
+    CurrentPlacement?: number | null;
     Disqualification?: unknown;
     DisplayName?: string;
     ProfilePic?: string;
@@ -61,7 +62,7 @@ interface AthleteSelectionController {
     start(options?: AthleteSelectionStartOptions): AthleteSelectionController;
     loadAthletes(options?: AthleteSelectionLoadOptions): Promise<PlayAthlete[]>;
     retryAthleteLoad(): void;
-    renderAthleteMatches(): boolean;
+    refreshAthleteFlags(): void;
     hydrateStoredAthleteSelection(fromTitle?: boolean): boolean;
     hasPendingSavedSelection(): boolean;
     /** The athlete this browser last picked, once the athlete list is in. */
@@ -123,23 +124,19 @@ interface PlayAthleteFlowApi {
 
 interface LwcFlowActionDockApi {
     refreshNow?: (() => void) | undefined;
-    ensureClear?: ((element: Element | null | undefined, options?: {
-        feedback?: HTMLElement;
-        followingVisibleSiblingCount?: number;
-        includeNextVisibleSibling?: boolean;
-        margin?: number;
-        behavior?: ScrollBehavior;
-    }) => void) | undefined;
+    ensureClear?: ((element: Element | null | undefined, options?: FlowActionDockEnsureClearOptions) => void) | undefined;
 }
 
 interface Window {
+    LwcStickyProgress?: { refresh(): void };
     resolveRememberedAthlete(athletes: PlayAthlete[]): PlayAthlete | null;
     persistSelectedAthlete(athlete: PlayAthlete | null, source?: 'apply' | 'play'): boolean;
     modulesReady?: Promise<unknown[]>;
     playAthleteFlow: PlayAthleteFlowApi;
     __sharedAthletesRequest?: Promise<PlayAthlete[]>;
+    installPlayAssets(id: "playFlags" | "playSharing" | "playViewer" | "playCharts" | "playGuess"): Promise<void>;
+    getPlayProfile?: () => Promise<PlayAthlete[]>;
     athleteDialogModulesReady?: Promise<unknown[]>;
-    loadLeaderboardStanding?: (name: string, refresh: boolean) => Promise<{ readonly rank: number | null; readonly profileHref: string } | null>;
     addActiveDiscountMetadataToPaymentOffer?: (offer: PendingPaymentOffer) => unknown;
     applyPaymentAdjustmentsToPaymentOffer?: (offer: unknown) => unknown;
     applyFreePassToPaymentOffer?: (offer: unknown) => unknown;

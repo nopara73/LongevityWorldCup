@@ -65,7 +65,7 @@
         history.replaceState({}, '', '/leaderboard' + (window.location.search || '') + (window.location.hash || ''));
     }
 
-    document.addEventListener('DOMContentLoaded', async function () {
+    window.pageReady.then(async function () {
         const dock = document.getElementById('leaderboardDockScript');
         if (dock.dataset.failed) {
             const retry = document.createElement('script');

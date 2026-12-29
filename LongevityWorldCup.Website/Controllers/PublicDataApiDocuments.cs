@@ -54,6 +54,10 @@ public sealed class PublicAthleteApiDocument
     [JsonPropertyName("ProUpgradeStoryId")]
     public string? ProUpgradeStoryId { get; init; }
 
+    /// <summary>Original interview URL for the qualifying media appearance.</summary>
+    [JsonPropertyName("ProUpgradeStoryUrl")]
+    public string? ProUpgradeStoryUrl { get; init; }
+
     /// <summary>Optional special league assignment, currently used for exclusive leagues such as Prosperan.</summary>
     [JsonPropertyName("ExclusiveLeague")]
     public string? ExclusiveLeague { get; init; }

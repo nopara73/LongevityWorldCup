@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using LongevityWorldCup.Website;
+using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
@@ -29,6 +30,7 @@ public sealed class PublicGetCachingTests(TestWebApplicationFactory sharedFactor
 
         var firstBody = await firstResponse.Content.ReadAsStringAsync();
         Assert.NotEmpty(firstBody);
+        Assert.Equal(PublicGetCacheHeaders.BuildWeakContentETag(firstBody), firstResponse.Headers.ETag.ToString());
 
         using var conditionalRequest = new HttpRequestMessage(HttpMethod.Get, path);
         conditionalRequest.Headers.IfNoneMatch.Add(firstResponse.Headers.ETag);

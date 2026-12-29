@@ -28,6 +28,17 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
         await Assertions.Expect(input).ToBeFocusedAsync();
         for (var i = 0; i < 15; i++) await page.Keyboard.PressAsync("ArrowDown");
         await AssertSuggestionSurvivesResizeAsync(input, page.Locator("#athleteFinderList"));
+
+        // Reflow multi-line names back to one line while the highlight is deep in the directory.
+        await page.SetViewportSizeAsync(320, 640);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        for (var i = 0; i < 15; i++) await page.Keyboard.PressAsync("ArrowDown");
+        var active = page.Locator("#" + await input.GetAttributeAsync("aria-activedescendant"));
+        await page.SetViewportSizeAsync(844, 390);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(input).ToBeFocusedAsync();
+        await Assertions.Expect(active).ToBeInViewportAsync(new() { Ratio = 1 });
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(opener).ToBeFocusedAsync();
     }
@@ -60,14 +71,14 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
         await Assertions.Expect(list.Locator($"[id='{next}']")).ToBeInViewportAsync(new() { Ratio = 0.99f });
     }
 
-    internal static async Task AssertAboveKeyboardAsync(ILocator input, ILocator option)
+    internal static async Task AssertAboveKeyboardAsync(ILocator input, ILocator? option = null, int height = 310)
     {
         // A soft keyboard can leave both the layout viewport and vh unchanged.
         var page = input.Page;
-        await SetKeyboardViewportAsync(page, 310);
+        await SetKeyboardViewportAsync(page, height);
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         await Assertions.Expect(input).ToBeFocusedAsync();
-        foreach (var item in new[] { input, option })
+        foreach (var item in option is null ? new[] { input } : new[] { input, option })
         {
             await Assertions.Expect(item).ToBeInViewportAsync(new() { Ratio = 0.99f });
             Assert.True(await item.EvaluateAsync<bool>("""
@@ -266,6 +277,29 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Theory]
+    [InlineData("/", "emailInput")]
+    [InlineData("/unsubscribe", "email")]
+    public async Task NewsletterAddress_StaysVisibleWhenTheKeyboardOpens(string path, string id)
+    {
+        await using var context = await PhoneAsync();
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, path);
+        var input = page.Locator("#" + id);
+        await input.FillAsync("reader@example.test");
+        await PositionAsync(input, 540);
+        var label = page.Locator($"label[for='{id}']");
+        await AssertAboveKeyboardAsync(input, label);
+
+        // The footer can reach the end of the scroll range before the address clears a tablet keyboard.
+        await page.SetViewportSizeAsync(768, 1024);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var height = await page.EvaluateAsync<int>("document.documentElement.scrollHeight");
+        await AssertAboveKeyboardAsync(input, label, height: 512);
+        Assert.Equal(height, await page.EvaluateAsync<int>("document.documentElement.scrollHeight"));
+        await Assertions.Expect(input).ToHaveValueAsync("reader@example.test");
+    }
+
+    [Theory]
     [InlineData("/athlete/patrick-ruff?guessmyage=1", "#gmaEntry", "42", ".gma-btn--primary")]
     [InlineData("/", "#emailInput", "reader@example.test", ".enhanced-subscribe-btn")]
     public async Task FormAction_ReceivesTheTapAsKeyboardCloses(string path, string field, string text, string action)
@@ -275,6 +309,7 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
         await NavigateAndSettleAsync(page, path);
         var input = page.Locator(field);
         await input.FillAsync(text);
+        if (field == "#gmaEntry") await AssertAboveKeyboardAsync(input, page.Locator(action), height: 422);
         await page.SetViewportSizeAsync(390, 440);
         if (path == "/") await PositionAsync(input, 180);
         await ExpectClickAcrossResizeAsync(page.Locator(action));

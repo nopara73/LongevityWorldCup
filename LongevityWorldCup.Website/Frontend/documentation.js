@@ -477,10 +477,14 @@ function setDocumentationNavOpen(documentationNav, open) {
         });
     });
 
+    const historyVisit = performance.getEntriesByType("navigation")[0]?.type === "back_forward";
+    let restoredTop = historyVisit && window.location.hash ? window.scrollY : 0;
+
     // Reader input or native history/fragment navigation supersedes a jump.
     // Otherwise its next frame can overwrite the browser's restored position.
     for (const type of ["wheel", "touchstart", "keydown", "pointerdown", "popstate", "hashchange"]) {
         window.addEventListener(type, () => {
+            restoredTop = 0;
             if (jump) {
                 jump.cleanup();
                 jump = null;
@@ -670,10 +674,13 @@ function setDocumentationNavOpen(documentationNav, open) {
             const offset = getOffset();
             if (bounds.bottom > offset && bounds.top < window.innerHeight) {
                 navigationDestination = { target, scrollY: window.scrollY, hash: window.location.hash };
-                // History can restore the scroll position but leave Tab on an
-                // offscreen link in the previous section. Keep visible focus.
+                // A restored document can have no focus. On another Back the
+                // previous heading can still be visible alongside the new one.
+                // Move the reading position, but keep a visible control focused.
                 const focused = document.activeElement;
-                if (focused !== target && documentationArticle?.contains(focused)) {
+                if (focused === document.body || (focused !== target && headings.includes(focused))) {
+                    focusHeading(target);
+                } else if (focused !== target && documentationArticle?.contains(focused)) {
                     const previous = focused.getBoundingClientRect();
                     if (previous.bottom <= 0 || previous.top >= window.innerHeight) {
                         focusHeading(target);
@@ -783,10 +790,19 @@ function setDocumentationNavOpen(documentationNav, open) {
         revealRestoredView();
         updateGeometry();
         // Some history restorations apply their scroll position after pageshow.
-        window.requestAnimationFrame(revealRestoredView);
-        if (!event.persisted && window.location.hash) {
-            synchronizeNavigationFromHash();
-        }
+        window.requestAnimationFrame(() => {
+            // WebKit can restore the reading position before load, then jump
+            // back to the original fragment. Only undo a jump to that exact
+            // heading when the two views no longer overlap.
+            if (!event.persisted && restoredTop && Math.abs(window.scrollY - restoredTop) >= window.innerHeight) {
+                const target = document.querySelector(":target");
+                if (target && Math.abs(target.getBoundingClientRect().top - getOffset()) <= 1) {
+                    window.scrollTo({ top: restoredTop, behavior: "instant" });
+                }
+            }
+            revealRestoredView();
+            if (!event.persisted && window.location.hash) synchronizeNavigationFromHash();
+        });
     });
     window.addEventListener("pagehide", () => {
         jump?.cleanup();
@@ -813,7 +829,7 @@ function setDocumentationNavOpen(documentationNav, open) {
     headerHeightObserver.observe(root, { attributes: true, attributeFilter: ["style"] });
     updateGeometry();
     // On Back or Forward the reader may have scrolled far beyond the original fragment.
-    if (window.location.hash && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
+    if (window.location.hash && !historyVisit) {
         document.fonts.ready.then(() => window.requestAnimationFrame(() => {
             // The browser may have placed the initial fragment before fonts or
             // the enhanced contents bar had their final height.

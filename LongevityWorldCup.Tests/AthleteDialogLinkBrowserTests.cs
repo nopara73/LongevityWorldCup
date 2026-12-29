@@ -170,7 +170,9 @@ public sealed class AthleteDialogLinkBrowserTests(
 
         Assert.Equal(1, CountOccurrences(html, "id=\"athleteDialogRuntime\""));
         Assert.Equal(1, CountOccurrences(html, "id=\"detailsModal\""));
-        Assert.Equal(1, CountOccurrences(html, "src=\"/js/leaderboard-page.js?v="));
+        var deferred = path is "/pheno-age" or "/bortz-age" or "/dashboard";
+        var source = deferred ? "data-src" : "src";
+        Assert.Equal(1, CountOccurrences(html, $"<script {source}=\"/js/leaderboard-page.js?v="));
         Assert.Contains("data-athlete-dialog-only=\"true\"", html);
         Assert.Contains("href=\"/css/athlete-dialog/leaderboard-content.css?v=", html);
         Assert.Contains("href=\"/css/athlete-dialog/guess-my-age.css?v=", html);
@@ -182,48 +184,40 @@ public sealed class AthleteDialogLinkBrowserTests(
     }
 
     [Fact]
-    public async Task CalculatorHydration_DoesNotWaitForDialogOnlyModules()
+    public async Task CalculatorHydration_DefersProfileAssetsAndKeepsAnEarlyClick()
     {
-        var app = App;
-        var browser = Browser;
-        await using var context = await NewContextAsync(browser, app, width: 1024, height: 720);
-
-        var dialogModuleRequestReceived =
-            new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseDialogModuleResponse =
-            new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await context.RouteAsync("**/js/age-visualization.js*", async route =>
+        await using var context = await NewContextAsync(Browser, App, width: 1024, height: 720);
+        await context.SetExtraHTTPHeadersAsync(new Dictionary<string, string> { ["CF-IPCountry"] = "US" });
+        var page = await context.NewPageAsync();
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/js/age-visualization.js*", async route =>
         {
-            dialogModuleRequestReceived.TrySetResult();
-            await releaseDialogModuleResponse.Task;
+            requested.TrySetResult();
+            await release.Task;
             await route.ContinueAsync();
         });
 
-        var page = await context.NewPageAsync();
-        page.SetDefaultTimeout(15_000);
-
         try
         {
-            await page.GotoAsync(
-                "/bortz-age?Year=1980&Month=6&Day=15&Date=2026-06-01",
-                new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-            await dialogModuleRequestReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await page.WaitForFunctionAsync(
-                "() => document.querySelector('#blood-draw-date')?.value === '2026-06-01'");
+            await page.GotoAsync("/bortz-age?Year=1980&Month=6&Day=15&Date=2026-06-01");
+            await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-06-01");
+            Assert.False(requested.Task.IsCompleted);
+            await Assertions.Expect(page.Locator("#detailsModal")).ToHaveCountAsync(0);
 
-            var dialogModulesReady = await page.EvaluateAsync<bool>(
-                """
-                () => Promise.race([
-                    window.athleteDialogModulesReady.then(() => true),
-                    new Promise(resolve => setTimeout(() => resolve(false), 100))
-                ])
-                """);
-            Assert.False(dialogModulesReady);
+            var profile = page.Locator("#bortzLabAccessDescription a");
+            await profile.ClickAsync();
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Assertions.Expect(profile).ToHaveAttributeAsync("aria-busy", "true");
+            Assert.Equal("/bortz-age", new Uri(page.Url).AbsolutePath);
         }
-        finally
-        {
-            releaseDialogModuleResponse.TrySetResult();
-        }
+        finally { release.TrySetResult(); }
+
+        await WaitForOpenAthleteDialogAsync(page, MichaelSlug);
+        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await WaitForOpenAthleteDialogAsync(page, MichaelSlug);
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(page.Locator("#bortzLabAccessDescription a")).ToBeFocusedAsync();
     }
 
     [Theory]
@@ -570,6 +564,15 @@ public sealed class AthleteDialogLinkBrowserTests(
             michael["CrowdAge"] = 50;
             michael["CrowdCount"] = 150;
 
+            // Another athlete now uses the old name and wins the alphabetical
+            // tiebreak. The original profile still owns the canonical route.
+            var namesake = (JsonObject)michael.DeepClone();
+            namesake["AthleteSlug"] = "different_athlete";
+            namesake["Name"] = "Michael Lustgarten";
+            namesake["DisplayName"] = "Michael Lustgarten";
+            namesake["ProfileImageId"] = new string('b', 64);
+            athletes.Insert(0, namesake);
+
             await route.FulfillAsync(new RouteFulfillOptions
             {
                 Status = response.Status,
@@ -594,8 +597,11 @@ public sealed class AthleteDialogLinkBrowserTests(
             """,
             canonicalSlug);
 
+        var requestedArchive = false;
+        page.Request += (_, request) => requestedArchive |= request.Url.Contains("/api/data/archived-athletes", StringComparison.Ordinal);
         await page.Locator("#stableCanonicalAthleteLink").ClickAsync();
         await WaitForOpenAthleteDialogAsync(page, canonicalSlug);
+        Assert.False(requestedArchive);
         Assert.StartsWith("Michael Lustgarten, PhD", await page.Locator("#athleteName").InnerTextAsync());
         var migratedGuess = await page.EvaluateAsync<GuessMigrationDiagnostics>(
             """
@@ -656,7 +662,7 @@ public sealed class AthleteDialogLinkBrowserTests(
         var page = await context.NewPageAsync();
         page.SetDefaultTimeout(15_000);
         await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, "/pheno-age");
-        await AssertSharedDialogInstalledAsync(page);
+        await Assertions.Expect(page.Locator("#detailsModal")).ToHaveCountAsync(0);
         await page.WaitForSelectorAsync(".flow-action-stack--docked");
         await page.WaitForFunctionAsync("() => Boolean(window.LwcBioAgeRankPreview)");
         await page.EvaluateAsync(
@@ -679,6 +685,7 @@ public sealed class AthleteDialogLinkBrowserTests(
 
         await athleteLink.ClickAsync();
         await WaitForOpenAthleteDialogAsync(page, athleteSlug);
+        await AssertSharedDialogInstalledAsync(page);
 
         var layers = await page.EvaluateAsync<LayerDiagnostics>(
             """

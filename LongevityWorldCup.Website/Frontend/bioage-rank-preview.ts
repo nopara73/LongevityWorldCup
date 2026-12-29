@@ -187,13 +187,12 @@ declare global {
         return isCompletePhenoBiomarkerSet(set) && hasFiniteProperties(set, extraKeys);
     }
 
-    function ageAtLabDate(dob: Date, value: string): number {
+    function ageAtLabDate(dob: Date, day: string): number {
         // A lab result has a calendar day. The shared age calculator reads
         // local date fields, so give it the same day shown on the standings.
-        const timestamp = new Date(value);
-        const date = new Date(timestamp.getUTCFullYear(), timestamp.getUTCMonth(), timestamp.getUTCDate());
+        const date = new Date(day + 'T00:00:00');
         // Skip a bad historical panel without rejecting the entire field.
-        if (!Number.isFinite(date.getTime()) || !Number.isFinite(dob.getTime()) || date < dob) return NaN;
+        if (!Number.isFinite(dob.getTime()) || date < dob) return NaN;
         var sharedCalculator = Reflect.get(window, 'calculateAgeAtDate');
         if (typeof sharedCalculator === 'function') {
             return (sharedCalculator as (dob: Date, date: Date) => number).call(window, dob, date);
@@ -300,13 +299,15 @@ declare global {
         let best: { ageReduction: number; draw: T } | null = null;
         for (const draw of athlete.Biomarkers) {
             if (!complete(draw)) continue;
-            const age = ageAtLabDate(dob, draw.Date);
+            const day = window.biomarkerTestDay(draw.Date);
+            if (!day) continue;
+            const age = ageAtLabDate(dob, day);
             if (!Number.isFinite(age)) continue;
             const ageReduction = calculate(draw, age) - age;
             if (!Number.isFinite(ageReduction)) continue;
             if (!best || ageReduction < best.ageReduction ||
-                (ageReduction === best.ageReduction && draw.Date < best.draw.Date)) {
-                best = { ageReduction, draw };
+                (ageReduction === best.ageReduction && day < best.draw.Date)) {
+                best = { ageReduction, draw: day === draw.Date ? draw : { ...draw, Date: day } };
             }
         }
         return best;

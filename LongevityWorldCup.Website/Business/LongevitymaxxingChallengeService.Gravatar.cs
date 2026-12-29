@@ -139,7 +139,6 @@ public sealed partial class LongevitymaxxingChallengeService
                     Mode = ResizeMode.Crop,
                     Position = AnchorPositionMode.Center
                 }));
-            avatar.Metadata.ExifProfile = null;
             await GeneratedImage.SaveWebpAsync(path, avatar, 86, ct);
             TryDeleteFile(missingPath);
         }

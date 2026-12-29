@@ -1,8 +1,10 @@
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Middleware;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace LongevityWorldCup.Website.Controllers;
 
@@ -77,6 +79,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("signup")]
+    [EnableRateLimiting(SubmissionLimits.ChallengeLink)]
     public async Task<IActionResult> Signup([FromBody] LongevitymaxxingSignupRequest request, CancellationToken ct,
         [FromHeader(Name = "Idempotency-Key")] Guid? submissionId = null)
     {
@@ -119,6 +122,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("resend")]
+    [EnableRateLimiting(SubmissionLimits.ChallengeLink)]
     public async Task<IActionResult> Resend([FromBody] LongevitymaxxingEmailRequest request, CancellationToken ct,
         [FromHeader(Name = "Idempotency-Key")] Guid? submissionId = null)
     {
@@ -150,6 +154,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("profile-picture")]
+    [EnableRateLimiting(SubmissionLimits.ChallengePost)]
     [RequestSizeLimit(LongevitymaxxingChallengeService.MaxProfilePictureUploadBytes + 64 * 1024)]
     public async Task<IActionResult> UploadProfilePicture(
         [FromForm] string accessToken,
@@ -185,6 +190,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("check-in")]
+    [EnableRateLimiting(SubmissionLimits.ChallengePost)]
     [Consumes("application/json")]
     public async Task<IActionResult> CheckIn(
         [FromBody] LongevitymaxxingCheckInRequest request,
@@ -205,6 +211,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("check-in")]
+    [EnableRateLimiting(SubmissionLimits.ChallengePost)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(LongevitymaxxingChallengeService.MaxCheckInPhotoRequestBytes)]
     public async Task<IActionResult> CheckInWithPhotos(
@@ -237,6 +244,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("discussion/post/edit")]
+    [EnableRateLimiting(SubmissionLimits.ChallengePost)]
     [Consumes("application/json")]
     public IActionResult EditDiscussionPost([FromBody] LongevitymaxxingDiscussionPostEditRequest request)
     {
@@ -247,6 +255,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("discussion/post/edit")]
+    [EnableRateLimiting(SubmissionLimits.ChallengePost)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(LongevitymaxxingChallengeService.MaxCheckInPhotoRequestBytes)]
     public async Task<IActionResult> EditDiscussionPostWithPhotos([FromForm] LongevitymaxxingDiscussionPostEditRequest request,
@@ -259,6 +268,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("discussion/replies")]
+    [EnableRateLimiting(SubmissionLimits.ChallengePost)]
     [Consumes("application/json")]
     public IActionResult ReplyToDiscussion([FromBody] LongevitymaxxingDiscussionReplyRequest request)
     {
@@ -278,6 +288,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("discussion/replies")]
+    [EnableRateLimiting(SubmissionLimits.ChallengePost)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(LongevitymaxxingChallengeService.MaxCheckInPhotoRequestBytes)]
     public async Task<IActionResult> ReplyToDiscussionWithPhotos(
@@ -322,6 +333,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("discussion/replies/edit")]
+    [EnableRateLimiting(SubmissionLimits.ChallengePost)]
     [Consumes("application/json")]
     public IActionResult EditDiscussionReply([FromBody] LongevitymaxxingDiscussionReplyEditRequest request)
     {
@@ -341,6 +353,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("discussion/replies/edit")]
+    [EnableRateLimiting(SubmissionLimits.ChallengePost)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(LongevitymaxxingChallengeService.MaxCheckInPhotoRequestBytes)]
     public async Task<IActionResult> EditDiscussionReplyWithPhotos([FromForm] LongevitymaxxingDiscussionReplyEditRequest request,

@@ -252,8 +252,11 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
 
     internal static async Task AssertColumnBoundaryAsync(IPage page, ResponsiveContainerCondition[] conditions)
     {
-        var condition = Assert.Single(conditions);
-        Assert.Equal("leaderboard-results", condition.Name);
+        var condition = Assert.Single(conditions, c => c.Name == "leaderboard-results");
+        var finder = Assert.Single(conditions, c => c.Name != condition.Name);
+        Assert.Equal("league-finder", finder.Name);
+        Assert.Equal("max", finder.Bound);
+        Assert.Equal("rem", finder.Unit);
         Assert.Equal("min", condition.Bound);
         Assert.Equal("rem", condition.Unit);
         await page.SetViewportSizeAsync(1440, 900);
@@ -282,6 +285,16 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
             Assert.Equal(delta >= 0 ? 1 : 0, result[0]);
             Assert.True(delta < 0 || result[1] == 5, $"The deck has {result[1]} columns at {width}px.");
             Assert.True(result[2] <= 1, $"The deck overflowed by {result[2]}px at {width}px.");
+        }
+        foreach (var delta in finder.BoundaryOffsets)
+        {
+            var showTitle = await page.Locator(".sidebar-heading").EvaluateAsync<bool>("""
+                (heading, width) => {
+                    Object.assign(heading.style, { boxSizing: 'content-box', inlineSize: `${width}px` });
+                    return !!heading.querySelector('.sidebar-title').getClientRects().length;
+                }
+                """, finder.Value * root + delta);
+            Assert.Equal(delta > 0, showTitle);
         }
     }
 

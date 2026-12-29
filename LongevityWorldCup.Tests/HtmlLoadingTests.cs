@@ -11,12 +11,14 @@ namespace LongevityWorldCup.Tests;
 [Collection(HttpTestCollections.ReadOnly)]
 public sealed class HtmlLoadingTests(TestWebApplicationFactory sharedFactory)
 {
-    [Fact]
-    public async Task HtmlPage_DoesNotRequireUnusedPartials_AndReadsTemplateEdits()
+    [Theory]
+    [InlineData("minimal.html")]
+    [InlineData("privacy-policy.html")]
+    public async Task HtmlPage_DoesNotRequireUnusedPartials_AndReadsTemplateEdits(string template)
     {
         var webRoot = Path.Combine(Path.GetTempPath(), $"lwc-html-loading-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(webRoot, "partials"));
-        var pagePath = Path.Combine(webRoot, "minimal.html");
+        var pagePath = Path.Combine(webRoot, template);
         var headerPath = Path.Combine(webRoot, "partials", "header.html");
         await File.WriteAllTextAsync(pagePath, "<html><body><!--HEADER--><main>First page</main></body></html>");
         await File.WriteAllTextAsync(headerPath, "<header>First header</header>");
@@ -27,17 +29,21 @@ public sealed class HtmlLoadingTests(TestWebApplicationFactory sharedFactory)
                 sharedFactory.Services,
                 (RequestDelegate)(_ => throw new InvalidOperationException("The HTML request must be handled.")),
                 new TestEnvironment { WebRootPath = webRoot });
-            var first = await RenderAsync(middleware);
+            var pageTime = File.GetLastWriteTimeUtc(pagePath);
+            var headerTime = File.GetLastWriteTimeUtc(headerPath);
+            var first = await RenderAsync(middleware, template);
 
             Assert.Contains("<header>First header</header>", first);
             Assert.Contains("<main>First page</main>", first);
 
-            await File.WriteAllTextAsync(pagePath, "<html><body><!--HEADER--><main>Updated page</main></body></html>");
-            await File.WriteAllTextAsync(headerPath, "<header>Updated header</header>");
-            var updated = await RenderAsync(middleware);
+            await File.WriteAllTextAsync(pagePath, "<html><body><!--HEADER--><main>Final page</main></body></html>");
+            await File.WriteAllTextAsync(headerPath, "<header>Final header</header>");
+            File.SetLastWriteTimeUtc(pagePath, pageTime);
+            File.SetLastWriteTimeUtc(headerPath, headerTime);
+            var updated = await RenderAsync(middleware, template);
 
-            Assert.Contains("<header>Updated header</header>", updated);
-            Assert.Contains("<main>Updated page</main>", updated);
+            Assert.Contains("<header>Final header</header>", updated);
+            Assert.Contains("<main>Final page</main>", updated);
             Assert.DoesNotContain("First", updated);
         }
         finally
@@ -46,10 +52,10 @@ public sealed class HtmlLoadingTests(TestWebApplicationFactory sharedFactory)
         }
     }
 
-    private static async Task<string> RenderAsync(HtmlInjectionMiddleware middleware)
+    private static async Task<string> RenderAsync(HtmlInjectionMiddleware middleware, string template)
     {
         var context = new DefaultHttpContext();
-        context.Request.Path = "/minimal.html";
+        context.Request.Path = "/" + template;
         await using var body = new MemoryStream();
         context.Response.Body = body;
         await middleware.Invoke(context);

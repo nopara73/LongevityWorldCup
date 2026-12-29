@@ -186,6 +186,14 @@ public sealed class ApplyJourneyPacingBrowserTests(
         // Editable controls stay still and fully visible while the story enters.
         Assert.Equal("none", await page.Locator("#personalDetails").EvaluateAsync<string>("fields => getComputedStyle(fields).animationName"));
         await page.WaitForFunctionAsync("() => !document.querySelector('.convergence-stage-layout').classList.contains('convergence-stage-enter')");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                currentStage = 4;
+                goToStage(4, { focus: true });
+                const button = document.getElementById('uploadButton');
+                return document.activeElement === button && button.checkVisibility({ checkOpacity: true });
+            }
+            """), "The photo action should be visible as soon as it takes focus.");
 
         await using var reduced = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var still = await OpenApplyAsync(reduced);
