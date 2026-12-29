@@ -2,7 +2,7 @@
    touch and motion sheets take precedence when their richer states arrive. */
 @layer homepage-input {
     @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-        :root:not([data-lwc-input="touch"]) :is(.option-button, .flow-action, .rankings-btn, .leaderboard-order-toggle, .view-badge):not(:disabled, [aria-disabled="true"], :active):hover {
+        :root:not([data-lwc-input="touch"]) :is(.option-button, .flow-action, .rankings-btn):not(:disabled, [aria-disabled="true"], :active):hover {
             translate: 0 -1px;
         }
     }
