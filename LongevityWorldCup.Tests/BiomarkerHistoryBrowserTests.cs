@@ -901,6 +901,7 @@ public sealed class BiomarkerHistoryBrowserTests(
         await Expect(Row(page, "Glucose (mmol/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("83");
         await Expect(Row(page, "Creatinine (µmol/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("1.01");
         await Expect(Row(page, "Vitamin D (nmol/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("52.88");
+        Assert.Equal("0", await page.EvaluateAsync<string>("() => LwcResultUnits.ticks('VitaminDNmolL', 0, 400, 100)[0].label"));
         Assert.Equal(before, await toggle.EvaluateAsync<double[]>(positions));
         await toggle.PressAsync("Enter");
         await Expect(table.Locator("tbody td")).ToHaveTextAsync(stored);
