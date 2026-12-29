@@ -540,6 +540,7 @@ interface Window {
         register(...items: unknown[]): void;
         defaults: Record<string, any>;
         instances?: Record<string, ChartInstance>;
+        helpers?: { getRelativePosition(event: Event, chart: ChartInstance): { x: number; y: number } };
         Interaction?: { modes?: Record<string, InteractionMode | undefined> };
     };
 
@@ -915,7 +916,8 @@ interface Window {
                 const items = nearest(chart, event, options, useFinalPosition);
                 const index = ownDataset(chart);
                 const own = index >= 0 ? chart.getDatasetMeta(index) : null;
-                const { x, y } = event;
+                // Chart.js supplies chart coordinates for a readout, but a click can be a raw DOM event.
+                const { x, y } = event instanceof Event && api.helpers ? api.helpers.getRelativePosition(event, chart) : event;
                 // A shared coordinate still names exactly one person. The
                 // same-age reference is a guide and has no reading to select.
                 const nearestReading = items.find(item => typeof chart.data.datasets[item.datasetIndex]?.data[item.index]?.isAthlete === "boolean");
