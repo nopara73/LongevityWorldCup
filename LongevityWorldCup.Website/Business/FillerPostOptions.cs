@@ -7,6 +7,23 @@ internal static class FillerPostOptions
     private static readonly string[] Top3LeagueSlugs = ["ultimate", "amateur", "mens", "womens", "open", "16th-century", "silent-generation", "baby-boomers", "gen-x", "millennials", "gen-z", "gen-alpha", "prosperan"];
     private static readonly string[] DomainKeys = ["liver", "kidney", "metabolic", "inflammation", "immune", "vitamin_d"];
 
+    internal sealed record Reminder(FillerType Type, string InfoToken, int MinDays, int MaxDays);
+
+    // X and Threads try these in order. Facebook uses its own posting history.
+    internal static IReadOnlyList<Reminder> Reminders { get; } =
+    [
+        new(FillerType.HistoryDocument, HistoryDocumentReminderPost.InfoToken,
+            HistoryDocumentReminderPost.MinCooldownDays, HistoryDocumentReminderPost.MaxCooldownDays),
+        new(FillerType.Ruleset, RulesetReminderPost.InfoToken,
+            RulesetReminderPost.MinCooldownDays, RulesetReminderPost.MaxCooldownDays),
+        new(FillerType.GitHubRepository, GitHubRepositoryReminderPost.InfoToken,
+            GitHubRepositoryReminderPost.MinCooldownDays, GitHubRepositoryReminderPost.MaxCooldownDays),
+        new(FillerType.Donation, DonationReminderPost.InfoToken,
+            DonationReminderPost.MinCooldownDays, DonationReminderPost.MaxCooldownDays)
+    ];
+
+    internal static Reminder? ReminderFor(FillerType type) => Reminders.FirstOrDefault(r => r.Type == type);
+
     public static List<(FillerType Type, string Text)> Create()
     {
         var options = new List<(FillerType Type, string Text)>();
@@ -14,10 +31,8 @@ internal static class FillerPostOptions
             options.Add((FillerType.Top3Leaderboard, $"league[{slug}]"));
         foreach (var dk in DomainKeys)
             options.Add((FillerType.DomainTop, $"domain[{dk}]"));
-        options.Add((FillerType.HistoryDocument, ""));
-        options.Add((FillerType.Ruleset, ""));
-        options.Add((FillerType.GitHubRepository, ""));
-        options.Add((FillerType.Donation, ""));
+        foreach (var reminder in Reminders)
+            options.Add((reminder.Type, ""));
         return options;
     }
 

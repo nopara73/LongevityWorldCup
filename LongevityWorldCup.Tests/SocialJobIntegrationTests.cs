@@ -841,20 +841,33 @@ public sealed class SocialJobIntegrationTests
     }
 
     [Fact]
+    public async Task DailyReminders_RespectPlatformOrderAfterCooldownExpires()
+    {
+        using var fixture = SocialJobFixture.Create(enableThreads: true);
+        var now = DateTime.UtcNow;
+        FillerPostLogStore[] histories = [fixture.XFillerLog, fixture.ThreadsFillerLog, fixture.FacebookFillerLog];
+        foreach (var history in histories)
+            history.LogPost(now.AddYears(-1), FillerType.HistoryDocument, HistoryDocumentReminderPost.InfoToken);
+
+        await fixture.CreateXJob().Execute(TestJobExecutionContext.At(XDailyPostSlot()));
+        await fixture.CreateThreadsJob().Execute(TestJobExecutionContext.At(XDailyPostSlot()));
+        await fixture.CreateFacebookJob().Execute(TestJobExecutionContext.At(XDailyPostSlot()));
+
+        // X and Threads lead with History. Facebook chooses the never-posted Ruleset first.
+        foreach (var history in histories)
+        {
+            var facebook = history == fixture.FacebookFillerLog;
+            Assert.Equal(!facebook, history.IsOnCooldownForType(FillerType.HistoryDocument, TimeSpan.FromDays(1)));
+            Assert.Equal(facebook, history.IsOnCooldownForType(FillerType.Ruleset, TimeSpan.FromDays(1)));
+        }
+    }
+
+    [Fact]
     public async Task XJob_Top3FillerUploadsCurrentLeagueImageAndKeepsLeagueLink()
     {
         using var fixture = SocialJobFixture.Create(xSendSucceeds: true, seedLeaderboardAssets: true);
         var nowUtc = DateTime.UtcNow;
-        foreach (var fillerType in new[]
-                 {
-                     FillerType.HistoryDocument,
-                     FillerType.Ruleset,
-                     FillerType.GitHubRepository,
-                     FillerType.Donation
-                 })
-        {
-            fixture.XFillerLog.LogPost(nowUtc, fillerType, "test cooldown");
-        }
+        BlockPeriodicReminders(fixture);
 
         Assert.True(fixture.LeagueImages.TryGetCurrentPayload("ultimate", out var expectedPayload));
         Assert.Equal(3, expectedPayload.Top3Slugs.Count);
@@ -886,16 +899,7 @@ public sealed class SocialJobIntegrationTests
             seedLeaderboardAssets: true,
             xMediaUploadSucceeds: false);
         var nowUtc = DateTime.UtcNow;
-        foreach (var fillerType in new[]
-                 {
-                     FillerType.HistoryDocument,
-                     FillerType.Ruleset,
-                     FillerType.GitHubRepository,
-                     FillerType.Donation
-                 })
-        {
-            fixture.XFillerLog.LogPost(nowUtc, fillerType, "test cooldown");
-        }
+        BlockPeriodicReminders(fixture);
 
         await fixture.CreateXJob().Execute(TestJobExecutionContext.At(XDailyPostSlot()));
 
