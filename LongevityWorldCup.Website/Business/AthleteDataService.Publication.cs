@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.Data.Sqlite;
@@ -121,24 +120,17 @@ public partial class AthleteDataService
         return BrowserSnapshot(result);
     }
 
-    internal (AthleteMediaStory[] Stories, IReadOnlySet<string> Active) GetMediaForAnnouncements()
+    internal (IReadOnlyList<AthleteMediaStory> Stories, IReadOnlyDictionary<string, int?> Placements) GetMediaForAnnouncements()
     {
-        Dictionary<string, AthleteStories> stories;
-        IReadOnlySet<string> active;
         lock (_athletesJsonLock)
         {
-            stories = _stories;
-            active = ReadSlugs(_athletes);
+            // An active athlete can have no Ultimate placement. A missing key is inactive.
+            var placements = _athletes.OfType<JsonObject>().ToDictionary(
+                athlete => athlete["AthleteSlug"]!.GetValue<string>(),
+                athlete => athlete["CurrentPlacement"]?.GetValue<int>(), StringComparer.OrdinalIgnoreCase);
+            return (_stories.Catalog, placements);
         }
-
-        return (MediaStories(stories).ToArray(), active);
     }
-
-    // Use the same catalog as the profile rings. Panels appear in several collections.
-    private static IEnumerable<AthleteMediaStory> MediaStories(Dictionary<string, AthleteStories> stories) =>
-        stories.Values.SelectMany(collection => collection.Items)
-            .DistinctBy(item => item.GetProperty("id").GetString())
-            .Select(item => item.Deserialize<AthleteMediaStory>(JsonSerializerOptions.Web)!);
 
     internal object? GetPlayComparison(string name)
     {
@@ -147,7 +139,7 @@ public partial class AthleteDataService
         lock (_athletesJsonLock)
         {
             snapshot = PublishedLeaderboardLocked(_clock.GetUtcNow().UtcDateTime.Date);
-            stories = _stories;
+            stories = _stories.ByAthlete;
         }
         var board = snapshot.Value;
         var matches = board.Athletes.Where(a => a.Stats.Name == name).Take(2).ToArray();
