@@ -10,21 +10,30 @@ public sealed class FlowAccessibilityBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
-    [InlineData("/pheno-age", 320)]
-    [InlineData("/pheno-age", 390)]
-    [InlineData("/pheno-age", 1280)]
-    [InlineData("/bortz-age", 320)]
-    [InlineData("/bortz-age", 390)]
-    [InlineData("/bortz-age", 1280)]
-    [InlineData("/apply?fake=1", 320)]
-    [InlineData("/apply?fake=1", 390)]
-    [InlineData("/apply?fake=1", 1280)]
-    public async Task JourneyProgress_EnlargedTextKeepsEveryLabelInsideItsStage(string route, int width)
+    [InlineData("/pheno-age", true)]
+    [InlineData("/bortz-age", true)]
+    [InlineData("/apply?fake=1", false)]
+    public async Task JourneyProgress_LabelsAndDateHintsStayInsideTheirFields(string route, bool hasDateHints)
     {
-        await using var context = await NewContextAsync(width);
+        await using var context = await NewContextAsync(320);
         var page = await NavigateAsync(context, route);
-        await SetTextScaleAsync(page);
+        await Assert.AllAsync(new[] { 320, 390, 1280 }, async width =>
+        {
+            await page.SetViewportSizeAndWaitForLayoutAsync(width, 844);
+            if (hasDateHints && width <= 390)
+            {
+                await page.SetRootFontSizeAsync(100);
+                await AssertDateHintsAsync(page, route, width, 100);
+            }
 
+            await page.SetRootFontSizeAsync(200);
+            await AssertStageLabelsAsync(page, route, width);
+            if (hasDateHints) await AssertDateHintsAsync(page, route, width, 200);
+        });
+    }
+
+    private static async Task AssertStageLabelsAsync(IPage page, string route, int width)
+    {
         var labels = await page.Locator("#mainProgressBar .stage-label").CountAsync();
         Assert.Equal(3, labels);
         for (var index = 0; index < labels; index++)
@@ -52,23 +61,8 @@ public sealed class FlowAccessibilityBrowserTests(
         }
     }
 
-    [Theory]
-    [InlineData("/pheno-age", 320, 100)]
-    [InlineData("/pheno-age", 390, 100)]
-    [InlineData("/bortz-age", 320, 100)]
-    [InlineData("/bortz-age", 390, 100)]
-    [InlineData("/pheno-age", 320, 200)]
-    [InlineData("/pheno-age", 390, 200)]
-    [InlineData("/pheno-age", 1280, 200)]
-    [InlineData("/bortz-age", 320, 200)]
-    [InlineData("/bortz-age", 390, 200)]
-    [InlineData("/bortz-age", 1280, 200)]
-    public async Task DateHints_StayWithinTheirOwnLabel(string route, int width, int textScale)
+    private static async Task AssertDateHintsAsync(IPage page, string route, int width, int textScale)
     {
-        await using var context = await NewContextAsync(width);
-        var page = await NavigateAsync(context, route);
-        await SetTextScaleAsync(page, textScale);
-
         var hints = page.Locator("#dobFieldset label span");
         Assert.Equal(3, await hints.CountAsync());
         for (var index = 0; index < 3; index++)
@@ -88,7 +82,7 @@ public sealed class FlowAccessibilityBrowserTests(
                     };
                 }
                 """);
-            Assert.True(geometry.Fits, $"{route} at {width}px: {geometry.Text} overlaps another date field. {geometry.Detail}");
+            Assert.True(geometry.Fits, $"{route} at {width}px, {textScale}% text: {geometry.Text} overlaps another date field. {geometry.Detail}");
         }
     }
 
@@ -137,12 +131,6 @@ public sealed class FlowAccessibilityBrowserTests(
         await page.WaitForFunctionAsync(
             "() => document.fonts.status === 'loaded' && !document.documentElement.classList.contains('play-panel-transitioning')");
         return page;
-    }
-
-    private static async Task SetTextScaleAsync(IPage page, int percent = 200)
-    {
-        await page.EvaluateAsync("percent => document.documentElement.style.fontSize = `${percent}%`", percent);
-        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     }
 
     private static async Task AssertStepMarkersVisibleAsync(

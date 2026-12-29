@@ -574,11 +574,12 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
     [InlineData(481)]
     [InlineData(769)]
     [InlineData(1024)]
-    public async Task RankingTabs_EnlargedTextKeepsWholeWordsAndLargeActions(int width)
+    public async Task EnlargedText_KeepsRankingTabsReadableAndSearchFocusVisible(int width)
     {
         var (context, page) = await OpenAsync(width, 900, false);
         await using var _ = context;
-        await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
+        await page.SetRootFontSizeAsync(200);
+        await AssertSearchLineBoxAndFocusAsync(page);
         foreach (var view in new[] { "ultimate", "pheno" })
         {
             await page.Locator($"label[for='view-{view}']").ClickAsync();
@@ -608,16 +609,8 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
-    [Theory]
-    [InlineData(320)]
-    [InlineData(481)]
-    [InlineData(769)]
-    [InlineData(1024)]
-    public async Task Search_EnlargedTextKeepsItsLineBoxAndFocusCue(int width)
+    private static async Task AssertSearchLineBoxAndFocusAsync(IPage page)
     {
-        var (context, page) = await OpenAsync(width, 900, false);
-        await using var _ = context;
-        await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
         var sizing = await page.Locator("#athleteSearch").EvaluateAsync<double[]>("""
             input => {
                 const style = getComputedStyle(input);
