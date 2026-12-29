@@ -858,13 +858,14 @@ function badgeSearchParts(athlete: BadgeAthlete, guess: unknown): string[] {
     return text;
 }
 
-window.setBadges = function (athlete, athleteCell) {
+window.setBadges = function (athlete, athleteCell, guess) {
     const badgeContainer = athleteCell?.matches?.('.badge-section, .modal-badge-strip') ? athleteCell
         : athleteCell?.querySelector<HTMLElement>('.badge-section') || athleteCell?.querySelector<HTMLElement>('.badges');
     if (!badgeContainer) return;
     const nameLinksContainer = athleteCell?.classList?.contains('athlete-td')
         ? athleteCell.querySelector<HTMLElement>('.athlete-name-links') : null;
-    const { items, nameLinks, perfectGuess } = describeAthleteBadges(athlete, !!nameLinksContainer, window.LwcGuessState?.get(athlete)?.value);
+    const saved = guess === undefined ? window.LwcGuessState?.get(athlete) : guess;
+    const { items, nameLinks, perfectGuess } = describeAthleteBadges(athlete, !!nameLinksContainer, saved?.value);
     if (nameLinksContainer) nameLinksContainer.innerHTML = nameLinks.map(item => item.html).join('');
     if (perfectGuess) window.proDiscounts?.setPerfectGuessMarker?.();
     const isModalStrip =

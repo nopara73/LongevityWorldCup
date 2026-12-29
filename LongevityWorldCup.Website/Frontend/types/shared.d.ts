@@ -665,7 +665,7 @@ interface Window {
         stashOverflow(owner: HTMLElement, html: string): void;
         openProfileBadgeCard(owner: HTMLElement, badges: readonly StashedBadge[] | undefined): void;
     };
-    setBadges(athlete: BadgeAthlete, athleteCell: HTMLElement | null | undefined): void;
+    setBadges(athlete: BadgeAthlete, athleteCell: HTMLElement | null | undefined, guess?: GuessMyAgeState | null): void;
     computeBadges: (...args: unknown[]) => unknown;
     openAthleteModalBySlug?(
         slug: string,

@@ -1621,14 +1621,16 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             tableBody.parentElement.addEventListener('click', activateAthleteContainer);
             rankMarkerObserver?.disconnect();
             // Hydrate the rows painted for this URL. performFilter fills the selected board below.
+            const initialRows = [];
             for (const row of [...tableBody.children]) {
                 const athlete = athletesByName.get(row.dataset.athleteName);
                 if (!fromServer || !athlete) {
                     row.remove();
                     continue;
                 }
-                createLeaderboardRow(athlete, row);
+                initialRows.push({ athlete, row });
             }
+            prepareLeaderboardRows(initialRows);
             scheduleLeaderboardTableHeightSync();
 
             // Prepare the empty group during hydration. Adding it during the
@@ -1721,7 +1723,18 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
     return currentLoadPromise;
 };
 
-function createLeaderboardRow(athlete, serverRow) {
+// Each badge can depend on this portrait's saved guess. Read the history
+// once per batch, including rows added by a new ranking or a wider search.
+function prepareLeaderboardRows(entries, onCreate) {
+    if (!entries.length) return;
+    const guesses = window.LwcGuessState?.getMany(entries.map(entry => entry.athlete));
+    entries.forEach(({ athlete, row }, index) => {
+        const ready = createLeaderboardRow(athlete, row, guesses?.[index]);
+        onCreate?.(athlete, ready);
+    });
+}
+
+function createLeaderboardRow(athlete, serverRow, guess) {
     const isPro = Number.isFinite(athlete.bortzAgeReduction);
     const template = getRuntimeElementById('leaderboardRowTemplate');
     const row = serverRow || template.content.firstElementChild.cloneNode(true);
@@ -1757,7 +1770,7 @@ function createLeaderboardRow(athlete, serverRow) {
     athleteNameSpan.title = title;
     athleteNameSpan.setAttribute('aria-label', title);
 
-    window.setBadges(athlete, athleteCell);
+    window.setBadges(athlete, athleteCell, guess);
 
     // performFilter fills the selected metric. Leave the published score
     // intact until then, including when this is a different clock.
@@ -5111,12 +5124,11 @@ function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMo
     const currentLeaderboardView = selectedState.view;
     const filteredAthletes = visibleEntries.map(entry => entry.athlete);
 
-    for (const athlete of filteredAthletes) {
-        if (rowsByName.has(athlete.name)) continue;
-        const row = createLeaderboardRow(athlete);
+    const missing = visibleEntries.filter(entry => !rowsByName.has(entry.athlete.name));
+    prepareLeaderboardRows(missing, (athlete, row) => {
         rowsByName.set(athlete.name, row);
         if (row.classList.contains('podium-athlete')) tableBody.appendChild(row);
-    }
+    });
     window.LwcLeaderboardOrder.renderValues(matchingEntries, selectedState.ordering, rowsByName);
     let tierSeparatorRow = tableBody.querySelector('.tier-separator');
 
