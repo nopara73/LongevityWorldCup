@@ -44,10 +44,10 @@ internal static partial class ReferencePage
                     var heading = SectionHeading().Match(section);
                     var id = HeadingId().Match(heading.Value).Groups["id"].Value;
                     var headingEnd = heading.Index + heading.Length;
-                    // The title and its number are one native link. Only the separate chevron folds the body.
+                    // The title and its number are one native link. Only the separate chevron folds the body;
+                    // the share button beside it offers the rule's address, as it does for an open answer.
                     section = heading.Groups["start"].Value
-                        + $"<a class=\"ruleset-rule-title\" href=\"#{id}\">{heading.Groups["title"].Value}"
-                        + "<svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\"><path d=\"M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19\"/></svg></a></h2>"
+                        + $"<a class=\"ruleset-rule-title\" href=\"#{id}\">{heading.Groups["title"].Value}</a></h2>"
                         + $"\n<div class=\"ruleset-rule-body\" id=\"{id}-body\">\n{section[headingEnd..].Trim()}\n</div>";
                 }
             }
@@ -131,12 +131,12 @@ internal static partial class ReferencePage
             content: counter(ruleset-rule, decimal-leading-zero);
         }
 
-        /* Collect flex lines using the longest word, not the entire title.
-           If even that word exceeds a full line, break-word can still reflow it. */
+        /* Keep the longest word intact. Below the number, the title can also
+           use the space under the controls, up to the full heading width. */
         .documentation-document a.ruleset-rule-title {
-            flex: 1 1 min-content;
+            flex: 1 0 min-content;
             min-width: 0;
-            max-width: 100%;
+            max-width: calc(100% + var(--rule-action-space));
             color: inherit;
             font-weight: inherit;
             text-decoration: none;
@@ -148,13 +148,6 @@ internal static partial class ReferencePage
             position: absolute;
             inset: 0 auto 0 0;
             width: 2.6rem;
-        }
-
-        .ruleset-rule-title svg {
-            width: .68em;
-            height: .68em;
-            margin-left: .35em;
-            color: var(--lwc-accent);
         }
 
         .documentation-document a.ruleset-rule-title:is(:hover, :focus-visible) {
@@ -177,6 +170,7 @@ internal static partial class ReferencePage
 
         /* FAQ: every group is a card of questions; answers open in place. */
         .ruleset-faq-group {
+            container-type: inline-size;
             margin: 1.4rem 0 0;
             border: 1px solid var(--lwc-border);
             border-radius: var(--lwc-radius-lg);
@@ -195,9 +189,9 @@ internal static partial class ReferencePage
 
         .ruleset-faq-item {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) auto;
+            grid-template-columns: minmax(0, 1fr) auto auto;
             align-items: start;
-            column-gap: 0.5rem;
+            column-gap: 4px;
             border-top: 1px solid var(--lwc-border);
         }
 
@@ -239,14 +233,21 @@ internal static partial class ReferencePage
             cursor: pointer;
         }
 
+        /* Keep the space for Share while closed so opening never rewraps a question. */
+        .ruleset-faq.is-enhanced .ruleset-faq-item > .documentation-share {
+            grid-column: 2;
+            grid-row: 1;
+            margin-block: 0.35rem;
+        }
+
         .ruleset-faq.is-enhanced .ruleset-faq-toggle {
             box-sizing: border-box;
             display: inline-grid;
-            grid-column: 2;
+            grid-column: 3;
             grid-row: 1;
             place-items: center;
-            width: 2.75rem;
-            height: 2.75rem;
+            width: var(--documentation-action-size);
+            height: var(--documentation-action-size);
             margin: 0.35rem 0.55rem 0.35rem 0;
             padding: 0;
             border: 1px solid transparent;
@@ -273,13 +274,14 @@ internal static partial class ReferencePage
             transform: rotate(-135deg);
         }
 
+        /* Colour only, so the arrival sweep can still play over a hovered or open answer. */
         .ruleset-faq-item:hover,
         .ruleset-faq-item:focus-within {
-            background: color-mix(in srgb, var(--lwc-accent-soft) 45%, transparent);
+            background-color: color-mix(in srgb, var(--lwc-accent-soft) 45%, transparent);
         }
 
         .ruleset-faq-item.is-open {
-            background: transparent;
+            background-color: transparent;
             box-shadow: inset 3px 0 0 var(--lwc-accent);
         }
 
@@ -298,10 +300,18 @@ internal static partial class ReferencePage
             color: var(--lwc-accent-hover);
         }
 
+        /* A dismissed action immediately leaves the hit area and tab order. */
+        .documentation-document :is(.ruleset-faq-item:not(.is-open), .ruleset-rule.is-folded) > .documentation-share {
+            visibility: hidden;
+            opacity: 0;
+        }
+
         /* Rules fold under their heading: a chevron sits at the end of the
            heading row, and a folded rule's number tile turns hollow. */
         .ruleset-rule {
             --rule-head-top: 1.6rem;
+            --rule-action-inset: -0.35rem;
+            --rule-action-space: calc(2 * var(--documentation-action-size) + var(--rule-action-inset) + 8px);
             position: relative;
         }
 
@@ -309,9 +319,18 @@ internal static partial class ReferencePage
             --rule-head-top: 0rem;
         }
 
-        /* Reserve the toggle's space on first paint so adding it cannot rewrap a title. */
+        /* Leave 4px between the targets and another 4px before the title. */
         .ruleset-document .ruleset-rule > h2 {
-            padding-right: 3.4rem;
+            padding-right: var(--rule-action-space);
+        }
+
+        .ruleset-rule > .documentation-share {
+            position: absolute;
+            right: calc(var(--rule-action-inset) + var(--documentation-action-size) + 4px);
+        }
+
+        .ruleset-rule > :is(.documentation-share, .ruleset-rule-toggle) {
+            top: calc(var(--rule-head-top) + (2.6rem - var(--documentation-action-size)) / 2);
         }
 
         .ruleset-rule-body {
@@ -330,12 +349,11 @@ internal static partial class ReferencePage
         .ruleset-rule-toggle {
             box-sizing: border-box;
             position: absolute;
-            top: calc(var(--rule-head-top) - 0.075rem);
-            right: -0.35rem;
+            right: var(--rule-action-inset);
             display: inline-grid;
             place-items: center;
-            width: 2.75rem;
-            height: 2.75rem;
+            width: var(--documentation-action-size);
+            height: var(--documentation-action-size);
             padding: 0;
             border: 1px solid transparent;
             border-radius: var(--lwc-radius-pill);
@@ -440,29 +458,40 @@ internal static partial class ReferencePage
             }
 
             .ruleset-faq-answer {
-                padding-right: 0.9rem;
-                padding-left: 0.9rem;
+                --ruleset-answer-padding: min(0.9rem, 16px);
+                padding-inline: var(--ruleset-answer-padding);
             }
 
             .ruleset-faq.is-enhanced .ruleset-faq-toggle {
                 margin-right: 0.3rem;
-                max-width: 56px;
-                max-height: 56px;
+            }
+
+            .ruleset-rule {
+                --rule-head-top: 1.35rem;
+                --rule-action-inset: -11px;
+            }
+
+            .ruleset-rule > :is(.documentation-share, .ruleset-rule-toggle) {
+                top: calc(var(--rule-head-top) + (2.25rem - var(--documentation-action-size)) / 2);
             }
         }
 
-        @media (max-width: 600px) {
-            .ruleset-rule {
-                --rule-head-top: 1.35rem;
+        @media (max-width: 360px) {
+            .documentation-document .ruleset-rule > h2 {
+                margin-left: -0.4rem;
+                column-gap: 0.45rem;
             }
+        }
 
-            .ruleset-rule-toggle {
-                top: calc(var(--rule-head-top) - 0.25rem);
-                right: -0.55rem;
-            }
-
-            .ruleset-document .ruleset-rule > h2 {
-                padding-right: 2.6rem;
+        /* The Contents sidebar can narrow a card even on a wide screen. */
+        @container (width < 13rem) {
+            .ruleset-faq.is-enhanced .ruleset-faq-item > h4 {
+                /* Anchor at the top of the card so native fragment jumps
+                   keep the controls above the question in view too. */
+                grid-column: 1 / -1;
+                grid-row: 1;
+                padding-top: calc(var(--documentation-action-size) + 0.7rem);
+                padding-inline: min(0.9rem, 16px);
             }
         }
 
@@ -505,6 +534,7 @@ internal static partial class ReferencePage
                 toggle.setAttribute("aria-controls", region.id);
                 toggle.setAttribute("aria-labelledby", label.id);
                 label.after(toggle);
+                window.LwcDocumentationShare?.(label);
                 return toggle;
             };
 
@@ -540,6 +570,21 @@ internal static partial class ReferencePage
             }
 
             const items = Array.from(faq.querySelectorAll(".ruleset-faq-item"));
+            const currentId = () => {
+                try {
+                    return decodeURIComponent(window.location.hash.slice(1));
+                } catch {
+                    return "";
+                }
+            };
+            // The address follows the answer a reader opens, so a reload, a bookmark or a
+            // copied address comes back to it. Replacing the entry leaves Back as it was.
+            const showAddress = id => {
+                const hash = id ? `#${encodeURIComponent(id)}` : "";
+                if (window.location.hash !== hash) {
+                    history.replaceState(history.state, "", window.location.pathname + window.location.search + hash);
+                }
+            };
             const setOpen = (item, open, animate = true) => {
                 const answer = item.querySelector(".ruleset-faq-answer");
                 if (!open && answer.contains(document.activeElement)) {
@@ -550,15 +595,28 @@ internal static partial class ReferencePage
                 fold(answer, open, animate);
             };
 
+            // Closing an answer clears only the address its opening wrote; another open
+            // answer takes the address over.
+            const choose = item => {
+                const open = !item.classList.contains("is-open");
+                const id = item.querySelector("h4").id;
+                setOpen(item, open);
+                if (open) {
+                    showAddress(id);
+                } else if (currentId() === id) {
+                    showAddress(items.findLast(other => other.classList.contains("is-open"))?.querySelector("h4").id);
+                }
+            };
+
             items.forEach(item => {
                 const question = item.querySelector("h4");
                 const answer = item.querySelector(".ruleset-faq-answer");
                 const toggle = makeToggle("ruleset-faq-toggle", answer, question);
-                toggle.addEventListener("click", () => setOpen(item, !item.classList.contains("is-open")));
+                toggle.addEventListener("click", () => choose(item));
                 question.addEventListener("click", event => {
                     if (!event.target.closest("a") && !window.getSelection()?.toString()) {
                         toggle.focus({ preventScroll: true });
-                        setOpen(item, !item.classList.contains("is-open"));
+                        choose(item);
                     }
                 });
                 // Find in page reveals a collapsed answer.
@@ -574,30 +632,14 @@ internal static partial class ReferencePage
                 if (item) setOpen(item, true, false);
             };
 
-            // A link to a question opens its answer and lands on it.
-            const openFromHash = () => {
-                let id;
-                try {
-                    id = decodeURIComponent(window.location.hash.slice(1));
-                } catch {
-                    return;
-                }
-                const target = id ? document.getElementById(id) : null;
+            const openFromHash = initial => {
+                const target = document.getElementById(currentId());
                 window.LwcDocumentationRevealTarget(target);
                 const item = target?.closest(".ruleset-faq-item");
-                if (!item) {
-                    return;
-                }
-                setOpen(item, true, false);
-                const stickyHeader = document.getElementById("site-sticky-header");
-                const measuredHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--site-sticky-height"));
-                const offset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--documentation-anchor-offset")) ||
-                    ((stickyHeader && stickyHeader.offsetHeight) || measuredHeight || 52) + 18;
-                window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY - offset, behavior: "instant" });
-                window.LwcDocumentationArrive?.(target);
+                if (item) window.LwcDocumentationLandAnswer?.(item, initial);
             };
-            window.addEventListener("hashchange", openFromHash);
-            openFromHash();
+            window.addEventListener("hashchange", () => openFromHash(false));
+            openFromHash(true);
         });
     </script>
 """;

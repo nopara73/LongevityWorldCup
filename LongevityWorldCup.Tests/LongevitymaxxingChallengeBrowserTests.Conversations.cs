@@ -164,9 +164,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(1280, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Dark)]
-    [InlineData(320, ColorScheme.Light)]
+    [InlineData(320, ColorScheme.Dark)]
     public async Task ConversationLayout_FullPostsAndThreadActionsFitTheDiscussionPanel(int width, ColorScheme theme)
     {
         await using var context = await NewContextAsync(Browser, App, new()

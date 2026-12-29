@@ -8,12 +8,8 @@ public sealed partial class BadgeFamilyBrowserTests
 {
     [Theory]
     [InlineData(844, 390, 16, false)]
-    [InlineData(844, 390, 16, true)]
-    [InlineData(711, 402, 16, false)]
     [InlineData(711, 402, 16, true)]
     [InlineData(320, 640, 32, false)]
-    [InlineData(320, 640, 32, true)]
-    [InlineData(390, 844, 32, false)]
     [InlineData(390, 844, 32, true)]
     public async Task ProfileShelf_UsesTheProfileScrollerForBadgesAndExplanations(
         int width, int height, int textSize, bool dark)

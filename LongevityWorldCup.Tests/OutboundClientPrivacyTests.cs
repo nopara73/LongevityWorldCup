@@ -68,7 +68,7 @@ public sealed class OutboundClientPrivacyTests
             (HttpStatusCode.OK, """{"status":"ERROR","error_message":"private-details"}"""));
         using var http = new HttpClient(handler);
         var log = new EmailTestLogger<ThreadsApiClient>();
-        var client = new ThreadsApiClient(http, new Config { ThreadsAccessToken = "token" }, log);
+        var client = new ThreadsApiClient(http, new Config { ThreadsAccessToken = "token" }, log, _ => Task.CompletedTask);
 
         Assert.Null(await client.SendPostAsync("Test announcement"));
 

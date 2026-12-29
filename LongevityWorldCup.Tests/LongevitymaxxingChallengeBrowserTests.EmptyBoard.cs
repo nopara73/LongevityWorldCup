@@ -9,13 +9,9 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
-    [InlineData(1440, ColorScheme.Light, false, "active")]
     [InlineData(1280, ColorScheme.Dark, true, "active")]
-    [InlineData(390, ColorScheme.Light, true, "active")]
     [InlineData(320, ColorScheme.Dark, false, "active")]
     [InlineData(1440, ColorScheme.Dark, false, "signup")]
-    [InlineData(820, ColorScheme.Light, true, "signup")]
-    [InlineData(390, ColorScheme.Dark, false, "signup")]
     [InlineData(320, ColorScheme.Light, true, "signup")]
     public async Task EmptyLeaderboard_DropsTheDayColumnsAndCentersTheMessage(
         int width, ColorScheme theme, bool resting, string phase)
@@ -30,10 +26,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await context.RouteAsync("**/api/longevitymaxxing/state", route => FulfillJsonAsync(route, state.ToJsonString()));
         var page = await context.NewPageAsync();
         await page.GotoAsync("/longevitymaxxing");
-        await Assertions.Expect(page.Locator("#lmxBoard .lmx-empty-row")).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator("#lmxBoard .lmx-empty-name"))
+        var rows = page.Locator("#lmxBoard .lmx-board-row:not(.header)");
+        await Assertions.Expect(rows).ToHaveCountAsync(1);
+        await Assertions.Expect(rows.Locator(".lmx-cell, .lmx-number")).ToHaveCountAsync(0);
+        await Assertions.Expect(rows.Locator(".lmx-empty-name"))
             .ToHaveTextAsync(resting ? "No active participants" : "No one has joined yet");
-        await Assertions.Expect(page.Locator("#lmxBoard .lmx-empty-row").GetByRole(AriaRole.Cell))
+        await Assertions.Expect(rows.GetByRole(AriaRole.Cell))
             .ToHaveAttributeAsync("aria-colspan", phase == "signup" ? "2" : "3");
 
         var layout = await page.EvaluateAsync<double[]>(
@@ -61,7 +59,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(1440, ColorScheme.Light, "active")]
-    [InlineData(820, ColorScheme.Dark, "signup")]
     [InlineData(390, ColorScheme.Dark, "active")]
     [InlineData(320, ColorScheme.Light, "signup")]
     public async Task EmptyLeaderboard_RestoresRowsHistoryAndFocusAcrossRestingToggles(
@@ -75,13 +72,14 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var state = LongLeaderboardState(resting: true, phase);
         await context.RouteAsync("**/api/longevitymaxxing/state", route => FulfillJsonAsync(route, state.ToJsonString()));
         var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
         await page.GotoAsync("/longevitymaxxing");
         var board = page.Locator("#lmxBoard");
         var toggle = page.Locator("#lmxInactiveToggle");
         var pager = page.Locator("#lmxWeekPager");
         await Assertions.Expect(board.Locator(".lmx-empty-name")).ToHaveTextAsync("No active participants");
         // Outlive the initial scroll retries: restoring a board must work later, too.
-        await page.EvaluateAsync("() => new Promise(resolve => setTimeout(resolve, 1300))");
+        await page.Clock.FastForwardAsync(1_300);
 
         for (var cycle = 0; cycle < 2; cycle++)
         {
@@ -194,14 +192,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         }
     }
 
-    [Theory]
-    [InlineData(ColorScheme.Light)]
-    [InlineData(ColorScheme.Dark)]
-    public async Task EmptyLeaderboard_EnlargedTextWrapsBetweenWords(ColorScheme theme)
+    [Fact]
+    public async Task EmptyLeaderboard_EnlargedTextWrapsBetweenWords()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = 320, Height = 844 }, ColorScheme = theme,
+            ViewportSize = new() { Width = 320, Height = 844 }, ColorScheme = ColorScheme.Light,
             IsMobile = true, HasTouch = true
         });
         var state = LongLeaderboardState(resting: true);

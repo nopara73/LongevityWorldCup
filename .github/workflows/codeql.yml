@@ -18,6 +18,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Let checkout retry when a Git transfer stays below 1 KiB/s for 90 seconds.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1024"
+  GIT_HTTP_LOW_SPEED_TIME: "90"
+
 jobs:
   analyze-csharp:
     name: Analyze C#

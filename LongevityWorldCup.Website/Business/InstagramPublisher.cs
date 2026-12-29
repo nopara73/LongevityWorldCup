@@ -2,7 +2,10 @@ namespace LongevityWorldCup.Website.Business;
 
 public sealed class InstagramPublisher(InstagramApiClient api, InstagramPublishingStore progress, SocialDeliveryStore deliveries, TimeProvider time)
 {
-    internal async Task<SocialPostReceipt> PublishAsync(PendingSocialDelivery pending, InstagramPostRequest post, CancellationToken ct)
+    internal bool HasMediaId(string id) => progress.Get(id)?.MediaId is not null;
+
+    internal async Task<SocialPostReceipt> PublishAsync(PendingSocialDelivery pending, InstagramPostRequest post,
+        CancellationToken ct, Action? onClaimed = null)
     {
         var id = pending.Event.Id;
         await api.VerifyAccountAsync(ct);
@@ -28,8 +31,10 @@ public sealed class InstagramPublisher(InstagramApiClient api, InstagramPublishi
         if (status != "FINISHED")
             throw new InstagramApiException(status == "IN_PROGRESS" ? "ContainerProcessingTimedOut" : "Container" + status, outcomeUnknown: true);
 
-        if (!deliveries.BeginAttempt(SocialDeliveryStore.Instagram, id, time.GetUtcNow()))
+        // Another worker can claim the post or receive a retry deadline while we poll the container.
+        if (!deliveries.BeginAttempt(SocialDeliveryStore.Instagram, id, time.GetUtcNow(), onlyIfUnattempted: true))
             throw new InstagramApiException("DeliverySuppressed");
+        onClaimed?.Invoke();
         mediaId = await api.PublishContainerAsync(saved.ContainerId, ct);
         // Persist the ID before fetching a permalink. Receipt retries are read-only.
         progress.SaveMedia(id, saved.ContainerId, mediaId);

@@ -52,7 +52,9 @@ public sealed class InternalNavigationBrowserTests(
         var home = await client.GetStringAsync("/");
         Assert.Contains("<a id=\"viewAllAthletesBtn\" href=\"/leaderboard\"", home);
         Assert.Contains("<a id=\"homeStandings\" href=\"/leaderboard\"", home);
+        Assert.Matches("""aria-label="View all athletes \((\d+)\) on the leaderboard">VIEW ALL ATHLETES \(\1\)</a>""", home);
         var filtered = await client.GetStringAsync("/?view=pheno&search=michael&sort=age");
+        Assert.Contains("aria-label=\"View this leaderboard\">VIEW THIS LEADERBOARD</a>", filtered);
         foreach (var id in new[] { "homeStandings", "viewAllAthletesBtn" })
             Assert.Contains($"id=\"{id}\" href=\"/leaderboard?view=pheno&amp;search=michael&amp;sort=age\"", filtered);
         Assert.Contains("<a href=\"/play\" class=\"join-game\"", home);

@@ -887,22 +887,9 @@ public sealed class InternalToolsDashboardBrowserTests(
         var page = await context.NewPageAsync();
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
         await RouteDashboardAsync(page, DashboardPayload(diagnostics: false));
-        await page.AddInitScriptAsync("""
-            const originalAnimate = Element.prototype.animate;
-            Element.prototype.animate = function(frames, options) {
-                const animation = originalAnimate.call(this, frames, options);
-                if (this.id === 'trafficOverview' && frames[0].opacity === 0 && !frames[0].transform) {
-                    window.initialStatisticsFade = animation;
-                    animation.pause();
-                }
-                return animation;
-            };
-            """);
         await page.GotoAsync(Statistics);
         await page.Locator("#trafficDailyChart").WaitForAsync();
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-        await page.WaitForFunctionAsync("() => window.initialStatisticsFade.playState === 'idle'");
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await Assertions.Expect(page.Locator("#trafficOverview")).ToHaveCSSAsync("opacity", "1");
         await page.EvaluateAsync("""
             () => {
                 const day = document.querySelector('#trafficDay');

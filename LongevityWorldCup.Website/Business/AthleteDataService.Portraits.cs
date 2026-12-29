@@ -119,6 +119,12 @@ public partial class AthleteDataService
     // the generated files and does not allocate a pixel buffer.
     private sealed class PortraitRenderer(PublishedProfileImage source) : IDisposable
     {
+        // Several hosts can share a cold cache. Hold one of a fixed number of
+        // gates across both sizes, and only contend when a render is missing.
+        private static readonly SemaphoreSlim[] Gates =
+            Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+
+        private SemaphoreSlim? _gate;
         private Image? _original;
 
         internal async Task<string?> GetThumbnailAsync(ProfileThumbnail thumbnail, string path, CancellationToken ct)
@@ -127,21 +133,7 @@ public partial class AthleteDataService
             try
             {
                 if (!GeneratedImage.HasCompleteWebp(path))
-                {
-                    if (_original is null)
-                    {
-                        _original = ImageInput.Load(source.Path);
-                        _original.Mutate(ctx => ctx.AutoOrient());
-                    }
-                    ct.ThrowIfCancellationRequested();
-                    using var resized = _original.Clone(ctx => ctx.Resize(new ResizeOptions
-                    {
-                        Size = new Size(thumbnail.Size, thumbnail.Size),
-                        Mode = ResizeMode.Crop,
-                        Position = AnchorPositionMode.Center
-                    }));
-                    await GeneratedImage.SaveWebpAsync(path, resized, thumbnail.Quality, ct).ConfigureAwait(false);
-                }
+                    await RenderMissingAsync(thumbnail, path, ct).ConfigureAwait(false);
                 return $"/generated/thumbs/athletes/{Path.GetFileName(path)}?v={source.ImageId}";
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -152,7 +144,38 @@ public partial class AthleteDataService
             }
         }
 
-        public void Dispose() => _original?.Dispose();
+        private async Task RenderMissingAsync(ProfileThumbnail thumbnail, string path, CancellationToken ct)
+        {
+            if (_gate is null)
+            {
+                var gate = Gates[(uint)StringComparer.Ordinal.GetHashCode(source.Path) % (uint)Gates.Length];
+                await gate.WaitAsync(ct).ConfigureAwait(false);
+                _gate = gate;
+                if (GeneratedImage.HasCompleteWebp(path))
+                    return;
+            }
+
+            if (_original is null)
+            {
+                _original = ImageInput.Load(source.Path);
+                _original.Mutate(ctx => ctx.AutoOrient());
+            }
+            ct.ThrowIfCancellationRequested();
+            using var resized = _original.Clone(ctx => ctx.Resize(new ResizeOptions
+            {
+                Size = new Size(thumbnail.Size, thumbnail.Size),
+                Mode = ResizeMode.Crop,
+                Position = AnchorPositionMode.Center
+            }));
+            await GeneratedImage.SaveWebpAsync(path, resized, thumbnail.Quality, ct).ConfigureAwait(false);
+        }
+
+        public void Dispose()
+        {
+            _gate?.Release();
+            _gate = null;
+            _original?.Dispose();
+        }
     }
 
     private async Task RetryFailedThumbnailsAsync(List<FailedThumbnail> failures, CancellationToken cancellationToken)

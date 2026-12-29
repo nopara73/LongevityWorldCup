@@ -75,7 +75,9 @@
 @media (hover: hover) and (pointer: fine) {
     /* Interactive cards: a short lift with a soft shadow and an accent edge. */
     :root:not([data-lwc-input="touch"]) :is(.proof-page-card, .lmx-habit-card:has(> button, > a[href]), [data-lwc-hover="card"]):hover {
-        translate: 0 var(--lwc-hover-lift-card);
+        @media (prefers-reduced-motion: no-preference) {
+            translate: 0 var(--lwc-hover-lift-card);
+        }
         box-shadow: var(--lwc-hover-shadow);
     }
 
@@ -111,7 +113,9 @@
         .copy-btn,
         [data-lwc-hover="control"]
     ):not(:disabled, [aria-disabled="true"], :active):hover {
-        translate: 0 var(--lwc-hover-lift-control);
+        @media (prefers-reduced-motion: no-preference) {
+            translate: 0 var(--lwc-hover-lift-control);
+        }
         box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--lwc-ink, #17212b) 35%, transparent);
     }
 
@@ -309,7 +313,7 @@
 }
 
 /* Keyboard visitors see the row they are in even when the pointer is elsewhere. */
-:root :is(.leaderboard, .events-board, .archive-table) tbody tr[data-lwc-keyboard-row]:focus-within > td {
+:root :is(.leaderboard, .events-board) tbody tr[data-lwc-keyboard-row]:focus-within > td {
     background-color: var(--lwc-hover-tint);
 }
 

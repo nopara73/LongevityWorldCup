@@ -74,7 +74,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             await FulfillJsonAsync(route, state.ToJsonString());
         });
         var form = page.Locator(".lmx-checkin-card");
-        await AnswerAllHabitsAsync(form);
+        await FillHabitAnswersAsync(form);
         await form.Locator("button[type='submit']").ClickAsync();
         await Assertions.Expect(page.Locator(".lmx-checkin-switcher button[data-day='17'] em")).ToHaveTextAsync("Saved");
         await Assertions.Expect(page.Locator("#lmxHeroHighlights strong[data-ops-key='streak']")).ToHaveTextAsync("24");
@@ -131,7 +131,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         {
             await page.Locator("#lmxCheckinTab").ClickAsync();
             await page.Locator(".lmx-checkin-switcher button[data-day='17']").ClickAsync();
-            await AnswerAllHabitsAsync(page.Locator(".lmx-checkin-card"));
+            await FillHabitAnswersAsync(page.Locator(".lmx-checkin-card"));
             await page.Locator(".lmx-checkin-card button[type='submit']").ClickAsync();
         }
         async Task SubmitTimeZone()

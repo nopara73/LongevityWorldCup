@@ -5,7 +5,7 @@ using Xunit;
 namespace LongevityWorldCup.Tests;
 
 [Collection(BrowserTestCollections.WorkloadA)]
-public sealed partial class DocumentationTimelineBrowserTests(
+public sealed class DocumentationTimelineBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
@@ -28,7 +28,6 @@ public sealed partial class DocumentationTimelineBrowserTests(
             BaseURL = App.BaseAddress.ToString(),
             ViewportSize = new ViewportSize { Width = width, Height = 900 },
             ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
-            // Geometry is checked in its final reading state; motion has separate coverage.
             ReducedMotion = ReducedMotion.Reduce
         });
         // The page's screenshots are hosted on GitHub; keep the test hermetic.
@@ -58,6 +57,12 @@ public sealed partial class DocumentationTimelineBrowserTests(
                     if (!heading.id) issues.push(`${name}: lost its id`);
                     if (!dateBox.width || !titleBox.width) issues.push(`${name}: date or title hidden`);
                     if (dateBox.bottom > titleBox.top + 1) issues.push(`${name}: date is not above the title`);
+                    const share = entry.querySelector('.documentation-share');
+                    const box = share?.getBoundingClientRect();
+                    if (!box || box.width < 44 || box.height < 44 || box.left <= dateBox.right ||
+                        box.top < heading.getBoundingClientRect().top - 1 || box.bottom > titleBox.top ||
+                        share.dataset.shareUrl !== '/history#' + encodeURIComponent(heading.id))
+                        issues.push(`${name}: Share must have its own space beside the date and link to this entry`);
                     // The marker sits on the rail, level with the date.
                     const marker = getComputedStyle(entry, '::before');
                     const entryBox = entry.getBoundingClientRect();
@@ -68,9 +73,7 @@ public sealed partial class DocumentationTimelineBrowserTests(
                     if (markerCenterY < dateBox.top - 2 || markerCenterY > dateBox.bottom + 2) issues.push(`${name}: marker is not level with the date`);
                     const hollow = marker.backgroundColor !== marker.borderTopColor;
                     const announced = /announced/i.test(date.textContent);
-                    const waiting = rail.hasAttribute('data-live') && !entry.classList.contains('is-passed');
-                    if (hollow !== (announced || waiting)) issues.push(`${name}: marker fill does not match its reading state`);
-                    if (rail.hasAttribute('data-live') && (marker.borderTopStyle === 'dashed') !== announced)
+                    if (hollow !== announced || (marker.borderTopStyle === 'dashed') !== announced)
                         issues.push(`${name}: announced marker does not match`);
                     const link = document.querySelector(`.documentation-nav a[href="#${CSS.escape(heading.id)}"]`);
                     if (!link) issues.push(`${name}: contents link missing`);
@@ -82,6 +85,34 @@ public sealed partial class DocumentationTimelineBrowserTests(
             """);
         Assert.True(problems.Length == 0, $"{width}px / {textPercent}% / {(dark ? "dark" : "light")}: {string.Join(", ", problems)}");
     }
+
+    [Fact]
+    public async Task HistoryTimeline_PrintsTheSameDatesAndMarkersWithOrWithoutScripts()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/history");
+        await page.Locator(".documentation-timeline-entry").Nth(4).ScrollIntoViewIfNeededAsync();
+        await page.EmulateMediaAsync(new() { Media = Media.Print });
+        Assert.Empty(await page.Locator(".documentation-timeline > :not(.documentation-timeline-entry)").EvaluateAllAsync<string[]>(
+            "els=>els.filter(e=>getComputedStyle(e).display!=='none').map(e=>e.className)"));
+        await using var staticContext = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new() { JavaScriptEnabled = false });
+        var staticPage = await staticContext.NewPageAsync();
+        await staticPage.GotoAsync("/history");
+        Assert.Equal(await page.Locator(".documentation-timeline-entry h3").AllTextContentsAsync(), await staticPage.Locator(".documentation-timeline-entry h3").AllTextContentsAsync());
+        await staticPage.EmulateMediaAsync(new() { Media = Media.Print });
+        Assert.Equal(await TimelinePrintStylesAsync(staticPage), await TimelinePrintStylesAsync(page));
+    }
+
+    private static Task<string[]> TimelinePrintStylesAsync(IPage page) => page.Locator(".documentation-timeline-entry").EvaluateAllAsync<string[]>("""
+        entries => entries.map(entry => {
+            const marker = getComputedStyle(entry,'::before');
+            const heading = getComputedStyle(entry.querySelector('h3'));
+            const date = getComputedStyle(entry.querySelector('.documentation-timeline-date'));
+            return JSON.stringify({scale:marker.scale,shadow:marker.boxShadow,marker:marker.backgroundColor,
+                opacity:heading.opacity,dateBackground:date.backgroundColor,dateColor:date.color,dateBorder:date.borderTopStyle});
+        })
+        """);
 
     [Fact]
     public async Task FinalStandings_FollowLateLayoutChangesUntilTheReaderTakesOver()

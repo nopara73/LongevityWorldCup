@@ -46,11 +46,6 @@
     transition: translate 220ms var(--lwc-ease-exit, ease-in), opacity 160ms ease, visibility 0s linear 220ms;
 }
 
-/* What else is held under the header moves below the dock. */
-:root .lb-rail {
-    top: calc(var(--site-sticky-height, 52px) + 88px + var(--lb-dock-height, 0px));
-}
-
 .leaderboard-selection-summary button {
     scroll-margin-block: calc(var(--lb-result-clearance, 0px) + 8px) 8px;
 }

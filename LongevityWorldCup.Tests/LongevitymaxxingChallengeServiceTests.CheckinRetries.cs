@@ -19,8 +19,8 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var now = DateTimeOffset.Parse("2026-06-20T08:00:00Z");
         var request = new LongevitymaxxingCheckInRequest(access, 12, 2, 2, 2, 2, "Original note.", Guid.NewGuid().ToString());
         Assert.False(fixture.Service.HasSubmittedCheckIn(access, request.SubmissionId!));
-        using var first = CreatePngStream();
-        using var second = CreatePngStream(8, 8);
+        using var first = CreateNotePhotoStream();
+        using var second = CreateNotePhotoStream(16);
         var initial = await fixture.Service.SubmitCheckInAsync(request, [CreatePngFormFile(first), CreatePngFormFile(second)], now);
         var initialUrls = Assert.Single(initial.Notes).Images.Select(image => image.Url).ToArray();
         fixture.Service.SubmitCheckIn(request with { Note = "A later edit.", SubmissionId = Guid.NewGuid().ToString() }, now.AddMinutes(1));
@@ -28,8 +28,8 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         Assert.True(restarted.HasSubmittedCheckIn(access, request.SubmissionId!));
         Assert.Equal(initialUrls.Select(url => Path.GetFileName(new Uri($"https://example.test{url}").AbsolutePath)),
             restarted.GetSubmittedCheckInPhotoNames(access, request.SubmissionId!));
-        using var retryFirst = CreatePngStream();
-        using var retrySecond = CreatePngStream(8, 8);
+        using var retryFirst = CreateNotePhotoStream();
+        using var retrySecond = CreateNotePhotoStream(16);
         var replay = await restarted.SubmitCheckInAsync(request, [CreatePngFormFile(retryFirst), CreatePngFormFile(retrySecond)], now.AddMinutes(2));
         var note = Assert.Single(replay.Notes);
         Assert.Equal("A later edit.", note.Note);
@@ -45,10 +45,10 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var now = DateTimeOffset.Parse("2026-06-29T08:00:00Z");
         var day = fixture.Service.GetParticipantState(access, now).EligibleDays.MinBy(day => day.ChallengeDay)!;
         var request = new LongevitymaxxingCheckInRequest(access, day.ChallengeDay, 2, 2, 2, 2, "Catch-up note.", Guid.NewGuid().ToString());
-        using var image = CreatePngStream();
+        using var image = CreateNotePhotoStream();
         var saved = await fixture.Service.SubmitCheckInAsync(request, [CreatePngFormFile(image)], now);
         Assert.DoesNotContain(saved.EligibleDays, candidate => candidate.ChallengeDay == day.ChallengeDay);
-        using var retry = CreatePngStream();
+        using var retry = CreateNotePhotoStream();
         var replay = await fixture.Service.SubmitCheckInAsync(request, [CreatePngFormFile(retry)], now.AddMinutes(1));
         Assert.Single(Assert.Single(replay.Notes).Images);
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.SubmitCheckInAsync(request with { SubmissionId = Guid.NewGuid().ToString() }, [], now.AddMinutes(1)));
@@ -62,12 +62,12 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var otherAccess = await fixture.ConfirmParticipantAsync("other-retry@example.com", "Other Riley");
         var now = DateTimeOffset.Parse("2026-06-20T08:00:00Z");
         var request = new LongevitymaxxingCheckInRequest(access, 12, 2, 2, 2, 2, "Original.", Guid.NewGuid().ToString());
-        using var image = CreatePngStream();
+        using var image = CreateNotePhotoStream();
         await fixture.Service.SubmitCheckInAsync(request, [CreatePngFormFile(image)], now);
         Assert.False(fixture.Service.HasSubmittedCheckIn(otherAccess, request.SubmissionId!));
         Assert.Throws<UnauthorizedAccessException>(() => fixture.Service.HasSubmittedCheckIn("invalid-token", request.SubmissionId!));
         Assert.Throws<InvalidOperationException>(() => fixture.Service.HasSubmittedCheckIn(access, "invalid-id"));
-        using var changed = CreatePngStream(8, 8);
+        using var changed = CreateNotePhotoStream(16);
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.SubmitCheckInAsync(request, [CreatePngFormFile(changed)], now));
         Assert.Throws<InvalidOperationException>(() => fixture.Service.SubmitCheckIn(request with { Note = "Changed." }, now));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Service.SubmitCheckInAsync(request with { AccessToken = "invalid-token" }, [], now));
@@ -85,7 +85,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var request = new LongevitymaxxingCheckInRequest(access, 12, 2, 2, 2, 2, "One upload.", Guid.NewGuid().ToString());
         using var processingGate = new Barrier(2);
         var results = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(async () => {
-            using var image = CreatePngStream(1000, 1000);
+            using var image = CreateNotePhotoStream();
             return await fixture.Service.SubmitCheckInAsync(request, [new PairedUpload(CreatePngFormFile(image), processingGate)], now);
         })));
         Assert.All(results, result => Assert.Single(Assert.Single(result.Notes).Images));
@@ -100,12 +100,15 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         using var fixture = TestChallengeFixture.Create();
         var access = await fixture.ConfirmParticipantAsync("capacity-retry@example.com", "Capacity Riley");
         var now = DateTimeOffset.Parse("2026-06-20T08:00:00Z");
+        using var processingGate = new Barrier(2);
         var outcomes = await Task.WhenAll(Enumerable.Range(0, 2).Select(index => Task.Run(async () => {
-            using var first = CreatePngStream(800, 800);
-            using var second = CreatePngStream(600, 600);
-            using var third = CreatePngStream(400, 400);
+            using var first = CreateNotePhotoStream();
+            using var second = CreateNotePhotoStream(12);
+            using var third = CreateNotePhotoStream(16);
             try {
-                await fixture.Service.SubmitCheckInAsync(new(access, 12, 2, 2, 2, 2, $"Batch {index}.", Guid.NewGuid().ToString()), [CreatePngFormFile(first), CreatePngFormFile(second), CreatePngFormFile(third)], now);
+                await fixture.Service.SubmitCheckInAsync(
+                    new(access, 12, 2, 2, 2, 2, $"Batch {index}.", Guid.NewGuid().ToString()),
+                    [new PairedUpload(CreatePngFormFile(first), processingGate), CreatePngFormFile(second), CreatePngFormFile(third)], now);
                 return true;
             } catch (InvalidOperationException ex) {
                 Assert.Contains("up to 4 photos", ex.Message);
@@ -124,17 +127,17 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var access = await fixture.ConfirmParticipantAsync("failed-batch@example.com", "Batch Riley");
         var now = DateTimeOffset.Parse("2026-06-20T08:00:00Z");
         var request = new LongevitymaxxingCheckInRequest(access, 12, 2, 2, 2, 2, "Original.", Guid.NewGuid().ToString());
-        using var original = CreatePngStream();
+        using var original = CreateNotePhotoStream();
         await fixture.Service.SubmitCheckInAsync(request, [CreatePngFormFile(original)], now);
         var originalPath = Assert.Single(Directory.GetFiles(PhotoDirectory(fixture)));
         var originalBytes = await File.ReadAllBytesAsync(originalPath);
         var nextRequest = request with { SubmissionId = Guid.NewGuid().ToString(), Note = "Next batch." };
-        using var next = CreatePngStream(8, 8);
+        using var next = CreateNotePhotoStream(16);
         using var invalid = new MemoryStream([1, 2, 3]);
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.SubmitCheckInAsync(nextRequest, [CreatePngFormFile(next), new FormFile(invalid, 0, invalid.Length, "notePhotos", "invalid.png")], now));
         Assert.Equal(originalBytes, await File.ReadAllBytesAsync(originalPath));
         Assert.Single(Directory.GetFiles(PhotoDirectory(fixture)));
-        using var retry = CreatePngStream(8, 8);
+        using var retry = CreateNotePhotoStream(16);
         var saved = await fixture.Service.SubmitCheckInAsync(nextRequest, [CreatePngFormFile(retry)], now);
         Assert.Equal(2, Assert.Single(saved.Notes).Images.Count);
     }
@@ -165,8 +168,8 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
             using var form = new MultipartFormDataContent {
                 { new StringContent(access), "accessToken" }, { new StringContent(submissionId), "submissionId" },
                 { new StringContent(day.ToString()), "challengeDay" }, { new StringContent(note.Replace("\n", "\r\n")), "note" },
-                { new StreamContent(CreatePngStream()), "notePhotos", "walk.png" },
-                { new StreamContent(CreatePngStream(8, 8)), "notePhotos", "lunch.png" }
+                { new StreamContent(CreateNotePhotoStream()), "notePhotos", "walk.png" },
+                { new StreamContent(CreateNotePhotoStream(16)), "notePhotos", "lunch.png" }
             };
             foreach (var habit in new[] { "sleep", "exercise", "nutrition", "vices" }) form.Add(new StringContent("2"), habit);
             using var response = await client.PostAsync("/api/longevitymaxxing/check-in", form);
@@ -187,7 +190,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         using var replacement = new MultipartFormDataContent {
             { new StringContent(access), "accessToken" }, { new StringContent(day.ToString()), "challengeDay" },
             { new StringContent("Controller upload."), "note" }, { new StringContent(removed), "removedPhotoNames" },
-            { new StreamContent(CreatePngStream()), "notePhotos", "replacement.png" }
+            { new StreamContent(CreateNotePhotoStream()), "notePhotos", "replacement.png" }
         };
         foreach (var habit in new[] { "sleep", "exercise", "nutrition", "vices" }) replacement.Add(new StringContent("2"), habit);
         using var replaced = await client.PostAsync("/api/longevitymaxxing/check-in", replacement);

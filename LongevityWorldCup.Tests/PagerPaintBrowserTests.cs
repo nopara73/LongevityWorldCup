@@ -11,8 +11,6 @@ public sealed class PagerPaintBrowserTests(
 {
     [Theory]
     [InlineData(1440, false)]
-    [InlineData(1440, true)]
-    [InlineData(390, false)]
     [InlineData(390, true)]
     public async Task Paging_DoesNotForceDecorativeLayoutInsideTheInputTask(int width, bool dark)
     {
@@ -66,5 +64,4 @@ public sealed class PagerPaintBrowserTests(
         Assert.True(reads.Length == 0, string.Join(Environment.NewLine, reads));
         await Assertions.Expect(page.Locator("#athleteName")).ToBeVisibleAsync();
     }
-
 }

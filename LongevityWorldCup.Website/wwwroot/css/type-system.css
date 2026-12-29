@@ -282,9 +282,8 @@ main :where(:is(
     .rank,
     .age-reduction,
     .podium-score,
-    .is-counting,
     [data-lwc-number],
-    [data-bioage-result-visual],
+    #animatedAge,
     .traffic-metric strong,
     .traffic-outcome strong,
     .lwc-merch-item-price,
@@ -299,7 +298,7 @@ main :where(:is(
 }
 
 /* Big standalone figures tighten like headings. */
-main :where(:is(.podium-score .age-reduction, [data-bioage-result-visual])) {
+main :where(:is(.podium-score .age-reduction, #animatedAge)) {
     letter-spacing: -0.015em;
 }
 

@@ -413,7 +413,7 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
         _ when page.Reference => ReferencePage.Style,
         _ => string.Empty
     };
-    // Pages with a dated timeline load the living-timeline layer.
+    // Dated entries support grouped screenshots and links to season standings.
     var hasTimeline = documentHtml.Contains("class=\"documentation-timeline\"", StringComparison.Ordinal);
     var timelineStyle = hasTimeline ? "\n    <link rel=\"stylesheet\" href=\"{{ASSET_HISTORY_TIMELINE_CSS}}\">" : string.Empty;
     // Drawn diagrams bring their own look and motion.
@@ -1102,6 +1102,7 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
         }
 
         .documentation-timeline-entry.is-announced::before {
+            border-style: dashed;
             background: var(--lwc-surface, #ffffff);
         }
 
@@ -1249,19 +1250,6 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
 
             .documentation-nav:is(.is-enhanced, .documentation-js *).is-open .documentation-nav-toggle {
                 border-radius: calc(var(--lwc-radius-lg, 8px) - 1px) calc(var(--lwc-radius-lg, 8px) - 1px) 0 0;
-            }
-
-            .documentation-nav:is(.is-enhanced, .documentation-js *) .documentation-nav-toggle::after {
-                content: "";
-                position: absolute;
-                right: 0;
-                bottom: 0;
-                left: 0;
-                height: 3px;
-                background: var(--lwc-accent, var(--primary-color));
-                transform: scaleX(var(--documentation-progress, 0));
-                transform-origin: left center;
-                pointer-events: none;
             }
 
             .documentation-nav-current {

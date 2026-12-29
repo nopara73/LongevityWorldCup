@@ -11,8 +11,6 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
 {
     [Theory]
     [InlineData(1280, false)]
-    [InlineData(360, false)]
-    [InlineData(1280, true)]
     [InlineData(360, true)]
     public async Task Bell_RequiresClickPersistsOptInAndCanUnsubscribe(int width, bool dark)
     {

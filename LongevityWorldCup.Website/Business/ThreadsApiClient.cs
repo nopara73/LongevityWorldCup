@@ -12,6 +12,7 @@ public class ThreadsApiClient
     private const int MaxTextLength = 500;
     private const int MaxContainerAttempts = 2;
     private const int ContainerCreationRetryDelayMs = 1000;
+    private static readonly TimeSpan ContainerProcessingDelay = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ProactiveRefreshWindow = TimeSpan.FromDays(14);
     private static readonly TimeSpan UnknownExpiryRefreshRetryInterval = TimeSpan.FromHours(20);
     private static readonly int[] ContainerReadyPollDelaysMs = [1000, 2000, 3000, 5000, 5000, 10000, 10000, 15000];
@@ -20,15 +21,20 @@ public class ThreadsApiClient
     private readonly HttpClient _http;
     private readonly Config _config;
     private readonly ILogger<ThreadsApiClient> _log;
+    private readonly Func<TimeSpan, Task> _delay;
     private readonly object _tokenLock = new();
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private string? _accessToken;
 
     public ThreadsApiClient(HttpClient http, Config config, ILogger<ThreadsApiClient> log)
+        : this(http, config, log, Task.Delay) { }
+
+    internal ThreadsApiClient(HttpClient http, Config config, ILogger<ThreadsApiClient> log, Func<TimeSpan, Task> delay)
     {
         _http = http;
         _config = config;
         _log = log;
+        _delay = delay;
         _accessToken = config.ThreadsAccessToken;
     }
 
@@ -160,17 +166,19 @@ public class ThreadsApiClient
                         creation.StatusCode,
                         creation.FailureKind,
                         ContainerCreationRetryDelayMs);
-                    await Task.Delay(ContainerCreationRetryDelayMs);
+                    await _delay(TimeSpan.FromMilliseconds(ContainerCreationRetryDelayMs));
                     continue;
                 }
 
                 if (creation.StatusCode.HasValue)
                 {
                     _log.LogError(
-                        "Threads {PostKind} container creation failed: {StatusCode} ({FailureKind})",
+                        "Threads {PostKind} container creation failed: {StatusCode} ({FailureKind}, Meta code {GraphCode}, subcode {GraphSubcode})",
                         postKind,
                         creation.StatusCode,
-                        creation.FailureKind);
+                        creation.FailureKind,
+                        creation.GraphCode,
+                        creation.GraphSubcode);
                 }
 
                 return null;
@@ -208,11 +216,13 @@ public class ThreadsApiClient
             if (publish.StatusCode.HasValue)
             {
                 _log.LogError(
-                    "Threads {PostKind} publish failed for creationId {CreationId}: {StatusCode} ({FailureKind})",
+                    "Threads {PostKind} publish failed for creationId {CreationId}: {StatusCode} ({FailureKind}, Meta code {GraphCode}, subcode {GraphSubcode})",
                     postKind,
                     creation.Id,
                     publish.StatusCode,
-                    publish.FailureKind);
+                    publish.FailureKind,
+                    publish.GraphCode,
+                    publish.GraphSubcode);
             }
 
             return null;
@@ -238,7 +248,10 @@ public class ThreadsApiClient
         using var response = await _http.SendAsync(request);
         var json = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode)
-            return new(null, ClassifyThreadsFailure(response.StatusCode, json), response.StatusCode);
+        {
+            var error = ParseThreadsGraphError(json);
+            return new(null, ClassifyThreadsFailure(response.StatusCode, json, error), response.StatusCode, error.Code, error.Subcode);
+        }
 
         try
         {
@@ -257,6 +270,9 @@ public class ThreadsApiClient
 
     private async Task<ContainerResult> PublishCreatedContainerAsync(string creationId, string token)
     {
+        // Meta recommends allowing 30 seconds for processing before publishing a new container.
+        // https://developers.facebook.com/documentation/threads/posts#single-thread-posts
+        await _delay(ContainerProcessingDelay);
         var ready = await WaitForContainerReadyAsync(creationId, token);
         if (!ready.IsReady)
         {
@@ -287,7 +303,7 @@ public class ThreadsApiClient
                     publish.StatusCode,
                     publish.FailureKind,
                     delayMs);
-                await Task.Delay(delayMs);
+                await _delay(TimeSpan.FromMilliseconds(delayMs));
                 continue;
             }
 
@@ -335,7 +351,7 @@ public class ThreadsApiClient
                 creationId,
                 status.Status,
                 delayMs);
-            await Task.Delay(delayMs);
+            await _delay(TimeSpan.FromMilliseconds(delayMs));
         }
 
         return (false, false, false);
@@ -493,9 +509,11 @@ public class ThreadsApiClient
                responseBody.Contains("Session has expired", StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static ThreadsFailureKind ClassifyThreadsFailure(HttpStatusCode statusCode, string? responseBody)
+    internal static ThreadsFailureKind ClassifyThreadsFailure(HttpStatusCode statusCode, string? responseBody) =>
+        ClassifyThreadsFailure(statusCode, responseBody, ParseThreadsGraphError(responseBody));
+
+    private static ThreadsFailureKind ClassifyThreadsFailure(HttpStatusCode statusCode, string? responseBody, ThreadsGraphError error)
     {
-        var error = ParseThreadsGraphError(responseBody);
         // Meta uses code 190 for both expired tokens and checkpoints. A refresh cannot clear a checkpoint.
         if (error.Code == 190 && error.Message?.Contains("complete a checkpoint", StringComparison.OrdinalIgnoreCase) == true)
             return ThreadsFailureKind.Permanent;
@@ -593,11 +611,13 @@ public class ThreadsApiClient
         return value.UtcDateTime.ToString("O");
     }
 
-    // Raw provider responses can echo access tokens. Only carry the information needed for retries.
+    // Raw provider responses can echo access tokens. Retain only numeric diagnostics.
     private readonly record struct ContainerResult(
         string? Id,
         ThreadsFailureKind FailureKind = ThreadsFailureKind.None,
-        HttpStatusCode? StatusCode = null);
+        HttpStatusCode? StatusCode = null,
+        int? GraphCode = null,
+        int? GraphSubcode = null);
 
     private readonly record struct ThreadsGraphError(
         int? Code,

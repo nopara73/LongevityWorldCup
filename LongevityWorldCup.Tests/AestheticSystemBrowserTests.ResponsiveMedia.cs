@@ -165,21 +165,42 @@ public sealed class AestheticResponsiveMediaBrowserTests(
         }
     }
 
+    // CI schedules methods, so separate the slow probes while keeping the same
+    // inventory, browser collection and checks on both sides of every boundary.
     [Fact]
-    public async Task ResponsiveContainerInventory_MatchesAtAndCrossesEveryDeclaredContainerBoundary()
+    public Task ResponsiveContainerInventory_OrdersAndPodium() => CheckContainersAsync(ContainerArea.Ordering);
+
+    [Fact]
+    public Task ResponsiveContainerInventory_ControlsAndFilters() => CheckContainersAsync(ContainerArea.Controls);
+
+    [Fact]
+    public Task ResponsiveContainerInventory_LeaderboardAndProfiles() => CheckContainersAsync(ContainerArea.Leaderboard);
+
+    [Fact]
+    public Task ResponsiveContainerInventory_CalculatorsAndApplication() => CheckContainersAsync(ContainerArea.Application);
+
+    [Fact]
+    public Task ResponsiveContainerInventory_PlayAndChallenge() => CheckContainersAsync(ContainerArea.Play);
+
+    [Fact]
+    public Task ResponsiveContainerInventory_RemainingSitePages() => CheckContainersAsync(ContainerArea.Site);
+
+    private async Task CheckContainersAsync(ContainerArea area)
     {
         var containerInventory = GetResponsiveContainerInventory();
-        Assert.NotEmpty(containerInventory);
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 1280, Height = 800 }
         });
         var page = await context.NewPageAsync();
+        // Profile probes read sessionStorage before navigating. Establish the
+        // app origin even when the profile is the first source in this group.
+        await page.GotoAsync("/health");
         // Ordering probes finish at a phone viewport. Run them first so the
         // next component must restore its own baseline on every platform.
         var orderingFirst = containerInventory.OrderBy(condition =>
             condition.Source == "css/leaderboard-ordering.css" ? 0 : 1).ToArray();
-        await AssertResponsiveContainerBoundariesAsync(page, orderingFirst, App);
+        await AssertResponsiveContainerBoundariesAsync(page, orderingFirst, App, area);
     }
 
     private sealed class ResponsiveLayoutProbeResult

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Microsoft.Playwright;
 using Xunit;
@@ -145,13 +146,13 @@ public sealed class ProofReaderRecoveryBrowserTests(
     {
         await using var context = await CreateContextAsync(width, dark);
         var failSecond = true;
-        var secondRequests = new List<string>();
+        var secondRequests = new ConcurrentQueue<string>();
         await context.RouteAsync("**/proof-reader-test/**", async route =>
         {
             if (route.Request.Url.Contains("page-2"))
             {
-                secondRequests.Add(route.Request.Url);
-                if (failSecond)
+                secondRequests.Enqueue(route.Request.Url);
+                if (Volatile.Read(ref failSecond))
                 {
                     await FailImageAsync(route);
                     return;
@@ -186,12 +187,14 @@ public sealed class ProofReaderRecoveryBrowserTests(
         Assert.InRange(panelBox.Y, 60, toolbarBox.Y - panelBox.Height);
         Assert.True(await viewer.Locator(".lwc-viewer-feedback").EvaluateAsync<bool>("e=>e.scrollHeight<=e.clientHeight+1 && e.scrollWidth<=e.clientWidth+1"));
 
-        failSecond = false;
+        Volatile.Write(ref failSecond, false);
         var attemptsBeforeRetry = secondRequests.Count;
         await retry.ClickAsync();
         await ExpectStateAsync(viewer, "ready");
-        Assert.True(secondRequests.Count > attemptsBeforeRetry);
-        Assert.All(secondRequests, url => Assert.Equal(SecondProof, new Uri(url).PathAndQuery));
+        // The gallery can still request the image after the viewer is ready.
+        var attempts = secondRequests.ToArray();
+        Assert.True(attempts.Length > attemptsBeforeRetry);
+        Assert.All(attempts, url => Assert.Equal(SecondProof, new Uri(url).PathAndQuery));
         await Assertions.Expect(viewer.Locator(".lwc-viewer-position")).ToHaveTextAsync("Proof 2 of 3");
         await Assertions.Expect(viewer.Locator(".lwc-viewer-zoom-status")).ToHaveTextAsync("300%");
         await Assertions.Expect(viewer.Locator(".lwc-viewer-stage")).ToBeFocusedAsync();

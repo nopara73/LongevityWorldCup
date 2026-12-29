@@ -22,14 +22,14 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         fixture.Service.SubmitDiscussionReply(new(access, state.Participant.Id, 12, original, replyId), now);
 
         var formOriginal = original.Replace("\n", "\r\n");
-        using var walk = CreatePngStream();
+        using var walk = CreateNotePhotoStream();
         var updated = await fixture.Service.EditDiscussionPostWithPhotosAsync(
             new(access, 12, formOriginal, "After lunch.\r\nWalked home."),
             [CreatePngFormFile(walk)], [Guid.NewGuid().ToString()], now);
         Assert.Equal("After lunch.\nWalked home.", updated.UpdatedDiscussionThread!.Note);
 
         var caption = "Walk.\n" + new string('x', 140);
-        using var lunch = CreatePngStream();
+        using var lunch = CreateNotePhotoStream();
         var reply = await fixture.Service.EditDiscussionReplyWithPhotosAsync(
             new(access, replyId, caption.Replace("\n", "\r\n"), OriginalBody: formOriginal),
             [CreatePngFormFile(lunch)], [Guid.NewGuid().ToString()], now);
@@ -53,7 +53,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var post = welcome ? state.Public.SystemDiscussionPosts.Single(item => item.ParticipantId == participant).Id : null;
         var request = new LongevitymaxxingDiscussionReplyRequest(replier, participant, 12, "", Guid.NewGuid().ToString("N"), post);
         using var first = CreatePngStream(1800, 900);
-        using var second = CreatePngStream(8, 8);
+        using var second = CreateNotePhotoStream(16);
         await fixture.Service.SubmitDiscussionReplyWithPhotosAsync(request, [CreatePngFormFile(first), CreatePngFormFile(second)], now);
         var thread = fixture.Service.GetDiscussionThread(participant, 12, post);
         var reply = Assert.Single(thread.Note?.Replies ?? thread.SystemPost!.Replies);
@@ -67,7 +67,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var restarted = new LongevitymaxxingChallengeService(fixture.Db, fixture.Config, fixture.Http, fixture.Environment, fixture.Email,
             NullLogger<LongevitymaxxingChallengeService>.Instance, fixture.Athletes, fixture.Statistics);
         using var retryFirst = CreatePngStream(1800, 900);
-        using var retrySecond = CreatePngStream(8, 8);
+        using var retrySecond = CreateNotePhotoStream(16);
         await restarted.SubmitDiscussionReplyWithPhotosAsync(request, [CreatePngFormFile(retryFirst), CreatePngFormFile(retrySecond)], now.AddMinutes(1));
         Assert.Equal(2, Directory.GetFiles(PhotoDirectory(fixture)).Length);
         Assert.Equal(1, CountContextNotifications(fixture, request.ReplyId));
@@ -97,22 +97,22 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var token = await fixture.ConfirmParticipantAsync("photos@example.com", "Photo Author");
         var now = DateTimeOffset.Parse("2026-06-20T08:00:00Z");
         var request = new LongevitymaxxingCheckInRequest(token, 12, 1, 2, 2, 2, "Saved remarks.");
-        using var png = CreatePngStream();
+        using var png = CreateNotePhotoStream();
         var state = await fixture.Service.SubmitCheckInAsync(request, Enumerable.Range(0, 4).Select(_ => CreatePngFormFile(png)).ToList(), now);
         var photos = Assert.Single(state.Notes).Images;
         var remove = Path.GetFileName(new Uri($"https://example.test{photos[1].Url}").AbsolutePath);
         var edit = request with { SubmissionId = Guid.NewGuid().ToString(), RemovedPhotoNames = [remove] };
-        using var replacement = CreatePngStream(16, 8);
+        using var replacement = CreateNotePhotoStream(16);
         var saved = await fixture.Service.SubmitCheckInAsync(edit, [CreatePngFormFile(replacement)], now);
         var images = Assert.Single(saved.Notes).Images;
         Assert.Equal(4, images.Count);
         Assert.Equal(photos.Where((_, i) => i != 1), images.Take(3));
         Assert.False(File.Exists(Path.Combine(PhotoDirectory(fixture), remove)));
         Assert.Equal(images, saved.EligibleDays.Single(day => day.ChallengeDay == 12).Existing!.Images);
-        using var retry = CreatePngStream(16, 8);
+        using var retry = CreateNotePhotoStream(16);
         var replay = await fixture.Service.SubmitCheckInAsync(edit, [CreatePngFormFile(retry)], now);
         Assert.Equal(images, Assert.Single(replay.Notes).Images);
-        using var changed = CreatePngStream(16, 8);
+        using var changed = CreateNotePhotoStream(16);
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.SubmitCheckInAsync(
             edit with { RemovedPhotoNames = [] }, [CreatePngFormFile(changed)], now));
         Assert.Equal(4, Directory.GetFiles(PhotoDirectory(fixture)).Length);
@@ -125,7 +125,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var author = await fixture.ConfirmParticipantAsync("author@example.com", "Photo Author");
         var other = await fixture.ConfirmParticipantAsync("other@example.com", "Other Author");
         var now = DateTimeOffset.Parse("2026-06-20T08:00:00Z");
-        using var first = CreatePngStream();
+        using var first = CreateNotePhotoStream();
         var state = await fixture.Service.SubmitCheckInAsync(new(author, 12, 1, 2, 0, 2, "Original."), [CreatePngFormFile(first)], now);
         var owner = state.Participant.Id;
         var photo = Assert.Single(Assert.Single(state.Notes).Images);
@@ -205,7 +205,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var owner = state.Participant.Id;
         var post = welcome ? state.Public.SystemDiscussionPosts.Single(item => item.ParticipantId == owner).Id : null;
         var replyId = Guid.NewGuid().ToString("N");
-        using var png = CreatePngStream();
+        using var png = CreateNotePhotoStream();
         await fixture.Service.SubmitDiscussionReplyWithPhotosAsync(new(access, owner, 12, "", replyId, post),
             Enumerable.Range(0, 4).Select(_ => CreatePngFormFile(png)).ToArray(), now);
         var thread = fixture.Service.GetDiscussionThread(owner, 12, post);
@@ -255,12 +255,12 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         var now = DateTimeOffset.Parse("2026-06-20T08:00:00Z");
         var state = fixture.Service.SubmitCheckIn(new(access, 12, 2, 2, 2, 2, "Opening post."), now);
         var request = new LongevitymaxxingDiscussionReplyRequest(access, state.Participant.Id, 12, "Photo reply.", Guid.NewGuid().ToString("N"));
-        using var original = CreatePngStream();
+        using var original = CreateNotePhotoStream();
         await fixture.Service.SubmitDiscussionReplyWithPhotosAsync(request, [CreatePngFormFile(original)], now);
-        using var different = CreatePngStream(8, 8);
+        using var different = CreateNotePhotoStream(16);
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.SubmitDiscussionReplyWithPhotosAsync(request, [CreatePngFormFile(different)], now));
         Assert.Throws<InvalidOperationException>(() => fixture.Service.SubmitDiscussionReply(request, now));
-        using var valid = CreatePngStream(8, 8);
+        using var valid = CreateNotePhotoStream(16);
         using var invalid = new MemoryStream([1, 2, 3]);
         var failedRequest = request with { ReplyId = Guid.NewGuid().ToString("N") };
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.SubmitDiscussionReplyWithPhotosAsync(failedRequest,
@@ -284,7 +284,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         using var gate = new Barrier(2);
         var states = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
         {
-            using var image = CreatePngStream(100, 100);
+            using var image = CreateNotePhotoStream();
             return await fixture.Service.SubmitDiscussionReplyWithPhotosAsync(request, [new PairedUpload(CreatePngFormFile(image), gate)], now);
         })));
         Assert.All(states, result => Assert.Single(Assert.Single(Assert.Single(result.Notes).Replies).Images));
@@ -300,7 +300,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         await using var factory = new TestWebApplicationFactory(builder =>
             builder.ConfigureTestServices(services => services.AddSingleton(fixture.Service)));
         using var client = factory.CreateClient();
-        using var image = CreatePngStream();
+        using var image = CreateNotePhotoStream();
         var replyId = Guid.NewGuid().ToString("N");
         var postId = state.Public.SystemDiscussionPosts.Single(post => post.ParticipantId == state.Participant.Id).Id;
         using var form = new MultipartFormDataContent
