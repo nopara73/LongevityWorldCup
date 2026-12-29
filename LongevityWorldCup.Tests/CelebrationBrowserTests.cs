@@ -114,6 +114,8 @@ public sealed class CelebrationBrowserTests(PlaywrightBrowserFixture browserFixt
             () => {
                 LwcCelebrate.play(document.querySelector('.application-review-seal'), { once: 'board-update', delay: 100 });
                 document.querySelector('.application-review-trail').dispatchEvent(new Event('scroll'));
+                // The mobile viewport can report its initial size after the review queued the seal.
+                window.dispatchEvent(new Event('resize'));
             }
             """);
         await Assertions.Expect(page.Locator(".lwc-celebration.is-static")).ToHaveCountAsync(1);

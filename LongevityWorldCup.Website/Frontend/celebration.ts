@@ -38,7 +38,13 @@ interface Window {
     const storageKey = "lwc-milestones";
     const memoryKeys = new Set<string>();
     const active = new Set<{ readonly target: Element; readonly stop: () => void }>();
-    const pending = new Set<{ readonly target: Element; readonly key: string | undefined; readonly cancel: () => void }>();
+    const pending = new Set<{
+        readonly target: Element;
+        readonly key: string | undefined;
+        readonly width: number;
+        readonly height: number;
+        readonly cancel: () => void;
+    }>();
     const levels: Record<LwcCelebrationLevel, { readonly duration: number; readonly sparks: number; readonly confetti: number }> = {
         glow: { duration: 900, sparks: 0, confetti: 0 },
         rise: { duration: 1100, sparks: 8, confetti: 0 },
@@ -253,7 +259,7 @@ interface Window {
         let timer = 0;
         let frame = 0;
         const entry = {
-            target, key,
+            target, key, width: innerWidth, height: innerHeight,
             cancel: () => {
                 clearTimeout(timer);
                 cancelAnimationFrame(frame);
@@ -291,7 +297,14 @@ interface Window {
         pending.forEach(entry => { if (scroller.contains(entry.target)) entry.cancel(); });
         active.forEach(entry => { if (scroller.contains(entry.target)) entry.stop(); });
     }, { capture: true, passive: true });
-    window.addEventListener("resize", stopAll, { passive: true });
+    window.addEventListener("resize", () => {
+        // Mobile browsers can deliver the initial viewport resize after a
+        // moment was queued at the new size. Its layer is positioned at start.
+        pending.forEach(entry => {
+            if (entry.width !== innerWidth || entry.height !== innerHeight) entry.cancel();
+        });
+        active.forEach(entry => entry.stop());
+    }, { passive: true });
 
     document.addEventListener("visibilitychange", () => { if (document.hidden) stopAll(); });
     window.addEventListener("pagehide", stopAll);
