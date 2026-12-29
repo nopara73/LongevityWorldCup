@@ -384,9 +384,13 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         var (context, page) = await OpenAsync(390, 844, dark: false);
         await using var _ = context;
         var rail = page.Locator(".lb-rail");
+        // Keep both scrolls inside the rail's 1.6s visibility window on busy runners.
+        await PauseBrowserClockAsync(page);
         await page.EvaluateAsync("scrollTo({top:3000, behavior:'instant'})");
+        await page.Clock.RunForAsync(300);
         await page.WaitForFunctionAsync(DockedToolsAndHeadsAreStacked, true);
         await page.WaitForFunctionAsync("() => !document.querySelector('.lb-rail').inert");
+        await page.Clock.ResumeAsync();
         var rewrites = await page.EvaluateAsync<int>("""
             async () => {
                 const thumb = document.querySelector('.lb-rail-thumb');
@@ -412,7 +416,9 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
             """);
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         Assert.True(await rail.EvaluateAsync<bool>("e => e.inert"));
+        await PauseBrowserClockAsync(page);
         await page.EvaluateAsync("scrollBy({top:110, behavior:'instant'})");
+        await page.Clock.RunForAsync(300);
         await page.WaitForFunctionAsync("() => !document.querySelector('.lb-rail').inert");
     }
 

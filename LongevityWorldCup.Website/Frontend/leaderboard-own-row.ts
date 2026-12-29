@@ -192,6 +192,9 @@
     // it there when it comes before. Judged for the target, since a jump
     // across that place changes the held edge.
     window.LwcOwnRow = {
+        slotTop(row) {
+            return holds && marked.includes(row) ? slotTop(row) : null;
+        },
         clearance(target, edge = "top") {
             const row = holds ? marked.find(shown) : undefined;
             const destination = target.closest("tr");
@@ -216,6 +219,13 @@
         if (event.persisted) void resolve();
     });
     if (holds) {
+        // The dock can move the sticky headings without scrolling or resizing the window.
+        const head = table.tHead;
+        if (head) {
+            const refresh = () => { if (marked.length) queue(); };
+            new MutationObserver(refresh).observe(head, { attributes: true, attributeFilter: ["style", "class"] });
+            if (typeof ResizeObserver === "function") new ResizeObserver(refresh).observe(head);
+        }
         window.addEventListener("scroll", () => { if (marked.length) queue(); }, { passive: true });
         window.addEventListener("resize", () => { if (marked.length) queue(); }, { passive: true });
     }

@@ -425,11 +425,15 @@ function initializeLeaderboardFeel(): void {
     // A newly visible name above the destination can wrap after the jump.
     // Correct only that landing, and never pull a user back after they scroll.
     let landing: { row: HTMLTableRowElement; y: number; offset: number } | null = null;
+    function rowTop(row: HTMLTableRowElement): number {
+        return window.LwcOwnRow?.slotTop(row) ?? row.getBoundingClientRect().top;
+    }
+
     function alignLanding(): void {
         const target = landing;
         landing = null;
         if (!target || Math.abs(window.scrollY - target.y) > 1 || !target.row.isConnected) return;
-        const delta = target.row.getBoundingClientRect().top - target.offset;
+        const delta = rowTop(target.row) - target.offset;
         if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
     }
 
@@ -441,7 +445,7 @@ function initializeLeaderboardFeel(): void {
         if (scrubbing) scrubIndex = Math.max(0, Math.min(railRows.length - 1, index));
         const offset = stickyTop() + head.getBoundingClientRect().height + (index === 0 ? 0 : 4)
             + (window.LwcOwnRow?.clearance(row) ?? 0);
-        const y = row.getBoundingClientRect().top + window.scrollY - offset;
+        const y = rowTop(row) + window.scrollY - offset;
         const animate = smooth && moving();
         landing = board!.classList.contains("leaderboard--ordered") ? { row, y, offset } : null;
         if (landing && animate) window.addEventListener("scrollend", alignLanding, { once: true });
