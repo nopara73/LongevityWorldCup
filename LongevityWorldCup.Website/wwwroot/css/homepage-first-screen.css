@@ -228,20 +228,6 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
             radial-gradient(ellipse 42% 78% at 50% 0, var(--lwc-surface-accent), transparent 100%),
             var(--lwc-surface);
     }
-
-    @container podium (max-width: 32em) {
-        html body main.homepage-main .podium-item {
-            margin: 0;
-            border: 0;
-            border-radius: 0;
-            background: transparent;
-            box-shadow: none;
-        }
-
-        html body main.homepage-main .podium-item:not(:last-child) {
-            border-bottom: 1px solid var(--lwc-border);
-        }
-    }
 }
 
 html body main.homepage-main .podium-score .age-reduction {

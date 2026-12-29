@@ -2654,6 +2654,7 @@ public sealed class AestheticSystemBrowserTests(
                             const portrait = row.querySelector('.portrait-wrapper').getBoundingClientRect();
                             applied = identity.top >= portrait.bottom - 1;
                         } else if (arg.Value === 32) applied = Math.abs(probe.querySelector('.podium-item.first').getBoundingClientRect().width - probe.getBoundingClientRect().width) <= 2;
+                        else if (arg.Name === 'podium' && arg.Value === 22) applied = getComputedStyle(probe.querySelector('.podium-item.second .podium-score')).display === 'flex';
                         else {
                             const card = probe.querySelector('.podium-item.first');
                             applied = card.querySelector('.name-row').getBoundingClientRect().top >= card.querySelector('.podium-portrait').getBoundingClientRect().bottom - 1;

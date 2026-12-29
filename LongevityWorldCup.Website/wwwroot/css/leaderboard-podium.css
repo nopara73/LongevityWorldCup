@@ -253,6 +253,9 @@ html body main .podium .podium-item.first img.podium-portrait{
  }
  .podium-score .age-reduction{ display:block; color:var(--lwc-accent); font-size:1.5rem; text-align:center; font-variant-numeric:tabular-nums; letter-spacing:-.025em; }
  .podium-item.first .podium-score .age-reduction{ font-size:1.9rem; }
+ @container podium (width > 32em) {
+     .podium-item.first .podium-score .age-reduction{ font-size:min(1.9rem, 4.8cqi); }
+ }
 
  html body main.homepage-main .podium-item{ max-width:none; }
 
@@ -293,6 +296,19 @@ html body main .podium .podium-item.first img.podium-portrait{
          .podium-item .podium-rank{ top:calc(var(--lwc-space-3) + var(--podium-portrait-size) - 18px); }
          .podium-item:is(.first, .second, .third) > .podium-item-lower{
              min-height:0; margin:auto calc(-1 * var(--lwc-space-3)) 0; padding:var(--lwc-space-3); border-radius:0;
+         }
+
+         /* Keep the homepage cards joined while the other styles load. */
+         html body main.homepage-main .podium-item {
+             margin: 0;
+             border: 0;
+             border-radius: 0;
+             background: transparent;
+             box-shadow: none;
+         }
+
+         html body main.homepage-main .podium-item:not(:last-child) {
+             border-bottom: 1px solid var(--lwc-border);
          }
      }
  }
@@ -383,8 +399,11 @@ html body main .podium .podium-item.first img.podium-portrait{
      .podium-rank{ top:calc(var(--lwc-space-3) + var(--podium-portrait-size) - 16px); width:28px; height:28px; margin-left:-14px; font-size:.875rem; }
      .podium-item.first .podium-rank::before{ width:.75rem; height:.75rem; }
      .podium-link-row{ gap:0; margin-bottom:var(--lwc-space-1); }
-     /* Leave both scores on the same baseline when just one name wraps. */
+     /* Leave the year labels on one line when both cards have room for a two-decimal tie. */
      .podium-score{ display:block; padding:0; margin-top:auto; }
+     @container podium (min-width: 22em) {
+         .podium-score{ display:flex; }
+     }
      .podium-score .age-reduction{ font-size:1.25rem; }
      .podium-item .podium-item-lower,
      .podium-item.first .podium-item-lower{ min-height:44px; margin:0 calc(-1 * var(--lwc-space-2)); border-radius:0; }
