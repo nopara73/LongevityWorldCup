@@ -1,36 +1,44 @@
-/* A reader's lab units (Frontend/result-units.ts). A unit some labs print
-   differently is pressed to read every result in the other unit. The switch
-   is laid over the label's own unit, which keeps its place in the label. */
-/* Unseen but still read, so the label's name keeps its unit. */
-#detailsModal .result-summary .biomarker-history-unit.result-unit-slot{ opacity:0; }
-
-#detailsModal .result-summary:not(.result-clock) > th > button.result-unit-switch{
-    position:absolute;
-    top:0;
-    left:0;
-    z-index:1;
+/* Name and unit wrap together without measuring their screen positions. */
+#detailsModal .result-label{
+    display:flex;
+    align-items:baseline;
+    align-content:center;
+    flex-wrap:wrap;
+    min-height:48px;
+}
+#detailsModal .result-summary .result-label > button[aria-expanded]{
     display:block;
     width:auto;
-    min-width:0;
-    min-height:0;
-    /* A 24px target around the small word that stays clear of the name
-       line above it when the unit wraps. */
-    margin:0;
-    padding:.05rem .4rem .4rem;
-    border-radius:6px;
+    min-width:min(44px, 100%);
+    max-width:100%;
+    min-height:44px;
+    overflow-wrap:anywhere;
+}
+#detailsModal .result-summary .result-label > button.result-unit-switch{
+    display:grid;
+    align-items:center;
+    justify-items:start;
+    width:auto;
+    max-width:100%;
+    min-width:min(44px, 100%);
+    min-height:44px;
+    padding:0 0 0 .45rem;
+    border-radius:4px;
     font-size:.72rem;
     line-height:1.5;
-    white-space:nowrap;
-    cursor:pointer;
+    letter-spacing:.01em;
     -webkit-tap-highlight-color:transparent;
-    transition:background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+#detailsModal .result-unit-switch > .biomarker-history-unit,
+#detailsModal .result-unit-switch::after{
+    grid-area:1 / 1;
+    overflow-wrap:anywhere;
+    white-space:normal;
 }
 #detailsModal .result-unit-switch > .biomarker-history-unit{
     text-decoration:underline dotted 1px;
     text-decoration-color:color-mix(in srgb, currentColor 70%, transparent);
     text-underline-offset:.3em;
-    transition:color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
-        text-decoration-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
 }
 @media (hover:hover){
     #detailsModal .result-unit-switch:hover > .biomarker-history-unit{
@@ -39,28 +47,46 @@
         text-decoration-color:var(--result-accent, currentColor);
     }
 }
-#detailsModal .result-summary:not(.result-clock) > th > button.result-unit-switch:focus-visible{ box-shadow:var(--athlete-modal-focus); }
-#detailsModal .result-summary:not(.result-clock) > th > button.result-unit-switch:active{ background:rgba(127,127,127,.14); }
+#detailsModal .result-summary .result-label > button.result-unit-switch:focus-visible{ box-shadow:var(--athlete-modal-focus); }
 #detailsModal .result-unit-switch:focus-visible > .biomarker-history-unit{ color:var(--athlete-modal-text); }
 
-/* A figure keeps room for its reading in the other units, so a switch
-   moves no column. The invisible line has no height and no accessible text. */
-#detailsModal .result-summary .biomarker-overview-current[data-unit-room]::after{
+/* The visible text and its alternate share one cell. Both participate
+   in wrapping, even when the reader has enlarged the text. */
+#detailsModal #athlete-biomarkers [data-unit-room]:not(button){
+    display:grid;
+    align-items:center;
+}
+#detailsModal #athlete-biomarkers .biomarker-history-unit[data-unit-room]{
+    display:inline-grid;
+    max-width:100%;
+    vertical-align:top;
+    text-align:left;
+}
+#detailsModal #athlete-biomarkers [data-unit-room] > span:last-child,
+#detailsModal #athlete-biomarkers [data-unit-room]::after{
+    grid-area:1 / 1;
+    min-width:0;
+}
+#detailsModal #athlete-biomarkers [data-unit-room]::after{
     content:attr(data-unit-room);
-    display:block;
-    height:0;
-    overflow:hidden;
     visibility:hidden;
 }
 
-/* The figures a switch changes settle in place; the rest stay still. */
-@media (prefers-reduced-motion:no-preference){
-    #detailsModal .is-unit-swap{ animation:result-unit-swap var(--lwc-duration-base, 220ms) var(--lwc-ease, ease) both; }
+/* Leave the arrow in its own column. A longer change can wrap without
+   altering the lane height when the reader switches units. */
+#detailsModal #athlete-biomarkers .biomarker-overview-change[data-unit-room]{
+    grid-template-columns:.9em minmax(0, 1fr);
 }
-@keyframes result-unit-swap{
-    from{ opacity:.2; }
-    to{ opacity:1; }
+#detailsModal #athlete-biomarkers .biomarker-overview-change[data-unit-room]::before{
+    grid-area:1 / 1;
+}
+#detailsModal #athlete-biomarkers .biomarker-overview-change[data-unit-room] > span:last-child,
+#detailsModal #athlete-biomarkers .biomarker-overview-change[data-unit-room]::after{
+    grid-column:2;
 }
 
-/* A cap line that would wrap in either units sits below its guide in both. */
-#detailsModal .result-score-cap.is-unit-wrapped{ flex-basis:100%; }
+/* The ledger's lane keeps its own column whenever it is visible. */
+#detailsModal #athlete-biomarkers .result-history-reading[data-unit-room] > span:last-child,
+#detailsModal #athlete-biomarkers .result-history-reading[data-unit-room]::after{
+    grid-column:-2 / -1;
+}

@@ -7887,13 +7887,13 @@ function resultDisplayDecimals(measure, index) {
     return decimals;
 }
 
-function formatResultValue(measure, index, date) {
+function formatResultValue(measure, index, date, system) {
     const value = measure.values[index];
     if (!isBiomarkerHistoryValue(value)) return '—';
     if (measure.clock) return Number(value).toFixed(1);
     const decimals = resultDisplayDecimals(measure, index);
     const stored = decimals < resultDecimalPlaces(value) ? String(Number(Number(value).toFixed(decimals))) : String(value);
-    const reading = window.LwcResultUnits?.reading(resultBiomarkers[measure.key]?.field, Number(value), decimals, stored) ?? stored;
+    const reading = window.LwcResultUnits?.reading(resultBiomarkers[measure.key]?.field, Number(value), stored, system) ?? stored;
     return measure.upperBounds?.has(date) ? '<' + reading : reading;
 }
 
@@ -7904,238 +7904,135 @@ function resultUnit(text) {
     return span;
 }
 
-// A marker reads in the reader's lab units once they choose them
-// (result-units.ts). Stored values, scores and ranks never change.
-function withResultUnits(measure) {
-    const stored = measure.unit;
-    const field = resultBiomarkers[measure.key]?.field;
-    return Object.defineProperty(measure, 'unit', {
-        enumerable: true, get: () => window.LwcResultUnits?.unit(field, stored) ?? stored
-    });
+function resultUnitText(measure, system) {
+    return window.LwcResultUnits?.unit(resultBiomarkers[measure.key]?.field, measure.unit, system) ?? measure.unit;
 }
 
-// The printed unit is the switch. It is its own button laid exactly over the
-// label's unit, so the label keeps its layout and stays one expand target.
-function addResultUnitSwitch(history, heading, button, measure) {
-    const units = window.LwcResultUnits;
-    const field = resultBiomarkers[measure.key]?.field;
-    const slot = button.querySelector('.biomarker-history-unit');
-    if (!units?.convertible(field) || !slot || button.disabled) return;
-    slot.classList.add('result-unit-slot');
+function otherResultSystem() {
+    return window.LwcResultUnits?.system() === 'us' ? 'stored' : 'us';
+}
+
+// Overlay an invisible alternate reading in the same grid cell. Either
+// spelling can wrap at enlarged text sizes without moving the next row.
+function reserveResultText(node, other) {
+    const shown = document.createElement('span');
+    shown.append(...node.childNodes);
+    node.appendChild(shown);
+    node.dataset.unitRoom = other;
+}
+
+function swapResultText(node) {
+    const shown = node.lastElementChild;
+    [shown.firstChild.data, node.dataset.unitRoom] = [node.dataset.unitRoom, shown.textContent];
+}
+
+// The name and unit are independent targets on the same flex line. Both
+// readings take part in layout before the first switch.
+function addResultUnitSwitch(history, heading, button, measure, current, change, indices) {
+    if (!window.LwcResultUnits?.convertible(resultBiomarkers[measure.key]?.field)) return;
+    const group = document.createElement('div');
+    group.className = 'result-label';
     const control = document.createElement('button');
     control.type = 'button';
     control.className = 'result-unit-switch';
-    control.appendChild(resultUnit(measure.unit));
+    control.setAttribute('role', 'switch');
+    control.setAttribute('aria-label', measure.name + ' in ' + resultUnitText(measure, 'us'));
+    control.title = measure.unit + ' ↔ ' + resultUnitText(measure, 'us');
     control.onclick = event => {
         event.stopPropagation();
-        units.toggle();
+        window.LwcResultUnits.toggle();
     };
-    // Escape closes the open marker here as it does on its label.
-    control.onkeydown = event => button.onkeydown?.(event);
-    heading.appendChild(control);
-    const entry = { measure, slot, control, button };
-    labelResultUnitSwitch(entry);
-    (history.unitSwitches ||= []).push(entry);
-    history.unitObserver ||= new ResizeObserver(() => placeResultUnitSwitches(history));
-    history.unitObserver.observe(button);
-}
+    control.onkeydown = button.onkeydown;
+    const unit = button.querySelector('.biomarker-history-unit');
+    const date = button.querySelector('time');
+    control.appendChild(unit);
+    group.append(button, control);
+    if (date) group.appendChild(date);
+    heading.appendChild(group);
 
-// A two-state switch: on reads US lab units, named for what it turns on.
-function labelResultUnitSwitch({ measure, control }) {
-    const units = window.LwcResultUnits;
-    const field = resultBiomarkers[measure.key]?.field;
-    const stored = measure.key.slice(measure.key.lastIndexOf(' (') + 2, -1);
-    control.title = units.other(field, stored);
-    control.setAttribute('role', 'switch');
-    control.setAttribute('aria-checked', String(units.system() === 'us'));
-    control.setAttribute('aria-label', `${measure.name} in ${units.as('us', () => units.unit(field, stored))}`);
-}
+    const index = indices.at(-1);
+    const alternate = otherResultSystem();
+    const otherReading = formatResultValue(measure, index, history.labels[index], alternate);
+    const otherChange = change && resultChange(measure, indices, alternate);
+    reserveResultText(current, otherReading);
+    if (otherChange) reserveResultText(change, otherChange.text);
 
-function placeResultUnitSwitches(history) {
-    for (const { slot, control } of history.unitSwitches || []) {
-        const target = slot.getBoundingClientRect();
-        const current = control.firstChild.getBoundingClientRect();
-        if (!target.height || !current.height) continue;
-        // A press scales the switch about its centre for a moment; place it as unpressed.
-        const box = control.getBoundingClientRect();
-        const scale = parseFloat(getComputedStyle(control).scale) || 1;
-        const left = box.left + box.width / 2 + (current.left - box.left - box.width / 2) / scale;
-        const top = box.top + box.height / 2 + (current.top - box.top - box.height / 2) / scale;
-        const [x = 0, y = 0] = (control.style.translate || '0px 0px').split(' ').map(parseFloat);
-        control.style.translate = `${x + target.left - left}px ${y + target.top - top}px`;
+    function label() {
+        const shown = resultUnitText(measure);
+        const name = measure.name + ' ' + shown + (date ? ' ' + date.textContent : '');
+        heading.setAttribute('aria-label', name);
+        button.setAttribute('aria-label', name);
+        control.setAttribute('aria-checked', String(window.LwcResultUnits.system() === 'us'));
+        control.dataset.unitRoom = resultUnitText(measure, otherResultSystem());
+        unit.textContent = shown;
     }
+    label();
+    (history.unitSwitches ||= []).push(() => {
+        label();
+        swapResultText(current);
+        if (change) setResultChange(change, measure, resultChange(measure, indices));
+    });
+    return { reading: otherReading.length, change: otherChange?.text.length || 0 };
 }
 
-// Every figure reads again in the chosen units. Data, layout and an open
-// chart's plotted shape stay put; only numbers, units and the value scale change.
 function refreshResultUnits() {
-    const section = getRuntimeElementById('athlete-biomarkers');
-    const history = section?._biomarkerHistory;
-    const table = section?.querySelector('.biomarker-overview-table');
-    if (!history?.unitSwitches || !table) return;
-    const swap = node => {
-        if (!node || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-        node.classList.remove('is-unit-swap');
-        void node.offsetWidth;
-        node.classList.add('is-unit-swap');
-        node.addEventListener('animationend', () => node.classList.remove('is-unit-swap'), { once: true });
-    };
-    const firstSwitch = !history.unitRoom;
-    history.unitRoom = true;
-    for (const entry of history.unitSwitches) {
-        const { measure, slot, control } = entry;
-        const row = control.closest('tr');
-        slot.textContent = measure.unit;
-        control.firstChild.textContent = measure.unit;
-        labelResultUnitSwitch(entry);
-        swap(control.firstChild);
-        const indices = measure.values.flatMap((value, index) => isBiomarkerHistoryValue(value) ? [index] : []);
-        const current = row.querySelector('.biomarker-overview-current');
-        current.dataset.unitRoom = current.textContent;
-        current.textContent = formatResultValue(measure, indices.at(-1), history.labels[indices.at(-1)]);
-        swap(current);
-        const change = row.querySelector('.biomarker-overview-change');
-        const next = change && createResultChange(measure, indices);
-        if (next) {
-            change.replaceWith(next);
-            swap(next);
-        }
-    }
-    if (firstSwitch) {
-        // The first switch on a sheet makes room for both units; it never shrinks.
-        const room = history.resultRoom;
-        const { readingChars, changeChars } = reserveResultUnitWidths(history, table, room.measures, room.readingChars, room.changeChars);
-        table.style.setProperty('--result-change-width', changeChars ? `calc(${changeChars}ch + 1.6rem)` : '0px');
-        table.toggleAttribute('data-result-changes', changeChars > 0);
-        section.style.setProperty('--result-long-readings', !table.hasAttribute('data-one-test')
-            && Math.max(readingChars, changeChars) > 10 ? 'yes' : 'no');
-    }
-    placeResultUnitSwitches(history);
+    const history = getRuntimeElementById('athlete-biomarkers')?._biomarkerHistory;
+    if (!history?.unitSwitches) return;
     const state = history.expanded;
-    if (!state || !window.LwcResultUnits?.convertible(resultBiomarkers[state.measure.key]?.field)) return;
-    const { measure, detail } = state;
-    const rules = resultScoringRules(measure);
-    detail.querySelectorAll('.result-score-cap').forEach((cap, index) => {
-        cap.textContent = resultCapText(measure, rules, rules.filter(rule => !rule.byCount && Number.isFinite(rule.cap))[index]);
-        swap(cap);
-    });
-    reserveResultCapRoom(history, measure, rules, detail);
-    const ledger = detail.querySelector('.biomarker-history-table');
-    if (ledger) {
-        ledger.caption.textContent = resultHistoryCaption(history, measure);
-        ledger.tHead.querySelector('.biomarker-history-unit').textContent = `(${measure.unit})`;
-        let figureWidth = parseFloat(ledger.style.getPropertyValue('--history-figure')) || 4;
-        for (const { node, index, date } of ledger._figures || []) {
-            node.textContent = formatResultValue(measure, index, date);
-            figureWidth = Math.max(figureWidth, node.textContent.length);
-            swap(node);
+    if (state && window.LwcResultUnits.convertible(resultBiomarkers[state.measure.key]?.field)) {
+        const { measure, detail, chart } = state;
+        // Chart.js measures the axes. Do that before changing any table text.
+        if (chart) {
+            chart.update('none');
+            if (chart.tooltip?.getActiveElements().length) chart.tooltip.update(true);
         }
-        ledger.style.setProperty('--history-figure', `${figureWidth}ch`);
+        detail.querySelector('.result-plot canvas')?.setAttribute('aria-label', resultPlotLabel(history, measure));
+        const ledger = detail.querySelector('.biomarker-history-table');
+        ledger.caption.textContent = resultHistoryCaption(history, measure);
+        for (const node of detail.querySelectorAll('.biomarker-history-table [data-unit-room], .result-score-cap [data-unit-room]')) swapResultText(node);
     }
-    detail.querySelector('.result-plot canvas')?.setAttribute('aria-label', resultPlotLabel(history, measure));
-    if (state.chart) {
-        state.chart.update('none');
-        state.chart.tooltip?.update(true);
-        state.chart.draw();
-    }
-}
-
-// A figure in the other units, to reserve its room; null when it is the same.
-function inOtherResultUnits(measure, read) {
-    const units = window.LwcResultUnits;
-    if (!units?.convertible(resultBiomarkers[measure.key]?.field)) return null;
-    return units.as(units.system() === 'us' ? 'stored' : 'us', read);
-}
-
-// Once a sheet reads in US units, its widths fit the figures in both units,
-// so switching moves no trend or column. A sheet never read in US units
-// reserves nothing and lays out exactly as it always has.
-function reserveResultUnitWidths(history, table, measures, readingChars, changeChars) {
-    if (!history.unitRoom) return { readingChars, changeChars };
-    for (const measure of measures) {
-        if (measure.clock) continue;
-        const indices = measure.values.flatMap((value, index) => isBiomarkerHistoryValue(value) ? [index] : []);
-        const latest = indices.at(-1);
-        const read = () => ({
-            reading: formatResultValue(measure, latest, history.labels[latest]),
-            change: history.labels.length > 1 ? createResultChange(measure, indices)?.textContent.length || 0 : 0
-        });
-        const other = inOtherResultUnits(measure, read);
-        if (!other) continue;
-        const shown = read();
-        // The latest figure holds an invisible line of its other reading.
-        const current = [...table.tBodies[0].rows].find(row => row.dataset.measure === measure.key)?.querySelector('.biomarker-overview-current');
-        if (current) current.dataset.unitRoom = other.reading;
-        readingChars = Math.max(readingChars, shown.reading.length, other.reading.length);
-        changeChars = Math.max(changeChars, shown.change, other.change);
-    }
-    return { readingChars, changeChars };
-}
-
-// A cap line that would wrap below its guide in either units wraps in both,
-// so the guide keeps its height and the chart below it stays put.
-function reserveResultCapRoom(history, measure, rules, detail) {
-    if (!history.unitRoom) return;
-    const capRules = rules.filter(rule => !rule.byCount && Number.isFinite(rule.cap));
-    detail.querySelectorAll('.result-score-cap').forEach((cap, index) => {
-        const other = inOtherResultUnits(measure, () => resultCapText(measure, rules, capRules[index]));
-        const lead = cap.parentElement?.firstElementChild;
-        if (!other || !lead || lead === cap || cap.classList.contains('is-unit-wrapped')) return;
-        const wraps = () => cap.getBoundingClientRect().top > lead.getBoundingClientRect().top + 1;
-        const own = cap.textContent;
-        let wrapped = wraps();
-        cap.textContent = other;
-        wrapped ||= wraps();
-        cap.textContent = own;
-        cap.classList.toggle('is-unit-wrapped', wrapped);
-    });
-}
-
-// The value axis keeps room for the wider of both units' labels.
-function reserveResultUnitAxis(scale, measure, step) {
-    if (!scale.ticks.length) return;
-    const field = resultBiomarkers[measure.key]?.field;
-    const stored = () => {
-        const places = resultDecimalPlaces(step);
-        const format = new Intl.NumberFormat('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
-        const labels = [];
-        for (let value = Math.ceil(scale.min / step - 1e-9) * step; value <= scale.max + step * 1e-9; value += step) labels.push(format.format(value));
-        return labels;
-    };
-    const labels = inOtherResultUnits(measure, () => window.LwcResultUnits.system() === 'us'
-        ? (window.LwcResultUnits.ticks(field, scale.min, scale.max, step) || []).map(tick => tick.label) : stored());
-    if (!labels?.length) return;
-    const context = scale.ctx;
-    context.save();
-    context.font = window.Chart.helpers.toFont(scale.options.ticks.font).string;
-    const widest = texts => Math.max(0, ...texts.map(text => context.measureText(String(text)).width));
-    const extra = widest(labels) - widest(scale.ticks.map(tick => tick.label));
-    context.restore();
-    if (extra > 0) scale.width += extra;
+    for (const update of history.unitSwitches) update();
 }
 
 document.addEventListener('lwc:result-units', refreshResultUnits);
-if (document.fonts) document.fonts.addEventListener('loadingdone', () =>
-    placeResultUnitSwitches(getRuntimeElementById('athlete-biomarkers')?._biomarkerHistory || {}));
 
-// Read the value axis in the chosen units: even steps of that unit at their
-// stored-unit positions, so the plotted shape never moves.
-function resultUnitTicks(scale, measure, every) {
-    const ticks = window.LwcResultUnits?.ticks(resultBiomarkers[measure.key]?.field, scale.min, scale.max, every);
-    scale._lwcUnitLabels = ticks && new Map(ticks.map(tick => [tick.value, tick.label]));
-    if (ticks) scale.ticks = ticks.map(({ value }) => ({ value }));
+// Use the actual stored ticks, including the extra digit a step like 0.25
+// requires. The scale bounds and the data always stay in the stored unit.
+function resultUnitTicks(scale, measure, step) {
+    const units = window.LwcResultUnits;
+    const field = resultBiomarkers[measure.key]?.field;
+    if (!units?.convertible(field)) return;
+    const places = resultDecimalPlaces(Number(step.toPrecision(2)));
+    const format = new Intl.NumberFormat('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
+    const stored = scale.ticks.map(({ value }) => ({ value, label: format.format(value) }));
+    const us = units.ticks(field, scale.min, scale.max, step, 'us');
+    const [shown, alternate] = units.system() === 'us' ? [us, stored] : [stored, us];
+    scale._lwcOtherTicks = alternate;
+    scale._lwcUnitLabels = new Map(shown.map(tick => [tick.value, tick.label]));
+    scale.ticks = shown.map(({ value }) => ({ value }));
 }
 
 function resultUnitTickLabel(value, index, ticks) {
     return this._lwcUnitLabels?.get(value) ?? window.Chart.Ticks.formatters.numeric.call(this, value, index, ticks);
 }
 
+// Fit both sets of labels on the first draw, including a remembered choice.
+function reserveResultUnitAxis(scale) {
+    if (!scale._lwcOtherTicks) return;
+    const context = scale.ctx;
+    context.save();
+    context.font = window.Chart.helpers.toFont(scale.options.ticks.font).string;
+    const widest = ticks => Math.max(0, ...ticks.map(tick => context.measureText(tick.label).width));
+    const extra = widest(scale._lwcOtherTicks) - widest(scale.ticks);
+    context.restore();
+    if (extra > 0) scale.width += extra;
+}
+
 function disposeBiomarkerHistory() {
     const history = getRuntimeElementById('athlete-biomarkers')?._biomarkerHistory;
     history?.expanded?.chart?.destroy();
     history?.clockHistoryObserver?.disconnect();
-    history?.unitObserver?.disconnect();
-    if (history) Object.assign(history, { expanded: null, unitObserver: null, unitSwitches: null });
+    if (history) Object.assign(history, { expanded: null, unitSwitches: null });
 }
 
 function renderBiomarkerHistory(history, athletes) {
@@ -8159,7 +8056,7 @@ function renderBiomarkerHistory(history, athletes) {
             .sort((a, b) => a.localeCompare(b))
             .map(label => {
                 const split = label.lastIndexOf(' (');
-                return withResultUnits({ ...getResultSeries(history, label), name: label.slice(0, split), unit: label.slice(split + 2, -1) });
+                return { ...getResultSeries(history, label), name: label.slice(0, split), unit: label.slice(split + 2, -1) };
             })
     ].filter(measure => measure.values.some(isBiomarkerHistoryValue));
     const firstBiomarkerIndex = measures.findIndex(measure => !measure.clock);
@@ -8210,7 +8107,6 @@ function renderBiomarkerHistory(history, athletes) {
             button.click();
         };
         heading.appendChild(button);
-        addResultUnitSwitch(history, heading, button, measure);
         row.appendChild(heading);
         let lane;
         if (!oneTest) {
@@ -8251,14 +8147,16 @@ function renderBiomarkerHistory(history, athletes) {
             (measure.clock ? result : lane).appendChild(change);
             if (!measure.clock) changeChars = Math.max(changeChars, change.textContent.length);
         }
+        const room = addResultUnitSwitch(history, heading, button, measure, current, change, measuredIndices);
+        if (room) {
+            readingChars = Math.max(readingChars, room.reading);
+            changeChars = Math.max(changeChars, room.change);
+        }
         result.appendChild(arrow);
         row.appendChild(result);
         rows.append(row, detail);
     });
     table.tBodies[0].replaceChildren(rows);
-    history.unitRoom = window.LwcResultUnits?.system() === 'us';
-    history.resultRoom = { measures, readingChars, changeChars };
-    ({ readingChars, changeChars } = reserveResultUnitWidths(history, table, measures, readingChars, changeChars));
     // The change tags share one column, as wide as the longest of them.
     table.style.setProperty('--result-change-width', changeChars ? `calc(${changeChars}ch + 1.6rem)` : '0px');
     table.toggleAttribute('data-result-changes', changeChars > 0);
@@ -8278,27 +8176,43 @@ function renderBiomarkerHistory(history, athletes) {
 }
 
 // Calculate from unrounded canonical readings; format at their displayed precision.
-function createResultChange(measure, indices) {
-    if (indices.length < 2) return null;
+function resultChange(measure, indices, system) {
     const firstIndex = indices[0];
     const latestIndex = indices.at(-1);
     const field = resultBiomarkers[measure.key]?.field;
     const units = window.LwcResultUnits;
-    const first = units ? units.value(field, Number(measure.values[firstIndex])) : Number(measure.values[firstIndex]);
-    const latest = units ? units.value(field, Number(measure.values[latestIndex])) : Number(measure.values[latestIndex]);
-    if (!Number.isFinite(first) || !Number.isFinite(latest) || !Number.isFinite(latest - first)) return null;
-    // A converted change keeps the precision of the two readings as shown.
-    const converted = units?.system() === 'us' && units.convertible(field);
-    const precision = converted ? Math.max(...[firstIndex, latestIndex].map(index => resultDecimalPlaces(formatResultValue(measure, index))))
+    const converted = (system ?? units?.system()) === 'us' && units.convertible(field);
+    // A tag describes the difference between the two figures the reader sees.
+    const read = index => converted ? formatResultValue(measure, index, undefined, system) : measure.values[index];
+    const first = read(firstIndex);
+    const latest = read(latestIndex);
+    const difference = Number(latest) - Number(first);
+    if (!Number.isFinite(difference)) return null;
+    const precision = converted ? Math.max(resultDecimalPlaces(first), resultDecimalPlaces(latest))
         : Math.max(resultDisplayDecimals(measure, firstIndex), resultDisplayDecimals(measure, latestIndex));
-    const delta = precision <= 100 ? Number((latest - first).toFixed(precision)) : latest - first;
+    const delta = precision <= 100 ? Number(difference.toFixed(precision)) : difference;
+    const magnitude = precision <= 12 ? Math.abs(delta).toFixed(precision) : String(Math.abs(delta));
+    return {
+        direction: delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat',
+        text: delta === 0 ? '±0' : (delta > 0 ? '+' : '−') + magnitude
+    };
+}
+
+function setResultChange(change, measure, { direction, text }) {
+    change.dataset.direction = direction;
+    if (change.hasAttribute('data-unit-room')) swapResultText(change);
+    else change.textContent = text;
+    change.setAttribute('aria-label', 'Change since first reading: ' + text + ' ' + resultUnitText(measure));
+}
+
+function createResultChange(measure, indices) {
+    if (indices.length < 2) return null;
+    const value = resultChange(measure, indices);
+    if (!value) return null;
     const change = document.createElement('span');
     change.className = 'biomarker-overview-change';
-    change.dataset.direction = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
-    const magnitude = precision <= 12 ? Math.abs(delta).toFixed(precision) : String(Math.abs(delta));
-    change.textContent = delta === 0 ? '±0' : `${delta > 0 ? '+' : '−'}${magnitude}`;
     change.setAttribute('role', 'img');
-    change.setAttribute('aria-label', `Change since first reading: ${change.textContent} ${measure.unit}`);
+    setResultChange(change, measure, value);
     return change;
 }
 
@@ -8384,6 +8298,12 @@ function createResultScoreGuide(measure, rules) {
             const limit = document.createElement('span');
             limit.className = byCount ? 'result-count-cap' : 'result-score-cap';
             limit.textContent = byCount ? `Count cap ${cap} × 10⁹/L` : resultCapText(measure, rules, { clock, cap });
+            if (!byCount && window.LwcResultUnits?.convertible(resultBiomarkers[measure.key]?.field)) {
+                const value = document.createElement('span');
+                value.textContent = limit.textContent;
+                reserveResultText(value, resultCapText(measure, rules, { clock, cap }, otherResultSystem()));
+                limit.replaceChildren(value);
+            }
             row.appendChild(limit);
         }
         guide.appendChild(row);
@@ -8391,10 +8311,10 @@ function createResultScoreGuide(measure, rules) {
     return guide;
 }
 
-function resultCapText(measure, rules, { clock, cap }) {
+function resultCapText(measure, rules, { clock, cap }, system) {
     const label = rules.length > 1 ? `${clock} cap` : 'Cap';
-    const unit = measure.unit.startsWith('10') ? '× ' + measure.unit.replace('^3', '³') : measure.unit;
-    const reading = window.LwcResultUnits?.reading(resultBiomarkers[measure.key]?.field, cap, resultDecimalPlaces(cap), String(cap)) ?? cap;
+    const unit = measure.unit.startsWith('10') ? '× ' + measure.unit.replace('^3', '³') : resultUnitText(measure, system);
+    const reading = window.LwcResultUnits?.reading(resultBiomarkers[measure.key]?.field, cap, String(cap), system) ?? cap;
     return `${label} ${reading} ${unit}`;
 }
 
@@ -8483,7 +8403,6 @@ function toggleResultDetail(history, measure, row, detail, button) {
     body.append(plot, createResultHistoryTable(history, measure, rules));
     cell.appendChild(body);
     detail.replaceChildren(cell);
-    reserveResultCapRoom(history, measure, rules, body);
     const state = { history, measure, row, detail, button, head, controls, plot, points, caps, chart: null };
     history.expanded = state;
     drawResultPlot(state);
@@ -8575,7 +8494,7 @@ function createResultHistoryStep(measure, scale, previous, reading, order) {
 }
 
 function resultHistoryCaption(history, measure) {
-    return `${history.athleteName}'s ${measure.name} history in ${measure.unit}. Missing results are shown as a dash.`;
+    return `${history.athleteName}'s ${measure.name} history in ${resultUnitText(measure)}. Missing results are shown as a dash.`;
 }
 
 function createResultHistoryTable(history, measure, rules) {
@@ -8590,7 +8509,7 @@ function createResultHistoryTable(history, measure, rules) {
         cell.textContent = text;
         heading.appendChild(cell);
     });
-    heading.lastElementChild.append(' ', resultUnit(`(${measure.unit})`));
+    heading.lastElementChild.append(' ', resultUnit(`(${resultUnitText(measure)})`));
     const body = table.createTBody();
     const rows = history.labels.map((date, index) => {
         const text = formatResultValue(measure, index, date);
@@ -8605,7 +8524,10 @@ function createResultHistoryTable(history, measure, rules) {
     let figureWidth = 4;
     let previous = null;
     let order = 0;
-    table._figures = [];
+    const convertible = window.LwcResultUnits?.convertible(resultBiomarkers[measure.key]?.field);
+    if (convertible) {
+        reserveResultText(heading.querySelector('.biomarker-history-unit'), '(' + resultUnitText(measure, otherResultSystem()) + ')');
+    }
     // Start at the first measurement, keeping all later gaps in date order.
     for (const current of rows.slice(measured[0]?.index)) {
         const { date, text, value } = current;
@@ -8619,24 +8541,30 @@ function createResultHistoryTable(history, measure, rules) {
         cell.appendChild(time);
         row.appendChild(cell);
         const result = row.insertCell();
-        if (value == null || !scale) {
+        if (value == null) {
             result.textContent = text;
-            if (value == null) result.setAttribute('aria-label', 'Not available');
-            else table._figures.push({ node: result, index: current.index, date });
-        } else {
-            const reading = document.createElement('span');
-            reading.className = 'result-history-reading';
-            const figure = document.createElement('span');
-            figure.textContent = text;
-            table._figures.push({ node: figure, index: current.index, date });
-            figureWidth = Math.max(figureWidth, text.length);
-            reading.append(createResultHistoryStep(measure, scale, previous, current, order++), figure);
-            result.appendChild(reading);
-            previous = current;
+            result.setAttribute('aria-label', 'Not available');
+            continue;
         }
+        if (!scale && !convertible) {
+            result.textContent = text;
+            continue;
+        }
+        const reading = document.createElement('span');
+        reading.className = 'result-history-reading';
+        if (scale) reading.appendChild(createResultHistoryStep(measure, scale, previous, current, order++));
+        const figure = document.createElement('span');
+        figure.textContent = text;
+        reading.appendChild(figure);
+        if (convertible) {
+            const other = formatResultValue(measure, current.index, date, otherResultSystem());
+            reading.dataset.unitRoom = other;
+            figureWidth = Math.max(figureWidth, other.length);
+        }
+        figureWidth = Math.max(figureWidth, text.length);
+        result.appendChild(reading);
+        previous = current;
     }
-    if (history.unitRoom) for (const { index, date } of table._figures)
-        figureWidth = Math.max(figureWidth, inOtherResultUnits(measure, () => formatResultValue(measure, index, date))?.length || 0);
     // Reserve the same space for every value so dots and caps share one scale.
     table.style.setProperty('--history-figure', `${figureWidth}ch`);
     return table;
@@ -8652,7 +8580,7 @@ function getResultComparisonPoints(history, measure) {
             if (!isBiomarkerHistoryValue(value) || !Number.isFinite(data.chronologicalAges[index])) return;
             points.push({ date, x: data.chronologicalAges[index], y: Number(value),
                 name: data.athleteName, athleteKey: data.athleteKey, isAthlete: data.athleteKey === history.athleteKey, index,
-                reading: formatResultValue(series, index, date), series });
+                series });
         });
     });
     return points.sort((a, b) => a.x - b.x || a.date.localeCompare(b.date));
@@ -8787,7 +8715,7 @@ function createBiomarkerSparkline(labels, values) {
 function resultPlotLabel(history, measure) {
     return measure.clock
         ? `${measure.name} across LWC: chronological age at the test versus biological age, in years. Highlighted points are ${history.athleteName}'s results. The dashed line is equal biological and chronological age. Exact dated results are in the table below.`
-        : `${measure.name} across LWC: chronological age at the test in years versus ${measure.name} in ${measure.unit}. Highlighted points are ${history.athleteName}'s results. Exact dated results are in the table below.`;
+        : `${measure.name} across LWC: chronological age at the test in years versus ${measure.name} in ${resultUnitText(measure)}. Highlighted points are ${history.athleteName}'s results. Exact dated results are in the table below.`;
 }
 
 function drawResultPlot(state) {
@@ -8884,6 +8812,8 @@ function drawResultPlot(state) {
         // A reading docked over the legend line wraps as text; only a tooltip
         // painted on the canvas needs measured lines.
         const docked = typeof window.LwcCharts?.readout === 'function';
+        const reading = (point, system) => measure.name + ': ' +
+            formatResultValue(point.series, point.index, point.date, system) + ' ' + resultUnitText(measure, system);
         const titleLines = text => docked ? [String(text)] : wrapPlotText(text, Math.max(1, plot.clientWidth - 32));
         const plugins = [];
         if (raised.length > 1) plugins.push(resultEdgeMarkers);
@@ -8910,7 +8840,7 @@ function drawResultPlot(state) {
                             title: items => items.length ? titleLines(items[0].raw.name) : '',
                             beforeBody: items => items.length ? formatResultDate(items[0].raw.date) : '',
                             label: item => [
-                                ...titleLines(`${measure.name}: ${item.raw.series ? formatResultValue(item.raw.series, item.raw.index, item.raw.date) : item.raw.reading} ${measure.unit}`),
+                                ...titleLines(reading(item.raw)),
                                 ...titleLines(`Chronological age: ${Number(item.raw.x).toFixed(1)} years`)
                             ]
                         }
@@ -8925,13 +8855,15 @@ function drawResultPlot(state) {
                         ticks: { ...axis.ticks, autoSkipPadding: 8 } },
                     y: { ...axis, min: yBounds.min, max: yBounds.max, ticks: { ...axis.ticks, stepSize: yBounds.step, callback: resultUnitTickLabel },
                         afterBuildTicks: scale => resultUnitTicks(scale, measure, yBounds.step),
-                        afterFit: scale => state.history.unitRoom && reserveResultUnitAxis(scale, measure, yBounds.step),
-                        title: { ...axis.title, text: () => `${measure.name} (${measure.unit})` } }
+                        afterFit: reserveResultUnitAxis,
+                        title: { ...axis.title, text: () => `${measure.name} (${resultUnitText(measure)})` } }
                 }
             }
         });
         if (docked) {
-            window.LwcCharts.readout(state.chart, state.head, state.controls);
+            const otherReading = window.LwcResultUnits?.convertible(resultBiomarkers[measure.key]?.field)
+                ? point => reading(point, otherResultSystem()) : undefined;
+            window.LwcCharts.readout(state.chart, state.head, state.controls, otherReading);
             addResultReadingControls(state, raised.length ? [0, 2, 1] : [0, 1]);
         }
     });

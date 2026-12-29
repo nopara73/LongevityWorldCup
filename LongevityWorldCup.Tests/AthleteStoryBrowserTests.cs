@@ -41,8 +41,7 @@ public sealed class AthleteStoryBrowserTests(
         var button = page.Locator("tr.result-summary button[aria-expanded]").Nth(2);
         for (var pass = 0; pass < 4; pass++)
         {
-            // By its name: a convertible result's printed unit is its own units switch.
-            await button.ClickAsync(new() { Position = new() { X = 8, Y = 12 } });
+            await button.ClickAsync();
             await Expect(button).ToHaveAttributeAsync("aria-expanded", pass % 2 == 0 ? "true" : "false");
             await page.WaitForTimeoutAsync(200);
         }

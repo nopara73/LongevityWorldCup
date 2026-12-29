@@ -151,14 +151,14 @@
     var PHENO_BIOMARKER_FIELDS: Readonly<Record<number, string>> = { 1: 'AlbGL', 2: 'CreatUmolL', 3: 'GluMmolL' };
     var BORTZ_BIOMARKER_FIELDS: Readonly<Record<number, string>> = {
         1: 'AlbGL', 3: 'UreaMmolL', 4: 'CholesterolMmolL', 5: 'CreatUmolL', 6: 'CystatinCMgL', 7: 'Hba1cMmolMol',
-        17: 'ShbgNmolL', 18: 'VitaminDNmolL', 19: 'GluMmolL', 21: 'ApoA1GL'
+        18: 'VitaminDNmolL', 19: 'GluMmolL', 21: 'ApoA1GL'
     };
     function tooltipReading(field: string | undefined, value: number | undefined, unit: string): string {
         var text = formatTooltipValue(value);
         var units = window.LwcResultUnits;
         if (!units || value === undefined || !Number.isFinite(value)) return text + (unit ? ' ' + unit : '');
         var shown = units.unit(field, unit);
-        return units.reading(field, value, (text.split('.')[1] || '').length, text) + (shown ? ' ' + shown : '');
+        return units.reading(field, value, text) + (shown ? ' ' + shown : '');
     }
     // A domain's readings are written when they are read, in the units chosen then.
     function liveRadarData(labels: string[], values: number[], lines: Array<Array<() => string>>): RadarData {
@@ -318,9 +318,10 @@
         const chart = radarChartInstance;
         const data = radarUnitSource;
         if (!chart || !data) return;
-        chart._radarTooltipContributors = data.tooltipContributors;
+        const contributors = data.tooltipContributors;
+        chart._radarTooltipContributors = contributors;
         var canvas = document.querySelector('#ageVisualization canvas[aria-description]');
-        if (canvas) canvas.setAttribute('aria-description', data.tooltipContributors.flatMap(function (lines, i) {
+        if (canvas) canvas.setAttribute('aria-description', contributors.flatMap(function (lines, i) {
             return lines.length ? [data.labels[i] + '. ' + lines.join('. ')] : [];
         }).join('. '));
         var active = chart.getActiveElements()[0];
@@ -391,6 +392,7 @@
         if (radarChartInstance) {
             radarChartInstance.destroy();
             radarChartInstance = null;
+            radarUnitSource = null;
         }
     }
 

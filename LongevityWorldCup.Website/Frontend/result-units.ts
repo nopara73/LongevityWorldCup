@@ -8,7 +8,7 @@
 //
 // The US units and factors are the calculators' own (`unitPreferences.US` in
 // onboarding/bortz-age.html and pheno-age.html, HbA1c as in bioage-flow.ts),
-// so a value typed off a US lab sheet reads back exactly as it was typed.
+// using the inverse of the lab entry conversion at the stored precision.
 // Nothing here changes a stored value, a score, a rank or a share.
 
 (() => {
@@ -35,7 +35,7 @@
         Hba1cMmolMol: { unit: "%", places: 1, slope: 1 / 10.929, to: value => value / 10.929 + 2.15, from: value => 10.929 * (value - 2.15) },
         CholesterolMmolL: linear("mg/dL", 38.67),
         ApoA1GL: linear("mg/dL", 100),
-        ShbgNmolL: linear("µg/dL", 0.0347),
+        // Leave SHBG in nmol/L. Its mass conversion varies by assay convention.
         VitaminDNmolL: linear("ng/mL", 0.4)
     };
 
@@ -53,50 +53,39 @@
         if (next !== system) { system = next; announce(); }
     });
 
-    const active = (field: string | undefined): Conversion | null =>
-        system === "us" && field ? conversions[field] ?? null : null;
+    const active = (field: string | undefined, choice = system): Conversion | null =>
+        choice === "us" && field ? conversions[field] ?? null : null;
 
-    const significant = (text: string): number =>
-        (text.toLowerCase().split("e")[0] ?? "").replace(/[^0-9]/g, "").replace(/^0+/, "").length;
-
-    // A value typed in this unit is stored as its conversion, often with a
-    // long tail. A shorter reading that reproduces it exactly is what was typed.
-    function typed(conversion: Conversion, value: number): string | null {
-        const shown = conversion.to(value);
-        const digits = significant(String(value));
-        for (let precision = conversion.places ?? 0; precision <= 4; precision++) {
-            const input = Number(shown.toFixed(precision));
-            if (input === 0 || significant(input.toFixed(precision)) >= digits) continue;
-            if (conversion.from(input) === value || (conversion.factor && input * (1 / conversion.factor) === value))
-                return input.toFixed(precision);
-        }
-        return null;
-    }
-
-    function reading(field: string | undefined, value: number, decimals: number, text: string): string {
-        const conversion = active(field);
+    function reading(field: string | undefined, value: number, text: string, choice = system): string {
+        const conversion = active(field, choice);
         if (!conversion || !Number.isFinite(value)) return text;
-        const exact = typed(conversion, value);
-        if (exact != null) return exact;
-        // A step no finer than the stored reading resolves (within a factor
-        // of 1.5, so 89 µmol/L still reads 1.01 mg/dL, not 1.0). Tails past
-        // four places are conversion leftovers, not measurement.
-        const places = Math.min(decimals, 4);
-        const least = conversion.places ?? 0;
-        const most = Math.max(least, Math.min(5, Math.floor(-Math.log10(Math.pow(10, -places) * conversion.slope / 1.5) + 1e-9)));
-        // Older records rounded a typed reading's conversion. The shortest
-        // reading that rounds back to the stored one is the lab's own.
+
+        // The radar abbreviates its stored text. Derive precision from the
+        // same source number everywhere, never from that abbreviated label.
+        const [mantissa, exponent] = String(value).split("e");
+        const decimals = Math.max(0, (mantissa?.split(".")[1]?.length ?? 0) - Number(exponent ?? 0));
         const shown = conversion.to(value);
-        const stored = Number(Number(text).toFixed(places));
-        for (let precision = least; precision < most; precision++) {
-            const input = Number(shown.toFixed(precision));
-            if (input !== 0 && Number(conversion.from(input).toFixed(places)) === stored) return input.toFixed(precision);
+        const least = conversion.places ?? 0;
+        // Prefer an exact inverse of the calculator within the resolution
+        // of the source number. Older records may instead store a rounded
+        // conversion. In that case use the shortest figure that rounds back.
+        const most = Math.max(least, Math.ceil(decimals - Math.log10(conversion.slope)));
+        if (most > 100 || decimals > 100) return String(shown);
+        let rounded: string | undefined;
+        for (let precision = least; precision <= most; precision++) {
+            const label = shown.toFixed(precision);
+            const input = Number(label);
+            if (input === 0 && value !== 0) continue;
+            const back = conversion.from(input);
+            if (back === value || (conversion.factor && input * (1 / conversion.factor) === value))
+                return label;
+            if (!rounded && Number(back.toFixed(decimals)) === value) rounded = label;
         }
-        return shown.toFixed(most);
+        return rounded ?? shown.toFixed(most);
     }
 
-    function ticks(field: string | undefined, min: number, max: number, every: number): ResultUnitTick[] | null {
-        const conversion = active(field);
+    function ticks(field: string | undefined, min: number, max: number, every: number, choice = system): ResultUnitTick[] | null {
+        const conversion = active(field, choice);
         if (!conversion || !(max > min) || !(every > 0)) return null;
         const low = conversion.to(min);
         const high = conversion.to(max);
@@ -124,17 +113,9 @@
             } catch { /* The choice still holds for this page. */ }
             announce();
         },
-        // Read in the other units without switching, to reserve their room.
-        as: (next, read) => {
-            const previous = system;
-            system = next;
-            try { return read(); } finally { system = previous; }
-        },
-        convertible: field => !!field && field in conversions,
-        unit: (field, stored) => active(field)?.unit ?? stored,
-        other: (field, stored) => field && conversions[field] ? (system === "us" ? stored : conversions[field]!.unit) : stored,
+        convertible: field => !!field && Object.hasOwn(conversions, field),
+        unit: (field, stored, choice) => active(field, choice)?.unit ?? stored,
         reading,
-        value: (field, value) => active(field)?.to(value) ?? value,
         ticks
     };
 })();

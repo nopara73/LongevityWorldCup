@@ -248,7 +248,7 @@ public sealed class BiomarkerHistoryBrowserTests(
             "els => els.map(e => e.getBoundingClientRect().left)");
         Assert.Equal(4, ticks.Length);
         Assert.True(ticks.Min() > 0 && ticks.Max() - ticks.Min() < 1, "The same cap must line up for every figure.");
-        await PressNameAsync(Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button));
+        await Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button).ClickAsync();
         await WaitForChartAsync(page);
         await Expect(table.Locator(".result-history-step[data-better=both]")).ToHaveCountAsync(1);
         // The 54 g/L cap is outside the actual range, even though it fits in the drawing's padding.
@@ -302,7 +302,7 @@ public sealed class BiomarkerHistoryBrowserTests(
         await Expect(Row(page, "WBC (10^3 cells/µL)").Locator(".biomarker-overview-current")).ToHaveTextAsync("0");
         await Expect(Row(page, "Glucose (mmol/L)").Locator("time")).ToHaveAttributeAsync("datetime", "2026-01-01");
         Assert.Equal(0, await albumin.Locator("svg line:not(.sparkline-track):not(.sparkline-tick)").CountAsync());
-        await PressNameAsync(albumin.GetByRole(AriaRole.Button));
+        await albumin.GetByRole(AriaRole.Button).ClickAsync();
         await WaitForChartAsync(page);
         Assert.True(await page.EvaluateAsync<bool>("""
             () => { const c = Chart.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas'));
@@ -485,7 +485,7 @@ public sealed class BiomarkerHistoryBrowserTests(
             """);
         Assert.Empty(issues);
         await Expect(page.Locator(".result-detail-row:not([hidden])").GetByRole(AriaRole.Cell, new() { Name = "30.054750000000006", Exact = true })).ToHaveCountAsync(1);
-        await PressNameAsync(button);
+        await button.ClickAsync();
         await Expect(button).ToHaveAttributeAsync("aria-expanded", "false");
     }
 
@@ -499,14 +499,14 @@ public sealed class BiomarkerHistoryBrowserTests(
         var page = await context.NewPageAsync();
         await page.GotoAsync("/leaderboard", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.GetByRole(AriaRole.Link, new() { Name = "View stats of Benjamin Garden", Exact = true }).First.ClickAsync();
-        await PressNameAsync(Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button));
+        await Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button).ClickAsync();
         await Expect(page.Locator(".result-detail-row:not([hidden]) .biomarker-history-table tbody tr")).ToHaveCountAsync(2);
         await page.Locator("#closeAthleteDetailsModal").ClickAsync();
         await Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "View stats of Valerie Orsoni", Exact = true }).First.ClickAsync();
         await Expect(page.Locator(".biomarker-overview-table caption")).ToContainTextAsync("Valerie Orsoni");
         await Expect(page.Locator("#athlete-biomarkers [aria-expanded=true]")).ToHaveCountAsync(0);
-        await PressNameAsync(Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button));
+        await Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button).ClickAsync();
         var table = page.Locator(".result-detail-row:not([hidden]) .biomarker-history-table");
         await Expect(table.Locator("caption")).ToContainTextAsync("Valerie Orsoni");
         await Expect(table.Locator("tbody tr")).ToHaveCountAsync(1);
@@ -759,6 +759,70 @@ public sealed class BiomarkerHistoryBrowserTests(
     }
 
     [Fact]
+    public async Task SwitchingLabUnits_KeepsTheChartAndHistoryInPlaceFromTheFirstPress()
+    {
+        await using var context = await NewContextAsync(390, true);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 45, partial: true);
+        var first = athlete["Biomarkers"]![0]!;
+        first["Hba1cMmolMol"] = 31.15;
+        first["GluMmolL"] = 5.68;
+        first["CreatUmolL"] = 89;
+        first["VitaminDNmolL"] = 132.2;
+        athlete["Biomarkers"]!.AsArray().Add(new JsonObject
+        {
+            ["Date"] = "2026-03-01", ["Hba1cMmolMol"] = 10.929 * (5.1 - 2.15), ["GluMmolL"] = 83 / 18.016
+        });
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
+        var page = await context.NewPageAsync();
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var row = Row(page, "HbA1c (mmol/mol)");
+        await row.GetByRole(AriaRole.Button).PressAsync("Enter");
+        await WaitForChartAsync(page);
+        var toggle = row.GetByRole(AriaRole.Switch);
+        await page.Keyboard.PressAsync("Tab");
+        await Expect(toggle).ToBeFocusedAsync();
+        await WaitForFiniteAnimationsAsync(page, "#athlete-biomarkers *");
+        var table = page.Locator(".result-detail-row:not([hidden]) .biomarker-history-table");
+        var stored = await table.Locator("tbody td").AllTextContentsAsync();
+        const string positions = """
+            el => {
+                const canvas = document.querySelector('.result-plot canvas');
+                const chart = Chart.getChart(canvas);
+                const { x, y } = canvas.getBoundingClientRect();
+                return [chart.id, el.closest('.modal-content').scrollTop, x, y,
+                    ...chart.getDatasetMeta(0).data.flatMap(point => [point.x, point.y])];
+            }
+            """;
+        // Restarting a fade with offsetWidth used to force a layout per reading.
+        await page.EvaluateAsync("""
+            () => {
+                window.resultWidthReads = 0;
+                const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+                Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { ...width, get() {
+                    if (this.closest('.biomarker-history-table, .result-summary')) window.resultWidthReads++;
+                    return width.get.call(this);
+                }});
+            }
+            """);
+        var before = await toggle.EvaluateAsync<double[]>(positions);
+        await toggle.PressAsync("Space");
+        await Expect(toggle).ToBeFocusedAsync();
+        await Expect(toggle).ToHaveAttributeAsync("aria-checked", "true");
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.resultWidthReads"));
+        await Expect(table.Locator("tbody td")).ToHaveTextAsync(["5.0", "—", "5.1"]);
+        await Expect(row.Locator(".biomarker-overview-change")).ToHaveTextAsync("+0.1");
+        await Expect(page.Locator(".result-score-cap")).ToHaveTextAsync("Cap 4.5 %");
+        await Expect(Row(page, "Glucose (mmol/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("83");
+        await Expect(Row(page, "Creatinine (µmol/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("1.01");
+        await Expect(Row(page, "Vitamin D (nmol/L)").Locator(".biomarker-overview-current")).ToHaveTextAsync("52.88");
+        Assert.Equal(before, await toggle.EvaluateAsync<double[]>(positions));
+        await toggle.PressAsync("Enter");
+        await Expect(table.Locator("tbody td")).ToHaveTextAsync(stored);
+        Assert.Equal(before, await toggle.EvaluateAsync<double[]>(positions));
+    }
+
+    [Fact]
     public async Task EveryResult_UsesMeasuredCohortValuesAndHighlightsOnlyTheViewedAthlete()
     {
         await using var context = await NewContextAsync(390, true);
@@ -773,7 +837,7 @@ public sealed class BiomarkerHistoryBrowserTests(
         Assert.Equal(24, keys.Length);
         foreach (var key in keys)
         {
-            await PressNameAsync(Row(page, key).GetByRole(AriaRole.Button));
+            await Row(page, key).GetByRole(AriaRole.Button).ClickAsync();
             await WaitForChartAsync(page);
             var chart = await page.EvaluateAsync<JsonElement>("""
                 () => { const c = Chart.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas'));
@@ -1309,8 +1373,6 @@ public sealed class BiomarkerHistoryBrowserTests(
             }))
             """);
 
-    // Presses a result by its name: a convertible result's printed unit is its own units switch.
-    private static Task PressNameAsync(ILocator button) => button.ClickAsync(new() { Position = new() { X = 8, Y = 12 } });
     private static ILocator Row(IPage page, string key) => page.Locator($"#athlete-biomarkers tr[data-measure='{key}']");
 
     [Theory]
