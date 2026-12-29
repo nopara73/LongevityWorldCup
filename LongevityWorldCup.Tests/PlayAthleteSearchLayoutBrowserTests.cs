@@ -361,10 +361,31 @@ public sealed class PlayAthleteSearchLayoutBrowserTests(
                 new { Name = "Alex West", DisplayName = "Alex" }
             }
         }));
+        var flags = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/js/flags.js*", async route =>
+        {
+            await flags.Task;
+            await route.ContinueAsync();
+        });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/select-athlete");
         var input = page.Locator("#playAthleteInput");
-        await input.FillAsync("Alex");
+        var confirm = page.Locator("#playConfirmAthleteBtn");
+        try
+        {
+            // The directory can be usable before the flag module reaches the picker.
+            await page.GotoAsync("/select-athlete", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await input.FillAsync("Alex");
+            var options = page.GetByRole(AriaRole.Option);
+            await Assertions.Expect(options).ToHaveCountAsync(3);
+            await input.PressAsync("Enter");
+            await Assertions.Expect(confirm).ToBeDisabledAsync();
+            await input.PressAsync("ArrowDown");
+            await Assertions.Expect(options.First).ToHaveAttributeAsync("aria-selected", "true");
+        }
+        finally
+        {
+            flags.TrySetResult();
+        }
         var north = page.GetByRole(AriaRole.Option, new() { Name = "Alex, Alex North, United States, Open", Exact = true });
         var south = page.GetByRole(AriaRole.Option, new() { Name = "Alex, Alex South, DrCarmen, Women's", Exact = true });
         var west = page.GetByRole(AriaRole.Option, new() { Name = "Alex, Alex West", Exact = true });
@@ -372,10 +393,6 @@ public sealed class PlayAthleteSearchLayoutBrowserTests(
         await Assertions.Expect(south.Locator(".lwc-flag-tile--mono")).ToHaveTextAsync("D");
         await Assertions.Expect(west.Locator(".athlete-option-meta")).ToHaveCountAsync(0);
         await Assertions.Expect(west.Locator(".athlete-option-canonical")).ToHaveTextAsync("Alex West");
-        await input.PressAsync("Enter");
-        var confirm = page.Locator("#playConfirmAthleteBtn");
-        await Assertions.Expect(confirm).ToBeDisabledAsync();
-        await input.PressAsync("ArrowDown");
         await Assertions.Expect(north).ToHaveAttributeAsync("aria-selected", "true");
         // The input method can own these keys before compositionstart.
         Assert.True(await input.EvaluateAsync<bool>("""

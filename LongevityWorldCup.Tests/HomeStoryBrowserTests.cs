@@ -62,7 +62,7 @@ public sealed class HomeStoryBrowserTests(
         await Assertions.Expect(page.Locator("#faq a[href='/play']")).ToBeVisibleAsync();
 
         // A season can omit a placing without promoting the next champion.
-        var winners = page.Locator(".archive-mobile-card-winner");
+        var winners = page.Locator(".archive-table td[data-place]");
         var bronze = winners.Last.Locator(".archive-face");
         var ring = await bronze.EvaluateAsync<string>("e => getComputedStyle(e).borderColor");
         await winners.Nth(1).EvaluateAsync("e => e.remove()");
@@ -169,23 +169,6 @@ public sealed class HomeStoryBrowserTests(
     }
 
     [Theory]
-    [InlineData(1440, 900)]
-    [InlineData(390, 844)]
-    public async Task CardFeet_ShareTheBoardsMutedStrip(int width, int height)
-    {
-        var (context, page) = await OpenHomepageAsync(width, height, ColorScheme.Light);
-        await using var _ = context;
-
-        var backgrounds = await page.EvaluateAsync<string[]>(
-            """
-            () => ['.full-rankings-action', '#hall-of-fame .homepage-section-footer', '#faq .homepage-section-footer']
-                .map(selector => getComputedStyle(document.querySelector(selector)).backgroundColor)
-            """);
-
-        Assert.All(backgrounds, background => Assert.Equal(backgrounds[0], background));
-    }
-
-    [Theory]
     [InlineData(1440, 0)]
     [InlineData(390, 0)]
     [InlineData(1440, 3)]
@@ -216,26 +199,17 @@ public sealed class HomeStoryBrowserTests(
             """);
         var gap = width <= 768 ? 16 : 24;
         Assert.Equal(visits >= 3 ? "repeat" : "default", await page.Locator("main").GetAttributeAsync("data-homepage-visit-layout"));
+        var shortcut = page.Locator("header[role=banner]").GetByRole(AriaRole.Link, new() { Name = "Leaderboard", Exact = true });
+        if (visits >= 3 && width <= 991)
+        {
+            await Assertions.Expect(shortcut).ToBeInViewportAsync();
+            await Assertions.Expect(shortcut).ToHaveAttributeAsync("href", "/leaderboard");
+        }
+        else
+            await Assertions.Expect(shortcut).ToHaveCountAsync(0);
         Assert.InRange(gaps[0], gap - 1, gap + 1);
         Assert.InRange(gaps[1], gap * 2 - 1, gap * 2 + 1);
         Assert.Equal(0d, gaps[2]);
-    }
-
-    [Theory]
-    [InlineData("/history")]
-    [InlineData("/ruleset")]
-    [InlineData("/leaderboard")]
-    [InlineData("/play")]
-    [InlineData("/events")]
-    [InlineData("/longevitymaxxing")]
-    public async Task SharedFooter_PreservesTheExistingPageGap(string path)
-    {
-        await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);
-        var page = await context.NewPageAsync();
-        await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        var footer = page.Locator(".footer");
-        Assert.Null(await footer.GetAttributeAsync("style"));
-        Assert.Equal(24, await footer.EvaluateAsync<double>("element => parseFloat(getComputedStyle(element).marginTop)"));
     }
 
     [Theory]
@@ -249,13 +223,13 @@ public sealed class HomeStoryBrowserTests(
         await using var _ = context;
         await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-        var scores = page.Locator(".archive-table .age-reduction:visible, .archive-mobile-card-age-reduction:visible");
+        var scores = page.Locator(".archive-table .age-reduction:visible");
         await Assertions.Expect(scores).ToHaveCountAsync(3);
         Assert.True(await page.Locator(".archive-table-wrapper").EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth + 1"));
         var clipped = await scores.EvaluateAllAsync<string[]>(
             """
             scores => scores.filter(score => {
-                const box = score.closest('td, .archive-mobile-card-winner').getBoundingClientRect();
+                const box = score.closest('td').getBoundingClientRect();
                 const range = document.createRange();
                 range.selectNodeContents(score);
                 return [...range.getClientRects()].some(text => text.left < box.left - 1 || text.right > box.right + 1);

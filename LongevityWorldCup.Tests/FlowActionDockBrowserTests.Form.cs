@@ -949,7 +949,7 @@ public sealed class FlowActionDockFormBrowserTests(
                     Title: rectOf(title),
                     Picture: rectOf(image.closest('picture')),
                     PictureButton: rectOf(pictureButton),
-                    OptionsAos: card?.getAttribute('data-aos') || '',
+                    CardOpacity: Number(getComputedStyle(card).opacity),
                     ViewportHeight: window.innerHeight
                 };
             }
@@ -961,7 +961,7 @@ public sealed class FlowActionDockFormBrowserTests(
             $"{scenario}: edit profile picture was over-compressed: {layout.Picture.Height}px < {minPictureHeight}px.");
         Assert.True(layout.PictureButton.Bottom <= layout.ViewportHeight - 8,
             $"Change profile picture action is cut off in the first viewport: bottom {layout.PictureButton.Bottom}px, viewport {layout.ViewportHeight}px.");
-        Assert.Equal("fade", layout.OptionsAos);
+        Assert.Equal(1, layout.CardOpacity);
         Assert.True(errors.Count == 0, $"{scenario}: {string.Join(" | ", errors)}");
     }
 

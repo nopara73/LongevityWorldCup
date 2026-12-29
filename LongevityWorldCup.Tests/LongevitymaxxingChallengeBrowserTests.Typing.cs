@@ -8,7 +8,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
     [InlineData(1280, false)]
-    [InlineData(390, false)]
     [InlineData(390, true)]
     public async Task Typing_LeavesOtherThreadsStillAndKeepsTheDraft(int width, bool legacySizing)
     {

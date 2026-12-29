@@ -6,6 +6,9 @@ namespace LongevityWorldCup.Website.Tools;
 
 internal static class EventFeedText
 {
+    internal static string PodcastFeature(string guests, bool plural = false) =>
+        $"{guests} {(plural ? "were" : "was")} featured in a new episode of our podcast";
+
     internal static string? Describe(EventItem item, Func<string, string> athleteName)
     {
         var raw = item.Text;
@@ -45,7 +48,7 @@ internal static class EventFeedText
             case EventType.BadgeAward when name.Length > 0:
                 if (!EventHelpers.TryExtractBadgeLabel(raw, out var badge)) return null;
                 if (badge.Equals("Podcast", StringComparison.OrdinalIgnoreCase))
-                    return $"{name} was featured in a new episode of our podcast.";
+                    return PodcastFeature(name) + ".";
                 EventHelpers.TryExtractCategory(raw, out var category);
                 EventHelpers.TryExtractValue(raw, out var value);
                 var league = SocialPostLinks.LeagueDisplay(category, value);

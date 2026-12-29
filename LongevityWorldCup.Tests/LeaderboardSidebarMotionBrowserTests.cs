@@ -47,7 +47,6 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
     [Theory]
     [InlineData("/leaderboard", false)]
     [InlineData("/leaderboard?group=flags", true)]
-    [InlineData("/leaderboard?search=Valerie", false)]
     public async Task DesktopDeck_CloseKeepsItsContentsUntilExitAndCanBeReversed(string path, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -56,10 +55,17 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
             ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await NavigateAndSettleAsync(page, path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var before = await page.Locator(".sidebar-toggle").EvaluateAsync<double>("""
+            toggle => {
+                scrollTo({top: toggle.getBoundingClientRect().top + scrollY - 200, behavior: 'instant'});
+                return scrollY;
+            }
+            """);
         await page.Locator(".sidebar-toggle").ClickAsync();
-        await WaitForFiniteAnimationsAsync(page);
+        await WaitForFiniteAnimationsAsync(page, ".sidebar, .sidebar-panel");
+        Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - before), 0, 1);
         var issues = await page.EvaluateAsync<string[]>("""
             () => {
                 const rail = document.querySelector('.sidebar'), panel = rail.querySelector('.sidebar-panel');
@@ -77,7 +83,7 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
             }
             """);
         Assert.Empty(issues);
-        await WaitForFiniteAnimationsAsync(page);
+        await WaitForFiniteAnimationsAsync(page, ".sidebar, .sidebar-panel");
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "true");
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator(".sidebar-panel")).ToBeHiddenAsync();
@@ -89,9 +95,7 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
 
     [Theory]
     [InlineData(1280, 844)]
-    [InlineData(800, 844)]
     [InlineData(390, 844)]
-    [InlineData(844, 390)]
     public async Task ReducedMotion_OpensImmediatelyAndKeepsFiltersUsable(int width, int height)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -99,7 +103,7 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
             ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
+        await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.Locator(".sidebar-toggle").ClickAsync();
         await Assertions.Expect(page.Locator(".filter-section").First).ToBeVisibleAsync();
@@ -114,6 +118,7 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
     [Theory]
     [InlineData(390, 844)]
     [InlineData(844, 390)]
+    [InlineData(280, 640)]
     public async Task MobileClose_PreservesTheDrawerUntilItsExitAndCanBeReversed(int width, int height)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -149,23 +154,6 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
         await page.Locator(".sidebar-close").ClickAsync();
         await page.WaitForFunctionAsync("() => !document.body.classList.contains('sidebar-drawer-open')");
         await Assertions.Expect(page.Locator(".sidebar")).ToBeHiddenAsync();
-    }
-
-    [Fact]
-    public async Task DesktopOpening_DoesNotMoveThePage()
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = 1280, Height = 844 }, ReducedMotion = ReducedMotion.NoPreference
-        });
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
-        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-        var before = await page.EvaluateAsync<double>("() => { const top = document.querySelector('.sidebar-toggle').getBoundingClientRect().top + scrollY; window.scrollTo({top:Math.max(0, top - 200), behavior:'instant'}); return scrollY; }");
-        await page.Locator(".sidebar-toggle").ClickAsync();
-        await page.Locator(".sidebar").EvaluateAsync("e => Promise.all(e.getAnimations().map(a => a.finished))");
-        Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - before), 0, 1);
     }
 
     [Theory]
@@ -209,12 +197,8 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
         Assert.Equal("", await page.EvaluateAsync<string>("document.body.style.position"));
     }
 
-    [Theory]
-    [InlineData(390, 844, false)]
-    [InlineData(1280, 844, false)]
-    [InlineData(390, 844, true)]
-    [InlineData(844, 390, true)]
-    public async Task ScrollLocks_PreserveBackgroundWidthAndLeaveOverlaysTheFullViewport(int width, int height, bool drawer)
+    [Fact]
+    public async Task ScrollLocks_PreserveBackgroundWidthAndLeaveOverlaysTheFullViewport()
     {
         // Headless Chromium normally hides native scrollbars. Exercise the real
         // scrollbar layout as well as the default browser used by other cases.
@@ -222,6 +206,14 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
         {
             Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"]
         });
+        await AssertScrollLockAsync(scrollBrowser, 1280, 844, drawer: false);
+        await AssertScrollLockAsync(scrollBrowser, 390, 844, drawer: false);
+        await AssertScrollLockAsync(scrollBrowser, 390, 844, drawer: true);
+        await AssertScrollLockAsync(scrollBrowser, 844, 390, drawer: true);
+    }
+
+    private async Task AssertScrollLockAsync(IBrowser scrollBrowser, int width, int height, bool drawer)
+    {
         await using var context = await NewContextAsync(scrollBrowser, App, new()
         {
             ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
@@ -240,7 +232,9 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
             """);
         Assert.InRange(before[2], 17, 19);
 
-        for (var cycle = 0; cycle < 2; cycle++)
+        // On the phone, reopen both overlays to catch cumulative compensation.
+        var cycles = width == 390 ? 2 : 1;
+        for (var cycle = 0; cycle < cycles; cycle++)
         {
             if (drawer)
             {

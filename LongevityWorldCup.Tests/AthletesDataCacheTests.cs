@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,6 +49,32 @@ public sealed class AthletesDataCacheTests(TestWebApplicationFactory sharedFacto
 
 public sealed class AthletePublicationTests
 {
+    [Fact]
+    public void LegacyDrawPublishesTheRankedDayInIsoFormatForHydration()
+    {
+        var root = Directory.CreateTempSubdirectory("lwc-ranked-day-");
+        try
+        {
+            var day = new DateTime(2026, 2, 1);
+            var athlete = RedemptionArcTests.Athlete("legacy", RedemptionArcTests.Panel(day.ToLongDateString(), 0));
+            var folder = root.CreateSubdirectory("athletes/legacy");
+            File.WriteAllText(Path.Combine(folder.FullName, "athlete.json"), athlete.ToJsonString());
+            using var factory = new TestWebApplicationFactory(builder => builder.UseWebRoot(root.FullName));
+            var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+
+            var ranked = Assert.Single(athletes.GetPublicLeaderboard().Athletes);
+            Assert.Equal(day, ranked.Stats.BortzRankResult?.DateUtc);
+            var published = JsonNode.Parse(athletes.GetAthletesJson().Content);
+            Assert.Equal("2026-02-01", published![0]!["Biomarkers"]![0]!["Date"]!.GetValue<string>());
+            var original = athletes.GetAthleteSnapshot("legacy");
+            Assert.Equal(day.ToLongDateString(), original!["Biomarkers"]![0]!["Date"]!.GetValue<string>());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task RenderedRowsTrackTheRosterAndKeepNamesLiteralAcrossRequests()
     {

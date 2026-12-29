@@ -102,13 +102,77 @@ public partial class AthleteDataService
         }
     }
 
+    // Match a confirmed canonical name, or check a pending portrait without
+    // transmitting the applicant's name. Never publish a partial directory as the roster.
+    internal PublicJsonSnapshot GetSelectedAthlete(string? name, string? portrait)
+    {
+        JsonArray result = [];
+        lock (_athletesJsonLock)
+        {
+            var profiles = _athletes.OfType<JsonObject>();
+            var matches = profiles.Where(a => portrait is not null
+                ? a["ProfileImageId"]?.GetValue<string>() == portrait
+                : a["Name"]?.GetValue<string>() == name).Take(2).ToArray();
+            if (matches is [var match] && match["Disqualification"] is null &&
+                (portrait is null || profiles.Count(a => a["Name"]?.GetValue<string>() == match["Name"]?.GetValue<string>()) == 1))
+                result.Add(match.DeepClone());
+        }
+        return BrowserSnapshot(result);
+    }
+
+    internal (IReadOnlyList<AthleteMediaStory> Stories, IReadOnlyDictionary<string, int?> Placements) GetMediaForAnnouncements()
+    {
+        lock (_athletesJsonLock)
+        {
+            // An active athlete can have no Ultimate placement. A missing key is inactive.
+            var placements = _athletes.OfType<JsonObject>().ToDictionary(
+                athlete => athlete["AthleteSlug"]!.GetValue<string>(),
+                athlete => athlete["CurrentPlacement"]?.GetValue<int>(), StringComparer.OrdinalIgnoreCase);
+            return (_stories.Catalog, placements);
+        }
+    }
+
+    internal object? GetPlayComparison(string name)
+    {
+        Lazy<PublicLeaderboardSnapshot> snapshot;
+        Dictionary<string, AthleteStories> stories;
+        lock (_athletesJsonLock)
+        {
+            snapshot = PublishedLeaderboardLocked(_clock.GetUtcNow().UtcDateTime.Date);
+            stories = _stories.ByAthlete;
+        }
+        var board = snapshot.Value;
+        var matches = board.Athletes.Where(a => a.Stats.Name == name).Take(2).ToArray();
+        return matches is [var athlete] ? PlayProfile.Comparison(board, athlete, stories) : null;
+    }
+
     internal PublicJsonSnapshot GetAthletesJson(bool archived = false)
     {
         lock (_athletesJsonLock)
         {
-            if (archived) return _archivedJson ??= new(_archivedProfiles);
-            return _activeJson ??= new(_athletes);
+            if (archived) return _archivedJson ??= BrowserSnapshot(_archivedProfiles);
+            return _activeJson ??= BrowserSnapshot(_athletes);
         }
+    }
+
+    private static PublicJsonSnapshot BrowserSnapshot(JsonArray profiles) =>
+        PublicJsonSnapshot.FromList(profiles.Select(WithReportDays).ToArray());
+
+    // The browser cannot infer the culture of an older report. Send the day
+    // used for ranking without changing the records used for result history.
+    private static JsonNode? WithReportDays(JsonNode? profile)
+    {
+        if (profile?["Biomarkers"] is not JsonArray draws) return profile;
+        JsonNode? copy = null;
+        for (var i = 0; i < draws.Count; i++)
+        {
+            if (draws[i] is not JsonObject draw || BiomarkerDraws.DateKey(draw["Date"]) is not { } day ||
+                draw["Date"]!.GetValue<string>() == day) continue;
+
+            copy ??= profile.DeepClone();
+            copy["Biomarkers"]![i]!["Date"] = day;
+        }
+        return copy ?? profile;
     }
 
     // All mutations, including thumbnail repairs and placement updates that do

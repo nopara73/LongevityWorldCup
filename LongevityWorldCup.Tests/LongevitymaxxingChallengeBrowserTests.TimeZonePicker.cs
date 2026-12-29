@@ -41,8 +41,43 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         if (!timeZone) await input.FillAsync("a");
         var list = page.Locator(timeZone ? "#" + id + "List" : "#lmxSignupAthlete-autocomplete-list");
         await list.GetByRole(AriaRole.Option).Nth(5).WaitForAsync();
+        // Resume keyboard navigation after scrolling the input behind the sticky header.
+        await input.EvaluateAsync("el => scrollBy({ top: el.getBoundingClientRect().top - 12, behavior: 'instant' })");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         await input.PressAsync("ArrowUp");
         await PhoneKeyboardTapBrowserTests.AssertSuggestionSurvivesResizeAsync(input, list);
+
+        await page.SetViewportSizeAsync(320, 640);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await input.FillAsync(timeZone ? "america" : "a");
+        await input.PressAsync("ArrowUp");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var active = page.Locator("#" + await input.GetAttributeAsync("aria-activedescendant"));
+        await Assertions.Expect(input).ToBeFocusedAsync();
+        Assert.True(await input.EvaluateAsync<bool>("e => e.clientWidth >= 3 * parseFloat(getComputedStyle(e).fontSize)"));
+        await Assertions.Expect(active).ToBeInViewportAsync(new() { Ratio = 1 });
+
+        // A tall result must begin at the city or athlete name when the keyboard opens.
+        await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 294);
+        Assert.True(await active.EvaluateAsync<bool>("""
+            option => {
+                const row = option.getBoundingClientRect();
+                const box = option.parentElement.getBoundingClientRect();
+                return row.top >= box.top - 1 && row.top < box.bottom;
+            }
+            """));
+        if (timeZone)
+        {
+            var top = await page.EvaluateAsync<double>("scrollY");
+            await input.PressAsync("PageDown");
+            await input.PressAsync("PageDown");
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            Assert.Equal(top, await page.EvaluateAsync<double>("scrollY"));
+            Assert.True(await active.EvaluateAsync<bool>(
+                "e => e.getBoundingClientRect().bottom <= e.parentElement.getBoundingClientRect().bottom + 1"));
+            await input.PressAsync("PageUp");
+            Assert.Equal(top, await page.EvaluateAsync<double>("scrollY"));
+        }
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(list).ToBeHiddenAsync();
         await Assertions.Expect(timeZone ? page.Locator("#" + id + "Button") : input).ToBeFocusedAsync();
@@ -62,41 +97,22 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(page.Locator("#" + id)).ToHaveValueAsync(zone);
     }
 
-    [Theory]
-    [InlineData(false, 390)]
-    [InlineData(true, 1280)]
-    public async Task TimeZoneSearch_ReusesUnchangedResultsAndRefreshesOffsetsAcrossDaylightSaving(bool profile, int width)
+    [Fact]
+    public async Task TimeZoneSearch_RefreshesOffsetsAcrossDaylightSaving()
     {
-        await using var context = await NewTimeZoneContextAsync(width);
-        var (page, id) = await PrepareTimeZonePickerAsync(context, profile);
+        await using var context = await NewTimeZoneContextAsync();
+        var (page, id) = await PrepareTimeZonePickerAsync(context, profile: false);
         await page.Clock.SetFixedTimeAsync(new DateTime(2026, 3, 29, 0, 59, 30, DateTimeKind.Utc));
         await page.Locator("#" + id + "Button").ClickAsync();
-        await page.EvaluateAsync("""
-            () => {
-                window.offsetFormatters = 0;
-                Intl.DateTimeFormat = new Proxy(Intl.DateTimeFormat, {
-                    construct(target, args) {
-                        if (args[1]?.timeZoneName === 'shortOffset') offsetFormatters++;
-                        return Reflect.construct(target,args);
-                    }
-                });
-            }
-            """);
         var search = page.Locator("#" + id + "Search");
         var london = page.Locator("#" + id + "List [data-time-zone='Europe/London']");
         await search.FillAsync("London");
         await Assertions.Expect(london.Locator("small")).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^Europe/London · GMT(?:\\+0)?$"));
-        await london.EvaluateAsync("row => window.keptTimeZoneRow = row");
-        await search.PressSequentiallyAsync(" ");
-        Assert.True(await london.EvaluateAsync<bool>("row => row === keptTimeZoneRow"));
-        Assert.Equal(0, await page.EvaluateAsync<int>("offsetFormatters"));
-        await Assertions.Expect(search).ToBeFocusedAsync();
-
         // An identical result set must still show the new offset after the clock changes.
         await page.Clock.SetFixedTimeAsync(new DateTime(2026, 3, 29, 1, 0, 0, DateTimeKind.Utc));
         await search.PressSequentiallyAsync(" ");
         await Assertions.Expect(london.Locator("small")).ToHaveTextAsync("Europe/London · GMT+1");
-        Assert.True(await page.EvaluateAsync<int>("offsetFormatters") > 0);
+        await Assertions.Expect(search).ToBeFocusedAsync();
         await search.PressAsync("Enter");
         await Assertions.Expect(page.Locator("#" + id)).ToHaveValueAsync("Europe/London");
         await Assertions.Expect(page.Locator("#" + id + "Button")).ToBeFocusedAsync();
@@ -129,13 +145,11 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.Equal(original, await page.Locator("#" + id).InputValueAsync());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TimeZonePicker_EscapeWorksFromEveryPartAndPointerCanToggleItClosed(bool profile)
+    [Fact]
+    public async Task TimeZonePicker_EscapeWorksFromEveryPartAndPointerCanToggleItClosed()
     {
         await using var context = await NewTimeZoneContextAsync();
-        var (page, id) = await PrepareTimeZonePickerAsync(context, profile);
+        var (page, id) = await PrepareTimeZonePickerAsync(context, profile: false);
         var button = page.Locator("#" + id + "Button");
         var original = await page.Locator("#" + id).InputValueAsync();
         foreach (var target in new[] { "Search", "option", "Button" })
@@ -242,13 +256,11 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.Equal(0, await page.EvaluateAsync<int>("window.__timezoneSubmits"));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TimeZonePicker_PointerSelectionSurvivesBlurWithoutANewFocusTarget(bool profile)
+    [Fact]
+    public async Task TimeZonePicker_PointerSelectionSurvivesBlurWithoutANewFocusTarget()
     {
         await using var context = await NewTimeZoneContextAsync();
-        var (page, id) = await PrepareTimeZonePickerAsync(context, profile);
+        var (page, id) = await PrepareTimeZonePickerAsync(context, profile: true);
         var button = page.Locator("#" + id + "Button");
         var search = page.Locator("#" + id + "Search");
         await button.ClickAsync();

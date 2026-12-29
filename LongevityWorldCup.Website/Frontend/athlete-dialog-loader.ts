@@ -24,13 +24,29 @@
     }
 
     const calculator = template.hasAttribute('data-calculator');
+    if (!calculator) {
+        // Share in-flight loads when two actions use the same panel.
+        const panels = new Map<string, Promise<void>>();
+        window.installPlayAssets = id => {
+            const pending = panels.get(id);
+            if (pending) return pending;
+            const source = document.getElementById(id);
+            if (!(source instanceof HTMLTemplateElement)) return Promise.resolve();
+            const loaded = install(source);
+            panels.set(id, loaded);
+            return loaded;
+        };
+    }
     const events = new AbortController();
     const { signal } = events;
     let loading: Promise<void> | undefined;
     let pending: { link: HTMLAnchorElement; timer: number } | undefined;
 
     // Once installed, the dialog owns all further link activations.
-    const prepare = () => loading ??= install(template).then(() => events.abort());
+    const prepare = () => loading ??= Promise.all([
+        install(template),
+        ...(calculator ? [] : [window.installPlayAssets('playFlags'), window.installPlayAssets('playSharing')])
+    ]).then(() => events.abort());
 
     function cancel(): void {
         if (!pending) return;
@@ -73,6 +89,7 @@
         if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         if (pending) return;
+        void window.getPlayProfile?.().catch(() => {});
         const href = link.href;
         link.setAttribute('aria-busy', 'true');
 

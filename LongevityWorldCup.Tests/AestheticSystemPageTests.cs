@@ -81,22 +81,32 @@ public sealed class AestheticSystemPageTests(TestWebApplicationFactory sharedFac
         Assert.True(depthIndex > stylesheetIndex && depthScriptIndex > depthIndex && depthScriptIndex < closingHeadIndex);
         Assert.Equal(1, html.Split("<link rel=\"stylesheet\" href=\"/css/depth-system.css?v=", StringSplitOptions.None).Length - 1);
         Assert.Equal(1, html.Split("/js/depth-system.js?v=", StringSplitOptions.None).Length - 1);
-        var scrollIndex = html.IndexOf("/css/scroll-choreography.css?v=", StringComparison.Ordinal);
-        var scrollScriptIndex = html.IndexOf("/js/scroll-choreography.js?v=", StringComparison.Ordinal);
-        Assert.True(scrollIndex > depthScriptIndex && scrollScriptIndex > scrollIndex && scrollScriptIndex < closingHeadIndex);
-        Assert.Equal(1, html.Split("/css/scroll-choreography.css?v=", StringSplitOptions.None).Length - 1);
-        Assert.Equal(1, html.Split("/js/scroll-choreography.js?v=", StringSplitOptions.None).Length - 1);
         var disclosureIndex = html.IndexOf("/css/disclosure.css?v=", StringComparison.Ordinal);
         var viewerIndex = html.IndexOf("/css/image-viewer.css?v=", StringComparison.Ordinal);
         var viewerScriptIndex = html.IndexOf("/js/image-viewer.js?v=", StringComparison.Ordinal);
-        Assert.True(viewerIndex > depthScriptIndex && viewerScriptIndex > viewerIndex && viewerScriptIndex < disclosureIndex);
         Assert.Equal(1, html.Split("/css/image-viewer.css?v=", StringSplitOptions.None).Length - 1);
         Assert.Equal(1, html.Split("/js/image-viewer.js?v=", StringSplitOptions.None).Length - 1);
         var disclosureScriptIndex = html.IndexOf("/js/disclosure.js?v=", StringComparison.Ordinal);
-        Assert.True(disclosureIndex > scrollScriptIndex && disclosureScriptIndex > disclosureIndex && disclosureScriptIndex < closingHeadIndex);
-        Assert.Equal(1, html.Split("/css/disclosure.css?v=", StringSplitOptions.None).Length - 1);
-        Assert.Equal(1, html.Split("/js/disclosure.js?v=", StringSplitOptions.None).Length - 1);
-        var stylesheetTagEnd = html.IndexOf('>', disclosureIndex);
+        if (path == "/play")
+        {
+            // PLAY uses native disclosures and installs the viewer on the first image click.
+            Assert.Equal(-1, disclosureIndex);
+            Assert.Equal(-1, disclosureScriptIndex);
+            var panel = html.IndexOf("<template id=\"playViewer\">", StringComparison.Ordinal);
+            Assert.True(panel > closingHeadIndex);
+            var viewer = html[panel..html.IndexOf("</template>", panel, StringComparison.Ordinal)];
+            Assert.Contains("data-href=\"/css/image-viewer.css?v=", viewer);
+            Assert.Contains("data-src=\"/js/image-viewer.js?v=", viewer);
+            Assert.True(viewerScriptIndex > viewerIndex);
+        }
+        else
+        {
+            Assert.True(viewerIndex > depthScriptIndex && viewerScriptIndex > viewerIndex && viewerScriptIndex < disclosureIndex);
+            Assert.True(disclosureScriptIndex > disclosureIndex && disclosureScriptIndex < closingHeadIndex);
+            Assert.Equal(1, html.Split("/css/disclosure.css?v=", StringSplitOptions.None).Length - 1);
+            Assert.Equal(1, html.Split("/js/disclosure.js?v=", StringSplitOptions.None).Length - 1);
+        }
+        var stylesheetTagEnd = html.IndexOf('>', path == "/play" ? depthIndex : disclosureIndex);
         Assert.True(stylesheetTagEnd > stylesheetIndex);
         var trailingHead = html[(stylesheetTagEnd + 1)..closingHeadIndex];
         Assert.DoesNotContain("<style", trailingHead, StringComparison.OrdinalIgnoreCase);

@@ -15,6 +15,9 @@ namespace LongevityWorldCup.Website.Tools;
 /// <summary>Reads supported images without enabling ImageSharp 3's vulnerable TIFF paths.</summary>
 public static class ImageInput
 {
+    // A tight crop can be very narrow. Only exclude images tiny on both axes.
+    internal static bool IsPlaceholder(int width, int height) => width <= 2 && height <= 2;
+
     // Keep the existing formats except TIFF. Detect the bytes, never trust an upload's extension.
     private static readonly DecoderOptions Options = new()
     {

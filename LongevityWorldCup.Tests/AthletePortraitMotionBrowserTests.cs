@@ -592,11 +592,11 @@ public sealed class AthletePortraitMotionBrowserTests(
             await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
             var row = page.Locator(".leaderboard tr[data-athlete-name]").Filter(new() { Has = page.Locator("a[href='/athlete/anna-buky']") }).First;
             var image = row.Locator("img.portrait");
-            await row.Locator(hoverTarget).HoverAsync();
+            await row.Locator(hoverTarget).HoverAsync(new() { Force = true });
             Assert.Equal(0, await image.EvaluateAsync<int>("img => img.naturalWidth"));
             var peekName = page.Locator("#leaderboard-peek .lb-peek-name");
             var athleteName = await image.EvaluateAsync<string>("img => img.closest('tr').querySelector('.athlete-name').textContent.trim()");
-            await Assertions.Expect(peekName).ToHaveTextAsync(athleteName);
+            await Assertions.Expect(peekName).ToHaveTextAsync([athleteName]);
             if (!remainHovered) await page.Mouse.MoveAsync(0, 0);
             await pendingPhoto.Task.WaitAsync(TimeSpan.FromSeconds(15));
             releasePhoto.TrySetResult();

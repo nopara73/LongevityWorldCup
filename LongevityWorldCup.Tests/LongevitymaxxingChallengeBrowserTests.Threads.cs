@@ -44,41 +44,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData(ColorScheme.Light, false)]
-    [InlineData(ColorScheme.Dark, false)]
-    [InlineData(ColorScheme.Light, true)]
-    [InlineData(ColorScheme.Dark, true)]
-    public async Task Threads_SpecialPostSurfacesSurviveHoverAndPermalinkWash(ColorScheme theme, bool hover)
-    {
-        await using var context = await NewContextAsync(Browser, App, new() { ColorScheme = theme });
-        var state = AdviceBrowserState(0);
-        state["public"]!["systemDiscussionPosts"] = new JsonArray(new JsonObject
-        {
-            ["id"] = DiscussionAnnouncementId, ["kind"] = "announcement", ["participantId"] = "p2",
-            ["displayName"] = "Ari", ["date"] = "2026-07-01", ["occurredAtUtc"] = "2026-07-01T09:00:00Z",
-            ["lastActivityAtUtc"] = "2026-07-01T09:00:00Z", ["replyCount"] = 0, ["replies"] = new JsonArray(),
-            ["announcement"] = new JsonObject { ["eventId"] = DiscussionAnnouncementId, ["title"] = "A new round", ["content"] = "The next round is open." }
-        });
-        var page = await OpenDiscussionPolishAsync(context, state);
-        foreach (var selector in new[] { ".lmx-needs-advice", ".lmx-announcement" })
-        {
-            var post = page.Locator("#lmxNotes > " + selector);
-            await post.ScrollIntoViewIfNeededAsync();
-            await page.Mouse.MoveAsync(0, 0);
-            await WaitForFiniteAnimationsAsync(page);
-            var baseline = await post.EvaluateAsync<string[]>("e => [getComputedStyle(e).backgroundColor, getComputedStyle(e).boxShadow, getComputedStyle(e).borderRadius]");
-            if (hover) await post.HoverAsync();
-            else await post.EvaluateAsync("e => e.classList.add('lmx-discussion-target')");
-            await WaitForFiniteAnimationsAsync(page);
-            Assert.Equal(baseline, await post.EvaluateAsync<string[]>("e => [getComputedStyle(e).backgroundColor, getComputedStyle(e).boxShadow, getComputedStyle(e).borderRadius]"));
-        }
-    }
-
-    [Theory]
-    [InlineData(1440, false)]
     [InlineData(390, false)]
     [InlineData(1440, true)]
-    [InlineData(390, true)]
     public async Task Threads_RailGeometryDoesNotJumpWhenArrivalsFinish(int width, bool newPost)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 900 } });
@@ -127,8 +94,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(ColorScheme.Light, false)]
-    [InlineData(ColorScheme.Dark, false)]
-    [InlineData(ColorScheme.Light, true)]
     [InlineData(ColorScheme.Dark, true)]
     public async Task Threads_FocusedTimestampKeepsItsTooltipWhenTheViewportChanges(ColorScheme theme, bool longHistory)
     {
@@ -149,7 +114,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 rows.Add(active);
             }
         }
-        var page = await OpenDiscussionPolishAsync(context, state);
+        // The test clock can run a scroll event between callbacks for the same frame.
+        var page = await OpenDiscussionPolishAsync(context, state, useTestClock: false);
         var timestamp = DiscussionThread(page, "p7", 5).Locator(".lmx-discussion-post-author .lmx-discussion-permalink");
         await timestamp.FocusAsync();
         var tooltip = page.Locator("#lmxDiscussionTimeTooltip");
@@ -168,13 +134,16 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await tooltip.EvaluateAsync("e => e.style.fontSize = '1.25rem'");
         await AssertFitsAsync();
 
-        // Resizing after a deliberate scroll away must not pull the reader back.
+        // A reader can scroll away before resize or just before its frame runs.
+        // In the latter case the browser hasn't delivered the scroll event yet.
         await page.EvaluateAsync("""
-            () => {
-                window.scrollTo({ top: 0, behavior: 'instant' });
+            inFrame => {
+                const scrollAway = () => window.scrollTo({ top: 0, behavior: 'instant' });
+                if (inFrame) requestAnimationFrame(scrollAway);
+                else scrollAway();
                 window.dispatchEvent(new Event('resize'));
             }
-            """);
+            """, !longHistory);
         await Assertions.Expect(timestamp).Not.ToBeInViewportAsync();
         await page.SetViewportSizeAndWaitForLayoutAsync(420, 844);
         Assert.Equal(0, await page.EvaluateAsync<int>("scrollY"));

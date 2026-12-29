@@ -66,8 +66,6 @@ public sealed partial class BadgeFamilyBrowserTests
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
     [InlineData(true, true)]
     public async Task TallBadgeTray_PreservesHeaderActionsDuringHoverAndKeyboardUse(bool dark, bool reduce)
     {

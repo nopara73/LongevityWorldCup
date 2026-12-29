@@ -12,8 +12,10 @@ namespace LongevityWorldCup.Website.Middleware
     public partial class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, BadgeBurstOgImageService badgeImages, IConfiguration configuration, WebPushTransport webPush)
     {
         private readonly RequestDelegate _next = next;
-        private sealed record Partial(byte[] Bytes, string Html);
-        private readonly ConcurrentDictionary<string, Partial> _partials = new(StringComparer.Ordinal);
+        private sealed record Template(byte[] Bytes, string Html);
+        private readonly ConcurrentDictionary<string, Template> _templates = new(StringComparer.Ordinal);
+        private static readonly HashSet<string> PageTemplates = RouteCanonicalization.Pages
+            .Select(page => page.TemplatePath.TrimStart('/')).ToHashSet(StringComparer.Ordinal);
         private readonly AthleteOgImageService _athleteOgImages = athleteOgImages;
         private readonly LeagueOgImageService _leagueOgImages = leagueOgImages;
         private readonly PageOgImageService _pageOgImages = pageOgImages;
@@ -140,8 +142,8 @@ namespace LongevityWorldCup.Website.Middleware
                 if (article is not null || File.Exists(filePath))
                 {
                     var bodyContent = article is null
-                        ? await File.ReadAllTextAsync(filePath!, context.RequestAborted)
-                        : HighlightArticleHtml.Template;
+                        ? await ReadPageAsync(templatePath!, filePath!, context.RequestAborted)
+                        : PreparePageTitle(HighlightArticleHtml.Template);
                     var usesSharedHead = bodyContent.Contains("<!--HEAD-->", StringComparison.Ordinal);
                     var optsIntoSharedAestheticSystem = bodyContent.Contains("<!--AESTHETIC-SYSTEM-->", StringComparison.Ordinal);
                     var containsLeaderboardContent = bodyContent.Contains("<!--LEADERBOARD-CONTENT-->", StringComparison.Ordinal);
@@ -165,6 +167,11 @@ namespace LongevityWorldCup.Website.Middleware
                         var ready = await ReadPartialFileAsync("page-ready.js", context.RequestAborted, "js");
                         head = head.Replace("{{PAGE_READY_SCRIPT}}", ready, StringComparison.Ordinal);
                     }
+                    // A checkout can return before the shared modules load. Keep the receipt
+                    // in the document so it can confirm payment without another script request.
+                    var reviewScript = templatePath == "onboarding/application-review.html"
+                        ? await ReadPartialFileAsync("application-review.js", context.RequestAborted, "js")
+                        : string.Empty;
                     var header = await ReadPartialAsync("header.html", bodyContent.Contains("<!--HEADER-->", StringComparison.Ordinal));
                     var footer = await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal));
                     if (footer.Length > 0)
@@ -217,11 +224,9 @@ namespace LongevityWorldCup.Website.Middleware
                         var flags = context.RequestServices.GetRequiredService<AthleteDataService>().GetPublicProfileFlags();
                         bodyContent = bodyContent.Replace("{{RULESET_BOARDS}}", RulesetBoards(flags), StringComparison.Ordinal);
                     }
-                    if (CalculatorPages.ContainsKey(seo.CanonicalPath))
-                    {
-                        var cards = context.RequestServices.GetRequiredService<BioageResultOgImageService>();
-                        bodyContent = bodyContent.Replace("{{BIOAGE_RESULT_VERSION}}", cards.ArtworkVersion(), StringComparison.Ordinal);
-                    }
+                    var resultVersion = CalculatorPages.ContainsKey(seo.CanonicalPath)
+                        ? context.RequestServices.GetRequiredService<BioageResultOgImageService>().ArtworkVersion()
+                        : null;
                     if (seo.SharedResult is { } result)
                     {
                         var alt = result.PhenoLine is { } pheno ? $"{result.Title} · {pheno}" : result.Title;
@@ -276,7 +281,10 @@ namespace LongevityWorldCup.Website.Middleware
 
                     // Replace placeholders within leaderboardContent first (since it contains nested placeholders)
                     leaderboardContent = leaderboardContent.Replace("<!--AGE-VISUALIZATION-->", ageVisualization);
-                    leaderboardContent = leaderboardContent.Replace("<!--GUESS-MY-AGE-->", guessMyAge);
+                    // PLAY opens the selected profile with guessing suppressed. Keep the
+                    // game available for an ordinary profile visit without starting it here.
+                    leaderboardContent = leaderboardContent.Replace("<!--GUESS-MY-AGE-->", path is not null && IsPlayMenu(path)
+                        ? $"<template id=\"playGuess\">{guessMyAge}</template>" : guessMyAge);
                     string? championPortrait = null;
                     string? rows = null;
                     string? flagRows = null;
@@ -288,15 +296,19 @@ namespace LongevityWorldCup.Website.Middleware
                         rows = board.Rows;
                         flagRows = board.FlagRows;
                         if (!isFullBoard)
-                            bodyContent = ApplyHomeStandingsLinks(bodyContent, context.Request.Query, board.HomeCount);
+                            bodyContent = ApplyHomeStandingsLinks(bodyContent, context.Request.Query, board.Home);
                         // The full board owns the heading. Only the preview needs it inside the shared controls.
                         const string titleSlot = "<!--LEADERBOARD-LEAGUE-TITLE-->";
                         var heading = LeaderboardHtmlRenderer.RenderLeagueTitle(board.LeagueTitle);
                         if (isFullBoard) bodyContent = bodyContent.Replace(titleSlot, heading, StringComparison.Ordinal);
                         leaderboardContent = leaderboardContent.Replace(titleSlot, isFullBoard ? "" : heading, StringComparison.Ordinal);
-                        leaderboardContent = ApplyLongevitymaxxingPromo(leaderboardContent);
                     }
 
+                    // Finish the outer template before expanding the large partials.
+                    if (usesSharedHead || optsIntoSharedAestheticSystem)
+                        bodyContent = InjectSharedHeadAssets(bodyContent, championPortrait is not null, path is not null && IsPlayMenu(path));
+
+                    var dialogRuntime = string.Empty;
                     if (needsAthleteDialogRuntime)
                     {
                         if (TryBuildAthleteDialogRuntime(leaderboardContent, out var athleteDialogRuntime))
@@ -309,13 +321,26 @@ namespace LongevityWorldCup.Website.Middleware
                                 // Keep the profile assets inert until a link is used.
                                 var bootstrap = BuildAthleteDialogModules(GetHeadAssetConfig(path), startDuringParsing: true);
                                 var loader = await ReadPartialFileAsync("athlete-dialog-loader.js", context.RequestAborted, "js");
+                                var panels = "";
+                                if (!calculator)
+                                {
+                                    // The picker needs flags and the join comparison needs sharing.
+                                    var flagStyle = assets.Replace("<link rel=\"stylesheet\" href=\"{{ASSET_FLAG_ICONS_CSS}}\">");
+                                    head = head.Replace(flagStyle, "", StringComparison.Ordinal);
+                                    var flags = _assetVersionProvider.AppendVersion("/js/flags.js");
+                                    panels = $"<template id=\"playFlags\">{flagStyle}<script type=\"module\" data-src=\"{flags}\"></script></template>"
+                                        + $"<template id=\"playSharing\">{ShareAssets()}</template>"
+                                        + $"<template id=\"playViewer\">{ImageViewerAssets()}</template>"
+                                        + $"<template id=\"playCharts\">{ChartAssets()}</template>";
+                                }
                                 // Firefox speculatively loads src and href even inside a template.
-                                runtime = runtime.Replace("<script src=", "<script data-src=", StringComparison.Ordinal)
+                                static string Defer(string html) => html.Replace("<script src=", "<script data-src=", StringComparison.Ordinal)
                                     .Replace("<link rel=\"stylesheet\" href=", "<link rel=\"stylesheet\" data-href=", StringComparison.Ordinal);
                                 var trigger = calculator ? " data-calculator" : "";
-                                runtime = $"<template id=\"athleteDialogTemplate\"{trigger}>{bootstrap}{runtime}</template><script>{loader}</script>";
+                                runtime = $"{Defer(panels)}<template id=\"athleteDialogTemplate\"{trigger}>{bootstrap}{Defer(runtime)}</template><script>{loader}</script>";
                             }
-                            bodyContent = InjectBeforeClosingBody(bodyContent, runtime);
+                            dialogRuntime = runtime;
+                            bodyContent = PlaceAthleteDialog(bodyContent);
                         }
                         else
                         {
@@ -347,16 +372,17 @@ namespace LongevityWorldCup.Website.Middleware
                     leaderboardContent = Regex.Replace(leaderboardContent, @"<!--(?:LEADERBOARD|ATHLETE-DIALOG|ORDER)-[A-Z-]+-->", string.Empty);
 
                     var preview = await ReadPartialAsync("home-preview.html", championPortrait is not null);
-                    // Recover the preview's byte cost from indentation in the static
-                    // head and markup between tags in the homepage template.
                     if (championPortrait is not null)
-                    {
-                        head = Regex.Replace(head, @"(?m)^[ \t]+", string.Empty);
-                        bodyContent = CompactStaticMarkup(bodyContent);
-                    }
+                        head = CompactStaticMarkup(head);
 
                     bodyContent = TemplateSlot().Replace(bodyContent, slot => slot.Value switch
                     {
+                        "{{SEO_PAGE_TITLE}}" => EncodeMeta(seo.PageTitle),
+                        "{{BIOAGE_RESULT_VERSION}}" => resultVersion ?? slot.Value,
+                        "{{APPLICATION_REVIEW_SCRIPT}}" => reviewScript,
+                        "<!--SHARED-HIGHLIGHT-->" => context.Items[typeof(SharedHighlight)] is SharedHighlight shared
+                            ? SharedHighlightHtml.Render(shared) : string.Empty,
+                        "<!--ATHLETE-DIALOG-RUNTIME-->" => dialogRuntime,
                         "{{SEO_DESCRIPTION}}" => EncodeMeta(seo.Description),
                         "{{SEO_ROBOTS}}" => EncodeMeta(seo.Robots),
                         "{{SEO_CANONICAL_URL}}" => EncodeMeta(seo.CanonicalUrl),
@@ -376,11 +402,6 @@ namespace LongevityWorldCup.Website.Middleware
                         "<!--AESTHETIC-SYSTEM-->" => string.Empty,
                         _ => slot.Value
                     });
-                    bodyContent = ReplacePageTitle(bodyContent, seo.PageTitle);
-                    if (usesSharedHead || optsIntoSharedAestheticSystem)
-                    {
-                        bodyContent = InjectSharedHeadAssets(bodyContent, championPortrait is not null);
-                    }
 
                     if (championPortrait is not null)
                         bodyContent = HomepagePodiumAssets.PrioritizeStyles(bodyContent);
@@ -392,8 +413,6 @@ namespace LongevityWorldCup.Website.Middleware
 
                     if (article is not null)
                         bodyContent = bodyContent.Replace("<!--HIGHLIGHT-ARTICLE-->", HighlightArticleHtml.Render(article), StringComparison.Ordinal);
-                    bodyContent = bodyContent.Replace("<!--SHARED-HIGHLIGHT-->",
-                        context.Items[typeof(SharedHighlight)] is SharedHighlight shared ? SharedHighlightHtml.Render(shared) : string.Empty, StringComparison.Ordinal);
 
                     if (nearMisses is not null)
                         bodyContent = bodyContent.Replace("<!--NEAR-MISSES-->", nearMisses, StringComparison.Ordinal);
@@ -402,23 +421,43 @@ namespace LongevityWorldCup.Website.Middleware
                     // so names stay literal and every replacement avoids copying the full field.
                     if (flagRows is not null)
                         bodyContent = bodyContent.Replace("<!--FLAG-LEADERBOARD-->", flagRows, StringComparison.Ordinal);
-                    if (rows is not null)
-                        bodyContent = bodyContent.Replace(RenderedRowsSlot, rows, StringComparison.Ordinal);
-
-                    // Write the modified content to the response
                     context.Response.ContentType = "text/html";
                     context.Response.Headers["X-Robots-Tag"] = seo.Robots;
-                    context.Response.ContentLength = Encoding.UTF8.GetByteCount(bodyContent);
-                    if (!HttpMethods.IsHead(context.Request.Method))
-                        await context.Response.WriteAsync(bodyContent, context.RequestAborted);
-
-                    // Short-circuit the pipeline
+                    await WritePageAsync(context, bodyContent, rows);
                     return;
                 }
             }
 
             // For all other requests, continue down the pipeline
             await _next(context);
+        }
+
+        private static async Task WritePageAsync(HttpContext context, string html, string? rows)
+        {
+            var response = context.Response;
+            var slot = rows is null ? -1 : html.IndexOf(RenderedRowsSlot, StringComparison.Ordinal);
+            if (slot < 0 || rows is null)
+            {
+                response.ContentLength = Encoding.UTF8.GetByteCount(html);
+                if (!HttpMethods.IsHead(context.Request.Method))
+                    await response.WriteAsync(html, context.RequestAborted);
+                return;
+            }
+
+            // Encode the standings straight into the response. Joining the page
+            // first would copy every row, even for a HEAD request.
+            var start = html.AsMemory(0, slot);
+            var end = html.AsMemory(slot + RenderedRowsSlot.Length);
+            response.ContentLength = (long)Encoding.UTF8.GetByteCount(start.Span)
+                + Encoding.UTF8.GetByteCount(rows) + Encoding.UTF8.GetByteCount(end.Span);
+            if (HttpMethods.IsHead(context.Request.Method)) return;
+
+            await response.StartAsync(context.RequestAborted);
+            var writer = response.BodyWriter;
+            Encoding.UTF8.GetBytes(start.Span, writer);
+            Encoding.UTF8.GetBytes(rows, writer);
+            Encoding.UTF8.GetBytes(end.Span, writer);
+            await writer.FlushAsync(context.RequestAborted);
         }
 
         private static string? ResolveHtmlTemplatePath(string? path)
@@ -430,7 +469,7 @@ namespace LongevityWorldCup.Website.Middleware
 
             if (IsLeagueRoute(path) || IsFlagRoute(path))
             {
-                return Path.Combine("leaderboard", "leaderboard.html");
+                return "leaderboard/leaderboard.html";
             }
 
             return path?.EndsWith(".html", StringComparison.OrdinalIgnoreCase) is true
@@ -538,25 +577,43 @@ namespace LongevityWorldCup.Website.Middleware
             };
         }
 
-        // These static fragments contain ordinary HTML. Keep line breaks between
-        // elements and perform this before injecting any athlete-authored content.
-        private async ValueTask<string> ReadPartialFileAsync(string name, CancellationToken cancellationToken, string directory = "partials")
+        private async ValueTask<string> ReadPageAsync(string name, string path, CancellationToken cancellationToken)
         {
-            // Only the fixed set of partials is shared. Compare the bytes even
-            // when an editor preserved timestamps, and never cache request data.
-            var bytes = await File.ReadAllBytesAsync(Path.Combine(_webRootPath, directory, name), cancellationToken);
-            if (_partials.TryGetValue(name, out var partial) && bytes.AsSpan().SequenceEqual(partial.Bytes))
-                return partial.Html;
+            // Only retain known templates. A request path must never add an arbitrary cache key.
+            if (PageTemplates.Contains(name))
+                return await ReadTemplateAsync(path, cancellationToken, isPage: true);
+
+            return PreparePageTitle(await File.ReadAllTextAsync(path, cancellationToken));
+        }
+
+        private ValueTask<string> ReadPartialFileAsync(string name, CancellationToken cancellationToken, string directory = "partials") =>
+            ReadTemplateAsync(Path.Combine(_webRootPath, directory, name), cancellationToken);
+
+        private async ValueTask<string> ReadTemplateAsync(string path, CancellationToken cancellationToken, bool isPage = false)
+        {
+            // Compare bytes even when an editor preserved timestamps. Only share
+            // static markup, never versioned assets or request-specific content.
+            var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
+            if (_templates.TryGetValue(path, out var template) && bytes.AsSpan().SequenceEqual(template.Bytes))
+                return template.Html;
 
             using var reader = new StreamReader(new MemoryStream(bytes, writable: false));
             var html = reader.ReadToEnd();
-            if (name is "leaderboard-content.html" or "footer.html" or "homepage-merch.html" or "homepage-merch-carousel.html")
+            if (isPage)
+                html = PreparePageTitle(html);
+
+            // Strip indentation once, before inserting versioned assets, search terms
+            // or athlete data. Only these templates have no significant indentation.
+            if (isPage ? path == Path.Combine(_webRootPath, "index.html")
+                : Path.GetFileName(path) is "leaderboard-content.html" or "footer.html" or "home-preview.html"
+                    or "homepage-merch.html" or "homepage-merch-carousel.html" or "guess-my-age.html" or "age-visualization.html")
                 html = CompactStaticMarkup(html);
-            _partials[name] = new(bytes, html);
+            _templates[path] = new(bytes, html);
             return html;
         }
 
-        private static string CompactStaticMarkup(string html) => Regex.Replace(html, @"(?m)^[ \t]+(?=<)", string.Empty);
+        // Keep line breaks between words, attributes and script statements.
+        private static string CompactStaticMarkup(string html) => Regex.Replace(html, @"(?m)^[ \t]+", string.Empty);
 
         private static bool TryBuildAthleteDialogRuntime(string leaderboardContent, out string runtime)
         {
@@ -636,7 +693,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             return html;
         }
 
-        private static string InjectBeforeClosingBody(string html, string content)
+        private static string PlaceAthleteDialog(string html)
         {
             if (html.Contains($"id=\"{AthleteDialogRuntimeId}\"", StringComparison.OrdinalIgnoreCase) ||
                 html.Contains($"id='{AthleteDialogRuntimeId}'", StringComparison.OrdinalIgnoreCase))
@@ -649,35 +706,42 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 ? html
                 : html.Insert(
                     closingBodyIndex,
-                    $"{Environment.NewLine}{content}{Environment.NewLine}");
+                    $"{Environment.NewLine}<!--ATHLETE-DIALOG-RUNTIME-->{Environment.NewLine}");
         }
 
-        // The two links surrounding the preview must work before the directory loads.
-        private static string ApplyHomeStandingsLinks(string html, IQueryCollection query, string? count)
+        // Keep the header shortcut and both preview links usable before the directory loads.
+        private static string ApplyHomeStandingsLinks(string html, IQueryCollection query, HomeStandings home)
         {
-            if (count is not null)
-                html = PublicProfileHtmlRenderer.SetContent(html, "homeStandingsCount", count);
+            if (home.Caption is not null)
+                html = PublicProfileHtmlRenderer.SetContent(html, "homeStandingsCount", home.Caption);
+
+            // Match the destination before scripts run. A badge search needs the
+            // client index, so its link gets a count only once results are known.
+            var label = home.Filtered ? "View this leaderboard" : "View all athletes";
+            var action = home.ActionCount is { } total ? $"{label} ({total})" : label;
+            var description = home.Filtered ? action : $"{action} on the leaderboard";
+            html = PublicProfileHtmlRenderer.SetContent(html, "viewAllAthletesBtn", action.ToUpperInvariant())
+                .Replace("aria-label=\"View all athletes on the leaderboard\"", $"aria-label=\"{description}\"", StringComparison.Ordinal);
             if (query.Count == 0) return html;
 
             var selection = QueryString.Create(query.Where(pair =>
-                pair.Key is "view" or "filters" or "search" or "group" or "sort" or "dir" or "then" or "thenDir" or "source" or "redact" or "redacted"));
+                pair.Key is "source" or "redact" or "redacted" ||
+                !home.Empty && pair.Key is ("view" or "filters" or "search" or "group" or "sort" or "dir" or "then" or "thenDir")));
             if (!selection.HasValue) return html;
             var href = System.Net.WebUtility.HtmlEncode("/leaderboard" + selection);
-            foreach (var id in new[] { "homeStandings", "viewAllAthletesBtn" })
-                html = html.Replace($"id=\"{id}\" href=\"/leaderboard\"", $"id=\"{id}\" href=\"{href}\"", StringComparison.Ordinal);
+            foreach (var link in new[] { "id=\"homeStandings\"", "id=\"viewAllAthletesBtn\"", "class=\"home-standings-link\"" })
+                html = html.Replace($"{link} href=\"/leaderboard\"", $"{link} href=\"{href}\"", StringComparison.Ordinal);
             return html;
         }
 
+        private readonly record struct HomeStandings(string? Caption, int? ActionCount, bool Filtered, bool Empty = false);
+
         private readonly record struct RenderedLeaderboard(
-            string Html, string? Rows, string? FlagRows, string? ChampionPortrait, string LeagueTitle, string? HomeCount);
+            string Html, string? Rows, string? FlagRows, string? ChampionPortrait, string LeagueTitle, HomeStandings Home);
 
         private RenderedLeaderboard ApplyPublicContent(string html, HttpContext context, PublicLeaderboardSelection? pageSelection, HtmlAssetPlaceholders assets)
         {
-            string? championPortrait = null;
-            var leagueTitle = pageSelection?.LeagueTitle ?? "";
-            string? homeCount = null;
-            string? rows = null;
-            string? flagRows = null;
+            var board = new RenderedLeaderboard(html, null, null, null, pageSelection?.LeagueTitle ?? "", default);
             try
             {
                 var path = GetRequestCanonicalPath(context);
@@ -686,83 +750,16 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 var selection = pageSelection ?? (IsLeaderboardDocument(path)
                     ? snapshot.Select(IsAthleteRoute(path) ? "/" : path, context.Request.Query)
                     : null);
-                // Search rows need the client badge index, but the requested
-                // ranking and query are already known before any script runs.
                 if (selection is not null)
                 {
-                    html = LeaderboardOrderingHtmlRenderer.Apply(html, selection, asOf);
-                    if (selection.ByFlag)
-                    {
-                        html = html.Replace("id=\"group-flags\"", "id=\"group-flags\" checked", StringComparison.Ordinal);
-                        html = html.Replace("class=\"leaderboard\"", "class=\"leaderboard leaderboard--flags\"", StringComparison.Ordinal);
-                        html = html.Replace("id=\"flag-filter-section\"", "id=\"flag-filter-section\" hidden", StringComparison.Ordinal)
-                            .Replace("placeholder=\"Search\"", "placeholder=\"Search flags or athletes\"", StringComparison.Ordinal)
-                            .Replace("aria-label=\"Search athletes\"", "aria-label=\"Search flags or athletes\"", StringComparison.Ordinal)
-                            .Replace(">Search athletes</label>", ">Search flags or athletes</label>", StringComparison.Ordinal);
-                        flagRows = "<!--FLAG-LEADERBOARD--><p class=\"flag-empty\" aria-busy=\"true\">Loading flags...</p>";
-                    }
-                    var explanation = selection.ByFlag ? FlagLeaderboard.Explanation(selection.View)
-                        : Regex.Match(html, $"<template id=\"ranking-copy-{Regex.Escape(selection.View)}\">(.*?)</template>", RegexOptions.Singleline).Groups[1].Value;
-                    if (explanation.Length > 0)
-                        html = PublicProfileHtmlRenderer.SetContent(html, "rankingExplanation", explanation)
-                            .Replace("class=\"ranking-explanation\"", "class=\"ranking-explanation is-visible\"", StringComparison.Ordinal);
-                    html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardMetricHeader", selection.MetricLabel);
-                    leagueTitle = selection.LeagueTitle;
-                    html = Regex.Replace(html, "(<span class=\"collapsed-title\"[^>]*>).*?(</span>)",
-                        match => match.Groups[1].Value.TrimEnd('>') +
-                            $" title=\"{System.Net.WebUtility.HtmlEncode(selection.RailTitle)}\" aria-label=\"{System.Net.WebUtility.HtmlEncode(selection.RailTitle)}\">" +
-                            System.Net.WebUtility.HtmlEncode(selection.RailTitle.ToUpperInvariant()) + match.Groups[2].Value, RegexOptions.Singleline);
-                    var search = DecodeSharedSearchQuery(context.Request.Query["search"].ToString());
-                    html = html.Replace("value=\"ultimate\" checked", "value=\"ultimate\"", StringComparison.Ordinal)
-                        .Replace($"value=\"{selection.View}\" aria-label=", $"value=\"{selection.View}\" checked aria-label=", StringComparison.Ordinal)
-                        .Replace($"name=\"agingClockView\" value=\"{selection.View}\"", $"name=\"agingClockView\" value=\"{selection.View}\" checked", StringComparison.Ordinal)
-                        .Replace("id=\"athleteSearch\"", $"id=\"athleteSearch\" value=\"{System.Net.WebUtility.HtmlEncode(search)}\"", StringComparison.Ordinal);
-                    html = LeaderboardHtmlRenderer.ApplySelectionChips(html, selection, search);
-                    if (selection.Flag is not null && (path == "/leaderboard" || IsFlagRoute(path) || IsLeagueRoute(path)))
-                        html = html.Replace("<!--FLAG-STANDING-->", FlagLeaderboardHtmlRenderer.RenderStanding(selection, context.Request.Query,
-                            assets.Replace(FlagLeaderboardHtmlRenderer.DefaultPortrait)), StringComparison.Ordinal);
-                    html = html.Replace("<!--LEADERBOARD-ARCHIVES-->", LeaderboardHtmlRenderer.RenderArchives(snapshot.Archives, selection), StringComparison.Ordinal);
-                }
-                if (selection is not null && ShouldRenderLeaderboardRows(context))
-                {
-                    var table = selection.Snapshot;
-                    var isPreview = path is "/" or "/contribute" || IsAthleteRoute(path);
-                    var total = selection.ByFlag ? selection.FlagTeams.Count : table.Rows.Count;
-                    var unit = selection.ByFlag ? "flag" : "athlete";
-                    var count = selection.Archives.Count > 0
-                        ? (total > 0 ? $"{total} ranked · " : "") + $"{selection.Archives.Count} disqualified"
-                        : $"{total} {unit}{(total == 1 ? "" : "s")}";
-                    html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardResultCount", count)
-                        .Replace("id=\"leaderboardSelectionSummary\" hidden", "id=\"leaderboardSelectionSummary\"", StringComparison.Ordinal);
-                    if (selection.ByFlag)
-                    {
-                        var logo = assets.Replace(FlagLeaderboardHtmlRenderer.DefaultPortrait);
-                        flagRows = FlagLeaderboardHtmlRenderer.Render(selection.FlagTeams, selection.View == "ultimate", isPreview ? 10 : null, logo);
-                    }
-                    if (isPreview)
-                    {
-                        if (total > 0 && selection.Archives.Count == 0) homeCount = count;
-                        var visible = table.Rows.Take(10).ToList();
-                        var podium = selection.IsDefault ? table : snapshot.Select("/", QueryCollection.Empty).Snapshot;
-                        if (path == "/" && IsHomepageRequest(context) && selection.IsDefault &&
-                            podium.Rows.FirstOrDefault()?.LeaderboardThumbnailUrl is { Length: > 0 } portrait)
-                            championPortrait = portrait;
-                        html = Regex.Replace(html, "<!--LEADERBOARD-PODIUM-START-->.*?<!--LEADERBOARD-PODIUM-END-->",
-                            _ => "<!--LEADERBOARD-PODIUM-START-->" + LeaderboardHtmlRenderer.RenderPodium(podium, visible.Select(r => r.Slug).ToHashSet(), snapshot.Athletes) + "<!--LEADERBOARD-PODIUM-END-->", RegexOptions.Singleline);
-                        var podiumDisplay = selection.IsDefault ? "flex" : "none";
-                        html = html.Replace("class=\"podium\" aria-busy=\"true\" style=\"display:none;\"", $"class=\"podium\" data-server-rendered=\"true\" aria-busy=\"false\" style=\"display:{podiumDisplay};\"", StringComparison.Ordinal);
-                        table = new LeaderboardSnapshot(selection.IsDefault ? visible.Skip(3).ToList() : visible);
-                    }
-                    if (!isPreview && !selection.ByFlag)
-                        html = html.Replace("<!--LEADERBOARD-INITIAL-RAIL-->", $"<script>reserveRankRail({total})</script>", StringComparison.Ordinal);
-                    var archivesOnly = table.Rows.Count == 0 && selection.Archives.Count > 0;
-                    if (archivesOnly)
-                        html = html.Replace("id=\"leaderboardColumns\"", "id=\"leaderboardColumns\" hidden", StringComparison.Ordinal);
-                    rows = archivesOnly ? "" : RenderLeaderboardRows(table, selection, isPreview);
-                    html = PrepareLeaderboardRows(html);
-                    // Keep the existing "loaded" signal reserved for the fully
-                    // initialized controls, even though the rows are readable now.
-                    html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardStatus", "Leaderboard available.");
+                    // The controls and table precede the profile and scripts. Keep that
+                    // larger tail out of each change to a column, label or filter.
+                    var boundary = html.IndexOf(AthleteDialogStartMarker, StringComparison.Ordinal);
+                    if (boundary < 0) boundary = html.Length;
+                    var standings = RenderStandings(html[..boundary], context, path, snapshot, selection, assets);
+                    html = string.Concat(standings.Html, html.AsSpan(boundary));
+                    html = LeaderboardOrderingHtmlRenderer.ApplyCatalog(html, asOf);
+                    board = standings with { Html = html };
                 }
 
                 if (TryResolveAthleteSlug(context, path, out var slug))
@@ -779,15 +776,103 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                             : PublicProfileHtmlRenderer.Render(content, snapshot, athlete, asOf);
                     else if (snapshot.GetArchivedProfile(AthleteSlug.Normalize(slug)) is { } profile)
                         content = PublicProfileHtmlRenderer.RenderArchive(content, snapshot, profile, asOf);
-                    html = string.Concat(html.AsSpan(..dialog.Start), content, html.AsSpan(dialog.End..));
+                    board = board with { Html = string.Concat(html.AsSpan(..dialog.Start), content, html.AsSpan(dialog.End..)) };
                 }
             }
             catch (Exception ex)
             {
-                championPortrait = null;
                 _logger.LogWarning(ex, "Falling back to client rendering after public page rendering failed.");
             }
-            return new(html, rows, flagRows, championPortrait, leagueTitle, homeCount);
+            return board;
+        }
+
+        private RenderedLeaderboard RenderStandings(string html, HttpContext context, string path,
+            PublicLeaderboardSnapshot snapshot, PublicLeaderboardSelection selection, HtmlAssetPlaceholders assets)
+        {
+            string? championPortrait = null;
+            string? rows = null;
+            string? flagRows = null;
+            // Search rows need the client badge index. When rows are ready,
+            // discard the skeleton before filling the surrounding controls.
+            var renderRows = ShouldRenderLeaderboardRows(context);
+            var home = new HomeStandings(null, null, Filtered: !renderRows);
+            if (renderRows) html = PrepareLeaderboardRows(html);
+            html = LeaderboardOrderingHtmlRenderer.ApplyControls(html, selection);
+            if (selection.ByFlag)
+            {
+                html = html.Replace("id=\"group-flags\"", "id=\"group-flags\" checked", StringComparison.Ordinal);
+                html = html.Replace("class=\"leaderboard\"", "class=\"leaderboard leaderboard--flags\"", StringComparison.Ordinal);
+                html = html.Replace("id=\"flag-filter-section\"", "id=\"flag-filter-section\" hidden", StringComparison.Ordinal)
+                    .Replace("placeholder=\"Search\"", "placeholder=\"Search flags or athletes\"", StringComparison.Ordinal)
+                    .Replace("aria-label=\"Search athletes\"", "aria-label=\"Search flags or athletes\"", StringComparison.Ordinal)
+                    .Replace(">Search athletes</label>", ">Search flags or athletes</label>", StringComparison.Ordinal);
+                flagRows = "<!--FLAG-LEADERBOARD--><p class=\"flag-empty\" aria-busy=\"true\">Loading flags...</p>";
+            }
+            var explanation = selection.ByFlag ? FlagLeaderboard.Explanation(selection.View)
+                : Regex.Match(html, $"<template id=\"ranking-copy-{Regex.Escape(selection.View)}\">(.*?)</template>", RegexOptions.Singleline).Groups[1].Value;
+            if (explanation.Length > 0)
+                html = PublicProfileHtmlRenderer.SetContent(html, "rankingExplanation", explanation)
+                    .Replace("class=\"ranking-explanation\"", "class=\"ranking-explanation is-visible\"", StringComparison.Ordinal);
+            html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardMetricHeader", selection.MetricLabel);
+            html = Regex.Replace(html, "(<span class=\"collapsed-title\"[^>]*>).*?(</span>)",
+                match => match.Groups[1].Value.TrimEnd('>') +
+                    $" title=\"{System.Net.WebUtility.HtmlEncode(selection.RailTitle)}\" aria-label=\"{System.Net.WebUtility.HtmlEncode(selection.RailTitle)}\">" +
+                    System.Net.WebUtility.HtmlEncode(selection.RailTitle.ToUpperInvariant()) + match.Groups[2].Value, RegexOptions.Singleline);
+            var search = DecodeSharedSearchQuery(context.Request.Query["search"].ToString());
+            html = html.Replace("value=\"ultimate\" checked", "value=\"ultimate\"", StringComparison.Ordinal)
+                .Replace($"value=\"{selection.View}\" aria-label=", $"value=\"{selection.View}\" checked aria-label=", StringComparison.Ordinal)
+                .Replace($"name=\"agingClockView\" value=\"{selection.View}\"", $"name=\"agingClockView\" value=\"{selection.View}\" checked", StringComparison.Ordinal)
+                .Replace("id=\"athleteSearch\"", $"id=\"athleteSearch\" value=\"{System.Net.WebUtility.HtmlEncode(search)}\"", StringComparison.Ordinal);
+            html = LeaderboardHtmlRenderer.ApplySelectionChips(html, selection, search);
+            if (selection.Flag is not null && (path == "/leaderboard" || IsFlagRoute(path) || IsLeagueRoute(path)))
+                html = html.Replace("<!--FLAG-STANDING-->", FlagLeaderboardHtmlRenderer.RenderStanding(selection, context.Request.Query,
+                    assets.Replace(FlagLeaderboardHtmlRenderer.DefaultPortrait)), StringComparison.Ordinal);
+            html = html.Replace("<!--LEADERBOARD-ARCHIVES-->", LeaderboardHtmlRenderer.RenderArchives(snapshot.Archives, selection), StringComparison.Ordinal);
+
+            if (renderRows)
+            {
+                var table = selection.Snapshot;
+                var isPreview = path is "/" or "/contribute" || IsAthleteRoute(path);
+                var total = selection.ByFlag ? selection.FlagTeams.Count : table.Rows.Count;
+                var unit = selection.ByFlag ? "flag" : "athlete";
+                var count = selection.Archives.Count > 0
+                    ? (total > 0 ? $"{total} ranked · " : "") + $"{selection.Archives.Count} disqualified"
+                    : $"{total} {unit}{(total == 1 ? "" : "s")}";
+                html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardResultCount", count)
+                    .Replace("id=\"leaderboardSelectionSummary\" hidden", "id=\"leaderboardSelectionSummary\"", StringComparison.Ordinal);
+                if (selection.ByFlag)
+                {
+                    var logo = assets.Replace(FlagLeaderboardHtmlRenderer.DefaultPortrait);
+                    flagRows = FlagLeaderboardHtmlRenderer.Render(selection.FlagTeams, selection.View == "ultimate", isPreview ? 10 : null, logo);
+                }
+                if (isPreview)
+                {
+                    var matches = total + selection.Archives.Count;
+                    home = new HomeStandings(
+                        total > 0 && selection.Archives.Count == 0 ? count : null,
+                        matches > 0 ? matches : snapshot.Athletes.Count,
+                        Filtered: matches > 0 && !selection.IsDefault, Empty: matches == 0);
+                    var visible = table.Rows.Take(10).ToList();
+                    var podium = selection.IsDefault ? table : snapshot.Select("/", QueryCollection.Empty).Snapshot;
+                    if (path == "/" && IsHomepageRequest(context) && selection.IsDefault &&
+                        podium.Rows.FirstOrDefault()?.LeaderboardThumbnailUrl is { Length: > 0 } portrait)
+                        championPortrait = portrait;
+                    html = Regex.Replace(html, "<!--LEADERBOARD-PODIUM-START-->.*?<!--LEADERBOARD-PODIUM-END-->",
+                        _ => "<!--LEADERBOARD-PODIUM-START-->" + LeaderboardHtmlRenderer.RenderPodium(podium, visible.Select(r => r.Slug).ToHashSet(), snapshot.Athletes) + "<!--LEADERBOARD-PODIUM-END-->", RegexOptions.Singleline);
+                    var podiumDisplay = selection.IsDefault ? "flex" : "none";
+                    html = html.Replace("class=\"podium\" aria-busy=\"true\" style=\"display:none;\"", $"class=\"podium\" data-server-rendered=\"true\" aria-busy=\"false\" style=\"display:{podiumDisplay};\"", StringComparison.Ordinal);
+                    table = new LeaderboardSnapshot(selection.IsDefault ? visible.Skip(3).ToList() : visible);
+                }
+                var archivesOnly = table.Rows.Count == 0 && selection.Archives.Count > 0;
+                if (archivesOnly)
+                    html = html.Replace("id=\"leaderboardColumns\"", "id=\"leaderboardColumns\" hidden", StringComparison.Ordinal);
+                rows = archivesOnly ? "" : RenderLeaderboardRows(table, selection, isPreview);
+                // Keep the existing "loaded" signal reserved for the fully
+                // initialized controls, even though the rows are readable now.
+                html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardStatus", "Leaderboard available.");
+            }
+
+            return new(html, rows, flagRows, championPortrait, selection.LeagueTitle, home);
         }
 
         private PublicLeaderboardSnapshot GetPublicLeaderboardSnapshot(HttpContext context)
@@ -823,13 +908,13 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         {
             if (isPreview || !selection.IsDefault)
                 return LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, selection.View == "ultimate",
-                    selection.DisplayOrdering, includeLane: !isPreview && !selection.ByFlag);
+                    selection.DisplayOrdering, scoreField: selection.ByFlag ? null : selection.Snapshot);
 
             // Only the complete Ultimate field shares a row list across requests.
             // Its identity changes on every publication and at the UTC day boundary.
             var current = Volatile.Read(ref _defaultRows);
             if (ReferenceEquals(current?.Field, table.Rows)) return current.Html;
-            var html = LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, includeLane: true);
+            var html = LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, scoreField: table);
             Volatile.Write(ref _defaultRows, new DefaultRows(table.Rows, html));
             return html;
         }
@@ -879,7 +964,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                && !context.Request.Query.ContainsKey("filters")
                && !context.Request.Query.ContainsKey("search")
                && !context.Request.Query.ContainsKey("view")
-               && !context.Request.Query.ContainsKey("group");
+               && !context.Request.Query.ContainsKey("group")
+               && !context.Request.Query.ContainsKey("sort");
 
         private static string RemoveHeaderTagline(string html)
             => Regex.Replace(
@@ -896,7 +982,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             return Path.Combine(environment.ContentRootPath, "wwwroot");
         }
 
-        private string InjectSharedHeadAssets(string html, bool hasHomepagePodium)
+        private string InjectSharedHeadAssets(string html, bool hasHomepagePodium, bool play)
         {
             var headEnd = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
             if (headEnd < 0) return html;
@@ -906,12 +992,12 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             var startup = hasHomepagePodium
                 ? html.IndexOf("<script id=\"homepage-startup\">", 0, headEnd, StringComparison.Ordinal)
                 : -1;
-            var assets = PortraitAssets() + TouchAssets() + PointerAssets() + AestheticAssets()
-                + DepthAssets() + ScrollAssets() + ImageViewerAssets() + DisclosureAssets();
+            var assets = PortraitAssets() + TouchAssets() + PointerAssets() + AestheticAssets(play)
+                + DepthAssets() + (play ? "" : ImageViewerAssets() + DisclosureAssets());
             return html.Insert(startup >= 0 ? startup : headEnd, assets);
         }
 
-        private string AestheticAssets()
+        private string AestheticAssets(bool play)
         {
             // Shared interaction and type styles precede the palette, dark
             // lighting and the final depth scale. Component states retain priority.
@@ -922,16 +1008,21 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/empty-state.js")}\" defer></script>{Environment.NewLine}"
                 + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/form-controls.js")}\" defer></script>{Environment.NewLine}"
                 + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/form-controls.css")}\">{Environment.NewLine}"
-                + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/share-sheet.js")}\" defer></script>{Environment.NewLine}"
-                + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/share-sheet.css")}\">{Environment.NewLine}"
-                + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/charts.css")}\">{Environment.NewLine}"
-                + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/charts.js")}\" defer></script>{Environment.NewLine}"
+                + (play ? "" : ShareAssets() + ChartAssets())
                 + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/type-system.css")}\">{Environment.NewLine}"
                 + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/aesthetic-system.css")}\">{Environment.NewLine}"
                 + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/dark-system.css")}\">{Environment.NewLine}"
                 + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/layout-system.css")}\">{Environment.NewLine}"
                 + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/layout-system.js")}\" defer></script>{Environment.NewLine}";
         }
+
+        private string ShareAssets() =>
+            $"<script src=\"{_assetVersionProvider.AppendVersion("/js/share-sheet.js")}\" defer></script>{Environment.NewLine}"
+                + $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/share-sheet.css")}\">{Environment.NewLine}";
+
+        private string ChartAssets() =>
+            $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/charts.css")}\">{Environment.NewLine}"
+                + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/charts.js")}\" defer></script>{Environment.NewLine}";
 
         // The touch layer goes in ahead of motion and the aesthetic system, which keep the final say.
         private string TouchAssets()
@@ -954,13 +1045,6 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         {
             return $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/depth-system.css")}\">{Environment.NewLine}"
                 + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/depth-system.js")}\" defer></script>{Environment.NewLine}";
-        }
-
-        // Sections, cards, lists and numbers arrive through one shared scroll vocabulary.
-        private string ScrollAssets()
-        {
-            return $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/scroll-choreography.css")}\">{Environment.NewLine}"
-                + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/scroll-choreography.js")}\" defer></script>{Environment.NewLine}";
         }
 
         // Pictures open into one shared viewer: flight from the page, zoom, pan, swipe and dismiss.
@@ -1103,11 +1187,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     [
                         "/js/play-athlete-flow.js",
                         "/js/misc.js",
-                        "/js/flags.js",
-                        "/js/pheno-age.js",
-                        "/js/bortz-age.js",
                         "/js/badges.js",
-                        "/js/proof-helpers.js",
+                        "/js/athlete-status.js",
                         "/js/pro-discounts.js",
                         "/js/play-menu.js"
                     ],
@@ -1386,6 +1467,26 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     noCardDescription,
                     defaultOgImage
                 ),
+                "/plugin/support" => new SeoMeta(
+                    canonicalPath,
+                    "Send questions, corrections and data requests about Longevity World Cup for ChatGPT.",
+                    "index, follow",
+                    canonicalUrl,
+                    "Plugin support | Longevity World Cup",
+                    "Plugin support",
+                    noCardDescription,
+                    defaultOgImage
+                ),
+                "/plugin/terms" => new SeoMeta(
+                    canonicalPath,
+                    "Terms for using Longevity World Cup for ChatGPT.",
+                    "index, follow",
+                    canonicalUrl,
+                    "Plugin terms | Longevity World Cup",
+                    "Plugin terms",
+                    noCardDescription,
+                    defaultOgImage
+                ),
                 "/swagger/index.html" => new SeoMeta(
                     canonicalPath,
                     "Public no-auth JSON endpoints for Longevity World Cup athlete, Event, field, biological aging clock calculation, and rank-preview data.",
@@ -1442,7 +1543,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             return $"{SiteBaseUrl}{_assetVersionProvider.AppendVersion(assetPath)}";
         }
 
-        private static string ReplacePageTitle(string html, string title)
+        private static string PreparePageTitle(string html)
         {
             if (string.IsNullOrWhiteSpace(html))
             {
@@ -1451,7 +1552,9 @@ $@"<div id=""{AthleteDialogRuntimeId}""
 
             const string titleOpen = "<title>";
             const string titleClose = "</title>";
-            var replacement = $"<title>{EncodeMeta(title)}</title>";
+            // Insert the encoded title with the other values, so a name like
+            // {{MCP_URL}} is never interpreted as a second template.
+            const string replacement = "<title>{{SEO_PAGE_TITLE}}</title>";
 
             var start = html.IndexOf(titleOpen, StringComparison.OrdinalIgnoreCase);
             if (start < 0)
@@ -1472,7 +1575,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             }
 
             end += titleClose.Length;
-            return html.Remove(start, end - start).Insert(start, replacement);
+            return string.Concat(html.AsSpan(0, start), replacement, html.AsSpan(end));
         }
 
         private static string RemoveJoinGameButtons(string html)
@@ -2103,6 +2206,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             {
                 "/contribute" => "Contribute",
                 "/privacy" => "Privacy Policy",
+                "/plugin/support" => "Plugin support",
+                "/plugin/terms" => "Plugin terms",
                 "/swagger/index.html" => "Longevity World Cup Public API",
                 "/longevitymaxxing" => "Longevitymaxxing Challenge",
                 "/events" => "Highlights",
@@ -2114,11 +2219,6 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 "/rejuvenation-olympics" => "Coming from the Rejuvenation Olympics?",
                 _ => "Page"
             };
-        }
-
-        private string ApplyLongevitymaxxingPromo(string html)
-        {
-            return html;
         }
 
         private sealed record SeoMeta(

@@ -44,6 +44,11 @@ public sealed class PublicEventApiDocument
     [JsonPropertyName("VisibleOnWebsite")]
     public required bool VisibleOnWebsite { get; init; }
 
+    /// <summary>Direct source for an Athlete media announcement.</summary>
+    [JsonPropertyName("MediaUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MediaUrl { get; init; }
+
     /// <summary>Permanent relative path to the standalone article. Present only for a public CustomEvent.</summary>
     [JsonPropertyName("ArticlePath")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

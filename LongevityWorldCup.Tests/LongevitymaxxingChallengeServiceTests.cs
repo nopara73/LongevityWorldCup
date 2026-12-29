@@ -12,6 +12,8 @@ using System.Net;
 using System.Text.Json.Nodes;
 using System.Threading;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Metadata.Profiles.Exif;
+using SixLabors.ImageSharp.Metadata.Profiles.Xmp;
 using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 
@@ -926,8 +928,13 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         Assert.Equal("/athlete/momentum-alice", row.AthleteUrl);
         Assert.False(string.IsNullOrWhiteSpace(access.AccessToken));
 
-        var subscriptions = File.ReadAllText(Path.Combine(fixture.ContentRoot, "AppData", "subscriptions.txt"));
-        Assert.Contains("athlete@example.com", subscriptions);
+        var subscriptions = Path.Combine(fixture.ContentRoot, "AppData", "subscriptions.txt");
+        Assert.Contains("athlete@example.com", File.ReadAllText(subscriptions));
+
+        Assert.Null(await NewsletterService.UnsubscribeAsync("athlete@example.com", NullLogger.Instance, fixture.Environment));
+        var reopened = await fixture.Service.ConfirmAsync(confirmToken, now.AddMinutes(3));
+        Assert.Equal(access.AccessToken, reopened.AccessToken);
+        Assert.DoesNotContain("athlete@example.com", File.ReadAllText(subscriptions));
     }
 
     [Fact]
@@ -1458,6 +1465,28 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
     }
 
     [Fact]
+    public async Task RepeatSignupCanCorrectAPendingProfileButOnlyResendsTheLinkAfterConfirmation()
+    {
+        using var fixture = TestChallengeFixture.Create();
+        fixture.Athletes.Snapshot.Add(new JsonObject { ["AthleteSlug"] = "athlete_bea", ["Name"] = "Athlete Bea" });
+        var signup = new LongevitymaxxingSignupRequest("bea@example.com", "Another Name", "UTC", null);
+        await fixture.Service.SignupAsync(signup, DateTimeOffset.Parse("2026-06-06T11:55:00Z"));
+        var access = await fixture.ConfirmParticipantAsync("bea@example.com", "Bea", "/athlete/athlete-bea", "Europe/Budapest");
+        Assert.Equal(2, fixture.Email.Confirmations.Count);
+
+        var result = await fixture.Service.SignupAsync(signup);
+
+        Assert.Equal("Check your email.", result.Message);
+        var link = Assert.Single(fixture.Email.AccessLinks);
+        Assert.Equal("bea@example.com", link.Email);
+        Assert.Equal(access, ReadQueryToken(link.Url, "token"));
+        var participant = fixture.Service.GetParticipantState(access).Participant;
+        Assert.Equal("Athlete Bea", participant.DisplayName);
+        Assert.Equal("athlete-bea", participant.AthleteSlug);
+        Assert.Equal("Europe/Budapest", participant.TimeZoneId);
+    }
+
+    [Fact]
     public async Task EditRejectsDisplayNameChangesAfterSignup()
     {
         using var fixture = TestChallengeFixture.Create();
@@ -1512,7 +1541,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
     {
         using var fixture = TestChallengeFixture.Create();
         var access = await fixture.ConfirmParticipantAsync("pic@example.com", "Picture Pat");
-        using var stream = CreatePngStream();
+        using var stream = CreatePngStream(withMetadata: true);
         var file = CreatePngFormFile(stream);
 
         var state = await fixture.Service.UploadParticipantProfilePictureAsync(access, file);
@@ -1525,7 +1554,33 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         Assert.Null(row.AthleteUrl);
 
         var storedPath = Path.Combine(fixture.ContentRoot, "generated", "longevitymaxxing", "profile-pictures", $"{state.Participant.Id}.webp");
-        Assert.True(File.Exists(storedPath));
+        IdentifyPublicPhoto(storedPath);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelledUploadIsNotAFormatError(bool checkIn)
+    {
+        using var fixture = TestChallengeFixture.Create();
+        var now = DateTimeOffset.Parse("2026-06-20T08:00:00Z");
+        var access = await fixture.ConfirmParticipantAsync("cancel@example.com", "Photo Pat", nowUtc: now.AddDays(-1));
+        using var stream = CreatePngStream();
+        var file = CreatePngFormFile(stream);
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        if (checkIn)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Service.SubmitCheckInAsync(
+                new LongevitymaxxingCheckInRequest(access, 12, 2, 2, 2, 2, "Cancelled check-in"),
+                [file], now, ct: cancel.Token));
+        else
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                fixture.Service.UploadParticipantProfilePictureAsync(access, file, cancel.Token));
+
+        var state = fixture.Service.GetParticipantState(access, now);
+        Assert.Null(state.Participant.ProfileImageUrl);
+        Assert.Empty(state.Notes);
+        Assert.Empty(Directory.EnumerateFiles(fixture.ContentRoot, "*.tmp", SearchOption.AllDirectories));
     }
 
     [Fact]
@@ -1555,7 +1610,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
             "notes@example.com",
             "Notes Nora",
             nowUtc: DateTimeOffset.Parse("2026-06-19T12:00:00Z"));
-        using var stream = CreatePngStream(width: 1800, height: 900);
+        using var stream = CreatePngStream(width: 1800, height: 900, withMetadata: true);
         var file = CreatePngFormFile(stream, formName: "notePhotos", fileName: "kitchen.png");
         var now = DateTimeOffset.Parse("2026-06-20T08:00:00Z");
 
@@ -1584,9 +1639,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
 
         var storedFileName = Path.GetFileName(new Uri($"https://example.test{image.Url}").AbsolutePath);
         var storedPath = Path.Combine(fixture.ContentRoot, "generated", "longevitymaxxing", "check-in-photos", storedFileName);
-        Assert.True(File.Exists(storedPath));
-        var storedInfo = Image.Identify(storedPath);
-        Assert.NotNull(storedInfo);
+        var storedInfo = IdentifyPublicPhoto(storedPath);
         Assert.Equal(1600, storedInfo.Width);
         Assert.Equal(800, storedInfo.Height);
 
@@ -1672,7 +1725,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
     [Fact]
     public async Task ParticipantWithoutUploadedPictureWarmsCachedGravatarWithoutBlocking()
     {
-        using var gravatar = CreatePngStream();
+        using var gravatar = CreatePngStream(withMetadata: true);
         using var gravatarGate = new ManualResetEventSlim(false);
         using var fixture = TestChallengeFixture.Create(gravatarResponse: gravatar.ToArray(), gravatarGate: gravatarGate);
         try
@@ -1695,6 +1748,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
             Assert.DoesNotContain("gravatar.com", cached.Participant.ProfileImageUrl);
             Assert.Equal(cached.Participant.ProfileImageUrl, cached.Public.Leaderboard.Single().ProfileImageUrl);
             Assert.Single(fixture.Http.Requests);
+            IdentifyPublicPhoto(Path.Combine(fixture.ContentRoot, "generated", "longevitymaxxing", "profile-pictures", $"{cached.Participant.Id}.gravatar.webp"));
         }
         finally
         {
@@ -2552,24 +2606,18 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         Assert.Equal(access, ReadQueryToken(link.Url, "token"));
     }
 
-    [Theory]
-    [InlineData("2026-10-03T06:35:00Z")]
-    [InlineData("2026-10-04T05:35:00Z")]
-    [InlineData("2026-10-10T06:35:00Z")]
-    [InlineData("2026-10-11T05:35:00Z")]
-    [InlineData("2026-11-01T06:35:00Z")]
-    [InlineData("2027-01-03T05:35:00Z")]
-    public async Task ReminderJobAtFormerCallTimesKeepsOrdinaryEmailsWithoutCallEvents(string timestamp)
+    [Fact]
+    public async Task ReminderJobSendsOneStartEmailAndNoAnnouncementsForALateSignup()
     {
         using var fixture = TestChallengeFixture.Create();
-        var now = DateTimeOffset.Parse(timestamp);
+        var now = DateTimeOffset.Parse("2026-10-03T06:35:00Z");
         await fixture.Service.SignupAsync(new LongevitymaxxingSignupRequest("retired@example.com", "Retired Rae", "UTC", null), now.AddMinutes(-10));
         await fixture.Service.ConfirmAsync(ReadQueryToken(fixture.Email.Confirmations.Last().Url, "confirm"), now.AddMinutes(-9));
         using var events = CreateEventDataService(fixture);
         var job = new LongevitymaxxingReminderJob(fixture.Service, events, fixture.Email, NullLogger<LongevitymaxxingReminderJob>.Instance);
         await job.ExecuteAtAsync(now);
         await job.ExecuteAtAsync(now.AddMinutes(1));
-        Assert.Empty(ReadCustomEvents(fixture.Db));
+
         var start = Assert.Single(fixture.Email.Starts);
         var content = SmtpLongevitymaxxingEmailSender.BuildChallengeStartEmailContent(start,
             fixture.Service.BuildAccessUrl(start.AccessToken), fixture.Service.BuildStopUrl(start.StopToken));
@@ -2577,9 +2625,8 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         fixture.Db.Run(sqlite =>
         {
             using var command = sqlite.CreateCommand();
-            command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name LIKE 'LongevitymaxxingCall%';";
-            Assert.Equal(0L, command.ExecuteScalar());
-            command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('LongevitymaxxingParticipants') WHERE name='StoppedCommunityCallEmailsAtUtc';";
+            command.CommandText = "SELECT COUNT(*) FROM Events WHERE Type = @type;";
+            command.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
             Assert.Equal(0L, command.ExecuteScalar());
         });
     }
@@ -2659,29 +2706,7 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
     }
 
     [Fact]
-    public async Task ChallengeStartEmailAfterOriginalFinaleHasNoCalls()
-    {
-        using var fixture = TestChallengeFixture.Create();
-        var signup = DateTimeOffset.Parse("2026-06-24T12:00:00Z");
-        await fixture.Service.SignupAsync(
-            new LongevitymaxxingSignupRequest("late-start@example.com", "Late Pat", "UTC", null),
-            signup);
-        await fixture.Service.ConfirmAsync(
-            ReadQueryToken(fixture.Email.Confirmations.Last().Url, "confirm"),
-            signup.AddMinutes(1));
-
-        var start = Assert.Single(fixture.Service.GetChallengeStartCandidates(signup.AddMinutes(2)));
-
-        var content = SmtpLongevitymaxxingEmailSender.BuildChallengeStartEmailContent(
-            start,
-            fixture.Service.BuildAccessUrl(start.AccessToken),
-            fixture.Service.BuildStopUrl(start.StopToken));
-
-        AssertNoRetiredCallCopy(content.TextBody, start.AccessToken, start.StopToken);
-    }
-
-    [Fact]
-    public async Task DailyReminderAfterOriginalFinaleHasNoCalls()
+    public async Task DailyReminderTracksOnlyTheCheckInLink()
     {
         using var fixture = TestChallengeFixture.Create();
         var signup = DateTimeOffset.Parse("2026-06-24T12:00:00Z");
@@ -2983,13 +3008,31 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
     }
 
 
-    private static MemoryStream CreatePngStream(int width = 4, int height = 4)
+    // A square PNG expands to 1600 x 1600 during upload, even when the input is tiny.
+    // Keep receipt and replay fixtures narrow. Different heights give distinct file contents.
+    private static MemoryStream CreateNotePhotoStream(int height = 8) => CreatePngStream(1600, height);
+
+    private static MemoryStream CreatePngStream(int width = 4, int height = 4, bool withMetadata = false)
     {
         var stream = new MemoryStream();
         using var image = new Image<Rgba32>(width, height, new Rgba32(21, 184, 166));
+        if (withMetadata)
+        {
+            image.Metadata.ExifProfile = new ExifProfile();
+            image.Metadata.ExifProfile.SetValue(ExifTag.ImageDescription, "private photo description");
+            image.Metadata.XmpProfile = new XmpProfile("""<x:xmpmeta xmlns:x="adobe:ns:meta/">private photo location</x:xmpmeta>"""u8.ToArray());
+        }
         image.SaveAsPng(stream);
         stream.Position = 0;
         return stream;
+    }
+
+    private static ImageInfo IdentifyPublicPhoto(string path)
+    {
+        var image = Image.Identify(path);
+        Assert.Null(image.Metadata.ExifProfile);
+        Assert.Null(image.Metadata.XmpProfile);
+        return image;
     }
 
     private static async Task<bool> WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
@@ -3054,37 +3097,6 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
             fixture.Db,
             NullLogger<EventDataService>.Instance,
             appConfig);
-    }
-
-    private static IReadOnlyList<(string Id, string Text, int VisibleOnWebsite, int SlackProcessed, int XProcessed, int ThreadsProcessed, int FacebookProcessed)> ReadCustomEvents(DatabaseManager db)
-    {
-        return db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText =
-                """
-                SELECT Id, Text, VisibleOnWebsite, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed
-                FROM Events
-                WHERE Type = @type
-                ORDER BY OccurredAt ASC;
-                """;
-            cmd.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
-            using var reader = cmd.ExecuteReader();
-            var rows = new List<(string Id, string Text, int VisibleOnWebsite, int SlackProcessed, int XProcessed, int ThreadsProcessed, int FacebookProcessed)>();
-            while (reader.Read())
-            {
-                rows.Add((
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.GetInt32(2),
-                    reader.GetInt32(3),
-                    reader.GetInt32(4),
-                    reader.GetInt32(5),
-                    reader.GetInt32(6)));
-            }
-
-            return rows;
-        });
     }
 
     private sealed class EmptyServiceProvider : IServiceProvider

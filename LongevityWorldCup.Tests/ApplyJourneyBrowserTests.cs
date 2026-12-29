@@ -26,7 +26,11 @@ public sealed class ApplyJourneyBrowserTests(
             Body = accepted ? """{"success":true,"paymentRequired":false}""" : """{"message":"Rejected"}"""
         }));
         await page.GotoAsync("/apply");
-        await page.WaitForFunctionAsync("() => document.body.dataset.convergenceStage === '1'");
+        // Stage 1 is in the HTML before initialization adds the divisions that fillFakeData selects from.
+        await page.WaitForFunctionAsync("""
+            () => document.body.dataset.convergenceStage === '1'
+                && !document.documentElement.hasAttribute('data-initial-view')
+            """);
         await page.EvaluateAsync("""
             () => {
                 localStorage.selectedAthleteName = 'Another athlete';

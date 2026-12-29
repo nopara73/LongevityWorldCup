@@ -28,15 +28,15 @@ public sealed class LeaderboardRouteBrowserTests(
         var page = await context.NewPageAsync();
         await page.SetViewportSizeAsync(390, 844);
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-        await page.GotoAsync(path);
+        await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await WaitForLeaderboardAsync(page);
         Assert.Equal(expected, new Uri(page.Url).PathAndQuery + new Uri(page.Url).Fragment);
         await Assertions.Expect(page.Locator($"#view-{view}")).ToBeCheckedAsync();
-        // Only a rewritten address needs a second navigation to check the round trip.
-        if (path == expected) return;
+        // Round-trip the two canonical paths carrying a rank anchor (including repeated query keys).
+        if (!expected.Contains('#')) return;
         var count = await page.Locator(".leaderboard tbody tr[data-athlete-name]:visible").CountAsync();
 
-        await page.ReloadAsync();
+        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await WaitForLeaderboardAsync(page);
         Assert.Equal(expected, new Uri(page.Url).PathAndQuery + new Uri(page.Url).Fragment);
         await Assertions.Expect(page.Locator($"#view-{view}")).ToBeCheckedAsync();
@@ -99,7 +99,7 @@ public sealed class LeaderboardRouteBrowserTests(
         await Assertions.Expect(rows).ToHaveCountAsync(1);
         await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Ron Lugbill");
         await OrderByAgeAsync(page);
-        await search.FillAsync("michael lustgarten");
+        await search.FillAsync("Míchael Lustgarten");
         await Assertions.Expect(rows).ToHaveCountAsync(1);
         await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Michael Lustgarten");
         var orderedUrl = page.Url;
@@ -114,7 +114,7 @@ public sealed class LeaderboardRouteBrowserTests(
 
         await page.GoForwardAsync(new() { WaitUntil = WaitUntilState.Commit });
         Assert.Equal(orderedUrl, page.Url);
-        await Assertions.Expect(search).ToHaveValueAsync("michael lustgarten");
+        await Assertions.Expect(search).ToHaveValueAsync("Míchael Lustgarten");
         await Assertions.Expect(page.Locator("#leaderboardOrderPrimary")).ToHaveValueAsync("age");
         await Assertions.Expect(rows).ToHaveCountAsync(1);
         await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Michael Lustgarten");
@@ -172,7 +172,7 @@ public sealed class LeaderboardRouteBrowserTests(
     {
         await using var context = await NewContextAsync(Browser, App);
         var page = await context.NewPageAsync();
-        await page.GotoAsync($"/league/{slug}?source=rank-link&search=MiChAeL#rank-37");
+        await page.GotoAsync($"/league/{slug}?source=rank-link&search=MiChAeL#rank-37", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await WaitForLeaderboardAsync(page);
         Assert.Equal(expectedPath, new Uri(page.Url).AbsolutePath);
         Assert.Equal("#rank-37", new Uri(page.Url).Fragment);
@@ -182,7 +182,7 @@ public sealed class LeaderboardRouteBrowserTests(
         await Assertions.Expect(page.Locator($"#view-{expectedView}")).ToBeCheckedAsync();
 
         var canonicalUrl = page.Url;
-        await page.ReloadAsync();
+        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await WaitForLeaderboardAsync(page);
         Assert.Equal(canonicalUrl, page.Url);
         await Assertions.Expect(page.Locator("#athleteSearch")).ToHaveValueAsync("MiChAeL");
@@ -211,6 +211,7 @@ public sealed class LeaderboardRouteBrowserTests(
 
         var expectedCount = await GetActionCountAsync(page);
         Assert.True(expectedCount > 10, $"The Hungary fixture must exercise the former top-10 truncation; found {expectedCount} athletes.");
+        await Assertions.Expect(page.Locator("#viewAllAthletesBtn")).ToHaveAccessibleNameAsync($"View this leaderboard ({expectedCount})");
 
         var documentResponse = page.WaitForResponseAsync(response =>
             response.Request.ResourceType == "document" &&

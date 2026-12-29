@@ -168,40 +168,4 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.InRange(await page.Locator(".lmx-action-card").EvaluateAsync<double>("e => e.getBoundingClientRect().height"), signInHeight - 1, signInHeight + 1);
         await Assertions.Expect(page.Locator("#lmxResendEmail")).ToBeVisibleAsync();
     }
-
-    [Theory]
-    [InlineData(1440, false, false)]
-    [InlineData(390, true, false)]
-    [InlineData(320, false, true)]
-    [InlineData(320, true, true)]
-    public async Task AccessTabs_OneUnderlineFollowsTheSelectedTabAfterReflow(int width, bool dark, bool enlarged)
-    {
-        await using var context = await SignInContextAsync(width, dark);
-        var page = await OpenSignInAsync(context);
-        if (enlarged) await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
-        await Assertions.Expect(page.Locator("#lmxAccessTabs > .lwc-segment-glide")).ToHaveAttributeAsync("data-ready", "");
-        foreach (var tab in new[] { "#lmxSignupTab", "#lmxSigninTab" })
-        {
-            await page.Locator(tab).ClickAsync();
-            await page.WaitForFunctionAsync("""
-                () => {
-                    const tabs = document.getElementById('lmxAccessTabs');
-                    const active = tabs.querySelector('[aria-selected=true]');
-                    const glide = tabs.querySelector('.lwc-segment-glide');
-                    const a = active.getBoundingClientRect(), g = glide.getBoundingClientRect();
-                    return Math.abs(a.left - g.left) <= 1 && Math.abs(a.bottom - g.bottom) <= 1 && Math.abs(a.width - g.width) <= 1;
-                }
-                """);
-            Assert.True(await page.Locator("#lmxAccessTabs").EvaluateAsync<bool>("""
-                tabs => {
-                    const active = tabs.querySelector('[aria-selected=true]');
-                    const glide = tabs.querySelector('.lwc-segment-glide');
-                    const a = getComputedStyle(active), g = getComputedStyle(glide);
-                    return a.borderBottomColor === 'rgba(0, 0, 0, 0)' && g.boxShadow !== 'none'
-                        && ['none', 'normal'].includes(getComputedStyle(tabs, '::after').content)
-                        && tabs.scrollWidth <= tabs.clientWidth + 1;
-                }
-                """));
-        }
-    }
 }

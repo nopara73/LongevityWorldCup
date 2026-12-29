@@ -47,32 +47,26 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
         await Assertions.Expect(page).ToHaveURLAsync(new Regex("/about$"));
     }
 
-    [Theory]
-    [InlineData("open")]
-    [InlineData("clear")]
-    [InlineData("close")]
-    public async Task LeagueFilters_KeepFocusChosenBeforeTheNextFrame(string action)
+    [Fact]
+    public async Task LeagueFilters_KeepFocusChosenBeforeTheNextFrame()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
+        await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        if (action != "open")
-        {
-            await page.Locator(".sidebar-toggle").ClickAsync();
-            await Assertions.Expect(page.Locator(".sidebar-close")).ToBeFocusedAsync();
-        }
-        if (action == "clear") await page.Locator("input[name=leagueTrack][value=Amateur i]").CheckAsync();
-        var trigger = action switch
-        {
-            "open" => ".sidebar-toggle",
-            "clear" => "#clearSidebarFiltersBtn",
-            _ => ".sidebar-close"
-        };
-        var next = action == "close" ? "#athleteSearch" : "input[name=leagueTrack][value=Amateur i]";
+        const string amateur = "input[name=leagueTrack][value=Amateur i]";
+        await AssertFocusAfterClickAsync(page, ".sidebar-toggle", amateur);
+        await page.Locator(amateur).CheckAsync();
+        await AssertFocusAfterClickAsync(page, "#clearSidebarFiltersBtn", amateur);
+        await Assertions.Expect(page.Locator(amateur)).Not.ToBeCheckedAsync();
+        await AssertFocusAfterClickAsync(page, ".sidebar-close", "#athleteSearch");
+    }
+
+    private static async Task AssertFocusAfterClickAsync(IPage page, string trigger, string next)
+    {
         Assert.True(await page.Locator(trigger).EvaluateAsync<bool>("""
             (button, selector) => {
                 button.focus();
@@ -96,7 +90,7 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
             ViewportSize = new() { Width = width, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
+        await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         if (width > 768)
         {
@@ -117,6 +111,20 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
         Assert.False(await page.Locator(".sidebar-toggle").EvaluateAsync<bool>("e => e.matches(':focus-visible') || e.classList.contains('is-keyboard-focus')"));
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator(".sidebar-close")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        var finder = page.GetByRole(AriaRole.Searchbox, new() { Name = "Find a filter" });
+        await Assertions.Expect(finder).ToBeFocusedAsync();
+        var before = page.Url;
+        await finder.FillAsync("U.S.A.");
+        await Assertions.Expect(page.Locator(".filter-section li:visible")).ToHaveCountAsync(1);
+        await finder.PressAsync("Enter");
+        var flag = page.Locator("input[name=flag][value='United States']");
+        await Assertions.Expect(flag).ToBeFocusedAsync();
+        await Assertions.Expect(flag).Not.ToBeCheckedAsync();
+        Assert.Equal(before, page.Url);
+        await finder.PressAsync("Escape");
+        await Assertions.Expect(finder).ToHaveValueAsync("");
+        await Assertions.Expect(finder).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToBeFocusedAsync();
         Assert.True(await page.Locator(".sidebar-toggle").EvaluateAsync<bool>("e => e.matches(':focus-visible') && e.classList.contains('is-keyboard-focus')"));
@@ -169,7 +177,7 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
             ViewportSize = new() { Width = 195, Height = 422 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
+        await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
         await page.Locator(".sidebar-toggle").ClickAsync();
@@ -196,7 +204,7 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
             ViewportSize = new() { Width = width, Height = height }, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
+        await NavigateAndSettleAsync(page, "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         // Exercise the obsolete page-level touch listener independently of the
         // site's intentional pointer-based Back gesture.
@@ -258,14 +266,15 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
             ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await NavigateAndSettleAsync(page, path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.Locator(".sidebar-toggle").ClickAsync();
         await page.Locator("input[name=leagueTrack][value=Amateur i]").CheckAsync();
         var search = page.GetByRole(AriaRole.Searchbox, new() { Name = "Search athletes", Exact = true });
         await Assertions.Expect(search).ToHaveAttributeAsync("placeholder", "Search");
-        await search.FillAsync("Michael");
-        await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'michael'");
+        const string query = "Michael";
+        await search.FillAsync(query);
+        await page.WaitForFunctionAsync("query => new URL(location.href).searchParams.get('search') === query", query);
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "true");
         Assert.True(await page.EvaluateAsync<bool>("""
             () => [...document.querySelectorAll('.filter-section')].every(section => {

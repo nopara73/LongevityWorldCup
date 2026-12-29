@@ -35,11 +35,6 @@
             padding: clamp(0.75rem, 3dvh, 2rem) var(--edit-page-pad) 2rem;
         }
 
-        .edit-profile-main [data-aos]:not(.aos-animate) {
-            opacity: 1;
-            transform: none;
-        }
-
         .edit-profile-card {
             container: edit-profile-card / inline-size;
             box-sizing: border-box;
@@ -1174,7 +1169,7 @@
 <body class="play-flow-route">
     <!--HEADER-->
     <main class="edit-profile-main initial-view-main">
-        <div class="edit-profile-card" data-aos="fade" data-aos-duration="700" data-aos-delay="300">
+        <div class="edit-profile-card">
             <div class="edit-profile-visual">
                 <picture>
                     <source srcset="{{ASSET_PLAY_ATHLETE_PLACEHOLDER_WEBP}}" type="image/webp">
@@ -1378,30 +1373,15 @@
             return emailInput.validity.valid ? contactEmail : null;
         }
 
-        // The last review's contactEmail can belong to a different athlete or tab.
-        function getAthleteContactEmailStorageKey(athleteName) {
-            const name = typeof athleteName === 'string' ? athleteName.trim() : '';
-            return name ? 'contactEmailFor:' + name : null;
-        }
-
+        // Only a matched application records this address. Older contactEmailFor entries may be public.
         function readStoredAthleteContactEmail(athleteName) {
-            const key = getAthleteContactEmailStorageKey(athleteName);
-            return key ? normalizeContactEmail(getLocalItem(key)) : null;
-        }
-
-        function rememberAthleteContactEmail(athleteName, email) {
-            const key = getAthleteContactEmailStorageKey(athleteName);
-            const contactEmail = normalizeContactEmail(email);
-            if (key && contactEmail) {
-                setLocalItem(key, contactEmail);
-            }
+            const name = typeof athleteName === 'string' ? athleteName.trim() : '';
+            return name ? normalizeContactEmail(getLocalItem('accountEmailFor:' + name)) : null;
         }
 
         function readEditProfileContactEmail() {
             return normalizeContactEmail(athlete && athlete.AccountEmail)
                 || normalizeContactEmail(originalAthlete && originalAthlete.AccountEmail)
-                || normalizeContactEmail(athlete && athlete.MediaContact)
-                || normalizeContactEmail(originalAthlete && originalAthlete.MediaContact)
                 || readStoredAthleteContactEmail(originalAthlete && originalAthlete.Name)
                 || readStoredAthleteContactEmail(athlete && athlete.Name);
         }
@@ -1524,9 +1504,6 @@
             const reviewContactEmail = normalizeContactEmail(submissionContext.accountEmail);
             setSessionItem('reviewSubmission', JSON.stringify({ kind: 'edit', id: submissionContext.submissionId }));
             if (reviewContactEmail) {
-                if (submissionContext.applicantName) {
-                    rememberAthleteContactEmail(submissionContext.applicantName, reviewContactEmail);
-                }
                 setSessionItem('contactEmail', reviewContactEmail);
                 setLocalItem('contactEmail', reviewContactEmail);
             } else {

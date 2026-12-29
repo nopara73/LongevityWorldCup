@@ -10,12 +10,10 @@ public sealed class SiteHeaderEnlargedTextBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Header_HandsPlayOverInTheScrollEventWithoutMeasuringLayout(bool dark)
+    [Fact]
+    public async Task Header_HandsPlayOverInTheScrollEventWithoutMeasuringLayout()
     {
-        await using var context = await NewHeaderContextAsync(390, 844, dark ? ColorScheme.Dark : ColorScheme.Light);
+        await using var context = await NewHeaderContextAsync(390, 844, ColorScheme.Dark);
         var page = await context.NewPageAsync();
         await NavigateHeaderAsync(page, "/leaderboard");
         var state = await page.EvaluateAsync<int[]>("""

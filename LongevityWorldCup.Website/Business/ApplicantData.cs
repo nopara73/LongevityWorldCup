@@ -2,6 +2,8 @@ using System.Text.Json.Serialization;
 
 namespace LongevityWorldCup.Website.Business
 {
+    internal enum SubmissionKind { Application, ResultUpload, EditRequest }
+
     public class ApplicantData
     {
         public string? Name { get; set; }

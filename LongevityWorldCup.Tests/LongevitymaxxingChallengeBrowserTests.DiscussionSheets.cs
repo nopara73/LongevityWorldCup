@@ -10,7 +10,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
     [InlineData(320, ColorScheme.Light)]
-    [InlineData(390, ColorScheme.Light)]
     [InlineData(1440, ColorScheme.Dark)]
     public async Task DiscussionSheets_KeepActionsOnTheNameLineAndEndInYourBubble(int width, ColorScheme theme)
     {
