@@ -3348,7 +3348,7 @@ function requestCloseAthleteModal() {
 
     if (getInitialAthleteSlug()) {
         const pageState = { ...(history.state || {}) };
-        for (const key of ['modal', 'athlete', 'athleteDialogDepth', 'enlargedImage']) delete pageState[key];
+        for (const key of ['modal', 'athlete', 'athleteDialogDepth', 'enlargedImage', 'resultDomain']) delete pageState[key];
         history.replaceState(pageState, '', originalAthletelessURL);
     }
     closeModal({ fromHistory: true });
@@ -7779,11 +7779,12 @@ function showResultDomain(domain, { keyboard = false, fromHistory = false } = {}
         const radar = getRuntimeElementById('ageRadarWrapper');
         const visit = { athlete: slug, domain, keyboard, radarOffset: radar ? getLayoutTop(radar) - modalContent.scrollTop : null };
         const state = history.state;
-        const depth = state?.athleteDialogDepth;
+        // A directly opened profile has no board entry to return to when it closes.
+        const depth = state?.athleteDialogDepth ?? 0;
         if (state?.modal === 'details' && state.athlete === slug && Number.isInteger(depth)) {
             // A second domain replaces the first, so Back always returns to the radar.
             if (state.resultDomain?.athlete === slug) history.replaceState({ ...state, resultDomain: visit }, '');
-            else history.pushState({ ...state, athleteDialogDepth: depth + 1, resultDomain: visit }, '');
+            else history.pushState({ ...state, athleteDialogDepth: depth > 0 ? depth + 1 : 0, resultDomain: visit }, '');
         }
         resultDomainVisit = visit;
     }
@@ -7817,6 +7818,17 @@ window.athleteResultDomains = {
     show: showResultDomain
 };
 
+function restoreResultDomain(state, shown) {
+    const visit = state?.resultDomain;
+    if (!shown || state?.modal !== 'details' || state.athlete !== shown || visit?.athlete !== shown) return;
+    if (showResultDomain(visit.domain, { fromHistory: true, keyboard: visit.keyboard })) resultDomainVisit = visit;
+}
+
+// On reload or a return from a different profile, the rows arrive after popstate.
+modal.addEventListener('athlete-dialog-ready', () => {
+    restoreResultDomain(history.state, getAthleteDialogScroller()?.dataset.athleteSlug);
+});
+
 // Registered before the dialog's own history handling, which may start
 // loading another athlete for the same entry.
 window.addEventListener('popstate', event => {
@@ -7830,8 +7842,7 @@ window.addEventListener('popstate', event => {
         return;
     }
     if (state.resultDomain?.athlete === shown) {
-        resultDomainVisit = state.resultDomain;
-        showResultDomain(state.resultDomain.domain, { fromHistory: true });
+        restoreResultDomain(state, shown);
     } else if (visit?.athlete === shown) returnToResultDomainRadar(modalContent, visit);
 });
 
