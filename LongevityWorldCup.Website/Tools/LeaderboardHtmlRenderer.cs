@@ -203,7 +203,8 @@ public static class LeaderboardHtmlRenderer
                 .Append(athletePath)
                 .Append("\" aria-label=\"")
                 .Append(EncodeAttribute($"View stats of {row.DisplayName}"))
-                .Append("\"><img src=\"")
+                // The row's name is its one keyboard stop; the portrait keeps its own press.
+                .Append("\" tabindex=\"-1\"><img src=\"")
                 .Append(EncodeAttribute(thumbnail))
                 .Append("\" alt=\"")
                 .Append(EncodeAttribute($"{row.DisplayName} portrait"))

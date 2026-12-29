@@ -513,6 +513,23 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
         Assert.Equal("", await page.Locator("#board").EvaluateAsync<string>("e => e.style.translate"));
     }
 
+    [Fact]
+    public async Task SwipingAScore_ChangesRankingWhileTheToolsAreDocked()
+    {
+        await using var context = await ContextAsync(reduced: true);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/leaderboard").ToString());
+        await Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var score = page.Locator("#athleteLeaderboard tr[data-athlete-name]:visible .age-reduction").Nth(12);
+        await score.EvaluateAsync("el => el.scrollIntoView({block:'center', behavior:'instant'})");
+        await Expect(page.Locator(".leaderboard-toolbar.is-docked")).ToBeVisibleAsync();
+        var box = (await score.BoundingBoxAsync())!;
+        await DragAsync(page, (int)(box.X + box.Width / 2), (int)(box.Y + box.Height / 2), -180, 4);
+        await Expect(page.Locator("#view-bortz")).ToBeCheckedAsync();
+        await Expect(page.Locator("#leaderboard-peek")).ToBeHiddenAsync();
+        await Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+    }
+
     [Theory]
     [InlineData("second-touch")]
     [InlineData("pointercancel")]

@@ -377,24 +377,45 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     // A finger can inspect the rank or score directly. The name, portrait and
     // remaining row area retain their usual one-tap profile action.
     const previewCells = ".rank-td, .age-reduction-td";
+    // The row's name link is stretched over the whole row, so a finger on the
+    // rank or score lands on that link. Find the cell under the finger instead.
+    function previewCellAt(event: PointerEvent): Element | null {
+        if (!(event.target instanceof Element)) return null;
+        const link = event.target.closest("a, button");
+        if (!link) return event.target.closest(previewCells);
+        const row = link.matches("a.athlete-name") ? link.closest(rowSelector) : null;
+        if (!row || Array.from(link.getClientRects()).some(box => event.clientX >= box.left && event.clientX <= box.right
+            && event.clientY >= box.top && event.clientY <= box.bottom)) return null;
+        return document.elementsFromPoint(event.clientX, event.clientY)
+            .find(element => element.matches(previewCells) && row.contains(element)) ?? null;
+    }
     let touchRelease: Element | null = null;
     table.addEventListener("pointerup", event => {
         // WebKit can label the click following a finger release as a mouse
         // click. Only match that release within its original rank or score.
-        touchRelease = event.pointerType === "touch" && event.target instanceof Element
-            ? event.target.closest(previewCells) : null;
+        touchRelease = event.pointerType === "touch" && event.isPrimary ? previewCellAt(event) : null;
+    }, true);
+    // A finger on the rank or score inspects the row; it does not focus the
+    // row's link, so a re-render after the tap keeps the preview open.
+    table.addEventListener("mousedown", event => {
+        if (touchRelease && event.target instanceof Element && event.target.closest("a.athlete-name")
+            && touchRelease.closest(rowSelector)?.contains(event.target)) event.preventDefault();
     }, true);
     table.addEventListener("click", event => {
         const released = touchRelease;
         touchRelease = null;
-        if (!(event.target instanceof Element) || event.target.closest("a, button")) return;
-        const cell = event.target.closest(previewCells);
-        if (!cell) return;
+        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
+            || !(event.target instanceof Element)) return;
         const input = event instanceof PointerEvent && event.pointerType
             ? event.pointerType : document.documentElement.dataset["lwcInput"];
-        if (input !== "touch" && !(input === "mouse" && event.detail > 0 && cell === released)) return;
-        const row = cell.closest<HTMLTableRowElement>(rowSelector);
-        if (!row) return;
+        if (input !== "touch" && !(released && input === "mouse" && event.detail > 0)) return;
+        // Use the finger's release point even if the viewport moves before
+        // click. Never hit-test a keyboard activation or a mouse click.
+        const control = event.target.closest("a, button");
+        const cell = control ? (control.matches("a.athlete-name") ? released : null) : event.target.closest(previewCells);
+        const row = cell?.closest<HTMLTableRowElement>(rowSelector);
+        if (!row?.contains(event.target) || (input === "mouse" && cell !== released)) return;
+        event.preventDefault();
         event.stopPropagation();
         showPeek(row, "touch");
     }, true);
@@ -425,7 +446,10 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     peekRegion.addEventListener("focusout", event => {
         if (!refreshing && !peekRegion.contains(event.relatedTarget as Node | null) && event.relatedTarget !== peekRow?.querySelector(".athlete-name")) hidePeek();
     });
-    document.addEventListener("pointerdown", event => { if (!peekRegion.contains(event.target as Node | null)) hidePeek(); }, true);
+    document.addEventListener("pointerdown", event => {
+        touchRelease = null;
+        if (!peekRegion.contains(event.target as Node | null)) hidePeek();
+    }, true);
     function refitTouchPeek(): void {
         if (!peekRow && !pendingPeekRow) return;
         if (peekRow && openedByTouch) placePeek(peekRow, placedAtX);

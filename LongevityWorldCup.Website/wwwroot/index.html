@@ -17,7 +17,9 @@ if (matchMedia('(any-pointer: coarse)').matches) {
     addEventListener('pointerdown', event => {
         release();
         if (!window.LwcTouch && event.isPrimary && event.pointerType === 'touch') {
-            pressed = event.target.closest?.('a[href],button:enabled,summary,label,[role=button],[role=tab],tr[data-athlete-name]');
+            // A board row's name link covers its row, so the row shows the press.
+            const row = event.target.closest?.('tr[data-athlete-name] a.athlete-name')?.closest('tr');
+            pressed = row ?? event.target.closest?.('a[href],button:enabled,summary,label,[role=button],[role=tab],tr[data-athlete-name]');
             pressed?.setAttribute('data-home-press', '');
         }
     }, true);

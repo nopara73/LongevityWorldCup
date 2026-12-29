@@ -477,7 +477,8 @@ interface Window {
         const key = `${rect.left}|${rect.top}|${width}|${height}`;
         if (key === lastRect) return false;
         lastRect = key;
-        const offset = 3;
+        // A row draws its focus edge inside itself; the halo hugs it outside.
+        const offset = ringTarget.matches("tr[data-athlete-name], tr.leaderboard-waiting-row") ? 0 : 3;
         ring.style.setProperty("--lwc-ring-x", `${rect.left - offset}px`);
         ring.style.setProperty("--lwc-ring-y", `${rect.top - offset}px`);
         ring.style.setProperty("--lwc-ring-w", `${width + offset * 2}px`);
@@ -499,9 +500,9 @@ interface Window {
     }
 
     function radiusFor(element: HTMLElement): string {
+        if (element.matches("tr")) return "6px";
         const style = getComputedStyle(element);
         const radius = parseFloat(style.borderTopLeftRadius) || 0;
-        if (element.matches("tr")) return "6px";
         // A circle stays a circle; everything else gets a soft corner plus the gap.
         const rect = element.getBoundingClientRect();
         if (style.borderTopLeftRadius.endsWith("%") || radius >= Math.min(rect.width, rect.height) / 2 - 1) return "999px";
@@ -512,8 +513,10 @@ interface Window {
         if (!ring.isConnected) document.body.append(ring);
         const glide = ringTarget !== null && ring.classList.contains("is-on") && !reduced.matches;
         ring.classList.toggle("is-gliding", glide);
-        // The athlete link covers its whole placing in the Hall of fame.
-        ringTarget = element.closest<HTMLElement>(".archive-table td[data-place]") || element;
+        // Follow the box the link covers, including a whole Hall of fame placing.
+        const row = element.matches("a.athlete-name") && !root.classList.contains("lb-rows-unlinked")
+            ? element.closest<HTMLElement>(".leaderboard table tbody tr:is([data-athlete-name], .leaderboard-waiting-row)") : null;
+        ringTarget = row ?? element.closest<HTMLElement>(".archive-table td[data-place]") ?? element;
         lastRect = "";
         ring.style.setProperty("--lwc-ring-radius", radiusFor(ringTarget));
         ring.hidden = false;
