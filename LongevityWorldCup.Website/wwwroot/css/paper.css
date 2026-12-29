@@ -785,6 +785,17 @@
             visibility: hidden !important;
         }
 
+        /* A pending application is a private shortcut, outside the standings.
+           Keep it and the typed query off paper, even alongside a namesake. */
+        #athleteLeaderboard .leaderboard-waiting-row,
+        main:has(#leaderboardResultCount[hidden]) #athleteLeaderboard:has(.leaderboard-waiting-row),
+        #leaderboardSelectionChips [data-chip-key="search"],
+        #leaderboardSelectionChips [aria-hidden="true"],
+        .leaderboard-selection-chip--ghost,
+        #clearLeaderboardSelection,
+        #leaderboardSearchReason,
+        .search-reason,
+        .show-all-athletes-btn,
         :is(.lb-peek-region, .lwc-pull-ring, .lwc-share-trigger, .leaderboard-toolbar, #leaderboardFilters, .lb-head-progress, .lb-dock-spacer, #leaderboardBackAction, .sponsor-th, .sponsor-td, .media-contact-td, .order-indicator, .leaderboard-rules-link, footer, .footer),
         #athleteLeaderboard thead th:last-child {
             display: none !important;
@@ -848,6 +859,11 @@
         #athleteLeaderboard img.portrait {
             opacity: 1 !important;
             filter: none !important;
+        }
+
+        /* Leave a lazy portrait's space without printing its empty ring. */
+        #athleteLeaderboard img.portrait[data-lwc-portrait-state="loading"] {
+            visibility: hidden !important;
         }
     }
 }
