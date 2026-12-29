@@ -86,7 +86,7 @@ public sealed record CustomEventArtwork(string AssetPath, string AltText, string
                 InstagramAssetPath: "assets/social/anna-buky-bab-20261221-instagram.png",
                 Credit: new("Ádám Ficsór", XHandle: "@nopara73", InstagramHandle: "@nopara73",
                     NostrPublicKey: "001892e9b48b430d7e37c27051ff7bf414cbc52a7f48f451d857409ce7839dde")),
-            ("www.youtube.com", "/watch") when link.Query == "?v=ZqV9_VST3mo" => new("assets/social/lwc-season-2027.jpg",
+            ("www.youtube.com", "/watch") when link.Query == "?v=ZqV9_VST3mo" => new("assets/social/lwc-season-2.jpg",
                 "A blue-gloved hand holds a blood sample under stadium lights beside the words “THIS IS A SPORT?”",
                 PreviewTitle: "Inside the World Cup for People Who Want to Live Forever"),
             ("www.linkedin.com", "/posts/drujhelyinelli_longevity-biologicalage-healthspan-activity-7539384132813053952-BQ4L") => new("assets/social/nelli-ujhelyi-linkedin-20261217.png",
