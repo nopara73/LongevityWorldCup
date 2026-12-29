@@ -1912,7 +1912,7 @@ window.LwcApplicationWait = {
             localStorage.removeItem(APPLICATION_WAIT_KEY);
             applicationWait = null;
             window.clearTimeout(applicationExpiry);
-            const key = 'contactEmailFor:' + athlete.Name;
+            const key = 'accountEmailFor:' + athlete.Name.trim();
             if (current.contact && !localStorage.getItem(key)) localStorage.setItem(key, current.contact);
             if (!localStorage.getItem('selectedAthleteName') && !sessionStorage.getItem('selectedAthlete')) {
                 localStorage.setItem('selectedAthleteName', athlete.Name);

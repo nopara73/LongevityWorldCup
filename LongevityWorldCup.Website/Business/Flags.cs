@@ -2,7 +2,7 @@ namespace LongevityWorldCup.Website.Business
 {
     public static class Flags
     {
-        public static readonly List<string> Flag =
+        public static readonly IReadOnlyList<string> Flag =
         [
             "Cyberspace",
             "Abkhazia",

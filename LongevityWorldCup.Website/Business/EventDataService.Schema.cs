@@ -61,6 +61,11 @@ public sealed partial class EventDataService
             CREATE TABLE IF NOT EXISTS HighlightPermalinks (
                 EventId TEXT PRIMARY KEY NOT NULL, Slug TEXT NOT NULL UNIQUE
             );
+            CREATE TABLE IF NOT EXISTS AthleteMediaAnnouncements (
+                StoryId TEXT PRIMARY KEY NOT NULL,
+                QueuedAtUtc TEXT,
+                PublishedAtUtc TEXT
+            );
             CREATE TABLE IF NOT EXISTS PublicEventFeedRevision (
                 Id INTEGER PRIMARY KEY CHECK (Id = 1), Revision INTEGER NOT NULL
             );
@@ -80,6 +85,19 @@ public sealed partial class EventDataService
             END;
             """;
         command.ExecuteNonQuery();
+        if (AddColumn("MediaStoryId", "TEXT"))
+        {
+            // The old job wrote the same UTC instant on the Event and the publication.
+            // Also match its exact story link so a manual announcement stays untouched.
+            command.CommandText = """
+                UPDATE Events AS e SET MediaStoryId = a.StoryId
+                FROM AthleteMediaAnnouncements AS a
+                WHERE e.Type = @custom AND e.OccurredAt = a.PublishedAtUtc
+                  AND instr(e.Text, '](https://longevityworldcup.com/stories#story/' || a.StoryId || ')') > 0;
+                """;
+            command.Parameters.AddWithValue("@custom", (int)EventType.CustomEvent);
+            command.ExecuteNonQuery();
+        }
         transaction.Commit();
 
         bool AddColumn(string name, string definition)

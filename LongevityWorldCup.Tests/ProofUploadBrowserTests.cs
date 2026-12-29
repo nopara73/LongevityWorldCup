@@ -785,11 +785,31 @@ public sealed class ProofUploadBrowserTests(
             }
             """, newerSubmission);
 
-        var responseTask = page.WaitForResponseAsync("**/api/application/payment-status");
-        await page.GotoAsync("/review", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await (await responseTask).FinishedAsync();
-        if (isPaid)
-            await page.WaitForFunctionAsync("() => localStorage.getItem('pendingPaymentInvoicePersistent') === null");
+        // Make the confirmation win the race against the dynamic import on /review.
+        var releaseModule = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/js/misc.js*", async route =>
+        {
+            await releaseModule.Task;
+            await route.ContinueAsync();
+        });
+        try
+        {
+            var responseTask = page.WaitForResponseAsync("**/api/application/payment-status");
+            await page.GotoAsync("/review", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await (await responseTask).FinishedAsync();
+            if (isPaid)
+            {
+                await Assertions.Expect(page.Locator("#review-payment-status")).ToContainTextAsync("Payment confirmed.");
+                await page.WaitForFunctionAsync("() => localStorage.getItem('pendingPaymentInvoicePersistent') === null");
+                if (!newerSubmission)
+                    Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('pendingApplicationSubmission')"));
+            }
+        }
+        finally
+        {
+            releaseModule.SetResult();
+        }
+        await page.EvaluateAsync("() => window.modulesReady.then(() => true)");
 
         Assert.Equal(!isPaid, await page.EvaluateAsync<bool>("sessionStorage.getItem('pendingPaymentInvoice') !== null"));
         Assert.Equal(!isPaid, await page.EvaluateAsync<bool>("localStorage.getItem('pendingPaymentInvoicePersistent') !== null"));

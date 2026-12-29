@@ -165,6 +165,9 @@ public sealed partial class StickyPlayScrollBrowserTests(
         Assert.True(returned.AnyPlay, "Back navigation lost the Play action.");
         if (returned.PastBanner) AssertScrolledState(returned);
         await page.GoForwardAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        // The homepage saves FAQ and Highlights state during pageswap.
+        // That same-document navigation can finish before Forward reaches PLAY.
+        await page.WaitForDomContentLoadedUrlAsync("**/play");
         Assert.EndsWith("/play", new Uri(page.Url).AbsolutePath);
     }
 

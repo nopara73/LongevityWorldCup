@@ -32,8 +32,6 @@ if (matchMedia('(any-pointer: coarse)').matches) {
         history.replaceState(history.state, '', location.pathname + location.search + '#contribute');
     }
     if (location.pathname !== '/' && location.pathname !== '/index.html') return;
-    const query = new URLSearchParams(location.search);
-    if (['athlete', 'filters', 'search', 'view'].some(key => query.has(key))) return;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     if (motion.matches || location.hash || restoring || !Element.prototype.animate) return;
     const events = ['pointerdown', 'keydown', 'focusin', 'wheel', 'touchstart', 'hashchange', 'pagehide'];
@@ -55,8 +53,10 @@ if (matchMedia('(any-pointer: coarse)').matches) {
         motion.removeEventListener('change', finish);
     };
     const enter = () => {
-        if (finished) return;
+        if (finished || !document.body) return;
         if (startedAt === undefined) {
+            // The server marks ordinary visits. Shared standings open without a podium entrance.
+            if (!document.body.classList.contains('home-page')) return finish();
             if (!pendingFrame && document.querySelector('header .main-logo-image')) {
                 // A busy frame can predate this callback. Start when the entrance actually runs.
                 pendingFrame = requestAnimationFrame(() => { pendingFrame = null; startedAt = performance.now(); enter(); });
@@ -116,6 +116,12 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
     <main class="homepage-main">
 <h1 class="visually-hidden">Longevity World Cup</h1>
 
+<template id="homepage-standings-shortcut">
+    <a class="home-standings-link" href="/leaderboard" aria-label="Leaderboard">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v5a6 6 0 0 1-12 0zM6 5H2v1a6 6 0 0 0 6 6m10-7h4v1a6 6 0 0 1-6 6m-4 2v6m-4 1h8"/></svg>
+        <span>Leaderboard</span>
+    </a>
+</template>
 <script>
 (() => {
     const main = document.currentScript.closest('main');
@@ -124,21 +130,23 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
     let layout = 'default';
     if (back && (saved === 'default' || saved === 'repeat')) {
         layout = saved;
-    } else if (['/', '/index.html'].includes(location.pathname.toLowerCase())) {
-        const params = new URLSearchParams(location.search);
-        if (!['athlete', 'filters', 'search', 'view'].some(key => params.has(key))) {
-            try {
-                const key = 'lwcHomepageVisitCount:v1';
-                const previous = parseInt(localStorage.getItem(key), 10);
-                const count = Math.min(1000000, (Number.isFinite(previous) && previous >= 0 ? previous : 0) + 1);
-                localStorage.setItem(key, count);
-                if (count >= 4) layout = 'repeat';
-            } catch { /* Storage may be unavailable. */ }
-            history.replaceState({ ...history.state, lwcHomepageVisitLayout: layout }, '');
-        }
+    } else if (document.body.classList.contains('home-page') && ['/', '/index.html'].includes(location.pathname.toLowerCase())) {
+        try {
+            const key = 'lwcHomepageVisitCount:v1';
+            const previous = parseInt(localStorage.getItem(key), 10);
+            const count = Math.min(1000000, (Number.isFinite(previous) && previous >= 0 ? previous : 0) + 1);
+            localStorage.setItem(key, count);
+            if (count >= 4) layout = 'repeat';
+        } catch { /* Storage may be unavailable. */ }
+        history.replaceState({ ...history.state, lwcHomepageVisitLayout: layout }, '');
     }
     main.dataset.homepageVisitLayout = layout;
     if (layout === 'repeat') {
+        // On narrow screens Highlights and Swag stack above the standings.
+        const shortcut = document.getElementById('homepage-standings-shortcut');
+        for (const group of document.querySelectorAll('.site-header-actions, .site-sticky-actions')) {
+            group.prepend(shortcut.content.cloneNode(true));
+        }
         // Parser-inserted body styles let the header paint while the first
         // section waits for its own layout. A first visit fetches these later.
         const styles = ['{{ASSET_HOMEPAGE_CSS}}', '{{ASSET_EVENT_BOARD_CSS}}', '{{ASSET_MERCH_SHELF_CSS}}'];
@@ -153,9 +161,17 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
     </div>
 </template>
 <script>
-    if (document.currentScript.closest('main').dataset.homepageVisitLayout === 'repeat') {
+    {
+        // Build the phone slides while the shelf is inert. Both layouts use the same cards.
         const board = document.getElementById('homepage-highlights');
-        board.replaceWith(board.content);
+        const track = board.content.querySelector('.lwc-merch-mobile-track');
+        for (const card of board.content.querySelectorAll('.lwc-merch-item')) {
+            const slide = card.cloneNode(true);
+            slide.className = 'lwc-merch-mobile-slide';
+            if (!track.firstElementChild) slide.classList.add('is-active');
+            track.append(slide);
+        }
+        if (document.currentScript.closest('main').dataset.homepageVisitLayout === 'repeat') board.replaceWith(board.content);
     }
 </script>
 <p class="game-description">

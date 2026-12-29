@@ -683,7 +683,10 @@
         </div>
 
         <div class="options-container proof-upload-final-actions flow-action-stack flow-action-stack--hide-disabled-primary" data-flow-dock="auto" data-flow-dock-inline-back-first data-flow-dock-max-height-ratio="0.3" data-flow-dock-when="body.proof-upload-has-proofs, body.proof-upload-preparing" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
-            <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" aria-describedby="proofUploadError" onclick="window.returnFromProofs ? window.returnFromProofs() : window.navigateToFlowDestination('/dashboard')">
+            <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" aria-describedby="proofUploadError"
+                    onclick="if (window.returnFromProofs) window.returnFromProofs();
+                             else if (window.LwcInitialView.cameFrom(getSessionItem('bioageResultPath'))) history.back();
+                             else window.navigateToFlowDestination('/dashboard')">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i><span class="flow-action__label">Back</span>
             </button>
             <button id="submitButton" type="submit" class="option-button green flow-action"><span class="flow-action__label">Submit new results</span><i class="fa fa-rocket" aria-hidden="true"></i></button>
@@ -770,28 +773,14 @@
             return emailInput.validity.valid ? contactEmail : null;
         }
 
-        // The last review's contactEmail can belong to a different athlete or tab.
-        function getAthleteContactEmailStorageKey(athleteName) {
-            const name = typeof athleteName === 'string' ? athleteName.trim() : '';
-            return name ? 'contactEmailFor:' + name : null;
-        }
-
+        // Only a matched application records this address. Older contactEmailFor entries may be public.
         function readStoredAthleteContactEmail(athleteName) {
-            const key = getAthleteContactEmailStorageKey(athleteName);
-            return key ? normalizeContactEmail(getLocalItem(key)) : null;
-        }
-
-        function rememberAthleteContactEmail(athleteName, email) {
-            const key = getAthleteContactEmailStorageKey(athleteName);
-            const contactEmail = normalizeContactEmail(email);
-            if (key && contactEmail) {
-                setLocalItem(key, contactEmail);
-            }
+            const name = typeof athleteName === 'string' ? athleteName.trim() : '';
+            return name ? normalizeContactEmail(getLocalItem('accountEmailFor:' + name)) : null;
         }
 
         function readResultUploadContactEmail() {
             return normalizeContactEmail(athlete && athlete.AccountEmail)
-                || normalizeContactEmail(athlete && athlete.MediaContact)
                 || readStoredAthleteContactEmail(athlete && athlete.Name);
         }
 
@@ -956,7 +945,6 @@
             setSessionItem('reviewSubmission', JSON.stringify({ kind: 'result', id: submissionId, paymentUnavailable }));
 
             if (reviewContactEmail) {
-                if (applicantName) rememberAthleteContactEmail(applicantName, reviewContactEmail);
                 setSessionItem('contactEmail', reviewContactEmail);
                 setLocalItem('contactEmail', reviewContactEmail);
             } else {

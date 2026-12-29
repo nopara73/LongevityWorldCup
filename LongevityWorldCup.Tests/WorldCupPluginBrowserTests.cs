@@ -325,6 +325,34 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
     }
 
     [Theory]
+    [InlineData("/plugin/censor", "#choose")]
+    [InlineData("/pheno-age#import-results", ".result-import button")]
+    public async Task FilePicker_RotationKeepsTheFocusedButtonReachable(string path, string selector)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, path);
+        var picker = page.Locator(selector).First;
+        await Assertions.Expect(picker).ToBeEnabledAsync();
+        await picker.FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(picker).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(844, 345);
+        await page.WaitForFunctionAsync("""
+            selector => {
+                const button = document.querySelector(selector);
+                const { left, width, top, bottom } = button.getBoundingClientRect();
+                return button === document.activeElement && [top + 2, bottom - 2].every(y =>
+                    button.contains(document.elementFromPoint(left + width / 2, y)));
+            }
+            """, selector);
+    }
+
+    [Theory]
     [InlineData(320, 100)]
     [InlineData(320, 200)]
     [InlineData(390, 200)]
@@ -378,7 +406,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await page.Locator("#file").SetInputFilesAsync(await TallReportAsync(page));
         var stage = page.Locator(".proof-edit-stage");
         var preview = page.Locator(".preview");
-        foreach (var (width, height, percent) in new[] { (390, 844, 100), (320, 640, 200), (720, 450, 100), (640, 320, 200), (1440, 900, 100) })
+        foreach (var (width, height, percent) in new[] { (390, 844, 100), (320, 568, 200), (320, 640, 200), (720, 450, 100), (640, 320, 200), (1440, 900, 100) })
         {
             await page.SetViewportSizeAsync(width, height);
             await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", percent);
@@ -394,7 +422,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
                     const dialog = view.closest('dialog');
                     const fits = el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
                     return image.width > 0 && image.height > 0 && image.left >= box.left && image.right <= box.right
-                        && image.top >= box.top && image.bottom <= box.bottom && fits(view) && fits(dialog)
+                        && image.top >= box.top && image.bottom <= box.bottom && fits(view) && fits(dialog) && fits(dialog.querySelector("header"))
                         && [...dialog.querySelectorAll('footer, button, a')].every(el => {
                             const r = el.getBoundingClientRect();
                             return fits(el) && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
@@ -413,6 +441,18 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await page.Locator("#review").ClickAsync();
         await page.Locator("dialog[open]").WaitForAsync();
         await Assertions.Expect(preview).ToBeVisibleAsync();
+
+        var background = await page.EvaluateAsync<double>("scrollY");
+        await preview.PressAsync("Enter");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#edit")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("PageDown");
+        Assert.True(await preview.EvaluateAsync<bool>("view => view.scrollTop > 0"));
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#download")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(preview).ToHaveJSPropertyAsync("scrollTop", 0);
+        Assert.Equal(background, await page.EvaluateAsync<double>("scrollY"));
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(stage).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("dialog img[src], #download[href]")).ToHaveCountAsync(0);
@@ -551,8 +591,12 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Single(await page.Locator("rect[data-area]").AllAsync());
         await page.Locator(".proof-edit-undo").ClickAsync();
         await page.GetByText("Mask 1 possible ID").ClickAsync();
-        await page.Locator("#next").ClickAsync();
+        await page.SetViewportSizeAsync(844, 330);
+        await page.Locator("#next").PressAsync("Enter");
         await page.GetByText("2 / 2").WaitForAsync();
+        var stage = page.Locator(".proof-edit-stage");
+        await Assertions.Expect(stage).ToBeFocusedAsync();
+        await Assertions.Expect(stage).ToBeInViewportAsync(new() { Ratio = 1 });
         Assert.Empty(await page.Locator("rect[data-area]").AllAsync());
         await page.Locator("#back").ClickAsync();
         await page.GetByText("1 / 2").WaitForAsync();
@@ -575,6 +619,12 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
             """);
         var pdf = await page.PdfAsync(new() { PreferCSSPageSize = true });
         await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        var choose = page.Locator("#choose");
+        await Assertions.Expect(choose).ToBeEnabledAsync();
+        await choose.FocusAsync();
+        await page.Locator("#file").SetInputFilesAsync(new FilePayload { Name = "broken.pdf", MimeType = "application/pdf", Buffer = "invalid"u8.ToArray() });
+        await Assertions.Expect(page.Locator("#status")).ToContainTextAsync("Unable to prepare");
+        await Assertions.Expect(choose).ToBeFocusedAsync();
         await page.Locator("#file").SetInputFilesAsync(new FilePayload { Name = "mixed.pdf", MimeType = "application/pdf", Buffer = pdf });
         await page.GetByText("Mask 1 possible ID").ClickAsync();
         await page.Locator("#next").ClickAsync();

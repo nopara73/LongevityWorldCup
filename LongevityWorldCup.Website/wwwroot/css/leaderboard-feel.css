@@ -5,8 +5,7 @@
  * the script appends, so the homepage embed and the athlete dialog are
  * untouched. Colours come only from --lwc-* tokens. Movement stays between
  * 140ms and 280ms on the shared motion curves and is switched off entirely by
- * prefers-reduced-motion; the static states (condensed head, ink bar,
- * rail) still apply without it.
+ * prefers-reduced-motion; the condensed head and rail still apply without it.
  */
 
 main[data-leaderboard-page="full"] #athleteLeaderboard{ position:relative; }
@@ -64,16 +63,6 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th[data-o
     /* The score heading carries its help link beside the button; the mark spans both. */
     main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th[data-order-level="1"] > :is(button,.leaderboard-metric-heading){ box-shadow:inset 0 -3px var(--lwc-accent); }
     main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th[data-order-level="2"] > :is(button,.leaderboard-metric-heading){ box-shadow:inset 0 -3px color-mix(in srgb, var(--lwc-accent) 35%, transparent); }
-}
-
-/* 3) Ranking tabs: one ink bar replaces the per-tab underline. */
-main[data-leaderboard-page="full"] .leaderboard-view-switcher .view-switcher-chips.has-ink{ position:relative; }
-html body main[data-leaderboard-page="full"] .leaderboard-view-switcher .view-switcher-chips.has-ink input[name="leaderboardView"]:checked + .view-badge{
-    box-shadow:inset 0 -3px 0 transparent;
-}
-.lb-tab-ink{
-    position:absolute; left:0; top:0; height:3px; border-radius:3px 3px 0 0;
-    background:var(--lwc-accent); pointer-events:none; opacity:0;
 }
 
 /* Rows: a pointer brings an accent edge forward; a press gives way. */
@@ -176,16 +165,13 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[id^=
     main[data-leaderboard-page="full"] #athleteLeaderboard .order-indicator svg{
         transition:transform var(--lwc-motion-slow, 280ms) var(--lwc-ease-pop, ease);
     }
-    .lb-tab-ink.is-gliding{
-        transition:transform var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease), width var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease), opacity var(--lwc-motion-fast, 140ms) linear;
-    }
     html[data-lwc-motion="on"] .lb-rail-track::after{ transition:height var(--lwc-motion-fast, 140ms) var(--lwc-ease-pop, ease); }
 }
-html:not([data-lwc-motion="on"]) :is(.lb-rail, .lb-tab-ink, .lb-head-progress),
+html:not([data-lwc-motion="on"]) :is(.lb-rail, .lb-head-progress),
 html:not([data-lwc-motion="on"]) main[data-leaderboard-page="full"] #athleteLeaderboard :is(thead, th, .portrait, .rank, .sponsor-coming-soon, .order-indicator svg),
 html:not([data-lwc-motion="on"]) main[data-leaderboard-page="full"] #athleteLeaderboard th::after{ transition:none !important; }
 @media (prefers-reduced-motion:reduce){
-    :is(.lb-rail, .lb-tab-ink, .lb-head-progress),
+    :is(.lb-rail, .lb-head-progress),
     main[data-leaderboard-page="full"] #athleteLeaderboard :is(thead, th, .portrait, .rank, .sponsor-coming-soon, .order-indicator svg){ transition:none !important; }
 }
 
@@ -283,6 +269,17 @@ main[data-leaderboard-page="full"][data-league] .leaderboard-league-title{
 }
 main[data-leaderboard-page="full"][data-league] #athleteLeaderboard .collapsed-title{ display:none; }
 @media (max-width:600px){
+    /* Keep Share next to the title when both words fit beside it, even on two lines. */
+    main[data-leaderboard-page="full"]:not([data-league]) #leaderboardTitle{
+        column-gap:.5rem;
+        font-size:clamp(1.25rem, 8cqi, 1.6rem);
+    }
+    main[data-leaderboard-page="full"]:not([data-league]) #leaderboardTitle > span{
+        flex:1 1 min-content;
+        min-width:0;
+        overflow-wrap:break-word;
+        text-wrap:balance;
+    }
     main[data-leaderboard-page="full"][data-league] .league-emblem:not([hidden]){ --emblem-size:max(52px, 2rem); margin-inline-end:var(--lwc-space-3, 12px); }
     main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-mark{ font-size:1.35rem; }
     main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-mark svg{ width:1.35rem; height:1.35rem; }

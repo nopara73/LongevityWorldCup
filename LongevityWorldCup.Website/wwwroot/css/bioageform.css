@@ -56,7 +56,7 @@ body {
 .bioageform .result-import.is-loaded { border-inline-start: 4px solid var(--lwc-accent, #087685); }
 .bioageform .result-import button {
     min-height: 44px;
-    padding: .5rem .875rem;
+    padding: .5rem min(.875rem, 14px);
     border: 1px solid var(--bioage-hairline);
     background: var(--lwc-surface, white);
     border-radius: var(--lwc-radius-md, 10px);

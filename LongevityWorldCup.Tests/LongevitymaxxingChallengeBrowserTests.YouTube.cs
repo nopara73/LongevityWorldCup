@@ -55,6 +55,24 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             Directory.CreateDirectory(captureDirectory);
             await thread.ScreenshotAsync(new() { Path = Path.Combine(captureDirectory, $"youtube-{width}-{theme}.png") });
         }
+        if (width == 390)
+        {
+            // Keep the entire keyboard target between the sticky header and the bottom edge.
+            await reply.PressAsync("Shift+Tab");
+            await page.Keyboard.PressAsync("Tab");
+            await Assertions.Expect(reply).ToBeFocusedAsync();
+            await Assertions.Expect(reply).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            await page.SetViewportSizeAsync(844, 280);
+            await Assertions.Expect(reply).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            await Assertions.Expect(reply).ToBeFocusedAsync();
+            Assert.True(await reply.EvaluateAsync<bool>("""
+                card => {
+                    const box = card.getBoundingClientRect();
+                    return box.top >= window.lwcPageHeaderInset(card) + 5 && box.bottom <= innerHeight - 5
+                        && card.scrollWidth <= card.clientWidth && card.scrollHeight <= card.clientHeight;
+                }
+                """));
+        }
     }
 
     [Fact]

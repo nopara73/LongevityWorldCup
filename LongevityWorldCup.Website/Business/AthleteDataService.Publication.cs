@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.Data.Sqlite;
@@ -117,8 +118,27 @@ public partial class AthleteDataService
                 (portrait is null || profiles.Count(a => a["Name"]?.GetValue<string>() == match["Name"]?.GetValue<string>()) == 1))
                 result.Add(match.DeepClone());
         }
-        return new(result);
+        return BrowserSnapshot(result);
     }
+
+    internal (AthleteMediaStory[] Stories, IReadOnlySet<string> Active) GetMediaForAnnouncements()
+    {
+        Dictionary<string, AthleteStories> stories;
+        IReadOnlySet<string> active;
+        lock (_athletesJsonLock)
+        {
+            stories = _stories;
+            active = ReadSlugs(_athletes);
+        }
+
+        return (MediaStories(stories).ToArray(), active);
+    }
+
+    // Use the same catalog as the profile rings. Panels appear in several collections.
+    private static IEnumerable<AthleteMediaStory> MediaStories(Dictionary<string, AthleteStories> stories) =>
+        stories.Values.SelectMany(collection => collection.Items)
+            .DistinctBy(item => item.GetProperty("id").GetString())
+            .Select(item => item.Deserialize<AthleteMediaStory>(JsonSerializerOptions.Web)!);
 
     internal object? GetPlayComparison(string name)
     {
@@ -138,9 +158,29 @@ public partial class AthleteDataService
     {
         lock (_athletesJsonLock)
         {
-            if (archived) return _archivedJson ??= new(_archivedProfiles);
-            return _activeJson ??= new(_athletes);
+            if (archived) return _archivedJson ??= BrowserSnapshot(_archivedProfiles);
+            return _activeJson ??= BrowserSnapshot(_athletes);
         }
+    }
+
+    private static PublicJsonSnapshot BrowserSnapshot(JsonArray profiles) =>
+        PublicJsonSnapshot.FromList(profiles.Select(WithReportDays).ToArray());
+
+    // The browser cannot infer the culture of an older report. Send the day
+    // used for ranking without changing the records used for result history.
+    private static JsonNode? WithReportDays(JsonNode? profile)
+    {
+        if (profile?["Biomarkers"] is not JsonArray draws) return profile;
+        JsonNode? copy = null;
+        for (var i = 0; i < draws.Count; i++)
+        {
+            if (draws[i] is not JsonObject draw || BiomarkerDraws.DateKey(draw["Date"]) is not { } day ||
+                draw["Date"]!.GetValue<string>() == day) continue;
+
+            copy ??= profile.DeepClone();
+            copy["Biomarkers"]![i]!["Date"] = day;
+        }
+        return copy ?? profile;
     }
 
     // All mutations, including thumbnail repairs and placement updates that do
