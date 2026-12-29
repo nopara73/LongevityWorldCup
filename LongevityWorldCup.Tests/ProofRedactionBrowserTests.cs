@@ -8,7 +8,7 @@ using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadC)]
 public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
@@ -73,6 +73,17 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await ReadyAsync(page);
         await Assertions.Expect(Areas(page)).ToHaveCountAsync(1);
         await page.Locator(".proof-review-close").ClickAsync();
+
+        // The restored, masked page must move with its label and its submitted pixels.
+        var labels = page.Locator(".proof-page-source");
+        var names = (await labels.AllTextContentsAsync()).Reverse().ToArray();
+        var grips = page.Locator(".proof-page-move");
+        await grips.First.PressAsync("End");
+        await Assertions.Expect(grips.Last).ToBeFocusedAsync();
+        await Assertions.Expect(labels).ToHaveTextAsync(names);
+        await Assertions.Expect(page.Locator(".proof-review-head [role=status]")).ToContainTextAsync("2 of 2");
+        Array.Reverse(attached);
+        Assert.Equal(attached, await SourcesAsync(page));
 
         if (onboarding)
         {

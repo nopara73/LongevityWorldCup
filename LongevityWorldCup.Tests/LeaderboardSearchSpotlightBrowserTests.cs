@@ -152,6 +152,12 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         await row.EvaluateAsync("el => window.waitingLink = el");
         await search.PressSequentiallyAsync("ing");
         await Assertions.Expect(page.Locator("[data-chip-key=search]")).ToContainTextAsync("Zzx Pending");
+        await page.EmulateMediaAsync(new() { Media = Media.Print });
+        await Assertions.Expect(row).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("[data-chip-key=search]")).ToBeHiddenAsync();
+        await page.EmulateMediaAsync(new() { Media = Media.Screen });
+        await Assertions.Expect(row).ToBeVisibleAsync();
+        await Assertions.Expect(search).ToHaveValueAsync("Zzx Pending");
         Assert.True(await row.EvaluateAsync<bool>("el => el === window.waitingLink"));
         if (revise)
         {

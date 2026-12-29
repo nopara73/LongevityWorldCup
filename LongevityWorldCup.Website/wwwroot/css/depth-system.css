@@ -136,7 +136,7 @@
     .track-card, .play-track-card, .play-join-card, .play-dashboard-card, .play-athlete-card,
     .biomarker-card, .proof-page-card, .application-review-panel, .unsubscribe-panel,
     .not-found-card, .error-card, .media-kit-panel, .lab-access-panel, .stats-panel,
-    .archive-mobile-card, .lwc-merch-item, .form-container, .bioage-form-container, .convergence-form,
+    .lwc-merch-item, .form-container, .bioage-form-container, .convergence-form,
     .events-board
 ) {
     box-shadow: var(--lwc-elevation-1);

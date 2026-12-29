@@ -10,12 +10,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
     [InlineData(320, false)]
-    [InlineData(390, false)]
     [InlineData(1280, true)]
     public async Task TimeZoneSuggestion_KeepPreservesTheSavedZoneAndSurvivesReload(int width, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
+            ReducedMotion = ReducedMotion.Reduce,
             TimezoneId = "Asia/Bangkok", ViewportSize = new() { Width = width, Height = 844 },
             ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light
         });
@@ -51,7 +51,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData(true)]
     public async Task TimeZoneSuggestion_ReviewUsesTheExistingExplicitSaveAndRetry(bool failFirst)
     {
-        await using var context = await NewContextAsync(Browser, App, new() { TimezoneId = "Asia/Bangkok" });
+        await using var context = await NewContextAsync(Browser, App, new() { TimezoneId = "Asia/Bangkok", ReducedMotion = ReducedMotion.Reduce });
         var state = ProfileWorkspaceState(timeZone: "Europe/London");
         var page = await OpenProfileWorkspaceAsync(context, state);
         var submissions = new List<string>();

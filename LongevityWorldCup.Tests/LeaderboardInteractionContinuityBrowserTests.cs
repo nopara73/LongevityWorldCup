@@ -232,22 +232,30 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
             ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("""
+            (() => {
+                window.guessHistoryReads = 0;
+                const getItem = Storage.prototype.getItem;
+                Storage.prototype.getItem = function (key) {
+                    if (key === 'gmaAllGuesses') window.guessHistoryReads++;
+                    return getItem.call(this, key);
+                };
+            })();
+            """);
         await page.GotoAsync("/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        // The initial badges and phone search index each need at most one read.
+        Assert.InRange(await page.EvaluateAsync<int>("window.guessHistoryReads"), 1, 2);
         var counts = await page.EvaluateAsync<int[]>("""
             async () => {
                 const input = document.getElementById('athleteSearch');
                 const root = document.getElementById('athleteDialogRuntime');
                 const label = document.querySelector('#leaderboardOrderPanel .order-selected-value');
                 const selected = label.firstChild;
-                const getItem = Storage.prototype.getItem;
+                const before = window.guessHistoryReads;
                 const query = root.querySelectorAll;
                 const sidebar = root.querySelector('.sidebar');
-                let reads = 0, scans = 0, sidebarReads = 0;
-                Storage.prototype.getItem = function (key) {
-                    if (key === 'gmaAllGuesses') reads++;
-                    return getItem.call(this, key);
-                };
+                let scans = 0, sidebarReads = 0;
                 root.querySelectorAll = function (selector) {
                     if (selector.includes(':checked')) scans++;
                     return query.call(this, selector);
@@ -260,9 +268,8 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
                     input.value = 'zzzz-no-athlete';
                     input.dispatchEvent(new Event('input', { bubbles: true }));
                     await new Promise(requestAnimationFrame);
-                    return [reads, scans, Number(selected && selected === label.firstChild), sidebarReads];
+                    return [window.guessHistoryReads - before, scans, Number(selected && selected === label.firstChild), sidebarReads];
                 } finally {
-                    Storage.prototype.getItem = getItem;
                     delete root.querySelectorAll;
                     delete sidebar.querySelectorAll;
                 }

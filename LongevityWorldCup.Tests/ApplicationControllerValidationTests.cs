@@ -273,10 +273,11 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     [InlineData("data:,", "invalid_profile_image")]
     [InlineData("data:image/png;base64,%%%", "profile_image_parse_failed")]
     [InlineData("data:image/png;base64,AA==", "profile_image_processing_failed")]
+    [InlineData("data:image/png;base64,bm90YW5pbWFnZQ==", "profile_image_processing_failed")]
     public async Task FullApplicationInvalidProfilePictureIdentifiesTheRecoverableField(string? picture, string code)
     {
-        var factory = sharedFactory;
-        var controller = CreateController(factory);
+        var logger = new RecordingLogger<ApplicationController>();
+        var controller = CreateController(sharedFactory, logger: logger);
 
         var application = CreateValidFullApplication();
         application.ProfilePic = picture;
@@ -288,6 +289,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Equal("profilePic", problem.Extensions["field"]);
         Assert.Equal(code, problem.Extensions["code"]);
         Assert.False(string.IsNullOrWhiteSpace(problem.Detail));
+        Assert.DoesNotContain(logger.Entries, entry => entry.Level >= LogLevel.Error);
     }
 
     [Theory]
@@ -640,7 +642,8 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     {
         var factory = sharedFactory;
         var statistics = factory.Services.GetRequiredService<SiteStatisticsService>();
-        var controller = CreateController(factory, statistics);
+        var logger = new RecordingLogger<ApplicationController>();
+        var controller = CreateController(factory, statistics, logger: logger);
 
         var result = await controller.Application(new ApplicantData
         {
@@ -661,6 +664,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         var submitFailure = Assert.Single(dashboard.Events, ev => ev.EventName == "application_submit_failed");
         Assert.Equal("failed", submitFailure.Outcome);
         Assert.Equal("proof_parse_failed", submitFailure.ErrorCode);
+        Assert.DoesNotContain(logger.Entries, entry => entry.Level >= LogLevel.Error);
 
         var proofFailure = Assert.Single(dashboard.Events, ev => ev.EventName == "proof_processing_failed");
         Assert.Equal("failed", proofFailure.Outcome);

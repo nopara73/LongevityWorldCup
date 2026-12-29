@@ -113,7 +113,7 @@ public sealed class AthleteStatsResponsiveBrowserTests(
             () => document.querySelector('#detailsModal .modal-content')?.dataset.athleteSlug === 'michael-lustgarten'
                 && !document.querySelector('#detailsModal .modal-content').classList.contains('is-loading')
                 && document.querySelector('#ageRadarCenter')?.dataset.diffSign === 'negative'
-                && typeof document.querySelector('#detailsModal .modal-content')._scrollProgressListener === 'function'
+                && document.querySelector('#detailsModal .modal-content').style.getPropertyValue('--athlete-header-clearance')
                 && [...document.querySelectorAll('link[rel="stylesheet"]')].every(link => !!link.sheet)
             """);
         // External chart scripts are stubbed in this fixture; expose the real summary

@@ -206,17 +206,6 @@ html body main .podium .podium-item.first img.podium-portrait{
  .podium-item.third .podium-item-lower{ border-radius:0 var(--radius-md, 8px) 0 0; }
  .prize-money{ max-width:100%; overflow-wrap:anywhere; font-weight:bold; font-size:1.3rem; line-height:1.2; color:var(--lwc-ink); font-variant-numeric:tabular-nums; }
  .podium-item.first .prize-money{ font-size:1.6rem; }
- /* Match the trophy on the prize pool meter. Keep the figures as selectable text. */
- @media (forced-colors:none){
-     .podium-item-lower[data-lwc-tip] .prize-money{
-         position:relative; padding-left:1.22em; box-sizing:border-box;
-     }
-     .podium-item-lower[data-lwc-tip] .prize-money::before{
-         content:""; position:absolute; left:0; top:.1em; width:1em; height:1em;
-         background:currentColor;
-         mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4h10v6a5 5 0 0 1-10 0zM7 6H3v1a5 5 0 0 0 5 5m9-6h4v1a5 5 0 0 1-5 5m-4 3v5m-4 0h8'/%3E%3C/svg%3E") center / contain no-repeat;
-     }
- }
  .btc-amount{ order:1; margin-top:.15rem; font-weight:normal; font-size:.8rem; line-height:1.2; color:var(--lwc-muted); font-variant-numeric:tabular-nums; }
 
  /* Only the live amounts are pending. Match their line boxes without animating
@@ -230,25 +219,6 @@ html body main .podium .podium-item.first img.podium-portrait{
          content:""; position:absolute; inset-inline:8%; top:50%; height:.36em;
          transform:translateY(-50%); border-radius:1em;
          background:color-mix(in srgb, var(--lwc-ink, #17212b) 17%, var(--podium-surface));
-     }
- }
-
- /* Keep the laurels on the portrait, clear of the name and medal. */
- @media (forced-colors:none){
-     @supports (mask:linear-gradient(black, black)){
-         .podium-item > .athlete-profile-link{ position:relative; }
-         .podium-item > .athlete-profile-link:not(:focus-visible)::before{
-             content:"";
-             position:absolute;
-             top:calc(-.06 * var(--podium-portrait-size));
-             left:calc(50% - .78 * var(--podium-portrait-size));
-             width:calc(1.56 * var(--podium-portrait-size));
-             height:calc(1.28 * var(--podium-portrait-size));
-             pointer-events:none;
-             background:linear-gradient(180deg, color-mix(in srgb, var(--podium-metal) 56%, transparent),
-                 var(--podium-metal) 57%, color-mix(in srgb, var(--podium-metal) 75%, var(--lwc-ink)));
-             mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 156 128'%3E%3Cg id='l'%3E%3Cpath d='M72.9 114.8A59 59 0 0 1 20.8 70.3' stroke='black' stroke-width='1.2' stroke-linecap='round' fill='none'/%3E%3Cpath d='M57.8 111.4Q50.8 114.6 43.9 111.7Q51 108 57.8 111.4ZM54.5 110.1Q51.7 103.7 45 101.6Q47.6 108.4 54.5 110.1ZM43.3 103.7Q35.7 104.9 29.9 100.1Q37.7 98.6 43.3 103.7ZM40.5 101.5Q39.6 94.6 33.7 90.7Q34.3 98 40.5 101.5ZM31.5 92.3Q23.9 91.3 19.6 85.2Q27.6 85.8 31.5 92.3ZM29.4 89.4Q30.4 82.5 25.8 77.2Q24.4 84.3 29.4 89.4ZM22.6 76.3Q24.4 67.7 17.3 59.4Q15.4 68 22.6 76.3Z'/%3E%3C/g%3E%3Cuse href='%23l' transform='translate(156 0) scale(-1 1)'/%3E%3C/svg%3E") center / contain no-repeat;
-         }
      }
  }
 
@@ -283,6 +253,34 @@ html body main .podium .podium-item.first img.podium-portrait{
  }
  .podium-score .age-reduction{ display:block; color:var(--lwc-accent); font-size:1.5rem; text-align:center; font-variant-numeric:tabular-nums; letter-spacing:-.025em; }
  .podium-item.first .podium-score .age-reduction{ font-size:1.9rem; }
+ @container podium (width > 32em) {
+     .podium-item.first .podium-score .age-reduction{ font-size:min(1.9rem, 4.8cqi); }
+ }
+
+ html body main.homepage-main .podium-item{ max-width:none; }
+
+ /* The podium and its placeholders scale together on short displays. */
+ @media (min-width: 933px) {
+     @container podium (width > 32em) {
+         .homepage-main .podium-item.first {
+             --podium-portrait-size: min(148px, 7.25rem + 2 * var(--home-room));
+             --podium-step: calc(5.5rem + .75 * var(--home-room));
+         }
+         .homepage-main .podium-item.second {
+             --podium-portrait-size: min(120px, 6rem + 1.5 * var(--home-room));
+             --podium-step: calc(4.5rem + .625 * var(--home-room));
+             margin-top: calc(40px + 1.25 * var(--home-room));
+         }
+         .homepage-main .podium-item.third {
+             --podium-portrait-size: min(108px, 5.25rem + 1.5 * var(--home-room));
+             --podium-step: calc(3.5rem + var(--home-room) / 2);
+             margin-top: calc(64px + 1.625 * var(--home-room));
+         }
+         .homepage-main .podium-item-lower { padding-block: calc(var(--lwc-space-1) + var(--home-room) / 4); }
+         .homepage-main .podium-score { padding-block: calc(1px + var(--home-room) / 8); }
+         .homepage-main .podium-link-row { margin-bottom: calc(var(--lwc-space-1) + var(--home-room) / 2); }
+     }
+ }
 
  /* Enlarged text can also exhaust a narrow desktop's three columns. Keep the
     same cards and font sizes, giving each placing a full row when needed. */
@@ -298,6 +296,19 @@ html body main .podium .podium-item.first img.podium-portrait{
          .podium-item .podium-rank{ top:calc(var(--lwc-space-3) + var(--podium-portrait-size) - 18px); }
          .podium-item:is(.first, .second, .third) > .podium-item-lower{
              min-height:0; margin:auto calc(-1 * var(--lwc-space-3)) 0; padding:var(--lwc-space-3); border-radius:0;
+         }
+
+         /* Keep the homepage cards joined while the other styles load. */
+         html body main.homepage-main .podium-item {
+             margin: 0;
+             border: 0;
+             border-radius: 0;
+             background: transparent;
+             box-shadow: none;
+         }
+
+         html body main.homepage-main .podium-item:not(:last-child) {
+             border-bottom: 1px solid var(--lwc-border);
          }
      }
  }
@@ -345,39 +356,6 @@ html body main .podium .podium-item.first img.podium-portrait{
  }
  .podium-link-row .personal-link-icon i{ width:auto; }
 
- /* Keep the same room for flags and team initials in the compact layout. */
- .podium-flag-link{
-     display:inline-flex; align-items:center; justify-content:center; gap:.4rem;
-     min-width:44px; min-height:44px; max-width:100%; padding:4px 6px; box-sizing:border-box;
-     color:var(--lwc-ink); font-size:var(--lwc-type-sm); font-weight:700; line-height:1.25;
-     text-decoration:none; overflow-wrap:anywhere; text-wrap:balance; border-radius:var(--lwc-radius-md);
- }
- .podium-flag-link .lwc-flag-tile + span{
-     text-decoration:underline; text-underline-offset:.2em;
-     text-decoration-color:color-mix(in srgb, var(--lwc-accent) 45%, transparent);
- }
- .podium-flag-link:is(:hover,:focus-visible){ color:var(--lwc-accent-hover); background:var(--lwc-accent-soft); }
- .podium-flag-link:focus-visible{ outline:3px solid var(--lwc-accent); outline-offset:-3px; }
- .podium-flag-link .lwc-flag-tile{
-     width:20px; height:15px; flex:none; margin:0; border-radius:3px;
-     background-size:cover; box-shadow:0 0 0 1px color-mix(in srgb, var(--lwc-ink) 20%, transparent);
- }
- /* A flag outline while the country and custom artwork sheets are in flight. */
- :where(.podium-flag-link .fi){
-     background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 18'%3E%3Cpath d='M6 16V3q3-2 6 0t6 0v8q-3 2-6 0t-6 0' stroke='%23077c88' fill='none' stroke-width='1.5'/%3E%3C/svg%3E");
- }
- .podium-flag-link .lwc-flag-tile--mono{
-     display:inline-grid; place-items:center; background:var(--lwc-surface-muted); color:var(--lwc-ink);
-     line-height:1; font-size:12px;
- }
- @media (forced-colors:none){
-     @container podium (max-width: 50em){
-         .podium-flag-link .lwc-flag-tile{ width:24px; height:18px; }
-         .podium-flag-link .lwc-flag-tile + span{ display:none; }
-     }
- }
-
-
  /* =========================
     Responsive layout
     ========================= */
@@ -421,8 +399,11 @@ html body main .podium .podium-item.first img.podium-portrait{
      .podium-rank{ top:calc(var(--lwc-space-3) + var(--podium-portrait-size) - 16px); width:28px; height:28px; margin-left:-14px; font-size:.875rem; }
      .podium-item.first .podium-rank::before{ width:.75rem; height:.75rem; }
      .podium-link-row{ gap:0; margin-bottom:var(--lwc-space-1); }
-     /* Leave both scores on the same baseline when just one name wraps. */
+     /* Leave the year labels on one line when both cards have room for a two-decimal tie. */
      .podium-score{ display:block; padding:0; margin-top:auto; }
+     @container podium (min-width: 22em) {
+         .podium-score{ display:flex; }
+     }
      .podium-score .age-reduction{ font-size:1.25rem; }
      .podium-item .podium-item-lower,
      .podium-item.first .podium-item-lower{ min-height:44px; margin:0 calc(-1 * var(--lwc-space-2)); border-radius:0; }
@@ -504,3 +485,81 @@ html body main .podium .podium-item.first img.podium-portrait{
          padding:.35rem .32rem;
      }
  }
+
+@media (max-width: 768px), (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
+    .homepage-main .podium { gap: 0; }
+
+    html body main.homepage-main .podium-item {
+        width: 50%;
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    html body main.homepage-main .podium-item.second {
+        border-right: 1px solid var(--lwc-border);
+    }
+
+    /* Place the grid and its children in the same sheet so the score can
+       never land in the spacer column while the homepage styles load. */
+    html body main.homepage-main .podium-item.first {
+        width: 100%;
+        border-bottom: 1px solid var(--lwc-border);
+        background-image: var(--champion-light);
+        grid-template-columns: minmax(var(--lwc-space-4), 1fr) var(--podium-portrait-size) var(--lwc-space-4) minmax(0, max-content) minmax(var(--lwc-space-4), 1fr);
+        grid-template-areas:
+            ". portrait . name ."
+            ". portrait . score ."
+            ". portrait . links ."
+            "prize prize prize prize prize";
+        column-gap: 0;
+        padding-inline: 0;
+    }
+
+    html body main.homepage-main .podium-item.first > .podium-item-lower {
+        margin-inline: 0;
+    }
+
+    html body main.homepage-main .podium-item.first > .podium-rank {
+        position: relative;
+        top: auto;
+        left: auto;
+        grid-area: portrait;
+        align-self: start;
+        justify-self: center;
+        margin: calc(var(--podium-portrait-size) - 16px) 0 0;
+    }
+}
+
+/* Enlarged text: every placing takes the stage's full width, one under another. */
+@container podium (max-width: 16em) {
+    html body main.homepage-main .podium-item {
+        width: 100%;
+    }
+
+    /* Keep the space below the photo outside its link, so its centre stays tappable. */
+    html body main.homepage-main .podium-item > .athlete-profile-link {
+        margin-bottom: 1.2rem;
+    }
+
+    html body main.homepage-main .podium-item :is(.podium-portrait, .rank-change) {
+        display: block;
+        margin-block: 0;
+    }
+
+    html body main.homepage-main .podium-item:not(:last-child) {
+        border-right: 0;
+        border-bottom: 1px solid var(--lwc-border);
+    }
+
+    html body main.homepage-main .podium-item.first {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "portrait" "name" "score" "links" "prize";
+        padding-inline: var(--lwc-space-3);
+    }
+
+    html body main.homepage-main .podium-item.first > .podium-item-lower {
+        margin-inline: calc(-1 * var(--lwc-space-3));
+    }
+}

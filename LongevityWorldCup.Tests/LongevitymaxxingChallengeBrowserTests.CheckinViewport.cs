@@ -19,6 +19,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         {
             ViewportSize = new() { Width = width, Height = height },
             ColorScheme = theme,
+            ReducedMotion = ReducedMotion.Reduce,
             TimezoneId = "UTC"
         });
         var state = JsonSerializer.SerializeToNode(BuildParticipantState(
@@ -52,6 +53,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         {
             ViewportSize = new() { Width = width, Height = height },
             ColorScheme = theme,
+            ReducedMotion = ReducedMotion.Reduce,
             TimezoneId = "UTC"
         });
         var page = await OpenCheckInWorkspaceAsync(context, state);
@@ -209,37 +211,38 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     private static async Task AssertHabitControlsFitAsync(IPage page, ILocator form, int width, int height)
     {
-        // Answer feedback briefly scales the faces and Save button. Measure
-        // their settled layout after both initial loading and the fourth answer.
-        await WaitForFiniteAnimationsAsync(page);
-        Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth"));
-        var questions = form.Locator(".lmx-question");
-        Assert.Equal(4, await questions.CountAsync());
-        var footer = await form.Locator(".lmx-checkin-actions").BoundingBoxAsync();
-        Assert.NotNull(footer);
-        var visibleTop = await form.EvaluateAsync<double>("e => e.closest('.lmx-checkin-dialog-panel') ? 0 : Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom || 0, document.querySelector('#site-sticky-header')?.getBoundingClientRect().bottom || 0)");
-        foreach (var question in await questions.AllAsync())
-        {
-            var box = await question.BoundingBoxAsync();
-            Assert.NotNull(box);
-            Assert.InRange(box.X, 0, width - box.Width + 1);
-            Assert.InRange(box.Y, visibleTop, height - box.Height + 1);
-            Assert.True(box.Y + box.Height <= footer.Y + 1,
-                $"The {width}x{height} check-in footer at {footer.Y}px covers a habit ending at {box.Y + box.Height}px.");
-        }
-        // The label owns the tap region; its decorative face animates inside it.
-        var targets = await form.Locator(".lmx-answer-option, button[type='submit']").AllAsync();
-        Assert.Equal(13, targets.Count);
-        foreach (var target in targets)
-        {
-            var box = await target.BoundingBoxAsync();
-            Assert.NotNull(box);
-            // DOM rectangles can report a 44px target a fraction of a pixel below 44.
-            Assert.True(Math.Round(box.Width, 2) >= 44 && Math.Round(box.Height, 2) >= 44,
-                $"Tap target is {box.Width}x{box.Height}.");
-            Assert.InRange(box.X, 0, width - box.Width + 1);
-            Assert.InRange(box.Y, 0, height - box.Height + 1);
-        }
+        // Measure all the tap targets together once the form has settled.
+        await WaitForFiniteAnimationsAsync(page, ".lmx-checkin-card, .lmx-checkin-card *");
+        var issues = await form.EvaluateAsync<string[]>("""
+            form => {
+                const issues = [];
+                const top = form.closest('.lmx-checkin-dialog-panel') ? 0 : Math.max(0,
+                    document.querySelector('header')?.getBoundingClientRect().bottom || 0,
+                    document.querySelector('#site-sticky-header')?.getBoundingClientRect().bottom || 0);
+                const footer = form.querySelector('.lmx-checkin-actions').getBoundingClientRect();
+                const questions = form.querySelectorAll('.lmx-question');
+                const targets = form.querySelectorAll(".lmx-answer-option, button[type='submit']");
+                if (document.documentElement.scrollWidth > innerWidth) issues.push('page overflow');
+                if (questions.length !== 4) issues.push('expected 4 habits, got ' + questions.length);
+                if (targets.length !== 13) issues.push('expected 13 tap targets, got ' + targets.length);
+                for (const question of questions) {
+                    const box = question.getBoundingClientRect();
+                    if (box.left < 0 || box.right > innerWidth + 1 || box.top < top || box.bottom > Math.min(innerHeight, footer.top) + 1)
+                        issues.push(question.dataset.key + ' is clipped or behind the footer');
+                }
+                // The label owns the tap region. Its decorative face animates inside it.
+                for (const target of targets) {
+                    const box = target.getBoundingClientRect();
+                    const name = target.closest('.lmx-question')?.dataset.key ?? 'save';
+                    if (box.width < 43.99 || box.height < 43.99)
+                        issues.push(name + ' target is ' + box.width + 'x' + box.height);
+                    if (box.left < 0 || box.right > innerWidth + 1 || box.top < 0 || box.bottom > innerHeight + 1)
+                        issues.push(name + ' target is outside the viewport');
+                }
+                return issues;
+            }
+            """);
+        Assert.True(issues.Length == 0, $"{width}x{height}: {string.Join("; ", issues)}");
     }
 
     private static async Task CaptureCheckInViewportAsync(IPage page, string name)

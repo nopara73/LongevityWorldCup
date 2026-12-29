@@ -58,8 +58,10 @@
 }
 
 /* Rows tint as one piece (phone rows are grids, so cell tints would patch)
- * and show the accent edge the board already uses for a highlighted row. */
-:root[data-lwc-touch] tr[data-lwc-pressed] {
+ * and show the accent edge the board already uses for a highlighted row.
+ * Keep that edge on the athlete while their score preview is open. */
+:root[data-lwc-touch] tr[data-lwc-pressed],
+:root[data-lwc-input="touch"] .leaderboard tr:has(.athlete-name[aria-details~="leaderboard-peek"]) {
     box-shadow:
         inset 3px 0 0 var(--lwc-accent),
         inset 0 0 0 999px color-mix(in srgb, var(--lwc-accent) 9%, transparent);

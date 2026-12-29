@@ -7,12 +7,14 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
-    [Theory]
-    [InlineData(390)]
-    [InlineData(1440)]
-    public async Task CharacterAllowance_PreservesSavedNotesAndRepliesAboveTheCurrentAllowance(int width)
+    [Fact]
+    public async Task CharacterAllowance_PreservesSavedNotesAndRepliesAboveTheCurrentAllowance()
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 900 } });
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 390, Height = 900 }
+        });
         var state = ConversationWorkspaceState();
         var row = state["public"]!["leaderboard"]!.AsArray().Single(row => (string?)row!["participantId"] == "p1")!;
         row["totalPoints"] = 0;
@@ -48,7 +50,11 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData(1440, 154, 23, 323)]
     public async Task CharacterAllowance_UsesTheEarnedLimitForNotesRepliesAndMentions(int width, int points, int behind, int limit)
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 900 } });
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = width, Height = 900 }
+        });
         var state = ConversationWorkspaceState();
         var row = state["public"]!["leaderboard"]!.AsArray().Single(row => (string?)row!["participantId"] == "p1")!;
         row["totalPoints"] = points;

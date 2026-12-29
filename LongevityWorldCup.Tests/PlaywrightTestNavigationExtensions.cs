@@ -31,6 +31,15 @@ internal static class PlaywrightTestNavigationExtensions
         }
     }
 
+    public static async Task SetRootFontSizeAsync(this IPage page, int percent)
+    {
+        await page.EvaluateAsync("percent => document.documentElement.style.setProperty('font-size', percent + '%', 'important')", percent);
+        await page.WaitForFunctionAsync(
+            "percent => Math.abs(parseFloat(getComputedStyle(document.documentElement).fontSize) - 16 * percent / 100) < 0.5",
+            percent);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+    }
+
     public static async Task SetViewportSizeAndWaitForLayoutAsync(
         this IPage page,
         int width,

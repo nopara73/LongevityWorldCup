@@ -100,7 +100,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         });
 
         var form = page.Locator(".lmx-checkin-card");
-        foreach (var habit in new[] { "sleep", "exercise", "nutrition", "vices" }) await AnswerHabitAsync(form, habit, "no");
+        await FillHabitAnswersAsync(form, "no");
         await form.Locator("textarea").FillAsync("Walk.");
         await AddCheckInPhotosAsync(form, "one.png", "two.png");
         var save = form.Locator("button[type='submit']");
@@ -175,7 +175,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             }
             """);
         var form = page.Locator(".lmx-checkin-card");
-        foreach (var habit in new[] { "sleep", "exercise", "nutrition", "vices" }) await AnswerHabitAsync(form, habit, "no");
+        await FillHabitAnswersAsync(form, "no");
         await form.Locator("textarea").FillAsync(originalNote);
         if (withPhotos) await AddCheckInPhotosAsync(form, "walk.png");
         var save = form.Locator("button[type='submit']");
