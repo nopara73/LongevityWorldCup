@@ -13,11 +13,12 @@ namespace LongevityWorldCup.Tests;
 public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    private async Task<(IBrowserContext Context, IPage Page)> OpenAsync(int width, int height, bool dark, string path = "/leaderboard")
+    private async Task<(IBrowserContext Context, IPage Page)> OpenAsync(int width, int height, bool dark, string path = "/leaderboard", bool hasTouch = false)
     {
         var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = width, Height = height },
+            HasTouch = hasTouch,
             ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
             ReducedMotion = ReducedMotion.Reduce
         });
@@ -394,22 +395,26 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
     [InlineData(768)]
     public async Task Scrolling_LeavesTheRightEdgeOfTheBoardForScores(int width)
     {
-        var (context, page) = await OpenAsync(width, 844, dark: false);
+        var (context, page) = await OpenAsync(width, 844, dark: false, hasTouch: true);
         await using var _ = context;
         var row = page.Locator("#rank-75");
         await row.EvaluateAsync("row => row.scrollIntoView({ block: 'center', behavior: 'instant' })");
         await page.WaitForFunctionAsync(DockedToolsAndHeadsAreStacked, true);
         await Assertions.Expect(page.Locator(".lb-rail, .lb-head-progress")).ToHaveCountAsync(0);
-        Assert.True(await row.EvaluateAsync<bool>("""
+        var point = await row.EvaluateAsync<float[]?>("""
             row => {
                 const bounds = row.getBoundingClientRect();
                 const score = row.querySelector('.age-reduction');
                 const text = document.createRange();
                 text.selectNodeContents(score);
-                const hits = document.elementFromPoint(bounds.right - 22, bounds.top + bounds.height / 2);
-                return bounds.right - text.getBoundingClientRect().right < 24 && score.closest('td').contains(hits);
+                const point = [bounds.right - 22, bounds.top + bounds.height / 2];
+                const hits = document.elementsFromPoint(...point);
+                return bounds.right - text.getBoundingClientRect().right < 24
+                    && hits[0] === row.querySelector('a.athlete-name')
+                    && hits.includes(score.closest('td')) ? point : null;
             }
-            """), "The score should fill the last column and receive taps near the right edge.");
+            """);
+        Assert.NotNull(point);
 
         var rewrites = await page.EvaluateAsync<int>("""
             async () => {
@@ -424,6 +429,9 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
             }
             """);
         Assert.Equal(0, rewrites);
+        await page.Touchscreen.TapAsync(point[0], point[1]);
+        await Assertions.Expect(page.Locator("#leaderboard-peek.is-open .lb-peek-name"))
+            .ToHaveTextAsync(await row.Locator("a.athlete-name").InnerTextAsync());
     }
 
     private const string DockedToolsAndHeadsAreStacked = """
