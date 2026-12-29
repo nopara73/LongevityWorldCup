@@ -53,12 +53,26 @@ public sealed class RulesetReferenceBrowserTests(
         var toggleBox = await toggle.BoundingBoxAsync();
         Assert.NotNull(toggleBox);
         Assert.True(toggleBox.Width >= 44 && toggleBox.Height >= 44, $"{scenario}: the toggle measures {toggleBox.Width}x{toggleBox.Height}.");
+        var entries = await page.EvaluateAsync<int>("history.length");
         await toggle.FocusAsync();
         await page.Keyboard.PressAsync("Enter");
         Assert.Equal("true", await toggle.GetAttributeAsync("aria-expanded"));
+        Assert.Equal("#how-can-i-cheat", new Uri(page.Url).Fragment);
+        Assert.True(await page.Locator(".ruleset-rule, .ruleset-faq-item.is-open").EvaluateAllAsync<bool>(
+            """
+            items => items.every(item => {
+                const share = item.querySelector(':scope > .documentation-share');
+                const toggle = item.querySelector(':scope > [aria-controls]');
+                const a = share?.getBoundingClientRect(), b = toggle.getBoundingClientRect();
+                return share?.checkVisibility({ visibilityProperty: true }) && a.right < b.left &&
+                    Math.abs(a.top - b.top) < 1 && Math.min(a.width, a.height, b.width, b.height) >= 44;
+            })
+            """), $"{scenario}: Share and fold need separate side-by-side targets.");
         Assert.True(await page.Locator("#how-can-i-cheat-answer").IsVisibleAsync(), $"{scenario}: Enter should open the answer.");
         await page.Keyboard.PressAsync("Space");
         Assert.Equal("false", await toggle.GetAttributeAsync("aria-expanded"));
+        Assert.Empty(new Uri(page.Url).Fragment);
+        Assert.Equal(entries, await page.EvaluateAsync<int>("history.length"));
 
         await page.Locator("#what-if-theres-a-tie").ClickAsync();
         Assert.True(await page.Locator("#what-if-theres-a-tie-answer").IsVisibleAsync(), $"{scenario}: clicking a question should open its answer.");
@@ -67,6 +81,29 @@ public sealed class RulesetReferenceBrowserTests(
             "items => items.every(item => item.scrollWidth <= item.clientWidth + 1)"), $"{scenario}: a question or answer is clipped.");
         Assert.True(await page.EvaluateAsync<bool>("Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) <= innerWidth + 1"),
             $"{scenario}: content overflows even when the root clips it.");
+    }
+
+    [Fact]
+    public async Task SharedAnswer_ClearsTheContentsBarAndKeepsTheReadingPositionOnBack()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        const string question = "#can-i-withdraw-from-the-competition";
+        await NavigateAndSettleAsync(page, "/ruleset" + question);
+        var card = page.Locator(".ruleset-faq-item.is-open");
+        await Assertions.Expect(card.Locator("code")).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.True(await card.EvaluateAsync<bool>("item => item.getBoundingClientRect().top >= document.querySelector('.documentation-nav-toggle').getBoundingClientRect().bottom"));
+        await page.EvaluateAsync("window.scrollBy({ top: 700, behavior: 'instant' })");
+        var top = await page.EvaluateAsync<double>("scrollY");
+        await page.Locator(".documentation-nav-toggle").ClickAsync();
+        await page.Locator(".documentation-nav a[href='#tracks']").ClickAsync();
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await page.WaitForFunctionAsync("top => Math.abs(scrollY - top) <= 1", top);
+        Assert.Equal(question, new Uri(page.Url).Fragment);
     }
 
     [Fact]

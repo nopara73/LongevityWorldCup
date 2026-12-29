@@ -1139,9 +1139,9 @@
 
         .ruleset-faq-item {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) auto;
+            grid-template-columns: minmax(0, 1fr) auto auto;
             align-items: start;
-            column-gap: 0.5rem;
+            column-gap: 4px;
             border-top: 1px solid var(--lwc-border);
         }
 
@@ -1183,14 +1183,21 @@
             cursor: pointer;
         }
 
+        /* Keep the space for Share while closed so opening never rewraps a question. */
+        .ruleset-faq.is-enhanced .ruleset-faq-item > .documentation-share {
+            grid-column: 2;
+            grid-row: 1;
+            margin-block: 0.35rem;
+        }
+
         .ruleset-faq.is-enhanced .ruleset-faq-toggle {
             box-sizing: border-box;
             display: inline-grid;
-            grid-column: 2;
+            grid-column: 3;
             grid-row: 1;
             place-items: center;
-            width: 2.75rem;
-            height: 2.75rem;
+            width: var(--documentation-action-size);
+            height: var(--documentation-action-size);
             margin: 0.35rem 0.55rem 0.35rem 0;
             padding: 0;
             border: 1px solid transparent;
@@ -1243,36 +1250,18 @@
             color: var(--lwc-accent-hover);
         }
 
-        /* An open answer offers its own address through the site's share button, the
-           chevron's size and on its line. The pair sits a little closer than two
-           separate buttons would, so it reads as one control and leaves the question
-           its width. Its slot is kept while the answer is closed, so opening one never
-           rewraps the question. */
-        .ruleset-faq.is-enhanced .ruleset-faq-item {
-            grid-template-columns: minmax(0, 1fr) auto auto;
-        }
-
-        .ruleset-faq.is-enhanced .ruleset-faq-item > .documentation-share {
-            grid-column: 2;
-            grid-row: 1;
-            margin: 0.35rem -0.75rem 0.35rem 0;
-        }
-
-        .ruleset-faq.is-enhanced .ruleset-faq-toggle {
-            grid-column: 3;
-        }
-
-        /* A closing answer's share fades first and leaves the keyboard order once it has. */
+        /* A dismissed action immediately leaves the hit area and tab order. */
         .documentation-document :is(.ruleset-faq-item:not(.is-open), .ruleset-rule.is-folded) > .documentation-share {
             visibility: hidden;
             opacity: 0;
-            transition-delay: 0s, var(--lwc-duration-fast, 140ms), 0s, 0s, 0s;
         }
 
         /* Rules fold under their heading: a chevron sits at the end of the
            heading row, and a folded rule's number tile turns hollow. */
         .ruleset-rule {
             --rule-head-top: 1.6rem;
+            --rule-action-inset: -0.35rem;
+            --rule-action-space: calc(2 * var(--documentation-action-size) + var(--rule-action-inset) + 8px);
             position: relative;
         }
 
@@ -1280,17 +1269,18 @@
             --rule-head-top: 0rem;
         }
 
-        /* Reserve the toggle's and the share button's space on first paint so adding
-           them cannot rewrap a title. The share overlaps the chevron's target as the
-           FAQ pair does, which keeps every title beside its number on a 320px phone. */
+        /* Leave 4px between the targets and another 4px before the title. */
         .ruleset-document .ruleset-rule > h2 {
-            padding-right: 5.9rem;
+            padding-right: var(--rule-action-space);
         }
 
         .ruleset-rule > .documentation-share {
             position: absolute;
-            top: calc(var(--rule-head-top) - 0.075rem);
-            right: 2.15rem;
+            right: calc(var(--rule-action-inset) + var(--documentation-action-size) + 4px);
+        }
+
+        .ruleset-rule > :is(.documentation-share, .ruleset-rule-toggle) {
+            top: calc(var(--rule-head-top) + (2.6rem - var(--documentation-action-size)) / 2);
         }
 
         .ruleset-rule-body {
@@ -1309,12 +1299,11 @@
         .ruleset-rule-toggle {
             box-sizing: border-box;
             position: absolute;
-            top: calc(var(--rule-head-top) - 0.075rem);
-            right: -0.35rem;
+            right: var(--rule-action-inset);
             display: inline-grid;
             place-items: center;
-            width: 2.75rem;
-            height: 2.75rem;
+            width: var(--documentation-action-size);
+            height: var(--documentation-action-size);
             padding: 0;
             border: 1px solid transparent;
             border-radius: var(--lwc-radius-pill);
@@ -1419,39 +1408,46 @@
             }
 
             .ruleset-faq-answer {
-                padding-right: 0.9rem;
-                padding-left: 0.9rem;
+                padding-inline: min(0.9rem, 16px);
             }
 
-            .ruleset-faq.is-enhanced .ruleset-faq-toggle,
-            .ruleset-faq.is-enhanced .ruleset-faq-item > .documentation-share {
+            .ruleset-faq.is-enhanced .ruleset-faq-toggle {
                 margin-right: 0.3rem;
-                max-width: 56px;
-                max-height: 56px;
             }
 
-            .ruleset-faq.is-enhanced .ruleset-faq-item > .documentation-share {
-                margin-right: -0.75rem;
+            .ruleset-rule {
+                --rule-head-top: 1.35rem;
+                --rule-action-inset: -11px;
+            }
+
+            .ruleset-rule > :is(.documentation-share, .ruleset-rule-toggle) {
+                top: calc(var(--rule-head-top) + (2.25rem - var(--documentation-action-size)) / 2);
             }
         }
 
-        @media (max-width: 600px) {
-            .ruleset-rule {
-                --rule-head-top: 1.35rem;
+        @media (max-width: 360px) {
+            .documentation-document .ruleset-rule > h2 {
+                margin-left: -0.4rem;
+                column-gap: 0.45rem;
+            }
+        }
+
+        /* At large text sizes give the words their own line below the actions. */
+        .documentation-page-ruleset {
+            container-type: inline-size;
+        }
+
+        @container (width < 11rem) {
+            .documentation-document a.ruleset-rule-title {
+                flex: 0 0 calc(100% + var(--rule-action-space));
+                max-width: none;
             }
 
-            .ruleset-rule-toggle {
-                top: calc(var(--rule-head-top) - 0.25rem);
-                right: -0.55rem;
-            }
-
-            .ruleset-document .ruleset-rule > h2 {
-                padding-right: 4.7rem;
-            }
-
-            .ruleset-rule > .documentation-share {
-                top: calc(var(--rule-head-top) - 0.25rem);
-                right: 1.95rem;
+            .ruleset-faq.is-enhanced .ruleset-faq-item > h4 {
+                grid-column: 1 / -1;
+                grid-row: 2;
+                padding-top: 0;
+                padding-inline: min(0.9rem, 16px);
             }
         }
 
@@ -1844,6 +1840,7 @@
                 toggle.setAttribute("aria-controls", region.id);
                 toggle.setAttribute("aria-labelledby", label.id);
                 label.after(toggle);
+                window.LwcDocumentationShare?.(label);
                 return toggle;
             };
 
@@ -1865,8 +1862,6 @@
                 const body = rule.querySelector(":scope > .ruleset-rule-body");
                 const toggle = makeToggle("ruleset-rule-toggle", body, heading);
                 toggle.setAttribute("aria-expanded", "true");
-                const share = window.LwcDocumentationShare?.(heading);
-                if (share) toggle.before(share);
                 toggle.addEventListener("click", () => setRuleOpen(rule, rule.classList.contains("is-folded")));
                 // Following a link to the current hash does not fire hashchange.
                 heading.querySelector(".ruleset-rule-title")?.addEventListener("click", event => {
@@ -1923,8 +1918,6 @@
                 const question = item.querySelector("h4");
                 const answer = item.querySelector(".ruleset-faq-answer");
                 const toggle = makeToggle("ruleset-faq-toggle", answer, question);
-                const share = window.LwcDocumentationShare?.(question);
-                if (share) toggle.before(share);
                 toggle.addEventListener("click", () => choose(item));
                 question.addEventListener("click", event => {
                     if (!event.target.closest("a") && !window.getSelection()?.toString()) {
@@ -1945,67 +1938,13 @@
                 if (item) setOpen(item, true, false);
             };
 
-            // A link to a question opens its answer and lands on it. A reload or a
-            // history visit opens it but leaves the reader where the browser put them.
-            const restoredVisit = ["reload", "back_forward"].includes(performance.getEntriesByType("navigation")[0]?.type);
-            const openFromHash = (initial = false, traversed = false) => {
-                const id = currentId();
-                const target = id ? document.getElementById(id) : null;
-                // Back or Forward to an answer the reader still has open keeps the
-                // position the browser restored, as it did before answers had addresses.
-                if (traversed && target?.closest(".ruleset-faq-item.is-open")) {
-                    return;
-                }
+            const openFromHash = initial => {
+                const target = document.getElementById(currentId());
                 window.LwcDocumentationRevealTarget(target);
                 const item = target?.closest(".ruleset-faq-item");
-                if (!item) {
-                    return;
-                }
-                setOpen(item, true, false);
-                if (initial && restoredVisit) {
-                    return;
-                }
-                // The whole answer lands clear of the header, under its group's title
-                // when that fits, and takes the arrival emphasis as one card.
-                const land = () => {
-                    const stickyHeader = document.getElementById("site-sticky-header");
-                    const measuredHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--site-sticky-height"));
-                    const offset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--documentation-anchor-offset")) ||
-                        ((stickyHeader && stickyHeader.offsetHeight) || measuredHeight || 52) + 18;
-                    let top = item.getBoundingClientRect().top + window.scrollY - offset;
-                    const group = item.closest(".ruleset-faq-group")?.querySelector(":scope > h3");
-                    if (group) {
-                        const groupTop = group.getBoundingClientRect().top + window.scrollY - offset;
-                        const bottom = item.getBoundingClientRect().bottom + window.scrollY;
-                        if (top - groupTop < window.innerHeight * 0.3 && bottom - groupTop <= window.innerHeight - offset) top = groupTop;
-                    }
-                    window.scrollTo({ top, behavior: "instant" });
-                    window.LwcDocumentationArrive?.(item);
-                };
-                land();
-                // Until the page has loaded, the browser keeps its fragment at the top
-                // of the view. Land again once it lets go, unless the reader has moved.
-                if (initial && document.readyState !== "complete") {
-                    let moved = false;
-                    const stop = () => { moved = true; };
-                    for (const type of ["wheel", "touchstart", "keydown", "pointerdown"]) {
-                        window.addEventListener(type, stop, { once: true, passive: true });
-                    }
-                    window.addEventListener("load", () => document.fonts.ready.then(() => requestAnimationFrame(() => {
-                        if (!moved && currentId() === id && item.classList.contains("is-open")) land();
-                    })), { once: true });
-                }
+                if (item) window.LwcDocumentationLandAnswer?.(item, initial);
             };
-            // A history traversal reports popstate, with its new address, before its hashchange.
-            let traversedHash = null;
-            window.addEventListener("popstate", () => {
-                traversedHash = window.location.hash;
-            });
-            window.addEventListener("hashchange", () => {
-                const traversed = traversedHash === window.location.hash;
-                traversedHash = null;
-                openFromHash(false, traversed);
-            });
+            window.addEventListener("hashchange", () => openFromHash(false));
             openFromHash(true);
         });
     </script>

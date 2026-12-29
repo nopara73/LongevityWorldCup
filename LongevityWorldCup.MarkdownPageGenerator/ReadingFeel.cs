@@ -235,12 +235,16 @@ internal static class ReadingFeel
             from { transform: translateY(0.15em); }
         }
 
+        .documentation-document {
+            --documentation-action-size: clamp(44px, 2.75rem, 56px);
+        }
+
         /* An entry's share button wears the chevron's form: the glyph alone at rest,
            its round outline on hover, focus or while its sheet is open. */
         .documentation-document .documentation-share {
             box-sizing: border-box;
-            width: 2.75rem;
-            height: 2.75rem;
+            width: var(--documentation-action-size);
+            height: var(--documentation-action-size);
             max-width: none;
             border-color: transparent;
             background: transparent;
@@ -248,7 +252,6 @@ internal static class ReadingFeel
             color: var(--lwc-accent);
             font-size: 1rem;
             transition: opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
-                visibility 0s linear,
                 background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
                 border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
                 transform var(--lwc-motion-press, 90ms) var(--lwc-ease, ease);
@@ -270,13 +273,21 @@ internal static class ReadingFeel
             background: var(--lwc-success-soft);
         }
 
-        /* A timeline entry's share sits at the end of its date line, on the reading
-           edge of its text (68ch of the 17px body text is 72.25ch of the button's 16px)
-           and overhanging it as the ruleset chevrons do. With a mouse it shows on the
-           entry under the pointer or in focus; touch has no hover, so it stays. */
+        /* Give the date and Share one line. Focusing the button must not scroll
+           above the heading and select the preceding entry in Contents. */
+        .documentation-timeline-entry:has(> .documentation-share) {
+            --timeline-date-height: var(--documentation-action-size);
+        }
+
+        .documentation-timeline-entry:has(> .documentation-share) .documentation-timeline-date {
+            max-width: calc(100% - var(--documentation-action-size));
+            min-height: 1.45rem;
+            margin-block: max(0px, (var(--timeline-date-height) - 1.45rem) / 2);
+        }
+
         .documentation-timeline-entry > .documentation-share {
             position: absolute;
-            top: calc(var(--timeline-date-height) / 2 - 1.375rem);
+            top: 0;
             right: max(-0.35rem, 100% - 72.25ch - 0.35rem);
         }
 

@@ -10,19 +10,19 @@ const documentationFolds = new Map();
 // Folds (ruleset rules and FAQ answers) slide between their heights. A fold that
 // is interrupted turns around from wherever it is. Closed folds stay findable.
 window.LwcDocumentationFold = (region, open, animate = true) => {
-    const running = typeof region.getAnimations === "function"
-        ? region.getAnimations().filter(animation => animation.id === "documentation-fold")
-        : [];
-    const fromHeight = region.getBoundingClientRect().height;
-    const fromOpacity = running.length ? getComputedStyle(region).opacity : (open ? "0" : "1");
-    running.forEach(animation => animation.cancel());
+    // Initial FAQ setup closes every answer. Only an animated fold needs geometry.
+    const slide = animate && documentationMotionAllowed() && typeof region.animate === "function";
+    const running = documentationFolds.get(region)?.animation;
+    const fromHeight = slide ? region.getBoundingClientRect().height : 0;
+    const fromOpacity = slide && running ? getComputedStyle(region).opacity : (open ? "0" : "1");
+    running?.cancel();
     documentationFolds.delete(region);
 
     if (open) {
         region.removeAttribute("hidden");
     }
     region.inert = false;
-    if (!animate || !documentationMotionAllowed() || typeof region.animate !== "function") {
+    if (!slide) {
         if (!open) {
             region.setAttribute("hidden", "until-found");
         }
@@ -42,7 +42,7 @@ window.LwcDocumentationFold = (region, open, animate = true) => {
     const duration = Math.round(Math.min(380, 190 + travel * 0.12) * (open ? 1 : 0.8));
     const animation = region.animate(
         open
-            ? [{ ...(running.length ? from : zero), overflow: "hidden", boxSizing: "border-box" }, { ...full, overflow: "hidden", boxSizing: "border-box" }]
+            ? [{ ...(running ? from : zero), overflow: "hidden", boxSizing: "border-box" }, { ...full, overflow: "hidden", boxSizing: "border-box" }]
             : [{ ...from, paddingTop: style.paddingTop, paddingBottom: style.paddingBottom, overflow: "hidden", boxSizing: "border-box" }, { ...zero, overflow: "hidden", boxSizing: "border-box" }],
         { id: "documentation-fold", duration, easing: open ? "cubic-bezier(0.2, 0, 0, 1)" : "cubic-bezier(0.4, 0, 0.9, 0.6)" });
     // While closing, its fading links are already dismissed. Once hidden,
@@ -81,39 +81,20 @@ window.LwcDocumentationArrive = target => {
     target.lwcArriveTimer = setTimeout(() => target.classList.remove("is-arriving"), 1700);
 };
 
-// A reader can send someone one entry: the site's share button, beside the entry's
-// heading, carries that heading's own address. The ruleset places one beside each
-// chevron; a timeline entry gets one at the end of its date line.
+// Use the same trigger and keyboard handling as the other page shares.
 window.LwcDocumentationShare = heading => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "lwc-share-trigger documentation-share";
-    button.setAttribute("data-lwc-share", "");
+    const button = window.LwcShare?.mount(heading, "afterend");
+    if (!button) return;
+    button.classList.add("documentation-share");
     button.dataset.shareUrl = `${documentationCanonicalPath || window.location.pathname}#${encodeURIComponent(heading.id)}`;
     button.dataset.shareTitle = heading.textContent.replace(/\s+/g, " ").trim();
-    button.setAttribute("aria-label", "Share");
     button.setAttribute("aria-describedby", heading.id);
-    button.setAttribute("aria-haspopup", "dialog");
-    button.setAttribute("aria-expanded", "false");
-    for (const name of ["fa fa-share-nodes lwc-share-trigger__share", "fa fa-check lwc-share-trigger__done"]) {
-        const icon = document.createElement("i");
-        icon.className = name;
-        icon.setAttribute("aria-hidden", "true");
-        button.append(icon);
-    }
-    window.LwcShare?.prepare(button);
-    return button;
 };
 
-function mountDocumentationTimelineShares() {
-    for (const heading of document.querySelectorAll(".documentation-timeline-entry > .documentation-timeline-heading[id]")) {
-        if (!heading.parentElement.querySelector(":scope > .documentation-share")) {
-            heading.after(window.LwcDocumentationShare(heading));
-        }
-    }
-}
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountDocumentationTimelineShares, { once: true });
-else mountDocumentationTimelineShares();
+document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll(".documentation-timeline-entry > .documentation-timeline-heading[id]")
+        .forEach(window.LwcDocumentationShare);
+}, { once: true });
 
 function syncDocumentationList(list, open) {
     const compact = window.matchMedia("(max-width: 900px)").matches;
@@ -433,7 +414,13 @@ function setDocumentationNavOpen(documentationNav, open) {
                 target.getBoundingClientRect().top + window.scrollY - getOffset(),
                 document.documentElement.scrollHeight - window.innerHeight);
             if (hash !== window.location.hash) {
-                history.pushState(history.state, "", hash);
+                // Back from Contents can jump to the question even after the
+                // reader has moved on. Save their place on the outgoing entry only.
+                const state = history.state;
+                if (document.getElementById(location.hash.slice(1))?.closest(".ruleset-faq-item.is-open")) {
+                    history.replaceState({ ...state, rulesetAnswerY: scrollY }, "");
+                }
+                history.pushState(state, "", hash);
                 window.LwcHistoryTimeline?.refresh();
             }
 
@@ -481,13 +468,16 @@ function setDocumentationNavOpen(documentationNav, open) {
         });
     });
 
-    const historyVisit = performance.getEntriesByType("navigation")[0]?.type === "back_forward";
+    const visit = performance.getEntriesByType("navigation")[0]?.type;
+    const historyVisit = visit === "back_forward";
+    let initialFragment = !historyVisit && visit !== "reload" && window.location.hash;
     let restoredTop = historyVisit && window.location.hash ? window.scrollY : 0;
 
     // Reader input or native history/fragment navigation supersedes a jump.
     // Otherwise its next frame can overwrite the browser's restored position.
-    for (const type of ["wheel", "touchstart", "keydown", "pointerdown", "popstate", "hashchange"]) {
+    for (const type of ["wheel", "touchstart", "keydown", "pointerdown", "popstate", "hashchange", "pagehide"]) {
         window.addEventListener(type, () => {
+            initialFragment = null;
             restoredTop = 0;
             if (jump) {
                 jump.cleanup();
@@ -497,6 +487,32 @@ function setDocumentationNavOpen(documentationNav, open) {
             }
         }, { passive: true });
     }
+
+    window.LwcDocumentationLandAnswer = (item, initial) => {
+        if (!initial && Number.isFinite(history.state?.rulesetAnswerY)) {
+            const { rulesetAnswerY, ...state } = history.state;
+            history.replaceState(state, "");
+            window.scrollTo({ top: rulesetAnswerY, behavior: "instant" });
+            return;
+        }
+
+        const land = () => {
+            if (initial && initialFragment !== location.hash) return;
+            const offset = getOffset();
+            const card = item.getBoundingClientRect();
+            const group = item.closest(".ruleset-faq-group").querySelector("h3").getBoundingClientRect();
+            // Include the group label only when it leaves the whole answer visible.
+            const withLabel = card.top - group.top < innerHeight * 0.3 && card.bottom - group.top <= innerHeight - offset;
+            window.scrollTo({ top: scrollY + (withLabel ? group.top : card.top) - offset, behavior: "instant" });
+            window.LwcDocumentationArrive(item);
+        };
+        // Chrome pins the native fragment through load. Wait it out once and
+        // leave browser restoration and any intervening reader input alone.
+        if (!initial) land();
+        else if (initialFragment) window.addEventListener("load", () => {
+            document.fonts.ready.then(() => requestAnimationFrame(land));
+        }, { once: true });
+    };
 
     documentationMotionChanges.addEventListener("change", event => {
         if (!event.matches) return;
@@ -711,8 +727,9 @@ function setDocumentationNavOpen(documentationNav, open) {
     headerHeightObserver.observe(root, { attributes: true, attributeFilter: ["style"] });
     updateGeometry();
     // On Back or Forward the reader may have scrolled far beyond the original fragment.
-    if (window.location.hash && !historyVisit) {
+    if (initialFragment) {
         document.fonts.ready.then(() => window.requestAnimationFrame(() => {
+            if (initialFragment !== location.hash) return;
             // The browser may have placed the initial fragment before fonts or
             // the enhanced contents bar had their final height.
             const target = headings.find(heading => `#${encodeURIComponent(heading.id)}` === window.location.hash || `#${heading.id}` === window.location.hash);
