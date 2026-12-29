@@ -1,3 +1,5 @@
+using LongevityWorldCup.Website.Business;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Xunit;
 
@@ -416,6 +418,24 @@ public sealed class AthleteMediaBrowserTests(
             }
             """);
         Assert.Empty(errors);
+    }
+
+    [Fact]
+    public async Task AnnouncementPriorityMatchesTheStoriesPageAcrossTheCatalog()
+    {
+        var (stories, placements) = App.Services.GetRequiredService<AthleteDataService>().GetMediaForAnnouncements();
+        var day = stories.Max(s => s.Date)!.Value;
+        var ranked = AthleteMediaStory.InStoryOrder(stories, placements, day).Select(s => s.Title).ToArray();
+
+        await using var context = await ContextAsync(1280);
+        var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        await page.GotoAsync("/stories");
+        var titles = page.Locator(".am-card strong");
+        await Assertions.Expect(titles.First).ToBeVisibleAsync();
+        var more = page.Locator(".am-more");
+        while (await more.IsVisibleAsync()) await more.ClickAsync();
+        await Assertions.Expect(titles).ToHaveTextAsync(ranked);
     }
 
     [Fact]
