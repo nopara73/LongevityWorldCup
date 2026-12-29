@@ -292,6 +292,15 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
             }
             await Assertions.Expect(search).ToBeFocusedAsync();
         }
+        // A hidden print toolbar must not be measured as a zero-height screen toolbar.
+        var top = await page.EvaluateAsync<double>("scrollY");
+        await page.EmulateMediaAsync(new() { Media = Media.Print });
+        await Assertions.Expect(search).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#athleteLeaderboard thead")).ToHaveCSSAsync("display", "table-header-group");
+        await page.EmulateMediaAsync(new() { Media = Media.Screen });
+        await page.WaitForFunctionAsync(DockedToolsAndHeadsAreStacked, true);
+        await Assertions.Expect(search).ToBeFocusedAsync();
+        Assert.Equal(top, await page.EvaluateAsync<double>("scrollY"));
         await page.Keyboard.TypeAsync("lust", new() { Delay = 40 });
         await Assertions.Expect(search).ToHaveValueAsync("lust");
         await Assertions.Expect(search).ToBeFocusedAsync();

@@ -9,6 +9,7 @@
     if (!main || !controls || !toolbar || !search || !board || typeof window.matchMedia !== "function") return;
 
     const root = document.documentElement;
+    const paper = window.matchMedia("print");
     const compact = window.matchMedia("(max-width: 768px), (max-width: 932px) and (max-height: 480px) and (orientation: landscape)");
     const order = toolbar.querySelector<HTMLElement>("#leaderboardOrderPanel");
     const sidebar = board.querySelector<HTMLElement>(":scope > .sidebar");
@@ -103,8 +104,17 @@
         if (awayChanged) offsets();
     }
 
+    // WebKit resets the viewport before the print media event. Keep the
+    // last board position from the existing layout and scroll-end updates.
+    let screenY = 0;
+    paper.addEventListener?.("change", event => {
+        if (!event.matches && !locked() && window.scrollY !== screenY)
+            window.scrollTo({ top: screenY, behavior: "instant" });
+    });
+
     function updateAt(y: number): void {
-        if (locked()) return;
+        if (locked() || paper.matches) return;
+        screenY = y;
         if ((compact.matches || y < deckAt) && sidebar?.classList.contains("docked-deck")) {
             sidebar.classList.remove("docked-deck");
         }
@@ -150,6 +160,8 @@
 
     function measure(): void {
         layoutFrame = 0;
+        // A hidden toolbar would replace the space reserved for it on screen.
+        if (paper.matches) return;
         // A profile locks the board in a fixed, scrolled body. Refit its
         // toolbar on rotation before measuring the return row for the fade.
         const behindProfile = document.body.classList.contains("athlete-scroll-locked");
