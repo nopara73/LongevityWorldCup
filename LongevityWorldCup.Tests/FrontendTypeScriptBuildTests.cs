@@ -22,6 +22,7 @@ public sealed class FrontendTypeScriptBuildTests
         "field-validation",
         "flow-action-dock",
         "form-controls",
+        "contact-field",
         "highlights-figures",
         "history-timeline",
         "initial-view",

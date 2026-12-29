@@ -52,5 +52,7 @@ function prepareQuotes(catalog) {
 
 embed("flag-icon-codes", "flags", "EMBEDDED_FLAG_ICON_CODES");
 embed("league-icon-codes", "leagueIcons", "EMBEDDED_LEAGUE_ICON_CODES");
+embed("contact-icons", "misc", "EMBEDDED_CONTACT_ICONS");
+embed("contact-icons", "contact-field", "EMBEDDED_CONTACT_ICONS");
 embed("clock-units", "bioage-flow", "EMBEDDED_CLOCK_UNITS");
 embed("longevitymaxxing-quotes", "longevitymaxxing", "EMBEDDED_CHALLENGE_QUOTES", prepareQuotes);

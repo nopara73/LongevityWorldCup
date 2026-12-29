@@ -355,49 +355,14 @@ window.getIcon = function (link) {
     if (contact?.isEmail) return '<i class="fas fa-envelope"></i>';
     if (contact && !contact.href) return '<i class="fas fa-at"></i>';
 
-    // Mapping of link identifiers to Font Awesome icon classes
-    const iconMap = {
-        'facebook.com': '<i class="fab fa-facebook"></i>',
-        'twitter.com': '<i class="fab fa-twitter"></i>',
-        'x.com': '<i class="fab fa-twitter"></i>',
-        'linkedin.com': '<i class="fab fa-linkedin"></i>',
-        'instagram.com': '<i class="fab fa-instagram"></i>',
-        'youtube.com': '<i class="fab fa-youtube"></i>',
-        'github.com': '<i class="fab fa-github"></i>',
-        'gitlab.com': '<i class="fab fa-gitlab"></i>',
-        'bitbucket.org': '<i class="fab fa-bitbucket"></i>',
-        'paypal.com': '<i class="fab fa-paypal"></i>',
-        'stackoverflow.com': '<i class="fab fa-stack-overflow"></i>',
-        'medium.com': '<i class="fab fa-medium"></i>',
-        'reddit.com': '<i class="fab fa-reddit"></i>',
-        'tumblr.com': '<i class="fab fa-tumblr"></i>',
-        'pinterest.com': '<i class="fab fa-pinterest"></i>',
-        'snapchat.com': '<i class="fab fa-snapchat"></i>',
-        'whatsapp.com': '<i class="fab fa-whatsapp"></i>',
-        'telegram.org': '<i class="fab fa-telegram"></i>',
-        'discord.com': '<i class="fab fa-discord"></i>',
-        'slack.com': '<i class="fab fa-slack"></i>',
-        'dribbble.com': '<i class="fab fa-dribbble"></i>',
-        'behance.net': '<i class="fab fa-behance"></i>',
-        'flickr.com': '<i class="fab fa-flickr"></i>',
-        'spotify.com': '<i class="fab fa-spotify"></i>',
-        'vimeo.com': '<i class="fab fa-vimeo"></i>',
-        'tiktok.com': '<i class="fab fa-tiktok"></i>',
-        'skype.com': '<i class="fab fa-skype"></i>',
-        'wordpress.org': '<i class="fab fa-wordpress"></i>',
-        'amazon.com': '<i class="fab fa-amazon"></i>',
-        'google.com': '<i class="fab fa-google"></i>',
-        'apple.com': '<i class="fab fa-apple"></i>',
-        'microsoft.com': '<i class="fab fa-microsoft"></i>',
-        'npmjs.com': '<i class="fab fa-npm"></i>',
-        'bitly.com': '<i class="fas fa-link"></i>', // Bitly doesn't have a specific icon
-        // Add more mappings as needed
-    };
+    // The icon for each host lives in contact-icons.json, shared with the
+    // contact fields so a field shows the icon the board will use.
+    const iconMap = EMBEDDED_CONTACT_ICONS;
 
     // Match the actual host, including subdomains, rather than URL paths or queries.
     for (const [key, icon] of Object.entries(iconMap)) {
         if (contact?.hostname === key || contact?.hostname.endsWith(`.${key}`)) {
-            return icon;
+            return `<i class="${icon}"></i>`;
         }
     }
 

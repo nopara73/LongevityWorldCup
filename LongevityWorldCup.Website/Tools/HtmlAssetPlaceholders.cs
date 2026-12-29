@@ -54,6 +54,8 @@ public sealed partial class HtmlAssetPlaceholders(Func<string, string> appendVer
         ["{{ASSET_FLAG_ICONS_CSS}}"] = "/versioned/vendor/flag-icons/css/flag-icons.min.css",
         ["{{ASSET_FLOW_CONTROLS_CSS}}"] = "/css/flow-controls.css",
         ["{{ASSET_FIELD_VALIDATION_JS}}"] = "/js/field-validation.js",
+        ["{{ASSET_CONTACT_FIELD_JS}}"] = "/js/contact-field.js",
+        ["{{ASSET_CONTACT_FIELD_CSS}}"] = "/css/contact-field.css",
         ["{{ASSET_SUBMISSION_RETRY_JS}}"] = "/js/submission-retry.js",
         ["{{ASSET_INITIAL_VIEW_JS}}"] = "/js/initial-view.js",
         ["{{ASSET_INITIAL_VIEW_CSS}}"] = "/css/initial-view.css",

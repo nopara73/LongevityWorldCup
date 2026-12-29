@@ -1,0 +1,103 @@
+/* A contact field's icon and networks lie over the field, inside its own
+   padding, so the page never moves when they appear (contact-field.ts). */
+.lwc-contact-field {
+    position: absolute;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    padding-inline: var(--lwc-contact-field-pad, 12px);
+    pointer-events: none;
+}
+
+.lwc-contact-field[hidden],
+.lwc-contact-field [hidden],
+.lwc-contact-field__row[hidden] {
+    display: none;
+}
+
+.lwc-contact-field__icon {
+    flex: none;
+    width: 1.15em;
+    color: var(--lwc-muted);
+    font-size: 1rem;
+    text-align: center;
+}
+
+.lwc-contact-field__networks {
+    display: flex;
+    gap: 2px;
+    margin-inline-start: auto;
+    pointer-events: auto;
+}
+
+.lwc-contact-field__network {
+    display: grid;
+    place-items: center;
+    inline-size: 2rem;
+    block-size: 2rem;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--lwc-radius-pill, 999px);
+    background: transparent;
+    color: var(--lwc-muted);
+    font-size: 1rem;
+    cursor: pointer;
+}
+
+.lwc-contact-field__network:hover {
+    background: var(--lwc-surface-muted);
+    color: var(--lwc-ink);
+}
+
+.lwc-contact-field__network:focus-visible {
+    outline: 2px solid var(--lwc-accent);
+    outline-offset: 1px;
+}
+
+/* Too narrow to share the field: the networks take a row under it. In Edit
+   profile's field grid the row spans the field's width. */
+.lwc-contact-field__row {
+    display: flex;
+    grid-column: 1 / -1;
+    margin-top: 6px;
+}
+
+.lwc-contact-field__row .lwc-contact-field__networks {
+    flex-wrap: wrap;
+    margin-inline-start: 0;
+}
+
+/* The chosen network wears the accent, as a chosen option does elsewhere. */
+.lwc-contact-field__network[aria-pressed="true"] {
+    background: var(--lwc-accent-soft);
+    color: var(--lwc-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .lwc-contact-field__network {
+        transition: background-color 120ms var(--lwc-ease, ease), color 120ms var(--lwc-ease, ease);
+    }
+
+    .lwc-contact-field__network i {
+        transition: transform 160ms var(--lwc-ease, ease);
+    }
+
+    .lwc-contact-field__network:active i {
+        transform: scale(0.85);
+    }
+}
+
+@media (forced-colors: active) {
+    .lwc-contact-field__network[aria-pressed="true"] {
+        outline: 2px solid Highlight;
+    }
+}
+
+/* The networks stand where the application's finished-field check would. */
+#inputForm :is(#mediaContact, #personalLink)[data-contact-networks]:not(:placeholder-shown):not(:focus):not([aria-invalid="true"]):valid + .error-message:empty::after {
+    content: none;
+}
