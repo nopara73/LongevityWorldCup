@@ -406,7 +406,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await page.Locator("#file").SetInputFilesAsync(await TallReportAsync(page));
         var stage = page.Locator(".proof-edit-stage");
         var preview = page.Locator(".preview");
-        foreach (var (width, height, percent) in new[] { (390, 844, 100), (320, 640, 200), (720, 450, 100), (640, 320, 200), (1440, 900, 100) })
+        foreach (var (width, height, percent) in new[] { (390, 844, 100), (320, 568, 200), (320, 640, 200), (720, 450, 100), (640, 320, 200), (1440, 900, 100) })
         {
             await page.SetViewportSizeAsync(width, height);
             await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", percent);
@@ -422,7 +422,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
                     const dialog = view.closest('dialog');
                     const fits = el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
                     return image.width > 0 && image.height > 0 && image.left >= box.left && image.right <= box.right
-                        && image.top >= box.top && image.bottom <= box.bottom && fits(view) && fits(dialog)
+                        && image.top >= box.top && image.bottom <= box.bottom && fits(view) && fits(dialog) && fits(dialog.querySelector("header"))
                         && [...dialog.querySelectorAll('footer, button, a')].every(el => {
                             const r = el.getBoundingClientRect();
                             return fits(el) && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
@@ -441,6 +441,18 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await page.Locator("#review").ClickAsync();
         await page.Locator("dialog[open]").WaitForAsync();
         await Assertions.Expect(preview).ToBeVisibleAsync();
+
+        var background = await page.EvaluateAsync<double>("scrollY");
+        await preview.PressAsync("Enter");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#edit")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("PageDown");
+        Assert.True(await preview.EvaluateAsync<bool>("view => view.scrollTop > 0"));
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#download")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(preview).ToHaveJSPropertyAsync("scrollTop", 0);
+        Assert.Equal(background, await page.EvaluateAsync<double>("scrollY"));
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(stage).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("dialog img[src], #download[href]")).ToHaveCountAsync(0);
@@ -579,8 +591,12 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Single(await page.Locator("rect[data-area]").AllAsync());
         await page.Locator(".proof-edit-undo").ClickAsync();
         await page.GetByText("Mask 1 possible ID").ClickAsync();
-        await page.Locator("#next").ClickAsync();
+        await page.SetViewportSizeAsync(844, 330);
+        await page.Locator("#next").PressAsync("Enter");
         await page.GetByText("2 / 2").WaitForAsync();
+        var stage = page.Locator(".proof-edit-stage");
+        await Assertions.Expect(stage).ToBeFocusedAsync();
+        await Assertions.Expect(stage).ToBeInViewportAsync(new() { Ratio = 1 });
         Assert.Empty(await page.Locator("rect[data-area]").AllAsync());
         await page.Locator("#back").ClickAsync();
         await page.GetByText("1 / 2").WaitForAsync();

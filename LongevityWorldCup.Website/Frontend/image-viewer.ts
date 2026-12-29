@@ -98,6 +98,7 @@ interface Window {
     let toolbar: HTMLElement;
     let resetGestures = (): void => {};
     let savedOverflow = '';
+    let resizedWhileOpen = false;
     let nextSessionId = 0;
     let proofZoom = 1;
     const proofZoomLevels = [1, 1.5, 2, 3];
@@ -270,8 +271,9 @@ interface Window {
 
     function setButtonDisabled(button: HTMLButtonElement, disabled: boolean): void {
         if (button.disabled === disabled) return;
-        // Disabling the focused control sends keyboard input to the underlying page.
-        if (disabled && document.activeElement === button) dialog?.focus({ preventScroll: true });
+        // The stage stays in the Tab loop at a gallery or zoom limit. Focusing
+        // the dialog itself lets Shift+Tab escape and leaves no visible focus.
+        if (disabled && document.activeElement === button) stage.focus({ preventScroll: true });
         button.disabled = disabled;
     }
 
@@ -648,6 +650,31 @@ interface Window {
         pending.src = fullSrc;
     }
 
+    // A pinch changes the visible window independently of the layout viewport.
+    // Only an open viewer needs to follow that smaller, movable window.
+    function fitViewport(event?: Event): void {
+        const view = window.visualViewport;
+        if (!dialog || !view) return;
+        dialog.toggleAttribute('data-viewport-zoom', view.scale > 1);
+        if (view.scale <= 1) return;
+        dialog.style.setProperty('--viewer-left', view.offsetLeft + 'px');
+        dialog.style.setProperty('--viewer-top', view.offsetTop + 'px');
+        if (event?.type === 'scroll') return;
+        dialog.style.setProperty('--viewer-width', view.width + 'px');
+        dialog.style.setProperty('--viewer-height', view.height + 'px');
+
+        // Zoom can fold two rows into a scrolling toolbar without a focus change.
+        const control = document.activeElement;
+        if (control && toolbar.contains(control)) requestAnimationFrame(() => {
+            if (document.activeElement !== control || toolbar.scrollWidth <= toolbar.clientWidth) return;
+            const button = control.getBoundingClientRect();
+            const bounds = toolbar.getBoundingClientRect();
+            const left = button.left < bounds.left + 6 ? button.left - bounds.left - 6
+                : Math.max(0, button.right - bounds.right + 6);
+            if (left) toolbar.scrollBy({ left, behavior: 'instant' });
+        });
+    }
+
     // ---- open / close -------------------------------------------------------------------
     async function open(image: HTMLImageElement, settings: LwcImageViewerOptions = {}, restoring = false): Promise<void> {
         if (busy || dialog?.open) {
@@ -670,12 +697,17 @@ interface Window {
         source = image;
         const origin = image.getBoundingClientRect();
         const paint = paintOf(image);
+        resizedWhileOpen = false;
         savedOverflow = document.documentElement.style.overflow;
         document.documentElement.style.overflow = 'hidden';
+        fitViewport();
+        window.visualViewport?.addEventListener('resize', fitViewport);
+        window.visualViewport?.addEventListener('scroll', fitViewport);
         dialog.showModal();
         dialog.setAttribute('aria-hidden', 'false');
-        show(image);
+        // A wrapped toolbar needs its final height even if the original fails.
         syncChrome();
+        show(image);
         dialog.setAttribute('data-state', 'opening');
         image.setAttribute('data-lwc-view-away', '');
         dim(0);
@@ -766,15 +798,16 @@ interface Window {
         historyEntry = false;
         dialog.setAttribute('data-state', 'closing');
         const home = set[index] ?? source;
-        if (home && (home !== source || location.hash)) {
-            // Back restores the scroll position and fragment focus after popstate.
-            // Let it finish before placing the selected image and returning focus.
+        const reposition = home !== source || resizedWhileOpen || (window.visualViewport?.scale ?? 1) > 1;
+        if (home && (reposition || location.hash)) {
+            // Back restores scroll after popstate. A rotation can move even
+            // the original thumbnail, while an unchanged portrait stays put.
             await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
         }
         if (home) options.beforeClose?.(home);
         let landing = home ? onScreen(home) : null;
-        if (home?.isConnected && (!landing || home !== source)) {
-            // A neighbouring print can peek into the viewport from a clipped strip.
+        if (home?.isConnected && (!landing || reposition)) {
+            // A thumbnail can still be clipped by a strip or check-in panel.
             home.scrollIntoView({ block: landing ? 'nearest' : 'center', inline: 'nearest', behavior: 'instant' });
             landing = onScreen(home);
         }
@@ -805,6 +838,8 @@ interface Window {
         source?.removeAttribute('data-lwc-view-away');
         picture.getAnimations?.().forEach(animation => animation.cancel());
         undress(ghostIn);
+        window.visualViewport?.removeEventListener('resize', fitViewport);
+        window.visualViewport?.removeEventListener('scroll', fitViewport);
         dialog.close();
         dialog.setAttribute('aria-hidden', 'true');
         document.documentElement.style.overflow = savedOverflow;
@@ -910,8 +945,20 @@ interface Window {
             void animatePicture(from, clampPose({ ...pose, x: pose.x + dx, y: pose.y + dy }), 160);
             return;
         }
-        if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown'].includes(event.key)
-            || (event.key === ' ' && !(event.target instanceof HTMLButtonElement))) { event.preventDefault(); return; }
+        if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+            // Retry sits alongside the scrollable explanation. Keep keyboard
+            // reading local to that text, even when the button has focus.
+            if (event.target === retry) {
+                const message = status.querySelector<HTMLElement>('[role="status"]')!;
+                const height = message.clientHeight;
+                if (message.scrollHeight <= height) return;
+                event.preventDefault();
+                const distance = event.key.startsWith('Page') ? height * 0.875 : 40;
+                message.scrollBy({ top: event.key.endsWith('Up') ? -distance : distance, behavior: 'instant' });
+            } else if (!status.contains(document.activeElement)) event.preventDefault();
+            return;
+        }
+        if (event.key === ' ' && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); return; }
         switch (event.key) {
             case 'ArrowLeft': event.preventDefault(); void step(-1); break;
             case 'ArrowRight': event.preventDefault(); void step(1); break;
@@ -1166,7 +1213,9 @@ interface Window {
     });
 
     window.addEventListener('resize', () => {
-        if (!dialog?.open || busy) return;
+        if (!dialog?.open) return;
+        resizedWhileOpen = true;
+        if (busy) return;
         const image = loadedImage ?? set[index];
         if (!image) return;
         const previousFit = fit;

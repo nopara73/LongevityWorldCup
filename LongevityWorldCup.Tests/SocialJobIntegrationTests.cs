@@ -1136,8 +1136,9 @@ public sealed class SocialJobIntegrationTests
             new() { ["max"] = "with", ["benjamin_garden"] = "with" }, "https://www.youtube.com/watch?v=se17uhF1WK8&t=23", new DateOnly(2030, 1, 1));
         events.PublishNextAthleteStory([article, merged, panel], active, targets);
         var first = Assert.Single(events.PublicFeed.Items, e => e.Type == EventType.CustomEvent);
-        Assert.StartsWith("[mention](max) and [mention](benjamin_garden) — Race day\n\nImmortal Combat\n", first.Text);
-        Assert.Equal("Max and Benjamin Garden — Race day", CustomEventMarkup.ToPlainText(CustomEventMarkup.SplitTitleAndContent(first.Text).Title));
+        Assert.Equal("Max and Benjamin Garden were featured in a new episode of our podcast",
+            CustomEventMarkup.ToPlainText(CustomEventMarkup.SplitTitleAndContent(first.Text).Title));
+        Assert.Contains("[Race day · Immortal Combat]", first.Text);
         Assert.Equal(panel.Url, CustomEventMarkup.GetSingleHyperlink(first.Text));
         Assert.Equal(panel.Url, first.MediaUrl);
         var deliveries = new SocialDeliveryStore(fixture.Database);
@@ -1149,13 +1150,18 @@ public sealed class SocialJobIntegrationTests
         await events.DispatchPendingEventsAsync();
         await events.DispatchPendingEventsAsync();
         var tweet = JsonNode.Parse(await Assert.Single(fixture.XRequests).Content!.ReadAsStringAsync())!["text"]!.GetValue<string>();
+        Assert.Contains("were featured in a new episode of our podcast", tweet);
         Assert.EndsWith(panel.Url, tweet);
         Assert.DoesNotContain("/stories", tweet);
         Assert.Contains(panel.Url, WebUtility.UrlDecode(await Assert.Single(fixture.FacebookRequests).Content!.ReadAsStringAsync()));
 
-        var edited = panel with { Title = "Race day, revisited", Url = "https://example.org/panel" };
+        var edited = panel with { Title = "Race day, revisited", Url = "https://example.org/panel",
+            Format = "interview", Credits = new() { ["max"] = "with" } };
         events.SyncAthleteMediaAnnouncements([edited], AthleteSlug.ToDisplayName);
-        Assert.Equal(edited.Url, Assert.Single(events.PublicFeed.Items, e => e.Id == first.Id).MediaUrl);
+        var updated = Assert.Single(events.PublicFeed.Items, e => e.Id == first.Id);
+        Assert.StartsWith("[mention](max) was featured in a new episode of our podcast\n\n", updated.Text);
+        Assert.Equal(edited.Url, updated.MediaUrl);
+        Assert.DoesNotContain("our podcast", (edited with { Source = "Another show" }).Announcement());
         await events.DispatchPendingEventsAsync();
         Assert.Single(fixture.XRequests);
         Assert.Single(fixture.FacebookRequests);

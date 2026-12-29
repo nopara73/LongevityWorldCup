@@ -601,7 +601,8 @@ const eventsPageAssets = document.currentScript.dataset;
             if(url){
                 const isPodcast=String(label||'').trim().toLowerCase()==='podcast';
                 const targetAttrs=isPodcast?' target="_blank" rel="noopener"':'';
-                const accessibleLabel=isPodcast?`${tip}. Open podcast`:`${tip}. Open league`;
+                const isSeason=/^S\d{2}$/i.test(String(label||'').trim());
+                const accessibleLabel=isPodcast?`${tip}. Open podcast`:isSeason?`${tip}. Open final standings`:`${tip}. Open league`;
                 return `<a class="badge-class ${familyClass} badge-clickable" href="${esc(url)}"${targetAttrs} aria-label="${esc(accessibleLabel)}" title="${esc(tip)}" style="${style}"${rarityAttr}><i class="fa ${icon}" aria-hidden="true"></i></a>`;
             }
             return `<span class="badge-class ${familyClass} badge-explained" role="button" aria-haspopup="dialog" tabindex="0" aria-label="${esc(tip)}" title="${esc(tip)}" style="${style}"${rarityAttr}><i class="fa ${icon}" aria-hidden="true"></i></span>`;
@@ -1727,20 +1728,11 @@ const eventsPageAssets = document.currentScript.dataset;
         if (room > 0 && box.height) return { offset: box.top - top, room };
     }
 
-    // Chromium can blur the link and change the layout between pageswap
-    // and pagehide. Capture its position while the page is still visible.
-    function captureFeedFocus() {
-        const active = document.activeElement;
+    // Capture the outgoing link before the browser blurs it.
+    window.lwcReadingState?.capture('lwcEventFeeds', active => {
         const box = storyPosition(active);
         const position = box && box.offset >= 0 && box.offset <= box.room
             ? { width: innerWidth, fraction: box.offset / box.room } : null;
-        return { active, position };
-    }
-    let departingFocus;
-    window.addEventListener('pageswap', () => { departingFocus = captureFeedFocus(); });
-    window.addEventListener('pagehide', () => {
-        const { active, position } = departingFocus || captureFeedFocus();
-        departingFocus = null;
         const feeds = {};
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
             const rows = [...table.querySelectorAll('tr.main-row')];
@@ -1758,11 +1750,12 @@ const eventsPageAssets = document.currentScript.dataset;
                 } : null
             };
         });
-        if (Object.keys(feeds).length) history.replaceState({ ...history.state, lwcEventFeeds: feeds }, '');
+        return Object.keys(feeds).length ? feeds : null;
     });
-    if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward') {
+    const savedFeeds = window.lwcReadingState?.restored?.lwcEventFeeds;
+    if (savedFeeds) {
         document.querySelectorAll('#events-root-index #eventsTable, .event-board-page #eventsTable').forEach(table => {
-            const saved = history.state?.lwcEventFeeds?.[historyFeedKey(table)];
+            const saved = savedFeeds[historyFeedKey(table)];
             if (saved?.height > 0) {
                 if (saved.focus) table._returnJump = watchFeedJump();
                 const board = table.closest('.events-board');
@@ -2255,8 +2248,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const eventHref = row => prefix + (row.isGroup || row.totalBadgeCount > 1 ? 'badges=' : 'event=') + encodeURIComponent(row.id);
         if (chapters) table._joinedRows = [];
         const timelineRows = [...table.querySelectorAll('tr.main-row')];
-        const restoredFeed = !profile && !timelineRows.length && performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
-            ? history.state?.lwcEventFeeds?.[historyFeedKey(table)] : null;
+        const restoredFeed = !profile && !timelineRows.length ? savedFeeds?.[historyFeedKey(table)] : null;
         const existingRows = new Map(timelineRows.map(row => [row.dataset.eventId, row]));
         const expandedEvents = new Set(timelineRows.filter(row => row.classList.contains('is-open')).map(row => row.dataset.eventId));
         restoredFeed?.expanded?.forEach(id => expandedEvents.add(id));
@@ -2765,6 +2757,11 @@ const eventsPageAssets = document.currentScript.dataset;
 
                 const seasonN = Number.isFinite(r.seasonId) ? r.seasonId : null;
                 const seasonText = seasonN ? String(seasonN) : "";
+                // The season leads to its final table when that table lists this place.
+                const standingsUrl = seasonN && typeof window.finalStandingsUrl === "function" ? window.finalStandingsUrl(seasonN, placeN) : null;
+                const seasonHtml = standingsUrl
+                    ? `<a href="${esc(standingsUrl)}" class="event-league-link"${openLinksInNewTab ? ` target="_blank" rel="noopener"` : linkNames ? ` target="_top"` : ``}>${esc(seasonText)}</a>`
+                    : esc(seasonText);
 
                 const clockRaw = r.clockId ? String(r.clockId).trim() : "";
                 const clockNorm = clockRaw.toLowerCase().replace(/\s+/g,"");
@@ -2779,7 +2776,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 const yearsHtml = `<strong class="age-years-accent">${esc(years)} years</strong>`;
 
                 msgHtml = seasonText
-                    ? `${nameWithRank} finished ${placeHtml} in ${esc(seasonText)} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`
+                    ? `${nameWithRank} finished ${placeHtml} in ${seasonHtml} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`
                     : `${nameWithRank} finished ${placeHtml} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`;
             } else if (r.type === EVENT_TYPE.LongevitymaxxingChallengeResult) {
                 const participantHtml = r.primarySlug

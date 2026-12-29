@@ -201,7 +201,8 @@ static string BuildTimeline(string documentHtml)
             var announced = date.Contains("announced", StringComparison.OrdinalIgnoreCase) ? " is-announced" : string.Empty;
             output.Append($"<section class=\"documentation-timeline-entry{announced}\">\n");
             output.Append($"<h3 id=\"{heading.Groups["id"].Value}\" class=\"documentation-timeline-heading\">{TimelineLabelHtml("documentation-timeline", date, separator, title)}</h3>");
-            output.Append(documentHtml, heading.Index + heading.Length, end - heading.Index - heading.Length);
+            var body = documentHtml[(heading.Index + heading.Length)..end];
+            output.Append(MarkSeasonStandings(title, body));
             output.Append("</section>\n");
         }
         else
@@ -225,6 +226,32 @@ static string BuildTimeline(string documentHtml)
 
     output.Append(documentHtml, position, documentHtml.Length - position);
     return output.ToString();
+}
+
+// Link only the first Rank table in a season's closing entry.
+static string MarkSeasonStandings(string title, string body)
+{
+    var season = Regex.Match(title, "\\bseason (?<year>\\d{4}) ended\\b", RegexOptions.IgnoreCase);
+    if (!season.Success)
+    {
+        return body;
+    }
+
+    var year = season.Groups["year"].Value;
+    var standings = new Regex("<div class=\"documentation-table\">(?<table>\\s*<table>\\s*<thead>\\s*<tr>\\s*<th class=\"is-numeric\">Rank</th>.*?</table>\\s*)</div>", RegexOptions.Singleline);
+    return standings.Replace(body, table =>
+    {
+        var rows = Regex.Replace(
+            table.Groups["table"].Value,
+            "<tr>(?<space>\\s*)<td class=\"is-numeric\" data-label=\"Rank\">(?<rank>[1-9]\\d*)</td>",
+            row =>
+            {
+                var rank = row.Groups["rank"].Value;
+                var place = rank is "1" or "2" or "3" ? $" data-place=\"{rank}\"" : string.Empty;
+                return $"<tr id=\"season-{year}-rank-{rank}\">{row.Groups["space"].Value}<td class=\"is-numeric\" data-label=\"Rank\"><span class=\"documentation-rank\"{place}>{rank}</span></td>";
+            });
+        return $"<div class=\"documentation-table documentation-standings\">{rows}</div>";
+    }, 1);
 }
 
 // The title and the paragraphs that introduce it open every page as one cover band.

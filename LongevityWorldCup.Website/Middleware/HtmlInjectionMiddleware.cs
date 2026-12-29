@@ -367,13 +367,8 @@ namespace LongevityWorldCup.Website.Middleware
                     leaderboardContent = Regex.Replace(leaderboardContent, @"<!--(?:LEADERBOARD|ATHLETE-DIALOG|ORDER)-[A-Z-]+-->", string.Empty);
 
                     var preview = await ReadPartialAsync("home-preview.html", championPortrait is not null);
-                    // Recover the preview's byte cost from indentation in the static
-                    // head and markup between tags in the homepage template.
                     if (championPortrait is not null)
-                    {
-                        head = Regex.Replace(head, @"(?m)^[ \t]+", string.Empty);
-                        bodyContent = CompactStaticMarkup(bodyContent);
-                    }
+                        head = CompactStaticMarkup(head);
 
                     bodyContent = TemplateSlot().Replace(bodyContent, slot => slot.Value switch
                     {
@@ -600,15 +595,19 @@ namespace LongevityWorldCup.Website.Middleware
             var html = reader.ReadToEnd();
             if (isPage)
                 html = PreparePageTitle(html);
-            else if (Path.GetFileName(path) is "leaderboard-content.html" or "footer.html" or "homepage-merch.html" or "homepage-merch-carousel.html")
+
+            // Strip indentation once, before inserting versioned assets, search terms
+            // or athlete data. Only these templates have no significant indentation.
+            if (isPage ? path == Path.Combine(_webRootPath, "index.html")
+                : Path.GetFileName(path) is "leaderboard-content.html" or "footer.html" or "home-preview.html"
+                    or "homepage-merch.html" or "homepage-merch-carousel.html" or "guess-my-age.html" or "age-visualization.html")
                 html = CompactStaticMarkup(html);
             _templates[path] = new(bytes, html);
             return html;
         }
 
-        // These static fragments contain ordinary HTML. Keep line breaks between
-        // elements and perform this before injecting any athlete-authored content.
-        private static string CompactStaticMarkup(string html) => Regex.Replace(html, @"(?m)^[ \t]+(?=<)", string.Empty);
+        // Keep line breaks between words, attributes and script statements.
+        private static string CompactStaticMarkup(string html) => Regex.Replace(html, @"(?m)^[ \t]+", string.Empty);
 
         private static bool TryBuildAthleteDialogRuntime(string leaderboardContent, out string runtime)
         {
@@ -704,7 +703,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     $"{Environment.NewLine}<!--ATHLETE-DIALOG-RUNTIME-->{Environment.NewLine}");
         }
 
-        // The two links surrounding the preview must work before the directory loads.
+        // Keep the header shortcut and both preview links usable before the directory loads.
         private static string ApplyHomeStandingsLinks(string html, IQueryCollection query, string? count)
         {
             if (count is not null)
@@ -715,8 +714,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 pair.Key is "view" or "filters" or "search" or "group" or "sort" or "dir" or "then" or "thenDir" or "source" or "redact" or "redacted"));
             if (!selection.HasValue) return html;
             var href = System.Net.WebUtility.HtmlEncode("/leaderboard" + selection);
-            foreach (var id in new[] { "homeStandings", "viewAllAthletesBtn" })
-                html = html.Replace($"id=\"{id}\" href=\"/leaderboard\"", $"id=\"{id}\" href=\"{href}\"", StringComparison.Ordinal);
+            foreach (var link in new[] { "id=\"homeStandings\"", "id=\"viewAllAthletesBtn\"", "class=\"home-standings-link\"" })
+                html = html.Replace($"{link} href=\"/leaderboard\"", $"{link} href=\"{href}\"", StringComparison.Ordinal);
             return html;
         }
 
@@ -890,13 +889,13 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         {
             if (isPreview || !selection.IsDefault)
                 return LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, selection.View == "ultimate",
-                    selection.DisplayOrdering, includeLane: !isPreview && !selection.ByFlag);
+                    selection.DisplayOrdering, scoreField: selection.ByFlag ? null : selection.Snapshot);
 
             // Only the complete Ultimate field shares a row list across requests.
             // Its identity changes on every publication and at the UTC day boundary.
             var current = Volatile.Read(ref _defaultRows);
             if (ReferenceEquals(current?.Field, table.Rows)) return current.Html;
-            var html = LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, includeLane: true);
+            var html = LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, scoreField: table);
             Volatile.Write(ref _defaultRows, new DefaultRows(table.Rows, html));
             return html;
         }
@@ -946,7 +945,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                && !context.Request.Query.ContainsKey("filters")
                && !context.Request.Query.ContainsKey("search")
                && !context.Request.Query.ContainsKey("view")
-               && !context.Request.Query.ContainsKey("group");
+               && !context.Request.Query.ContainsKey("group")
+               && !context.Request.Query.ContainsKey("sort");
 
         private static string RemoveHeaderTagline(string html)
             => Regex.Replace(
