@@ -12,6 +12,7 @@
 // every animation off (drag and drop still works).
 
 interface LwcApplyFeelApi {
+    readonly pulseUpload: (section: HTMLElement) => void;
     readonly callKitStops: () => void;
     readonly bindProofHistory: (current: () => number, move: (stage: number) => void) => void;
     readonly beginStage: (previousStage: number, stage: number) => () => void;
@@ -131,7 +132,7 @@ declare const applicationProfilePending: boolean;
         });
     }
 
-    window.LwcApplyFeel = { beginStage, bindProofHistory, callKitStops };
+    window.LwcApplyFeel = { beginStage, bindProofHistory, callKitStops, pulseUpload };
 
     // 2) Field errors open their space -----------------------------------------------
 
@@ -203,7 +204,7 @@ declare const applicationProfilePending: boolean;
         return Array.from(event.dataTransfer?.types || []).includes("Files");
     }
 
-    function dropTarget(pasting = false): { section: HTMLElement; input: HTMLInputElement; single: boolean } | null {
+    function dropTarget(): { section: HTMLElement; input: HTMLInputElement; single: boolean } | null {
         const stage = document.body.dataset.convergenceStage;
         if (stage === "4") {
             if (typeof applicationProfilePending !== 'undefined' && applicationProfilePending) return null;
@@ -217,8 +218,7 @@ declare const applicationProfilePending: boolean;
             const section = document.getElementById("proofUploadSection");
             const input = document.getElementById("proofPicInput") as HTMLInputElement | null;
             const button = document.getElementById("uploadProofButton") as HTMLButtonElement | null;
-            if (!section || !input) return null;
-            if ((input.disabled || button?.disabled) && !(pasting && input.hasAttribute("data-queue-paste"))) return null;
+            if (!section || !input || input.disabled || button?.disabled) return null;
             return { section, input, single: false };
         }
         return null;
@@ -275,18 +275,15 @@ declare const applicationProfilePending: boolean;
             deliver(target, Array.from(event.dataTransfer.files));
         });
         window.addEventListener("dragend", disarm);
-        // A screenshot pasted anywhere on the stage takes the same way in as a drop.
+        // Proof pages have their own queue. A portrait goes straight to the cropper.
         window.addEventListener("paste", event => {
-            if (typeof LwcUploadPhoto === "undefined") return;
-            const files = LwcUploadPhoto.pastedFiles(event);
-            const target = files.length ? dropTarget(true) : null;
-            if (!target) return;
+            if (document.body.dataset.convergenceStage !== "4") return;
+            const file = window.pastedUploadFiles?.(event)?.[0];
+            if (!file) return;
+            const target = dropTarget();
+            if (!target?.single) return;
             event.preventDefault();
-            const proofs = target.single ? null : document.getElementById("proofImageContainer");
-            const control = target.section.querySelector<HTMLElement>(target.single ? "#uploadButton" : "#uploadProofButton") ?? target.section;
-            const problem = document.getElementById(target.single ? "profilePictureError" : "proofUploadError");
-            LwcUploadPhoto.showPasted(control, problem, proofs);
-            deliver(target, files);
+            deliver(target, [file]);
         });
     }
 
@@ -295,7 +292,11 @@ declare const applicationProfilePending: boolean;
         for (const file of target.single ? files.slice(0, 1) : files) transfer.items.add(file);
         target.input.files = transfer.files;
         target.input.dispatchEvent(new Event("change", { bubbles: true }));
-        play(target.section, [{ scale: "1" }, { scale: "0.985" }, { scale: "1" }], { duration: 260, easing: standard });
+        pulseUpload(target.section);
+    }
+
+    function pulseUpload(section: HTMLElement): void {
+        play(section, [{ scale: "1" }, { scale: "0.985" }, { scale: "1" }], { duration: 260, easing: standard });
     }
 
     // 4) Portrait reveal ----------------------------------------------------------------

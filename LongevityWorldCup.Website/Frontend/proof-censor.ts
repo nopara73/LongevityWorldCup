@@ -298,12 +298,10 @@ window.addEventListener('drop', event => {
     const file = event.dataTransfer?.files[0];
     if (file && accepting()) void run(signal => open(file, signal));
 });
-// A screenshot pasted on the start card opens like a dropped one. This page has
-// no text fields to protect; the clipboard rule matches the upload screens'.
 window.addEventListener('paste', event => {
-    const file = event.clipboardData?.files[0];
-    if (!file || event.defaultPrevented || !accepting() || dialog.open) return;
-    if (document.documentElement.hasAttribute('data-initial-view')) return;
+    if (!accepting() || dialog.open) return;
+    const file = window.pastedUploadFiles(event)?.[0];
+    if (!file) return;
     event.preventDefault();
     void run(signal => open(file, signal));
 });
