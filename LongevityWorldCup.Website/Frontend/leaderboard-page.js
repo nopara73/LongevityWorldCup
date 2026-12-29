@@ -5529,6 +5529,21 @@ function updateLeagueMasthead(state, heading, titleChanged, animateLeague) {
     ], { duration: 380, delay: 60, easing: getComputedStyle(heading).getPropertyValue('--lwc-ease-enter').trim() || 'ease', fill: 'backwards' });
 }
 
+function setRailTitle(title, text) {
+    // The narrow rail can hold two lines. Allow just the space nearest the middle to break.
+    const middle = Math.floor(text.length / 2);
+    const before = text.lastIndexOf(' ', middle);
+    const after = text.indexOf(' ', middle);
+    const split = after < 0 || (before >= 0 && middle - before <= after - middle) ? before : after;
+    const first = document.createElement('span');
+    first.textContent = split < 0 ? text : text.slice(0, split);
+    title.replaceChildren(first);
+    if (split < 0) return;
+    const second = document.createElement('span');
+    second.textContent = text.slice(split + 1);
+    title.append(' ', second);
+}
+
 function updateLeaderboardTitles(state, animateLeague = false) {
     const presentation = buildLeaderboardPresentation(state);
     if (leagueHeading) {
@@ -5543,7 +5558,7 @@ function updateLeaderboardTitles(state, animateLeague = false) {
         const fullRailText = presentation.railText.toUpperCase();
         if (collapsedTitle.dataset.fullRailText !== fullRailText) {
             collapsedTitle.dataset.fullRailText = fullRailText;
-            collapsedTitle.textContent = fullRailText;
+            setRailTitle(collapsedTitle, fullRailText);
             scheduleLeaderboardTableHeightSync();
         }
         if (collapsedTitle.title !== presentation.accessibleLabel) {
@@ -10427,16 +10442,19 @@ if (hasLeaderboardSidebar) {
             else pendingFilterCounts?.();
         }
     });
-    window.addEventListener('resize', () => {
+    const syncFilterViewport = () => {
         transferHiddenFocus(document.activeElement);
         syncSidebarDrawerBackdrop();
         scheduleFilterReveal();
         scheduleLeaderboardTableHeightSync();
-    });
+    };
+    window.addEventListener('resize', syncFilterViewport);
+    // Firefox can dispatch resize before updating the media query. Reconcile
+    // on the actual breakpoint change so a visible rail cannot stay inert.
     if (typeof mobileDrawerMediaQuery.addEventListener === 'function') {
-        mobileDrawerMediaQuery.addEventListener('change', scheduleLeaderboardTableHeightSync);
+        mobileDrawerMediaQuery.addEventListener('change', syncFilterViewport);
     } else if (typeof mobileDrawerMediaQuery.addListener === 'function') {
-        mobileDrawerMediaQuery.addListener(scheduleLeaderboardTableHeightSync);
+        mobileDrawerMediaQuery.addListener(syncFilterViewport);
     }
 }
 
