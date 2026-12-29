@@ -4070,7 +4070,16 @@ html body main[data-leaderboard-page="full"] .leaderboard table thead th{
 main[data-leaderboard-page="full"] .leaderboard table thead th a{ min-height:44px; min-width:min-content; color:inherit; }
 main[data-leaderboard-page="full"] .leaderboard table thead th,
 main[data-leaderboard-page="full"] .leaderboard table thead th :is(a, #leaderboardMetricHeader){ white-space:normal; }
-main[data-leaderboard-page="full"] .leaderboard table thead .sponsor-coming-soon{ display:block; letter-spacing:.02em; text-transform:none; }
+/* Center the two lines together and let the note use the whole heading as its target. */
+.leaderboard table thead .sponsor-th{ position:relative; }
+.leaderboard table thead .sponsor-th .sponsor-coming-soon{ display:block; min-height:0; line-height:1.2; }
+.leaderboard table thead .sponsor-th .sponsor-coming-soon::after{ content:""; position:absolute; inset:0; }
+main[data-leaderboard-page="full"] .leaderboard table thead .sponsor-coming-soon{ letter-spacing:.02em; text-transform:none; }
+@container leaderboard-results (width > 45rem){
+    main[data-leaderboard-page="full"] .leaderboard:not(.leaderboard--ordered) > table thead :is([data-order-key="metric"], .media-contact-th){
+        padding-inline:var(--lwc-space-2);
+    }
+}
 main[data-leaderboard-page="full"] .leaderboard table thead #comingSoon{ font-size:.6875rem; color:var(--lwc-muted); }
 @container leaderboard-results (max-width: 45rem){
     main[data-leaderboard-page="full"] .leaderboard table :is(.sponsor-th, .sponsor-td, .media-contact-th, .media-contact-td){ display:none; }

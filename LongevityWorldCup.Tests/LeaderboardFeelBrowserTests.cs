@@ -126,6 +126,15 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
     {
         var (context, page) = await OpenAsync(reduce: true);
         await using var _ = context;
+        // The compact two-line label still offers a full-height link until it folds away.
+        Assert.True(await page.Locator("#athleteLeaderboard .sponsor-coming-soon").EvaluateAsync<bool>("""
+            link => {
+                const cell = link.closest('th').getBoundingClientRect();
+                const x = cell.left + cell.width / 2;
+                return cell.height >= 44 && [-21, 21].every(offset =>
+                    link.contains(document.elementFromPoint(x, cell.top + cell.height / 2 + offset)));
+            }
+            """));
         await page.Locator(Rows).Nth(20).ScrollIntoViewIfNeededAsync();
         await page.WaitForFunctionAsync("() => document.querySelector('#athleteLeaderboard').dataset.headStuck === 'true'");
         await Assertions.Expect(page.Locator("#athleteLeaderboard .sponsor-coming-soon")).ToBeHiddenAsync();
