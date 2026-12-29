@@ -359,6 +359,7 @@ interface BadgeAthlete extends AgeVisualizationAthlete {
     readonly slug?: unknown;
     readonly DisplayName?: unknown;
     readonly ProUpgradeStoryId?: string;
+    readonly ProUpgradeStoryUrl?: string;
     readonly BestBortzValues?: readonly number[];
     readonly BestMarkerValues?: readonly number[];
     readonly ChronoAge?: unknown;
@@ -613,9 +614,17 @@ interface Window {
         options?: unknown
     ): string;
     pickClickUrl?(badge: ServerBadge, athlete?: BadgeAthlete | null): string | null;
+    finalStandingsUrl?(season: unknown, place: unknown): string | null;
     getBadgeFamilyClass?(badge: ServerBadge): string;
     styleWithBadgeVars?(style: string): string;
     __lwcBadgeTipBound?: boolean;
+    lwcInitialJump?: AbortSignal;
+    lwcReadingState?: {
+        restored?: { lwcSeasonLink?:
+            | { source: '#athleteHighlights'; href: string; slug: string; top: number }
+            | { source: '#modalBadgeStrip' | '.badge-section' | '.pro-discount-badge-slot'; href: string }
+        } | null;
+    };
     __lwcBadgeLightBound?: boolean;
     getBadgeRarity?(badge: ServerBadge): 'legendary' | 'rare' | '';
     lwcVisibleFrame: () => { top: number; bottom: number };

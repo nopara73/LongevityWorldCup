@@ -319,6 +319,7 @@ button:hover {
     transform: none;
 }
 
+#newsletter-form .shared-email-button:disabled,
 #newsletter-form .shared-email-button[aria-disabled="true"] {
     background: var(--lwc-surface-muted);
     color: var(--lwc-muted);
@@ -1420,8 +1421,10 @@ main > .main-container .leaderboard {
 }
 
 @media (max-width: 420px) {
+    /* WebKit splits the space after the portrait between automatic columns.
+       A zero-width date column still takes half the row there. */
     #events-root-index .events-board col.events-col-date {
-        width: 0;
+        width: 1px;
     }
 }
 
@@ -2677,8 +2680,8 @@ html body main.homepage-main .btc-status-value {
     }
 
     html body main.homepage-main .enhanced-subscribe-btn {
+        /* Switch the label and fill together when the form becomes ready or busy. */
         transition:
-            background-color var(--lwc-motion-fast) var(--lwc-ease-standard),
             box-shadow var(--lwc-motion-base) var(--lwc-ease-standard),
             translate var(--lwc-motion-base) var(--lwc-ease-standard),
             scale var(--lwc-motion-press) var(--lwc-ease-standard);

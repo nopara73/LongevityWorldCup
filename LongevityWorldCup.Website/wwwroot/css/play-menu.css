@@ -3694,6 +3694,12 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     position: relative;
 }
 
+/* The list opens immediately. Wait for both the share handler and its styles
+   before showing the button or animating its confirmation checkmark. */
+.play-join-panel:not([data-share-ready]) .play-join-biomarkers-share {
+    display: none;
+}
+
 .play-join-biomarkers .play-join-biomarkers-share {
     position: absolute;
     top: calc(var(--join-control-center) - var(--lwc-share-trigger-size) / 2);
@@ -3750,6 +3756,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .play-join-biomarkers summary::after,
     .play-join-biomarkers .play-join-biomarkers-share {
         transition: none;
     }

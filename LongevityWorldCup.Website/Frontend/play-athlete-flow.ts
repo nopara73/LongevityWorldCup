@@ -756,34 +756,13 @@ function createAthleteSelectionController(
         errorElement.classList.remove("athlete-search-empty");
     }
 
-    function createAthleteMatch(athlete: PlayAthlete): HTMLDivElement {
-        const item = document.createElement("div");
-        item.className = "athlete-option";
-        item.setAttribute("role", "option");
-        item.setAttribute("aria-selected", "false");
-        const name = document.createElement("span");
-        name.className = "athlete-option-name";
-        item.append(createAthleteOptionThumb(athlete), name);
-        optionAthletes.set(item, athlete);
+    function updateMatchDetails(item: HTMLDivElement, athlete: PlayAthlete): void {
         const waiting = athlete === waitingAthlete;
-        if (!waiting) item.dataset.value = athlete.Name;
-        if (!waiting && typeof athlete.ProfilePic === "string") item.dataset.profilePic = athlete.ProfilePic;
-
-        const displayName = getAthleteDisplayName(athlete);
-        const canonicalName = getAthleteCanonicalName(athlete);
-        const showCanonical = sharedDisplayNames.has(normalizeAthleteSearch(displayName)) && canonicalName !== displayName;
+        const canonical = item.querySelector(".athlete-option-canonical")?.textContent;
         const flag = window.LwcFlags?.getCanonicalFlagName(athlete.Flag) || "";
         const division = typeof athlete.Division === "string" ? athlete.Division.trim() : "";
-        item.setAttribute("aria-label", [displayName, showCanonical && canonicalName, flag, division, waiting && "Application review"].filter(Boolean).join(", "));
-        if (showCanonical) {
-            const alias = document.createElement("small");
-            alias.className = "athlete-option-canonical";
-            alias.textContent = canonicalName;
-            const names = document.createElement("span");
-            names.className = "athlete-option-names";
-            name.replaceWith(names);
-            names.append(name, alias);
-        }
+        item.setAttribute("aria-label", [getAthleteDisplayName(athlete), canonical, flag, division, waiting && "Application review"].filter(Boolean).join(", "));
+
         const meta = document.createElement("span");
         meta.className = "athlete-option-meta";
         meta.setAttribute("aria-hidden", "true");
@@ -800,7 +779,48 @@ function createAthleteSelectionController(
             wait.className = "fas fa-hourglass-half athlete-option-wait";
             meta.append(wait);
         }
+        item.querySelector(".athlete-option-meta")?.remove();
         if (meta.childElementCount) item.append(meta);
+    }
+
+    function refreshAthleteFlags(): void {
+        const list = document.getElementById(autocompleteListId);
+        if (!list || !window.LwcFlags) return;
+        // The roster can win the race with the flag module. Keep each option
+        // and its keyboard selection while completing its label and icons.
+        for (const item of getMatchOptions(list)) {
+            const athlete = optionAthletes.get(item);
+            if (athlete?.Flag) updateMatchDetails(item, athlete);
+        }
+        fitMatches();
+    }
+
+    function createAthleteMatch(athlete: PlayAthlete): HTMLDivElement {
+        const item = document.createElement("div");
+        item.className = "athlete-option";
+        item.setAttribute("role", "option");
+        item.setAttribute("aria-selected", "false");
+        const name = document.createElement("span");
+        name.className = "athlete-option-name";
+        item.append(createAthleteOptionThumb(athlete), name);
+        optionAthletes.set(item, athlete);
+        const waiting = athlete === waitingAthlete;
+        if (!waiting) item.dataset.value = athlete.Name;
+        if (!waiting && typeof athlete.ProfilePic === "string") item.dataset.profilePic = athlete.ProfilePic;
+
+        const displayName = getAthleteDisplayName(athlete);
+        const canonicalName = getAthleteCanonicalName(athlete);
+        const showCanonical = sharedDisplayNames.has(normalizeAthleteSearch(displayName)) && canonicalName !== displayName;
+        if (showCanonical) {
+            const alias = document.createElement("small");
+            alias.className = "athlete-option-canonical";
+            alias.textContent = canonicalName;
+            const names = document.createElement("span");
+            names.className = "athlete-option-names";
+            name.replaceWith(names);
+            names.append(name, alias);
+        }
+        updateMatchDetails(item, athlete);
 
         item.addEventListener("pointermove", event => {
             if (event.pointerType !== "touch" && item.hasAttribute("role")) activateOption(item, false);
@@ -1208,7 +1228,7 @@ function createAthleteSelectionController(
         start,
         loadAthletes,
         retryAthleteLoad,
-        renderAthleteMatches,
+        refreshAthleteFlags,
         hydrateStoredAthleteSelection,
         hasPendingSavedSelection: () => Boolean(getSavedSelectedAthleteName()) && !currentAthlete,
         getSavedAthlete,

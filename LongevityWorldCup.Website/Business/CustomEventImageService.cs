@@ -80,13 +80,12 @@ public sealed class CustomEventImageService
                 using (var image = await BuildImageAsync(rawText, mentionResolver, ct, useLinkedArtwork))
                     await image.SaveAsPngAsync(pending, ct);
 
-                string hash;
-                await using (var file = File.OpenRead(pending))
-                    hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct));
+                var hash = await ImageHashAsync(pending, ct);
                 var fileName = $"{SanitizeFileName(eventId)}-{hash}.png";
                 var outputPath = IOPath.Combine(_outputDir, fileName);
-                if (!File.Exists(outputPath))
-                    File.Move(pending, outputPath);
+                // A partial restore can leave an occupied path with the wrong bytes.
+                if (!File.Exists(outputPath) || await ImageHashAsync(outputPath, ct) != hash)
+                    File.Move(pending, outputPath, overwrite: true);
 
                 return (outputPath, $"{SiteBaseUrl}/generated/custom-events/{Uri.EscapeDataString(fileName)}");
             }
@@ -104,6 +103,12 @@ public sealed class CustomEventImageService
         {
             _renderLock.Release();
         }
+    }
+
+    private static async Task<string> ImageHashAsync(string path, CancellationToken ct)
+    {
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        return Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct));
     }
 
     public async Task<MemoryStream?> RenderToStreamAsync(string rawText, Func<string, string>? mentionResolver = null, CancellationToken ct = default, bool useLinkedArtwork = false)
@@ -187,8 +192,12 @@ public sealed class CustomEventImageService
     private LayoutResult FindBestLayout(IReadOnlyList<CustomEventSegment> segments, CancellationToken ct)
     {
         var tokens = Tokenize(segments);
+        var breaks = tokens.Count(token => token.Text == "\n");
         for (var fontSize = FontMax; ; fontSize -= 1f)
         {
+            // Even the widest card must keep every explicit line break.
+            // The smallest font still needs its layout for the ellipsis.
+            if (fontSize > FontMin && breaks > MaxLines(LineHeightFor(fontSize))) continue;
             var layouts = BuildLayouts(tokens, fontSize, ct);
             var bestFit = layouts.Where(x => x.Fits).MaxBy(ScoreLayout);
             if (bestFit is not null)

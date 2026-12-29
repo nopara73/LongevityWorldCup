@@ -1,17 +1,23 @@
-using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
-internal static class ImageAssetRevision
+internal sealed class ImageAssetRevision
 {
-    // Include file availability too: a fallback render must expire when a delayed
-    // portrait arrives, even if the athlete data and its image ID stay unchanged.
-    internal static string ForFile(string? path)
+    private readonly FileContentHashCache _hashes = new(StringComparer.Ordinal);
+
+    internal static string Signature(string inputs, int length = 12) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(inputs)))[..length];
+
+    // A restored file can have a different timestamp but identical artwork.
+    // Keep fallback renders separate until the asset is available again.
+    internal string ForFile(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return "missing";
-        var file = new FileInfo(path);
-        return file.Exists
-            ? string.Create(CultureInfo.InvariantCulture, $"{file.Length}:{file.LastWriteTimeUtc.Ticks}")
-            : "missing";
+        try { return _hashes.GetHash(path) ?? "missing"; }
+        catch (IOException) { return "missing"; }
+        catch (UnauthorizedAccessException) { return "missing"; }
     }
 }

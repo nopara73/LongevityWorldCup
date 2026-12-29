@@ -431,6 +431,7 @@ function setDocumentationNavOpen(documentationNav, open) {
                 document.documentElement.scrollHeight - window.innerHeight);
             if (hash !== window.location.hash) {
                 history.pushState(history.state, "", hash);
+                window.LwcHistoryTimeline?.refresh();
             }
 
             const land = () => {

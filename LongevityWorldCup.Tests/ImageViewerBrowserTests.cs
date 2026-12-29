@@ -394,6 +394,39 @@ public sealed class ImageViewerBrowserTests(
     }
 
     [Fact]
+    public async Task ReaderLimits_KeepKeyboardFocusAndReturnToTheVisiblePrintAfterRotation()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 390, Height = 844 },
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await OpenDocumentAsync(context);
+        var print = page.Locator(".history-evidence-card > img").First;
+        var viewer = page.Locator("dialog.lwc-viewer");
+        await print.PressAsync("Enter");
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+        var next = viewer.Locator(".lwc-viewer-next");
+        var zoomIn = viewer.Locator(".lwc-viewer-zoom-in");
+        await next.PressAsync("End");
+        await Assertions.Expect(next).ToBeDisabledAsync();
+        // Until the lazy image arrives, Previous is the last enabled button.
+        await Assertions.Expect(zoomIn).ToBeEnabledAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(zoomIn).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(viewer.Locator(".lwc-viewer-prev")).ToBeDisabledAsync();
+        await Assertions.Expect(zoomIn).ToBeEnabledAsync();
+        await zoomIn.PressAsync("Enter");
+        await viewer.Locator(".lwc-viewer-zoom-out").PressAsync("Enter");
+        await Assertions.Expect(viewer.Locator(".lwc-viewer-stage")).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(320, 410);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(print).ToBeFocusedAsync();
+        await Assertions.Expect(print).ToBeInViewportAsync(new() { Ratio = 0.99f });
+    }
+
+    [Fact]
     public async Task ReturningOrHoldingAShortDrag_KeepsTheReaderOnTheSameImage()
     {
         await using var context = await Browser.NewContextAsync(new()
@@ -494,7 +527,9 @@ public sealed class ImageViewerBrowserTests(
     [InlineData(844, 390, ColorScheme.Dark)]
     [InlineData(195, 422, ColorScheme.Light)]
     [InlineData(195, 422, ColorScheme.Dark)]
-    public async Task ReaderError_EnlargedTextKeepsRecoveryReachable(int width, int height, ColorScheme theme)
+    [InlineData(844, 320, ColorScheme.Dark)]
+    [InlineData(195, 422, ColorScheme.Dark, true)]
+    public async Task ReaderError_EnlargedTextKeepsRecoveryReachable(int width, int height, ColorScheme theme, bool gallery = false)
     {
         await using var context = await Browser.NewContextAsync(new()
         {
@@ -502,7 +537,14 @@ public sealed class ImageViewerBrowserTests(
             ColorScheme = theme, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await OpenDocumentAsync(context);
-        await page.EvaluateAsync("() => {document.documentElement.style.fontSize='200%'; const image=document.querySelector('img[data-lwc-viewable]'); image.dataset.lwcViewSrc='/viewer-missing-image.png'; window.LwcImageViewer.open(image,{kind:'proof',images:[image]});}");
+        await page.EvaluateAsync("""
+            gallery => {
+                document.documentElement.style.fontSize = '200%';
+                const images = [...document.querySelectorAll('img[data-lwc-viewable]')].slice(0, gallery ? 2 : 1);
+                images[0].dataset.lwcViewSrc = '/viewer-missing-image.png';
+                return window.LwcImageViewer.open(images[0], { kind: 'proof', images });
+            }
+            """, gallery);
         var viewer = page.Locator(".lwc-viewer");
         await Assertions.Expect(viewer).ToHaveAttributeAsync("data-image-state", "error");
         var panel = viewer.Locator(".lwc-viewer-feedback");
@@ -512,8 +554,32 @@ public sealed class ImageViewerBrowserTests(
         await retry.FocusAsync();
         await retry.ScrollIntoViewIfNeededAsync();
         Assert.True(await retry.EvaluateAsync<bool>("e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.width>=46&&r.height>=46;}"));
+        var explanation = panel.GetByRole(AriaRole.Status);
+        if (width >= 320)
+            Assert.True(await explanation.EvaluateAsync<bool>("e => e.scrollHeight <= e.clientHeight + 1"));
+        else
+        {
+            // The toolbar can wrap into a second row. Keep Retry in sight at
+            // both ends of the explanation without moving the underlying page.
+            var scroll = await page.EvaluateAsync<double>("scrollY");
+            foreach (var key in new[] { "PageDown", "PageUp" })
+            {
+                var before = await explanation.EvaluateAsync<int>("e => Math.round(e.scrollTop)");
+                await page.Keyboard.PressAsync(key);
+                var after = await explanation.EvaluateAsync<int>("e => Math.round(e.scrollTop)");
+                Assert.True(key == "PageDown" ? after > before : after < before);
+                await Assertions.Expect(retry).ToBeFocusedAsync();
+                Assert.True(await retry.EvaluateAsync<bool>("""
+                    e => {
+                        const r = e.getBoundingClientRect();
+                        return [r.top + 2, r.bottom - 2].every(y => e.contains(document.elementFromPoint(r.x + r.width / 2, y)));
+                    }
+                    """));
+            }
+            Assert.Equal(scroll, await page.EvaluateAsync<double>("scrollY"));
+        }
         if (Environment.GetEnvironmentVariable("LWC_VIEWER_CAPTURE_DIR") is { Length: > 0 } directory)
-            await page.ScreenshotAsync(new() { Path = Path.Combine(directory, $"text-200-error-{width}-{theme}.png") });
+            await page.ScreenshotAsync(new() { Path = Path.Combine(directory, $"text-200-error-{width}-{theme}{(gallery ? "-gallery" : "")}.png") });
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(viewer).ToBeHiddenAsync();
     }

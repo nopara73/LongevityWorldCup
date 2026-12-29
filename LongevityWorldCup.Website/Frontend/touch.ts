@@ -1098,10 +1098,10 @@ interface Window {
             // Phone search moves the original cells, badges and hit areas into a
             // results row and back. New controls inside those cells still get
             // their own mutation records.
-            if (node instanceof HTMLTableRowElement && node.matches(".leaderboard-search-results > tr[data-ranked-stripe]")) continue;
+            if (node instanceof HTMLTableRowElement && node.matches(".leaderboard-search-results > tr[data-athlete-name]")) continue;
             if (node instanceof HTMLTableCellElement && node.closest("#athleteLeaderboard")) {
                 returnedCells ??= new Set(records.flatMap(({ target, removedNodes }) =>
-                    target instanceof HTMLTableRowElement && target.hasAttribute("data-ranked-stripe") ? [...removedNodes] : []));
+                    target instanceof HTMLTableRowElement && target.hasAttribute("data-athlete-name") ? [...removedNodes] : []));
                 if (returnedCells.has(node)) continue;
             }
             if (node instanceof HTMLStyleElement || node instanceof HTMLLinkElement) {

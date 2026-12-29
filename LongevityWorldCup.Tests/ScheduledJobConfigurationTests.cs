@@ -60,6 +60,10 @@ public sealed class ScheduledJobConfigurationTests
             Assert.Equal(0, trigger.RepeatCount);
         }
 
+        var media = Assert.IsAssignableFrom<ISimpleTrigger>(await scheduler.GetTrigger(new TriggerKey("AthleteMediaAnnouncementTrigger")));
+        Assert.Equal(new JobKey(nameof(AthleteMediaAnnouncementJob)), media.JobKey);
+        Assert.Equal(TimeSpan.FromMinutes(15), media.RepeatInterval);
+        Assert.Equal(-1, media.RepeatCount);
         var announcements = Assert.IsAssignableFrom<ISimpleTrigger>(await scheduler.GetTrigger(new TriggerKey("CrowdAgeAnnouncementTrigger")));
         Assert.Equal(new JobKey("CrowdAgeAnnouncementJob"), announcements.JobKey);
         Assert.Equal(TimeSpan.FromMinutes(1), announcements.RepeatInterval);

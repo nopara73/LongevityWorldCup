@@ -144,6 +144,37 @@ public sealed class InternalToolsDashboardBrowserTests(
         await Assertions.Expect(page.Locator("#eventContentPreview")).ToHaveTextAsync("Thanks Ben");
     }
 
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1440)]
+    public async Task Designer_MentionKeepsTheDraftLineAboveTheKeyboard(int width)
+    {
+        await using var context = await NewContextAsync(width, ColorScheme.Dark);
+        var page = await context.NewPageAsync();
+        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            Json = Enumerable.Range(1, 8).Select(i => new { AthleteSlug = $"team-{i}", Name = $"Athlete {i}" })
+        }));
+        await page.GotoAsync(Designer);
+        var editor = page.Locator("#contentInput");
+        await editor.FillAsync("Hello [mention](");
+        var last = page.Locator("#mentionSuggestions .mention-option").Last;
+        await last.WaitForAsync();
+        await editor.PressAsync("ArrowUp");
+        await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 310);
+        await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 228, 70);
+        await Assertions.Expect(editor).ToBeFocusedAsync();
+        await Assertions.Expect(editor).ToHaveValueAsync("Hello [mention](");
+        foreach (var item in new[] { editor, last })
+            Assert.True(await item.EvaluateAsync<bool>("""
+                e => {
+                    const box = e.getBoundingClientRect();
+                    return box.top >= visualViewport.offsetTop - 1
+                        && box.bottom <= visualViewport.offsetTop + visualViewport.height + 1;
+                }
+                """), $"Keyboard covers {item}");
+    }
+
     [Fact]
     public async Task Designer_MentionKeyboardSelectionLetsYouContinueWritingAndTabAway()
     {
@@ -184,6 +215,15 @@ public sealed class InternalToolsDashboardBrowserTests(
         await Assertions.Expect(editor).Not.ToBeFocusedAsync();
         await Assertions.Expect(editor).ToHaveValueAsync("Welcome [mention](team-ben)!");
         await Assertions.Expect(page.Locator("#eventContentPreview")).ToHaveTextAsync("Welcome Ben!");
+
+        // Insert a typed mention before the existing one without borrowing its closing parenthesis.
+        await editor.FocusAsync();
+        await editor.EvaluateAsync("field => field.setSelectionRange(8, 8)");
+        await page.Keyboard.TypeAsync("[mention](team-a");
+        await editor.PressAsync("Tab");
+        await page.Keyboard.TypeAsync(" and ");
+        Assert.Equal("Welcome [mention](team-ada) and [mention](team-ben)!", await editor.InputValueAsync());
+        await Assertions.Expect(page.Locator("#eventContentPreview")).ToHaveTextAsync("Welcome Ada and Ben!");
     }
 
     [Theory]

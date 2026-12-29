@@ -133,6 +133,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddRateLimiter(options =>
             {
                 options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+                SubmissionLimits.Register(options);
                 options.AddPolicy(WebPushTransport.RateLimitPolicy, context =>
                     !HttpMethods.IsPost(context.Request.Method) ? RateLimitPartition.GetNoLimiter("web-push-read") :
                     RateLimitPartition.GetFixedWindowLimiter(ClientIdentifier.From(context), _ => new FixedWindowRateLimiterOptions
@@ -454,6 +455,7 @@ namespace LongevityWorldCup.Website
 
             // Keep limiter rejections outside status-code re-execution so a
             // deliberate 429 cannot be transformed into the static 404 flow.
+            app.UseMiddleware<SubmissionLimits>();
             app.UseRateLimiter();
             app.UseWorldCupPlugin();
 

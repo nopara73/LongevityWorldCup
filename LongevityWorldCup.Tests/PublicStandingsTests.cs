@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -96,6 +97,7 @@ public sealed class PublicStandingsHttpTests(TestWebApplicationFactory factory)
         Assert.True(response.Headers.CacheControl?.Public);
         Assert.True(response.Headers.ETag?.IsWeak);
         var body = await response.Content.ReadAsStringAsync();
+        Assert.Equal(PublicGetCacheHeaders.BuildWeakContentETag(body), response.Headers.ETag!.ToString());
         var rows = JsonNode.Parse(body)!.AsArray();
         Assert.Equal(8, rows.Count);
         var source = factory.Services.GetRequiredService<IAthleteSnapshotProvider>();

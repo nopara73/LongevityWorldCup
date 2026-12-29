@@ -124,6 +124,7 @@ body.censor-dragging .censor-symbol svg { animation: censor-bob 700ms var(--lwc-
 #surface {
     border-top: 1px solid var(--lwc-border); display: flex; flex-direction: column; min-width: 0;
     height: clamp(420px, 100dvh - 12.75rem, 1400px);
+    max-height: calc(100dvh - 16px);
 }
 #surface.cropping rect[data-area] { fill: var(--lwc-accent); fill-opacity: .22; }
 #caption {
@@ -153,6 +154,7 @@ aside li::before {
 }
 
 /* ===== Review dialog ===== */
+html:has(> body > dialog[open]) { overflow: hidden; }
 dialog { width: min(96vw, 880px); max-width: none; max-height: min(92dvh, 980px); padding: 0; overflow: hidden; }
 dialog[open] {
     display: grid; grid-template-columns: minmax(0, 1fr);
@@ -218,7 +220,7 @@ dialog footer > * { text-align: center; overflow-wrap: anywhere; }
 }
 @media (max-height: 680px) {
     dialog { max-height: 100dvh; }
-    .censor-dialog-head { padding: 10px 12px; }
+    .censor-dialog-head { padding: 8px; }
     #notice { line-height: 1.25; }
     .preview { padding: 8px; }
     dialog footer { padding: 8px 12px max(8px, env(safe-area-inset-bottom)); }
@@ -226,10 +228,11 @@ dialog footer > * { text-align: center; overflow-wrap: anywhere; }
 }
 @media (min-width: 560px) and (max-height: 500px) {
     dialog[open] {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        /* Give enlarged instructions room to wrap beside the page. */
+        grid-template-columns: max(50%, min(14rem, 74%)) minmax(0, 1fr);
         grid-template-rows: minmax(0, 1fr) auto;
     }
-    .censor-dialog-head { align-content: safe center; padding: 16px; border-bottom: 0; }
+    .censor-dialog-head { align-content: safe center; padding: 12px; border-bottom: 0; }
     .preview { grid-area: 1 / 2 / 3 / 3; border-left: 1px solid var(--lwc-border); }
 }
 

@@ -395,11 +395,6 @@ body[data-convergence-stage] #biomarker-checklist .proof-tracker-group > div {
     min-width: 0;
 }
 
-body[data-convergence-stage] #biomarker-checklist .biomarker-item > span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
 /* ---------- The portrait opens in the banner ---------- */
 
 @media (prefers-reduced-motion: no-preference) {

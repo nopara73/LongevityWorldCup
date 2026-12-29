@@ -1378,30 +1378,15 @@
             return emailInput.validity.valid ? contactEmail : null;
         }
 
-        // The last review's contactEmail can belong to a different athlete or tab.
-        function getAthleteContactEmailStorageKey(athleteName) {
-            const name = typeof athleteName === 'string' ? athleteName.trim() : '';
-            return name ? 'contactEmailFor:' + name : null;
-        }
-
+        // Only a matched application records this address. Older contactEmailFor entries may be public.
         function readStoredAthleteContactEmail(athleteName) {
-            const key = getAthleteContactEmailStorageKey(athleteName);
-            return key ? normalizeContactEmail(getLocalItem(key)) : null;
-        }
-
-        function rememberAthleteContactEmail(athleteName, email) {
-            const key = getAthleteContactEmailStorageKey(athleteName);
-            const contactEmail = normalizeContactEmail(email);
-            if (key && contactEmail) {
-                setLocalItem(key, contactEmail);
-            }
+            const name = typeof athleteName === 'string' ? athleteName.trim() : '';
+            return name ? normalizeContactEmail(getLocalItem('accountEmailFor:' + name)) : null;
         }
 
         function readEditProfileContactEmail() {
             return normalizeContactEmail(athlete && athlete.AccountEmail)
                 || normalizeContactEmail(originalAthlete && originalAthlete.AccountEmail)
-                || normalizeContactEmail(athlete && athlete.MediaContact)
-                || normalizeContactEmail(originalAthlete && originalAthlete.MediaContact)
                 || readStoredAthleteContactEmail(originalAthlete && originalAthlete.Name)
                 || readStoredAthleteContactEmail(athlete && athlete.Name);
         }
@@ -1524,9 +1509,6 @@
             const reviewContactEmail = normalizeContactEmail(submissionContext.accountEmail);
             setSessionItem('reviewSubmission', JSON.stringify({ kind: 'edit', id: submissionContext.submissionId }));
             if (reviewContactEmail) {
-                if (submissionContext.applicantName) {
-                    rememberAthleteContactEmail(submissionContext.applicantName, reviewContactEmail);
-                }
                 setSessionItem('contactEmail', reviewContactEmail);
                 setLocalItem('contactEmail', reviewContactEmail);
             } else {

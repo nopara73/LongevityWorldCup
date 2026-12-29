@@ -506,6 +506,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
 
         // Back from proofs returns to the result it left; the result's Back leads to the dashboard.
         await page.GetByRole(AriaRole.Button, new() { Name = "Back", Exact = true }).ClickAsync();
+        await WaitForEntryAsync(page);
         await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Back", Exact = true }).ClickAsync();
         await page.Locator($"[data-dashboard-destination='/{otherClock}-age']").ClickAsync();

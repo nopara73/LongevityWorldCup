@@ -50,8 +50,9 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
                 const tab = box('label[for="view-ultimate"]');
                 if (Math.abs(tab.bottom - box('.view-switcher-chips').bottom) > 1)
                     issues.push('ranking tab is off the band edge');
+                const search = box('#athleteSearch');
+                if ((search.top < tab.bottom) !== (innerWidth >= 1024)) issues.push('search is on the wrong row');
                 if (innerWidth >= 1024) {
-                    const search = box('#athleteSearch');
                     const filters = box('.leaderboard-controls .sidebar-toggle');
                     for (const tool of [box('.leaderboard-group-switcher .view-badge'), box('#leaderboardOrderToggle'), filters, search]) {
                         if (tool.height < 44) issues.push('toolbar target below 44px');
@@ -60,7 +61,8 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
                     const bar = document.querySelector('.leaderboard-toolbar');
                     const end = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
                     if (Math.abs(filters.right - end) > 1) issues.push('filters are off the toolbar edge');
-                    if ((search.top < tab.bottom) !== (innerWidth > 1100)) issues.push('search is on the wrong row');
+                    if (search.width < 192 || search.left - box('.leaderboard-view-switcher').right < 12)
+                        issues.push('search is squeezed against the ranking labels');
                 }
                 return issues;
             }
@@ -673,9 +675,20 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         var tint = await silver.EvaluateAsync<string>("row => getComputedStyle(row).backgroundImage");
         Assert.StartsWith("linear-gradient(", tint);
 
+        // The medal follows the athlete, the stripe follows the visible row.
+        const string background = "row => getComputedStyle(row).backgroundColor";
+        var first = await page.Locator("#rank-1").EvaluateAsync<string>(background);
+        var second = await silver.EvaluateAsync<string>(background);
+        Assert.NotEqual(first, second);
+        await search.FillAsync(await silver.Locator(".athlete-name").InnerTextAsync());
+        await Assertions.Expect(page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible").First).ToHaveIdAsync("rank-2");
+        await Assertions.Expect(silver).ToHaveCSSAsync("background-color", first);
+        await Assertions.Expect(silver).ToHaveCSSAsync("background-image", tint);
+
         await search.FillAsync("zzzz-no-athlete");
         await Assertions.Expect(page.Locator(".no-results")).ToBeVisibleAsync();
         await search.FillAsync("");
+        await Assertions.Expect(silver).ToHaveCSSAsync("background-color", second);
         await Assertions.Expect(silver).ToHaveCSSAsync("background-image", tint);
     }
 

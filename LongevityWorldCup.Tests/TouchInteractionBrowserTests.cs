@@ -181,7 +181,6 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
 
                 const source = document.querySelector('tr');
                 const result = source.cloneNode(false);
-                result.dataset.rankedStripe = 'odd';
                 result.append(...source.cells);
                 document.querySelector('.leaderboard-search-results').append(result);
                 await paint();

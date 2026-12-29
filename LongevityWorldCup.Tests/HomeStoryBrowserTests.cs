@@ -216,6 +216,14 @@ public sealed class HomeStoryBrowserTests(
             """);
         var gap = width <= 768 ? 16 : 24;
         Assert.Equal(visits >= 3 ? "repeat" : "default", await page.Locator("main").GetAttributeAsync("data-homepage-visit-layout"));
+        var shortcut = page.Locator("header[role=banner]").GetByRole(AriaRole.Link, new() { Name = "Leaderboard", Exact = true });
+        if (visits >= 3 && width <= 991)
+        {
+            await Assertions.Expect(shortcut).ToBeInViewportAsync();
+            await Assertions.Expect(shortcut).ToHaveAttributeAsync("href", "/leaderboard");
+        }
+        else
+            await Assertions.Expect(shortcut).ToHaveCountAsync(0);
         Assert.InRange(gaps[0], gap - 1, gap + 1);
         Assert.InRange(gaps[1], gap * 2 - 1, gap * 2 + 1);
         Assert.Equal(0d, gaps[2]);

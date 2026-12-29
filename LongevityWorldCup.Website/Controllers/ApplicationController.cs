@@ -1,6 +1,8 @@
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Middleware;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http.Timeouts;
+using Microsoft.AspNetCore.RateLimiting;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.AspNetCore.Mvc;
@@ -98,6 +100,7 @@ namespace LongevityWorldCup.Website.Controllers
         private const decimal MightyKlausDiscountPercent = DiscountCodes.MightyKlausPercent;
 
         [HttpPost("application")]
+        [EnableRateLimiting(SubmissionLimits.AthleteSubmission)]
         [RequestSizeLimit(Middleware.ApplicationUploadLimitMiddleware.MaxBodyBytes)]
         [RequestTimeout(PublicRequestTimeoutPolicies.ApplicationSubmission)]
         public async Task<IActionResult> Application([FromBody] ApplicantData applicantData, CancellationToken ct)
@@ -387,11 +390,6 @@ namespace LongevityWorldCup.Website.Controllers
                 }
 
                 var expectedAthleteSlug = existingAthlete?.Slug ?? BuildExpectedAthleteSlug(folderKey);
-                if (kind != SubmissionKind.Application && string.IsNullOrWhiteSpace(accountEmail))
-                {
-                    accountEmail = ResolveExistingAthleteContactEmail(existingAthleteFields);
-                }
-
                 applicantData.FreePass = NormalizeFreePassValue(applicantData.FreePass);
                 applicantData.Discount = NormalizeDiscountValue(applicantData.Discount)
                     ?? NormalizeDiscountValue(applicantData.PaymentOffer?.DiscountCode);
@@ -466,8 +464,7 @@ namespace LongevityWorldCup.Website.Controllers
                     submissionLease.Complete(response, confirmation);
                     acceptedResponse = response;
 
-                    // A returning athlete may use a remembered address or a public
-                    // media contact for receipts. Preserve their newsletter preference.
+                    // Returning athletes keep their existing newsletter preference.
                     if (kind == SubmissionKind.Application && accountEmail is not null)
                         await SubscribeApplicantAsync(accountEmail, ct).ConfigureAwait(false);
                 }
@@ -552,7 +549,7 @@ namespace LongevityWorldCup.Website.Controllers
                     if (!string.IsNullOrWhiteSpace(applicantData.ProfilePic) && !hasSubmittedProfileImage
                         && (kind != SubmissionKind.EditRequest || applicantData.ProfilePic.AsSpan().TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
                     {
-                        _logger.LogError(
+                        _logger.LogWarning(
                             "Application submission rejected because profile image was present but was not image data. SubmissionId={SubmissionId} SubmissionKind={SubmissionKind} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
                             diagnosticId,
                             submissionKind,
@@ -565,7 +562,7 @@ namespace LongevityWorldCup.Website.Controllers
                         var parsedProfile = ApplicationImages.Decode(applicantData.ProfilePic);
                         if (parsedProfile is null)
                         {
-                            _logger.LogError(
+                            _logger.LogWarning(
                                 "Application submission rejected because profile image could not be parsed. SubmissionId={SubmissionId} ProfilePicDataUrlLength={ProfilePicDataUrlLength}",
                                 diagnosticId,
                                 profilePicLength);
@@ -574,7 +571,7 @@ namespace LongevityWorldCup.Website.Controllers
 
                         var profileImage = _images.OptimizeProfile(parsedProfile, diagnosticId);
                         if (profileImage is null)
-                            return await ProfileBadRequestWithStatsAsync("profile_image_processing_failed", "The profile image could not be processed. Please upload a smaller image and try again.").ConfigureAwait(false);
+                            return await ProfileBadRequestWithStatsAsync("profile_image_processing_failed", "The profile image could not be processed. Please try another photo.").ConfigureAwait(false);
 
                         // Match the published portrait after optimization, including on a recovered receipt.
                         if (kind == SubmissionKind.Application)
@@ -590,7 +587,7 @@ namespace LongevityWorldCup.Website.Controllers
                             var parsedProof = ApplicationImages.Decode(b64);
                             if (parsedProof is null)
                             {
-                                _logger.LogError(
+                                _logger.LogWarning(
                                     "Application submission rejected because proof image could not be parsed. SubmissionId={SubmissionId} ProofIndex={ProofIndex} ProofDataUrlLength={ProofDataUrlLength}",
                                     diagnosticId,
                                     idx,
@@ -600,7 +597,7 @@ namespace LongevityWorldCup.Website.Controllers
 
                             var proofImage = _images.OptimizeProof(parsedProof, diagnosticId, idx);
                             if (proofImage is null)
-                                return await ProofBadRequestWithStatsAsync("proof_processing_failed", $"Proof image {idx} could not be processed. Please upload a smaller image or PDF page and try again.", idx).ConfigureAwait(false);
+                                return await ProofBadRequestWithStatsAsync("proof_processing_failed", $"Proof image {idx} could not be processed. Please try another image or PDF page.", idx).ConfigureAwait(false);
 
                             await proofImage.WriteAsync(archive, $"proof_{idx}", ct);
                             idx++;
@@ -1562,11 +1559,6 @@ namespace LongevityWorldCup.Website.Controllers
                 _logger.LogWarning("Failed to subscribe applicant email to the newsletter. ExceptionType={ExceptionType}", ex.GetType().Name);
             }
         }
-
-        private static string? ResolveExistingAthleteContactEmail(IReadOnlyDictionary<string, string?> existingFields)
-            => existingFields.TryGetValue("MediaContact", out var mediaContact)
-                ? NormalizeOptionalAccountEmail(mediaContact)
-                : null;
 
         private static DateOfBirthData? TryReadExistingAthleteDateOfBirth(
             IReadOnlyDictionary<string, string?> existingFields)

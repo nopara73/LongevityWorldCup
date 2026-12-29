@@ -30,12 +30,10 @@ public partial class AthleteDataService
         _reloadLock.Wait();
         try
         {
-            if (!TryGetProfileImageIdentity(athleteSlug, out var canonicalAthleteSlug, out var currentProfileImageId) ||
-                !string.Equals(currentProfileImageId, profileImageId, StringComparison.Ordinal))
-            {
+            if (CurrentPortrait(athleteSlug) is not { } portrait || portrait.ImageId != profileImageId)
                 return GuessOutcome.ProfileChanged;
-            }
 
+            var canonicalAthleteSlug = portrait.Slug;
             var now = _clock.GetUtcNow().UtcDateTime;
             // Snapshot the field before entering SQLite. The 100th vote can qualify the subject.
             var field = GetCrowdAgeRankCandidates(now, includeSlug: canonicalAthleteSlug);
@@ -50,7 +48,7 @@ public partial class AthleteDataService
                 using var reservation = reserve?.Invoke();
                 if (reserve is not null && reservation is null) return new GuessResult(GuessOutcome.RateLimited);
 
-                var vote = AppendAgeGuess(sqlite, transaction, canonicalAthleteSlug, currentProfileImageId, ageGuess, now);
+                var vote = AppendAgeGuess(sqlite, transaction, canonicalAthleteSlug, profileImageId, ageGuess, now);
                 if (vote is null) return new GuessResult(GuessOutcome.ProfileChanged);
                 var (priorMedian, median, count) = vote.Value;
                 var subject = field.FindIndex(candidate => candidate.Slug == canonicalAthleteSlug);
@@ -193,15 +191,7 @@ public partial class AthleteDataService
     /// Returns (Median, Count) for guesses tied to the athlete's current profile image.
     /// </summary>
     public (double Median, int Count) GetCrowdStats(string athleteSlug)
-    {
-        if (!TryGetProfileImageIdentity(
-                athleteSlug,
-                out var canonicalAthleteSlug,
-                out var currentProfileImageId))
-            return (0, 0);
-
-        return ReadCrowdStats(canonicalAthleteSlug, currentProfileImageId) ?? default;
-    }
+        => CurrentPortrait(athleteSlug) is { } portrait ? ReadCrowdStats(portrait) ?? default : default;
 
     public bool TryGetCrowdStatsForProfileImage(
         string athleteSlug,
@@ -209,20 +199,15 @@ public partial class AthleteDataService
         out (double Median, int Count) stats)
     {
         using var operation = _reloadOperations.Enter();
-        stats = (0, 0);
+        stats = default;
         _reloadLock.Wait();
         try
         {
-            if (!TryGetProfileImageIdentity(
-                    athleteSlug,
-                    out var canonicalAthleteSlug,
-                    out var currentProfileImageId) ||
-                !string.Equals(currentProfileImageId, expectedProfileImageId, StringComparison.Ordinal))
-            {
+            if (CurrentPortrait(athleteSlug) is not { } portrait ||
+                portrait.ImageId != expectedProfileImageId ||
+                ReadCrowdStats(portrait) is not { } current)
                 return false;
-            }
 
-            if (ReadCrowdStats(canonicalAthleteSlug, currentProfileImageId) is not { } current) return false;
             stats = current;
             return true;
         }
@@ -232,46 +217,56 @@ public partial class AthleteDataService
         }
     }
 
-    private (double Median, int Count)? ReadCrowdStats(string slug, string imageId)
+    private (double Median, int Count)? ReadCrowdStats(CrowdPortrait portrait)
     {
-        // Recheck the same marker on every response, including replays.
+        // Check the portrait even when the revision matches. An image marker
+        // can change independently. Only transfer the history for a stale roster.
         var history = _db.Run(sqlite =>
         {
             using var command = sqlite.CreateCommand();
-            command.CommandText = $"SELECT AgeGuesses FROM Athletes WHERE Key=@slug AND {CrowdAgeProfileImageIdColumn}=@imageId";
-            command.Parameters.AddWithValue("@slug", slug);
-            command.Parameters.AddWithValue("@imageId", imageId);
-            return command.ExecuteScalar() as string;
+            command.CommandText = $"""
+                SELECT CASE WHEN (SELECT Revision FROM RosterRevision WHERE Id = 1) = @revision
+                            THEN NULL ELSE AgeGuesses END
+                FROM Athletes WHERE Key = @slug AND {CrowdAgeProfileImageIdColumn} = @imageId;
+                """;
+            command.Parameters.AddWithValue("@slug", portrait.Slug);
+            command.Parameters.AddWithValue("@imageId", portrait.ImageId);
+            command.Parameters.AddWithValue("@revision", (object?)portrait.Revision ?? DBNull.Value);
+            return command.ExecuteScalar();
         });
-        return history is null ? null : CalculateCrowdStats(history, imageId);
+        return history switch
+        {
+            DBNull => (portrait.Median, portrait.Count),
+            string json => CalculateCrowdStats(json, portrait.ImageId),
+            _ => null // No matching portrait.
+        };
     }
 
     public bool TryGetProfileImageId(string athleteSlug, out string profileImageId)
-        => TryGetProfileImageIdentity(athleteSlug, out _, out profileImageId);
-
-    private bool TryGetProfileImageIdentity(
-        string athleteSlug,
-        out string canonicalAthleteSlug,
-        out string profileImageId)
     {
-        canonicalAthleteSlug = "";
-        profileImageId = "";
+        profileImageId = CurrentPortrait(athleteSlug)?.ImageId ?? "";
+        return profileImageId.Length > 0;
+    }
+
+    private readonly record struct CrowdPortrait(string Slug, string ImageId, long? Revision, double Median, int Count);
+
+    private CrowdPortrait? CurrentPortrait(string athleteSlug)
+    {
         lock (_athletesJsonLock)
         {
             var athlete = FindAthleteBySlugLocked(athleteSlug);
-            if (athlete?[ProfileImageIdProperty] is not JsonValue imageIdValue ||
-                !imageIdValue.TryGetValue<string>(out var imageId) ||
+            var slug = athlete?["AthleteSlug"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(slug) ||
+                athlete?[ProfileImageIdProperty] is not JsonValue id || !id.TryGetValue<string>(out var imageId) ||
                 string.IsNullOrWhiteSpace(imageId))
-            {
-                return false;
-            }
+                return null;
 
-            canonicalAthleteSlug = athlete["AthleteSlug"]?.GetValue<string>() ?? "";
-            if (string.IsNullOrWhiteSpace(canonicalAthleteSlug))
-                return false;
+            if (_lastRosterRead is { } known &&
+                athlete["CrowdAge"] is JsonValue age && age.TryGetValue<double>(out var median) &&
+                athlete["CrowdCount"] is JsonValue votes && votes.TryGetValue<int>(out var count))
+                return new CrowdPortrait(slug, imageId, known.Revision, median, count);
 
-            profileImageId = imageId;
-            return true;
+            return new CrowdPortrait(slug, imageId, null, 0, 0);
         }
     }
 

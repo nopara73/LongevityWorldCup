@@ -216,9 +216,10 @@ public sealed class FlagFieldBrowserTests(
         var still = await page.EvaluateAsync<bool>("""
             () => {
                 const row = document.querySelector('#flag-autocomplete-list [aria-selected=true]');
-                return ['.lwc-flag-glider', '.lwc-flag-tile', '.lwc-flag-share'].every(selector =>
+                return ['.autocomplete-item', '.lwc-flag-tile', '.lwc-flag-share'].every(selector =>
                     [...document.querySelectorAll('#flag-autocomplete-list ' + selector)]
                         .every(el => getComputedStyle(el).transitionDuration.split(',').every(t => parseFloat(t) === 0)))
+                    && getComputedStyle(row).boxShadow !== 'none'
                     && getComputedStyle(row.querySelector('.lwc-flag-tile')).transform === 'none';
             }
             """);
