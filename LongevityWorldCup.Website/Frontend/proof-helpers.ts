@@ -285,6 +285,8 @@ function trackProofFileRejected(
 }
 
 const proofReviews = new WeakMap<HTMLElement, ProofReview>();
+// The review that shows each page list, so the page keeps its layout while seats remain.
+const proofReviewsByPages = new WeakMap<readonly string[], ProofReview>();
 const proofProcessingButtons = new WeakSet<HTMLButtonElement>();
 const proofStepIsActive = new WeakMap<HTMLButtonElement, () => boolean>();
 const maxProofImages = 37;
@@ -1804,7 +1806,25 @@ interface ProofTile {
     title: HTMLElement;
     remove: HTMLButtonElement;
     move: HTMLButtonElement;
+    // When the page last came back from its seat.
+    returned?: number;
 }
+
+// A removed page leaves an empty seat in its place in the grid until pages are
+// added or the step is entered again. The page itself lives only here, in this
+// tab's memory: it has already left the submission, the draft and a reload.
+interface ProofSeat {
+    tile: ProofTile;
+    page: ProofEditPage | undefined;
+    element: HTMLElement;
+    button: HTMLButtonElement;
+    at: number;
+}
+
+// A second press of the same quick gesture, a double click or Enter twice,
+// lands on the seat. It must neither remove the next page nor bring this one back.
+const proofSeatSettle = 500;
+const proofUndoIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12"/></svg>';
 
 interface ProofPageDrag {
     card: HTMLElement;
@@ -1831,6 +1851,7 @@ class ProofReview {
     private position = document.createElement('span');
     private grid = document.createElement('div');
     private tiles: ProofTile[] = [];
+    private seats: ProofSeat[] = [];
     private trackerItems: HTMLFieldSetElement | null;
     readonly labels = new Map<string, string>();
     private notice = '';
@@ -1874,6 +1895,7 @@ class ProofReview {
         this.replaceSources = replaceSources;
         this.editingPending = editingPending;
         this.maskDraft = maskDraft;
+        proofReviewsByPages.set(images, this);
         this.editPages = proofEdits.get(images) || new Map();
         proofEdits.set(images, this.editPages);
         images.forEach(image => this.shown.add(image));
@@ -1886,6 +1908,39 @@ class ProofReview {
         this.head.append(this.heading, this.position);
         container.classList.add('proof-review-panel');
         container.replaceChildren(this.head, this.grid);
+        document.addEventListener('keydown', this.undoKey);
+    }
+
+    // Ctrl+Z brings back the latest removed page while focus is in the proof
+    // section. A text field and the page editor keep their own undo.
+    private undoKey = (event: KeyboardEvent): void => {
+        if (!this.seats.length || event.defaultPrevented || event.isComposing || this.progress || this.container.hidden) return;
+        if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return;
+        const active = document.activeElement ?? document.body;
+        if (document.querySelector(':modal')) return;
+        let section: Element | null = this.container;
+        while (section && !section.contains(this.uploadButton)) section = section.parentElement;
+        if ((active !== document.body && !section?.contains(active)) || active.closest('textarea, select, [contenteditable]:not([contenteditable="false"]), '
+            + 'input:not([type="checkbox"], [type="radio"], [type="button"], [type="file"])')) return;
+        event.preventDefault();
+        this.restore(this.seats[this.seats.length - 1]!);
+    };
+
+    get hasSeats(): boolean {
+        return this.seats.length > 0;
+    }
+
+    // Re-entering the step, or adding pages, closes every seat in one move.
+    closeSeats(animate: boolean): void {
+        if (!this.seats.length) return;
+        const motion = animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const before = motion ? this.tiles.map(({ card }) => ({ card, x: card.offsetLeft, y: card.offsetTop })) : [];
+        for (const { element } of this.seats.splice(0)) element.remove();
+        this.render();
+        for (const { card, x, y } of before) {
+            const dx = x - card.offsetLeft, dy = y - card.offsetTop;
+            if (dx || dy) card.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        }
     }
 
     revealPastedPage(): void {
@@ -1897,6 +1952,8 @@ class ProofReview {
     setProgress(progress: { label: string; completed: number; total: number } | null): void {
         // A paste can start while a pointer is still down.
         if (progress) this.finishDrag();
+        // New pages join the end, so the seats left by removed pages close first.
+        if (progress && !this.progress) this.closeSeats(true);
         this.progress = progress;
         // Pages lay out for preparing files too, so the first page lands without a second layout.
         document.body?.classList.toggle('proof-upload-preparing', Boolean(progress));
@@ -1917,7 +1974,8 @@ class ProofReview {
             window.removeEventListener('beforeunload', this.warnBeforeLeaving);
         }
         const pending = this.pendingPages();
-        this.container.hidden = !this.images.length && !this.progress && !this.notice && !pending.length;
+        // With every page removed, the seats still offer the way back.
+        this.container.hidden = !this.images.length && !this.progress && !this.notice && !pending.length && !this.seats.length;
         const count = `${this.images.length} proof ${this.images.length === 1 ? 'page' : 'pages'}`;
         if (this.heading.textContent !== count) this.heading.textContent = count;
         this.renderPages(pending.length > 0);
@@ -1967,13 +2025,12 @@ class ProofReview {
             const elapsed = this.shown.has(source) ? 0 : arriving++ * 70;
             return this.createTile(source, elapsed);
         });
+        this.layout();
         previous.forEach(tile => tile.card.remove());
 
         const singlePage = this.images.length < 2;
         const busy = preparing || savingEdits;
         this.tiles.forEach((tile, index) => {
-            const next = this.grid.children[index];
-            if (next !== tile.card) this.grid.insertBefore(tile.card, next ?? null);
             this.numberTile(tile, index);
             if (tile.move.hidden !== singlePage) tile.move.hidden = singlePage;
             if (tile.move.disabled !== busy) tile.move.disabled = busy;
@@ -1982,7 +2039,7 @@ class ProofReview {
         this.updateInspectability();
 
         const pending = this.progress ? Math.max(1, this.progress.total - Math.floor(this.progress.completed)) : 0;
-        const slots = this.images.length + Math.min(pending, Math.max(0, maxProofImages - this.images.length));
+        const slots = this.images.length + this.seats.length + Math.min(pending, Math.max(0, maxProofImages - this.images.length));
         while (this.grid.children.length > slots) this.grid.lastElementChild!.remove();
         while (this.grid.children.length < slots) {
             const placeholder = document.createElement('div');
@@ -1991,6 +2048,51 @@ class ProofReview {
             placeholder.innerHTML = '<span class="proof-page-pending-sheet"><i class="fas fa-file-medical"></i></span><span class="proof-page-pending-line"></span><span class="proof-page-pending-line"></span>';
             this.grid.appendChild(placeholder);
         }
+    }
+
+    // Pages fill the grid's places in order. A seat keeps its place, so the
+    // pages around it never slide under a pointer. The card that holds focus or
+    // a drag never leaves the DOM; everything else is placed around it.
+    private layout(pinned?: Element | null): void {
+        const seats = new Set<Element>(this.seats.map(seat => seat.element));
+        const desired: Element[] = [];
+        let next = 0;
+        for (const child of Array.from(this.grid.children)) {
+            if (seats.has(child)) desired.push(child);
+            else if (child.classList.contains('proof-page-card') && next < this.tiles.length) desired.push(this.tiles[next++]!.card);
+        }
+        while (next < this.tiles.length) desired.push(this.tiles[next++]!.card);
+        pinned ??= this.drag?.card ?? (this.grid.contains(document.activeElement) ? document.activeElement!.closest('.proof-page-card') : null);
+        const at = pinned ? desired.indexOf(pinned) : -1;
+        if (at < 0) {
+            desired.forEach((node, i) => { if (this.grid.children[i] !== node) this.grid.insertBefore(node, this.grid.children[i] ?? null); });
+        } else {
+            for (let i = at - 1; i >= 0; i--) if (desired[i]!.nextElementSibling !== desired[i + 1]) this.grid.insertBefore(desired[i]!, desired[i + 1]!);
+            for (let i = at + 1; i < desired.length; i++) {
+                const after = desired[i - 1]!.nextElementSibling;
+                if (after !== desired[i]) this.grid.insertBefore(desired[i]!, after);
+            }
+        }
+        // A seat is named for the place it would return to, and stands as
+        // tall as the pages beside it.
+        const height = this.tiles[0]?.card.offsetHeight;
+        for (const seat of this.seats) {
+            const name = `Restore proof page ${this.seatIndex(seat) + 1}`;
+            if (seat.button.getAttribute('aria-label') !== name) {
+                seat.button.setAttribute('aria-label', name);
+                seat.button.title = name;
+            }
+            if (height) seat.element.style.minHeight = `${height}px`;
+        }
+    }
+
+    private seatIndex(seat: ProofSeat): number {
+        let index = 0;
+        for (const child of Array.from(this.grid.children)) {
+            if (child === seat.element) break;
+            if (child.classList.contains('proof-page-card')) index++;
+        }
+        return index;
     }
 
     private numberTile(tile: ProofTile, index: number): void {
@@ -2038,6 +2140,8 @@ class ProofReview {
             }
         }
         const preview = this.button('', 'proof-page-preview', () => {
+            // The page just came back under this press's twin.
+            if (performance.now() - (tile.returned ?? -Infinity) < proofSeatSettle) return;
             this.finishDrag();
             if (this.progress) {
                 const images = this.tiles.filter(tile => !tile.preview.disabled).map(tile => tile.image);
@@ -2082,12 +2186,12 @@ class ProofReview {
         });
         caption.append(title, label, move);
         const remove = this.button('Remove', 'proof-page-remove', () => {
-            if (!card.isConnected || this.progress) return;
+            if (!card.isConnected || this.progress || !this.tiles.includes(tile)) return;
             this.finishDrag();
             const bounds = image.getBoundingClientRect();
             // Submission state and validation change in this click, before any
-            // animation. Only an inert copy of the sheet remains on screen.
-            this.removePage(source, this.tiles.findIndex(tile => tile.card === card));
+            // animation. Only an inert copy of the sheet leaves the seat.
+            this.removePage(tile);
             if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof card.animate !== 'function') return;
             const sheet = document.createElement('img');
             sheet.src = source;
@@ -2111,7 +2215,8 @@ class ProofReview {
         card.addEventListener('focusin', () => revealProofPage(document.activeElement));
         // Remove sits over the page, so it is read and tabbed to before the caption's grip.
         card.append(preview, remove, caption);
-        return { source, card, preview, image, title, remove, move };
+        const tile: ProofTile = { source, card, preview, image, title, remove, move };
+        return tile;
     }
 
     // Pages are submitted in this order, so a retaken page can go back where
@@ -2123,16 +2228,14 @@ class ProofReview {
         const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const before = animate ? neighbours.map(({ card }) => ({ card, x: card.offsetLeft, y: card.offsetTop })) : [];
 
-        const anchor = to < from ? moved.card.nextSibling : moved.card;
-        for (const { card } of neighbours) {
-            card.classList.remove('is-arriving');
-            this.grid.insertBefore(card, anchor);
-        }
+        for (const { card } of neighbours) card.classList.remove('is-arriving');
         // Move the tile by identity. Two sheets can have identical pixels after masking.
         this.tiles.splice(from, 1);
         this.tiles.splice(to, 0, moved);
         this.images.splice(from, 1);
         this.images.splice(to, 0, moved.source);
+        // Its neighbours step around it, and around any seat, which keeps its place.
+        this.layout(moved.card);
         for (let i = Math.min(from, to); i <= Math.max(from, to); i++) this.numberTile(this.tiles[i]!, i);
 
         const shifts = before.map(({ card, x, y }) => ({ card, dx: x - card.offsetLeft, dy: y - card.offsetTop }));
@@ -2279,19 +2382,66 @@ class ProofReview {
         if (this.tiles[drag.startIndex]?.card !== card) void this.changed();
     }
 
-    private removePage(source: string, index: number): void {
-        if (this.images[index] !== source) index = this.images.indexOf(source);
+    // The page leaves the submission, the draft and a reload at once; only its
+    // card stays, emptied, as the seat that can bring it back.
+    private removePage(tile: ProofTile): void {
+        let index = this.tiles.indexOf(tile);
+        if (this.images[index] !== tile.source) index = this.images.indexOf(tile.source);
         if (index < 0) return;
         this.images.splice(index, 1);
-        this.shown.delete(source);
+        this.tiles.splice(this.tiles.indexOf(tile), 1);
+        this.shown.delete(tile.source);
+        this.notice = '';
+        const { card } = tile;
+        card.classList.remove('is-arriving');
+        const element = document.createElement('div');
+        element.className = 'proof-page-seat';
+        element.style.minHeight = `${card.offsetHeight}px`;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'proof-page-restore';
+        button.innerHTML = proofUndoIcon;
+        const seat: ProofSeat = { tile, page: this.editPages.get(tile.source), element, button, at: performance.now() };
+        button.addEventListener('keydown', preventRepeatedProofAction);
+        button.addEventListener('click', () => {
+            if (performance.now() - seat.at >= proofSeatSettle) this.restore(seat);
+        });
+        // A press on the empty seat keeps focus on its way back.
+        element.addEventListener('mousedown', event => {
+            if (!button.contains(event.target as Node)) event.preventDefault();
+        });
+        element.append(button);
+        card.replaceWith(element);
+        this.seats.push(seat);
+        this.render();
+        this.changed();
+        // Focus stays in the same place, on the way back.
+        button.focus({ preventScroll: true });
+    }
+
+    // The page returns to its seat, with its label and hidden areas.
+    private restore(seat: ProofSeat): void {
+        const at = this.seats.indexOf(seat);
+        if (at < 0 || this.progress) return;
+        this.seats.splice(at, 1);
+        const { tile, button, element } = seat;
+        const focused = button === document.activeElement;
+        // Saved hidden areas replace a page's pixels, even while it waited here.
+        const source = seat.page?.current ?? tile.source;
+        const index = this.seatIndex(seat);
+        element.replaceWith(tile.card);
+        tile.returned = performance.now();
+        this.images.splice(index, 0, source);
+        this.tiles.splice(index, 0, tile);
+        this.shown.add(source);
         this.notice = '';
         this.render();
         this.changed();
-        const next = this.tiles[Math.min(index, this.tiles.length - 1)];
-        const target = next?.remove || this.container.querySelector<HTMLElement>('.proof-save-retry')
-            || this.container.querySelector<HTMLElement>('.proof-review-feedback') || this.uploadButton;
-        // Removing the last tile can move focus a whole row up.
-        target.focus();
+        const back = this.tiles[index];
+        if (back && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof back.card.animate === 'function') {
+            back.card.animate([{ opacity: 0, scale: '0.94' }, { opacity: 1, scale: '1' }], { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        }
+        if (focused) (back?.preview ?? this.uploadButton).focus({ preventScroll: true });
     }
 
     private renderFeedback(pending: ProofEditPage[]): void {
@@ -2685,7 +2835,7 @@ class ProofReview {
             if ((feedbackFocused || focusKind) && document.activeElement === document.body) {
                 const target = focusKind ? this.container.querySelectorAll<HTMLButtonElement>(`.${focusKind}`)[focusIndex]
                     : this.container.querySelector<HTMLButtonElement>('.proof-save-retry');
-                (target || this.tiles[this.viewerIndex]?.preview || this.uploadButton).focus({ preventScroll: this.tiles.length > 0 });
+                (target || this.tiles[this.viewerIndex]?.preview || this.seats.at(-1)?.button || this.uploadButton).focus({ preventScroll: this.tiles.length > 0 });
             }
         });
         return this.saveTask;
@@ -2725,6 +2875,7 @@ window.setupProofUploadHTML = function (
     const existingReview = proofReviews.get(proofImageContainer);
     if (existingReview) {
         proofImageContainer.style.display = 'block';
+        existingReview.closeSeats(false);
         existingReview.render();
         checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer);
         return;
@@ -3403,6 +3554,8 @@ function checkProofImages(
     // every step, but background work only owns Next on the proof step.
     const hasProofs = proofPics.length > 0;
     document.body?.classList.toggle('proof-upload-has-proofs', hasProofs);
+    // With the last page removed, its seat keeps the desk laid out around it.
+    document.body?.classList.toggle('proof-upload-seated', proofReviewsByPages.get(proofPics)?.hasSeats === true);
     if (proofStepIsActive.get(nextButton)?.() === false) return;
     if (!hasProofs) clearProofConfirmations(biomarkerChecklistContainer);
     nextButton.disabled = !hasProofs || proofProcessingButtons.has(nextButton);

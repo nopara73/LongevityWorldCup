@@ -35,7 +35,7 @@
         container: proof-desk / inline-size;
     }
 
-    :root body.play-flow-route:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main {
+    :root body.play-flow-route:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main {
         width: min(100% - 2 * var(--proof-page-gap), var(--desk-width));
     }
 
@@ -209,7 +209,7 @@
     }
 
     /* ===== Docked toolbar (with proofs) ===== */
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-start {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-start {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
         align-items: center;
@@ -221,7 +221,7 @@
         box-shadow: var(--lwc-shadow-sm);
     }
 
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-intro {
         flex-direction: row;
         align-items: center;
         gap: 0.9rem;
@@ -229,41 +229,41 @@
         text-align: left;
     }
 
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-symbol {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-symbol {
         width: 44px;
         height: 44px;
         border-radius: 13px;
         font-size: 1.2rem;
     }
 
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro-copy {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-intro-copy {
         width: auto;
     }
 
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro .proof-upload-copy {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-intro .proof-upload-copy {
         font-size: 0.92rem;
         line-height: 1.4;
     }
 
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro .proof-upload-copy.smaller-text {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-intro .proof-upload-copy.smaller-text {
         margin-top: 0.35rem;
         padding-top: 0;
         border-top: 0;
         font-size: 0.82rem;
     }
 
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-start .options-container.proof-upload-primary-action {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-start .options-container.proof-upload-primary-action {
         width: auto;
         min-width: 15rem;
         padding: 0.85rem 1rem;
     }
 
     /* ===== Workspace ===== */
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-workspace > * {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-workspace > * {
         animation: proof-desk-reveal 360ms var(--lwc-ease-enter, ease-out) both;
     }
 
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-workspace > #biomarker-checklist {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-workspace > #biomarker-checklist {
         animation-delay: 90ms;
     }
 }
@@ -272,7 +272,7 @@
     /* Container rem units also respond to enlarged text. Keep the original
        wrapping workspace and page scroll when two readable columns do not fit. */
     @container proof-desk (min-width: 54rem) {
-        body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-workspace #biomarker-checklist {
+        body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-workspace #biomarker-checklist {
             position: sticky;
             top: calc(var(--site-sticky-height, 0px) + 1rem);
             /* Reserve the action row even before it docks. Otherwise its own
@@ -288,29 +288,29 @@
 }
 
 @container proof-desk (max-width: 48rem) {
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-workspace #biomarker-checklist {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-workspace #biomarker-checklist {
         min-width: 0;
         flex-shrink: 1;
     }
 
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-start {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-start {
         grid-template-columns: 1fr;
     }
 
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-start .options-container.proof-upload-primary-action {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-start .options-container.proof-upload-primary-action {
         width: auto;
         min-width: 0;
         margin: 0;
         padding: 0 min(1rem, 16px) 1rem;
     }
 
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-intro {
         align-items: flex-start;
         flex-wrap: wrap;
         padding-inline: min(1rem, 16px);
     }
 
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro-copy {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-intro-copy {
         flex-basis: 14rem;
     }
 
@@ -331,11 +331,11 @@
         height: min(2.75rem, 52px);
     }
 
-    :root body:not(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro {
+    :root body:not(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-intro {
         padding-top: 1.25rem;
     }
 
-    :root body:not(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-start .options-container.proof-upload-primary-action {
+    :root body:not(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-start .options-container.proof-upload-primary-action {
         padding-bottom: 1.25rem;
     }
 
@@ -520,7 +520,7 @@
 
     body.proof-desk-dragging .proof-upload-main .proof-upload-start::after,
     body.proof-desk-dragging .proof-upload-main .proof-upload-symbol i,
-    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-workspace > *,
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-workspace > *,
     :root body #biomarker-checklist .biomarker-checkbox:checked,
     :root body #biomarker-checklist.is-complete .proof-tracker-meter > span {
         animation: none;
@@ -556,7 +556,7 @@
         border-color: var(--lwc-danger);
     }
 
-    :root body:not(.proof-desk-dragging, .proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-start:has(.upload-problem:not(:empty)) {
+    :root body:not(.proof-desk-dragging, .proof-upload-has-proofs, .proof-upload-preparing, .proof-upload-seated) .proof-upload-main .proof-upload-start:has(.upload-problem:not(:empty)) {
         background:
             radial-gradient(90% 70% at 50% 100%, var(--lwc-danger-soft), transparent 72%),
             var(--lwc-surface);

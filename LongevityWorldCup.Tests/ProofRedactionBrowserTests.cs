@@ -551,16 +551,17 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await DrawAsync(page, 50, 170, 600, 170);
         await page.Locator(".proof-review-close").ClickAsync();
         await page.Locator(".proof-page-remove").ClickAsync();
-        await Assertions.Expect(page.Locator(".proof-review-feedback")).ToBeFocusedAsync();
+        var restore = page.Locator(".proof-page-restore");
+        await Assertions.Expect(restore).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator(".proof-upload-notice")).ToHaveTextAsync("Saving hidden areas…");
         await page.EvaluateAsync("window.failSave()");
         var retry = page.Locator(".proof-save-retry");
-        await Assertions.Expect(retry).ToBeFocusedAsync();
+        await Assertions.Expect(retry).ToBeVisibleAsync();
+        await Assertions.Expect(restore).ToBeFocusedAsync();
         await page.EvaluateAsync("window.restoreEncoder()");
         await retry.PressAsync("Enter");
         await SavedAsync(page);
-        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
-        await Assertions.Expect(page.Locator("#proofImageContainer")).ToBeHiddenAsync();
+        await Assertions.Expect(restore).ToBeFocusedAsync();
         await UploadAsync(page, [file]);
         AssertFlattened(original, (await SourcesAsync(page)).Single());
     }
