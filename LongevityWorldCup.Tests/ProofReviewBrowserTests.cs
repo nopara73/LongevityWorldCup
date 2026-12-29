@@ -97,6 +97,35 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     }
 
     [Fact]
+    public async Task Drag_StopsAtTheLastRowAndKeepsTheHeldPageVisible()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await PrepareAsync(context, onboarding: false);
+        await UploadAsync(page, await CreatePagesAsync(2));
+        var original = await ReadSourcesAsync(page);
+        var grid = page.Locator(".proof-page-grid");
+        await grid.EvaluateAsync("e => e.scrollIntoView({block:'center', behavior:'instant'})");
+        var start = await page.EvaluateAsync<double>("scrollY");
+        var grip = (await page.Locator(".proof-page-move").First.BoundingBoxAsync())!;
+        await page.Mouse.MoveAsync(grip.X + grip.Width / 2, grip.Y + grip.Height / 2);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(300, 830);
+        Assert.True(await grid.EvaluateAsync<bool>("""
+            async grid => {
+                await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                const held = grid.querySelector('.is-dragging').getBoundingClientRect();
+                return held.bottom <= grid.getBoundingClientRect().bottom + 1 && held.bottom <= window.lwcPopupBottom(grid);
+            }
+            """));
+        await page.Mouse.UpAsync();
+        Assert.Equal(start, await page.EvaluateAsync<double>("scrollY"));
+        Assert.Equal(original.Reverse(), await ReadSourcesAsync(page));
+    }
+
+    [Fact]
     public async Task ApplicationProofEditor_PhoneZoomKeepsThePageAndControlsTogether()
     {
         await using var context = await NewContextAsync(Browser, App, new()
