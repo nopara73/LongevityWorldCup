@@ -166,13 +166,14 @@
      .archive-ruling{ font-size:.6875rem; letter-spacing:.035em; }
      .archive-ruling span{ padding:.4em .5em; }
  }
- .no-results{ color:var(--primary-color); font-weight:bold; text-align:center; padding:1rem; font-size:1.2rem; }
+ .no-results{ color:var(--primary-color); font-weight:bold; text-align:center; font-size:1.2rem; }
  .leaderboard table tbody tr.no-results{ cursor:default; }
  .leaderboard table tbody tr.no-results:hover{ transform:none; box-shadow:none; background:transparent; }
- .leaderboard table tbody tr.no-results td{ cursor:default; padding:1.5rem 1rem; }
+ /* The row becomes a block on phones. Keep a single gutter around the message. */
+ .leaderboard table tbody tr.no-results td{ cursor:default; padding:clamp(20px, 6vmin, 48px) 12px; }
  .no-results-empty-state{
-     display:flex; flex-direction:column; align-items:center; gap:.85rem; width:min(100%, 380px); margin:0 auto;
-     padding:1.15rem 1rem; box-sizing:border-box;
+     display:flex; flex-direction:column; align-items:center; gap:min(14px, var(--lwc-space-3));
+     width:min(100%, 24rem); margin:0 auto; box-sizing:border-box;
  }
  /* An applicant's own row while their application waits: the review's current
     step at the rank, their face in its dashed ring, nothing scored yet. */
@@ -191,11 +192,11 @@
  }
  @keyframes leaderboard-waiting-in{ from{ opacity:0; transform:translateY(6px); } }
  @keyframes leaderboard-waiting-turn{ to{ transform:rotate(180deg); } }
- .no-results-empty-state p{ margin:0; color:var(--lwc-ink, var(--dark-text-color)); font-size:var(--lwc-type-body); line-height:1.5; font-weight:700; }
+ .no-results-empty-state p{ margin:0; color:var(--lwc-ink, var(--dark-text-color)); font-size:var(--lwc-type-body); line-height:1.35; text-wrap:balance; font-weight:700; }
  .show-all-athletes-btn,
  .leaderboard-retry-button{
      min-height:44px; border:1px solid var(--primary-color); border-radius:999px; background:var(--card-bg); color:var(--primary-color);
-     font:inherit; font-size:.9rem; font-weight:700; padding:.55rem 1rem; cursor:pointer; transform:none !important;
+     font:inherit; font-size:.9rem; font-weight:700; padding:.55rem 12px; max-width:100%; box-sizing:border-box; cursor:pointer; transform:none !important;
      appearance:none; -webkit-appearance:none; box-shadow:none;
      transition:border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
  }
@@ -4135,10 +4136,7 @@ main[data-leaderboard-page="full"] .leaderboard tbody .age-reduction:not(.skelet
 /* Empty: an open stage inside the board, the way back as its only action. */
 main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results,
 main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results:hover{ background:var(--lwc-surface); box-shadow:none; }
-main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results td{ padding:var(--lwc-space-7) var(--lwc-space-4); box-shadow:none; border:0; }
-main[data-leaderboard-page="full"] .no-results-empty-state{
-    width:min(100%, 24rem); gap:var(--lwc-space-4); padding:var(--lwc-space-6) var(--lwc-space-5);
-}
+main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results td{ box-shadow:none; border:0; }
 main[data-leaderboard-page="full"] .no-results-empty-state::before{
     content:"\f002" / ""; display:grid; place-items:center; width:3rem; height:3rem; border-radius:50%;
     background:var(--lwc-surface); box-shadow:inset 0 0 0 1px var(--lwc-border); color:var(--lwc-accent);
@@ -5438,6 +5436,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     .flag-leaderboard .flag-team-score small{ display:block; margin:.1rem 0 0; font-size:var(--lwc-type-xs); }
 }
 @container flag-results (max-width: 28rem){
+    .flag-leaderboard .flag-empty{ width:100%; margin:0 auto; padding:24px 12px; text-wrap:balance; line-height:1.35; }
+    .flag-leaderboard .flag-empty .lwc-empty__art{ max-width:min(112px, 36vw); }
     .flag-leaderboard .flag-team{ --flag-pad:var(--lwc-space-3); --flag-gap:var(--lwc-space-2); --flag-rank:2rem; --flag-icon:1.75rem; --flag-face:32px; }
     .flag-leaderboard .flag-section-heading{ padding-inline:var(--lwc-space-3); }
     .flag-leaderboard .flag-team-icon{ font-size:1.3rem; }
