@@ -972,7 +972,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 ? html.IndexOf("<script id=\"homepage-startup\">", 0, headEnd, StringComparison.Ordinal)
                 : -1;
             var assets = PortraitAssets() + TouchAssets() + PointerAssets() + AestheticAssets(play)
-                + DepthAssets() + ScrollAssets() + (play ? "" : ImageViewerAssets() + DisclosureAssets());
+                + DepthAssets() + (play ? "" : ImageViewerAssets() + DisclosureAssets());
             return html.Insert(startup >= 0 ? startup : headEnd, assets);
         }
 
@@ -1024,13 +1024,6 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         {
             return $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/depth-system.css")}\">{Environment.NewLine}"
                 + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/depth-system.js")}\" defer></script>{Environment.NewLine}";
-        }
-
-        // Sections, cards, lists and numbers arrive through one shared scroll vocabulary.
-        private string ScrollAssets()
-        {
-            return $"<link rel=\"stylesheet\" href=\"{_assetVersionProvider.AppendVersion("/css/scroll-choreography.css")}\">{Environment.NewLine}"
-                + $"<script src=\"{_assetVersionProvider.AppendVersion("/js/scroll-choreography.js")}\" defer></script>{Environment.NewLine}";
         }
 
         // Pictures open into one shared viewer: flight from the page, zoom, pan, swipe and dismiss.

@@ -1,9 +1,4 @@
-// The moving parts of the long-form reading system, shared by every generated page:
-// a reading-progress hairline, a marker that glides along the contents rail, a brief
-// emphasis on the section a jump lands on, blocks that settle in as they scroll into
-// view, a timeline rail that fills as it is read, an animated phone contents sheet and
-// phone tables that read as compact ranked rows. Everything here is decoration on top
-// of the static page: without scripts, or with reduced motion, the page reads the same.
+// Contents, section navigation and responsive reading styles for generated pages.
 internal static class ReadingFeel
 {
     public static void Generate(string websiteRoot)
@@ -32,41 +27,6 @@ internal static class ReadingFeel
             syntax: "<number>";
             inherits: false;
             initial-value: 0;
-        }
-
-        /* Reading progress: a hairline under the site header that fills with the
-           accent as the document is read. Phones show it on the contents bar. */
-        .documentation-progress {
-            position: fixed;
-            top: var(--site-visible-sticky-height, 0px);
-            right: 0;
-            left: 0;
-            z-index: 40;
-            height: 3px;
-            background: color-mix(in srgb, var(--lwc-border) 55%, transparent);
-            opacity: 0;
-            pointer-events: none;
-            transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
-        }
-
-        .documentation-progress::before {
-            content: "";
-            position: absolute;
-            inset: 0;
-            border-radius: 0 2px 2px 0;
-            background: var(--lwc-accent);
-            transform: scaleX(var(--documentation-progress, 0));
-            transform-origin: left center;
-        }
-
-        .documentation-progress.is-visible {
-            opacity: 1;
-        }
-
-        @media (max-width: 900px) and (min-height: 500px) {
-            .documentation-progress {
-                display: none;
-            }
         }
 
         /* Keep the open contents and the keyboard dismissal target in reach
@@ -159,69 +119,6 @@ internal static class ReadingFeel
             100% { box-shadow: 0 0 0 4px var(--lwc-surface), 0 0 0 14px color-mix(in srgb, var(--lwc-accent) 0%, transparent); transform: scale(1); }
         }
 
-        /* Blocks below the fold settle in as they reach the reader. */
-        .documentation-reveal {
-            transition: opacity 360ms var(--lwc-ease-enter, ease-out) var(--reveal-delay, 0ms),
-                transform 420ms var(--lwc-ease-enter, ease-out) var(--reveal-delay, 0ms);
-        }
-
-        .documentation-reveal:not(.is-revealed) {
-            opacity: 0;
-            transform: translateY(16px);
-        }
-
-        /* Focusing a link reveals its block immediately. Keep its hit target
-           stationary between pointer down and click while that happens. */
-        .documentation-reveal:has(a, button, input, select, textarea):not(.is-revealed) {
-            transform: none;
-        }
-
-        .documentation-reveal.is-instant,
-        .documentation-reveal.is-instant *,
-        .documentation-reveal.is-instant::before,
-        .documentation-reveal-marker.is-instant::before {
-            transition: none !important;
-        }
-
-        /* Timeline markers pop onto the rail. */
-        .documentation-timeline-entry.documentation-reveal-marker::before {
-            transition: transform 460ms var(--lwc-ease-pop, ease) calc(var(--reveal-delay, 0ms) + 80ms);
-        }
-
-        .documentation-timeline-entry.documentation-reveal-marker:not(.is-revealed)::before {
-            transform: scale(0.2);
-        }
-
-        /* Table rows count in from the top, like a leaderboard filling up. */
-        .documentation-table.documentation-reveal tbody tr {
-            transition: opacity 280ms var(--lwc-ease-enter, ease-out), transform 340ms var(--lwc-ease-enter, ease-out), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
-            transition-delay: calc(var(--row, 0) * 30ms + var(--reveal-delay, 0ms) + 80ms), calc(var(--row, 0) * 30ms + var(--reveal-delay, 0ms) + 80ms), 0ms;
-        }
-
-        .documentation-table.documentation-reveal:not(.is-revealed) tbody tr {
-            opacity: 0;
-            transform: translateY(10px);
-        }
-
-        /* History's rail fills with the accent up to the entry being read. */
-        .documentation-timeline::after {
-            content: "";
-            position: absolute;
-            top: 0.55rem;
-            bottom: 0.35rem;
-            left: 0.4rem;
-            width: 2px;
-            border-radius: 1px;
-            background: var(--lwc-accent);
-            transform: scaleY(var(--timeline-fill, 0));
-            transform-origin: top center;
-            pointer-events: none;
-        }
-
-        .documentation-timeline-entry::before {
-            z-index: 1;
-        }
-
         /* Podium ranks wear the accent. */
         .documentation-document tbody tr:nth-child(-n + 3) td.is-numeric:first-child {
             color: var(--lwc-accent-hover);
@@ -282,12 +179,6 @@ internal static class ReadingFeel
             }
         }
 
-        @media (max-width: 600px) {
-            .documentation-timeline::after {
-                left: 5px;
-            }
-        }
-
         /* Phones: the contents list drops open as a sheet, its entries following
            in a quick cascade, and the bar's section name rolls up when it changes. */
         @media (max-width: 900px) {
@@ -326,10 +217,6 @@ internal static class ReadingFeel
             .documentation-nav.is-open .documentation-nav-toggle-icon {
                 transform: rotate(180deg);
             }
-
-            .documentation-nav .documentation-nav-toggle::after {
-                transition: transform 120ms linear;
-            }
         }
 
         @keyframes documentation-sheet-in {
@@ -349,15 +236,8 @@ internal static class ReadingFeel
         }
 
         @media print {
-            .documentation-progress,
             .documentation-nav-ink {
                 display: none;
-            }
-
-            .documentation-reveal,
-            .documentation-reveal * {
-                opacity: 1 !important;
-                transform: none !important;
             }
 
             .ruleset-rule-toggle,
@@ -375,11 +255,9 @@ internal static class ReadingFeel
         }
 
         @media (prefers-reduced-motion: reduce) {
-            .documentation-progress,
             .documentation-nav a[href^="#"],
             .documentation-nav.is-ink-ready .documentation-nav-ink,
-            .documentation-nav-toggle-icon,
-            .documentation-nav .documentation-nav-toggle::after {
+            .documentation-nav-toggle-icon {
                 transition: none;
             }
 
@@ -394,13 +272,6 @@ internal static class ReadingFeel
             .documentation-nav.documentation-nav.is-closing:not(.is-open) .documentation-nav-links {
                 display: none;
                 animation: none;
-            }
-
-            .documentation-reveal,
-            .documentation-reveal * {
-                opacity: 1 !important;
-                transform: none !important;
-                transition: none !important;
             }
         }
 

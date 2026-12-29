@@ -164,11 +164,6 @@
             display: none !important;
         }
 
-        .phenoage-main [data-aos]:not(.aos-animate) {
-            opacity: 1;
-            transform: none;
-        }
-
         /* Visually Hidden Class for Accessibility */
         .visually-hidden {
             position: absolute !important;
@@ -672,18 +667,18 @@
         <div class="lwc-steps-shell" id="lwcStepsShell">
             <!--MAIN-PROGRESS-BAR-->
             <!--SHARED-BIOAGE-RESULT-->
-            <h1 id="mainPageTitleH2" data-aos="fade" data-aos-duration="700" data-aos-delay="250">
+            <h1 id="mainPageTitleH2">
                 This is <span class="blood-sport-accent">blood</span> sport
             </h1>
-            <p id="mainInstructions" class="lab-reassurance" data-aos="fade" data-aos-duration="700" data-aos-delay="300">Calculate your <strong>biological age</strong>, known as <a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">pheno age</a>:</p>
-            <section id="phenoLabAccessPanel" class="lab-access-panel" data-aos="fade" data-aos-duration="700" data-aos-delay="325" aria-labelledby="phenoLabAccessTitle" hidden>
+            <p id="mainInstructions" class="lab-reassurance">Calculate your <strong>biological age</strong>, known as <a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">pheno age</a>:</p>
+            <section id="phenoLabAccessPanel" class="lab-access-panel" aria-labelledby="phenoLabAccessTitle" hidden>
                 <h2 id="phenoLabAccessTitle">Need the blood panel?</h2>
                 <p id="phenoLabAccessDescription">This New Zealand panel covers the biomarkers for pheno age. Created by <a href="/athlete/klaus-townsend" target="_blank" rel="noopener noreferrer">Klaus Townsend</a>.</p>
                 <a id="phenoLabAccessLink" class="lab-access-link" href="https://merch.longevityworldcup.com/product/amateur-league-test-package-new-zealand/" target="_blank" rel="noopener noreferrer">
                     Open New Zealand panel&nbsp;<i class="fas fa-external-link-alt" aria-hidden="true"></i>
                 </a>
             </section>
-            <form id="phenoAgeForm" class="bioageform" data-bioage-dates autocomplete="off" data-aos="fade" data-aos-duration="700" data-aos-delay="350">
+            <form id="phenoAgeForm" class="bioageform" data-bioage-dates autocomplete="off">
                 <div class="lwc-wizard-nav">
                     <div class="lwc-dot lwc-dot--on" id="lwcDot1" role="button" tabindex="0" aria-label="Go to Step 1"></div>
                     <div class="lwc-dot" id="lwcDot2" role="button" tabindex="0" aria-label="Go to Step 2"></div>
@@ -936,7 +931,7 @@
                 </section>
             </form>
         </div>
-        <div id="phenoAgeResult" class="bioageform" data-aos="fade" data-aos-duration="700" data-aos-delay="400" inert aria-hidden="true">
+        <div id="phenoAgeResult" class="bioageform" inert aria-hidden="true">
             <button type="button" class="lwc-share-trigger bioage-result-share" data-lwc-share data-result-version="{{BIOAGE_RESULT_VERSION}}" data-share-url="/pheno-age" aria-label="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa fa-check lwc-share-trigger__done" aria-hidden="true"></i></button>
             <div id="validAgeInput">
                 <div data-bioage-result-context>pheno age:</div>
@@ -957,7 +952,7 @@
             <div id="phenoAgeRankPreview" class="bioage-rank-preview" data-bioage-result-rank hidden aria-live="polite"></div>
         </div>
 
-        <div class="options-container phenoage-result-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body.bioage-result-ready" data-aos="fade" data-aos-duration="700" data-aos-delay="450" hidden>
+        <div class="options-container phenoage-result-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body.bioage-result-ready" hidden>
             <button type="button" id="continueButton" class="option-button green flow-action" onclick="proceedToNextPage()">
                 <span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
             </button>

@@ -186,11 +186,6 @@
             margin-left: 0 !important; /* Resets left margin */
         }
 
-        .convergence-main [data-aos]:not(.aos-animate) {
-            opacity: 1;
-            transform: none;
-        }
-
         @media (pointer: coarse) {
             #takeProfileSelfieButton,
             #proofUploadSection .camera-capture-action {
@@ -1036,7 +1031,7 @@
     <main class="convergence-main initial-view-main">
         <!--MAIN-PROGRESS-BAR-->
         <div class="convergence-stage-layout">
-            <form id="descriptionForm" class="bioageform" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
+            <form id="descriptionForm" class="bioageform">
                 <div class="convergence-visual">
                     <picture id="illustrationPicture" style="display:''">
                         <source type="image/webp" srcset="../assets/content-images/apply-arena-640.webp 640w, ../assets/content-images/apply-arena-1280.webp 1280w, ../assets/content-images/apply-arena.webp 2170w"
@@ -1084,7 +1079,7 @@
                 <div id="finalDetailsText" style="display:none"></div>
             </form>
     
-            <form autocomplete="off" id="inputForm" class="bioageform" aria-labelledby="applicationStageTitle" data-aos="fade" data-aos-duration="700" data-aos-delay="500">
+            <form autocomplete="off" id="inputForm" class="bioageform" aria-labelledby="applicationStageTitle">
                 <fieldset id="personalDetails">
     
                     <!-- Name Field -->

@@ -379,6 +379,8 @@
     }
 
     function destroyRadarChart() {
+        resultTimeline?.dispose();
+        resultTimeline = undefined;
         radarInput?.abort();
         radarInput = null;
         cancelRadarDrawIn();
@@ -759,6 +761,118 @@
         return date + reading.bio.toFixed(1) + ' years';
     }
 
+    // The result picker owns both the dates and their touch targets.
+    let resultTimeline: ReturnType<typeof createResultTimeline> | undefined;
+
+    function createResultTimeline(picker: HTMLElement, select: HTMLSelectElement, readings: readonly ClockPayload[]) {
+        const track = document.createElement('div');
+        track.className = 'age-story-timeline';
+        track.setAttribute('aria-hidden', 'true');
+        picker.after(track);
+
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('viewBox', '0 0 100 28');
+        svg.setAttribute('preserveAspectRatio', 'none');
+        const path = document.createElementNS(ns, 'polyline');
+        path.setAttribute('class', 'age-story-timeline-line');
+        svg.appendChild(path);
+        const dots = document.createElement('div');
+        dots.className = 'age-story-timeline-dots';
+        track.append(svg, dots);
+
+        const ages = readings.map(reading => reading.bio);
+        const low = Math.min(...ages);
+        const spread = Math.max(...ages) - low || 1;
+        const points = ages.map((age, index) => {
+            const x = 4 + index / (ages.length - 1) * 92;
+            const y = 6 + (age - low) / spread * 16;
+            const dot = document.createElement('span');
+            dot.className = 'age-story-timeline-dot';
+            dot.style.left = x + '%';
+            dot.style.top = y / 28 * 100 + '%';
+            dots.appendChild(dot);
+            return x + ',' + y;
+        });
+        path.setAttribute('points', points.join(' '));
+
+        let dragging = -1;
+        let startX = 0;
+        let startY = 0;
+        let active = false;
+        const cancelScrub = (): void => {
+            const id = dragging;
+            dragging = -1;
+            active = false;
+            track.classList.remove('is-scrubbing');
+            if (id >= 0 && track.hasPointerCapture(id)) track.releasePointerCapture(id);
+        };
+        const choose = (clientX: number): void => {
+            const bounds = track.getBoundingClientRect();
+            const count = select.options.length;
+            if (count < 2 || !bounds.width) return;
+            const ratio = (clientX - bounds.left) / bounds.width;
+            const index = Math.max(0, Math.min(count - 1, Math.round((ratio * 100 - 4) / 92 * (count - 1))));
+            if (index === select.selectedIndex) return;
+            select.selectedIndex = index;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        track.addEventListener('pointerdown', event => {
+            if (!event.isPrimary || dragging >= 0) { cancelScrub(); return; }
+            if (event.button !== 0 || track.closest('.fade-out, .is-loading, .guess-mode')) return;
+            // This control owns horizontal gestures; the surrounding profile
+            // must not also interpret the same drag as an athlete switch.
+            event.stopPropagation();
+            dragging = event.pointerId;
+            startX = event.clientX;
+            startY = event.clientY;
+            active = event.pointerType === 'mouse';
+            if (active) {
+                track.setPointerCapture(event.pointerId);
+                track.classList.add('is-scrubbing');
+                choose(event.clientX);
+            }
+        });
+        track.addEventListener('pointermove', event => {
+            if (event.pointerId !== dragging) return;
+            if (!active) {
+                const dx = Math.abs(event.clientX - startX);
+                const dy = Math.abs(event.clientY - startY);
+                if (dy > 8 && dy >= dx) { cancelScrub(); return; }
+                if (dx < 8 || dx < dy * 1.5) return;
+                active = true;
+                track.setPointerCapture(event.pointerId);
+                track.classList.add('is-scrubbing');
+            }
+            choose(event.clientX);
+        });
+        const stop = (event: PointerEvent): void => {
+            if (event.pointerId !== dragging) return;
+            if (event.type === 'pointerup') choose(event.clientX);
+            cancelScrub();
+        };
+        track.addEventListener('pointerup', stop);
+        track.addEventListener('pointercancel', stop);
+        track.addEventListener('lostpointercapture', event => {
+            // Touch initially captures the hit dot. Promoting that capture to
+            // the track must not cancel the scrub when the dot releases it.
+            if (event.target === track) stop(event);
+        });
+        window.addEventListener('blur', cancelScrub);
+        return {
+            mark(index: number) {
+                dots.querySelector('.is-selected')?.classList.remove('is-selected');
+                dots.children[index]?.classList.add('is-selected');
+            },
+            cancelScrub,
+            dispose() {
+                cancelScrub();
+                window.removeEventListener('blur', cancelScrub);
+                track.remove();
+            }
+        };
+    }
+
     function generateAgeVisualization(
         bioAge: number,
         chronoAge: number,
@@ -823,6 +937,7 @@
             applyRadarData(reading.data);
             updateCenterAndFallback(reading.bio, reading.chrono, useBortz === true);
             if (select) select.value = String(index);
+            resultTimeline?.mark(index);
             if ((index === 0 && document.activeElement === earlier)
                 || (index === state.readings.length - 1 && document.activeElement === later)) {
                 select?.focus({ preventScroll: true });
@@ -880,6 +995,9 @@
                     return option;
                 }));
             }
+            resultTimeline?.dispose();
+            resultTimeline = picker && select && multiple && reading.date
+                ? createResultTimeline(picker, select, state.readings) : undefined;
             if (earlier) earlier.hidden = !multiple;
             if (later) later.hidden = !multiple;
             if (chevron) chevron.style.display = multiple ? '' : 'none';
@@ -1477,6 +1595,7 @@
     // Invalidate pending work at close intent; the drawn chart can leave with
     // its whole card before the existing completion path destroys it.
     function cancelRadarWork(): void {
+        resultTimeline?.cancelScrub();
         cancelRadarBuild();
         finishRadarDrawIn();
         cancelRadarTween();

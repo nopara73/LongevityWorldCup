@@ -642,11 +642,10 @@ button:hover {
 
 .btc-status-fill {
     display: block;
-    width: 21%;
+    width: 0;
     height: 100%;
     border-radius: inherit;
     background: linear-gradient(90deg, #f7931a, #ffc107);
-    transition: width var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
 
 /* BTC address text */
@@ -2565,14 +2564,7 @@ html body:has(> main.homepage-main > .homepage-panel-pair:last-child) > .footer 
     }
 }
 
-/* ===== Living scoreboard =====
-   The home page behaves like a scoreboard from its first second. Figures
-   count up and land, the preview rows fade in rank order (homepage.js),
-   the page keeps a thin progress rail while the story below the board
-   reveals itself on scroll, and calls to action answer the pointer. Motion
-   uses the shared tokens; reduced motion keeps every state, only still. */
-
-/* Figures never shift their neighbours while they tick. */
+/* Align the digits in scores and the prize pool. */
 html body main.homepage-main #athleteLeaderboard .age-reduction-td .age-reduction,
 html body main.homepage-main .archive-table .age-reduction,
 html body main.homepage-main .btc-status-value {
@@ -2580,27 +2572,6 @@ html body main.homepage-main .btc-status-value {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    html body main.homepage-main #athleteLeaderboard tr.is-landed .age-reduction-td .age-reduction {
-        animation: home-figure-land var(--lwc-motion-base) var(--lwc-ease-pop) both;
-    }
-
-    /* Preserve the actual score for reading, copying and assistive technology.
-       Only the decorative overlay counts; its width cannot move neighbours. */
-    html body main.homepage-main [data-home-count] {
-        position: relative;
-        color: transparent !important;
-    }
-
-    html body main.homepage-main [data-home-count]::after {
-        content: attr(data-home-count) / "";
-        position: absolute;
-        inset: 0 auto auto 0;
-        min-width: 100%;
-        color: var(--home-count-color);
-        white-space: nowrap;
-        pointer-events: none;
-    }
-
     /* ---- Calls to action answer hover and press ---- */
     html body main.homepage-main .rankings-btn {
         position: relative;
@@ -2705,64 +2676,6 @@ html body main.homepage-main .btc-status-value {
     }
 }
 
-/* ---- Scroll-driven storytelling ---- */
-@media (prefers-reduced-motion: no-preference) {
-    @supports (animation-timeline: view()) {
-        /* A thin rail under the header reports how far down the story you are. */
-        html body main.homepage-main.home-scoreboard-live::after {
-            content: "";
-            position: fixed;
-            inset: 0 0 auto;
-            z-index: 1001;
-            height: 3px;
-            background: linear-gradient(90deg, var(--lwc-accent), var(--lwc-accent-hover));
-            transform-origin: 0 50%;
-            pointer-events: none;
-            animation: home-story-progress linear both;
-            animation-timeline: scroll(root block);
-        }
-
-        /* Draw accents without moving the sections and their click targets. */
-        html body main.homepage-main.home-scoreboard-live .section-container > h2 {
-            position: relative;
-        }
-
-        html body main.homepage-main.home-scoreboard-live .section-container > h2::after {
-            content: "";
-            position: absolute;
-            inset: auto 0 -1px;
-            height: 2px;
-            background: var(--lwc-accent);
-            transform-origin: 0 50%;
-            animation: home-title-draw linear both;
-            animation-timeline: view();
-            animation-range: entry 20% cover 35%;
-        }
-
-        /* The prize pool fills as it comes into view. */
-        html body main.homepage-main.home-scoreboard-live .btc-status-fill {
-            transform-origin: 0 50%;
-            animation: home-pool-fill linear both;
-            animation-timeline: view();
-            animation-range: entry 30% cover 45%;
-        }
-    }
-
-    @keyframes home-story-progress {
-        from { transform: scaleX(0); }
-        to { transform: scaleX(1); }
-    }
-
-    @keyframes home-title-draw {
-        from { transform: scaleX(0); }
-        to { transform: scaleX(1); }
-    }
-
-    @keyframes home-pool-fill {
-        from { transform: scaleX(0); }
-        to { transform: scaleX(1); }
-    }
-}
 html.homepage-restoring {
     overflow-anchor: none;
 }

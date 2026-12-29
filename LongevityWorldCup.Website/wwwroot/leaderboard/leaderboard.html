@@ -7,7 +7,6 @@
     <link rel="stylesheet" href="{{ASSET_LEADERBOARD_DOCK_CSS}}">
     <script id="leaderboardDockScript" defer fetchpriority="high" src="{{ASSET_LEADERBOARD_DOCK_JS}}" onerror="this.dataset.failed = 'true'"></script>
     <link rel="stylesheet" href="{{ASSET_LEADERBOARD_FEEL_CSS}}">
-    <link rel="stylesheet" href="{{ASSET_LEADERBOARD_LANE_CSS}}">
     <script>
         // A native handoff must capture the parsed board, not an empty body.
         // Ordinary loads keep their progressive server-rendered content.
@@ -36,7 +35,7 @@
             </div>
         </div>
         <!--LEADERBOARD-CONTENT-->
-        <div id="leaderboardBackAction" class="options-container" data-aos="fade" data-aos-duration="700" data-aos-delay="700">
+        <div id="leaderboardBackAction" class="options-container">
             <button class="option-button back-button" onclick="window.goBackOrHome()">
                 <i class="fas fa-arrow-left"></i>&nbsp;Back
             </button>
@@ -46,7 +45,6 @@
     <script src="{{ASSET_LEADERBOARD_FEEL_JS}}"></script>
     <script defer src="{{ASSET_LEADERBOARD_ROW_PREVIEW_JS}}"></script>
     <script src="{{ASSET_LEADERBOARD_PODIUM_JS}}"></script>
-    <script src="{{ASSET_LEADERBOARD_LANE_JS}}" defer></script>
 </body>
 </html>
 

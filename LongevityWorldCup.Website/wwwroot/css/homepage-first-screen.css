@@ -272,25 +272,3 @@ html body main.homepage-main .podium-score .age-reduction {
     html body main.homepage-main .leaderboard { --leaderboard-head-height: calc(54px + var(--home-room)); }
     html body main.homepage-main #athleteLeaderboard > table > thead th { padding-block: 0; }
 }
-
-@media (prefers-reduced-motion: no-preference) {
-    /* Pop the existing score box without changing its display or line breaks. */
-    html body main.homepage-main .podium-item.is-landed .podium-score .age-reduction {
-        animation: home-figure-land var(--lwc-motion-slow) var(--lwc-ease-pop) both;
-    }
-
-    html body main.homepage-main .podium-item.first.is-landed .podium-portrait {
-        animation: home-champion-ring 900ms var(--lwc-ease-enter) both;
-    }
-
-    @keyframes home-figure-land {
-        0% { transform: scale(1); }
-        40% { transform: scale(1.12); }
-        100% { transform: scale(1); }
-    }
-
-    @keyframes home-champion-ring {
-        0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lwc-gold, #f3c623) 70%, transparent); }
-        100% { box-shadow: 0 0 0 18px color-mix(in srgb, var(--lwc-gold, #f3c623) 0%, transparent); }
-    }
-}
