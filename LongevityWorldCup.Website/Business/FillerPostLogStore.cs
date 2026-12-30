@@ -83,8 +83,10 @@ public abstract class FillerPostLogStore
     }
 
     public bool IsUnchangedFromLastForOption(FillerType type, string payloadText, string infoToken)
+        => !string.IsNullOrWhiteSpace(infoToken) && LastToken(type, payloadText) == infoToken;
+
+    internal string? LastToken(FillerType type, string payloadText)
     {
-        if (string.IsNullOrWhiteSpace(infoToken)) return false;
         var matches = FillerPostOptions.TokenMatcher(Platform, type, payloadText ?? "");
         return Database.Run(sqlite =>
         {
@@ -99,9 +101,9 @@ public abstract class FillerPostLogStore
             while (reader.Read())
             {
                 var text = reader.IsDBNull(0) ? "" : reader.GetString(0);
-                if (matches(text)) return text.Equals(infoToken, StringComparison.Ordinal);
+                if (matches(text)) return text;
             }
-            return false;
+            return null;
         });
     }
 

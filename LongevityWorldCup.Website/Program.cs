@@ -285,6 +285,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<SlackEventService>();
             builder.Services.AddSingleton<XDevPreviewService>();
             ConfigurePrivateClient(builder.Services.AddHttpClient<XApiClient>());
+            builder.Services.AddSingleton<XPostHistory>();
             builder.Services.AddSingleton<XEventService>();
             ConfigurePrivateClient(builder.Services.AddHttpClient<ThreadsApiClient>());
             ConfigurePrivateClient(builder.Services.AddHttpClient<FacebookApiClient>());

@@ -37,17 +37,6 @@ internal static class XDailyPostMediaHelper
         XApiClient xApiClient,
         AthleteCountMilestoneMemeService milestoneMemes)
     {
-        if (type == EventType.NewRank)
-        {
-            if (!EventHelpers.TryExtractSlug(rawText, out var winnerSlug))
-                return null;
-            if (!EventHelpers.TryExtractPrev(rawText, out var prevSlug))
-                return null;
-
-            await using var imageStream = await images.BuildNewRankImageAsync(winnerSlug, prevSlug);
-            return await UploadSingleAsync(imageStream, "image/png", xApiClient);
-        }
-
         if (type == EventType.AthleteCountMilestone)
         {
             if (!EventHelpers.TryExtractAthleteCount(rawText, out var count) || count <= 0)
@@ -91,7 +80,7 @@ internal static class XDailyPostMediaHelper
         return await UploadSingleAsync(singleImageStream, "image/png", xApiClient);
     }
 
-    private static async Task<IReadOnlyList<string>?> UploadSingleAsync(Stream? imageStream, string contentType, XApiClient xApiClient)
+    internal static async Task<IReadOnlyList<string>?> UploadSingleAsync(Stream? imageStream, string contentType, XApiClient xApiClient)
     {
         if (imageStream == null)
             return null;

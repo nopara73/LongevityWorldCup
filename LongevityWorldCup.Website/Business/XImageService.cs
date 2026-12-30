@@ -109,34 +109,61 @@ public class XImageService
         return await SaveToStreamAsync(image);
     }
 
-    public async Task<Stream?> BuildNewRankImageAsync(string winnerSlug, string prevSlug)
+    internal async Task<Stream> BuildLeaderImageAsync(PublicLeaderboardSnapshot field)
     {
-        if (string.IsNullOrWhiteSpace(winnerSlug) || string.IsNullOrWhiteSpace(prevSlug))
-            return null;
-
-        var field = _athletes.GetPublicLeaderboard();
-        var winner = FindPortrait(field, winnerSlug);
-        var previous = FindPortrait(field, prevSlug);
-        if (winner is null || previous is null)
-            return null;
-
-        var rank = field.Standing(winner.Slug, "ultimate")?.Rank ?? 0;
         using var image = CreateCanvas(GreenAccent);
         await DrawBrandAsync(image, _fonts.Bold);
-
-        await DrawPortraitAsync(image, winner.ProfilePath, 112, 184, 404, GreenAccent, 8f);
-        await DrawPortraitAsync(image, previous.ProfilePath, 824, 422, 132, FaintTextColor, 4f);
-
+        var leaders = field.Order("ultimate").Take(2).ToArray();
         image.Mutate(ctx =>
         {
-            var title = rank > 0 ? $"New #{rank}" : "New rank";
-
-            ctx.Fill(ToRgba(GreenAccent, 225), new RectangularPolygon(622f, 178f, 152f, 5f));
-            DrawLabel(ctx, title, new PointF(622f, 248f), 420f, 78f, 56f, 4f);
-            DrawLabel(ctx, winner.Name, new PointF(622f, 356f), 420f, 44f, 32f, 3f);
-            DrawLabel(ctx, previous.Name, new PointF(984f, 470f), 180f, 30f, 22f, 2f, MutedTextColor);
+            DrawLabel(ctx, "Ultimate League", new(72, 132), 700, 54, 42, 2);
+            DrawLabel(ctx, "AGE REDUCTION", new(874, 158), 260, 24, 20, 1, MutedTextColor);
         });
+        var digits = 2;
+        if (leaders.Length == 2 && leaders[0].Metric("ultimate") is double first &&
+            leaders[1].Metric("ultimate") is double second && first != second)
+        {
+            while (digits < 5 && Math.Round(first, digits) == Math.Round(second, digits)) digits++;
+        }
+        for (var i = 0; i < leaders.Length; i++)
+        {
+            var athlete = leaders[i];
+            var portrait = FindPortrait(field, athlete.Row.Slug);
+            var top = 230 + i * 196;
+            var accent = i == 0 ? GreenAccent : CyanAccent;
+            var score = athlete.Metric("ultimate") is { } years
+                ? Math.Round(years, digits).ToString("F" + digits, CultureInfo.InvariantCulture) : "—";
+            var name = portrait?.Name ?? athlete.Row.DisplayName;
+            image.Mutate(ctx =>
+            {
+                FillRoundedRect(ctx, 72, top, 1056, 172, 24, i == 0 ? Color.ParseHex("#1B2924") : Color.ParseHex("#182327"));
+                DrawLabel(ctx, $"#{i + 1}", new(101, top + 56), 90, 52, 42, 2, accent);
+                DrawLabel(ctx, name, new(374, top + 58), 450, 46, 24, 2);
+                DrawLabel(ctx, score, new(864, top + 35), 245, 56, 30, 2, accent);
+                DrawLabel(ctx, athlete.IsPro ? "Bortz · years" : "Pheno · years", new(867, top + 106), 228, 24, 20, 1, MutedTextColor);
+            });
+            if (portrait is not null)
+                await DrawPortraitAsync(image, portrait.ProfilePath, 196, top + 16, 140, accent, 4);
+        }
+        return await SaveToStreamAsync(image);
+    }
 
+    internal async Task<Stream> BuildInsightImageAsync(XInsight fact)
+    {
+        using var image = CreateCanvas(CyanAccent);
+        await DrawBrandAsync(image, _fonts.Bold);
+        image.Mutate(ctx =>
+        {
+            DrawLabel(ctx, fact.Title, new(72, 152), 1056, 52, 38, 2);
+            DrawLabel(ctx, $"{fact.Count} of {fact.Total}", new(67, 235), 1056, 128, 80, 3, CyanAccent);
+            DrawLabel(ctx, fact.Label, new(72, 410), 1056, 44, 30, 2);
+            const float width = 1056;
+            var fraction = fact.Count / (float)fact.Total;
+            ctx.Fill(ToRgba(FaintTextColor, 75), new RectangularPolygon(72, 526, width, 46));
+            if (fraction > 0) ctx.Fill(CyanAccent, new RectangularPolygon(72, 526, fraction * width, 46));
+            DrawLabel(ctx, "0%", new(72, 586), 95, 24, 18, 1, MutedTextColor);
+            DrawLabel(ctx, "100%", new(1059, 586), 75, 24, 18, 1, MutedTextColor);
+        });
         return await SaveToStreamAsync(image);
     }
 

@@ -53,6 +53,20 @@ public class XDailyPostJob : IJob
 
         _logger.LogInformation("XDailyPostJob {ts}", DateTime.UtcNow);
 
+        if (_xApiClient.IsConfigured && !_xApiClient.IsPreview && _xEvents.History is { } history)
+        {
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(15));
+                await history.MeasureDueAsync(_xApiClient, _logger, timeout.Token);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "X measurement failed, continuing daily selection");
+            }
+        }
+
         if (!ShouldPostInCurrentSlot(context, out var slotTimeUtc, out var selectedSlotTimeUtc))
         {
             _logger.LogInformation(
@@ -62,13 +76,17 @@ public class XDailyPostJob : IJob
             return;
         }
 
-        _xEvents.SetDirectory(_athletes.GetSocialDirectory());
-        var pending = _athletes.ReadPublishedEvents(() => _events.GetPendingXEvents());
+        var (field, pending) = _athletes.ReadPublishedEvents(() => (_athletes.GetPublicLeaderboard(), _events.GetPendingXEvents()));
+        _xEvents.SetDirectory(field.Standings.SocialDirectory);
+        var race = new XRacePosts(field, _fillerLog);
+        var eligible = new List<RankedSocialEvent>();
+        var moves = new List<XRacePosts.Move>();
         var freshCutoff = DateTime.UtcNow.AddDays(-7);
         var skippedEvents = new List<(string Id, SocialEventSkipReason Reason)>();
 
-        foreach (var (id, type, text, occurredAtUtc, _, visibleOnWebsite, headline) in pending)
+        foreach (var item in pending)
         {
+            var (id, type, text, occurredAtUtc, _, _, headline) = item;
             if (SocialEventSkipPolicy.TryGetBroadcastSkipReason(
                     type,
                     text,
@@ -83,9 +101,33 @@ public class XDailyPostJob : IJob
                 continue;
             }
 
-            var nowUtc = DateTime.UtcNow;
+            eligible.Add(item);
+        }
+
+        var nowUtc = DateTime.UtcNow;
+        foreach (var item in eligible)
+        {
+            var (id, type, text, occurredAtUtc, _, visibleOnWebsite, headline) = item;
             var subjectSlug = headline.Subject;
-            if (!string.IsNullOrWhiteSpace(subjectSlug) && _fillerLog.IsSubjectOnCooldown(subjectSlug, DailyFiller.SubjectCooldown, nowUtc))
+            var leader = type == EventType.NewRank && headline.Place == 1 &&
+                field.Standing(subjectSlug!, "ultimate") is { Rank: 1 };
+            var titles = new List<RankedSocialEvent>();
+            if (type == EventType.NewRank || headline.Tier == SocialHeadlineTier.LeagueTitle)
+            {
+                titles = eligible.Where(t => t.Id != id && t.Headline.Subject == subjectSlug &&
+                    XRacePosts.LeagueTitle(t) is not null).ToList();
+                if (type == EventType.NewRank && _xEvents.History is { } receipts &&
+                    race.AlreadyCovered(item, receipts.PublishedCustomPostsSince(occurredAtUtc)))
+                {
+                    skippedEvents.Add((id, SocialEventSkipReason.AlreadyCoveredOnX));
+                    foreach (var title in titles)
+                        skippedEvents.Add((title.Id, SocialEventSkipReason.AlreadyCoveredOnX));
+                    continue;
+                }
+            }
+            if (skippedEvents.Any(e => e.Id == id)) continue;
+            if (!leader && !string.IsNullOrWhiteSpace(subjectSlug) &&
+                _fillerLog.IsSubjectOnCooldown(subjectSlug, DailyFiller.SubjectCooldown, nowUtc))
             {
                 _logger.LogInformation("XDailyPostJob skipped event {Id} because subject {SubjectSlug} is on cooldown ({CooldownDays}d)", id, subjectSlug, DailyFiller.SubjectCooldown.TotalDays);
                 continue;
@@ -102,13 +144,15 @@ public class XDailyPostJob : IJob
                 }
             }
 
-            var msg = _xEvents.TryBuildMessage(type, text, id, visibleOnWebsite);
+            var (msg, emptyReason) = race.Caption(item, titles, moves, _xEvents);
+            if (msg is null && emptyReason == SocialEventSkipReason.None) continue;
+
             if (string.IsNullOrWhiteSpace(msg))
             {
                 if (claimedCustomEvent)
                     _events.MarkClaimedCustomEventSkippedForDispatch(id, SocialPlatform.X, SocialEventSkipReason.EmptyMessage);
                 else
-                    skippedEvents.Add((id, SocialEventSkipReason.EmptyMessage));
+                    skippedEvents.Add((id, emptyReason));
                 continue;
             }
 
@@ -126,18 +170,23 @@ public class XDailyPostJob : IJob
             var mediaIds = type == EventType.AthleteCountMilestone
                 ? await XDailyPostMediaHelper.TryBuildMediaIdsAsync(type, text, _images, _xApiClient, _milestoneMemes)
                 : null;
-            if (requiresMemeMedia && mediaIds is not { Count: > 0 })
+            if (leader)
             {
-                _logger.LogWarning("XDailyPostJob meme media upload failed for event {Id}; leaving unprocessed", id);
+                await using var card = await _images.BuildLeaderImageAsync(field);
+                mediaIds = await XDailyPostMediaHelper.UploadSingleAsync(card, "image/png", _xApiClient);
+            }
+            if ((leader || requiresMemeMedia) && mediaIds is not { Count: > 0 })
+            {
+                _logger.LogWarning("XDailyPostJob media upload failed for event {Id}; leaving unprocessed", id);
                 return;
             }
 
             bool sent;
             try
             {
-                sent = mediaIds is { Count: > 0 }
-                    ? await _xEvents.TrySendAsync(msg, mediaIds)
-                    : await _xEvents.TrySendEventAsync(type, text, id, visibleOnWebsite);
+                sent = claimedCustomEvent
+                    ? await _xEvents.TrySendEventAsync(type, text, id, visibleOnWebsite)
+                    : await _xEvents.TrySendPostAsync(msg, mediaIds, type.ToString(), id);
             }
             catch (NonRetryableCustomEventDispatchException ex) when (claimedCustomEvent)
             {
@@ -156,7 +205,7 @@ public class XDailyPostJob : IJob
             if (claimedCustomEvent)
                 _events.FinalizeClaimedCustomEventForDispatch(id, SocialPlatform.X, succeeded: true);
             else
-                _events.MarkEventsXProcessed(new[] { id });
+                _events.MarkEventsXProcessed(titles.Select(t => t.Id).Prepend(id));
             _fillerLog.LogSubjectPost(nowUtc, $"event[{id}] type[{type}]", subjectSlug);
             _logger.LogInformation("XDailyPostJob posted event {Id}", id);
             return;
@@ -164,7 +213,44 @@ public class XDailyPostJob : IJob
 
         FlushSkippedEvents(skippedEvents);
 
-        var filler = DailyFiller.Select(_fillerLog, _athletes, _xEvents.TryBuildFillerMessage, _logger);
+        await PostFallbackAsync(field, race, moves, nowUtc, cancellationToken);
+    }
+
+    private async Task PostFallbackAsync(PublicLeaderboardSnapshot field, XRacePosts race,
+        List<XRacePosts.Move> moves, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        if (!_fillerLog.IsOnCooldownForType(FillerType.ImprovementRoundup, TimeSpan.FromDays(7), nowUtc) &&
+            XRacePosts.Roundup(moves) is { } roundup)
+        {
+            if (await _xEvents.TrySendPostAsync(roundup.Message, null, nameof(FillerType.ImprovementRoundup)))
+            {
+                _events.MarkEventsXProcessed(roundup.Moves.Select(m => m.Event.Id));
+                _fillerLog.LogPost(nowUtc, FillerType.ImprovementRoundup, roundup.Moves[0].Clock);
+                foreach (var move in roundup.Moves)
+                    _fillerLog.LogSubjectPost(nowUtc, $"event[{move.Event.Id}] roundup", move.Event.Headline.Subject);
+            }
+            return;
+        }
+
+        string? variant = null;
+        string? BuildFiller(FillerType type, string payload)
+        {
+            variant = null;
+            var message = _xEvents.TryBuildFillerMessage(type, payload);
+            if (type != FillerType.Top3Leaderboard || message is null) return message;
+            return race.League(payload, Random.Shared.Next(2) == 0, out variant);
+        }
+
+        var filler = DailyFiller.Select(_fillerLog, _athletes, BuildFiller, _logger);
+        if ((filler is null || FillerPostOptions.ReminderFor(filler.Type) is null) &&
+            XInsight.Select(field, _fillerLog, nowUtc) is { } fact)
+        {
+            await using var card = await _images.BuildInsightImageAsync(fact);
+            var media = await XDailyPostMediaHelper.UploadSingleAsync(card, "image/png", _xApiClient);
+            if (media is not null && await _xEvents.TrySendPostAsync(fact.Message, media, nameof(FillerType.StatisticalInsight), variant: fact.Topic))
+                _fillerLog.LogPost(nowUtc, FillerType.StatisticalInsight, fact.Token);
+            return;
+        }
         if (filler is null)
         {
             _logger.LogInformation("XDailyPostJob no postable event found");
@@ -185,7 +271,7 @@ public class XDailyPostJob : IJob
             return;
         }
 
-        if (!await _xEvents.TrySendAsync(filler.Message, fillerMediaIds))
+        if (!await _xEvents.TrySendPostAsync(filler.Message, fillerMediaIds, filler.Type.ToString(), variant: variant))
         {
             _logger.LogWarning("XDailyPostJob send failed for filler {FillerType}; leaving unlogged", filler.Type);
             return;

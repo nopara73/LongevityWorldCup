@@ -56,6 +56,7 @@ internal static class FillerPostOptions
         var prefix = type switch
         {
             FillerType.Top3Leaderboard or FillerType.DomainTop => payload + " ",
+            FillerType.StatisticalInsight => payload + " ",
             FillerType.CrowdGuesses => "podium[",
             FillerType.Newcomers => "slugs[",
             FillerType.HistoryDocument => "history-document[",

@@ -23,7 +23,10 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
 
         Assert.True(top3Slugs.Count >= 3);
 
-        await AssertPngCanvasAsync(await images.BuildNewRankImageAsync(top3Slugs[0], top3Slugs[1]));
+        var field = athletes.GetPublicLeaderboard();
+        await AssertPngCanvasAsync(await images.BuildLeaderImageAsync(field));
+        await AssertPngCanvasAsync(await images.BuildInsightImageAsync(
+            new XInsight("clocks", "Pheno age vs. Bortz age", "More than 5 years apart", 11, 34, "Test", SocialPostLinks.LeaderboardUrl)));
         await AssertPngCanvasAsync(await images.BuildSingleAthleteImageAsync(top3Slugs[0]));
         await AssertPngCanvasAsync(await images.BuildAthleteCountMilestoneImageAsync(100));
         await AssertPngCanvasAsync(await images.BuildTop3LeaderboardPodiumImageAsync(top3Slugs));

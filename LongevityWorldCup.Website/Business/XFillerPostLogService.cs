@@ -12,12 +12,23 @@ public enum FillerType
     HistoryDocument = 4,
     Ruleset = 5,
     GitHubRepository = 6,
-    Donation = 7
+    Donation = 7,
+    StatisticalInsight = 8,
+    ImprovementRoundup = 9
 }
 
 public class XFillerPostLogService(DatabaseManager db)
     : FillerPostLogStore(db, "XFillerPostLog", SocialPlatform.X)
 {
+    internal int? Finish(string slug, int season) => Database.Run(sqlite =>
+    {
+        using var cmd = sqlite.CreateCommand();
+        cmd.CommandText = "SELECT Place FROM SeasonFinalResults WHERE SeasonId = $year AND AthleteSlug = $slug COLLATE NOCASE";
+        cmd.Parameters.AddWithValue("$year", season);
+        cmd.Parameters.AddWithValue("$slug", slug);
+        return cmd.ExecuteScalar() is long place ? (int?)place : null;
+    });
+
     public (FillerType Type, string PayloadText) GetSuggestedNextFiller()
     {
         var candidates = GetSuggestedFillersOrdered();

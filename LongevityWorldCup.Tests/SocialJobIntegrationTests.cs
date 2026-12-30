@@ -825,6 +825,93 @@ public sealed class SocialJobIntegrationTests
     }
 
     [Fact]
+    public async Task XLeaderUsesCurrentRunnerUpAndOnlySkipsAfterPublishedCustomCoverage()
+    {
+        using var fixture = SocialJobFixture.Create(seedLeaderboardAssets: true);
+        BlockPeriodicReminders(fixture);
+        var field = fixture.Athletes.GetPublicLeaderboard();
+        var slug = field.Order("ultimate")[0].Row.Slug;
+        var now = DateTime.UtcNow.AddMinutes(-3);
+        var rank = $"slug[{slug}] rank[1] prev[stale]";
+        var custom = fixture.InsertEvent(EventType.CustomEvent, $"[mention]({slug}) took first place.", now);
+        var first = fixture.InsertEvent(EventType.NewRank, rank, now, xProcessed: 0);
+        var context = TestJobExecutionContext.At(XDailyPostSlot());
+        await fixture.CreateXJob().Execute(context);
+        Assert.Equal((1, null), fixture.ReadPlatformState(first, "X"));
+        Assert.Equal(2, fixture.XRequests.Count);
+        var text = JsonNode.Parse(await fixture.XRequests.Last().Content!.ReadAsStringAsync())!["text"]!.GetValue<string>();
+        Assert.Contains("Ultimate League", text);
+        Assert.DoesNotContain("stale", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("utm_campaign=newrank", text);
+        Assert.DoesNotContain("🔥", text);
+
+        fixture.XEvents.History!.Record("988", "CustomEvent", null, custom, null);
+        fixture.XFillerLog.LogPost(DateTime.UtcNow, FillerType.Top3Leaderboard, "league[ultimate]");
+        var next = fixture.InsertEvent(EventType.NewRank, rank, now, xProcessed: 0);
+        await fixture.CreateXJob().Execute(context);
+        Assert.Equal((1, nameof(SocialEventSkipReason.AlreadyCoveredOnX)), fixture.ReadPlatformState(next, "X"));
+        Assert.Equal(2, fixture.XRequests.Count);
+    }
+
+    [Fact]
+    public void XRoundupRequiresDistinctAthletesOnOneClockAndRespectsThePostLimit()
+    {
+        static XRacePosts.Move Move(string slug, string clock) => new(new RankedSocialEvent(slug, EventType.AgeImprovementTop10Change,
+            "", DateTime.UtcNow, 5, true, new SocialHeadline(SocialHeadlineTier.SecondaryLeaderboard, 5, slug)),
+            clock, false, $"#5  {slug}, down 2 years");
+        var first = Move("alice", "pheno");
+        var otherClock = Move("bob", "bortz");
+        Assert.Null(XRacePosts.Roundup([first, first, otherClock]));
+        var roundup = XRacePosts.Roundup([first, otherClock, Move("chris", "pheno"), Move(new string('a', 250), "pheno")]);
+        Assert.True(roundup.HasValue);
+        Assert.Equal(["alice", "chris"], roundup.Value.Moves.Select(m => m.Event.Id));
+        Assert.DoesNotContain("bob", roundup.Value.Message);
+        Assert.EndsWith("/league/improvement", roundup.Value.Message);
+    }
+
+    [Fact]
+    public async Task XReceiptIsMeasuredOnceAfterSevenDaysWithUserContext()
+    {
+        var clock = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
+        using var fixture = SocialJobFixture.Create(clock: clock, responseOverride: request =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(request.Method == HttpMethod.Post ? """{"data":{"id":"999"}}""" :
+                    """{"data":{"id":"999","public_metrics":{"impression_count":141},"non_public_metrics":{"url_link_clicks":0}}}""")
+            });
+        const string link = "https://longevityworldcup.com/athlete/someone?ctx=pheno#results";
+        Assert.True(await fixture.XEvents.TrySendPostAsync("Two tests.\n\n" + link, null, "Top3Leaderboard", variant: "race"));
+        var text = JsonNode.Parse(await Assert.Single(fixture.XRequests).Content!.ReadAsStringAsync())!["text"]!.GetValue<string>();
+        Assert.Contains("?ctx=pheno&utm_source=x&utm_medium=social&utm_campaign=top3leaderboard&utm_content=race-", text);
+        Assert.EndsWith("#results", text);
+        Assert.Null(XPostHistory.TagLink("https://example.org/article", "CustomEvent", null).Code);
+        Assert.Null(XPostHistory.TagLink(link.Replace("ctx", "utm_content"), "CustomEvent", null).Code);
+
+        var job = fixture.CreateXJob();
+        var offSlot = TestJobExecutionContext.At(XDailyPostSlot().AddMinutes(10));
+        clock.Advance(TimeSpan.FromDays(7) - TimeSpan.FromSeconds(1));
+        await job.Execute(offSlot);
+        Assert.Single(fixture.XRequests);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await job.Execute(offSlot);
+        await job.Execute(offSlot);
+        var read = Assert.Single(fixture.XRequests, r => r.Method == HttpMethod.Get);
+        Assert.Equal("/2/tweets/999", read.RequestUri!.AbsolutePath);
+        Assert.Equal("OAuth", read.Headers.Authorization!.Scheme);
+        fixture.Database.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "SELECT LinkCode, Impressions, UrlClicks, ProfileClicks FROM XPosts WHERE TweetId = '999'";
+            using var row = cmd.ExecuteReader();
+            Assert.True(row.Read());
+            Assert.Contains(row.GetString(0), text);
+            Assert.Equal(141, row.GetInt32(1));
+            Assert.Equal(0, row.GetInt32(2));
+            Assert.True(row.IsDBNull(3));
+        });
+    }
+
+    [Fact]
     public async Task XJob_SubjectCooldownLeavesEventUnprocessed()
     {
         using var fixture = SocialJobFixture.Create(xSendSucceeds: true);
@@ -868,6 +955,7 @@ public sealed class SocialJobIntegrationTests
         using var fixture = SocialJobFixture.Create(xSendSucceeds: true, seedLeaderboardAssets: true);
         var nowUtc = DateTime.UtcNow;
         BlockPeriodicReminders(fixture);
+        fixture.XFillerLog.LogPost(nowUtc.AddDays(-8), FillerType.Top3Leaderboard, "league[ultimate] slugs[former, second, third]");
 
         Assert.True(fixture.LeagueImages.TryGetCurrentPayload("ultimate", out var expectedPayload));
         Assert.Equal(3, expectedPayload.Top3Slugs.Count);
@@ -882,6 +970,8 @@ public sealed class SocialJobIntegrationTests
         var tweetJson = await fixture.XRequests[1].Content!.ReadAsStringAsync();
         Assert.Contains("https://longevityworldcup.com/leaderboard", tweetJson, StringComparison.Ordinal);
         Assert.Contains("\"media_ids\":[\"media-1\"]", tweetJson, StringComparison.Ordinal);
+
+        Assert.Contains("utm_campaign=top3leaderboard", tweetJson);
 
         var renderDirectory = Path.Combine(fixture.Env.WebRootPath, "generated", "og", "league");
         var renderedImagePath = Assert.Single(Directory.GetFiles(renderDirectory, "ultimate-*.png"));
@@ -900,6 +990,7 @@ public sealed class SocialJobIntegrationTests
             xMediaUploadSucceeds: false);
         var nowUtc = DateTime.UtcNow;
         BlockPeriodicReminders(fixture);
+        fixture.XFillerLog.LogPost(nowUtc.AddDays(-8), FillerType.Top3Leaderboard, "league[ultimate] slugs[former, second, third]");
 
         await fixture.CreateXJob().Execute(TestJobExecutionContext.At(XDailyPostSlot()));
 
@@ -1154,7 +1245,8 @@ public sealed class SocialJobIntegrationTests
         await events.DispatchPendingEventsAsync();
         await events.DispatchPendingEventsAsync();
         var tweet = JsonNode.Parse(await Assert.Single(fixture.XRequests).Content!.ReadAsStringAsync())!["text"]!.GetValue<string>();
-        Assert.Contains("were featured in a new episode of our podcast", tweet);
+        Assert.StartsWith("Race day\n\n", tweet);
+        Assert.Contains(" on Immortal Combat", tweet);
         Assert.EndsWith(panel.Url, tweet);
         Assert.DoesNotContain("/stories", tweet);
         Assert.Contains(panel.Url, WebUtility.UrlDecode(await Assert.Single(fixture.FacebookRequests).Content!.ReadAsStringAsync()));
@@ -1743,7 +1835,8 @@ public sealed class SocialJobIntegrationTests
                 config,
                 NullLogger<FacebookApiClient>.Instance);
             var customImages = new CustomEventImageService(env, NullLogger<CustomEventImageService>.Instance);
-            var xEvents = new XEventService(xClient, NullLogger<XEventService>.Instance, serviceProvider, customImages);
+            var xEvents = new XEventService(xClient, NullLogger<XEventService>.Instance, serviceProvider, customImages,
+                new XPostHistory(database, clock ?? TimeProvider.System));
             var threadsEvents = new ThreadsEventService(threadsClient, NullLogger<ThreadsEventService>.Instance, serviceProvider, customImages);
             var facebookEvents = new FacebookEventService(facebookClient, NullLogger<FacebookEventService>.Instance, customImages, threadsEvents);
             var slackEvents = new SlackEventService(
@@ -1960,6 +2053,7 @@ public sealed class SocialJobIntegrationTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var recorded = new HttpRequestMessage(request.Method, request.RequestUri);
+            recorded.Headers.Authorization = request.Headers.Authorization;
             if (request.Content?.Headers.ContentType?.MediaType is "application/json" or "application/x-www-form-urlencoded")
             {
                 var body = await request.Content!.ReadAsStringAsync(cancellationToken);
