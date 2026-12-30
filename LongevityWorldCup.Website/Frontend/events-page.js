@@ -3021,7 +3021,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 row.dataset.eventId === requestedEventId || row._crowdIds?.has(requestedEventId)) : -1;
         if (chapters) {
             // A card opens at the top. Leave distant rows for the same incremental reveal as the calendar.
-            const initialTarget = requested?.group || (sharedDate && location.hash !== '#linked-highlight') ? 0 : requestedIndex + 10;
+            const initialTarget = requested?.group || sharedDate ? 0 : requestedIndex + 10;
             const retainedEnd = units.findLastIndex(unit => previousFeed?.positions.has(unit[0].dataset.eventId));
             const keep = Math.max(FEED_CHUNK, retainedEnd + 1, initialTarget, restoredFeed?.rendered || 0);
             units.slice(0, keep).forEach(unit => {
@@ -3063,8 +3063,10 @@ const eventsPageAssets = document.currentScript.dataset;
                 table._sharedDay = linked?.dataset.day;
                 linkSharedDate(sharedDate, linked, requestedEventId, reveal);
             }
-            if (requested?.group && linked && (!sharedDate || location.hash === '#linked-highlight')
-                && !restoredFeed?.rendered && !timelineRows.length) {
+            // On reload or in a new tab the browser can look for the date link's
+            // fragment before its row or crowd member has rendered.
+            const followLink = sharedDate ? location.hash === '#linked-highlight' : requested?.group;
+            if (followLink && linked && !restoredFeed?.rendered && !timelineRows.length) {
                 // Use the calendar's cancellable batches. Never take back the scroll
                 // position on refresh, Back, or after the reader starts interacting.
                 const pending = table._feedPending;
@@ -3073,8 +3075,10 @@ const eventsPageAssets = document.currentScript.dataset;
                     if (!current()) return;
                     const ready = await reveal(linked, current);
                     if (!ready) return;
-                    linked.focus({ preventScroll: true });
-                    linked.scrollIntoView({ block: 'center', behavior: 'instant' });
+                    const target = markSharedRow(linked, requestedEventId, true);
+                    if (!target) return;
+                    target.focus({ preventScroll: true });
+                    target.scrollIntoView({ block: sharedDate ? 'start' : 'center', behavior: 'instant' });
                 });
             }
         } else {

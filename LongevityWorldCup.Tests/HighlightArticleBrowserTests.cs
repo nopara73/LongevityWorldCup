@@ -90,6 +90,18 @@ public sealed class HighlightArticleBrowserTests(
         await page.GoForwardAsync();
         await Assertions.Expect(row).ToBeFocusedAsync();
         await Assertions.Expect(row).ToBeInViewportAsync();
+
+        // Opening the date in a new tab can finish loading before the timeline arrives.
+        var tab = await context.NewPageAsync();
+        await tab.RouteAsync("**/api/events", async route =>
+        {
+            await tab.WaitForLoadStateAsync();
+            await route.FallbackAsync();
+        });
+        await tab.GotoAsync(page.Url);
+        var linked = tab.Locator($"#linked-highlight[data-event-id='{id}']");
+        await Assertions.Expect(linked).ToBeInViewportAsync();
+        await Assertions.Expect(linked).ToBeFocusedAsync();
     }
 
     [Fact]
@@ -209,6 +221,10 @@ public sealed class HighlightArticleBrowserTests(
         await date.PressAsync("Enter");
         await Assertions.Expect(member).ToBeInViewportAsync();
         await Assertions.Expect(member).ToBeFocusedAsync();
+
+        await page.ReloadAsync();
+        await Assertions.Expect(member).ToBeFocusedAsync();
+        await Assertions.Expect(member).ToBeInViewportAsync();
     }
 
     [Theory]
