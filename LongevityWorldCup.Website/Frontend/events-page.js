@@ -39,7 +39,10 @@ const eventsPageAssets = document.currentScript.dataset;
         delete tbody.dataset.month;
         tbody.style.removeProperty('--event-month-height');
         if (tbody.closest('.event-board-page')) monthHeadingObserver?.disconnect();
-        tbody.innerHTML = buildEventSkeletonRows();
+        // Keep the initial rows and their shimmer in place until the first events arrive.
+        if (tbody.rows.length !== 5 || tbody.querySelector('tr:not(.events-skeleton-row)')) {
+            tbody.innerHTML = buildEventSkeletonRows();
+        }
     }
 
     function clearEventsLoadingState(root, message='Events loaded.'){

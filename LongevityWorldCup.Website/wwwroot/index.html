@@ -152,8 +152,13 @@ if (matchMedia('(any-pointer: coarse)').matches) {
 </template>
 <script>
     {
-        // Build the phone slides while the shelf is inert. Both layouts use the same cards.
+        // Fill the loading rows and phone slides while the shelf is still inert.
         const board = document.getElementById('homepage-highlights');
+        const tbody = board.content.querySelector('#eventsTable tbody');
+        if (tbody?.rows.length === 1) {
+            const placeholder = tbody.rows[0];
+            for (let i = 1; i < 5; i++) tbody.append(placeholder.cloneNode(true));
+        }
         const track = board.content.querySelector('.lwc-merch-mobile-track');
         for (const card of board.content.querySelectorAll('.lwc-merch-item')) {
             const slide = card.cloneNode(true);

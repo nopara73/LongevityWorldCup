@@ -201,7 +201,16 @@ namespace LongevityWorldCup.Website.Middleware
                             ProfilePicThumb = profile["ProfilePicThumb"], Flag = profile["Flag"], Division = profile["Division"]
                         })));
                     if (eventBoardContent.Length > 0)
+                    {
+                        // A standalone feed shows all five placeholders before any script runs.
+                        // On the homepage the same row is cloned in the Highlights template.
+                        if (homepageMerch.Length == 0 && MarkedRegion(eventBoardContent, "<tbody>", "</tbody>") is { } initialRows)
+                        {
+                            var placeholders = string.Concat(Enumerable.Repeat(eventBoardContent[initialRows], 5));
+                            eventBoardContent = string.Concat(eventBoardContent.AsSpan(..initialRows.Start), placeholders, eventBoardContent.AsSpan(initialRows.End..));
+                        }
                         eventBoardContent = eventBoardContent.Replace("{{ARCHIVED_IDENTITIES}}", ArchivedIdentities(), StringComparison.Ordinal);
+                    }
                     // Where the page's own board already carries them, the story borrows that copy.
                     string AddArchivedIdentities(string html) => html.Contains("{{ARCHIVED_IDENTITIES}}", StringComparison.Ordinal)
                         ? html.Replace("{{ARCHIVED_IDENTITIES}}", eventBoardContent.Length > 0 ? "[]" : ArchivedIdentities(), StringComparison.Ordinal)
@@ -214,7 +223,7 @@ namespace LongevityWorldCup.Website.Middleware
                         bodyContent = bodyContent.Replace("<!--HOMEPAGE-MERCH-->", homepageMerch.Replace("<!--HOMEPAGE-MERCH-CAROUSEL-->", carousel), StringComparison.Ordinal)
                             .Replace("<!--HOMEPAGE-STATIC-MERCH-->", homepageMerch.Replace("<!--HOMEPAGE-MERCH-CAROUSEL-->", string.Empty), StringComparison.Ordinal)
                             .Replace("<!--HOMEPAGE-EVENT-RUNTIME-->", events[1], StringComparison.Ordinal);
-                        eventBoardContent = CompactStaticMarkup(events[0]);
+                        eventBoardContent = events[0];
                     }
                     var ageVisualization = await ReadPartialAsync("age-visualization.html",
                         bodyContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal), deferAssets: true);
@@ -606,7 +615,7 @@ namespace LongevityWorldCup.Website.Middleware
             // or athlete data. Only these templates have no significant indentation.
             if (isPage ? path == Path.Combine(_webRootPath, "index.html")
                 : Path.GetFileName(path) is "leaderboard-content.html" or "footer.html" or "home-preview.html"
-                    or "homepage-merch.html" or "homepage-merch-carousel.html" or "guess-my-age.html" or "age-visualization.html")
+                    or "event-board-content.html" or "homepage-merch.html" or "homepage-merch-carousel.html" or "guess-my-age.html" or "age-visualization.html")
                 html = CompactStaticMarkup(html);
             _templates[path] = new(bytes, html);
             return html;
