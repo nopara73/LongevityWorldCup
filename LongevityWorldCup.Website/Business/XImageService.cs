@@ -150,20 +150,10 @@ public class XImageService
 
     internal async Task<Stream> BuildInsightImageAsync(XInsight fact)
     {
-        using var image = CreateCanvas(CyanAccent);
-        await DrawBrandAsync(image, _fonts.Bold);
-        image.Mutate(ctx =>
-        {
-            DrawLabel(ctx, fact.Title, new(72, 152), 1056, 52, 38, 2);
-            DrawLabel(ctx, $"{fact.Count} of {fact.Total}", new(67, 235), 1056, 128, 80, 3, CyanAccent);
-            DrawLabel(ctx, fact.Label, new(72, 410), 1056, 44, 30, 2);
-            const float width = 1056;
-            var fraction = fact.Count / (float)fact.Total;
-            ctx.Fill(ToRgba(FaintTextColor, 75), new RectangularPolygon(72, 526, width, 46));
-            if (fraction > 0) ctx.Fill(CyanAccent, new RectangularPolygon(72, 526, fraction * width, 46));
-            DrawLabel(ctx, "0%", new(72, 586), 95, 24, 18, 1, MutedTextColor);
-            DrawLabel(ctx, "100%", new(1059, 586), 75, 24, 18, 1, MutedTextColor);
-        });
+        using var image = new Image<Rgba32>(CanvasWidth, CanvasHeight, XInsightChart.Background);
+        using var mark = await ImageLogo.LoadMarkAsync(_logoPath);
+        mark.Mutate(c => c.Resize(58, 58));
+        image.Mutate(ctx => new XInsightChart(ctx, _fonts).Draw(fact, mark));
         return await SaveToStreamAsync(image);
     }
 

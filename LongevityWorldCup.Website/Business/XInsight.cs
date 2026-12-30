@@ -2,8 +2,18 @@ using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
-internal sealed record XInsight(string Topic, string Title, string Label, int Count, int Total, string Caption, string Url)
+internal sealed record XInsight(string Topic, int Count, int Total, string Caption, string Url, XInsight.Chart Graphic)
 {
+    internal abstract record Chart;
+    internal sealed record Differences(double[] Years) : Chart;
+    internal sealed record TopTens(IReadOnlyList<PublicAthlete> Bortz, IReadOnlyList<PublicAthlete> Pheno) : Chart
+    {
+        internal IReadOnlyList<(int Bortz, int Pheno)> Matches { get; } =
+            Bortz.Take(10).Select((a, i) => (a.Row.Slug, i))
+                .Join(Pheno.Take(10).Select((a, i) => (a.Row.Slug, i)), b => b.Slug, p => p.Slug,
+                    (b, p) => (b.i, p.i)).ToArray();
+    }
+
     internal string Token => $"{Topic} {Count}/{Total}";
     internal string Message => XRacePosts.WithLink(Caption, Url)!;
 
@@ -14,46 +24,91 @@ internal sealed record XInsight(string Topic, string Title, string Label, int Co
         foreach (var fact in Facts(field))
         {
             if (history.IsOnCooldownForOption(type, fact.Topic, TimeSpan.FromDays(21), now)) continue;
-            if (history.IsUnchangedFromLastForOption(type, fact.Topic, fact.Token)) continue;
-            return fact;
+            if (fact.ComparedWith(history.LastToken(type, fact.Topic)) is { } post) return post;
         }
 
         return null;
     }
 
-    internal static IEnumerable<XInsight> Facts(PublicLeaderboardSnapshot field)
+    // Compare with the last successful post on this topic, even after a long gap.
+    // Keep the original token format so existing posts still count.
+    internal XInsight? ComparedWith(string? last)
     {
-        // One pair per athlete. Different test dates would mix a change over
-        // time into the difference between clocks. Same date needn't mean same vial.
-        var gaps = field.Athletes.Select(a => a.Stats)
-            .Where(s => s is { PhenoRankResult: { } p, BortzRankResult: { } b } && p.DateUtc == b.DateUtc)
-            .Select(s => Math.Abs(s.PhenoRankResult!.BiologicalAge - s.BortzRankResult!.BiologicalAge))
-            .Where(double.IsFinite).ToArray();
-        if (gaps.Length >= XPostPhaseDecider.EarlyUpperBoundExclusive)
+        if (last is null) return this;
+        if (last.Split([' ', '/']) is not [var topic, var count, var total] ||
+            !Topic.Equals(topic, StringComparison.OrdinalIgnoreCase) ||
+            !int.TryParse(count, out var n) || !int.TryParse(total, out var size) ||
+            size <= 0 || n < 0 || n > size) return null;
+
+        if (Topic == "overlap")
         {
-            var n = gaps.Count(g => g > 5);
-            yield return new("clocks", "Pheno age vs. Bortz age", "More than 5 years apart", n, gaps.Length,
-                $"For {n} of {gaps.Length} athletes, Pheno and Bortz age differed by more than 5 years.\n\nWe only counted ranking results from the same test date.",
-                "https://longevityworldcup.com/league/pheno");
+            if (size != Total || Math.Abs(Count - n) < 3) return null;
+            return this with { Caption = $"The Bortz and Pheno top 10s had {n} {(n == 1 ? "name" : "names")} in common last time. Now they have {Count}." };
         }
 
-        var crowd = field.Order("crowd");
-        if (crowd.Count >= XPostPhaseDecider.EarlyUpperBoundExclusive)
+        // Ten percentage points, without rounding either sample's share.
+        if (Math.Abs((decimal)Count * size - (decimal)n * Total) * 10 < (decimal)size * Total) return null;
+        static string Share(int hits, int all) => FormattableString.Invariant($"{hits} of {all} athletes ({100d * hits / all:0}%)");
+        var finding = Topic == "clocks"
+            ? $"On same-day tests, Pheno and Bortz were more than 5 years apart for {Share(Count, Total)}."
+            : $"The median Crowd Age guess was at least 10 years too young for {Share(Count, Total)}.";
+        return this with { Caption = $"{finding}\n\nLast time it was {Share(n, size)}." };
+    }
+
+    internal static IEnumerable<XInsight> Facts(PublicLeaderboardSnapshot field)
+    {
+        // One pair per athlete. Same test date needn't mean same vial.
+        var gaps = field.Athletes.Select(a => a.Stats)
+            .Where(s => s is { PhenoRankResult: { } p, BortzRankResult: { } b } && p.DateUtc == b.DateUtc)
+            .Select(s => s.BortzRankResult!.BiologicalAge - s.PhenoRankResult!.BiologicalAge)
+            .Where(double.IsFinite).Order().ToArray();
+        if (gaps.Length >= XPostPhaseDecider.EarlyUpperBoundExclusive)
         {
-            var n = crowd.Count(a => a.Metric("crowd") <= -10);
-            yield return new("crowd", "Crowd age vs. actual age", "Guessed at least 10 years younger", n, crowd.Count,
-                $"The median guess was at least 10 years too low for {n} of {crowd.Count} athletes in Crowd Age.\n\nEach photo had at least 100 guesses.",
-                "https://longevityworldcup.com/league/crowd");
+            var n = gaps.Count(g => Math.Abs(g) > 5);
+            var lead = gaps[0] < -5 && gaps[^1] > 5
+                ? FormattableString.Invariant($"Bortz came in {gaps[^1]:0.#} years higher than Pheno for one athlete and {-gaps[0]:0.#} lower for another.")
+                : FormattableString.Invariant($"The biggest gap between Pheno and Bortz was {gaps.Max(Math.Abs):0.#} years.");
+            yield return new("clocks", n, gaps.Length,
+                $"{lead}\n\nWe matched each athlete’s results by test date. The gap was over 5 years for {n} of {gaps.Length}.",
+                "https://longevityworldcup.com/league/pheno", new Differences(gaps));
+        }
+
+        var crowd = field.Order("crowd").Select(a => a.Metric("crowd")).OfType<double>().Where(double.IsFinite).Order().ToArray();
+        if (crowd.Length >= XPostPhaseDecider.EarlyUpperBoundExclusive)
+        {
+            var n = crowd.Count(g => g <= -10);
+            yield return new("crowd", n, crowd.Length,
+                $"The crowd took at least 10 years off {n} of {crowd.Length} athletes.\n\nWe used the median guess for each photo. Every photo had at least 100 guesses.",
+                "https://longevityworldcup.com/league/crowd", new Differences(crowd));
         }
 
         var bortz = field.Order("bortz");
         var pheno = field.Order("pheno");
-        if (bortz.Count >= XPostPhaseDecider.EarlyUpperBoundExclusive && pheno.Take(10).All(a => a.Stats.PhenoRankResult != null))
+        if (bortz.Count >= XPostPhaseDecider.EarlyUpperBoundExclusive && pheno.Count >= 10 &&
+            pheno.Take(10).All(a => a.Stats.PhenoRankResult != null))
         {
-            var overlap = bortz.Take(10).IntersectBy(pheno.Take(10).Select(a => a.Row.Slug), a => a.Row.Slug).Count();
-            yield return new("overlap", "Two top tens", "In both the Bortz and Pheno top 10", overlap, 10,
-                $"{overlap} of the top 10 in the Bortz Age League also made the Pheno top 10.\n\n{bortz.Count} athletes in Bortz, {pheno.Count} in Pheno.",
-                "https://longevityworldcup.com/league/bortz");
+            var lists = new TopTens(bortz, pheno);
+            var n = lists.Matches.Count;
+            const string url = "https://longevityworldcup.com/league/bortz";
+            string Name(int i) => bortz[i].Row.DisplayName;
+            var summary = $"The Bortz and Pheno top 10s have {n} {(n == 1 ? "name" : "names")} in common.";
+            var caption = lists.Matches switch
+            {
+                [] => "Nobody made both the Bortz and Pheno top 10s.",
+                [var a] => $"{Name(a.Bortz)} is the only athlete in both top 10s.",
+                [var a, var b] => $"Only {Name(a.Bortz)} and {Name(b.Bortz)} made both top 10s.",
+                _ => summary
+            };
+            if (XRacePosts.WithLink(caption, url) is null) caption = summary;
+
+            var lowest = bortz.Take(10).Select((a, i) => (Index: i, Pheno: field.Standing(a.Row.Slug, "pheno")?.Rank))
+                .MaxBy(pair => pair.Pheno);
+            if (lowest.Pheno > 10)
+            {
+                var lead = $"{Name(lowest.Index)} is #{lowest.Index + 1} on Bortz and #{lowest.Pheno} on Pheno.";
+                if (XRacePosts.WithLink($"{lead}\n\n{caption}", url) is not null) caption = $"{lead}\n\n{caption}";
+            }
+            yield return new("overlap", n, 10, caption, url, lists);
         }
     }
 }

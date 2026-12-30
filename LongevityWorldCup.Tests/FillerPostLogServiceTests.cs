@@ -7,6 +7,30 @@ public sealed class FillerPostLogServiceTests
 {
     private static readonly DateTime PostedAt = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
 
+    [Fact]
+    public void XInsightsCompareTheFindingWithTheLastPublishedSampleForThatTopic()
+    {
+        using var fixture = new LogFixture("X");
+        var log = fixture.CreateLog();
+        const FillerType type = FillerType.StatisticalInsight;
+        log.LogPost(PostedAt, type, "clocks 8/21");
+        log.LogPost(PostedAt.AddDays(22), type, "overlap 2/10");
+
+        XInsight? Check(string topic, int count, int total) =>
+            new XInsight(topic, count, total, "First post", "https://longevityworldcup.com", new XInsight.Differences([]))
+                .ComparedWith(log.LastToken(type, topic));
+
+        Assert.Equal("First post", Check("crowd", 3, 23)?.Caption);
+        Assert.Null(Check("clocks", 11, 34));
+        Assert.Null(Check("clocks", 16, 42));
+        Assert.Null(Check("overlap", 4, 10));
+        Assert.Contains("2 names", Check("overlap", 5, 10)!.Caption);
+        log.LogPost(PostedAt.AddDays(44), type, "clocks 10/25");
+        Assert.Null(Check("clocks", 49, 100));
+        Assert.Contains("10 of 25", Check("clocks", 15, 30)!.Caption);
+        Assert.Contains("9 of 30", Check("clocks", 9, 30)!.Caption);
+    }
+
     [Theory]
     [InlineData("X")]
     [InlineData("Threads")]
