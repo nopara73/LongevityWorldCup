@@ -4,6 +4,28 @@ namespace LongevityWorldCup.Website.Business;
 
 public sealed partial class LongevitymaxxingChallengeService
 {
+    // Practice and catch-up days follow the participant's local calendar. Use elapsed
+    // time from first confirmation so changing time zones cannot shorten the wait.
+    private static int ReplyMediaWaitSeconds(ParticipantRecord author, DateTimeOffset now)
+        => (int)Math.Max(0, Math.Ceiling((author.ConfirmedAtUtc!.Value.AddHours(24) - now).TotalSeconds));
+
+    private static void CheckReplyMedia(ParticipantRecord author, string postAuthorId, DateTimeOffset now,
+        string body, bool addingPhotos)
+    {
+        if (author.Id == postAuthorId || ReplyMediaWaitSeconds(author, now) == 0) return;
+        if (addingPhotos || ReplyLink().IsMatch(body))
+            throw new InvalidOperationException("Photos and links unlock here 24 hours after you confirm your email.");
+    }
+
+    // Include the renderer's HTTP(S) and www links, protocol-relative URLs and
+    // bare hosts, including inside Markdown. Decimals and @mentions are text.
+    [GeneratedRegex(@"(?:^|[^\p{L}\p{N}_@])(?:" +
+        """(?:(?:https?:|ftp:)?//|www\.|mailto:)[^\s<>"']""" +
+        @"|[\p{L}\p{N}][\p{L}\p{N}-]{0,62}\.(?:\p{L}{2,}|xn--[a-z0-9-]+)(?:$|[^\p{L}\p{N}_-])" +
+        @"|(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    private static partial Regex ReplyLink();
+
     // A snippet of code, a formula or a relative path alone is fine. This is a spam
     // check on new posts only. Continue escaping all text when rendering it.
     private static bool LooksLikeProbe(string text)

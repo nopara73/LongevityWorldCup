@@ -164,6 +164,7 @@ public sealed record LongevitymaxxingParticipantState(
     IReadOnlyList<LongevitymaxxingParticipantNote> Notes,
     LongevitymaxxingGardenState Garden)
 {
+    public int ReplyMediaWaitSeconds { get; init; }
     public LongevitymaxxingAdvicePrompt? PendingAdvicePrompt { get; init; }
     public LongevitymaxxingParticipantNote? UpdatedDiscussionThread { get; init; }
     // A successful write can be outside the returned page of discussions.

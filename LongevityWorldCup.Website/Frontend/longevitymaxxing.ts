@@ -384,6 +384,7 @@ declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly Challe
     }
 
     interface ParticipantState {
+        replyMediaWaitSeconds?: number;
         systemDiscussionPosts?: DiscussionSystemPost[];
         discussionSnapshot?: DiscussionFeedSnapshot | null;
         readContext?: DiscussionReadContext | null;
@@ -750,6 +751,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     let publicState: PublicState | null = null;
     let participantState: ParticipantState | null = null;
+    let replyMediaTimer = 0;
     let pointerGesture = false;
     const pendingPointerBlurClosers = new Set<() => void>();
     let stateAcceptanceGeneration = 0;
@@ -2363,6 +2365,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             (state.systemDiscussionPosts || []).map(systemDiscussionThread)
         ]);
         participantState = state;
+        window.clearTimeout(replyMediaTimer);
+        if (state.replyMediaWaitSeconds) {
+            replyMediaTimer = window.setTimeout(() => {
+                if (participantState !== state) return;
+                state.replyMediaWaitSeconds = 0;
+                updateDiscussionDraftControls();
+            }, state.replyMediaWaitSeconds * 1000);
+        }
         if (discussionReadOwner !== state.participant.id) {
             discussionReadOwner = state.participant.id;
             discussionReadRevision = -1;
@@ -8664,10 +8674,32 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         });
     }
 
+    const replyMediaHint = "Photos and links unlock here 24 hours after you confirm your email.";
+
+    function replyMediaLocked(draft: DiscussionDraft): boolean {
+        return !!participantState?.replyMediaWaitSeconds && draft.postParticipantId !== participantState.participant.id;
+    }
+
+    function hasBlockedReplyMedia(draft: DiscussionDraft): boolean {
+        if (!replyMediaLocked(draft)) return false;
+        if (draft.photos?.length) return true;
+        // Mirror ReplyLink on the server for immediate feedback while typing.
+        const body = draft.body.trim();
+        if (body === draft.originalBody) return false;
+        return /(?:^|[^\p{L}\p{N}_@])(?:(?:https?:|ftp:)?\/\/|www\.|mailto:)[^\s<>"']/iu.test(body)
+            || /(?:^|[^\p{L}\p{N}_@])[\p{L}\p{N}][\p{L}\p{N}-]{0,62}\.(?:\p{L}{2,}|xn--[a-z0-9-]+)(?:$|[^\p{L}\p{N}_-])/iu.test(body)
+            || /(?:^|[^\p{L}\p{N}_@])(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/u.test(body);
+    }
+
     function wireDiscussionDraftPhotos(composer: HTMLElement, draft: DiscussionDraft): void {
         const input = composer.querySelector<HTMLInputElement>("[data-reply-photos]")!;
+        const explainLock = () => {
+            if (!replyMediaLocked(draft)) return false;
+            updateControlText(composer.querySelector<HTMLElement>("[data-reply-media-hint]")!, replyMediaHint);
+            return true;
+        };
         const add = (files: File[]) => {
-            if (discussionMutation === draft.key) return;
+            if (discussionMutation === draft.key || explainLock()) return;
             const active = document.activeElement;
             const selection = selectDiscussionPhotos(draft.photos || [], files, MAX_NOTE_PHOTOS - keptReplyPhotos(draft).length);
             draft.photos = selection.photos;
@@ -8678,7 +8710,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (active?.matches("[data-reply-photo-button]:disabled")) focusPhotoAction(composer);
             else revealActionCardFocus(composer);
         };
-        composer.querySelector("[data-reply-photo-button]")!.addEventListener("click", () => input.click());
+        composer.querySelector("[data-reply-photo-button]")!.addEventListener("click", () => {
+            if (!explainLock()) input.click();
+        });
         input.addEventListener("change", () => { add(Array.from(input.files || [])); input.value = ""; });
         // Enlarging text can move an open reply below the viewport without a
         // window resize. Watch just the focused caption, never the thread.
@@ -8692,7 +8726,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (event.target instanceof HTMLButtonElement &&
                 event.target.matches(".lmx-note-photo-remove, .lmx-note-photo, .lmx-discussion-add-photo")) revealActionCardFocus(composer);
         });
-        wireDiscussionPhotoTransfer(composer, add, () => discussionMutation !== draft.key);
+        wireDiscussionPhotoTransfer(composer, add, () => discussionMutation !== draft.key && !explainLock());
         renderDiscussionPhotoPreviews(composer, draft);
     }
 
@@ -8732,7 +8766,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return !edited?.isAdvice || !!edited.isDeleted;
     }
 
-    function discussionDraftCanSubmit(draft: DiscussionDraft): boolean {
+    function discussionDraftCanSubmit(draft: DiscussionDraft, mediaBlocked = hasBlockedReplyMedia(draft)): boolean {
+        if (mediaBlocked) return false;
         if (unavailableDiscussionThreads.has(discussionPermalink({ participantId: draft.postParticipantId,
             challengeDay: draft.challengeDay, systemPostId: draft.systemPostId }))) return false;
         const advice = Array.from(discussionFeedNotes.values()).find(note => isDiscussionDraftThread(note, draft))?.advice;
@@ -8993,10 +9028,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             <div class="lmx-mention-field">
                 <textarea id="${inputId}" data-character-limit="${discussionCharacterLimit(draft.originalBody)}" rows="3" ${simpleAdvice ? 'aria-label="Your advice"' : 'placeholder="Write a reply or mention @Name"'}
                     data-mention-input role="combobox" aria-autocomplete="list" aria-haspopup="listbox"
-                    aria-expanded="false" aria-controls="${inputId}-mentions" aria-describedby="${inputId}-count"></textarea>
+                    aria-expanded="false" aria-controls="${inputId}-mentions" aria-describedby="${inputId}-count ${inputId}-media"></textarea>
                 <div id="${inputId}-mentions" class="lmx-mention-options" role="listbox" aria-label="Mention a participant" hidden></div>
             </div>
             ${editing ? editableSavedPhotosHtml(savedPhotos, inputId, draft.removedPhotoNames) : ""}
+            <div class="lmx-photo-feedback" id="${inputId}-media" data-reply-media-hint role="status"></div>
             ${photoPicker ? '<div class="lmx-note-photo-grid pending" data-reply-photo-previews></div><div class="lmx-photo-feedback" data-reply-photo-feedback role="status" aria-live="polite"></div>' : ""}
             <div class="lmx-status" role="status" aria-live="polite"></div>
             ${simpleAdvice ? "" : '<button class="lmx-discussion-replies-toggle" type="button" data-advice-retarget hidden>Move draft to the active conversation</button>'}
@@ -9241,10 +9277,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         count.title = characterAllowanceDescription(characterLimit);
         count.setAttribute("aria-label", over ? `${over} characters over the limit` : `${length} of ${characterLimit} characters`);
         count.classList.toggle("over-limit", over > 0);
-        if (textarea.getAttribute("aria-invalid") !== String(over > 0)) textarea.setAttribute("aria-invalid", String(over > 0));
+        const mediaBlocked = hasBlockedReplyMedia(draft);
+        updateControlText(composer.querySelector<HTMLElement>("[data-reply-media-hint]")!, mediaBlocked ? replyMediaHint : "");
+        const invalid = String(over > 0 || mediaBlocked);
+        if (textarea.getAttribute("aria-invalid") !== invalid) textarea.setAttribute("aria-invalid", invalid);
         count.classList.toggle("at-limit", length >= characterLimit);
         const submit = composer.querySelector<HTMLButtonElement>("[data-reply-action='submit']")!;
-        const disabled = !!discussionMutation || !discussionDraftCanSubmit(draft);
+        const disabled = !!discussionMutation || !discussionDraftCanSubmit(draft, mediaBlocked);
         if (submit.disabled !== disabled) submit.disabled = disabled;
         const discard = composer.querySelector<HTMLButtonElement>("[data-reply-action='discard']");
         const cannotDiscard = discussionMutation === draft.key || !discussionDraftHasChanges(draft);
@@ -9275,8 +9314,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         updateButtonBusy(submit, pending);
         const kept = keptReplyPhotos(draft).length;
         const full = kept + (draft.photos?.length || 0) >= MAX_NOTE_PHOTOS;
+        const picker = composer.querySelector<HTMLButtonElement>("[data-reply-photo-button]");
+        if (picker) {
+            const locked = replyMediaLocked(draft);
+            picker.title = locked ? replyMediaHint : "Add photos (or paste or drop an image)";
+            picker.setAttribute("aria-label", locked ? replyMediaHint : "Add photos");
+            picker.querySelector("i")!.className = locked ? "fas fa-lock" : "fas fa-image";
+            composer.querySelector<HTMLInputElement>("[data-reply-photos]")!.disabled = locked || pending || full;
+        }
         composer.querySelectorAll<HTMLButtonElement>("[data-remove-reply-photo], [data-toggle-photo]").forEach(control => { control.disabled = pending; });
-        composer.querySelectorAll<HTMLButtonElement | HTMLInputElement>("[data-reply-photo-button], [data-reply-photos], [data-removed] [data-toggle-photo]")
+        composer.querySelectorAll<HTMLButtonElement>("[data-reply-photo-button], [data-removed] [data-toggle-photo]")
             .forEach(control => { control.disabled = pending || full; });
         const status = composer.querySelector<HTMLElement>(".lmx-status")!;
         status.textContent = archived ? "This conversation is now archived. Your draft is kept. Review it before moving to the active conversation."

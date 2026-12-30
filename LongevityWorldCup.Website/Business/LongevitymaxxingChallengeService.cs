@@ -124,6 +124,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             discussion.Threads.Where(thread => thread.Note is not null).Select(thread => thread.Note!).ToList(),
             BuildGardenState(byDay))
         {
+            ReplyMediaWaitSeconds = ReplyMediaWaitSeconds(participant, now),
             PendingAdvicePrompt = GetPendingAdvicePrompt(participant.Id),
             SystemDiscussionPosts = discussion.Threads.Where(thread => thread.SystemPost is not null).Select(thread => thread.SystemPost!).ToList(),
             DiscussionSnapshot = DiscussionSnapshot(discussion), ReadContext = discussion.ReadContext
@@ -434,6 +435,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
 
             // An accepted reply stays replayable if the allowance falls or new names now match its text.
             NormalizeDiscussionReply(body, characterLimit, photos.Count > 0);
+            CheckReplyMedia(author, postAuthorId, now, body, photos.Count > 0);
             var mentionedParticipants = ResolveMentionedParticipants(body, author.Id,
                 GetMentionCandidates(sqlite, transaction, body));
             if (mentionedParticipants.Count > MaxMentionsPerCheckIn)
@@ -587,6 +589,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                 else if (original != reply.Body) throw new LongevitymaxxingDiscussionReplyChangedException(reply.Body);
             }
             body = NormalizeDiscussionReply(body, Math.Max(characterLimit, reply.Body.Length), retained.Count > 0);
+            CheckReplyMedia(author, reply.PostParticipantId, now, body == reply.Body ? "" : body, added.Count > 0);
             if (string.Equals(reply.Body, body, StringComparison.Ordinal) && removed.Count == 0 && added.Count == 0)
             {
                 transaction.Commit();
@@ -1154,7 +1157,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
 
     private static string RequireSystemDiscussionPostAuthorId(
         SqliteConnection sqlite,
-        SqliteTransaction transaction,
+        SqliteTransaction? transaction,
         string systemPostId)
     {
         using var cmd = sqlite.CreateCommand();

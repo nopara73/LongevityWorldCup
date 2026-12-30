@@ -17,6 +17,15 @@ public sealed partial class LongevitymaxxingChallengeService
         NormalizeDiscussionReply(request.Body, int.MaxValue, photos is { Count: > 0 });
         NormalizeDiscussionReplyId(request.ReplyId);
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
+        // Reject before reading or decoding files. System posts have their own
+        // owner, independent of any participant ID supplied with the form.
+        if (photos is { Count: > 0 } && ReplyMediaWaitSeconds(author, now) > 0)
+        {
+            var systemPostId = NormalizeOptionalSystemDiscussionPostId(request.SystemPostId);
+            var owner = systemPostId is null ? (request.PostParticipantId ?? "").Trim()
+                : _db.Run(sqlite => RequireSystemDiscussionPostAuthorId(sqlite, null, systemPostId));
+            CheckReplyMedia(author, owner, now, "", addingPhotos: true);
+        }
         return await WithDiscussionPhotosAsync(author, request.ChallengeDay, now, photos ?? [],
             (prepared, hashes) => SaveDiscussionReply(request, prepared, string.Join(":", hashes), now), ct).ConfigureAwait(false);
     }
@@ -37,9 +46,10 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         var author = RequireParticipantByAccessToken(request.AccessToken);
         var replyId = NormalizeDiscussionReplyId(request.ReplyId);
-        var day = _db.Run(sqlite => RequireOwnedDiscussionReply(sqlite, null, replyId, author.Id, "edit").PostChallengeDay);
+        var reply = _db.Run(sqlite => RequireOwnedDiscussionReply(sqlite, null, replyId, author.Id, "edit"));
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        return WithEditedDiscussionPhotosAsync(author, day, now, photos, photoIds,
+        CheckReplyMedia(author, reply.PostParticipantId, now, "", photos.Count > 0);
+        return WithEditedDiscussionPhotosAsync(author, reply.PostChallengeDay, now, photos, photoIds,
             uploads => SaveDiscussionReplyEdit(request, replyId, author, now, uploads), ct);
     }
 
