@@ -9,7 +9,7 @@ internal sealed class XScorePosts(PublicLeaderboardSnapshot field, XFillerPostLo
 
     private static string Age(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
-    private static (string Clock, bool Baseline)? Badge(RankedSocialEvent item)
+    private static (string Clock, bool Improvement)? Badge(RankedSocialEvent item)
     {
         if (item.Type != EventType.BadgeAward || !EventHelpers.TryExtractBadgeLabel(item.Text, out var label))
             return null;
@@ -23,47 +23,44 @@ internal sealed class XScorePosts(PublicLeaderboardSnapshot field, XFillerPostLo
         };
     }
 
-    private (double Latest, double First, double Highest)? Scores(string slug, string clock)
+    internal static bool IsRecord(RankedSocialEvent item) => Badge(item) is not null;
+
+    private (double Latest, double Highest)? Scores(string slug, string clock)
     {
         if (field.Standing(slug, "ultimate")?.Athlete.Stats is not { } stats) return null;
-        var (latest, change, improvement) = clock == "bortz"
-            ? (stats.LatestBortzAge, stats.BortzAgeDiffFromBaseline, stats.BortzAgeImprovementFromWorst)
-            : (stats.LatestPhenoAge, stats.PhenoAgeDiffFromBaseline, stats.PhenoAgeImprovementFromWorst);
-        if (latest is null || change is null || improvement is null) return null;
-        return (latest.Value, latest.Value - change.Value, latest.Value - improvement.Value);
+        var latest = clock == "bortz" ? stats.LatestBortzAge : stats.LatestPhenoAge;
+        if (latest is null || AgeImprovementRanking.Metric(stats, clock) is not { } improvement) return null;
+        return (latest.Value, latest.Value - improvement);
     }
 
-    // The two improvement boards use different starting points. Only count a
-    // baseline post as covering both when the same pair of scores leads both.
-    private string? SharedLead(string slug, string clock)
-    {
-        if (field.ImprovementEntry(slug, clock) is not { Rank: 1 } ||
-            Scores(slug, clock) is not { } s || s.First != s.Highest || s.First <= s.Latest) return null;
-        return $"lead[{clock} {Age(s.First)} {Age(s.Latest)}]";
-    }
-
+    // Redemption Arc and the #1 leaderboard event describe the same score.
+    // Keep the published token format so a recalculation can't replay a result.
     internal string? RecordToken(RankedSocialEvent item)
     {
-        if (Badge(item) is not { Baseline: true } badge || item.Headline.Subject is not { } slug) return null;
-        var token = $"baseline[{badge.Clock}]";
-        return SharedLead(slug, badge.Clock) is { } share ? $"{token}|{share}" : token;
+        if (item.Headline.Subject is not { } slug) return null;
+        string clock;
+        if (Badge(item) is { Improvement: true } badge) clock = badge.Clock;
+        else if (item.Type != EventType.AgeImprovementTop10Change || item.Headline.Place != 1 ||
+            !EventHelpers.TryExtractAgeImprovementTop10Change(item.Text, out clock, out _, out _, out _, out _)) return null;
+
+        if (field.ImprovementEntry(slug, clock) is not { Rank: 1, Improvement: < 0 } ||
+            Scores(slug, clock) is not { } s) return null;
+        return $"lead[{clock} {Age(s.Highest)} {Age(s.Latest)}]";
     }
 
     internal bool AlreadyReported(RankedSocialEvent item) =>
-        item.Headline is { Place: 1, Subject: { } slug } &&
-        EventHelpers.TryExtractAgeImprovementTop10Change(item.Text, out var clock, out _, out _, out _, out _) &&
-        SharedLead(slug, clock) is { } key && history.HasReported(slug, key);
+        RecordToken(item) is { } key && history.HasReported(item.Headline.Subject, key);
 
     internal string? Record(RankedSocialEvent item)
     {
         if (Badge(item) is not { } badge || item.Headline.Subject is not { } slug) return null;
-        var (clock, baseline) = badge;
+        var (clock, improvement) = badge;
         var name = _names.NameForX(slug);
         var label = clock == "bortz" ? "Bortz" : "Pheno";
         var former = EventHelpers.TryExtractPrev(item.Text, out var prev) && prev != slug &&
             field.Standing(prev, "ultimate") is not null ? _names.NameForX(prev) : null;
 
-        if (!baseline)
+        if (!improvement)
         {
             var low = clock == "bortz" ? _names.LowestBortzAge(slug) : _names.LowestPhenoAge(slug);
             if (low is null) return null;
@@ -77,17 +74,9 @@ internal sealed class XScorePosts(PublicLeaderboardSnapshot field, XFillerPostLo
             return XRacePosts.WithLink(body, SocialPostLinks.AthleteUrl(slug, clock));
         }
 
-        if (Scores(slug, clock) is not { } s || s.First <= s.Latest) return null;
-        var back = history.HasReported(slug, $"baseline[{clock}]");
-        var result = $"{name}’s {label} age went from {Age(s.First)} on the first test to {Age(s.Latest)} on the latest.";
-        var lead = $"That’s the biggest drop in the field at {Age(s.First - s.Latest)} years.";
-        if (former is not null)
-        {
-            var verb = back ? "takes the lead back from" : "passes";
-            lead = $"{name} {verb} {former} with the biggest drop in {label} age.";
-            result = $"First test  {Age(s.First)}\nLatest  {Age(s.Latest)}";
-        }
-        var caption = former is null ? $"{result}\n\n{lead}" : $"{lead}\n\n{result}";
+        if (field.ImprovementEntry(slug, clock) is not { Rank: 1, Improvement: < 0 } entry ||
+            Scores(slug, clock) is not { } s) return null;
+        var caption = $"{name} now leads {label} Improvement with a {Age(-entry.Improvement)}-year drop.\n\nHighest {label} age  {Age(s.Highest)}\nLatest  {Age(s.Latest)}";
         return XRacePosts.WithLink(caption, SocialPostLinks.AthleteUrl(slug, $"{clock}-baseline-improvement"));
     }
 

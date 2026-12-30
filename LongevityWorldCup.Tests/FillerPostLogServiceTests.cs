@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Tools;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -6,6 +7,27 @@ namespace LongevityWorldCup.Tests;
 public sealed class FillerPostLogServiceTests
 {
     private static readonly DateTime PostedAt = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void XImprovementBadgeAndRankShareThePublishedHighAndLatestScores()
+    {
+        using var fixture = new LogFixture("X");
+        var log = (XFillerPostLogService)fixture.CreateLog();
+        var athlete = RedemptionArcTests.Athlete("alice", RedemptionArcTests.Panel("2024-01-01", 0),
+            RedemptionArcTests.Panel("2025-01-01", 2), RedemptionArcTests.Panel("2026-01-01", 1));
+        var field = new PublicLeaderboardSnapshot(new System.Text.Json.Nodes.JsonArray(athlete), RedemptionArcTests.AsOf);
+        var posts = new XScorePosts(field, log);
+        RankedSocialEvent Event(EventType type, string text) =>
+            new("id", type, text, PostedAt, 5, true, SocialHeadline.For(type, text));
+        var badge = Event(EventType.BadgeAward, "slug[alice] badge[Pheno Age best improvement] cat[Global] val[] place[1]");
+        var rank = Event(EventType.AgeImprovementTop10Change, "slug[alice] clock[pheno] place[1] improvement[-5] ageReduction[-10]");
+        Assert.Contains("Highest Pheno age", posts.Record(badge));
+        Assert.False(posts.AlreadyReported(badge));
+        log.LogSubjectPost(PostedAt, new XRacePosts(field, log).EventToken(badge, []), "alice");
+        Assert.True(posts.AlreadyReported(rank));
+        Assert.True(posts.AlreadyReported(badge with { Id = "recalculated", Text = badge.Text + " prev[bob]" }));
+        Assert.False(posts.AlreadyReported(badge with { Text = badge.Text.Replace("Pheno", "Bortz") }));
+    }
 
     [Fact]
     public void XUsesOnlyTheLatestPublishedResultForEachLeagueAndDomain()

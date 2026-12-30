@@ -976,6 +976,7 @@ public sealed class SocialJobIntegrationTests
         Assert.Contains("\"media_ids\":[\"media-1\"]", tweetJson, StringComparison.Ordinal);
 
         Assert.Contains("utm_campaign=top3leaderboard", tweetJson);
+        Assert.Contains(" overtook ", tweetJson);
 
         var renderDirectory = Path.Combine(fixture.Env.WebRootPath, "generated", "og", "league");
         var renderedImagePath = Assert.Single(Directory.GetFiles(renderDirectory, "ultimate-*.png"));

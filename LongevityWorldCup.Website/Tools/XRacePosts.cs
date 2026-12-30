@@ -90,13 +90,14 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
                 return (null, SocialEventSkipReason.None); // Still pending until a roundup succeeds.
             case EventType.BadgeAward when LeagueTitle(item) is not null:
                 return (Titles(item, titles), empty);
+            case EventType.BadgeAward when XScorePosts.IsRecord(item):
+                if (_scores.AlreadyReported(item)) return (null, SocialEventSkipReason.AlreadyCoveredOnX);
+                if (events.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite) is null) return (null, empty);
+                return (_scores.Record(item), obsolete);
             case EventType.AthleteCountMilestone when EventHelpers.TryExtractAthleteCount(item.Text, out var count) && count > 0:
                 return (WithLink(FormattableString.Invariant($"{count:N0} athletes on the leaderboard."), SocialPostLinks.LeaderboardUrl), empty);
             default:
-                var message = events.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite);
-                if (message is not null && item.Type == EventType.BadgeAward)
-                    message = _scores.Record(item) ?? message;
-                return (message, empty);
+                return (events.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite), empty);
         }
     }
 
@@ -107,7 +108,6 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
     internal string EventToken(RankedSocialEvent item, List<RankedSocialEvent> combined)
     {
         var tokens = new List<string> { $"event[{item.Id}] type[{item.Type}]" };
-        if (_scores.RecordToken(item) is { } record) tokens.Add(record);
         var leagues = new HashSet<string>();
         if (item.Type == EventType.NewRank && item.Headline.Place <= 3)
         {
@@ -124,10 +124,13 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
             }
         }
         foreach (var title in combined.Prepend(item))
+        {
+            if (_scores.RecordToken(title) is { } record) tokens.Add(record);
             if (LeagueTitle(title) is not null && EventHelpers.TryExtractCategory(title.Text, out var category) &&
                 EventHelpers.TryExtractValue(title.Text, out var value) &&
                 SocialPostLinks.LeagueContextSlug(category, value) is { } league)
                 leagues.Add(league);
+        }
         foreach (var league in leagues)
         {
             var front = field.Order(league).Take(2).Select(a => a.Row.Slug).ToArray();
@@ -274,6 +277,8 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
         var body = lead is { } margin
             ? $"{leaders[0]} leads {leaders[1]} by {Margin(margin)} in the {league.DisplayName}."
             : $"{leaders[0]} took the lead in the {league.DisplayName}.";
+        if (overtake && lead is { } distance && prior[0].Equals(rows[1].Row.Slug, StringComparison.OrdinalIgnoreCase))
+            body = $"{leaders[0]} overtook {leaders[1]} in the {league.DisplayName} and now leads by {Margin(distance)}.";
         return WithLink(body, league.Url);
     }
 }
