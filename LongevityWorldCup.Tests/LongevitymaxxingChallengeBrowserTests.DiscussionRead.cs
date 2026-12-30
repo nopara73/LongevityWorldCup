@@ -87,11 +87,14 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.Clock.RunForAsync(400);
         await post.Locator("[data-discussion-reply-id=r3]").HoverAsync();
         await Assertions.Expect(post.Locator(".lmx-discussion-count")).ToHaveTextAsync("2 new replies");
+        await Assertions.Expect(reply).Not.ToHaveCSSAsync("background-color", "rgba(0, 0, 0, 0)");
         Assert.Empty(receipts);
 
         await page.Mouse.MoveAsync(1, 1);
         await Assertions.Expect(post.Locator(".lmx-discussion-count")).ToHaveTextAsync("1 new reply");
         await Assertions.Expect(reply.Locator("[data-unread-marker]")).ToHaveCountAsync(0);
+        await Assertions.Expect(reply).ToHaveCSSAsync("background-color", "rgba(0, 0, 0, 0)");
+        await Assertions.Expect(post.Locator(".lmx-discussion-reply-item.is-own")).ToHaveCSSAsync("background-color", "rgba(0, 0, 0, 0)");
         var receipt = Assert.Single(receipts);
         Assert.Equal("00000000000000000000000000000081", (string?)Assert.Single(receipt["notificationIds"]!.AsArray()));
         Assert.Equal(10, (int?)receipt["observedRevision"]);
