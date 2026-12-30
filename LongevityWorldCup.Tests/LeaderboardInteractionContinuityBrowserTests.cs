@@ -11,6 +11,7 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
 {
     [Theory]
     [InlineData("/", 2, false)]
+    [InlineData("/#newsletter", 2, false)]
     [InlineData("/", 3, true)]
     [InlineData("/leaderboard", 0, false)]
     public async Task BrowserBack_RestoresTheReadingPositionAndTheSameHomepageLayout(string path, int visits, bool search)
@@ -29,8 +30,14 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
             await page.Locator("#athleteSearch").FillAsync("michael");
             await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'michael'");
         }
-        var target = path == "/" ? page.Locator("#events-root-index") : page.Locator(".leaderboard tbody tr[data-athlete-name]:visible").Nth(20);
-        if (path == "/") await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("Events loaded.");
+        var homepage = new Uri(page.Url).AbsolutePath == "/";
+        var target = homepage ? page.Locator("#events-root-index") : page.Locator(".leaderboard tbody tr[data-athlete-name]:visible").Nth(20);
+        if (homepage) await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("Events loaded.");
+        if (path.Contains('#'))
+        {
+            await Assertions.Expect(page.Locator("#newsletter")).ToBeInViewportAsync();
+            await page.Keyboard.PressAsync("Home");
+        }
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         await target.ScrollIntoViewIfNeededAsync();
         var position = await page.EvaluateAsync<double>("scrollY");
@@ -40,7 +47,7 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         Assert.Equal(layout, await page.Locator("main").GetAttributeAsync("data-homepage-visit-layout"));
         await page.WaitForFunctionAsync("y => Math.abs(scrollY - y) < 3", position);
-        if (search)
+        if (search || path.Contains('#'))
         {
             // Intentional wait: Check native restoration past the old one-second opening scroll.
             await page.WaitForTimeoutAsync(1300);

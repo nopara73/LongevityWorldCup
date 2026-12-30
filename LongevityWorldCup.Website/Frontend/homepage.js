@@ -76,12 +76,16 @@ let homepageHighlightsResizeTimer = null;
 let homepageHighlightsFitPromise = null;
 let homepageHighlightsRequested = false;
 
+// A reader can follow a section link, then leave from another part of the page.
+window.lwcReadingState?.capture('lwcHomepagePosition', () =>
+    location.hash ? { hash: location.hash, top: window.scrollY } : null);
+
 function stabilizeHomepageFragmentTarget(initialContentReady) {
     const requestedHash = window.location.hash;
     if (!requestedHash || requestedHash === '#') return;
-    // Back already has a reading position. Replaying the original fragment
-    // would pull the reader away from the link they just followed.
-    if (window.lwcReadingState?.restored?.lwcHomepageFaq?.focus) return;
+    // WebKit can revisit the original fragment even after restoring the scroll position.
+    const position = window.lwcReadingState?.restored?.lwcHomepagePosition;
+    if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward' && position?.hash !== requestedHash) return;
 
     let targetId;
     try {
@@ -105,7 +109,8 @@ function stabilizeHomepageFragmentTarget(initialContentReady) {
         firstFrame = 0;
         secondFrame = 0;
         if (stopped || window.location.hash !== requestedHash) return;
-        target.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
+        if (position) window.scrollTo({ top: position.top, behavior: 'instant' });
+        else target.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
     };
 
     const queueAlignment = function () {
