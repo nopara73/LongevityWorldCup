@@ -179,16 +179,19 @@
             more.querySelector("a")?.setAttribute("aria-label", `${hidden} more highlights`);
             oldest.before(more);
         }
-        // A sliver of the proofs can be visible while the reader is comparing
-        // results. Only follow the proofs once they reach the middle of the
-        // view, have focus, or the reader has scrolled to the end.
+        // Closing a history can bring the proofs halfway up the panel while
+        // the reader still has a result in focus above them.
         const scroller = host.closest<HTMLElement>(".modal-content");
         const below = host.nextElementSibling;
         const before = below?.getBoundingClientRect().top ?? 0;
         const viewport = scroller?.getBoundingClientRect();
+        const focus = document.activeElement;
+        const result = focus?.closest("#athlete-biomarkers") ? focus.getBoundingClientRect() : null;
+        const readingResult = result && viewport && result.top < viewport.bottom &&
+            result.bottom > (scroller?.querySelector(".modal-sticky-header.visible")?.getBoundingClientRect().bottom ?? viewport.top);
         const atEnd = scroller && scroller.scrollTop > 0 && scroller.scrollHeight - scroller.scrollTop <= scroller.clientHeight + 1;
         const readingProofs = below && viewport && before < viewport.bottom &&
-            (below.contains(document.activeElement) || atEnd || before <= viewport.top + viewport.height / 2);
+            (below.contains(focus) || atEnd || (!readingResult && before <= viewport.top + viewport.height / 2));
         host.hidden = false;
         if (returning?.slug === slug && scroller && !scroller.classList.contains("guess-mode")) {
             const saved = returning;
