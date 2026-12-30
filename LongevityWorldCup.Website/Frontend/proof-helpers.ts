@@ -1301,8 +1301,6 @@ export class ProofRedaction {
         this.element.setAttribute('role', 'region');
         this.element.setAttribute('aria-label', 'Hide details on proof page');
         this.element.setAttribute('aria-description', 'Drag to hide an area. Scroll to zoom at the pointer. Hold Space or the middle mouse button and drag to pan. Enter adds an area. Page Up and Page Down select areas. Arrow keys move the selection; Shift and arrows resize it; Alt makes fine adjustments. Delete removes it. Escape deselects. Control Z undoes. Plus and minus zoom. With no selection, arrows pan.');
-        this.image.alt = '';
-        this.image.draggable = false;
         this.sheet.className = 'proof-edit-sheet';
         this.sheet.append(this.image, this.overlay);
         this.element.append(this.sheet);
@@ -1419,20 +1417,29 @@ export class ProofRedaction {
         this.page = null;
         this.deleteButton.hidden = true;
         this.sheet.hidden = true;
-        this.image.src = page.original;
+        // Firefox can reject decode() when an image changes source. A new image
+        // also distinguishes two visits to the same page while it loads.
+        const image = new Image();
+        image.alt = '';
+        image.draggable = false;
+        this.image.replaceWith(image);
+        this.image = image;
+        image.src = page.original;
         this.status.textContent = 'Loading page…';
         try {
-            await this.image.decode();
-            if (this.index !== index || !this.element.isConnected) return;
+            await image.decode();
+            if (this.image !== image || !this.element.isConnected) return;
             this.page = page;
             page.selected = -1;
-            this.sheet.style.width = `${this.image.naturalWidth}px`;
-            this.sheet.style.height = `${this.image.naturalHeight}px`;
-            this.overlay.setAttribute('viewBox', `0 0 ${this.image.naturalWidth} ${this.image.naturalHeight}`);
+            this.sheet.style.width = `${image.naturalWidth}px`;
+            this.sheet.style.height = `${image.naturalHeight}px`;
+            this.overlay.setAttribute('viewBox', `0 0 ${image.naturalWidth} ${image.naturalHeight}`);
             this.sheet.hidden = false;
             this.fit();
         } catch (_) {
-            if (this.index === index) this.status.textContent = 'This page could not be opened. Close and try again.';
+            if (this.image === image && this.element.isConnected) {
+                this.status.textContent = 'This page could not be opened. Close and try again.';
+            }
         }
     }
 
