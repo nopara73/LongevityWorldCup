@@ -51,28 +51,57 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (points.length < 2) return null;
         const ns = "http://www.w3.org/2000/svg";
         const svg = document.createElementNS(ns, "svg");
-        svg.setAttribute("viewBox", "0 0 232 32");
         svg.setAttribute("class", "lb-peek-spark");
         svg.setAttribute("aria-hidden", "true");
         const best = Math.min(...points.map(point => point.value));
         const range = Math.max(...points.map(point => point.value)) - best;
-        const spots = points.map(point => ({ x: 4 + point.index * 56, y: range ? 4 + (point.value - best) / range * 24 : 16 }));
-        const line = document.createElementNS(ns, "polyline");
-        line.setAttribute("points", spots.map(spot => `${spot.x},${spot.y}`).join(" "));
-        svg.append(line);
+        // Let the line use the whole width, with round markers at every size.
+        const first = points[0]!;
+        const last = points[points.length - 1]!;
+        const spots = points.map(point => ({
+            x: `${100 * (point.index - first.index) / (last.index - first.index)}%`,
+            y: `${range ? 4 + (point.value - best) / range * 92 : 50}%`
+        }));
         spots.forEach((spot, index) => {
+            const previous = spots[index - 1];
+            if (previous) {
+                const line = document.createElementNS(ns, "line");
+                line.setAttribute("x1", previous.x);
+                line.setAttribute("y1", previous.y);
+                line.setAttribute("x2", spot.x);
+                line.setAttribute("y2", spot.y);
+                svg.prepend(line);
+            }
             const dot = document.createElementNS(ns, "circle");
-            dot.setAttribute("cx", String(spot.x));
-            dot.setAttribute("cy", String(spot.y));
-            dot.setAttribute("r", index === spots.length - 1 ? "5" : "3");
+            dot.setAttribute("cx", spot.x);
+            dot.setAttribute("cy", spot.y);
+            dot.setAttribute("r", index === spots.length - 1 ? "4.5" : "3");
             svg.append(dot);
         });
         const positions = periods.map((period, i) => {
             const point = points.find(point => point.index === i);
             return `${period} ${point ? `#${point.value}` : "(no record)"}`;
         });
-        return fact("lb-peek-history", "Ultimate League rank history",
-            `Ultimate League rank from left to right. Higher is closer to #1. ${positions.join(" · ")}.`, svg);
+        // The row can show a filtered league rank. Its history is always Ultimate.
+        const description = `Ultimate League rank from left to right. Higher is closer to #1. ${positions.join(" · ")}.`;
+        const label = "Ultimate League rank history";
+        if (last.index !== 4) return fact("lb-peek-history", label, description, svg);
+        const current = cell("lb-peek-current", "Ultimate rank ", cell("lb-peek-position", `#${rank}`));
+        const month = points.find(point => point.index === 1);
+        const change = cell("lb-peek-change");
+        let summary: string;
+        if (month && month.value !== rank) {
+            const up = month.value > rank;
+            const count = Math.abs(month.value - rank);
+            const amount = cell("lb-peek-position", icon(up ? "fa-arrow-up" : "fa-arrow-up fa-rotate-180"), String(count));
+            amount.classList.add(up ? "is-up" : "is-down");
+            change.append(amount, " since last month");
+            summary = `${up ? "Up" : "Down"} ${count} ${count === 1 ? "place" : "places"} since last month`;
+        } else {
+            summary = month ? "Same as last month" : `${periods[first.index]} #${first.value}`;
+            change.textContent = summary;
+        }
+        return fact("lb-peek-history", `Ultimate rank #${rank}. ${summary}. Rank history`, description, current, change, svg);
     }
 
     function cell(className: string, ...children: (Node | string)[]): HTMLElement {

@@ -100,6 +100,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     private readonly IWebHostEnvironment _env;
     private readonly EventDataService _eventDataService;
     private readonly FileSystemWatcher _athleteWatcher;
+    private readonly FileSystemWatcher _athleteDirectoryWatcher;
     private readonly SemaphoreSlim _reloadLock = new(1, 1);
     private readonly DrainableOperationLifetime _reloadOperations = new(nameof(AthleteDataService));
     private readonly CancellationTokenSource _reloadWorkerCts = new();
@@ -107,7 +108,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     private readonly Task _reloadWorkerTask;
     private readonly ILogger<AthleteDataService>? _logger;
     private int _disposed;
-    private int _startingWatcher;
+    private volatile bool _startingWatcher;
+    private int _restartWatchers = 1;
     private static readonly TimeSpan _debounceInterval = TimeSpan.FromMilliseconds(100);
 
     private const string DatabaseFileName = "LongevityWorldCup.db";
@@ -173,7 +175,18 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         _athleteWatcher.Created += OnAthleteFileChanged;
         _athleteWatcher.Deleted += OnAthleteFileChanged;
         _athleteWatcher.Renamed += OnAthleteFileChanged;
-        _athleteWatcher.Error += OnWatcherError;
+        _athleteWatcher.Error += OnWatcherInvalidated;
+
+        // A recursive watch can stay attached to the old directory after a
+        // rename. Watch only the athletes entry in its parent for replacements.
+        _athleteDirectoryWatcher = new FileSystemWatcher(env.WebRootPath, "athletes")
+        {
+            NotifyFilter = NotifyFilters.DirectoryName
+        };
+        _athleteDirectoryWatcher.Created += OnWatcherInvalidated;
+        _athleteDirectoryWatcher.Deleted += OnWatcherInvalidated;
+        _athleteDirectoryWatcher.Renamed += OnWatcherInvalidated;
+        _athleteDirectoryWatcher.Error += OnWatcherInvalidated;
 
         var failedThumbnails = new List<FailedThumbnail>();
         _reloadLock.Wait();
@@ -181,7 +194,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
             // Capture source changes before enumeration. Only consume them once the
             // initial roster and its database-backed competition state are ready.
-            StartAthleteWatcher();
+            EnsureAthleteWatchers();
             var roster = LoadInitialAthletesAsync(failedThumbnails).GetAwaiter().GetResult();
             _db.DatabaseChanged += OnDatabaseChanged;
             PublishRoster(roster, _clock.GetUtcNow().UtcDateTime, migrateLegacyGuesses: true);
@@ -190,6 +203,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
             Volatile.Write(ref _disposed, 1);
             _db.DatabaseChanged -= OnDatabaseChanged;
+            _athleteDirectoryWatcher.Dispose();
             _athleteWatcher.Dispose();
             throw;
         }
@@ -438,7 +452,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     {
         try
         {
-            return await LoadAthletesAsync(failedThumbnails).ConfigureAwait(false);
+            var roster = await LoadAthletesAsync(failedThumbnails).ConfigureAwait(false);
+            if (roster is not null) return roster;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException)
         {
@@ -446,11 +461,15 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             // expose partial JSON. Retry once if a source notification corroborates it.
             if (!await _reloadSignal.WaitAsync(_debounceInterval).ConfigureAwait(false))
                 throw;
-            _logger?.LogInformation("Athlete files changed during the initial read. Retrying the roster once.");
-            await Task.Delay(_debounceInterval).ConfigureAwait(false);
-            failedThumbnails.Clear();
-            return await LoadAthletesAsync(failedThumbnails).ConfigureAwait(false);
         }
+
+        _logger?.LogInformation("Athlete files changed during the initial read. Retrying the roster once.");
+        await Task.Delay(_debounceInterval).ConfigureAwait(false);
+        _reloadSignal.Wait(0);
+        EnsureAthleteWatchers();
+        failedThumbnails.Clear();
+        return await LoadAthletesAsync(failedThumbnails).ConfigureAwait(false)
+            ?? throw new IOException("The athlete directory changed during both startup scans.");
     }
 
     private static StoryIndex ReadStoryIndex(string webRoot)
@@ -514,7 +533,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
     }
 
-    private async Task<LoadedRoster> LoadAthletesAsync(
+    private async Task<LoadedRoster?> LoadAthletesAsync(
         List<FailedThumbnail> failedThumbnails, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -599,6 +618,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        // A directory swap can leave every path readable but combine profiles
+        // from two rosters. The watcher has already queued a fresh scan.
+        if (Volatile.Read(ref _restartWatchers) != 0) return null;
+
         portraitTime.Start();
         _largestPortraitBytes = portraitBuffer.LargestRead;
         PruneStaleGeneratedProfileAssets(activeGeneratedProfileAssets, cancellationToken);
@@ -648,6 +671,11 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     await Task.Delay(_debounceInterval, cancellationToken).ConfigureAwait(false);
                 }
                 while (_reloadSignal.Wait(0));
+
+                // Reconnect before reading so an edit during the reload queues
+                // another pass. Keep the last published roster during a swap.
+                EnsureAthleteWatchers();
+                if (!_athleteWatcher.EnableRaisingEvents) continue;
 
                 failedThumbnails = await ReloadFromSourceAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -729,6 +757,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             var reloadedAthletes = await LoadAthletesAsync(failedThumbnails, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
+            if (reloadedAthletes is null) return [];
             PublishRoster(reloadedAthletes, _clock.GetUtcNow().UtcDateTime, migrateLegacyGuesses: false);
         }
         finally
@@ -742,38 +771,32 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     private void OnAthleteFileChanged(object sender, FileSystemEventArgs e) => DebounceReload();
 
-    private void StartAthleteWatcher()
+    private void OnWatcherInvalidated(object sender, EventArgs e)
     {
-        // Registering a recursive watch can itself raise Error synchronously.
-        if (Interlocked.Exchange(ref _startingWatcher, 1) != 0)
-            return;
+        // A recursive registration can raise Error synchronously. We already
+        // read the entire roster immediately after connecting the watchers.
+        if (_startingWatcher && e is ErrorEventArgs) return;
 
-        try
-        {
-            _athleteWatcher.EnableRaisingEvents = false;
-            _athleteWatcher.EnableRaisingEvents = true;
-        }
-        finally
-        {
-            Volatile.Write(ref _startingWatcher, 0);
-        }
+        Volatile.Write(ref _restartWatchers, 1);
+        DebounceReload();
     }
 
-    private void OnWatcherError(object sender, ErrorEventArgs e)
+    private void EnsureAthleteWatchers()
     {
-        if (Volatile.Read(ref _disposed) != 0)
-            return;
+        if (Interlocked.Exchange(ref _restartWatchers, 0) == 0) return;
+
+        _startingWatcher = true;
         try
         {
-            StartAthleteWatcher();
-        }
-        catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0)
-        {
+            _athleteDirectoryWatcher.EnableRaisingEvents = false;
+            _athleteDirectoryWatcher.EnableRaisingEvents = true;
+            _athleteWatcher.EnableRaisingEvents = false;
+            if (Directory.Exists(_athleteWatcher.Path))
+                _athleteWatcher.EnableRaisingEvents = true;
         }
         finally
         {
-            // The watcher may have lost events. Reconcile from source after rearming.
-            DebounceReload();
+            _startingWatcher = false;
         }
     }
 
@@ -1351,7 +1374,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         var reloadOperationsDrained = _reloadOperations.StopAndDrainAsync();
         _db.DatabaseChanged -= OnDatabaseChanged;
-        _athleteWatcher.Dispose();
         _reloadWorkerCts.Cancel();
 
         try
@@ -1365,6 +1387,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         {
         }
 
+        _athleteDirectoryWatcher.Dispose();
+        _athleteWatcher.Dispose();
         reloadOperationsDrained.GetAwaiter().GetResult();
         _reloadWorkerCts.Dispose();
         _reloadSignal.Dispose();

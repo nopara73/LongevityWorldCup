@@ -2330,44 +2330,49 @@ header[role="banner"] > .site-menu-toggle {
         outline-offset var(--lwc-motion-base, 200ms) var(--lwc-ease-pop, ease);
 }
 
-/* On returning visits the standings sit below Highlights and Swag.
-   Reveal their shortcut with the rest of the header layout. */
-.home-standings-link { display: none; }
+/* On returning visits the standings sit below Highlights and Swag. */
+.home-standings-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--chrome-line-strong, #75818c);
+    border-radius: var(--radius-md, 8px);
+    color: white;
+    background: #ffffff0b;
+    font: 700 .875rem/1.2 Roboto, sans-serif;
+    text-decoration: none;
+}
+.home-standings-link svg { flex: none; color: var(--site-nav-accent, #19c3d1); }
+.home-standings-link span { display: none; }
+.home-standings-link:is(:hover, :focus-visible) { background: #ffffff20; color: white; }
+.home-standings-link:focus-visible { outline: 3px solid white; outline-offset: 2px; }
+header .site-header-actions:has(.home-standings-link) { container: home-actions / inline-size; }
+@container home-actions (max-width: 24em) {
+    header#lwc-site-header .home-standings-link ~ .join-game :is(.join-game-middle, .join-game-end) { display: none; }
+}
+@container home-actions (min-width: 17em) {
+    header .home-standings-link { width: auto; padding-inline: 12px; }
+    header .home-standings-link span { display: block; }
+}
+@media (width > 991px) {
+    /* Leave room for the logo, divider and title in both fonts so the
+       action labels stay put when Roboto loads. */
+    header .home-standings-link span { min-width: 5.75rem; }
+    header:has(.home-standings-link) .header-link { min-width: min(100%, 61px + 18rem); }
+    header .site-header-actions:has(.home-standings-link) { flex: 1 0 calc(104px + 6rem); }
+}
 @media (max-width: 991px) {
-    .home-standings-link {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        flex: none;
-        gap: 8px;
-        box-sizing: border-box;
-        width: 44px;
-        height: 44px;
-        padding: 0;
-        border: 1px solid var(--chrome-line-strong, #75818c);
-        border-radius: var(--radius-md, 8px);
-        color: white;
-        background: #ffffff0b;
-        font: 700 .875rem/1.2 Roboto, sans-serif;
-        text-decoration: none;
-    }
-    .home-standings-link svg { flex: none; color: var(--site-nav-accent, #19c3d1); }
-    .home-standings-link span { display: none; }
-    .home-standings-link:is(:hover, :focus-visible) { background: #ffffff20; color: white; }
-    .home-standings-link:focus-visible { outline: 3px solid white; outline-offset: 2px; }
-    header .site-header-actions:has(.home-standings-link) { container: home-actions / inline-size; }
     header#lwc-site-header .home-standings-link ~ .join-game {
         width: auto;
         flex: 1 1 auto;
         min-width: 74px;
         padding-inline: 8px;
-    }
-    @container home-actions (max-width: 24em) {
-        header#lwc-site-header .home-standings-link ~ .join-game :is(.join-game-middle, .join-game-end) { display: none; }
-    }
-    @container home-actions (min-width: 17em) {
-        header .home-standings-link { width: auto; padding-inline: 12px; }
-        header .home-standings-link span { display: block; }
     }
     /* The compact bar can trade the wordmark for the phoenix when
        enlarged type leaves too little room for two lines. */

@@ -166,13 +166,14 @@
      .archive-ruling{ font-size:.6875rem; letter-spacing:.035em; }
      .archive-ruling span{ padding:.4em .5em; }
  }
- .no-results{ color:var(--primary-color); font-weight:bold; text-align:center; padding:1rem; font-size:1.2rem; }
+ .no-results{ color:var(--primary-color); font-weight:bold; text-align:center; font-size:1.2rem; }
  .leaderboard table tbody tr.no-results{ cursor:default; }
  .leaderboard table tbody tr.no-results:hover{ transform:none; box-shadow:none; background:transparent; }
- .leaderboard table tbody tr.no-results td{ cursor:default; padding:1.5rem 1rem; }
+ /* The row becomes a block on phones. Keep a single gutter around the message. */
+ .leaderboard table tbody tr.no-results td{ cursor:default; padding:clamp(20px, 6vmin, 48px) 12px; }
  .no-results-empty-state{
-     display:flex; flex-direction:column; align-items:center; gap:.85rem; width:min(100%, 380px); margin:0 auto;
-     padding:1.15rem 1rem; box-sizing:border-box;
+     display:flex; flex-direction:column; align-items:center; gap:min(14px, var(--lwc-space-3));
+     width:min(100%, 24rem); margin:0 auto; box-sizing:border-box;
  }
  /* An applicant's own row while their application waits: the review's current
     step at the rank, their face in its dashed ring, nothing scored yet. */
@@ -191,11 +192,11 @@
  }
  @keyframes leaderboard-waiting-in{ from{ opacity:0; transform:translateY(6px); } }
  @keyframes leaderboard-waiting-turn{ to{ transform:rotate(180deg); } }
- .no-results-empty-state p{ margin:0; color:var(--lwc-ink, var(--dark-text-color)); font-size:var(--lwc-type-body); line-height:1.5; font-weight:700; }
+ .no-results-empty-state p{ margin:0; color:var(--lwc-ink, var(--dark-text-color)); font-size:var(--lwc-type-body); line-height:1.35; text-wrap:balance; font-weight:700; }
  .show-all-athletes-btn,
  .leaderboard-retry-button{
      min-height:44px; border:1px solid var(--primary-color); border-radius:999px; background:var(--card-bg); color:var(--primary-color);
-     font:inherit; font-size:.9rem; font-weight:700; padding:.55rem 1rem; cursor:pointer; transform:none !important;
+     font:inherit; font-size:.9rem; font-weight:700; padding:.55rem 12px; max-width:100%; box-sizing:border-box; cursor:pointer; transform:none !important;
      appearance:none; -webkit-appearance:none; box-shadow:none;
      transition:border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
  }
@@ -3236,7 +3237,7 @@
  .leaderboard-controls .view-switcher-chips { flex-wrap: wrap; min-width: 0; max-width: 100%; }
  .leaderboard-controls .search-wrapper { flex-wrap: wrap; min-width: 0; max-width: 100%; gap: .45rem; }
  .leaderboard-controls .search-container { --search-clear-size: max(44px, 1.5rem); flex: 1 1 10rem; min-width: 0; }
- .leaderboard-controls #athleteSearch { padding-inline-start: .5rem; }
+ .leaderboard-controls #athleteSearch { padding-inline-start: .5rem; scroll-margin-block: var(--lwc-space-2); }
  .leaderboard-controls #athleteSearch:placeholder-shown { padding-right: 2.55rem; }
  .leaderboard-controls .sidebar-toggle {
      flex-shrink: 0; width: max(44px, 2.75rem); height: max(44px, 2.75rem); padding: 0; box-sizing: border-box;
@@ -3261,10 +3262,11 @@
      /* A broad match can include both ranked and disqualified athletes. */
      font-variant-numeric: tabular-nums; white-space: normal; text-wrap: balance; overflow-wrap: anywhere;
  }
- /* Search counts arrive with the badge index. Keep their space even when
-    a short result like "1 athlete" would pull the chips onto another line. */
+ /* Reserve space for the count while the badge index loads. A percentage
+    here depends on the very row we are sizing and can push Clear all
+    down even when the selection fits on one line. */
  .leaderboard-selection-summary:has([data-chip-key="search"]) #leaderboardResultCount {
-     min-inline-size: min(10ch, 100%); min-block-size: 1lh;
+     min-inline-size: min(10ch, 100cqi); min-block-size: 1lh;
  }
  /* Count, chips and Clear all wrap as one line of items, in reading and tab order. */
  .leaderboard-selection-chips { display: contents; }
@@ -3314,8 +3316,38 @@
  .leaderboard-selection-chip:focus-visible,
  .leaderboard-clear-all:focus-visible,
  .sidebar-show-results:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
- @media (max-width: 480px) {
+ @media (max-width: 768px) {
+     /* A query beside a selected league can take two lines. Reserve them
+        from the first letter so the results stay still while typing. */
+     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-controls-status:has(.leaderboard-selection-chip:not([data-chip-key="search"])) { padding-inline: 8px; }
+     .leaderboard-selection-summary:has([data-chip-key="search"]) #leaderboardResultCount { margin-inline-end: 0; }
+     .leaderboard-selection-chip { padding-inline: 8px; }
      .leaderboard-clear-all { padding-inline: min(6px, var(--lwc-space-2)); }
+     .leaderboard-selection-chip[data-chip-key="search"]:not(:only-child) {
+         flex: 1 1 8.25rem;
+         justify-content: space-between;
+         min-width: 0;
+         gap: 4px;
+         padding: 2px 4px;
+         line-height: 1.25;
+         min-height: max(44px, var(--search-chip-lines, 2) * 1.25em + 6px);
+         & span:first-child {
+             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--search-chip-lines, 2);
+             white-space: normal; text-align: start; overflow-wrap: anywhere;
+         }
+     }
+ }
+ @media (max-width: 480px) {
+     @container league-status (max-width: 11rem) {
+         /* By Flag is the first chip. When only the query follows it, leave
+            Clear all beside the chips and give the narrower query four lines. */
+         [data-chip-key="by-flag"] + [data-chip-key="search"] { --search-chip-lines: 4; }
+         .leaderboard-selection-summary:has(:not([data-chip-key="by-flag"]) + [data-chip-key="search"]) > :is(.leaderboard-selection-chips, .leaderboard-clear-all) { grid-column: 1 / -1; }
+         .leaderboard-clear-all { justify-self: end; }
+     }
+     @container league-status (max-width: 8.25rem) {
+         .leaderboard-selection-chip[data-chip-key="search"]:not(:only-child) { --search-chip-lines: 4; }
+     }
      .leaderboard-controls .leaderboard-selection-summary:has(.leaderboard-selection-chip:nth-child(2)) {
          display: grid; grid-template-columns: minmax(0, 1fr) fit-content(30%); column-gap: min(8px, var(--lwc-space-2)); width: 100%; align-items: end;
      }
@@ -3389,11 +3421,15 @@
      .leaderboard { container: leaderboard-results / inline-size; flex-wrap: wrap; overflow: visible; }
      .leaderboard > :is(table, .flag-leaderboard) { border-radius: 0 var(--radius-lg, 12px) var(--radius-lg, 12px) 0; overflow: clip; }
      .leaderboard > table { flex-basis: 0; min-width: 0; }
+     /* Keep a name legible even when just one result sets the column widths.
+        Allow unusually long names to wrap before pushing the score off the board. */
+     .leaderboard:not(.leaderboard--ordered) > table tbody .athlete-identity { min-width: min(10rem, 42cqi, 100cqi - 11rem); }
      .sidebar { --sidebar-motion-duration: 180ms; box-sizing: border-box; z-index: 3; }
      .sidebar,
      .sidebar:is(:hover, .expanded):not(.button-collapsed):not([aria-hidden="true"]) {
-         display: grid; grid-template-columns: 50px; grid-template-rows: minmax(0, 1fr); position: relative; top: auto;
-         width: 50px; padding: 0; overflow: visible; scrollbar-gutter: auto; transition: none;
+         /* Leave room across the rail for two lines even at large text sizes. */
+         display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); position: relative; top: auto;
+         width: max(50px, 2rem); padding: 0; overflow: visible; scrollbar-gutter: auto; transition: none;
          /* The rail follows the results; the panel can overlay past a short
             card without reserving empty space or moving the footer. */
          height: max(var(--leaderboard-table-height), var(--leaderboard-title-height, 0px));
@@ -3401,7 +3437,7 @@
          background: transparent; box-shadow: none;
      }
      .sidebar-rail { display: flex; flex-direction: column; align-items: center; grid-area: 1 / 1; align-self: stretch; min-height: 0; background: var(--card-bg); border-radius: inherit; overflow: clip; transition: opacity var(--sidebar-motion-duration) var(--lwc-ease, ease); }
-     .sidebar-rail-icon { display: grid; place-items: center; position: relative; flex: 0 0 var(--leaderboard-head-height); width: 50px; box-sizing: border-box; border-bottom: 1px solid var(--lwc-border); background: var(--lwc-surface-accent, var(--surface-accent)); color: var(--primary-color); font-size: 2rem; }
+     .sidebar-rail-icon { display: grid; place-items: center; position: relative; flex: 0 0 var(--leaderboard-head-height); width: 100%; min-height: 0; box-sizing: border-box; border-bottom: 1px solid var(--lwc-border); background: var(--lwc-surface-accent, var(--surface-accent)); color: var(--primary-color); font-size: max(32px, 1.25rem); }
      .sidebar.has-active-state .sidebar-rail-icon::after { content: ''; position: absolute; top: 1rem; right: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--secondary-color); border: 2px solid var(--card-bg); }
      .sidebar .collapsed-title,
      .sidebar:is(:hover, .expanded):not(.button-collapsed):not([aria-hidden="true"]) .collapsed-title { display: block; }
@@ -4106,7 +4142,16 @@ main[data-leaderboard-page="full"] .leaderboard table thead .sponsor-coming-soon
 }
 main[data-leaderboard-page="full"] .leaderboard table thead #comingSoon{ font-size:.6875rem; color:var(--lwc-muted); }
 @container leaderboard-results (max-width: 45rem){
-    main[data-leaderboard-page="full"] .leaderboard table :is(.sponsor-th, .sponsor-td, .media-contact-th, .media-contact-td){ display:none; }
+    main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard table :is(.sponsor-th, .sponsor-td, .media-contact-th, .media-contact-td){ display:none; }
+    .leaderboard:not(.leaderboard--ordered) > table {
+        & :is(th:first-child, .rank-td) { padding-inline: 4px; }
+        & thead th:first-child .leaderboard-column-order { min-width: max-content; }
+        & tbody tr:not(.no-results) .athlete-td { column-gap: min(8px, var(--lwc-space-3)); }
+        & tbody .athlete-td .badge-section { min-width: 32px; flex-wrap: wrap; }
+        /* The score is now the last column. Keep it clear of the edge. */
+        & :is(th:nth-child(4), .age-reduction-td) { padding-right: min(var(--lwc-space-4), 1.5cqi); }
+        & tbody tr .age-reduction-td { overflow-wrap: break-word; min-width: 4.75rem; }
+    }
     html body main[data-leaderboard-page="full"] .leaderboard table thead th{ text-transform:none; letter-spacing:.02em; }
 }
 
@@ -4135,10 +4180,7 @@ main[data-leaderboard-page="full"] .leaderboard tbody .age-reduction:not(.skelet
 /* Empty: an open stage inside the board, the way back as its only action. */
 main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results,
 main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results:hover{ background:var(--lwc-surface); box-shadow:none; }
-main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results td{ padding:var(--lwc-space-7) var(--lwc-space-4); box-shadow:none; border:0; }
-main[data-leaderboard-page="full"] .no-results-empty-state{
-    width:min(100%, 24rem); gap:var(--lwc-space-4); padding:var(--lwc-space-6) var(--lwc-space-5);
-}
+main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results td{ box-shadow:none; border:0; }
 main[data-leaderboard-page="full"] .no-results-empty-state::before{
     content:"\f002" / ""; display:grid; place-items:center; width:3rem; height:3rem; border-radius:50%;
     background:var(--lwc-surface); box-shadow:inset 0 0 0 1px var(--lwc-border); color:var(--lwc-accent);
@@ -5438,6 +5480,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     .flag-leaderboard .flag-team-score small{ display:block; margin:.1rem 0 0; font-size:var(--lwc-type-xs); }
 }
 @container flag-results (max-width: 28rem){
+    .flag-leaderboard .flag-empty{ width:100%; margin:0 auto; padding:24px 12px; text-wrap:balance; line-height:1.35; }
+    .flag-leaderboard .flag-empty .lwc-empty__art{ max-width:min(112px, 36vw); }
     .flag-leaderboard .flag-team{ --flag-pad:var(--lwc-space-3); --flag-gap:var(--lwc-space-2); --flag-rank:2rem; --flag-icon:1.75rem; --flag-face:32px; }
     .flag-leaderboard .flag-section-heading{ padding-inline:var(--lwc-space-3); }
     .flag-leaderboard .flag-team-icon{ font-size:1.3rem; }
@@ -6889,11 +6933,24 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     --age-lane-ground:var(--lwc-surface);
     --age-lane-glow:35%;
 }
-.lb-peek-spark{ display:block; width:100%; height:32px; overflow:visible; }
-.lb-peek-spark polyline{ fill:none; stroke:var(--lwc-accent); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; opacity:.75; }
+.lb-peek button.lb-peek-history{
+    display:flex; flex-wrap:wrap; align-items:center; align-content:center; justify-content:space-between; gap:2px 8px;
+    min-width:0; min-height:44px; color:var(--lwc-muted); font-size:var(--lwc-type-xs); font-weight:600;
+    line-height:1.25; text-wrap:balance; overflow-wrap:anywhere;
+}
+.lb-peek-current, .lb-peek-change{ display:inline-flex; flex-wrap:wrap; align-items:center; column-gap:.25em; }
+.lb-peek-position{ display:inline-flex; align-items:center; color:var(--lwc-ink); font-weight:700; white-space:nowrap; }
+.lb-peek-position i{ font-size:.9em; margin-right:1px; }
+.lb-peek-position.is-up{ color:var(--lwc-success); }
+.lb-peek-position.is-down{ color:var(--lwc-danger); }
+.lb-peek-change{ justify-content:flex-end; margin-inline-start:auto; text-align:right; }
+/* In short spaces keep the current rank and graph. The full comparison is still on the button. */
+.lb-peek.is-compact .lb-peek-change{ display:none; }
+.lb-peek-spark{ display:block; width:calc(100% - 12px); min-width:0; height:17px; margin:5px 6px; overflow:visible; }
+.lb-peek-spark line{ fill:none; stroke:var(--lwc-accent); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; opacity:.75; }
 .lb-peek-spark circle{ fill:var(--lwc-accent); stroke:var(--lwc-surface); stroke-width:1.5; }
 .lb-peek-spark circle:last-child{ stroke-width:2; }
-.lb-peek-history:is(:hover, :focus-visible) polyline{ opacity:1; }
+.lb-peek-history:is(:hover, :focus-visible) line{ opacity:1; }
 @media (pointer:coarse) {
     /* Keep the touch minimum independent of text size, including on the sparkline. */
     .lb-peek button{ min-width:44px; min-height:44px; }

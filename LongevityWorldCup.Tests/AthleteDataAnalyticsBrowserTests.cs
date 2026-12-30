@@ -910,10 +910,20 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         await Expect(group).ToHaveCountAsync(touch ? 3 : 4);
         await Expect(canvas).ToHaveAttributeAsync("data-clock", touch ? "bortz" : "pheno");
         await Expect(page.Locator("#ageResultSelect")).ToHaveValueAsync(touch ? "1" : "0");
+        // A rotation or a shorter window can put the former reading position below the dialog.
+        await page.SetViewportSizeAsync(touch ? 844 : width, touch ? 390 : 520);
         await page.GoBackAsync();
         await Expect(canvas).ToBeFocusedAsync();
         await Expect(group).ToHaveCountAsync(0);
         Assert.Equal(touch ? 2 : 1, await page.EvaluateAsync<int>("Chart.getChart('ageRadarChart').getActiveElements()[0].index"));
+        Assert.True(await canvas.EvaluateAsync<bool>("""
+            canvas => {
+                const dial = canvas.getBoundingClientRect();
+                const sheet = canvas.closest('.modal-content');
+                return dial.top >= document.getElementById('modalStickyHeader').getBoundingClientRect().bottom - 1
+                    && dial.bottom <= sheet.getBoundingClientRect().top + sheet.clientTop + sheet.clientHeight + 1;
+            }
+            """), "Back should reveal the whole radar below the profile header.");
         await page.GoForwardAsync();
         await Expect(group.First.Locator("th button[aria-expanded]")).ToBeFocusedAsync();
     }

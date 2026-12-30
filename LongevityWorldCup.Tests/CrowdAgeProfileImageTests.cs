@@ -416,6 +416,33 @@ public sealed class CrowdAgeProfileImageTests
     }
 
     [Fact]
+    public async Task ReplacingTheRosterDirectoryPublishesTheNewSnapshotAndTracksLaterEdits()
+    {
+        using var current = new TestWorkspace();
+        using var replacement = new TestWorkspace();
+        replacement.WriteAthleteJson("Replacement");
+        using var factory = CreateFactory(current);
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var replaced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var edited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        athletes.AthletesChanged += () =>
+        {
+            var name = athletes.GetAthleteSnapshot(AthleteSlug)?["DisplayName"]?.GetValue<string>();
+            if (name == "Replacement") replaced.TrySetResult();
+            if (name == "Edited") edited.TrySetResult();
+        };
+
+        var folder = Path.Combine(current.WebRoot, "athletes");
+        Directory.Move(folder, folder + "-previous");
+        Directory.Move(Path.Combine(replacement.WebRoot, "athletes"), folder);
+        await replaced.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        current.WriteAthleteJson("Edited");
+        await edited.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("Edited", Assert.Single(athletes.GetAthletesSnapshot())!["DisplayName"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task SourceReloadPublishesCrowdStatsAsOneCompleteSnapshot()
     {
         using var workspace = new TestWorkspace();

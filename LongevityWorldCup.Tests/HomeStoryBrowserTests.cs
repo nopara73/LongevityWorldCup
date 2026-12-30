@@ -200,10 +200,11 @@ public sealed class HomeStoryBrowserTests(
         var gap = width <= 768 ? 16 : 24;
         Assert.Equal(visits >= 3 ? "repeat" : "default", await page.Locator("main").GetAttributeAsync("data-homepage-visit-layout"));
         var shortcut = page.Locator("header[role=banner]").GetByRole(AriaRole.Link, new() { Name = "Leaderboard", Exact = true });
-        if (visits >= 3 && width <= 991)
+        if (visits >= 3)
         {
-            await Assertions.Expect(shortcut).ToBeInViewportAsync();
+            await Assertions.Expect(shortcut).ToBeInViewportAsync(new() { Ratio = 1 });
             await Assertions.Expect(shortcut).ToHaveAttributeAsync("href", "/leaderboard");
+            if (width > 991) await Assertions.Expect(shortcut.Locator("span")).ToBeVisibleAsync();
         }
         else
             await Assertions.Expect(shortcut).ToHaveCountAsync(0);

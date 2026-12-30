@@ -53,6 +53,11 @@ public sealed class InternalNavigationBrowserTests(
         Assert.Contains("<a id=\"viewAllAthletesBtn\" href=\"/leaderboard\"", home);
         Assert.Contains("<a id=\"homeStandings\" href=\"/leaderboard\"", home);
         Assert.Matches("""aria-label="View all athletes \((\d+)\) on the leaderboard">VIEW ALL ATHLETES \(\1\)</a>""", home);
+        var empty = await client.GetStringAsync("/?view=crowd&filters=16th%20century&sort=age&source=board");
+        Assert.Contains("""href="/?sort=age&amp;source=board" class="show-all-athletes-btn">Clear all</a>""", empty);
+        Assert.Contains("""id="viewAllAthletesBtn" href="/leaderboard?source=board" """, empty);
+        var flags = await client.GetStringAsync("/leaderboard?view=crowd&group=flags&filters=16th%20century&sort=age&source=board");
+        Assert.Contains("""No flags match this leaderboard.</span><a href="/leaderboard?sort=age&amp;source=board" class="show-all-athletes-btn">Clear all</a>""", flags);
         var filtered = await client.GetStringAsync("/?view=pheno&search=michael&sort=age");
         Assert.Contains("aria-label=\"View this leaderboard\">VIEW THIS LEADERBOARD</a>", filtered);
         foreach (var id in new[] { "homeStandings", "viewAllAthletesBtn" })

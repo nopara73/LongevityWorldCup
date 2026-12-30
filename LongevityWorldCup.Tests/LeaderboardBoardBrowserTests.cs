@@ -398,10 +398,17 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         await search.FillAsync("zzqx");
         var state = page.Locator(".no-results-empty-state");
         await Assertions.Expect(state).ToBeVisibleAsync();
+        await Assertions.Expect(state.Locator(".show-all-athletes-btn")).ToHaveAccessibleNameAsync("Clear search");
         await Assertions.Expect(rows).ToHaveCountAsync(0);
+        if (width == 390)
+        {
+            await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+            await state.EvaluateAsync("e => e.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        }
         await page.Locator(".show-all-athletes-btn").PressAsync("Enter");
         await Assertions.Expect(state).ToHaveCountAsync(0);
         await Assertions.Expect(search).ToBeFocusedAsync();
+        await Assertions.Expect(search).ToBeInViewportAsync(new() { Ratio = .99f });
         await Assertions.Expect(search).ToHaveValueAsync("");
         await Assertions.Expect(rows.First).ToHaveAttributeAsync("data-athlete-name", firstName!);
         await ExpectNoHorizontalOverflowAsync(page);

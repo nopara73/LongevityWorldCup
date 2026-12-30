@@ -1239,6 +1239,7 @@ public sealed class AestheticSystemBrowserTests(
             "misc-pages/about.html" or "misc-pages/ruleset.html" or "privacy-policy.html"
                 => condition with { Source = "misc-pages/history.html" },
             "css/homepage-first-screen.css" => condition with { Source = "css/leaderboard-podium.css" },
+            "partials/home-preview.html" when condition.Name == "podium" => condition with { Source = "css/leaderboard-podium.css" },
             // The final standings restyle the same narrow history table at the reading boundaries.
             "css/history-timeline.css" => condition with { Source = "css/documentation-reading.css" },
             "css/lmx-discussion.css" => condition with { Source = "css/longevitymaxxing.css" },
@@ -1279,7 +1280,8 @@ public sealed class AestheticSystemBrowserTests(
                     await AssertLeaderboardContainerBoundariesAsync(page, source.ToArray());
                     break;
                 case "css/leaderboard-podium.css":
-                    await AssertFontRelativeLeaderboardBoundariesAsync(page, source.ToArray());
+                    await AssertShortPodiumBoundaryAsync(page.Context.Browser!, app, Assert.Single(source, c => c.Unit == "px"));
+                    await AssertFontRelativeLeaderboardBoundariesAsync(page, source.Where(c => c.Unit != "px").ToArray());
                     break;
                 case "css/leaderboard-ordering.css":
                     await AssertOrderingContainerBoundariesAsync(page, source.ToArray());
@@ -1420,6 +1422,57 @@ public sealed class AestheticSystemBrowserTests(
             Assert.Equal(width <= 10 * font ? 1 : 0, result[2]);
             Assert.InRange(result[3], 0, 1);
         }
+    }
+
+    private static async Task AssertShortPodiumBoundaryAsync(
+        IBrowser browser, BrowserTestApp app, ResponsiveContainerCondition condition)
+    {
+        Assert.Equal("podium", condition.Name);
+        Assert.Equal("min", condition.Bound);
+        await using var context = await NewContextAsync(browser, app, new()
+        {
+            ViewportSize = new() { Width = 375, Height = 667 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/*.css*", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+
+        async Task CheckAsync(bool preview)
+        {
+            await Assertions.Expect(page.Locator("#home-preview")).ToHaveCountAsync(preview ? 1 : 0);
+            foreach (var delta in condition.BoundaryOffsets)
+            {
+                var width = condition.Value + delta;
+                var result = await page.Locator(".podium").EvaluateAsync<double[]>("""
+                    (podium, width) => {
+                        podium.style.inlineSize = width + 'px';
+                        const card = podium.querySelector('.second');
+                        const photo = card.querySelector('.podium-portrait').getBoundingClientRect();
+                        const links = card.querySelector('.podium-link-row').getBoundingClientRect();
+                        return [parseFloat(getComputedStyle(podium).width), photo.width,
+                            podium.querySelector('.media-contact-handle') ? -1 : links.top < photo.bottom ? 1 : 0];
+                    }
+                    """, width);
+                Assert.Equal(width, result[0], 1);
+                // Leave a 44px target and 4px of clearance on each side of the portrait.
+                var compact = width >= condition.Value;
+                Assert.Equal(compact, result[1] + 2 * 48 <= width / 2);
+                if (!preview && result[2] >= 0) Assert.Equal(compact, result[2] == 1);
+            }
+        }
+
+        try
+        {
+            await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.Commit });
+            await page.Locator(".podium .second .podium-portrait").WaitForAsync();
+            await CheckAsync(preview: true);
+        }
+        finally { release.TrySetResult(); }
+        await CheckAsync(preview: false);
     }
 
     private static async Task AssertHomeActionBoundariesAsync(
@@ -2545,18 +2598,20 @@ public sealed class AestheticSystemBrowserTests(
         foreach (var condition in conditions)
         {
             var historyLayout = condition.Name == "athlete-results" && condition.Unit == "rem";
-            var standingLayout = condition.Name == "league-status" && condition.Unit == "rem";
+            var standingLayout = condition.Name == "league-status" && condition.Unit == "rem" && condition.Value == 15;
+            var searchLayout = condition.Name == "league-status" && condition.Unit == "rem" && !standingLayout;
             if (historyLayout) Assert.Equal(condition.Bound == "min" ? 18 : 16, condition.Value);
-            else if (standingLayout)
+            else if (standingLayout || searchLayout)
             {
                 Assert.Equal("max", condition.Bound);
-                Assert.Equal(15, condition.Value);
+                Assert.Contains(condition.Value, new double[] { 8.25, 11, 15 });
             }
             else Assert.Equal("em", condition.Unit);
             Assert.Contains(condition.Name, new[] { "league-filters", "league-status", "podium", "home-standings", "athlete-stats", "athlete-proofs", "athlete-results", "athlete-header", "finder", "leaderboard" });
             var desktop = condition.Name == "league-filters" || condition.Name == "podium" && condition.Value == 32;
             var route = condition.Name is "podium" or "home-standings" ? "/"
                 : standingLayout ? "/flag/hungary"
+                : searchLayout ? "/leaderboard?view=pheno&search=Michael"
                 : condition.Name == "athlete-header" ? "/athlete/benjamin-garden"
                 : condition.Name is "athlete-stats" or "athlete-proofs" or "athlete-results" or "finder" ? "/athlete/michael-lustgarten"
                 : "/leaderboard?filters=open,baby%20boomers";
@@ -2644,6 +2699,10 @@ public sealed class AestheticSystemBrowserTests(
                                 throw new Error('Country standing lost its arrow or overflowed at ' + arg.Width + 'px.');
                             applied = score.top >= arrow.bottom;
                         }
+                        else if (arg.searchLayout && arg.Value === 8.25) {
+                            const label = probe.querySelector('[data-chip-key="search"] span:first-child');
+                            applied = getComputedStyle(label).webkitLineClamp === '4';
+                        }
                         else if (arg.Name === 'league-status') {
                             const chips = probe.querySelector('.leaderboard-selection-chips').getBoundingClientRect();
                             const clear = probe.querySelector('.leaderboard-clear-all').getBoundingClientRect();
@@ -2690,7 +2749,7 @@ public sealed class AestheticSystemBrowserTests(
                         }
                         return [parseFloat(getComputedStyle(probe).width), applied ? 1 : 0];
                     }
-                    """, new { Width = width, condition.Name, condition.Value, condition.Bound, historyLayout, standingLayout });
+                    """, new { Width = width, condition.Name, condition.Value, condition.Bound, historyLayout, standingLayout, searchLayout });
                 Assert.True(Math.Abs(width - diagnostics[0]) <= .1,
                     $"{condition.Name} probe width was {diagnostics[0]}px; expected {width}px.");
                 var expected = condition.Bound == "min" ? width >= threshold : width <= threshold;

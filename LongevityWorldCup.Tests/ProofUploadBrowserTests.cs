@@ -657,6 +657,36 @@ public sealed class ProofUploadBrowserTests(
     }
 
     [Fact]
+    public async Task DelayedReceipt_DoesNotFinishARequestReplacedInAnotherTab()
+    {
+        await using var context = await NewContextAsync(Browser, App);
+        await RoutePageDependenciesAsync(context, delayProofHelper: false);
+        var page = await context.NewPageAsync();
+        var other = await context.NewPageAsync();
+        foreach (var tab in new[] { page, other })
+        {
+            await tab.GotoAsync("/");
+            await tab.WaitForFunctionAsync("() => typeof window.tryRecoverPendingApplicationSubmission === 'function'");
+        }
+
+        var request = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/application/submission-status", route => request.TrySetResult(route));
+        const string Remember = """
+            id => window.rememberPendingApplicationSubmission({
+                submissionId: id, payloadFingerprint: id, submissionKind: 'edit-request', applicantName: 'Fixture'
+            })
+            """;
+        await page.EvaluateAsync(Remember, "first");
+        var recovery = page.EvaluateAsync<bool>("async () => !!await window.tryRecoverPendingApplicationSubmission('edit-request')");
+        var status = await request.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await other.EvaluateAsync(Remember, "next");
+        await status.FulfillAsync(new() { ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}""" });
+
+        Assert.False(await recovery);
+        Assert.Equal("next", await page.EvaluateAsync<string>("() => window.getPendingApplicationSubmission('edit-request').submissionId"));
+    }
+
+    [Fact]
     public async Task LostResultReceipt_SurvivesAnInterveningProfileEditAndReload()
     {
         await using var context = await NewContextAsync(Browser, App);

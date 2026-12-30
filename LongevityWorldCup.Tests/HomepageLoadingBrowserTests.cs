@@ -499,7 +499,7 @@ public sealed class HomepageLoadingBrowserTests(
             await Assertions.Expect(page.Locator(".leaderboard-retry-button")).ToBeVisibleAsync();
             Assert.Equal(0, await page.Locator(".podium-skeleton-item").CountAsync());
             // The published winners need no directory response to show their prizes.
-            await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("$27000.00");
+            await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("$27,000.00");
         }
         await CaptureAsync(page, $"failure-{width}");
 
@@ -605,11 +605,11 @@ public sealed class HomepageLoadingBrowserTests(
             releasePrize.TrySetResult();
         }
 
-        await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("$27000.00");
+        await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("$27,000.00");
         await Assertions.Expect(page.Locator(".podium-item.first .btc-amount")).ToHaveTextAsync("(0.54000000 BTC)");
-        await Assertions.Expect(page.Locator(".podium-item.second .prize-money")).ToHaveTextAsync("$11250.00");
-        await Assertions.Expect(page.Locator(".podium-item.third .prize-money")).ToHaveTextAsync("$6750.00");
-        await Assertions.Expect(page.Locator(".podium-item.first .podium-item-lower")).ToHaveAccessibleDescriptionAsync("$27000.00 (0.54000000 BTC)");
+        await Assertions.Expect(page.Locator(".podium-item.second .prize-money")).ToHaveTextAsync("$11,250.00");
+        await Assertions.Expect(page.Locator(".podium-item.third .prize-money")).ToHaveTextAsync("$6,750.00");
+        await Assertions.Expect(page.Locator(".podium-item.first .podium-item-lower")).ToHaveAccessibleDescriptionAsync("$27,000.00 (0.54000000 BTC)");
         await Assertions.Expect(page.Locator(".podium-item.first .athlete-name")).ToBeFocusedAsync();
         Assert.True(await page.EvaluateAsync<bool>("window.originalPodiumCard === document.querySelector('.podium-item.first')"));
         Assert.Equal(1, totalRequests);
@@ -757,6 +757,8 @@ public sealed class HomepageLoadingBrowserTests(
 
     private static async Task ExpectHomepageLoadedAsync(IPage page)
     {
+        // pageReady waits for DOMContentLoaded before starting the standings.
+        await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("Events loaded.");
         await Assertions.Expect(page.Locator(".podium-item:not(.podium-skeleton-item)")).ToHaveCountAsync(3);

@@ -66,8 +66,50 @@ public sealed class AthletePublicationTests
             Assert.Equal(day, ranked.Stats.BortzRankResult?.DateUtc);
             var published = JsonNode.Parse(athletes.GetAthletesJson().Content);
             Assert.Equal("2026-02-01", published![0]!["Biomarkers"]![0]!["Date"]!.GetValue<string>());
+            Assert.Equal(athletes.GetAthletesJson().ETag, athletes.GetSelectedAthlete("legacy", null).ETag);
             var original = athletes.GetAthleteSnapshot("legacy");
             Assert.Equal(day.ToLongDateString(), original!["Biomarkers"]![0]!["Date"]!.GetValue<string>());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SelectedProfileRequiresUniqueIdentifiersAfterEveryRosterChange()
+    {
+        var root = Directory.CreateTempSubdirectory("lwc-selected-");
+        try
+        {
+            foreach (var slug in new[] { "one", "two" })
+            {
+                var folder = root.CreateSubdirectory($"athletes/{slug}");
+                File.WriteAllText(Path.Combine(folder.FullName, "athlete.json"), RedemptionArcTests.Athlete(slug).ToJsonString());
+            }
+            using var factory = new TestWebApplicationFactory(builder => builder.UseWebRoot(root.FullName));
+            var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+            athletes.UpdateAthletesJsonInPlace(row => row["ProfileImageId"] = "photo-" + row["AthleteSlug"]!.GetValue<string>());
+
+            var first = athletes.GetSelectedAthlete("one", null);
+            Assert.Equal("one", JsonNode.Parse(first.Content)![0]!["AthleteSlug"]!.GetValue<string>());
+            Assert.Same(first, athletes.GetSelectedAthlete(null, "photo-one"));
+
+            void ChangeOther(string name, string portrait) => athletes.UpdateAthletesJsonInPlace(row =>
+            {
+                if (row["AthleteSlug"]!.GetValue<string>() != "two") return;
+                row["Name"] = name;
+                row["ProfileImageId"] = portrait;
+                row["Disqualification"] = new JsonObject();
+            });
+
+            ChangeOther("two", "photo-one");
+            Assert.Empty(JsonNode.Parse(athletes.GetSelectedAthlete(null, "photo-one").Content)!.AsArray());
+            Assert.Equal(first.ETag, athletes.GetSelectedAthlete("one", null).ETag);
+
+            ChangeOther("one", "photo-two");
+            Assert.Empty(JsonNode.Parse(athletes.GetSelectedAthlete("one", null).Content)!.AsArray());
+            Assert.Empty(JsonNode.Parse(athletes.GetSelectedAthlete(null, "photo-one").Content)!.AsArray());
         }
         finally
         {

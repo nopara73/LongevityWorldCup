@@ -553,6 +553,22 @@ interface FlowActionDockApi {
         scheduleRefresh();
     }
 
+    // Tab can stop with only the top of an enlarged inline action in view.
+    // Let native focus finish first, leaving clicks and scripted focus alone.
+    function revealTabbedAction(event: KeyboardEvent): void {
+        if (event.key !== 'Tab' || event.defaultPrevented) return;
+        const previous = document.activeElement;
+        window.requestAnimationFrame(() => {
+            const action = document.activeElement;
+            if (event.defaultPrevented || pressedPointer !== null || action === previous || !(action instanceof HTMLElement)) return;
+            const stack = action.closest<HTMLElement>(dockSelector);
+            const state = stack && states.get(stack);
+            if (state?.oversizedInlineSignature && !state.docked) {
+                action.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+            }
+        });
+    }
+
     function refreshImmediately(): void {
         if (refreshFrame) {
             window.cancelAnimationFrame(refreshFrame);
@@ -778,6 +794,7 @@ interface FlowActionDockApi {
         window.addEventListener('touchmove', cancelDeferredElementClearance, { passive: true });
         window.addEventListener('load', scheduleRefresh);
         window.addEventListener('pageshow', scheduleRefresh);
+        document.addEventListener('keydown', revealTabbedAction);
         document.addEventListener('focusin', scheduleFocusedControlClearance, true);
         document.addEventListener('focusout', () => {
             keepPressedActionInPlace();

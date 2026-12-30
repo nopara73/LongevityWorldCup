@@ -1,16 +1,32 @@
-using Microsoft.Data.Sqlite;
+using System.Globalization;
+using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
-internal static class FillerPostLogStore
+// Each platform owns its table and keeps its historical token matching rules.
+public abstract class FillerPostLogStore
 {
-    internal static void EnsureCreated(DatabaseManager db, string tableName)
+    private protected DatabaseManager Database { get; }
+    private protected string TableName { get; }
+    internal SocialPlatform Platform { get; }
+
+    private protected FillerPostLogStore(DatabaseManager db, string tableName, SocialPlatform platform)
     {
-        db.Run(sqlite =>
+        Database = db ?? throw new ArgumentNullException(nameof(db));
+        TableName = tableName;
+        Platform = platform;
+        EnsureCreated();
+    }
+
+    private void EnsureCreated()
+    {
+        Database.Run(sqlite =>
         {
+            using var transaction = sqlite.BeginTransaction();
             using var cmd = sqlite.CreateCommand();
+            cmd.Transaction = transaction;
             cmd.CommandText = $"""
-                CREATE TABLE IF NOT EXISTS {tableName} (
+                CREATE TABLE IF NOT EXISTS {TableName} (
                     PostedAtUtc TEXT NOT NULL,
                     Type       INTEGER NOT NULL,
                     Text       TEXT NOT NULL,
@@ -18,29 +34,46 @@ internal static class FillerPostLogStore
                 );
                 """;
             cmd.ExecuteNonQuery();
-            cmd.CommandText = $"ALTER TABLE {tableName} ADD COLUMN SubjectSlug TEXT NULL;";
-            try
+            cmd.CommandText = $"SELECT 1 FROM pragma_table_info('{TableName}') WHERE name = 'SubjectSlug' COLLATE NOCASE;";
+            if (cmd.ExecuteScalar() is null)
             {
+                cmd.CommandText = $"ALTER TABLE {TableName} ADD COLUMN SubjectSlug TEXT NULL;";
                 cmd.ExecuteNonQuery();
             }
-            catch (SqliteException ex) when (ex.SqliteErrorCode == 1 && ex.Message.Contains("duplicate column name", StringComparison.OrdinalIgnoreCase))
-            {
-            }
 
-            cmd.CommandText = $"CREATE INDEX IF NOT EXISTS IX_{tableName}_Type_PostedAtUtc ON {tableName}(Type, PostedAtUtc);";
+            cmd.CommandText = $"CREATE INDEX IF NOT EXISTS IX_{TableName}_Type_PostedAtUtc ON {TableName}(Type, PostedAtUtc);";
             cmd.ExecuteNonQuery();
-            cmd.CommandText = $"CREATE INDEX IF NOT EXISTS IX_{tableName}_SubjectSlug_PostedAtUtc ON {tableName}(SubjectSlug, PostedAtUtc);";
+            cmd.CommandText = $"CREATE INDEX IF NOT EXISTS IX_{TableName}_SubjectSlug_PostedAtUtc ON {TableName}(SubjectSlug, PostedAtUtc);";
             cmd.ExecuteNonQuery();
+            transaction.Commit();
         });
     }
 
-    internal static void LogPost(DatabaseManager db, string tableName, DateTime postedAtUtc, int type, string text, string? subjectSlug)
+    public void LogPost(DateTime postedAtUtc, FillerType type, string text, string? subjectSlug = null) =>
+        Insert(postedAtUtc, (int)type, text, subjectSlug);
+
+    public void LogSubjectPost(DateTime postedAtUtc, string sourceText, string? subjectSlug)
+    {
+        if (!string.IsNullOrWhiteSpace(subjectSlug))
+            Insert(postedAtUtc, -1, sourceText, subjectSlug);
+    }
+
+    public bool IsSubjectOnCooldown(string subjectSlug, TimeSpan cooldown, DateTime? nowUtc = null) =>
+        FillerPostLogSchedule.IsSubjectOnCooldown(Database, TableName, subjectSlug, cooldown, nowUtc);
+
+    public bool IsOnCooldownForType(FillerType type, TimeSpan cooldown, DateTime? nowUtc = null) =>
+        FillerPostLogSchedule.IsOnCooldownForType(Database, TableName, type, cooldown, nowUtc);
+
+    public bool IsOnRandomizedCooldownForType(FillerType type, int minDays, int maxDays, DateTime? nowUtc = null) =>
+        FillerPostLogSchedule.IsOnRandomizedCooldownForType(Database, TableName, type, minDays, maxDays, nowUtc);
+
+    private void Insert(DateTime postedAtUtc, int type, string text, string? subjectSlug)
     {
         var infoToken = text ?? "";
-        db.Run(sqlite =>
+        Database.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = $"INSERT INTO {tableName} (PostedAtUtc, Type, Text, SubjectSlug) VALUES (@at, @type, @text, @subjectSlug)";
+            cmd.CommandText = $"INSERT INTO {TableName} (PostedAtUtc, Type, Text, SubjectSlug) VALUES (@at, @type, @text, @subjectSlug)";
             cmd.Parameters.AddWithValue("@at", postedAtUtc.ToString("o"));
             cmd.Parameters.AddWithValue("@type", type);
             cmd.Parameters.AddWithValue("@text", infoToken);
@@ -49,84 +82,58 @@ internal static class FillerPostLogStore
         });
     }
 
-    internal static bool IsUnchangedFromLastForOption(
-        DatabaseManager db,
-        string tableName,
-        FillerType type,
-        string payloadText,
-        string infoToken,
-        Func<FillerType, string, string, bool> tokenBelongsToOption)
+    public bool IsUnchangedFromLastForOption(FillerType type, string payloadText, string infoToken)
     {
-        var payload = payloadText ?? "";
-        var token = infoToken ?? "";
-        if (string.IsNullOrWhiteSpace(token))
-            return false;
-
-        var candidates = db.Run(sqlite =>
+        if (string.IsNullOrWhiteSpace(infoToken)) return false;
+        var matches = FillerPostOptions.TokenMatcher(Platform, type, payloadText ?? "");
+        return Database.Run(sqlite =>
         {
-            var rows = new List<string>();
             using var cmd = sqlite.CreateCommand();
             cmd.CommandText = $"""
-                SELECT Text
-                FROM {tableName}
+                SELECT Text FROM {TableName}
                 WHERE Type = @type
                 ORDER BY PostedAtUtc DESC
                 """;
             cmd.Parameters.AddWithValue("@type", (int)type);
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
             {
-                var text = r.IsDBNull(0) ? "" : r.GetString(0);
-                rows.Add(text);
+                var text = reader.IsDBNull(0) ? "" : reader.GetString(0);
+                if (matches(text)) return text.Equals(infoToken, StringComparison.Ordinal);
             }
-            return rows;
-        });
-
-        var last = candidates.FirstOrDefault(text => tokenBelongsToOption(type, payload, text));
-        if (string.IsNullOrWhiteSpace(last))
             return false;
-        return string.Equals(last, token, StringComparison.Ordinal);
+        });
     }
 
-    internal static IReadOnlyList<(FillerType Type, string PayloadText)> GetSuggestedFillersOrdered(
-        DatabaseManager db,
-        string tableName,
-        Func<FillerType, string, string, bool> tokenBelongsToOption)
+    public IReadOnlyList<(FillerType Type, string PayloadText)> GetSuggestedFillersOrdered()
     {
         var options = FillerPostOptions.Create();
-
-        var lastByOption = db.Run(sqlite =>
+        var matches = options.Select(o => FillerPostOptions.TokenMatcher(Platform, o.Type, o.Text)).ToArray();
+        var last = Database.Run(sqlite =>
         {
-            var rows = new List<(FillerType Type, string Text, DateTime PostedAtUtc)>();
+            // Subject-only rows have type -1. Read newest first using the
+            // existing index, but compare parsed dates for older log formats.
+            var posted = new DateTime[options.Count];
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = $"SELECT Type, Text, PostedAtUtc FROM {tableName}";
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
+            cmd.CommandText = $"""
+                SELECT Type, Text, PostedAtUtc FROM {TableName}
+                WHERE Type >= 0
+                ORDER BY Type DESC, PostedAtUtc DESC
+                """;
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
             {
-                var typeInt = r.GetInt32(0);
-                var text = r.IsDBNull(1) ? "" : r.GetString(1);
-                var type = Enum.IsDefined(typeof(FillerType), typeInt) ? (FillerType)typeInt : (FillerType)(-1);
-                if (type < 0) continue;
-                if (DateTime.TryParse(r.GetString(2), null, System.Globalization.DateTimeStyles.RoundtripKind, out var dt))
-                    rows.Add((type, text, dt));
+                if (!DateTime.TryParse(reader.GetString(2), null, DateTimeStyles.RoundtripKind, out var at)) continue;
+                var type = (FillerType)reader.GetInt32(0);
+                var text = reader.IsDBNull(1) ? "" : reader.GetString(1);
+                for (var i = 0; i < options.Count; i++)
+                    if (options[i].Type == type && at > posted[i] && matches[i](text))
+                        posted[i] = at;
             }
-            return rows;
+            return posted;
         });
 
-        var dict = new Dictionary<(FillerType, string), DateTime>();
-        foreach (var (type, payloadText) in options)
-        {
-            var last = lastByOption
-                .Where(x => x.Type == type && tokenBelongsToOption(type, payloadText, x.Text))
-                .Select(x => x.PostedAtUtc)
-                .DefaultIfEmpty(DateTime.MinValue)
-                .Max();
-            dict[(type, payloadText)] = last;
-        }
-
-        return options
-            .OrderBy(x => dict.TryGetValue((x.Type, x.Text), out var t) ? t : DateTime.MinValue)
-            .Select(x => (x.Type, x.Text))
-            .ToList();
+        // OrderBy preserves the configured order for unposted options and ties.
+        return Enumerable.Range(0, options.Count).OrderBy(i => last[i]).Select(i => options[i]).ToList();
     }
 }
