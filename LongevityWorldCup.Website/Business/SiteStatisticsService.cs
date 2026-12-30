@@ -104,8 +104,9 @@ public sealed partial class SiteStatisticsService : IHostedService
 
     public Task RecordClientEventAsync(SiteStatisticsEventRequest? request, HttpContext context, CancellationToken ct = default)
     {
-        if (request is null || string.IsNullOrWhiteSpace(request.EventName)
-            || SafeToken(request.EventName, MaxEventNameLength)?.ToLowerInvariant() is "application_submit_succeeded" or "application_submit_accepted")
+        if (request is null || SafeToken(request.EventName, MaxEventNameLength) is not { Length: > 0 } name ||
+            name.StartsWith("leop_", StringComparison.OrdinalIgnoreCase) ||
+            name.ToLowerInvariant() is "application_submit_succeeded" or "application_submit_accepted")
             return Task.CompletedTask;
 
         return RecordEventAsync(request, context, actorId: null, ct);

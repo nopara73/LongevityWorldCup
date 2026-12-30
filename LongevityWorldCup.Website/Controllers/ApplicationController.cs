@@ -227,12 +227,18 @@ namespace LongevityWorldCup.Website.Controllers
             };
 
             var submittedAccountEmail = applicantData.AccountEmail?.Trim();
-            string? accountEmail = NormalizeOptionalAccountEmail(submittedAccountEmail);
+            string? accountEmail = SubmissionEmail.Normalize(submittedAccountEmail);
             string? chronoPhenoDifference = applicantData.ChronoPhenoDifference?.Trim();
             string? chronoBortzDifference = applicantData.ChronoBortzDifference?.Trim();
-            if (kind != SubmissionKind.EditRequest && !string.IsNullOrWhiteSpace(submittedAccountEmail) && accountEmail is null)
+            if (SubmissionEmail.IsBlocked(accountEmail) ||
+                (kind != SubmissionKind.EditRequest && !string.IsNullOrWhiteSpace(submittedAccountEmail) && accountEmail is null))
             {
                 return await BadRequestWithStatsAsync("invalid_account_email", "Account email is invalid.").ConfigureAwait(false);
+            }
+
+            if (SubmissionEmail.IsBlocked(SubmissionEmail.Normalize(applicantData.MediaContact)))
+            {
+                return await BadRequestWithStatsAsync("invalid_media_contact", "Media contact is invalid.").ConfigureAwait(false);
             }
 
             if (kind != SubmissionKind.ResultUpload && hasOnlyResultSubmissionProfileFields && (hasSubmittedBiomarkers || hasSubmittedProofs))
@@ -1285,64 +1291,6 @@ namespace LongevityWorldCup.Website.Controllers
             return new MailboxAddress(string.Empty, email);
         }
 
-        [HttpPost("interview-request")]
-        [EnableRateLimiting(SubmissionLimits.InterviewRequest)]
-        [RequestSizeLimit(8192)]
-        public async Task<IActionResult> InterviewRequest([FromBody] InterviewRequestData requestData, CancellationToken ct)
-        {
-            if (!ModelState.IsValid)
-            {
-                return ValidationProblem(ModelState);
-            }
-
-            var email = requestData.Email?.Trim();
-            if (string.IsNullOrWhiteSpace(email))
-            {
-                return BadRequest("Email is required.");
-            }
-
-            Config config;
-            try
-            {
-                config = await Config.LoadAsync() ?? throw new InvalidOperationException("Loaded configuration is null.");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError("Interview request failed because configuration could not be loaded. ExceptionType={ExceptionType}", ex.GetType().Name);
-                return StatusCode(500, "Failed to load configuration.");
-            }
-
-            using var message = BuildInterviewRequestEmail(config, email);
-
-            try
-            {
-                await SendEmailThroughSmtpAsync(config, message, ct);
-                return Ok(new { success = true });
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                _logger.LogError("Failed to send interview request email. ExceptionType={ExceptionType}", ex.GetType().Name);
-                return StatusCode(500, "Failed to send interview request.");
-            }
-        }
-
-        private static MimeMessage BuildInterviewRequestEmail(Config config, string email)
-        {
-            var trimmedEmail = email.Trim();
-            var message = new MimeMessage();
-            message.From.Add(CreateConfiguredFromAddress(config, "Longevity World Cup"));
-            message.To.Add(CreateConfiguredToAddress(config));
-            // codeql[cs/exposure-of-sensitive-information] The requester email is intentionally limited to Reply-To so admins can respond to interview requests.
-            AddReplyToIfValid(message, trimmedEmail, trimmedEmail);
-            message.Subject = "LWC Interview Request";
-            message.Body = new BodyBuilder
-            {
-                TextBody = "Interview request received."
-            }.ToMessageBody();
-
-            return message;
-        }
-
         [HttpPost("payment-status")]
         [EnableRateLimiting(PublicWorkLimits.Status)]
         public async Task<IActionResult> PaymentStatus([FromBody] PaymentStatusRequest request, CancellationToken ct)
@@ -1505,32 +1453,6 @@ namespace LongevityWorldCup.Website.Controllers
             return $"{origin}/review";
         }
 
-        private static string? NormalizeOptionalAccountEmail(string? accountEmail)
-        {
-            var trimmed = accountEmail?.Trim();
-            if (!string.IsNullOrWhiteSpace(trimmed))
-            {
-                var start = trimmed.IndexOf('<', StringComparison.Ordinal);
-                var end = start >= 0
-                    ? trimmed.IndexOf('>', start + 1)
-                    : -1;
-
-                if (end > start)
-                {
-                    trimmed = trimmed[(start + 1)..end].Trim();
-                }
-            }
-
-            if (trimmed?.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) is true)
-            {
-                trimmed = trimmed["mailto:".Length..].Split('?', 2)[0].Trim();
-            }
-
-            return !string.IsNullOrWhiteSpace(trimmed) && new EmailAddressAttribute().IsValid(trimmed)
-                ? trimmed
-                : null;
-        }
-
         private static string? NormalizeSubmittedPersonalLink(string? value)
         {
             var trimmed = value?.Trim();
@@ -1603,7 +1525,7 @@ namespace LongevityWorldCup.Website.Controllers
 
         private static void AddReplyToIfValid(MimeMessage message, string? accountEmail, string? displayName)
         {
-            var normalizedEmail = NormalizeOptionalAccountEmail(accountEmail);
+            var normalizedEmail = SubmissionEmail.Normalize(accountEmail);
             if (normalizedEmail is null)
                 return;
 
@@ -2245,13 +2167,5 @@ namespace LongevityWorldCup.Website.Controllers
     public sealed class ApplicationSubmissionStatusRequest
     {
         public string? SubmissionId { get; set; }
-    }
-
-    public sealed class InterviewRequestData
-    {
-        [Required]
-        [EmailAddress]
-        [MaxLength(320)]
-        public string? Email { get; set; }
     }
 }

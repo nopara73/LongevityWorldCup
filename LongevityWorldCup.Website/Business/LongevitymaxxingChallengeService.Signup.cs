@@ -2,7 +2,6 @@ using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using System.Collections.Concurrent;
-using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.Globalization;
 
@@ -10,7 +9,6 @@ namespace LongevityWorldCup.Website.Business;
 
 public sealed partial class LongevitymaxxingChallengeService
 {
-    private static readonly EmailAddressAttribute EmailValidator = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource> _sendingLinks = new();
 
     private async Task<LongevitymaxxingSignupResult> SendLinkOnceAsync(
@@ -167,6 +165,9 @@ public sealed partial class LongevitymaxxingChallengeService
             var current = FindParticipantByConfirmationToken(sqlite, token, transaction)
                 ?? throw new UnauthorizedAccessException("Invalid confirmation link.");
 
+            if (SubmissionEmail.IsBlocked(current.Email))
+                throw new UnauthorizedAccessException("Invalid confirmation link.");
+
             var firstConfirmation = current.ConfirmedAtUtc is null;
             if (firstConfirmation)
             {
@@ -259,22 +260,8 @@ public sealed partial class LongevitymaxxingChallengeService
 
     internal static string NormalizeEmail(string email)
     {
-        var normalized = (email ?? "").Trim();
-        var bracketStart = normalized.IndexOf("<", StringComparison.Ordinal);
-        var bracketEnd = bracketStart >= 0
-            ? normalized.IndexOf(">", bracketStart + 1, StringComparison.Ordinal)
-            : -1;
-        if (bracketEnd > bracketStart)
-        {
-            normalized = normalized[(bracketStart + 1)..bracketEnd].Trim();
-        }
-
-        if (normalized.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized["mailto:".Length..].Split('?', 2)[0].Trim();
-        }
-
-        if (!EmailValidator.IsValid(normalized))
+        var normalized = SubmissionEmail.Normalize(email);
+        if (normalized is null || SubmissionEmail.IsBlocked(normalized))
             throw new InvalidOperationException("Valid email is required.");
         return normalized;
     }

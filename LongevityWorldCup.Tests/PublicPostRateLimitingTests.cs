@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
+using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -11,13 +13,40 @@ namespace LongevityWorldCup.Tests;
 public sealed class PublicPostRateLimitingTests
 {
     [Fact]
+    public async Task BlockedMailboxesCannotSubmitOrRequestLinksButCanUnsubscribe()
+    {
+        using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        const string email = "LeOp123+signup@Maildrop.CC";
+        const string wrapped = "Test <mailto:" + email + ".?subject=Test>";
+        var requests = new (string path, object body, string error)[]
+        {
+            ("home/subscribe", new { email }, "Enter a deliverable email address."),
+            ("longevitymaxxing/signup", new { email = wrapped, displayName = "Test", timeZoneId = "UTC" }, "Valid email is required."),
+            ("longevitymaxxing/resend", new { email }, "Valid email is required."),
+            ("application/application", new { name = "Test", accountEmail = wrapped }, "Account email is invalid."),
+            ("application/application", new { name = "Test", mediaContact = email }, "Media contact is invalid.")
+        };
+        foreach (var (path, body, error) in requests)
+        {
+            using var response = await client.PostAsJsonAsync("/api/" + path, body);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains(error, await response.Content.ReadAsStringAsync());
+        }
+        using var unsubscribe = await client.PostAsJsonAsync("/api/home/unsubscribe", new { email });
+        Assert.Equal(HttpStatusCode.OK, unsubscribe.StatusCode);
+        Assert.False(SubmissionEmail.IsBlocked("leop@example.test"));
+        Assert.False(SubmissionEmail.IsBlocked("visitor@maildrop.cc"));
+    }
+
+    [Fact]
     public async Task SubmissionBudgetsAreSeparateAndSignupSharesItsLimitWithResend()
     {
         using var factory = new TestWebApplicationFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         foreach (var (path, count) in new[]
         {
-            ("application/application", 10), ("application/interview-request", 6), ("application/submission-report", 30),
+            ("application/application", 10), ("application/submission-report", 30),
             ("longevitymaxxing/signup", 8), ("longevitymaxxing/check-in", 30)
         })
         {
@@ -110,7 +139,7 @@ public sealed class PublicPostRateLimitingTests
         Assert.Equal(400, await Request(submit, true));
         Assert.Equal(404, await Request("/AppData/subscriptions.txt"));
         Assert.Equal(429, await Request(submit, true));
-        foreach (var path in new[] { "/api/application/interview-request", "/api/application/submission-report",
+        foreach (var path in new[] { "/api/application/submission-report",
                      "/api/home/subscribe", "/api/web-push/subscribe" })
             Assert.Equal(429, await Request(path, true));
         Assert.Equal(400, await Request("/api/home/unsubscribe", true));

@@ -386,6 +386,7 @@ public sealed class SiteStatisticsServiceTests
         };
 
         await service.RecordClientEventAsync(request, context);
+        await service.RecordClientEventAsync(new SiteStatisticsEventRequest { EventName = " LeOp_probe" }, context);
 
         var dashboard = await service.GetDashboardAsync(new SiteStatisticsDashboardQuery { Range = "30d" });
         var json = JsonSerializer.Serialize(dashboard);

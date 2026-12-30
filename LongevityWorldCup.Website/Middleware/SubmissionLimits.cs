@@ -10,7 +10,6 @@ namespace LongevityWorldCup.Website.Middleware;
 internal sealed class SubmissionLimits(RequestDelegate next, IMemoryCache cache, TimeProvider clock)
 {
     internal const string AthleteSubmission = "athlete-submission";
-    internal const string InterviewRequest = "interview-request";
     internal const string ClientReport = "submission-report";
     internal const string ChallengeLink = "challenge-link";
     internal const string ChallengePost = "challenge-post";
@@ -18,7 +17,6 @@ internal sealed class SubmissionLimits(RequestDelegate next, IMemoryCache cache,
     internal static void Register(RateLimiterOptions options)
     {
         Add(AthleteSubmission, 10, TimeSpan.FromMinutes(10));
-        Add(InterviewRequest, 6, TimeSpan.FromMinutes(10));
         Add(ClientReport, 30, TimeSpan.FromMinutes(1));
         Add(ChallengeLink, 8, TimeSpan.FromMinutes(10));
         Add(ChallengePost, 30, TimeSpan.FromMinutes(1));
@@ -43,7 +41,7 @@ internal sealed class SubmissionLimits(RequestDelegate next, IMemoryCache cache,
     {
         var policy = context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
         // Subscriptions share a limiter with removals. Always allow people to opt out.
-        return policy is AthleteSubmission or InterviewRequest or ClientReport or ChallengeLink or ChallengePost ||
+        return policy is AthleteSubmission or ClientReport or ChallengeLink or ChallengePost ||
             context.Request.Path.StartsWithSegments("/api/home/subscribe") ||
             context.Request.Path.StartsWithSegments("/api/web-push/subscribe");
     }
