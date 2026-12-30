@@ -1,7 +1,9 @@
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http.Timeouts;
+using LongevityWorldCup.Website.Middleware;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Net.Http.Headers;
 
 namespace LongevityWorldCup.Website.Controllers;
@@ -23,6 +25,8 @@ public sealed class CustomEventPreviewController(
         string? InstagramResultSlug = null, int? InstagramPodiumRank = null);
 
     [HttpPost("image")]
+    [RequestSizeLimit(64 * 1024)]
+    [EnableRateLimiting(PublicWorkLimits.Images)]
     public async Task<IActionResult> RenderImagePreview([FromBody] ImagePreviewRequest request, CancellationToken ct)
     {
         var title = request.Title?.Trim() ?? "";
@@ -68,6 +72,7 @@ public sealed class CustomEventPreviewController(
     }
 
     [HttpGet("link")]
+    [EnableRateLimiting(PublicWorkLimits.Links)]
     public async Task<IActionResult> GetLinkPreview([FromQuery] string? url, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(url))

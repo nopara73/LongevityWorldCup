@@ -1,6 +1,8 @@
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
+using LongevityWorldCup.Website.Middleware;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Http.Timeouts;
 
 namespace LongevityWorldCup.Website.Controllers;
@@ -20,10 +22,12 @@ public sealed class SiteStatisticsController(SiteStatisticsService statistics) :
     }
 
     [HttpGet("dashboard")]
+    [EnableRateLimiting(PublicWorkLimits.Analytics)]
     public async Task<IActionResult> Dashboard([FromQuery] SiteStatisticsDashboardQuery query, CancellationToken ct)
         => Ok(await _statistics.GetDashboardAsync(query, ct).ConfigureAwait(false));
 
     [HttpGet("dashboard/events")]
+    [EnableRateLimiting(PublicWorkLimits.Analytics)]
     public async Task<IActionResult> DashboardEvents(
         [FromQuery] SiteStatisticsDashboardEventsPageQuery query,
         CancellationToken ct)

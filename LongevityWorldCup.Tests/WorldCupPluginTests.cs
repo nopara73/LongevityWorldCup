@@ -172,6 +172,7 @@ public sealed class WorldCupPluginTests
         client.DefaultRequestHeaders.Add("Mcp-Method", "resources/read");
         client.DefaultRequestHeaders.Add("Mcp-Name", uri);
         await Reject(new { uri, _meta = HandshakeFreeMetadata() }, -32602);
+        Assert.Contains(probe.Messages, line => line.Contains("Operation=mcp-resource"));
         Assert.DoesNotContain(probe.Messages, line => line.Contains("ReadResource") || line.Contains("private-resource"));
     }
 
@@ -622,6 +623,37 @@ public sealed class WorldCupPluginTests
         }
         Assert.DoesNotContain(probe.Messages, line => line.Contains(token) || line.Contains(address) ||
             line.Contains("47.12345") || line.Contains("canary-secret"));
+    }
+
+    [Fact]
+    public async Task ExpensiveLookupsShareABudgetWhileGuidesAndDiscoveryStayAvailable()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        for (var i = 0; i < 60; i++) Data(await Call(client, "list_divisions", new { }));
+        var rejection = await Call(client, "list_leagues", new { });
+        Assert.True(rejection["isError"]!.GetValue<bool>());
+        Assert.Contains("minute", rejection["content"]![0]!["text"]!.ToString());
+        Data(await Call(client, "open_calculator", new { }));
+        Assert.NotNull((await Rpc(client, "tools/list", new { }))["tools"]);
+    }
+
+    [Fact]
+    public void RepeatedRejectionsAcrossAddressesLogOnlyTheCategoryAndCount()
+    {
+        var probe = new LogProbe();
+        using var factory = LoggerFactory.Create(builder => builder.AddProvider(probe));
+        var clock = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
+        using var events = new SecurityEvents(factory.CreateLogger<SecurityEvents>(), clock);
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        for (var i = 0; i < 7; i++)
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Parse($"192.0.2.{i + 1}");
+            context.Request.Headers.UserAgent = $"private-client-{i}";
+            events.Rejected(context, "mcp-resource", -32002, "private-target");
+        }
+        Assert.Single(probe.Messages, line => line.Contains("three clients"));
+        Assert.DoesNotContain(probe.Messages, line => line.Contains("private-") || line.Contains("192.0.2."));
     }
 
     private sealed class LogProbe : ILoggerProvider, ILogger

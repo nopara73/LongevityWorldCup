@@ -29,7 +29,7 @@ internal sealed class SubmissionLimits(RequestDelegate next, IMemoryCache cache,
 
     // Count only private server files. Crawling public URLs, discovering .well-known
     // resources and following broken links must never count against a visitor.
-    private static bool IsPrivateFile(PathString path) =>
+    internal static bool IsPrivateFile(PathString path) =>
         path.StartsWithSegments("/.git") || path.StartsWithSegments("/.env") ||
         path.Equals("/appsettings.json") || path.Equals("/appsettings.Production.json");
 

@@ -951,6 +951,7 @@ namespace LongevityWorldCup.Website.Controllers
         }
 
         [HttpPost("submission-status")]
+        [EnableRateLimiting(PublicWorkLimits.Status)]
         [RequestTimeout(PublicRequestTimeoutPolicies.ApplicationSubmission)]
         public async Task<IActionResult> SubmissionStatus(
             [FromBody] ApplicationSubmissionStatusRequest request,
@@ -1331,6 +1332,7 @@ namespace LongevityWorldCup.Website.Controllers
         }
 
         [HttpPost("payment-status")]
+        [EnableRateLimiting(PublicWorkLimits.Status)]
         public async Task<IActionResult> PaymentStatus([FromBody] PaymentStatusRequest request, CancellationToken ct)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.InvoiceId))

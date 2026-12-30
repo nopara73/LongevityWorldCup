@@ -130,27 +130,13 @@ namespace LongevityWorldCup.Website
             builder.Services
                 .AddHealthChecks()
                 .AddCheck<WebsiteHealthCheck>("website");
+            builder.Services.AddSingleton<PublicWorkLimits.McpQueries>();
+            builder.Services.AddSingleton<SecurityEvents>();
             builder.Services.AddRateLimiter(options =>
             {
                 options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
                 SubmissionLimits.Register(options);
-                options.AddPolicy(WebPushTransport.RateLimitPolicy, context =>
-                    !HttpMethods.IsPost(context.Request.Method) ? RateLimitPartition.GetNoLimiter("web-push-read") :
-                    RateLimitPartition.GetFixedWindowLimiter(ClientIdentifier.From(context), _ => new FixedWindowRateLimiterOptions
-                    {
-                        PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
-                    }));
-                options.AddPolicy(YouTubePreviewService.RateLimitPolicy, context =>
-                    RateLimitPartition.GetFixedWindowLimiter(ClientIdentifier.From(context), _ => new FixedWindowRateLimiterOptions
-                    {
-                        PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
-                    }));
-                // Result cards render from their link, so each client renders only a few a minute.
-                options.AddPolicy(BioageResultOgImageService.RateLimitPolicy, context =>
-                    RateLimitPartition.GetFixedWindowLimiter(ClientIdentifier.From(context), _ => new FixedWindowRateLimiterOptions
-                    {
-                        PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
-                    }));
+                PublicWorkLimits.Register(options);
                 options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
                 {
                     if (!HttpMethods.IsPost(context.Request.Method))
@@ -456,6 +442,7 @@ namespace LongevityWorldCup.Website
 
             // Keep limiter rejections outside status-code re-execution so a
             // deliberate 429 cannot be transformed into the static 404 flow.
+            app.UseMiddleware<SecurityEvents>();
             app.UseMiddleware<SubmissionLimits>();
             app.UseRateLimiter();
             app.UseWorldCupPlugin();

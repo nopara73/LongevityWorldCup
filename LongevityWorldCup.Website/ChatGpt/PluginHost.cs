@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Middleware;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 
@@ -39,7 +40,19 @@ internal static class PluginHost
         .WithMessageFilters(filters => filters.AddIncomingFilter(next => (context, token) =>
         {
             if (context.JsonRpcMessage is JsonRpcRequest { Method: RequestMethods.ResourcesRead } read)
-                ValidateResource(read.Params, context.Server.NegotiatedProtocolVersion);
+            {
+                try { ValidateResource(read.Params, context.Server.NegotiatedProtocolVersion); }
+                catch (McpProtocolException ex)
+                {
+                    if (context.Services?.GetService<IHttpContextAccessor>()?.HttpContext is { } http)
+                    {
+                        var uri = (read.Params as JsonObject)?["uri"] as JsonValue;
+                        http.RequestServices.GetRequiredService<SecurityEvents>().Rejected(http, "mcp-resource",
+                            (int)ex.ErrorCode, uri is not null && uri.TryGetValue<string>(out var value) ? value : null);
+                    }
+                    throw;
+                }
+            }
             return next(context, token);
         }))
         .WithListToolsHandler((_, _) => ValueTask.FromResult(new ListToolsResult { Tools = Tools }))
@@ -158,21 +171,30 @@ internal static class PluginHost
 
     private static CallToolResult Call(IServiceProvider services, CallToolRequestParams request)
     {
+        var context = services.GetRequiredService<IHttpContextAccessor>().HttpContext;
+        CallToolResult Reject(string message, int code = 400)
+        {
+            if (context is not null) services.GetRequiredService<SecurityEvents>().Rejected(context, "mcp-tool", code);
+            return Error(message);
+        }
+
         // Cached clients can still request the original name through the same validation and handler.
         var name = request.Name == "censor_proof" ? "get_proof_redaction_guide" : request.Name;
-        if (!PluginTool.All.TryGetValue(name, out var tool)) return Error("Unknown World Cup tool.");
+        if (!PluginTool.All.TryGetValue(name, out var tool)) return Reject("Unknown World Cup tool.");
         var args = JsonSerializer.SerializeToElement(request.Arguments ?? new Dictionary<string, JsonElement>());
-        if (tool.ValidationError(args) is { } error) return Error(error);
+        if (tool.ValidationError(args) is { } error) return Reject(error);
+        if (context is not null && name is not ("get_guide" or "get_proof_redaction_guide" or "open_calculator" or "check_entry")
+            && !services.GetRequiredService<PublicWorkLimits.McpQueries>().TryAcquire(context))
+            return Reject("Too many World Cup lookups. Try again in a minute.", 429);
         try
         {
             var value = services.GetRequiredService<PluginQueries>().Run(tool.Name, args);
             var data = JsonSerializer.SerializeToElement(value, Json);
             var result = new CallToolResult { StructuredContent = data, Content = [new TextContentBlock { Text = data.GetRawText() }] };
-            var context = services.GetRequiredService<IHttpContextAccessor>().HttpContext;
             services.GetRequiredService<SiteStatisticsService>().CountMcpCall(tool.Name, context?.Request.Headers.UserAgent.ToString());
             return result;
         }
-        catch (PluginInputException e) { return Error(e.Message); }
+        catch (PluginInputException e) { return Reject(e.Message); }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             services.GetRequiredService<ILogger<PluginCard>>().LogWarning("World Cup tool {Tool} failed ({Kind})", tool.Name, e.GetType().Name);

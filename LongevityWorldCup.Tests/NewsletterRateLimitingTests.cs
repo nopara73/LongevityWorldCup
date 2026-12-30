@@ -83,6 +83,12 @@ public sealed class NewsletterRateLimitingTests
 
             using var otherAddress = await client.PostAsJsonAsync("/api/home/subscribe", new { email = "other@example.test" });
             otherAddress.EnsureSuccessStatusCode();
+            for (var i = 0; i < 5; i++)
+            {
+                using var example = await client.PostAsJsonAsync("/api/home/subscribe", new { email = $"sample-{i}@Example.COM" });
+                Assert.Equal(i == 4 ? HttpStatusCode.TooManyRequests : HttpStatusCode.BadRequest, example.StatusCode);
+                if (i == 4) Assert.True(example.Headers.RetryAfter?.Delta > TimeSpan.Zero);
+            }
             using var otherClient = factory.CreateClient();
             otherClient.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.2");
             using var allowed = await otherClient.PostAsJsonAsync("/api/home/unsubscribe", new { email });
