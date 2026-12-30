@@ -1,73 +1,75 @@
-// The remembered athlete's own row on the standings. Their portrait wears the
-// solid ring PLAY's crest holds them in, on whichever board they are reading.
-// On the full board the real row also stays at the board's edge while its place
-// is off screen (leaderboard-own-row.css), and one press takes them there.
-// Nothing happens for a visitor who never picked an athlete.
+// Use the same identity as PLAY and the board's current row index. Phone
+// searches can lend an athlete's cells to a different tbody.
 (() => {
     const board = document.getElementById("athleteLeaderboard");
     const table = board?.querySelector<HTMLTableElement>(":scope > table");
-    if (!board || !table) return;
-    const holds = !!board.closest('main[data-leaderboard-page="full"]');
-    const reduce = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
-    const site = window as Window & { getSharedAthletes?: (refresh?: boolean) => Promise<unknown> };
-
-    let wanted = "";
-    let name: string | null = null;
-    let marked: HTMLTableRowElement[] = [];
-    let request = 0;
+    if (!table || !board) return;
+    const full = !!board.closest('main[data-leaderboard-page="full"]');
+    const head = table.tHead;
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    const gecko = CSS.supports("(-moz-appearance: none)");
+    let athletes: PlayAthlete[] = [];
+    let rows: ReadonlyMap<string, HTMLTableRowElement> | undefined;
+    let name: string | undefined;
+    let own: HTMLTableRowElement | null = null;
+    let rank: HTMLElement | null = null;
+    let neighbour: Element | null = null;
+    let lift = 0;
+    let preceding = false;
+    let top = 0;
+    let height = 0;
     let frame = 0;
-    let topEdge = -1;
+    let measure = false;
 
-    function saved(): string {
-        try { return localStorage.getItem("selectedAthleteName")?.trim() || ""; }
-        catch { return ""; }
+    function identify(): void {
+        name = window.resolveRememberedAthlete?.(athletes)?.Name;
     }
 
-    // The same rules as PLAY and the profile's edit link: no one, a shared
-    // name or a disqualified athlete leaves the board as it was.
-    async function resolve(): Promise<void> {
-        const id = ++request;
-        wanted = saved();
-        let athlete: PlayAthlete | null = null;
-        if (wanted) {
-            try {
-                await window.modulesReady;
-                const athletes = await site.getSharedAthletes?.();
-                if (Array.isArray(athletes) && typeof window.resolveRememberedAthlete === "function") {
-                    athlete = window.resolveRememberedAthlete(athletes as PlayAthlete[]);
-                }
-            } catch { athlete = null; }
-        }
-        if (id !== request) return;
-        name = athlete?.Name ?? null;
-        mark();
+    function visibleRow(row: Element): boolean {
+        return !row.matches("[hidden], [aria-hidden=true], [data-filtered-out]")
+            && (row as HTMLElement).style.display !== "none";
     }
 
-    const shown = (element: Element | null): element is HTMLElement =>
-        element instanceof HTMLElement && element.getClientRects().length > 0;
+    // Find a reference for the natural slot only when the standings change.
+    // A narrow search can leave hundreds of hidden siblings between matches.
+    function adjacent(row: Element, step: "previousElementSibling" | "nextElementSibling"): Element | null {
+        let other = row[step];
+        while (other && !visibleRow(other)) other = other[step];
+        return other;
+    }
 
     function mark(): void {
-        const rows = name
-            ? Array.from(table!.querySelectorAll<HTMLTableRowElement>(":scope > tbody > tr[data-athlete-name]"))
-                .filter(row => row.dataset["athleteName"] === name && !row.classList.contains("leaderboard-waiting-row"))
-            : [];
-        for (const row of marked) {
-            if (rows.includes(row)) continue;
-            row.classList.remove("lb-own");
-            delete row.dataset["ownHold"];
+        const match = name && rows?.get(name);
+        const row = match && visibleRow(match) && !match.parentElement?.hasAttribute("data-search-paused") ? match : null;
+        if (row !== own) {
+            if (own) {
+                resize?.unobserve(own);
+                hold(own, "");
+                own.classList.remove("lb-own");
+                own.style.removeProperty("--lb-own-top");
+                own.style.removeProperty("--lb-own-lift");
+            }
+            own = row;
+            rank = own?.querySelector<HTMLElement>(".rank") ?? null;
+            lift = 0;
+            height = 0;
+            if (own) {
+                // A phone search borrows cells and can clone a held row's attributes.
+                delete own.dataset["ownHold"];
+                own.style.removeProperty("--lb-own-lift");
+                own.classList.add("lb-own");
+                if (full) resize?.observe(own);
+            }
         }
-        for (const row of rows) row.classList.add("lb-own");
-        marked = rows;
-        queue();
+        if (!own || !full) return;
+        if (own.dataset["ownHold"]) labelRank(own);
+        neighbour = adjacent(own, "previousElementSibling");
+        preceding = !!neighbour;
+        neighbour ??= adjacent(own, "nextElementSibling");
+        layout();
     }
 
-    function queue(): void {
-        if (!frame) frame = requestAnimationFrame(update);
-    }
-
-    // The column heads stick at a height the dock and an open deck decide.
     function headEdge(): number {
-        const head = table!.tHead;
         if (!head) return 0;
         for (const element of [head, head.querySelector("th")]) {
             if (!element) continue;
@@ -77,119 +79,159 @@
         return 0;
     }
 
-    // Where the row would be if it were not held: against its shown neighbour.
-    function slotTop(row: HTMLTableRowElement): number | null {
-        let previous = row.previousElementSibling;
-        while (previous && !shown(previous)) previous = previous.previousElementSibling;
-        if (previous) return previous.getBoundingClientRect().bottom;
-        let next = row.nextElementSibling;
-        while (next && !shown(next)) next = next.nextElementSibling;
-        return next ? next.getBoundingClientRect().top - row.getBoundingClientRect().height : null;
+    function slotTop(): number | null {
+        const box = neighbour?.getBoundingClientRect();
+        return box ? (preceding ? box.bottom : box.top - height) : null;
+    }
+
+    function labelRank(row: HTMLTableRowElement): void {
+        const label = "Go to rank " + row.dataset["rank"];
+        if (rank && rank.ariaLabel !== label) rank.ariaLabel = label;
+    }
+
+    function hold(row: HTMLTableRowElement, edge: string): void {
+        if ((row.dataset["ownHold"] ?? "") === edge) return;
+        if (edge) {
+            row.dataset["ownHold"] = edge;
+            if (rank) {
+                rank.tabIndex = 0;
+                rank.setAttribute("role", "button");
+                labelRank(row);
+            }
+        } else {
+            delete row.dataset["ownHold"];
+            if (rank && document.activeElement === rank) row.querySelector<HTMLElement>("a.athlete-name")?.focus({ preventScroll: true });
+            rank?.removeAttribute("role");
+            rank?.removeAttribute("tabindex");
+            rank?.removeAttribute("aria-label");
+        }
     }
 
     function update(): void {
         frame = 0;
-        const row = holds ? marked.find(shown) : undefined;
-        if (row) {
-            const edge = Math.round(headEdge());
-            if (edge !== topEdge) {
-                topEdge = edge;
-                board!.style.setProperty("--lb-own-top", `${edge}px`);
-            }
+        if (!own) return;
+        const box = !gecko || measure ? own.getBoundingClientRect() : null;
+        if (measure && box) {
+            top = Math.round(headEdge());
+            height = box.height;
+            measure = false;
         }
-        // Focus and landings leave this much room beside the held row. A
-        // control's margin also has to cover its row's padding.
-        if (!!row !== board!.hasAttribute("data-own-row")) board!.toggleAttribute("data-own-row", !!row);
-        let height = "", start = "", end = "";
-        if (row) {
-            const box = row.getBoundingClientRect();
-            let above = 0, below = 0;
-            for (const control of row.querySelectorAll<HTMLElement>("a, button, [tabindex]")) {
-                if (!shown(control)) continue;
-                const rect = control.getBoundingClientRect();
-                above = Math.max(above, rect.top - box.top);
-                below = Math.max(below, box.bottom - rect.bottom);
-            }
-            height = `${Math.ceil(box.height)}px`;
-            start = `${Math.ceil(box.height + Math.max(0, above - 8))}px`;
-            end = `${Math.ceil(box.height + below)}px`;
+        const slot = slotTop();
+        // Gecko paints sticky table rows over other athletes but hit-tests
+        // the rows underneath. Translate within the body instead, keeping
+        // the real links, focus and previews together on both edges.
+        let nextLift = 0;
+        let delta = 0;
+        if (slot !== null && gecko) {
+            const body = own.parentElement!.getBoundingClientRect();
+            const edge = Math.max(top, Math.min(slot, innerHeight - height));
+            nextLift = Math.max(body.top, Math.min(edge, body.bottom - height)) - slot;
+            delta = nextLift;
+        } else if (slot !== null && box) {
+            delta = box.top - slot;
         }
-        for (const [property, value] of [["--lb-own-height", height], ["--lb-own-start", start], ["--lb-own-end", end]] as const) {
-            if (board!.style.getPropertyValue(property) === value) continue;
-            if (value) board!.style.setProperty(property, value);
-            else board!.style.removeProperty(property);
+        if (own.style.getPropertyValue("--lb-own-top") !== top + "px") own.style.setProperty("--lb-own-top", top + "px");
+        if (lift !== nextLift) {
+            lift = nextLift;
+            own.style.setProperty("--lb-own-lift", lift + "px");
         }
-        for (const candidate of marked) {
-            let hold = "";
-            if (candidate === row) {
-                const slot = slotTop(candidate);
-                const top = candidate.getBoundingClientRect().top;
-                if (slot !== null && top > slot + 2) hold = "top";
-                else if (slot !== null && top < slot - 2) hold = "bottom";
-            }
-            if ((candidate.dataset["ownHold"] ?? "") === hold) continue;
-            if (hold) candidate.dataset["ownHold"] = hold;
-            else delete candidate.dataset["ownHold"];
-        }
+        hold(own, delta < -2 ? "bottom" : delta > 2 ? "top" : "");
     }
 
-    // One press on the held row brings its place into the middle of the board.
-    // Firefox reports the row it covers as the target, so the press is found
-    // by where it lands on the held row.
-    window.addEventListener("click", event => {
-        const target = event.target instanceof Element ? event.target : null;
-        const row = marked.find(candidate => candidate.dataset["ownHold"]);
-        if (!row || !target || event.button !== 0
-            || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        const box = row.getBoundingClientRect();
-        const covered = target.closest("tbody") === row.parentElement
-            && event.clientY >= box.top && event.clientY <= box.bottom
-            && event.clientX >= box.left && event.clientX <= box.right;
-        if (!row.contains(target) && !covered) return;
-        const slot = slotTop(row);
+    function queue(): void {
+        if (own && !frame) frame = requestAnimationFrame(update);
+    }
+
+    function layout(): void {
+        measure = true;
+        queue();
+    }
+
+    function jump(event: Event): void {
+        const slot = slotTop();
         if (slot === null) return;
         event.preventDefault();
-        event.stopImmediatePropagation();
-        const height = row.getBoundingClientRect().height;
-        const top = Math.max(0, topEdge);
-        const middle = top + Math.max(0, (window.innerHeight - top - height) / 2);
-        window.scrollTo({ top: window.scrollY + slot - middle, behavior: reduce?.matches ? "instant" : "smooth" });
-    }, true);
+        event.stopPropagation();
+        const middle = top + Math.max(0, (innerHeight - top - height) / 2);
+        window.scrollTo({ top: scrollY + slot - middle, behavior: reduce.matches ? "instant" : "smooth" });
+    }
 
-    // A row brought under the column heads finds the own row held there when
-    // it comes after the athlete's place; one brought to the lower edge finds
-    // it there when it comes before. Judged for the target, since a jump
-    // across that place changes the held edge.
+    function clearance(target: Element, edge: "top" | "bottom" = "top"): number {
+        if (!own || !full) return 0;
+        const row = target.closest("tr");
+        if (!row || row === own || row.parentElement !== own.parentElement) return 0;
+        const after = !!(own.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return after === (edge === "top") ? Math.ceil(height || own.getBoundingClientRect().height) : 0;
+    }
+
     window.LwcOwnRow = {
-        clearance(target, edge = "top") {
-            const row = holds ? marked.find(shown) : undefined;
-            const destination = target.closest("tr");
-            if (!row || !destination || destination === row || destination.parentElement !== row.parentElement) return 0;
-            const after = !!(row.compareDocumentPosition(destination) & Node.DOCUMENT_POSITION_FOLLOWING);
-            return after === (edge === "top") ? Math.ceil(row.getBoundingClientRect().height) : 0;
-        }
+        setAthletes(field) {
+            athletes = field;
+            identify();
+        },
+        setRows(index) {
+            rows = index;
+            mark();
+        },
+        slot(target) {
+            return full && own === target ? slotTop() : null;
+        },
+        clearance
     };
 
-    document.addEventListener("lwc:standings-ready", () => {
-        if (saved() !== wanted) void resolve();
-        else mark();
-    });
-    window.addEventListener("storage", event => {
-        if (!event.key || event.key === "selectedAthleteName") void resolve();
-    });
-    window.addEventListener("pageshow", event => {
-        if (event.persisted) void resolve();
-    });
-    if (holds) {
-        // The dock can move the sticky headings without scrolling or resizing the window.
-        const head = table.tHead;
-        if (head) {
-            const refresh = () => { if (marked.length) queue(); };
-            new MutationObserver(refresh).observe(head, { attributes: true, attributeFilter: ["style", "class"] });
-            if (typeof ResizeObserver === "function") new ResizeObserver(refresh).observe(head);
-        }
-        window.addEventListener("scroll", () => { if (marked.length) queue(); }, { passive: true });
-        window.addEventListener("resize", () => { if (marked.length) queue(); }, { passive: true });
+    function restore(): void {
+        identify();
+        mark();
     }
-    void resolve();
+    window.addEventListener("storage", event => {
+        if (!event.key || event.key === "selectedAthleteName") restore();
+    });
+    window.addEventListener("pageshow", event => { if (event.persisted) restore(); });
+
+    const resize = full && typeof ResizeObserver === "function" ? new ResizeObserver(layout) : null;
+    if (!full) return;
+    if (head) {
+        resize?.observe(head);
+        new MutationObserver(layout).observe(head, { attributes: true, attributeFilter: ["style", "class"] });
+    }
+    window.addEventListener("scroll", queue, { passive: true });
+    window.addEventListener("resize", layout, { passive: true });
+
+    // The name's ::after stretches across the row. Only a plain press
+    // outside the actual name takes the shortcut. Let keyboard activation,
+    // modified clicks, badges, contact links and selected text pass through.
+    board.addEventListener("click", event => {
+        const target = event.target;
+        if (!own?.dataset["ownHold"] || !(target instanceof Element) || !own.contains(target)
+            || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+            || target.closest("button, .badge-class, .media-contact-handle, a:not(.athlete-name, .athlete-profile-link)")) return;
+        const selection = getSelection();
+        if (selection && !selection.isCollapsed && own.contains(selection.anchorNode)) return;
+        const link = target.closest("a.athlete-name");
+        // Firefox reports an Enter click with detail 1 at the origin.
+        if (link && (!event.detail || (!event.clientX && !event.clientY) || Array.from(link.getClientRects()).some(rect =>
+            event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom))) return;
+        jump(event);
+    }, true);
+    board.addEventListener("keydown", event => {
+        if (own?.dataset["ownHold"] && event.target === rank
+            && (event.key === "Enter" || event.key === " ")) jump(event);
+    });
+
+    // Native Tab scrolling may leave the new focus under the held row.
+    // Check only the destination after the browser has moved focus.
+    document.addEventListener("keydown", event => {
+        if (!own || event.key !== "Tab" || event.defaultPrevented) return;
+        requestAnimationFrame(() => {
+            const target = document.activeElement;
+            const row = target?.closest("tr");
+            if (!own || !target || !row || row === own || row.parentElement !== own.parentElement) return;
+            const start = top + clearance(row) + 4;
+            const end = innerHeight - clearance(row, "bottom") - 4;
+            const box = row.getBoundingClientRect();
+            const focus = box.height <= end - start ? box : target.getBoundingClientRect();
+            const distance = focus.top < start ? focus.top - start : Math.max(0, focus.bottom - end);
+            if (distance) window.scrollBy({ top: distance, behavior: "instant" });
+        });
+    });
 })();

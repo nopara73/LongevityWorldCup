@@ -1,6 +1,6 @@
 /* The remembered athlete's own row. Frontend/leaderboard-own-row.ts marks it
    .lb-own and, while the full board holds it at an edge, data-own-hold
-   (top|bottom) and the board's --lb-own-top (below the sticky column heads).
+   (top|bottom) and its --lb-own-top (below the sticky column heads).
    Their portrait wears the solid ring PLAY's crest holds them in; a waiting
    application keeps its dashed one. Only --lwc-* colours. Print gets the
    public board. */
@@ -28,35 +28,23 @@
     main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own.tier-amateur[data-own-hold] {
         background-image: linear-gradient(var(--tier-amateur-bg), var(--tier-amateur-bg));
     }
-    /* Firefox paints a held table row under the rows it passes. Its cells
-       carry the row's surface in their own layer there. */
+    /* Keep hit testing on the painted row in Firefox. */
     @supports (-moz-appearance: none) {
-        main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own[data-own-hold] > td {
+        main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own {
             position: relative;
-            z-index: 1;
-            background-color: var(--lwc-surface);
+            inset: auto;
+            translate: 0 var(--lb-own-lift, 0px);
         }
-        main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own.tier-amateur[data-own-hold] > td {
-            background-image: linear-gradient(var(--tier-amateur-bg), var(--tier-amateur-bg));
-        }
+    }
+    #athleteLeaderboard .lb-own .rank[role="button"]:focus-visible {
+        outline: 3px solid var(--lwc-ring-color, var(--lwc-accent));
+        outline-offset: 3px;
+        border-radius: 4px;
     }
     main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own[data-own-hold="bottom"] {
         box-shadow: 0 -1px 0 var(--lwc-border), 0 -10px 22px -16px color-mix(in srgb, var(--lwc-ink) 45%, transparent);
     }
     main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own[data-own-hold="top"] {
         box-shadow: 0 1px 0 var(--lwc-border), 0 10px 22px -16px color-mix(in srgb, var(--lwc-ink) 45%, transparent);
-    }
-    /* Focus and landings keep the row they bring clear of the held row:
-       rows after the athlete's place find it under the column heads, rows
-       before it find it at the lower edge (--lb-own-start/end include the
-       row's padding around its controls). */
-    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own ~ tr :is(a, button, [tabindex]) {
-        scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + var(--lb-focus-head-height, var(--leaderboard-head-height, 52px)) + 8px + var(--lb-own-start, 0px));
-    }
-    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr.lb-own ~ tr[id^="rank-"] {
-        scroll-margin-top: calc(var(--board-head-height) + var(--rank-anchor-context, 4.5rem) + var(--lb-own-height, 0px));
-    }
-    main[data-leaderboard-page="full"] #athleteLeaderboard[data-own-row] > table > tbody > tr:not(.lb-own, .lb-own ~ tr) :is(a, button, [tabindex]) {
-        scroll-margin-block-end: calc(8px + var(--lb-own-end, 0px));
     }
 }

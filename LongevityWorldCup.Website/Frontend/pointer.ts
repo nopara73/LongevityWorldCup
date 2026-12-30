@@ -659,8 +659,8 @@ interface Window {
             : parseFloat(getComputedStyle(root).scrollPaddingTop) || 64;
         // Result links reserve extra space for the pinned tools and table headings.
         const margin = parseFloat(getComputedStyle(next).scrollMarginTop) || 0;
-        const top = header + Math.max(4, margin);
-        // A remembered athlete's row held at the lower edge keeps its room.
+        // Leave room on the edge where a remembered athlete will be held.
+        const top = header + Math.max(4, margin) + (window.LwcOwnRow?.clearance(next) ?? 0);
         const bottom = window.innerHeight - 12 - (window.LwcOwnRow?.clearance(next, "bottom") ?? 0);
         const behavior = reduced.matches ? "auto" : "smooth";
         if (search || next.matches(resultLink)) {
