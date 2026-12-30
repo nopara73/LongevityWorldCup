@@ -5891,6 +5891,7 @@ document.addEventListener('click', function (event) {
     if (!action) return;
 
     event.preventDefault();
+    const board = action.closest('.leaderboard');
     if (action.hasAttribute('data-clear-search')) clearSearch();
     else showAllAthletes();
     // The empty state leaves with its button. Keep the next keyboard
@@ -5898,6 +5899,10 @@ document.addEventListener('click', function (event) {
     if (event.detail === 0 && searchInput) {
         searchInput.focus({ preventScroll: true });
         searchInput.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    } else if (board && board.getBoundingClientRect().top < 0) {
+        // With enlarged controls the toolbar cannot dock. Restoring the rows
+        // can anchor the viewport to the footer instead of the first result.
+        board.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
     }
 });
 

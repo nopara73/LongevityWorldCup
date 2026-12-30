@@ -414,6 +414,27 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
+    [Fact]
+    public async Task NoResults_TappingClearKeepsTheFirstAthleteInViewWithoutReopeningTheKeyboard()
+    {
+        var (context, page) = await OpenAsync(320, 640, dark: false, hasTouch: true);
+        await using var _ = context;
+        await page.SetRootFontSizeAsync(175);
+        var search = page.Locator("#athleteSearch");
+        await search.TapAsync();
+        await page.Keyboard.TypeAsync("zzqx");
+        var clear = page.Locator(".no-results-empty-state .show-all-athletes-btn");
+        await Assertions.Expect(clear).ToBeVisibleAsync();
+        // Scroll far enough to expose the footer below the empty board.
+        await clear.EvaluateAsync("b => scrollBy({ top: b.getBoundingClientRect().top - innerHeight / 3, behavior: 'instant' })");
+        await Assertions.Expect(page.Locator("footer")).ToBeInViewportAsync();
+        await clear.TapAsync();
+
+        await Assertions.Expect(search).ToHaveValueAsync("");
+        await Assertions.Expect(search).Not.ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#rank-1 a.athlete-name")).ToBeInViewportAsync(new() { Ratio = 1 });
+    }
+
     [Theory]
     [InlineData(320, 100)]
     [InlineData(320, 200)]
