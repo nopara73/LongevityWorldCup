@@ -145,6 +145,31 @@ public sealed class WorldCupPluginTests
     };
 
     [Fact]
+    public async Task InvalidToolNamesReturnInvalidParamsBeforeDispatch()
+    {
+        var probe = new LogProbe();
+        await using var factory = new TestWebApplicationFactory(b => b.ConfigureLogging(l => l.AddProvider(probe)));
+        using var client = Client(factory);
+        foreach (var input in new object[]
+        {
+            new { name = (string?)null }, new { }, new { name = " " }, new { name = 1 },
+            new { name = new[] { "private-tool" } }, new { name = new { value = "private-tool" } }
+        })
+        {
+            using var response = await PostRpc(client, new { jsonrpc = "2.0", id = "call", method = "tools/call", @params = input });
+            var message = await ReadRpcMessage(response);
+            Assert.Equal("call", message["id"]!.GetValue<string>());
+            Assert.DoesNotContain(probe.Messages, line => line.Contains("ArgumentNullException"));
+            Assert.NotNull(message["error"]);
+            Assert.Equal(-32602, message["error"]!["code"]!.GetValue<int>());
+            Assert.Null(message["result"]);
+            Assert.DoesNotContain("private-tool", message.ToString());
+        }
+        Assert.Contains(probe.Messages, line => line.Contains("Operation=mcp-tool"));
+        Assert.DoesNotContain(probe.Messages, line => line.Contains("JsonException") || line.Contains("private-tool"));
+    }
+
+    [Fact]
     public async Task RejectedResourceReadsReturnProtocolErrorsWithoutLoggingTheUri()
     {
         var probe = new LogProbe();
