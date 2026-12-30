@@ -1134,10 +1134,20 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
     const deckHeight = head ? parseFloat(getComputedStyle(head).getPropertyValue('--lb-deck-height')) || 0 : 0;
     const toolsHeight = (parseFloat(getComputedStyle(row).getPropertyValue('--lb-result-clearance')) || 0) + deckHeight;
     const box = row.getBoundingClientRect();
-    const roomAbove = Math.max(0, document.documentElement.clientHeight - sitePadding - toolsHeight - headHeight - box.height);
-    const contextHeight = previous ? Math.min(box.top - previous.getBoundingClientRect().top, roomAbove) : 0;
-    row.style.scrollMarginTop = `${toolsHeight + headHeight + contextHeight}px`;
-    row.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    // The preceding athlete may itself be the held row. Reserve its space once.
+    const slot = window.LwcOwnRow?.slot(row);
+    const held = window.LwcOwnRow?.clearance(row) ?? 0;
+    const roomAbove = Math.max(0, document.documentElement.clientHeight - sitePadding - toolsHeight - headHeight - box.height - held);
+    const contextHeight = previous && !(held && previous.classList.contains('lb-own'))
+        ? Math.min((slot ?? box.top) - previous.getBoundingClientRect().top, roomAbove) : 0;
+    const margin = toolsHeight + headHeight + contextHeight + held;
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    if (slot != null) {
+        window.scrollTo({ top: window.scrollY + slot - sitePadding - margin, behavior });
+        return;
+    }
+    row.style.scrollMarginTop = `${margin}px`;
+    row.scrollIntoView({ block: 'start', behavior });
 }
 
 let includePodiumGlobal = true
@@ -1496,6 +1506,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 return result;
             };
             athleteResults = athletes.map(profileResult);
+            window.LwcOwnRow?.setAthletes(athletes);
             athletesByName = new Map(athleteResults.map(athlete => [athlete.name, athlete]));
             toArchivedProfile = profile => ({ ...profileResult(profile), archivedProfile: profile });
             archivedProfiles = archive.map(toArchivedProfile);
@@ -5298,6 +5309,7 @@ function finishLeaderboardFilter(state, { updateUrl, orderingOnly, restoredField
     const selection = getLeaderboardSelectionKey(state);
     const selectionChanged = Boolean(renderedLeaderboardSelection && renderedLeaderboardSelection !== selection);
     renderedLeaderboardSelection = selection;
+    window.LwcOwnRow?.setRows(leaderboardOrderingSnapshot?.rowsByName);
     syncLeaderboardRankTarget();
     // All row cues compare the same committed selection. Reading every filter
     // again for each athlete turns a single input into thousands of DOM queries.
