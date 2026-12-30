@@ -481,7 +481,9 @@ public sealed partial class EventDataService : BackgroundService
             ?? throw new ArgumentException("Unsupported platform column.", nameof(processedColumn));
         var changed = _db.RunDurable(sqlite =>
         {
+            using var tx = sqlite.BeginTransaction();
             using var cmd = sqlite.CreateCommand();
+            cmd.Transaction = tx;
             // Only resolve a live claim (2). Held deliveries stay out of the
             // queue until an operator resets that destination for repair.
             var setReason = outcome == CustomEventOutcome.Retry ? "" : $", {skipReasonColumn} = @reason";
@@ -491,6 +493,18 @@ public sealed partial class EventDataService : BackgroundService
             if (outcome != CustomEventOutcome.Retry)
                 cmd.Parameters.AddWithValue("@reason", (object?)reason?.ToString() ?? DBNull.Value);
             if (cmd.ExecuteNonQuery() == 0) return false;
+
+            // A disabled target can also have ThreadsProcessed=1. Only a confirmed send covers a rank.
+            if (processedColumn == "ThreadsProcessed" && outcome == CustomEventOutcome.Processed && reason is null)
+            {
+                cmd.CommandText = """
+                    INSERT OR REPLACE INTO SocialDeliveries (EventId, Platform, Status, UpdatedAtUtc)
+                    VALUES (@id, 'threads', 'sent', @now)
+                    """;
+                cmd.Parameters.AddWithValue("@now", _clock.GetUtcNow().UtcDateTime.ToString("o"));
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
 
             if (outcome != CustomEventOutcome.Retry)
                 _customEventRetryCount.TryRemove((id, processedColumn), out _);
@@ -541,17 +555,41 @@ public sealed partial class EventDataService : BackgroundService
     internal IReadOnlyList<RankedSocialEvent> GetPendingXEvents(DateTime? fromUtc = null, DateTime? toUtc = null, int? limit = null) =>
         GetPendingSocialEvents("XProcessed", fromUtc, toUtc, limit);
 
-    // Manually announced results aren't in the daily job's own post log.
-    internal HashSet<string> CoveredXLeadersSince(DateTime sinceUtc) => _db.Run(sqlite =>
+    internal List<string> PublishedCustomPostsSince(SocialPlatform platform, DateTime sinceUtc) => _db.Run(sqlite =>
     {
         using var cmd = sqlite.CreateCommand();
         cmd.CommandText = """
-            SELECT Text FROM Events WHERE Type = @rank AND OccurredAt >= @since
-            AND XProcessed = 1 AND XSkipReason IN ('ManualAnnouncement', 'OwnerRequestedManualAnnouncement', @covered)
+            SELECT e.Text FROM SocialDeliveries d JOIN Events e ON e.Id = d.EventId
+            WHERE d.Platform = @platform AND d.Status = 'sent' AND e.Type = @custom AND d.UpdatedAtUtc >= @since
             """;
+        cmd.Parameters.AddWithValue("@platform", platform.ToString().ToLowerInvariant());
+        cmd.Parameters.AddWithValue("@custom", (int)EventType.CustomEvent);
+        cmd.Parameters.AddWithValue("@since", EnsureUtc(sinceUtc).ToString("o"));
+        using var reader = cmd.ExecuteReader();
+        var posts = new List<string>();
+        while (reader.Read()) posts.Add(reader.GetString(0));
+        return posts;
+    });
+
+    // Manually announced results aren't in the daily job's own post log.
+    internal HashSet<string> CoveredLeadersSince(SocialPlatform platform, DateTime sinceUtc) => _db.Run(sqlite =>
+    {
+        using var cmd = sqlite.CreateCommand();
+        var coverage = platform switch
+        {
+            SocialPlatform.X => "XProcessed = 1 AND XSkipReason",
+            SocialPlatform.Threads => "ThreadsProcessed = 1 AND ThreadsSkipReason",
+            _ => "(SELECT LastErrorCode FROM SocialDeliveries WHERE EventId = Events.Id AND Platform = @platform AND Status = 'skipped')"
+        };
+        cmd.CommandText = $"""
+            SELECT Text FROM Events WHERE Type = @rank AND OccurredAt >= @since
+            AND {coverage} IN ('ManualAnnouncement', 'OwnerRequestedManualAnnouncement', @covered)
+            """;
+        cmd.Parameters.AddWithValue("@platform", platform.ToString().ToLowerInvariant());
         cmd.Parameters.AddWithValue("@rank", (int)EventType.NewRank);
         cmd.Parameters.AddWithValue("@since", EnsureUtc(sinceUtc).ToString("o"));
-        cmd.Parameters.AddWithValue("@covered", nameof(SocialEventSkipReason.AlreadyCoveredOnX));
+        cmd.Parameters.AddWithValue("@covered", platform == SocialPlatform.X
+            ? nameof(SocialEventSkipReason.AlreadyCoveredOnX) : nameof(SocialEventSkipReason.AlreadyCovered));
         using var reader = cmd.ExecuteReader();
         var leaders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while (reader.Read())

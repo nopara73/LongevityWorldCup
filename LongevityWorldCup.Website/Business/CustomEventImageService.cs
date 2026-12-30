@@ -76,29 +76,8 @@ public sealed class CustomEventImageService
         await _renderLock.WaitAsync(ct);
         try
         {
-            Directory.CreateDirectory(_outputDir);
-
-            // Different channels may resolve mentions differently for the same event.
-            // Publish the finished PNG atomically so a delayed fetch always gets its own rendition.
-            var pending = IOPath.Combine(_outputDir, $".{Guid.NewGuid():N}.tmp");
-            try
-            {
-                using (var image = await BuildImageAsync(rawText, mentionResolver, ct, useLinkedArtwork))
-                    await image.SaveAsPngAsync(pending, ct);
-
-                var hash = await ImageHashAsync(pending, ct);
-                var fileName = $"{SanitizeFileName(eventId)}-{hash}.png";
-                var outputPath = IOPath.Combine(_outputDir, fileName);
-                // A partial restore can leave an occupied path with the wrong bytes.
-                if (!File.Exists(outputPath) || await ImageHashAsync(outputPath, ct) != hash)
-                    File.Move(pending, outputPath, overwrite: true);
-
-                return (outputPath, $"{SiteBaseUrl}/generated/custom-events/{Uri.EscapeDataString(fileName)}");
-            }
-            finally
-            {
-                File.Delete(pending);
-            }
+            using var image = await BuildImageAsync(rawText, mentionResolver, ct, useLinkedArtwork);
+            return await PublishPngAsync(eventId, path => image.SaveAsPngAsync(path, ct), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -108,6 +87,33 @@ public sealed class CustomEventImageService
         finally
         {
             _renderLock.Release();
+        }
+    }
+
+    internal async Task<(string FullPath, string PublicUrl)> PublishPngAsync(
+        string eventId, Func<string, Task> write, CancellationToken ct)
+    {
+        Directory.CreateDirectory(_outputDir);
+
+        // Different channels may resolve mentions differently for the same event.
+        // Publish the finished PNG atomically so a delayed fetch always gets its own rendition.
+        var pending = IOPath.Combine(_outputDir, $".{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await write(pending);
+
+            var hash = await ImageHashAsync(pending, ct);
+            var fileName = $"{SanitizeFileName(eventId)}-{hash}.png";
+            var outputPath = IOPath.Combine(_outputDir, fileName);
+            // A partial restore can leave an occupied path with the wrong bytes.
+            if (!File.Exists(outputPath) || await ImageHashAsync(outputPath, ct) != hash)
+                File.Move(pending, outputPath, overwrite: true);
+
+            return (outputPath, $"{SiteBaseUrl}/generated/custom-events/{Uri.EscapeDataString(fileName)}");
+        }
+        finally
+        {
+            File.Delete(pending);
         }
     }
 

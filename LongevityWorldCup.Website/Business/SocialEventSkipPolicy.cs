@@ -25,7 +25,10 @@ public enum SocialEventSkipReason
     TelegramQuietPeriod,
     RoutineXUpdate,
     AlreadyCoveredOnX,
-    SupersededXResult
+    SupersededXResult,
+    RoutineUpdate,
+    AlreadyCovered,
+    SupersededResult
 }
 
 public static class SocialEventSkipPolicy

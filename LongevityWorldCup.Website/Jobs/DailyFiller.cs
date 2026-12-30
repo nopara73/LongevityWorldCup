@@ -10,10 +10,10 @@ internal sealed record DailyFiller(FillerType Type, string Payload, string Messa
     internal static readonly TimeSpan SubjectCooldown = TimeSpan.FromDays(2);
     private static readonly TimeSpan FillerCooldown = TimeSpan.FromDays(7);
 
-    internal static DailyFiller? Select(FillerPostLogStore history, AthleteDataService athletes,
-        Func<FillerType, string, string?> buildMessage, ILogger logger)
+    internal static DailyFiller? Select(FillerPostLogStore history,
+        Func<FillerType, string, string?> buildMessage, ILogger logger, DateTime now, DailyStandings? standings = null)
     {
-        // Facebook posts only reminders, oldest first. X and Threads use the
+        // Facebook posts only reminders, oldest first. The short posts use the
         // fixed priority before considering any results from the leaderboard.
         var platform = history.Platform;
         var reminders = platform == SocialPlatform.Facebook
@@ -23,7 +23,6 @@ internal sealed record DailyFiller(FillerType Type, string Payload, string Messa
             : FillerPostOptions.Reminders;
         foreach (var (type, token, minDays, maxDays) in reminders)
         {
-            var now = DateTime.UtcNow;
             if (history.IsOnRandomizedCooldownForType(type, minDays, maxDays, now))
             {
                 logger.LogInformation("{Platform} skipped filler in cooldown {FillerType} ({MinDays}-{MaxDays}d randomized)",
@@ -41,7 +40,6 @@ internal sealed record DailyFiller(FillerType Type, string Payload, string Messa
         {
             if (FillerPostOptions.ReminderFor(type) is not null) continue;
 
-            var now = DateTime.UtcNow;
             if (history.IsOnCooldownForType(type, FillerCooldown, now))
             {
                 logger.LogInformation("{Platform} skipped filler in cooldown {FillerType} {PayloadText} ({CooldownDays}d)",
@@ -50,7 +48,7 @@ internal sealed record DailyFiller(FillerType Type, string Payload, string Messa
             }
 
             var message = buildMessage(type, payload);
-            if (string.IsNullOrWhiteSpace(message) || Describe(athletes, type, payload) is not { } details)
+            if (string.IsNullOrWhiteSpace(message) || Describe(standings!, type, payload) is not { } details)
                 continue;
 
             var (token, subject) = details;
@@ -72,28 +70,21 @@ internal sealed record DailyFiller(FillerType Type, string Payload, string Messa
         return null;
     }
 
-    private static (string Token, string? Subject)? Describe(AthleteDataService athletes, FillerType type, string payload)
+    private static (string Token, string? Subject)? Describe(DailyStandings standings, FillerType type, string payload)
     {
         static string Normalize(string? value) => value?.Trim().ToLowerInvariant() ?? "";
 
         if (type == FillerType.Top3Leaderboard && EventHelpers.TryExtractLeague(payload, out var league)
             && !string.IsNullOrWhiteSpace(league))
         {
-            var top3 = athletes.GetTop3SlugsForLeague(league.Trim()).Take(3).Select(Normalize).Where(s => s.Length > 0).ToList();
+            var top3 = standings.TopThree(league.Trim()).Take(3).Select(Normalize).Where(s => s.Length > 0).ToList();
             if (top3.Count > 0) return ($"league[{Normalize(league)}] slugs[{string.Join(", ", top3)}]", null);
-        }
-
-        if (type == FillerType.Newcomers)
-        {
-            var slugs = athletes.GetRecentNewcomersForX().Select(Normalize).Where(s => s.Length > 0)
-                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-            if (slugs.Count > 0) return ($"slugs[{string.Join(", ", slugs)}]", null);
         }
 
         if (type == FillerType.DomainTop && EventHelpers.TryExtractDomain(payload, out var domain)
             && !string.IsNullOrWhiteSpace(domain))
         {
-            var winner = athletes.GetBestDomainWinnerSlug(domain.Trim());
+            var winner = standings.DomainWinner(domain.Trim());
             if (!string.IsNullOrWhiteSpace(winner))
                 return ($"domain[{Normalize(domain)}] winner[{Normalize(winner)}]", winner.Trim());
         }

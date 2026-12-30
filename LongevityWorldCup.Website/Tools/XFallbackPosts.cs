@@ -2,7 +2,7 @@ using LongevityWorldCup.Website.Business;
 
 namespace LongevityWorldCup.Website.Tools;
 
-internal sealed class XFallbackPosts(PublicLeaderboardSnapshot field, XFillerPostLogService history)
+internal sealed class XFallbackPosts(PublicLeaderboardSnapshot field, FillerPostLogStore history)
 {
     private const string Code = GitHubRepositoryReminderPost.Url + "/blob/master/LongevityWorldCup.Website/Tools/";
 
@@ -39,7 +39,7 @@ internal sealed class XFallbackPosts(PublicLeaderboardSnapshot field, XFillerPos
         Func<string, string?> winnerFor, Func<string, bool> eligible)
     {
         if (!EventHelpers.TryExtractDomain(payload, out var key)) return null;
-        var name = field.Standings.SocialDirectory.NameForX(winner);
+        var name = history.Names(field.Standings.SocialDirectory)(winner);
         var token = $"{payload} winner[{winner}]";
         var wasLeader = history.HasReported(winner, token);
         var url = SocialPostLinks.AthleteUrl(winner, $"domain-{key.Replace('_', '-')}");

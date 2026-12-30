@@ -17,7 +17,7 @@ internal sealed record XInsight(string Topic, int Count, int Total, string Capti
     internal string Token => $"{Topic} {Count}/{Total}";
     internal string Message => XRacePosts.WithLink(Caption, Url)!;
 
-    internal static XInsight? Select(PublicLeaderboardSnapshot field, XFillerPostLogService history, DateTime now)
+    internal static XInsight? Select(PublicLeaderboardSnapshot field, FillerPostLogStore history, DateTime now)
     {
         const FillerType type = FillerType.StatisticalInsight;
         if (history.IsOnCooldownForType(type, TimeSpan.FromDays(7), now)) return null;

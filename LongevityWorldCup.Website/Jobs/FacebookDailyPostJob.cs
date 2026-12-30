@@ -95,7 +95,7 @@ public class FacebookDailyPostJob : IJob
 
         FlushSkippedEvents(skippedEvents);
 
-        var filler = DailyFiller.Select(_fillerLog, _athletes, _facebookEvents.TryBuildFillerMessage, _logger);
+        var filler = DailyFiller.Select(_fillerLog, _facebookEvents.TryBuildFillerMessage, _logger, DateTime.UtcNow);
         if (filler is null)
         {
             _logger.LogInformation("FacebookDailyPostJob no postable event found");

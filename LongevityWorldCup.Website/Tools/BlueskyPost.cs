@@ -32,6 +32,28 @@ internal static partial class BlueskyPost
         return text[..(low == starts.Length ? text.Length : starts[low])].TrimEnd() + "…";
     }
 
+    // A long profile URL can fit X's fixed link allowance but exceed Bluesky's
+    // text budget. Shorten only its visible label and retain the full facet URI.
+    internal static JsonObject CreateDailyRecord(string text, DateTimeOffset createdAt)
+    {
+        if (Fits(text)) return CreateRecord(text, createdAt);
+        var start = text.LastIndexOf("\n\n", StringComparison.Ordinal) + 2;
+        if (start < 2 || !Uri.TryCreate(text[start..], UriKind.Absolute, out var destination) ||
+            destination.Scheme is not ("http" or "https")) return CreateRecord(text, createdAt);
+
+        var label = destination.Host;
+        var record = CreateRecord(text[..start] + label, createdAt);
+        var facets = record["facets"]!.AsArray();
+        facets.Add(LinkFacet(Encoding.UTF8.GetByteCount(text.AsSpan(0, start)), label, text[start..]));
+        return record;
+    }
+
+    private static JsonObject LinkFacet(int start, string label, string url) => new()
+    {
+        ["index"] = new JsonObject { ["byteStart"] = start, ["byteEnd"] = start + Encoding.UTF8.GetByteCount(label) },
+        ["features"] = new JsonArray(new JsonObject { ["$type"] = "app.bsky.richtext.facet#link", ["uri"] = url })
+    };
+
     internal static JsonObject CreateRecord(string text, DateTimeOffset createdAt)
     {
         if (!Fits(text)) throw new ArgumentException("Bluesky posts must fit 300 graphemes and 3000 UTF-8 bytes.", nameof(text));
@@ -41,11 +63,7 @@ internal static partial class BlueskyPost
             var link = match.Value.TrimEnd('.', ',', '!', '?', ';', ':', ')', ']', '}');
             if (!Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) continue;
             var start = Encoding.UTF8.GetByteCount(text.AsSpan(0, match.Index));
-            facets.Add(new JsonObject
-            {
-                ["index"] = new JsonObject { ["byteStart"] = start, ["byteEnd"] = start + Encoding.UTF8.GetByteCount(link) },
-                ["features"] = new JsonArray(new JsonObject { ["$type"] = "app.bsky.richtext.facet#link", ["uri"] = link })
-            });
+            facets.Add(LinkFacet(start, link, link));
         }
         return new JsonObject
         {

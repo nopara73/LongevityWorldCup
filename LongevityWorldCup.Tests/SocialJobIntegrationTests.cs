@@ -190,14 +190,15 @@ public sealed class SocialJobIntegrationTests
     {
         using var fixture = SocialJobFixture.Create(seedLeaderboardAssets: true);
         var records = new List<JsonObject>();
-        var uploads = 0;
+        var uploads = new List<string>();
         var service = fixture.CreateBlueskyService(TimeProvider.System, request =>
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("uploadBlob"))
             {
-                uploads++;
-                Assert.Equal("image/png", request.Content!.Headers.ContentType!.MediaType);
-                return new(HttpStatusCode.OK) { Content = new StringContent("""{"blob":{"$type":"blob","ref":{"$link":"bafy-image"},"mimeType":"image/png","size":100}}""") };
+                var mime = request.Content!.Headers.ContentType!.MediaType!;
+                uploads.Add(mime);
+                return new(HttpStatusCode.OK) { Content = new StringContent(
+                    $$$"""{"blob":{"$type":"blob","ref":{"$link":"bafy-image"},"mimeType":"{{{mime}}}","size":100}}""") };
             }
             if (!request.RequestUri.AbsolutePath.EndsWith("createRecord")) return BlueskyReadResponse(request);
             var body = JsonNode.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult())!.AsObject();
@@ -210,13 +211,19 @@ public sealed class SocialJobIntegrationTests
         var accepted = fixture.InsertEvent(EventType.TestResultAccepted, "slug[nopara73] testDate[2026-10-06]", DateTime.UtcNow, 1, 1, 1);
 
         await service.DispatchAsync(true);
-        await service.DispatchAsync(false);
 
-        Assert.Equal(1, uploads);
+        Assert.Equal(["image/png"], uploads);
         var record = Assert.Single(records);
         Assert.Equal("app.bsky.embed.images", record["embed"]!["$type"]!.GetValue<string>());
         Assert.Contains(content, record["embed"]!["images"]![0]!["alt"]!.GetValue<string>());
         Assert.DoesNotContain("events?event=", record["text"]!.GetValue<string>());
+
+        // The daily run skips the accepted test and can now choose a link post even with no other events.
+        await service.DispatchAsync(false);
+        Assert.Equal(["image/png", "image/jpeg"], uploads);
+        Assert.Equal(2, records.Count);
+        Assert.Contains("2018", records[1]["text"]!.GetValue<string>());
+        Assert.Equal("bafy-image", records[1]["embed"]!["external"]!["thumb"]!["ref"]!["$link"]!.GetValue<string>());
         Assert.Empty(new SocialDeliveryStore(fixture.Database).GetPending(SocialDeliveryStore.Bluesky, false, DateTimeOffset.UtcNow));
         Assert.Equal((1, null), fixture.ReadPlatformState(accepted, "X"));
     }
@@ -263,6 +270,55 @@ public sealed class SocialJobIntegrationTests
         Assert.Empty(store.GetPending(SocialDeliveryStore.Nostr, true, clock.Current));
         Assert.Empty(store.GetPending(SocialDeliveryStore.Mastodon, true, clock.Current));
         Assert.Equal((1, null), fixture.ReadPlatformState(id, "X"));
+    }
+
+    [Fact]
+    public void CombinedResultsAreOnlyRecordedAfterDeliveryToTheSelectedAccount()
+    {
+        using var fixture = SocialJobFixture.Create();
+        var now = DateTimeOffset.UtcNow;
+        var a = fixture.InsertEvent(EventType.NewRank, "slug[alice] rank[1]", now.UtcDateTime);
+        var b = fixture.InsertEvent(EventType.BadgeAward, "slug[alice] badge[Age reduction] cat[Division] val[Women's] place[1]", now.UtcDateTime);
+        var store = new SocialDeliveryStore(fixture.Database);
+        const string destination = SocialDeliveryStore.Mastodon;
+        var log = store.DailyHistory(SocialPlatform.Mastodon);
+        var coverage = new DailyCoverage([a, b], [new(null, "event[lead]|league[womens] slugs[alice, beth]", "alice")]);
+        store.Prepare(destination, a, "{}", "alice", now, coverage: coverage);
+        Assert.True(store.BeginAttempt(destination, a, now));
+        store.Fail(destination, a, "retry", TimeSpan.FromMinutes(3), false, now);
+        Assert.Null(log.LastToken(FillerType.Top3Leaderboard, "league[womens]"));
+        Assert.Equal(2, store.GetPending(destination, false, now.AddMinutes(4)).Count);
+        store.Complete(destination, a, new("id", "url"), now.AddMinutes(4), log);
+        Assert.Empty(store.GetPending(destination, false, now.AddMinutes(5)));
+        Assert.Equal("league[womens] slugs[alice, beth]", log.LastToken(FillerType.Top3Leaderboard, "league[womens]"));
+        Assert.Equal(2, store.GetPending(SocialDeliveryStore.Nostr, false, now.AddMinutes(5)).Count);
+    }
+
+    [Fact]
+    public async Task NostrDailyReminderRetriesTheSameNoteAndOnlyThenRecordsItsDetail()
+    {
+        using var fixture = SocialJobFixture.Create();
+        var clock = new MastodonClock(DateTimeOffset.UtcNow);
+        var transport = new NostrRelayTests.RecordingRelays { FailSecond = true };
+        var client = new NostrRelayClient(NostrRelayTests.Configured(), transport);
+        var history = new SocialDeliveryStore(fixture.Database).DailyHistory(SocialPlatform.Nostr);
+
+        var service = NostrService(fixture, client, clock);
+        await service.DispatchAsync(true);
+        Assert.Empty(transport.Writes);
+        await service.DispatchAsync(false);
+        Assert.Null(history.LastToken(FillerType.HistoryDocument, ""));
+        var note = transport.Writes.First().Item;
+        Assert.Contains("2018", note.Content);
+
+        clock.Current = clock.Current.AddMinutes(3);
+        transport.FailSecond = false;
+        await NostrService(fixture, client, clock).DispatchAsync(true);
+        await service.DispatchAsync(false);
+        Assert.Equal(4, transport.Writes.Count);
+        Assert.All(transport.Writes, write => Assert.Equal(note.Id, write.Item.Id));
+        Assert.Contains("detail[zolman]", history.LastToken(FillerType.HistoryDocument, ""));
+        Assert.Null(fixture.XFillerLog.LastToken(FillerType.HistoryDocument, ""));
     }
 
     [Fact]
@@ -334,8 +390,8 @@ public sealed class SocialJobIntegrationTests
     }
 
     private static NostrAnnouncementService NostrService(SocialJobFixture fixture, NostrRelayClient client, TimeProvider clock) => new(
-        fixture.Events, new SocialDeliveryStore(fixture.Database), client, fixture.ThreadsEvents, fixture.Athletes,
-        new CustomEventImageService(fixture.Env, NullLogger<CustomEventImageService>.Instance), fixture.MilestoneMemes,
+        fixture.Events, new SocialDeliveryStore(fixture.Database), client, fixture.DailyMedia, fixture.Athletes,
+        new CustomEventImageService(fixture.Env, NullLogger<CustomEventImageService>.Instance),
         clock, NullLogger<NostrAnnouncementService>.Instance);
 
     [Fact]
@@ -477,8 +533,8 @@ public sealed class SocialJobIntegrationTests
     }
 
     private static MastodonAnnouncementService MastodonService(SocialJobFixture fixture, MastodonApiClient api, TimeProvider clock) => new(
-        fixture.Events, new SocialDeliveryStore(fixture.Database), api, fixture.ThreadsEvents, fixture.Athletes,
-        new CustomEventImageService(fixture.Env, NullLogger<CustomEventImageService>.Instance), fixture.MilestoneMemes,
+        fixture.Events, new SocialDeliveryStore(fixture.Database), api, fixture.DailyMedia, fixture.Athletes,
+        new CustomEventImageService(fixture.Env, NullLogger<CustomEventImageService>.Instance),
         clock, NullLogger<MastodonAnnouncementService>.Instance);
 
     private sealed class MastodonClock(DateTimeOffset now) : TimeProvider
@@ -512,7 +568,7 @@ public sealed class SocialJobIntegrationTests
             .Where(request => request.Content is not null)
             .Select(request => request.Content!.ReadAsStringAsync()));
         Assert.Contains(bodies, body => WebUtility.UrlDecode(body)
-            .Contains(platform == "X" ? "0.00008455 BTC donated to the Longevity World Cup." : "Someone has donated 0.00008455 BTC", StringComparison.Ordinal));
+            .Contains(platform is "X" or "Threads" ? "0.00008455 BTC donated to the Longevity World Cup." : "Someone has donated 0.00008455 BTC", StringComparison.Ordinal));
         Assert.Contains(bodies, body => WebUtility.UrlDecode(body)
             .Contains($"https://longevityworldcup.com/contribute?utm_content=donation-{receipt.Id}#contribute", StringComparison.Ordinal));
         var requestCount = requests.Count;
@@ -1896,9 +1952,12 @@ public sealed class SocialJobIntegrationTests
                 facebookRequests);
         }
 
-        public XDailyPostJob CreateXJob() => new(NullLogger<XDailyPostJob>.Instance, Events, XEvents, Athletes, XFillerLog, XImageService, LeagueImages, XApiClient, MilestoneMemes);
+        public DailyPostMedia DailyMedia => new(XImageService, LeagueImages, MilestoneMemes,
+            new CustomEventImageService(Env, NullLogger<CustomEventImageService>.Instance));
 
-        public ThreadsDailyPostJob CreateThreadsJob() => new(NullLogger<ThreadsDailyPostJob>.Instance, Events, ThreadsEvents, Athletes, ThreadsFillerLog, MilestoneMemes);
+        public XDailyPostJob CreateXJob() => new(NullLogger<XDailyPostJob>.Instance, Events, XEvents, Athletes, XFillerLog, XApiClient, DailyMedia);
+
+        public ThreadsDailyPostJob CreateThreadsJob() => new(NullLogger<ThreadsDailyPostJob>.Instance, Events, ThreadsEvents, Athletes, ThreadsFillerLog, DailyMedia);
 
         public FacebookDailyPostJob CreateFacebookJob() => new(NullLogger<FacebookDailyPostJob>.Instance, Events, Athletes, FacebookEvents, FacebookFillerLog);
 
@@ -1909,8 +1968,10 @@ public sealed class SocialJobIntegrationTests
             var images = new CustomEventImageService(Env, NullLogger<CustomEventImageService>.Instance);
             var youtube = new YouTubePreviewService(factory, NullLogger<YouTubePreviewService>.Instance);
             var links = new CustomEventLinkPreviewService(factory, NullLogger<CustomEventLinkPreviewService>.Instance, youtube);
-            return new BlueskyAnnouncementService(Events, new SocialDeliveryStore(Database), api, ThreadsEvents, Athletes,
-                images, links, MilestoneMemes, time, NullLogger<BlueskyAnnouncementService>.Instance);
+            var cards = new BlueskyLinkCard(Env, new AthleteOgImageService(Env, Athletes, NullLogger<AthleteOgImageService>.Instance),
+                LeagueImages, new PageOgImageService(Env, NullLogger<PageOgImageService>.Instance));
+            return new BlueskyAnnouncementService(Events, new SocialDeliveryStore(Database), api, DailyMedia, Athletes,
+                images, links, cards, time, NullLogger<BlueskyAnnouncementService>.Instance);
         }
 
         public string InsertEvent(

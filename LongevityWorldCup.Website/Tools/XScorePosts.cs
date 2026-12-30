@@ -3,8 +3,9 @@ using LongevityWorldCup.Website.Business;
 
 namespace LongevityWorldCup.Website.Tools;
 
-internal sealed class XScorePosts(PublicLeaderboardSnapshot field, XFillerPostLogService history)
+internal sealed class XScorePosts(PublicLeaderboardSnapshot field, FillerPostLogStore history)
 {
+    private readonly Func<string, string> _name = history.Names(field.Standings.SocialDirectory);
     private readonly SocialAthleteDirectory _names = field.Standings.SocialDirectory;
 
     private static string Age(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
@@ -55,10 +56,10 @@ internal sealed class XScorePosts(PublicLeaderboardSnapshot field, XFillerPostLo
     {
         if (Badge(item) is not { } badge || item.Headline.Subject is not { } slug) return null;
         var (clock, improvement) = badge;
-        var name = _names.NameForX(slug);
+        var name = _name(slug);
         var label = clock == "bortz" ? "Bortz" : "Pheno";
         var former = EventHelpers.TryExtractPrev(item.Text, out var prev) && prev != slug &&
-            field.Standing(prev, "ultimate") is not null ? _names.NameForX(prev) : null;
+            field.Standing(prev, "ultimate") is not null ? _name(prev) : null;
 
         if (!improvement)
         {
@@ -96,7 +97,7 @@ internal sealed class XScorePosts(PublicLeaderboardSnapshot field, XFillerPostLo
             var drop = -field.ImprovementEntry(slug, move.Clock)!.Improvement;
             return $"{label}  {change}, down {Age(drop)} years";
         }
-        var body = $"Two moves for {_names.NameForX(slug)} in the improvement rankings.\n\n{Line(first)}\n{Line(second)}\n\nBoth drops are from the highest age to the latest.";
+        var body = $"Two moves for {_name(slug)} in the improvement rankings.\n\n{Line(first)}\n{Line(second)}\n\nBoth drops are from the highest age to the latest.";
         return XRacePosts.WithLink(body, SocialPostLinks.AthleteUrl(slug));
     }
 
@@ -107,7 +108,7 @@ internal sealed class XScorePosts(PublicLeaderboardSnapshot field, XFillerPostLo
             field.ImprovementEntry(slug, clock) is not { } entry || entry.Rank != item.Headline.Place ||
             entry.Improvement >= 0 || Scores(slug, clock) is not { } s) return null;
         var label = clock == "bortz" ? "Bortz" : "Pheno";
-        var name = _names.NameForX(slug);
+        var name = _name(slug);
         var position = from > entry.Rank ? $"#{from} to #{entry.Rank}" : $"#{entry.Rank}";
         var solo = entry.Rank <= 3 || from - entry.Rank >= 5 || entry.Improvement <= -10;
         var scores = $"{Age(s.Highest)} → {Age(s.Latest)}";

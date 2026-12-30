@@ -1183,7 +1183,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     public IReadOnlyList<string> GetLeagueSlugsInRankOrder(string leagueSlug, bool requireBortz = false) =>
         LeagueField(leagueSlug, requireBortz).Select(a => a.Row.Slug).ToArray();
 
-    private IEnumerable<PublicAthlete> LeagueField(string leagueSlug, bool requireBortz = false)
+    private IEnumerable<PublicAthlete> LeagueField(string leagueSlug, bool requireBortz = false) =>
+        LeagueField(GetPublicLeaderboard(), leagueSlug, requireBortz);
+
+    internal static IEnumerable<PublicAthlete> LeagueField(PublicLeaderboardSnapshot snapshot, string leagueSlug, bool requireBortz = false)
     {
         if (string.Equals(leagueSlug, "pheno-improvement", StringComparison.OrdinalIgnoreCase))
             leagueSlug = "improvement";
@@ -1193,7 +1196,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         // Preserve the sample used for social posts. Pheno uses the full
         // field. Crowd and improvement have no separate Bortz sample.
         if (requireBortz && view.Slug is "crowd" or "improvement" or "bortz-improvement") return [];
-        var field = GetPublicLeaderboard().Order(view.Slug);
+        var field = snapshot.Order(view.Slug);
         return requireBortz && view.Slug != "pheno" ? field.Where(a => a.IsPro) : field;
     }
 

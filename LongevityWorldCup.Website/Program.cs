@@ -229,6 +229,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<BitcoinDataService>();
             builder.Services.AddSingleton<BadgeDataService>();
             builder.Services.AddSingleton<XImageService>();
+            builder.Services.AddSingleton<DailyPostMedia>();
             builder.Services.AddSingleton<AthleteCountMilestoneMemeService>();
             builder.Services.AddSingleton<CustomEventImageService>();
             builder.Services.AddSingleton<CustomEventLinkPreviewService>();
@@ -298,6 +299,7 @@ namespace LongevityWorldCup.Website
             ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(BlueskyApiClient),
                 client => client.Timeout = TimeSpan.FromSeconds(30)));
             builder.Services.AddSingleton<BlueskyApiClient>();
+            builder.Services.AddSingleton<BlueskyLinkCard>();
             builder.Services.AddSingleton<BlueskyAnnouncementService>();
             builder.Services.AddSingleton<SocialDeliveryStore>();
             ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(WebPushTransport),

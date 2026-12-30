@@ -6,8 +6,9 @@ namespace LongevityWorldCup.Website.Tools;
 
 // Use one published field for the people, places, scores and artwork of a post.
 // No inference from a historical "prev" token about who is second now.
-internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLogService history)
+internal sealed class XRacePosts(PublicLeaderboardSnapshot field, FillerPostLogStore history)
 {
+    private readonly Func<string, string> _name = history.Names(field.Standings.SocialDirectory);
     private readonly SocialAthleteDirectory _names = field.Standings.SocialDirectory;
     private readonly XScorePosts _scores = new(field, history);
     internal sealed record Move(RankedSocialEvent Event, string Clock, bool Solo, string Line);
@@ -42,7 +43,7 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
     {
         if (item.Type != EventType.NewRank || item.Headline.Subject is not { } slug) return false;
         var name = _names.DisplayName(slug);
-        var handle = _names.NameForX(slug);
+        var handle = _name(slug);
         var place = item.Headline.Place;
         var rank = place switch
         {
@@ -67,7 +68,7 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
     }
 
     internal (string? Message, SocialEventSkipReason IfEmpty) Caption(RankedSocialEvent item,
-        List<RankedSocialEvent> titles, List<Move> moves, XEventService events)
+        List<RankedSocialEvent> titles, List<Move> moves, Func<RankedSocialEvent, string?> buildMessage)
     {
         const SocialEventSkipReason obsolete = SocialEventSkipReason.SupersededXResult;
         const SocialEventSkipReason empty = SocialEventSkipReason.EmptyMessage;
@@ -75,7 +76,7 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
         {
             case EventType.NewRank:
             case EventType.PhenoAgeTop10Change:
-                if (item.Headline.Place > 3 && events.TryBuildMessage(item.Type, item.Text) is null)
+                if (item.Headline.Place > 3 && buildMessage(item) is null)
                     return (null, empty);
                 return (Placement(item, titles), obsolete);
             case EventType.CrowdAgeTop10Change:
@@ -92,12 +93,12 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
                 return (Titles(item, titles), empty);
             case EventType.BadgeAward when XScorePosts.IsRecord(item):
                 if (_scores.AlreadyReported(item)) return (null, SocialEventSkipReason.AlreadyCoveredOnX);
-                if (events.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite) is null) return (null, empty);
+                if (buildMessage(item) is null) return (null, empty);
                 return (_scores.Record(item), obsolete);
             case EventType.AthleteCountMilestone when EventHelpers.TryExtractAthleteCount(item.Text, out var count) && count > 0:
                 return (WithLink(FormattableString.Invariant($"{count:N0} athletes on the leaderboard."), SocialPostLinks.LeaderboardUrl), empty);
             default:
-                return (events.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite), empty);
+                return (buildMessage(item), empty);
         }
     }
 
@@ -147,7 +148,7 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
         var ultimate = item.Type == EventType.NewRank;
         var view = ultimate ? "ultimate" : "pheno";
         if (field.Standing(slug, view) is not { } current || current.Rank != rank) return null;
-        var name = _names.NameForX(slug);
+        var name = _name(slug);
         if (name.StartsWith('@') && !name[1..].Equals(_names.DisplayName(slug), StringComparison.OrdinalIgnoreCase))
             name = $"{_names.DisplayName(slug)} ({name})";
         var league = ultimate ? "Ultimate League" : "Pheno Age League";
@@ -158,7 +159,7 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
         {
             var subject = previous > 1 ? $"{name} finished #{previous} last season and now" : name;
             var second = rows.Count > 1 && Gap(current.Athlete, rows[1], view) is { } distance
-                ? $"\n\n{_names.NameForX(rows[1].Row.Slug)} is {Margin(distance)} behind overall." : "";
+                ? $"\n\n{_name(rows[1].Row.Slug)} is {Margin(distance)} behind overall." : "";
             return WithTitles(titles, url, other => $"{subject} leads {Join(other.Prepend($"the {league}"))}.{second}");
         }
         var body = EventHelpers.TryExtractPreviousPlace(item.Text, out var from) && from > rank
@@ -168,14 +169,14 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
             body = $"{name} finished #{previous} last season and is now #{rank} in the {league}.";
         if (rank == 1 && rows.Count > 1 && Gap(current.Athlete, rows[1], view) is { } lead)
         {
-            var runnerUp = _names.NameForX(rows[1].Row.Slug);
+            var runnerUp = _name(rows[1].Row.Slug);
             body = previous > rank
                 ? $"{body}\n\n{runnerUp} is {Margin(lead)} behind."
                 : $"{name} leads {runnerUp} by {Margin(lead)} in the {league}.";
         }
         else if (rank is 2 or 3 && Gap(rows[rank - 2], current.Athlete, view) is { } gap)
         {
-            body = $"{body[..^1]}, {Margin(gap)} behind {_names.NameForX(rows[rank - 2].Row.Slug)}.";
+            body = $"{body[..^1]}, {Margin(gap)} behind {_name(rows[rank - 2].Row.Slug)}.";
         }
 
         return WithTitles(titles, url, other => other.Length == 0 ? body
@@ -202,7 +203,7 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
         EventHelpers.TryExtractCategory(item.Text, out var category);
         EventHelpers.TryExtractValue(item.Text, out var value);
         var url = SocialPostLinks.AthleteUrl(slug, SocialPostLinks.LeagueContextSlug(category, value));
-        return WithTitles(titles, url, other => $"{_names.NameForX(slug)} now leads {Join(other.Prepend(LeagueTitle(item)!))}.");
+        return WithTitles(titles, url, other => $"{_name(slug)} now leads {Join(other.Prepend(LeagueTitle(item)!))}.");
     }
 
     private static string Join(IEnumerable<string> titles)
@@ -231,7 +232,7 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
         if (routine) return null;
 
         var age = entry.CrowdAge - entry.CrowdAgeDifference;
-        var body = FormattableString.Invariant($"{_names.NameForX(slug)} is {Math.Floor(age):0}. The median of {entry.CrowdCount:N0} guesses was {entry.CrowdAge:0.#}.\n\n#{entry.Rank} in Crowd Age.");
+        var body = FormattableString.Invariant($"{_name(slug)} is {Math.Floor(age):0}. The median of {entry.CrowdCount:N0} guesses was {entry.CrowdAge:0.#}.\n\n#{entry.Rank} in Crowd Age.");
         return WithLink(body, SocialPostLinks.AthleteUrl(slug, "crowd"));
     }
 
@@ -256,13 +257,13 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
         return null;
     }
 
-    internal string? League(string payload, HashSet<string> covered)
+    internal string? League(string payload, HashSet<string> covered, DateTime? now = null)
     {
         if (!EventHelpers.TryExtractLeague(payload, out var slug) || !SocialPostLinks.TryGetLeague(slug, out var league))
             return null;
         var rows = field.Order(slug);
         if (rows.Count < 3 || covered.Contains(rows[0].Row.Slug)) return null;
-        var leaders = rows.Take(2).Select(r => _names.NameForX(r.Row.Slug)).ToArray();
+        var leaders = rows.Take(2).Select(r => _name(r.Row.Slug)).ToArray();
         var last = history.LastToken(FillerType.Top3Leaderboard, payload);
         var prior = last?.Split("slugs[") is [_, var slugs] ? slugs.TrimEnd(']').Split(',', StringSplitOptions.TrimEntries) : [];
         var lead = Gap(rows[0], rows[1], "ultimate");
@@ -272,7 +273,7 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, XFillerPostLog
         // A withdrawal can restore an old leader without a new result.
         var overtake = change && field.Standing(prior[0], slug) is not null;
         if (!overtake && !(close && (change || newRival))) return null;
-        if (history.IsSubjectOnCooldown(rows[0].Row.Slug, TimeSpan.FromDays(2))) return null;
+        if (history.IsSubjectOnCooldown(rows[0].Row.Slug, TimeSpan.FromDays(2), now)) return null;
 
         var body = lead is { } margin
             ? $"{leaders[0]} leads {leaders[1]} by {Margin(margin)} in the {league.DisplayName}."
