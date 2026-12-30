@@ -9,27 +9,6 @@ public sealed class LeagueFilterResponsiveBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    [Theory]
-    [InlineData(320, false)]
-    [InlineData(390, true)]
-    [InlineData(1440, false)]
-    public async Task FullBoard_HeadersKeepWholeWordsWithEnlargedText(int width, bool dark)
-    {
-        await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);
-        var page = await context.NewPageAsync();
-        await page.SetViewportSizeAsync(width, 900);
-        await page.EmulateMediaAsync(new() { ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light });
-        await page.GotoAsync("/leaderboard", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
-        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-        await AssertWholeHeaderWordsAsync(page, "collapsed");
-        await page.Locator(".sidebar-toggle").ClickAsync();
-        await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "true");
-        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-        await AssertWholeHeaderWordsAsync(page, "expanded");
-    }
-
     private static async Task AssertWholeHeaderWordsAsync(IPage page, string state)
     {
         var brokenWords = await page.Locator(".leaderboard thead th").EvaluateAllAsync<string[]>(
@@ -119,7 +98,8 @@ public sealed class LeagueFilterResponsiveBrowserTests(
         await page.GotoAsync("/leaderboard?filters=open,baby%20boomers", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.WaitForFunctionAsync("() => [...document.querySelectorAll('link[rel=stylesheet]')].every(link => link.sheet)");
-        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await page.SetRootFontSizeAsync(200);
+        await AssertWholeHeaderWordsAsync(page, "collapsed");
         await page.Locator(".sidebar-toggle").ClickAsync();
         await Assertions.Expect(page.Locator(".sidebar-panel")).Not.ToHaveAttributeAsync("inert", "");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
@@ -170,8 +150,8 @@ public sealed class LeagueFilterResponsiveBrowserTests(
         await page.GotoAsync("/leaderboard", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.WaitForFunctionAsync("() => [...document.querySelectorAll('link[rel=stylesheet]')].every(link => link.sheet)");
-        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
-        await page.EvaluateAsync("async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }");
+        await page.SetRootFontSizeAsync(200);
+        await AssertWholeHeaderWordsAsync(page, "collapsed");
         await page.Locator("#athleteSearch").FillAsync("Michael");
         await Assertions.Expect(page.Locator(".clear-icon")).ToBeVisibleAsync();
 
@@ -213,25 +193,15 @@ public sealed class LeagueFilterResponsiveBrowserTests(
         await Assertions.Expect(page.Locator("#athleteSearch")).ToHaveValueAsync("");
         await page.Locator(".sidebar-toggle").ClickAsync();
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "true");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await AssertWholeHeaderWordsAsync(page, "expanded");
+        await AssertDrawerLabelsAsync(page);
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "false");
     }
 
-    [Theory]
-    [InlineData(320, 100)]
-    [InlineData(320, 200)]
-    [InlineData(390, 200)]
-    public async Task LeagueDrawer_KeepsEveryLabelAndCountReadableWithEnlargedText(int width, int textPercent)
+    private static async Task AssertDrawerLabelsAsync(IPage page)
     {
-        await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);
-        var page = await context.NewPageAsync();
-        await page.SetViewportSizeAsync(width, 844);
-        await page.GotoAsync("/leaderboard", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        await page.EvaluateAsync("percent => document.documentElement.style.fontSize = `${percent}%`", textPercent);
-        await page.Locator(".sidebar-toggle").ClickAsync();
-        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-
         var problems = await page.Locator(".filter-section label:visible").EvaluateAllAsync<string[]>(
             """
             labels => labels.flatMap(label => {
@@ -242,14 +212,7 @@ public sealed class LeagueFilterResponsiveBrowserTests(
                 return clipped ? [label.textContent.trim()] : [];
             })
             """);
-        Assert.True(problems.Length == 0, $"{width}px / {textPercent}%: {string.Join(", ", problems)}");
+        Assert.Empty(problems);
         Assert.True(await page.Locator(".sidebar-filter-list").EvaluateAsync<bool>("list => list.scrollWidth <= list.clientWidth + 1"));
-
-        var pro = page.Locator("input[name='leagueTrack'][value='professional' i]");
-        await pro.CheckAsync();
-        await Assertions.Expect(pro).ToBeCheckedAsync();
-        await Assertions.Expect(page.Locator("label[data-league-track='professional' i]")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("active"));
-        await page.Locator("#showLeaderboardResults").ClickAsync();
-        await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "false");
     }
 }

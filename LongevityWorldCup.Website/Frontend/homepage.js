@@ -155,11 +155,11 @@ function stabilizeHomepageFragmentTarget(initialContentReady) {
     });
 }
 
-function loadHomepageHighlights(rowCount) {
+function loadHomepageHighlights(rowCount, retry = false) {
     const board = document.querySelector('#events-root-index .events-board');
     // Layout changes must not restart pending data or consume manual recovery.
     if (homepageHighlightsRequested && board
-        && (board.getAttribute('aria-busy') === 'true' || board.querySelector('.events-recovery'))) return;
+        && (board.getAttribute('aria-busy') === 'true' || (!retry && board.querySelector('.events-recovery')))) return;
     homepageHighlightsRequested = true;
     homepageHighlightsRows = rowCount;
     // Keep the first desktop fit in one render. The feed scopes document
@@ -172,6 +172,7 @@ function loadHomepageHighlights(rowCount) {
             preserveExistingRows: true,
             useSharedEvents: true,
             layoutOnly: true,
+            retry: retryHomepageSections,
             initialFit: card && {
                 limit: homepageHighlightsMaxRows,
                 measure(table, rows, focusedId) {
@@ -311,9 +312,49 @@ function watchHomepageHighlightsLayout() {
     document.fonts.addEventListener('loadingdone', () => queueFit(true));
 }
 
+function loadHomepageStandings() {
+    const loaded = LoadLeaderboard(true, 10, false, retryHomepageSections);
+    loadHomepageChampions();
+    loadHomepagePrizeFund();
+    return loaded;
+}
+
+// Both sections depend on the same athlete list. Start failed sections
+// together so one Retry covers both and a healthy section stays in place.
+function retryHomepageSections(event) {
+    const standings = document.getElementById('athleteLeaderboard');
+    const highlights = document.getElementById('events-root-index');
+    const section = event.currentTarget.closest('#athleteLeaderboard, #events-root-index');
+    const top = section.getBoundingClientRect().top;
+    const directory = standings.querySelector('.leaderboard-recovery') && loadHomepageStandings();
+    const events = highlights.querySelector('.events-recovery') && loadHomepageHighlights(homepageHighlightsRows, true);
+    if (!directory || !events) return;
+
+    // The preceding section can resize once when its error disappears
+    // and again when results arrive. Stop on the visitor's next interaction.
+    const other = section === highlights ? standings : highlights;
+    if (!(section.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_PRECEDING)) return;
+    const stop = new AbortController();
+    const keepPosition = () => {
+        if (stop.signal.aborted) return;
+        const delta = section.getBoundingClientRect().top - top;
+        if (Math.abs(delta) >= 1) window.scrollBy({ top: delta, behavior: 'instant' });
+    };
+    const sizes = new ResizeObserver(keepPosition);
+    sizes.observe(other);
+    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+        window.addEventListener(type, () => stop.abort(), { passive: true, signal: stop.signal });
+    }
+    Promise.allSettled([directory, events]).then(() => {
+        keepPosition();
+        sizes.disconnect();
+        stop.abort();
+    });
+}
+
 window.pageReady.then(function () {
     const highlightsReady = fitHomepageHighlights();
-    const leaderboardReady = LoadLeaderboard(true, 10);
+    const leaderboardReady = loadHomepageStandings();
     stabilizeHomepageFragmentTarget(Promise.allSettled([highlightsReady, leaderboardReady]));
 
     watchHomepageHighlightsLayout();
@@ -778,9 +819,13 @@ async function copyBitcoinAddress() {
     }
 }
 
-// Fetch actual BTC data and update the progress
-window.getSharedPrizeFund()
-    .then(data => {
+// Start with the podium so the total and the three prizes share a
+// single read. Retry can also restore a previously unavailable pool.
+async function loadHomepagePrizeFund() {
+    const track = document.querySelector('.btc-status-track');
+    if (track.hasAttribute('aria-valuenow')) return;
+    try {
+        const data = await window.getSharedPrizeFund();
         const totalReceivedSatoshis = data.totalReceivedSatoshis;
         if (!Number.isFinite(totalReceivedSatoshis) || totalReceivedSatoshis < 0) throw new Error('Invalid prize fund');
         const totalReceivedBTC = totalReceivedSatoshis / 1e8;
@@ -814,21 +859,19 @@ window.getSharedPrizeFund()
         document.getElementById('goal-btc').textContent = goalBTC;
         document.getElementById('current-btc').textContent = displayPrizeFundBTC;
         document.querySelector('.btc-status-fill').style.width = progressPercentage + '%';
-        const btcStatusTrack = document.querySelector('.btc-status-track');
-        btcStatusTrack.setAttribute('aria-busy', 'false');
-        btcStatusTrack.setAttribute('aria-valuenow', Math.round(progressPercentage));
-        btcStatusTrack.setAttribute('aria-valuetext', `${displayPrizeFundBTC} of ${goalBTC} BTC`);
-    })
-    .catch(error => {
+        track.setAttribute('aria-busy', 'false');
+        track.setAttribute('aria-valuenow', Math.round(progressPercentage));
+        track.setAttribute('aria-valuetext', `${displayPrizeFundBTC} of ${goalBTC} BTC`);
+    } catch (error) {
         document.getElementById('current-btc').textContent = '—';
         document.getElementById('goal-btc').textContent = '—';
-        const track = document.querySelector('.btc-status-track');
         track.removeAttribute('aria-valuenow');
         track.setAttribute('aria-busy', 'false');
         track.setAttribute('aria-valuetext', 'Prize pool unavailable');
         document.querySelector('.btc-status-fill').style.width = '0%';
         console.error('Error fetching BTC data:', error);
-    });
+    }
+}
 
 // Share the visible standings with the full leaderboard during navigation.
 (function () {
@@ -962,7 +1005,7 @@ window.getSharedPrizeFund()
 
 // The Hall of fame keeps its names and scores in the page. The faces join from
 // the athletes the board already loads; without them the metal rings stand.
-(function () {
+function loadHomepageChampions() {
     const faces = document.querySelectorAll('.archive-face[data-champion]');
     if (!faces.length || typeof window.getSharedAthletes !== 'function') return;
     window.getSharedAthletes().then(athletes => {
@@ -981,7 +1024,7 @@ window.getSharedPrizeFund()
             face.append(image);
         });
     }).catch(() => { /* The board reports a failed load itself. */ });
-})();
+}
 
 // Phone disclosures share the same answers as the wide ledger. Keep the
 // reader's choices on this history entry, including when Back reloads it.

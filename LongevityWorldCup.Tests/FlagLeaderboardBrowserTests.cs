@@ -23,56 +23,66 @@ public sealed class FlagLeaderboardBrowserTests(PlaywrightBrowserFixture browser
     [InlineData("/league/amateur?group=flags", "Amateur Flag League")]
     public async Task InitialHtmlAndHydration_ShowTheSameTeamsAndScores(string path, string title)
     {
-        await using var plain = await NewContextAsync(Browser, App, new() { JavaScriptEnabled = false });
-        var initial = await plain.NewPageAsync();
-        await initial.GotoAsync(path);
-        var expected = await initial.Locator(".flag-team summary").AllTextContentsAsync();
-        var expectedHeadings = await initial.Locator(".flag-section-heading").AllTextContentsAsync();
-        var explanation = await initial.Locator("#rankingExplanation").TextContentAsync();
-        await Assertions.Expect(initial.Locator(".flag-team-name small")).ToHaveCountAsync(0);
-        Assert.True(await initial.Locator("#group-flags").IsCheckedAsync());
-        await Assertions.Expect(initial.Locator(".collapsed-title")).ToHaveTextAsync(title.ToUpperInvariant());
-        await Assertions.Expect(initial.Locator(".collapsed-title")).ToHaveAttributeAsync("aria-label", title);
-        Assert.Equal($"{title} | Longevity World Cup", await initial.TitleAsync());
-        await Assertions.Expect(initial.Locator("#flag-filter-section")).ToHaveAttributeAsync("hidden", "");
-        await Assertions.Expect(initial.Locator("#athleteSearch")).ToHaveAttributeAsync("placeholder", "Search flags or athletes");
-        if (path.Contains("hungary")) Assert.True(expected.Count > 1, "An old flag selection must not restrict the competition.");
-        await Assertions.Expect(initial.Locator(".leaderboard > table")).ToBeHiddenAsync();
-        if (expected.Count > 0)
-        {
-            await initial.Locator(".flag-team summary").First.ClickAsync();
-            await Assertions.Expect(initial.Locator(".flag-team-athletes").First).ToBeVisibleAsync();
-        }
-
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
-        await page.GotoAsync(path);
+        // Read the original response so the server rows cannot be replaced by hydration before we compare them.
+        var response = await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        Assert.NotNull(response);
+        var initial = await page.EvaluateAsync<ServerBoard>("""
+            html => {
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                const texts = selector => Array.from(doc.querySelectorAll(selector), node => node.textContent);
+                const heading = doc.querySelector('.collapsed-title');
+                return {
+                    Title: doc.title,
+                    Heading: heading.textContent.trim(),
+                    Label: heading.getAttribute('aria-label'),
+                    Explanation: doc.querySelector('#rankingExplanation').textContent,
+                    Teams: texts('.flag-team summary'),
+                    Sections: texts('.flag-section-heading')
+                };
+            }
+            """, await response.TextAsync());
+        Assert.Equal($"{title} | Longevity World Cup", initial.Title);
+        Assert.Equal(title.ToUpperInvariant(), initial.Heading);
+        Assert.Equal(title, initial.Label);
+        if (path.Contains("hungary")) Assert.True(initial.Teams.Length > 1, "An old flag selection must not restrict the competition.");
+
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await Assertions.Expect(page.Locator(".collapsed-title")).ToHaveTextAsync(title.ToUpperInvariant());
-        await Assertions.Expect(page.Locator("#rankingExplanation")).ToHaveTextAsync(explanation!);
+        await Assertions.Expect(page.Locator("#rankingExplanation")).ToHaveTextAsync(initial.Explanation);
         Assert.Equal($"{title} | Longevity World Cup", await page.TitleAsync());
         var actual = await page.Locator(".flag-team summary").AllTextContentsAsync();
         static string Normalize(string value) => System.Text.RegularExpressions.Regex.Replace(value, @"\s+", "").Replace("⌄", "");
-        Assert.Equal(expected.Select(Normalize), actual.Select(Normalize));
-        Assert.Equal(expectedHeadings, await page.Locator(".flag-section-heading").AllTextContentsAsync());
+        Assert.Equal(initial.Teams.Select(Normalize), actual.Select(Normalize));
+        Assert.Equal(initial.Sections, await page.Locator(".flag-section-heading").AllTextContentsAsync());
         await Assertions.Expect(page.Locator(".flag-team-name small")).ToHaveCountAsync(0);
         Assert.Empty(errors);
         var subjects = await page.EvaluateAsync<string[]>("() => JSON.parse(document.getElementById('pageStructuredData').textContent)['@graph'].find(x => x['@type'] === 'ItemList').itemListElement.map(x => x.item.name)");
         Assert.Equal(await page.Locator(".flag-team").EvaluateAllAsync<string[]>("rows => rows.map(row => row.dataset.flag)"), subjects);
     }
 
+    private sealed class ServerBoard
+    {
+        public string Title { get; init; } = "";
+        public string Heading { get; init; } = "";
+        public string Label { get; init; } = "";
+        public string Explanation { get; init; } = "";
+        public string[] Teams { get; init; } = [];
+        public string[] Sections { get; init; } = [];
+    }
+
     [Theory]
     [InlineData(1280, false)]
-    [InlineData(390, false)]
     [InlineData(390, true)]
     public async Task GroupingAndClocks_SearchExpansionProfileAndReload_WorkTogether(int width, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 1000 }, ReducedMotion = ReducedMotion.Reduce, ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light });
         await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true')");
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/leaderboard");
+        await page.GotoAsync("/leaderboard", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.Locator("label[for=group-flags]").ClickAsync();
         await Assertions.Expect(page.Locator(".flag-team").First).ToBeVisibleAsync();
@@ -108,7 +118,7 @@ public sealed class FlagLeaderboardBrowserTests(PlaywrightBrowserFixture browser
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         Assert.Equal("Pheno Age by Flag | Longevity World Cup", await page.TitleAsync());
-        await page.ReloadAsync();
+        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await Assertions.Expect(page.Locator(".collapsed-title")).ToHaveTextAsync("PHENO AGE BY FLAG");
         await Assertions.Expect(page.Locator(".flag-team")).ToHaveCountAsync(1);

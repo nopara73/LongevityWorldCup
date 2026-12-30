@@ -140,9 +140,9 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         await Assertions.Expect(page.Locator(".no-results-empty-state")).ToHaveCountAsync(0);
         await Assertions.Expect(search).Not.ToBeFocusedAsync();
 
-        // Flags have no button of their own: the search's clear control is the way back.
+        // Point at the action under the flag, even when the search toolbar has scrolled offscreen.
         await page.Locator("label[for=group-flags]").ClickAsync();
-        await page.EvaluateAsync(watchArrival, new[] { ".flag-empty", ".clear-icon.visible" });
+        await page.EvaluateAsync(watchArrival, new[] { ".flag-empty", ".flag-empty .show-all-athletes-btn" });
         await search.ClickAsync();
         await search.FillAsync("zzqx");
         Assert.Equal(new[] { 1, 1, 1, 1 }, await page.EvaluateAsync<int[]>(arrival));
@@ -241,7 +241,8 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         }
         finally { release.TrySetResult(); }
         var empty = page.Locator(".flag-empty");
-        await Assertions.Expect(empty).ToHaveTextAsync("No flags match this leaderboard.");
+        await Assertions.Expect(empty.Locator(":scope > span")).ToHaveTextAsync("No flags match this leaderboard.");
+        await Assertions.Expect(empty.Locator(".show-all-athletes-btn")).ToHaveAccessibleNameAsync("Clear search");
         await Assertions.Expect(empty).ToHaveAttributeAsync("data-lwc-empty", "flag");
         await Assertions.Expect(empty.Locator("svg")).ToHaveCountAsync(1);
         await Assertions.Expect(page.Locator(".flag-empty[aria-busy=true]")).ToHaveCountAsync(0);
@@ -268,8 +269,13 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         await page.Locator("#athleteSearch").FillAsync("zzzzemptyreviewagain");
         await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'zzzzemptyreviewagain'");
         Assert.True(await flag.EvaluateAsync<bool>("e => e === window.reviewFlagHost"));
-        await Assertions.Expect(flag).ToHaveTextAsync("No flags match this leaderboard.");
+        await Assertions.Expect(flag.Locator(":scope > span")).ToHaveTextAsync("No flags match this leaderboard.");
+        await Assertions.Expect(flag.Locator(".show-all-athletes-btn")).ToHaveAccessibleNameAsync("Clear all");
         await Assertions.Expect(flag.Locator("svg")).ToHaveCountAsync(1);
+        await flag.Locator(".show-all-athletes-btn").PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#view-ultimate")).ToBeCheckedAsync();
+        await Assertions.Expect(page.Locator("#group-flags")).Not.ToBeCheckedAsync();
+        await Assertions.Expect(page.Locator("#athleteSearch")).ToHaveValueAsync("");
     }
 
     [Fact]

@@ -1356,12 +1356,20 @@ const rankMarkerObserver = window.IntersectionObserver && new IntersectionObserv
     }
 });
 
-function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh = false) {
+function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh = false, retry = null) {
     window.initializeSharedPageData();
     includePodiumGlobal = includePodium;
     maxAthletesGlobal = maxAthletes;
     athleteResultsReady = false;
-    if (!refresh) setLeaderboardLoadingState(includePodium, maxAthletes);
+    if (!refresh) {
+        setLeaderboardLoadingState(includePodium, maxAthletes);
+        // Published web contacts already have a destination. Show their network
+        // while the directory loads, keeping the original link and focus.
+        for (const link of runtimeRoot.querySelectorAll('a[data-contact-glyph]:not(:active)')) {
+            link.innerHTML = window.getIcon(link.href);
+            link.firstElementChild?.setAttribute('aria-hidden', 'true');
+        }
+    }
     const fullBoard = document.querySelector('main[data-leaderboard-page="full"]');
     if (fullBoard && !fullBoard.hasAttribute('data-lwc-refresh-ready')) {
         fullBoard.setAttribute('data-lwc-refresh-ready', '');
@@ -1593,7 +1601,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 });
 
                 podium.addEventListener('click', activateAthleteContainer);
-                updatePodiumPrizes(podium);
+                updatePodiumPrizes(podium, { refresh });
             } else {
                 // Hide the podium container if not included
                 const podium = runtimeRoot.querySelector('.podium');
@@ -1625,6 +1633,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             for (const row of [...tableBody.children]) {
                 const athlete = athletesByName.get(row.dataset.athleteName);
                 if (!fromServer || !athlete) {
+                    // Keep the visible empty result. Its reset link may already have focus.
+                    if (fromServer && row.classList.contains('no-results') && !tableBody.closest('.leaderboard--flags')) continue;
                     row.remove();
                     continue;
                 }
@@ -1704,7 +1714,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 tableBody.classList.remove('loading-skeleton');
                 tableBody.setAttribute('aria-busy', 'false');
                 tableBody.removeAttribute('data-hydrating');
-                renderLeaderboardLoadError(tableBody);
+                renderLeaderboardLoadError(tableBody, retry);
             }
             setLeaderboardStatus('Leaderboard could not load.', true);
             updateLeaderboardStructuredData(null);
@@ -1826,7 +1836,7 @@ function buildLeaderboardSkeletonRows(count) {
             <td class="rank-td"><span class="rank skeleton-shimmer"></span></td>
             <td class="athlete-td">
                 <span class="portrait-wrapper"><span class="leaderboard-portrait-skeleton skeleton-shimmer"></span></span>
-                <span class="athlete-name skeleton-shimmer"></span>
+                <span class="leaderboard-name-skeleton skeleton-shimmer"></span>
             </td>
             <td class="sponsor-td"><span class="leaderboard-skeleton-block skeleton-shimmer"></span></td>
             <td data-label="Age reduction" class="age-reduction-td"><span class="age-reduction leaderboard-skeleton-block skeleton-shimmer"></span></td>
@@ -1848,7 +1858,7 @@ function setLeaderboardStatus(message, isError = false) {
     if (!athleteResultsReady && filterSearch?.value) filterSidebarChoices();
 }
 
-function renderLeaderboardLoadError(tableBody) {
+function renderLeaderboardLoadError(tableBody, retry) {
     tableBody.querySelector('.leaderboard-load-error-row')?.remove();
 
     const row = document.createElement('tr');
@@ -1865,9 +1875,7 @@ function renderLeaderboardLoadError(tableBody) {
     retryButton.type = 'button';
     retryButton.className = 'leaderboard-retry-button';
     retryButton.textContent = 'Retry';
-    retryButton.addEventListener('click', () => {
-        LoadLeaderboard(includePodiumGlobal, maxAthletesGlobal);
-    });
+    retryButton.addEventListener('click', retry ?? (() => LoadLeaderboard(includePodiumGlobal, maxAthletesGlobal)));
 
     recovery.append(message, retryButton);
     const flags = getRuntimeElementById('flagLeaderboard');
@@ -1891,15 +1899,19 @@ function setLeaderboardLoadingState(includePodium, maxAthletes) {
     const podium = runtimeRoot.querySelector('.podium');
     if (podium) {
         if (includePodium) {
-            if (podium.dataset.serverRendered !== 'true') {
+            if (podium.dataset.serverRendered === 'true') {
+                // The three places are already published. Their prizes can
+                // arrive before the rest of the directory, even on Retry.
+                updatePodiumPrizes(podium, { retry: true });
+            } else {
                 const params = new URLSearchParams(window.location.search);
                 const hasIncomingSelection = !!(params.get('search')?.trim() || params.get('filters')?.trim() || params.get('sort')?.trim())
                     || params.get('group')?.toLowerCase() === 'flags'
                     || ['bortz', 'pheno', 'improvement', 'pheno-improvement', 'bortz-improvement', 'crowd'].includes(params.get('view')?.toLowerCase());
                 podium.style.display = hasIncomingSelection ? 'none' : 'flex';
                 podium.innerHTML = buildPodiumSkeletonHtml();
+                podium.setAttribute('aria-busy', 'true');
             }
-            podium.setAttribute('aria-busy', 'true');
         } else {
             podium.style.display = 'none';
             podium.innerHTML = '';
@@ -1909,7 +1921,9 @@ function setLeaderboardLoadingState(includePodium, maxAthletes) {
 
     const tableBody = runtimeRoot.querySelector('.leaderboard table tbody');
     if (!tableBody) return;
-    tableBody.querySelector('.leaderboard-load-error-row')?.remove();
+    getRuntimeElementById('flagLeaderboard')?.querySelector('.leaderboard-recovery')?.remove();
+    const previousError = tableBody.querySelector('.leaderboard-load-error-row');
+    previousError?.remove();
     if (hasServerRenderedLeaderboardRows(tableBody)) {
         tableBody.classList.remove('loading-skeleton');
         tableBody.setAttribute('aria-busy', 'true');
@@ -1917,13 +1931,18 @@ function setLeaderboardLoadingState(includePodium, maxAthletes) {
         return;
     }
 
+    // Search pages already include the loading rows. Replacing them
+    // restarts the animation and moves the content below the table.
+    if (tableBody.querySelector('.leaderboard-skeleton-row')) return;
     const skeletonCount = Number.isFinite(maxAthletes)
         ? Math.min(Math.max(maxAthletes, 4), 10)
         : 10;
 
     tableBody.classList.add('loading-skeleton');
     tableBody.setAttribute('aria-busy', 'true');
-    tableBody.innerHTML = buildLeaderboardSkeletonRows(skeletonCount);
+    // Match the error row on Retry. Ten new placeholders would push
+    // the section below it down by a screen.
+    tableBody.innerHTML = buildLeaderboardSkeletonRows(previousError ? 1 : skeletonCount);
 }
 
 function getDisplayAgeReductionValue(athlete) {
@@ -1939,15 +1958,11 @@ function tiedMetric(rounded, index) {
     return score != null && (score === rounded[index - 1] || score === rounded[index + 1]);
 }
 
-function updatePodiumPrizes(podium) {
-    // Capture these exact panels so a late response cannot replace newer
-    // cards, discard focus, or undo a leaderboard filter/refresh.
-    const panels = [1, 2, 3].map(rank => ({
-        rank,
-        panel: podium.querySelector(`.podium-item.${['', 'first', 'second', 'third'][rank]} .podium-item-lower`),
-        share: [0, 0.6, 0.25, 0.15][rank]
-    }));
-    const usdRateRequest = window.fetchPublicJson('/api/bitcoin/btcusd')
+// All three prizes belong to their places. Winners can change between
+// the published page and the live standings while a price is in flight.
+let podiumPrizes;
+function fetchPodiumRate() {
+    return window.fetchPublicJson('/api/bitcoin/btcusd')
         .then(data => {
             const rate = data?.btcToUsdRate;
             if (!Number.isFinite(rate) || rate <= 0) throw new Error('BTC to USD rate is unavailable');
@@ -1957,30 +1972,62 @@ function updatePodiumPrizes(podium) {
             console.error('Error fetching podium exchange rate:', error);
             return null;
         });
-    Promise.all([window.getSharedPrizeFund(), usdRateRequest])
-        .then(([data, rate]) => {
+}
+
+function updatePodiumPrizes(podium, { refresh = false, retry = false } = {}) {
+    const panels = [1, 2, 3].map(rank => ({
+        rank,
+        panel: podium.querySelector(`.podium-item.${['', 'first', 'second', 'third'][rank]} .podium-item-lower`),
+        share: [0, 0.6, 0.25, 0.15][rank]
+    }));
+    if (!panels.some(({ panel }) => panel)) return;
+
+    // Share both reads through hydration. A deliberate retry may need a
+    // failed amount again. Keep a good quote if only the fund was missing.
+    if (refresh || !podiumPrizes || (retry && (podiumPrizes.fundFailed || podiumPrizes.rateFailed))) {
+        const previous = refresh ? null : podiumPrizes;
+        const next = {
+            fund: window.getSharedPrizeFund(),
+            rate: previous && !previous.rateFailed ? previous.rate : fetchPodiumRate(),
+            panels: new WeakSet()
+        };
+        next.rate.then(rate => { next.rateFailed = rate === null; });
+        podiumPrizes = next;
+    }
+    const request = podiumPrizes;
+    const missing = panels.filter(({ panel }) => panel && !request.panels.has(panel));
+    if (!missing.length) return;
+    missing.forEach(({ panel }) => request.panels.add(panel));
+    const current = panel => panel.isConnected && request === podiumPrizes;
+    request.fund
+        .then(async data => {
             const satoshis = data?.totalReceivedSatoshis;
-            if (!Number.isFinite(satoshis) || satoshis < 0) {
-                throw new Error('Prize fund is unavailable');
-            }
+            if (!Number.isFinite(satoshis) || satoshis < 0) throw new Error('Prize fund is unavailable');
             const prizeFundBTC = satoshis / 1e8 * 0.9;
-            panels.forEach(({ panel, rank, share }) => {
-                if (!panel?.isConnected) return;
-                const btc = prizeFundBTC * share;
+            missing.forEach(({ panel, rank, share }) => {
+                if (!current(panel)) return;
                 const bitcoin = panel.querySelector('.btc-amount');
-                const dollars = panel.querySelector('.prize-money');
-                bitcoin.textContent = `(${btc.toFixed(8)} BTC)`;
-                dollars.textContent = rate === null ? '—' : `$${(btc * rate).toFixed(2)}`;
-                panel.dataset.lwcTip = `${Math.round(share * 100)}% of the prize pool · Contribute`;
-                // The link's action has its own label. Also read the amounts as they appear.
+                bitcoin.textContent = `(${(prizeFundBTC * share).toFixed(8)} BTC)`;
                 bitcoin.id = `podium-btc-${rank}`;
+                panel.dataset.lwcTip = `${Math.round(share * 100)}% of the prize pool · Contribute`;
+                panel.setAttribute('aria-describedby', bitcoin.id);
+            });
+            const rate = await request.rate;
+            const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+            missing.forEach(({ panel, rank, share }) => {
+                if (!current(panel)) return;
+                const dollars = panel.querySelector('.prize-money');
+                dollars.textContent = rate === null ? '—' : usd.format((prizeFundBTC * share * rate).toFixed(2));
                 dollars.id = `podium-usd-${rank}`;
-                panel.setAttribute('aria-describedby', rate === null ? bitcoin.id : `${dollars.id} ${bitcoin.id}`);
+                if (rate !== null) panel.setAttribute('aria-describedby', `${dollars.id} podium-btc-${rank}`);
             });
         })
-        .catch(error => console.error('Error fetching podium prize amounts:', error))
-        .finally(() => panels.forEach(({ panel }) => {
-            if (panel?.isConnected) panel.setAttribute('aria-busy', 'false');
+        .catch(error => {
+            request.fundFailed = true;
+            console.error('Error fetching podium prize amounts:', error);
+        })
+        .finally(() => missing.forEach(({ panel }) => {
+            if (current(panel)) panel.setAttribute('aria-busy', 'false');
         }));
 }
 
@@ -4411,8 +4458,9 @@ function renderFlagTeams(teams, state, cohort, searchOnly, revisedSearch) {
         else {
             empty = document.createElement('p');
             empty.className = 'flag-empty';
-            empty.textContent = 'No flags match this leaderboard.';
+            empty.innerHTML = '<span>No flags match this leaderboard.</span>';
         }
+        syncEmptyResultAction(empty, cohort.length);
         nextChildren.push(empty);
     }
     // Drop departing teams first. Moving the survivors ahead of them would
@@ -4723,9 +4771,9 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     // Get leaderboard view (ultimate | bortz | pheno | improvement | bortz-improvement | crowd)
     const currentLeaderboardView = selectedState.view;
     runtimeRoot.querySelector('.leaderboard')?.classList.toggle('leaderboard--flags', selectedState.byFlag);
-    const searchLabel = selectedState.byFlag ? 'Search flags or athletes' : 'Search athletes';
     if (!searchOnly) {
-        searchInput.placeholder = selectedState.byFlag ? searchLabel : 'Search';
+        const searchLabel = selectedState.byFlag ? flagSearchLabel : 'Search athletes';
+        searchInput.placeholder = selectedState.byFlag ? flagSearchHint : 'Search';
         searchInput.setAttribute('aria-label', searchLabel);
         runtimeRoot.querySelector('label[for="athleteSearch"]').textContent = searchLabel;
     }
@@ -5493,6 +5541,21 @@ function updateLeagueMasthead(state, heading, titleChanged, animateLeague) {
     ], { duration: 380, delay: 60, easing: getComputedStyle(heading).getPropertyValue('--lwc-ease-enter').trim() || 'ease', fill: 'backwards' });
 }
 
+function setRailTitle(title, text) {
+    // The narrow rail can hold two lines. Allow just the space nearest the middle to break.
+    const middle = Math.floor(text.length / 2);
+    const before = text.lastIndexOf(' ', middle);
+    const after = text.indexOf(' ', middle);
+    const split = after < 0 || (before >= 0 && middle - before <= after - middle) ? before : after;
+    const first = document.createElement('span');
+    first.textContent = split < 0 ? text : text.slice(0, split);
+    title.replaceChildren(first);
+    if (split < 0) return;
+    const second = document.createElement('span');
+    second.textContent = text.slice(split + 1);
+    title.append(' ', second);
+}
+
 function updateLeaderboardTitles(state, animateLeague = false) {
     const presentation = buildLeaderboardPresentation(state);
     if (leagueHeading) {
@@ -5507,7 +5570,7 @@ function updateLeaderboardTitles(state, animateLeague = false) {
         const fullRailText = presentation.railText.toUpperCase();
         if (collapsedTitle.dataset.fullRailText !== fullRailText) {
             collapsedTitle.dataset.fullRailText = fullRailText;
-            collapsedTitle.textContent = fullRailText;
+            setRailTitle(collapsedTitle, fullRailText);
             scheduleLeaderboardTableHeightSync();
         }
         if (collapsedTitle.title !== presentation.accessibleLabel) {
@@ -5630,6 +5693,26 @@ function createWaitingRow(wait) {
     return row;
 }
 
+// Clear only the query when it hides a populated league. Use the size of
+// the field before searching, counting teams on By Flag and athletes elsewhere.
+function syncEmptyResultAction(host, fieldSize) {
+    const current = host.querySelector('.show-all-athletes-btn');
+    const action = current?.tagName === 'BUTTON' ? current : document.createElement('button');
+    const clearQuery = fieldSize > 0 && !!searchInput?.value.trim();
+    action.toggleAttribute('data-clear-search', clearQuery);
+    updateLeaderboardText(action, clearQuery ? 'Clear search' : 'Clear all');
+    if (action === current) return;
+
+    // The server link works until the board is ready for in-place resets.
+    action.type = 'button';
+    action.className = 'show-all-athletes-btn';
+    if (current) {
+        const focused = document.activeElement === current;
+        current.replaceWith(action);
+        if (focused) action.focus({ preventScroll: true });
+    } else host.append(action);
+}
+
 function displayNoResults(tableBody, anyVisible, query, wait, revised = false,
     existing = tableBody.querySelector('.no-results, .leaderboard-waiting-row')) {
     if (wait) {
@@ -5642,8 +5725,10 @@ function displayNoResults(tableBody, anyVisible, query, wait, revised = false,
         existing?.remove();
         return;
     }
+    const fieldSize = leaderboardOrderingSnapshot?.field.length;
     const host = existing?.querySelector('.no-results-empty-state');
     if (host) {
+        syncEmptyResultAction(host, fieldSize);
         window.LwcEmptyState?.decorate(host, query.trim() ? 'search' : 'filter', revised && !!query);
         return;
     }
@@ -5654,15 +5739,31 @@ function displayNoResults(tableBody, anyVisible, query, wait, revised = false,
         <td colspan="${tableBody.parentElement.tHead.rows[0].cells.length}">
             <div class="no-results-empty-state">
                 <p>No athletes match this leaderboard.</p>
-                <button type="button" class="show-all-athletes-btn">Show all athletes</button>
             </div>
         </td>`;
+    syncEmptyResultAction(noResults.querySelector('.no-results-empty-state'), fieldSize);
     tableBody.appendChild(noResults);
 }
 
 let isInitialClick = true; // Track if it’s the first click after focusing
 
 const searchInput = getRuntimeElementById('athleteSearch');
+const flagSearchLabel = 'Search flags or athletes';
+let flagSearchHint = flagSearchLabel;
+if (searchInput && typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+        // Browsers disagree on the content box of a search input. Measure the
+        // space inside the icon padding and keep the full accessible name.
+        const style = getComputedStyle(searchInput);
+        const width = parseFloat(style.width) - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+            - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const room = width / parseFloat(style.fontSize);
+        const hint = room >= 11 ? flagSearchLabel : room >= 8 ? 'Flags or athletes' : 'Search';
+        if (flagSearchHint === hint) return;
+        flagSearchHint = hint;
+        if (getRuntimeElementById('group-flags')?.checked) searchInput.placeholder = hint;
+    }).observe(searchInput);
+}
 
 window.addEventListener('lwc-application-wait-change', () => {
     if (!athleteResultsReady || includePodiumGlobal || !searchInput?.value.trim()) return;
@@ -5774,21 +5875,17 @@ function focusAfterClearingSidebarFilters(focusVisible) {
     if (focusTarget) focusSidebarControl(focusTarget, focusVisible);
 }
 document.addEventListener('click', function (event) {
-    if (!event.target.closest('.show-all-athletes-btn')) return;
+    const action = event.target.closest('button.show-all-athletes-btn');
+    if (!action) return;
 
     event.preventDefault();
-    // Recover the selected league if the query hid its rows. An empty cohort
-    // needs the full reset even when the visitor also entered a query.
-    if (getRuntimeElementById('athleteSearch')?.value.trim() && leaderboardOrderingSnapshot?.field.length) clearSearch();
+    if (action.hasAttribute('data-clear-search')) clearSearch();
     else showAllAthletes();
-    // The button leaves with the empty state; keyboard users continue from the search.
-    if (event.detail !== 0) return;
-    const searchInput = getRuntimeElementById('athleteSearch');
-    try {
-        searchInput?.focus({ preventScroll: true, focusVisible: true });
-    }
-    catch {
-        searchInput?.focus({ preventScroll: true });
+    // The empty state leaves with its button. Keep the next keyboard
+    // query in reach without bringing up the on-screen keyboard on taps.
+    if (event.detail === 0 && searchInput) {
+        searchInput.focus({ preventScroll: true });
+        searchInput.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
 });
 
@@ -7971,7 +8068,7 @@ function showResultDomain(domain, { keyboard = false, visit = null } = {}) {
     if (!visit) {
         const wrapper = getRuntimeElementById('ageRadarWrapper');
         visit = { athlete: slug, domain, keyboard, clock, day, ordinal: index - labels.indexOf(day),
-            radarOffset: getLayoutTop(wrapper) - modalContent.scrollTop };
+            radarOffset: wrapper.getBoundingClientRect().top - view.top - modalContent.clientTop };
         const state = history.state;
         const depth = state?.athleteDialogDepth ?? 0;
         if (state?.modal === 'details' && state.athlete === slug && Number.isInteger(depth)) {
@@ -8007,7 +8104,12 @@ function restoreResultDomain(state) {
     resultDomainMark?.abort();
     const wrapper = getRuntimeElementById('ageRadarWrapper');
     if (back?.athlete !== state.athlete || back.radarOffset == null || !wrapper?.getClientRects().length) return;
-    scrollAthleteDialog(content, getLayoutTop(wrapper) - back.radarOffset);
+    // Keep the reading where it was, within the space left below the header after a resize.
+    const dial = wrapper.getBoundingClientRect();
+    const top = content.getBoundingClientRect().top + content.clientTop;
+    const cover = getRuntimeElementById('modalStickyHeader')?.getBoundingClientRect().height ?? 0;
+    const offset = Math.max(cover + 1, Math.min(back.radarOffset, content.clientHeight - dial.height - 1));
+    scrollAthleteDialog(content, content.scrollTop + dial.top - top - offset);
     window.markAgeRadarDomain?.(back.domain, !!back.keyboard);
 }
 
@@ -10385,16 +10487,19 @@ if (hasLeaderboardSidebar) {
             else pendingFilterCounts?.();
         }
     });
-    window.addEventListener('resize', () => {
+    const syncFilterViewport = () => {
         transferHiddenFocus(document.activeElement);
         syncSidebarDrawerBackdrop();
         scheduleFilterReveal();
         scheduleLeaderboardTableHeightSync();
-    });
+    };
+    window.addEventListener('resize', syncFilterViewport);
+    // Firefox can dispatch resize before updating the media query. Reconcile
+    // on the actual breakpoint change so a visible rail cannot stay inert.
     if (typeof mobileDrawerMediaQuery.addEventListener === 'function') {
-        mobileDrawerMediaQuery.addEventListener('change', scheduleLeaderboardTableHeightSync);
+        mobileDrawerMediaQuery.addEventListener('change', syncFilterViewport);
     } else if (typeof mobileDrawerMediaQuery.addListener === 'function') {
-        mobileDrawerMediaQuery.addListener(scheduleLeaderboardTableHeightSync);
+        mobileDrawerMediaQuery.addListener(syncFilterViewport);
     }
 }
 

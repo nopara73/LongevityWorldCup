@@ -39,7 +39,10 @@ const eventsPageAssets = document.currentScript.dataset;
         delete tbody.dataset.month;
         tbody.style.removeProperty('--event-month-height');
         if (tbody.closest('.event-board-page')) monthHeadingObserver?.disconnect();
-        tbody.innerHTML = buildEventSkeletonRows();
+        // Keep the initial rows and their shimmer in place until the first events arrive.
+        if (tbody.rows.length !== 5 || tbody.querySelector('tr:not(.events-skeleton-row)')) {
+            tbody.innerHTML = buildEventSkeletonRows();
+        }
     }
 
     function clearEventsLoadingState(root, message='Events loaded.'){
@@ -3746,7 +3749,7 @@ const eventsPageAssets = document.currentScript.dataset;
             clearEventsLoadingState(loadRoot, 'Events could not load.');
             const status = loadRoot.querySelector('#eventsStatus');
             if (status) status.setAttribute('role', 'alert');
-            renderEventsLoadError(loadRoot, options?.story?.retry ?? (() => scoped(() =>
+            renderEventsLoadError(loadRoot, options?.story?.retry ?? options?.retry ?? (() => scoped(() =>
                 window.loadEventsTable(maxRows, showViewAll, athleteId, linkNames, options))));
         }));
     };

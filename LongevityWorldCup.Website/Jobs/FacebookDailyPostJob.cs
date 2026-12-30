@@ -7,7 +7,6 @@ namespace LongevityWorldCup.Website.Jobs;
 [DisallowConcurrentExecution]
 public class FacebookDailyPostJob : IJob
 {
-    private static readonly TimeSpan SubjectCooldown = TimeSpan.FromDays(2);
     private readonly ILogger<FacebookDailyPostJob> _logger;
     private readonly EventDataService _events;
     private readonly AthleteDataService _athletes;
@@ -42,7 +41,7 @@ public class FacebookDailyPostJob : IJob
             }
 
             var subject = headline.Subject;
-            if (subject is not null && _fillerLog.IsSubjectOnCooldown(subject, SubjectCooldown, DateTime.UtcNow))
+            if (subject is not null && _fillerLog.IsSubjectOnCooldown(subject, DailyFiller.SubjectCooldown, DateTime.UtcNow))
                 continue;
 
             var claimedCustomEvent = false;
@@ -96,53 +95,25 @@ public class FacebookDailyPostJob : IJob
 
         FlushSkippedEvents(skippedEvents);
 
-        var fillerCandidates = _fillerLog.GetSuggestedFillersOrdered();
-        foreach (var (fillerType, payloadText) in fillerCandidates)
+        var filler = DailyFiller.Select(_fillerLog, _athletes, _facebookEvents.TryBuildFillerMessage, _logger);
+        if (filler is null)
         {
-            if (!TryGetPeriodicInfoToken(fillerType, out var infoToken) ||
-                !TryGetRandomizedCooldownDays(fillerType, out var minCooldownDays, out var maxCooldownDays))
-                continue;
-
-            var payload = payloadText ?? "";
-            var nowUtc = DateTime.UtcNow;
-            if (_fillerLog.IsOnRandomizedCooldownForType(
-                    fillerType,
-                    minCooldownDays,
-                    maxCooldownDays,
-                    nowUtc))
-            {
-                _logger.LogInformation(
-                    "FacebookDailyPostJob skipped filler in cooldown {FillerType} {PayloadText} ({MinCooldownDays}-{MaxCooldownDays}d randomized)",
-                    fillerType,
-                    payloadText,
-                    minCooldownDays,
-                    maxCooldownDays);
-                continue;
-            }
-
-            var fillerMsg = _facebookEvents.TryBuildFillerMessage(fillerType, payload);
-            if (string.IsNullOrWhiteSpace(fillerMsg))
-                continue;
-
-            _logger.LogInformation(
-                "FacebookDailyPostJob selected filler {FillerType} messageLength {MessageLength} infoToken {InfoToken}",
-                fillerType,
-                fillerMsg.Length,
-                infoToken);
-
-            var fillerSent = await _facebookEvents.TrySendAsync(fillerMsg);
-            if (!fillerSent)
-            {
-                _logger.LogWarning("FacebookDailyPostJob send failed for filler {FillerType}; leaving unlogged", fillerType);
-                return;
-            }
-
-            _fillerLog.LogPost(nowUtc, fillerType, infoToken);
-            _logger.LogInformation("FacebookDailyPostJob posted filler {FillerType}", fillerType);
+            _logger.LogInformation("FacebookDailyPostJob no postable event found");
             return;
         }
 
-        _logger.LogInformation("FacebookDailyPostJob no postable event found");
+        _logger.LogInformation(
+            "FacebookDailyPostJob selected filler {FillerType} subject {SubjectSlug} messageLength {MessageLength} infoToken {InfoToken}",
+            filler.Type, filler.Subject, filler.Message.Length, filler.InfoToken);
+
+        if (!await _facebookEvents.TrySendAsync(filler.Message))
+        {
+            _logger.LogWarning("FacebookDailyPostJob send failed for filler {FillerType}; leaving unlogged", filler.Type);
+            return;
+        }
+
+        _fillerLog.LogPost(filler.SelectedAtUtc, filler.Type, filler.InfoToken, filler.Subject);
+        _logger.LogInformation("FacebookDailyPostJob posted filler {FillerType}", filler.Type);
     }
 
     private void FlushSkippedEvents(List<(string Id, SocialEventSkipReason Reason)> skippedEvents)
@@ -164,70 +135,5 @@ public class FacebookDailyPostJob : IJob
             .GroupBy(x => x.Reason)
             .OrderBy(x => x.Key.ToString(), StringComparer.Ordinal)
             .Select(x => $"{x.Key}={x.Count()}"));
-    }
-
-    private static bool TryGetPeriodicInfoToken(FillerType fillerType, out string infoToken)
-    {
-        if (fillerType == FillerType.HistoryDocument)
-        {
-            infoToken = HistoryDocumentReminderPost.InfoToken;
-            return true;
-        }
-
-        if (fillerType == FillerType.Ruleset)
-        {
-            infoToken = RulesetReminderPost.InfoToken;
-            return true;
-        }
-
-        if (fillerType == FillerType.GitHubRepository)
-        {
-            infoToken = GitHubRepositoryReminderPost.InfoToken;
-            return true;
-        }
-
-        if (fillerType == FillerType.Donation)
-        {
-            infoToken = DonationReminderPost.InfoToken;
-            return true;
-        }
-
-        infoToken = "";
-        return false;
-    }
-
-    private static bool TryGetRandomizedCooldownDays(FillerType fillerType, out int minDays, out int maxDays)
-    {
-        if (fillerType == FillerType.HistoryDocument)
-        {
-            minDays = HistoryDocumentReminderPost.MinCooldownDays;
-            maxDays = HistoryDocumentReminderPost.MaxCooldownDays;
-            return true;
-        }
-
-        if (fillerType == FillerType.Ruleset)
-        {
-            minDays = RulesetReminderPost.MinCooldownDays;
-            maxDays = RulesetReminderPost.MaxCooldownDays;
-            return true;
-        }
-
-        if (fillerType == FillerType.GitHubRepository)
-        {
-            minDays = GitHubRepositoryReminderPost.MinCooldownDays;
-            maxDays = GitHubRepositoryReminderPost.MaxCooldownDays;
-            return true;
-        }
-
-        if (fillerType == FillerType.Donation)
-        {
-            minDays = DonationReminderPost.MinCooldownDays;
-            maxDays = DonationReminderPost.MaxCooldownDays;
-            return true;
-        }
-
-        minDays = 0;
-        maxDays = 0;
-        return false;
     }
 }

@@ -227,7 +227,7 @@ public sealed class PageOgImageService
             }));
             image.Mutate(ctx => ctx.DrawImage(emblem, new Point(ShareCardCanvas.Width - emblem.Width + 40, (int)ShareCardCanvas.BodyTop + 20), 0.14f));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             _log.LogWarning(ex, "Failed to draw page OG logo.");
         }

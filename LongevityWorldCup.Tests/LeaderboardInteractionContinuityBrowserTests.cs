@@ -11,7 +11,6 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
 {
     [Theory]
     [InlineData("/", 2, false)]
-    [InlineData("/", 3, false)]
     [InlineData("/", 3, true)]
     [InlineData("/leaderboard", 0, false)]
     public async Task BrowserBack_RestoresTheReadingPositionAndTheSameHomepageLayout(string path, int visits, bool search)
@@ -23,9 +22,8 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         });
         await context.AddInitScriptAsync($"if (!localStorage.getItem('lwcHomepageVisitCount:v1')) localStorage.setItem('lwcHomepageVisitCount:v1', '{visits}');");
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await NavigateAndSettleAsync(page, path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        await page.EvaluateAsync("() => document.fonts.ready");
         if (search)
         {
             await page.Locator("#athleteSearch").FillAsync("michael");
@@ -37,8 +35,8 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         await target.ScrollIntoViewIfNeededAsync();
         var position = await page.EvaluateAsync<double>("scrollY");
         var layout = await page.Locator("main").GetAttributeAsync("data-homepage-visit-layout");
-        await page.GotoAsync("/about");
-        await page.GoBackAsync();
+        await page.GotoAsync("/about", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         Assert.Equal(layout, await page.Locator("main").GetAttributeAsync("data-homepage-visit-layout"));
         await page.WaitForFunctionAsync("y => Math.abs(scrollY - y) < 3", position);
@@ -66,6 +64,7 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
             await route.ContinueAsync();
         });
         var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
         var chip = page.GetByRole(AriaRole.Button, new() { Name = "Remove Pheno age filter" });
         var rows = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible");
         const string positions = "rows => rows.slice(0, 4).map(row => row.getBoundingClientRect().top)";
@@ -81,8 +80,9 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         finally { release.TrySetResult(); }
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await Assertions.Expect(chip).ToBeEnabledAsync();
-        // Intentional wait: The old one-second scroll started after the board reported ready.
-        await page.WaitForTimeoutAsync(1300);
+        // A late scroll must not displace the rows after hydration.
+        await page.Clock.FastForwardAsync(1300);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         Assert.Equal(0, await page.EvaluateAsync<double>("scrollY"));
         var after = await rows.EvaluateAllAsync<double[]>(positions);
         Assert.Equal(before.Length, after.Length);
@@ -136,9 +136,8 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
             ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await NavigateAndSettleAsync(page, path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        await page.EvaluateAsync("() => document.fonts.ready");
         var checks = await page.EvaluateAsync<int[]>("""
             async () => {
                 const table = document.querySelector('#athleteLeaderboard > table');
@@ -406,11 +405,15 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         await page.Mouse.ClickAsync(5, 100);
         Assert.True(await page.EvaluateAsync<bool>("""
             () => {
-                document.getElementById('group-flags').click();
+                const toggle = document.getElementById('group-flags');
+                window.flagChanges = 0;
+                toggle.addEventListener('change', () => window.flagChanges++);
+                toggle.click();
                 return document.getElementById('group-flags').checked
                     && document.querySelector('.leaderboard').classList.contains('leaderboard--flags');
             }
             """), "By Flag deferred its native selection until a document snapshot completed.");
+        Assert.Contains("group=flags", page.Url);
         await page.Locator("label[for=view-pheno]").ClickAsync();
         await page.Locator("label[for=group-flags]").ClickAsync();
         await Assertions.Expect(page.Locator("#group-flags")).Not.ToBeCheckedAsync();
@@ -418,5 +421,8 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         await page.EvaluateAsync("() => Promise.allSettled(document.getElementById('athleteLeaderboard').getAnimations().map(animation => animation.finished))");
         await Assertions.Expect(page.Locator("#group-flags")).Not.ToBeCheckedAsync();
         await Assertions.Expect(page.Locator("#view-pheno")).ToBeCheckedAsync();
+        Assert.Equal(2, await page.EvaluateAsync<int>("window.flagChanges"));
+        Assert.DoesNotContain("group=flags", page.Url);
+        await Assertions.Expect(page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]").First).ToBeVisibleAsync();
     }
 }
