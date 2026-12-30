@@ -550,6 +550,50 @@ html body main .podium .podium-item.first img.podium-portrait{
     }
 }
 
+@media (max-width: 640px) and (orientation: portrait) and (max-height: 829px) {
+    .homepage-main .podium-item.first .athlete-name,
+    .homepage-main .podium-score .age-reduction { font-size: 1.125rem; }
+    .homepage-main .podium-item.first .podium-score .age-reduction { font-size: 1.5rem; }
+
+    @container podium (width > 16em) {
+        html body main.homepage-main .podium-item.first {
+            --podium-portrait-size: 84px;
+            grid-template-columns: minmax(.75rem, 1fr) var(--podium-portrait-size) .75rem minmax(0, max-content) minmax(.75rem, 1fr);
+            padding-top: var(--lwc-space-3);
+        }
+        .homepage-main .podium-item.first > .podium-item-lower { margin-top: .375rem; }
+        .homepage-main .podium-item:is(.second, .third) { --podium-portrait-size: 60px; }
+        .homepage-main .podium-item:is(.second, .third) .podium-item-lower { padding-block: .375rem; }
+        .homepage-main .podium-score { display: flex; column-gap: var(--lwc-space-1); }
+
+        @media (max-height: 709px) {
+            .homepage-main .podium .name-row .athlete-name { padding-block: .125rem; }
+            .homepage-main .podium-item:is(.second, .third) .podium-item-lower { padding-block: var(--lwc-space-1); }
+            @container podium (min-width: 300px) {
+                .homepage-main .podium-item:is(.second, .third) {
+                    --podium-portrait-size: clamp(48px, min(50cqi - 100px, 100svh - 37rem), 64px);
+                    .podium-rank {
+                        top: calc(var(--lwc-space-3) + var(--podium-portrait-size) - 11px);
+                    }
+                }
+                /* Each portrait has room for a 44px link on either side.
+                   Keep written handles on the extra line in both cards. */
+                .homepage-main .podium:not(:has(.media-contact-handle)) .podium-item:is(.second, .third) {
+                    .podium-link-row {
+                        position: absolute;
+                        inset: calc(var(--lwc-space-3) + var(--podium-portrait-size) / 2 - 22px) 0 auto;
+                        justify-content: space-between;
+                        pointer-events: none;
+                    }
+                    .podium-link-row > a { pointer-events: auto; }
+                    .podium-media-link:only-child { margin-inline-start: auto; }
+                    .podium-score { margin-bottom: var(--lwc-space-2); }
+                }
+            }
+        }
+    }
+}
+
 /* Enlarged text: every placing takes the stage's full width, one under another. */
 @container podium (max-width: 16em) {
     html body main.homepage-main .podium-item {

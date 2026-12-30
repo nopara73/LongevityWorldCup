@@ -1239,6 +1239,7 @@ public sealed class AestheticSystemBrowserTests(
             "misc-pages/about.html" or "misc-pages/ruleset.html" or "privacy-policy.html"
                 => condition with { Source = "misc-pages/history.html" },
             "css/homepage-first-screen.css" => condition with { Source = "css/leaderboard-podium.css" },
+            "partials/home-preview.html" when condition.Name == "podium" => condition with { Source = "css/leaderboard-podium.css" },
             // The final standings restyle the same narrow history table at the reading boundaries.
             "css/history-timeline.css" => condition with { Source = "css/documentation-reading.css" },
             "css/lmx-discussion.css" => condition with { Source = "css/longevitymaxxing.css" },
@@ -1279,7 +1280,8 @@ public sealed class AestheticSystemBrowserTests(
                     await AssertLeaderboardContainerBoundariesAsync(page, source.ToArray());
                     break;
                 case "css/leaderboard-podium.css":
-                    await AssertFontRelativeLeaderboardBoundariesAsync(page, source.ToArray());
+                    await AssertShortPodiumBoundaryAsync(page.Context.Browser!, app, Assert.Single(source, c => c.Unit == "px"));
+                    await AssertFontRelativeLeaderboardBoundariesAsync(page, source.Where(c => c.Unit != "px").ToArray());
                     break;
                 case "css/leaderboard-ordering.css":
                     await AssertOrderingContainerBoundariesAsync(page, source.ToArray());
@@ -1420,6 +1422,57 @@ public sealed class AestheticSystemBrowserTests(
             Assert.Equal(width <= 10 * font ? 1 : 0, result[2]);
             Assert.InRange(result[3], 0, 1);
         }
+    }
+
+    private static async Task AssertShortPodiumBoundaryAsync(
+        IBrowser browser, BrowserTestApp app, ResponsiveContainerCondition condition)
+    {
+        Assert.Equal("podium", condition.Name);
+        Assert.Equal("min", condition.Bound);
+        await using var context = await NewContextAsync(browser, app, new()
+        {
+            ViewportSize = new() { Width = 375, Height = 667 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/*.css*", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+
+        async Task CheckAsync(bool preview)
+        {
+            await Assertions.Expect(page.Locator("#home-preview")).ToHaveCountAsync(preview ? 1 : 0);
+            foreach (var delta in condition.BoundaryOffsets)
+            {
+                var width = condition.Value + delta;
+                var result = await page.Locator(".podium").EvaluateAsync<double[]>("""
+                    (podium, width) => {
+                        podium.style.inlineSize = width + 'px';
+                        const card = podium.querySelector('.second');
+                        const photo = card.querySelector('.podium-portrait').getBoundingClientRect();
+                        const links = card.querySelector('.podium-link-row').getBoundingClientRect();
+                        return [parseFloat(getComputedStyle(podium).width), photo.width,
+                            podium.querySelector('.media-contact-handle') ? -1 : links.top < photo.bottom ? 1 : 0];
+                    }
+                    """, width);
+                Assert.Equal(width, result[0], 1);
+                // Leave a 44px target and 4px of clearance on each side of the portrait.
+                var compact = width >= condition.Value;
+                Assert.Equal(compact, result[1] + 2 * 48 <= width / 2);
+                if (!preview && result[2] >= 0) Assert.Equal(compact, result[2] == 1);
+            }
+        }
+
+        try
+        {
+            await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.Commit });
+            await page.Locator(".podium .second .podium-portrait").WaitForAsync();
+            await CheckAsync(preview: true);
+        }
+        finally { release.TrySetResult(); }
+        await CheckAsync(preview: false);
     }
 
     private static async Task AssertHomeActionBoundariesAsync(
