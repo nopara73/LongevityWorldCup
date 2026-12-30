@@ -115,7 +115,7 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
             var poll = page.WaitForRequestAsync("**/api/application/payment-status");
             if (visit == 0) await page.GotoAsync("/review?from=waiting-application");
             else await page.ReloadAsync();
-            Assert.Equal("""{"invoiceId":"current"}""", (await poll).PostData);
+            Assert.Equal("""{"invoiceId":"current","submissionId":"server-current"}""", (await poll).PostData);
             await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("current@example.test");
             Assert.Contains("server-stale", await page.EvaluateAsync<string>("sessionStorage.getItem('pendingPaymentInvoice')"));
             Assert.DoesNotContain("server-current", await page.EvaluateAsync<string>("JSON.stringify(history.state)"));
