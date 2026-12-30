@@ -2,6 +2,8 @@
 
 ## SSH
 
+Use `ssh lwc-server` with the administrator key. The deployment workflow uses its own key. Keep password and keyboard-interactive authentication disabled. Before changing SSH access, verify recovery access and keep a working sudo session open. Validate with `sudo sshd -t` before reloading, then check a fresh, independent key login and an automated deployment.
+
 ### In a Hurry
 Use the **Auto Deploy on Master** GitHub Actions workflow. It builds the frontend on the runner and transfers that exact artifact to the Node-free production host. For an emergency manual deploy, prepare and stage the artifact first, then use the server flow below instead of a hand-rolled one-liner.
 
@@ -64,6 +66,10 @@ In `/etc/nginx/sites-available/default`, the HTTP-level `geo $realip_remote_addr
 In every public proxy location, replace `X-Forwarded-For` with `$remote_addr` and clear `CF-Connecting-IP` as shown below. Leave the separate loopback onion listeners in `/etc/nginx/sites-available/tor` unchanged. Keep Kestrel on loopback.
 
 Before a change, back up the active configuration outside `sites-enabled`. Run `sudo nginx -t` before reloading and check that nginx remains active. Verify that both public hostnames serve `/health` over HTTPS through Cloudflare and that direct HTTP and HTTPS connections to the public origin return 403. Check both onion listeners on loopback. Restore and retest the backup if a check fails.
+
+### Access log privacy
+
+Keep the `lwc_combined` access log format in the HTTP section of `/etc/nginx/nginx.conf`. It keeps the request path and referring origin. Full request URLs and referrer paths can include sign-in tokens or checkout information. When restoring nginx, use a harmless query and referrer to check that neither the query nor the referring path appears in the new log entry. Keep historical logs private.
 
 ### Public HTTPS transport
 

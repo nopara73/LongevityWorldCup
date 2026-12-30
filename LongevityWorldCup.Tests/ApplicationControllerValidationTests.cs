@@ -43,7 +43,10 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Contains("Application submission client report failed.", warning.Message);
         Assert.Contains("HTTP 413", warning.Message);
         Assert.Contains("184,503", warning.Message);
-        Assert.Contains(legacy!.SubmissionId!, warning.Message);
+        Assert.DoesNotContain(legacy!.SubmissionId!, warning.Message);
+        Assert.Contains("SubmissionId=ref-", warning.Message);
+        controller.SubmissionReport(legacy);
+        Assert.Equal(warning.Message, logger.Entries.Last().Message);
         Assert.DoesNotContain("private@example.test", warning.Message);
         Assert.DoesNotContain(logger.Entries, entry => entry.Level >= LogLevel.Error);
     }

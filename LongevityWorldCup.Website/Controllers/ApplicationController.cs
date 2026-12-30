@@ -1226,9 +1226,16 @@ namespace LongevityWorldCup.Website.Controllers
         [GeneratedRegex(@"\Asubmission-[a-z0-9]{6,12}-[a-z0-9]{1,8}\z")]
         private static partial Regex LegacySubmissionId();
 
+        // A valid receipt can resume a checkout. Correlate retries during this process
+        // without giving readers of application or error logs the receipt itself.
+        private static readonly RateLimitKeys SubmissionLogKeys = new();
+
         private static string? DiagnosticSubmissionId(string? value)
-            => Guid.TryParse(value, out var id) ? id.ToString("D")
+        {
+            var normalized = Guid.TryParse(value, out var id) ? id.ToString("D")
                 : value is not null && LegacySubmissionId().IsMatch(value) ? value : null;
+            return normalized is null ? null : "ref-" + SubmissionLogKeys.For(normalized)[..16];
+        }
 
         internal MimeMessage? BuildSubmissionConfirmationMessage(
             Config config,
