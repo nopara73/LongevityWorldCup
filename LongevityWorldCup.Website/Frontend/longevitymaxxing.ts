@@ -1525,13 +1525,20 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const token = accessToken;
         try {
             const state = token ? await postJson(`${API}/participant`, { token }) : null;
-            const notes = state ? participantDiscussionThreads(state) : publicDiscussionThreads(await getJson(`${API}/state`));
+            const board = state?.public ?? await getJson(`${API}/state`);
+            const notes = state ? participantDiscussionThreads(state) : publicDiscussionThreads(board);
             const readContexts: DiscussionReadContext[] = state?.readContext ? [state.readContext] : [];
             const unavailable: ParticipantNote[] = [];
             // A newly answered or edited old request may fall outside the bounded state window.
             const returned = new Set(notes.map(discussionPermalink));
-            const missing = Array.from(discussionFeedNotes.values())
-                .filter(note => (discussionNeedsAdvice(note) || discussionUnreadPriority(note)) && !returned.has(discussionPermalink(note)));
+            const removed = removedDiscussionAuthor(board);
+            const missing: ParticipantNote[] = [];
+            const cached = new Map([...discussionFeedNotes, ...discussionFeedUpdates]);
+            for (const [key, note] of cached) {
+                if (returned.has(key)) continue;
+                if (removed(note)) unavailable.push(note);
+                else if (discussionNeedsAdvice(note) || discussionUnreadPriority(note)) missing.push(note);
+            }
             for (let start = 0; start < missing.length; start += 4) {
                 await Promise.all(missing.slice(start, start + 4).map(async note => {
                     try {
@@ -1922,6 +1929,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         } catch { /* The live feed still works when session storage is unavailable. */ }
     }
 
+    // The feed is paginated, but the board includes every confirmed participant, even resting ones.
+    // A missing thread alone may just have moved to an older page.
+    function removedDiscussionAuthor(board: PublicState) {
+        const participants = new Set(board.leaderboard.map(row => row.participantId));
+        return (note: ParticipantNote) => !!board.discussionSnapshot && note.kind !== "announcement" &&
+            !participants.has(note.participantId);
+    }
+
     function restoreDiscussionFeedPosition(owner: string): void {
         try {
             const saved = JSON.parse(sessionStorage.getItem(DISCUSSION_FEED_STORAGE_KEY) || "null") as {
@@ -1932,9 +1947,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             } | null;
             if (!saved || saved.owner !== owner || !saved.savedAt || Date.now() - saved.savedAt > 30 * 60_000 ||
                 !Array.isArray(saved.notes) || !Array.isArray(saved.order) || !saved.rankedAt) return;
-            for (const note of saved.notes.filter(isParticipantNote)) discussionFeedNotes.set(discussionPermalink(note), note);
+            const board = participantState?.public ?? publicState;
+            if (!board) return;
+            const removed = removedDiscussionAuthor(board);
+            for (const note of saved.notes.filter(isParticipantNote))
+                if (!removed(note)) discussionFeedNotes.set(discussionPermalink(note), note);
             if (Array.isArray(saved.updates))
-                for (const note of saved.updates.filter(isParticipantNote)) discussionFeedUpdates.set(discussionPermalink(note), note);
+                for (const note of saved.updates.filter(isParticipantNote))
+                    if (!removed(note)) discussionFeedUpdates.set(discussionPermalink(note), note);
             discussionFeedOrder = saved.order.filter(key => typeof key === "string" && discussionFeedNotes.has(key));
             compactDiscussion = saved.compact === true;
             for (const [key, visible] of Object.entries(saved.replyVisibility || {}))
