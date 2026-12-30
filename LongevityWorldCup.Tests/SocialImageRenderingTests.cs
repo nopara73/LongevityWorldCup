@@ -195,7 +195,7 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
         const string raw = "slug[zhivko_gichev] rank[3] prev[siim_land]";
         var item = new EventItem("podium", EventType.NewRank, raw, DateTime.UtcNow, 1, true);
         var caption = InstagramPost.HighlightText(item, _ => "@zhivkogichev");
-        Assert.StartsWith("@zhivkogichev is now #3 overall in the Longevity World Cup.", caption);
+        Assert.Equal("@zhivkogichev is now #3 overall.", caption);
         var visual = InstagramVisual.ForEvent(EventType.NewRank, raw, caption, _ => "Zhivko Gichev");
         var url = await images.RenderAsync(visual, null);
         CaptureInstagram(InstagramImagePath(url), "zhivko-overall-podium");

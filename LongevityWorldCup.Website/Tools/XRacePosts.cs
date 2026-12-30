@@ -16,7 +16,7 @@ internal sealed class XRacePosts(PublicLeaderboardSnapshot field, FillerPostLogS
     internal static string? WithLink(string body, string url) =>
         XCustomEventPost.CountText(body) + 2 + 23 <= 280 ? $"{body}\n\n{url}" : null;
 
-    private static string Margin(double value)
+    internal static string Margin(double value)
     {
         if (value <= .25)
         {

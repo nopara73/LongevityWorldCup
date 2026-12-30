@@ -39,6 +39,19 @@ public sealed partial class SocialDeliveryStore
         cmd.ExecuteNonQuery();
     }
 
+    internal bool HasInstagramSnapshot(string key, DateTimeOffset? since = null) => db.Run(sqlite =>
+    {
+        using var cmd = sqlite.CreateCommand();
+        cmd.CommandText = """
+            SELECT EXISTS(SELECT 1 FROM SocialDeliveries
+                WHERE Platform = 'instagram' AND RecordKey = @key AND Status IN ('sent', 'pending', 'review')
+                  AND (@since IS NULL OR UpdatedAtUtc > @since));
+            """;
+        cmd.Parameters.AddWithValue("@key", key);
+        cmd.Parameters.AddWithValue("@since", since is null ? DBNull.Value : Timestamp(since.Value));
+        return Convert.ToInt32(cmd.ExecuteScalar()) != 0;
+    });
+
     internal bool InstagramSpotlightOnCooldown(string eventId, string slug, DateTimeOffset now) => db.Run(sqlite =>
     {
         using var cmd = sqlite.CreateCommand();

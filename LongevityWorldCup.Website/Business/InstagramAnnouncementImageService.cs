@@ -47,6 +47,12 @@ public sealed class InstagramAnnouncementImageService(
                     throw new InvalidOperationException("Prepared Instagram artwork must be 1080 by 1350 pixels.");
                 return await EncodeAsync(portrait, encoder, ct);
             }
+            if (visual.Snapshot is not null || visual.DonationSats.HasValue)
+            {
+                using var poster = new Image<Rgba32>(Width, Height);
+                await CardRenderer().DrawCommunityAsync(poster, visual, Asset("HdLogo.png"), ct);
+                return await EncodeAsync(poster, encoder, ct);
+            }
             if (visual.IndividualResult is { } result)
                 return await RenderCardAsync(result, encoder, ct);
             if (visual.Placement is { } placement)
@@ -149,9 +155,12 @@ public sealed class InstagramAnnouncementImageService(
     private InstagramAthleteCard? AthleteCard(string? slug, InstagramPlacement? placement, string? name = null) =>
         InstagramAthleteCard.Create(CurrentField(), slug, placement, name);
 
+    private InstagramAthleteCardRenderer CardRenderer() =>
+        new(ShareCardCanvas.GetFonts(environment.WebRootPath), LoadPlacementPhotoAsync);
+
     private async Task<MemoryStream> RenderCardAsync(InstagramAthleteCard card, IImageEncoder encoder, CancellationToken ct)
     {
-        var renderer = new InstagramAthleteCardRenderer(ShareCardCanvas.GetFonts(environment.WebRootPath), LoadPlacementPhotoAsync);
+        var renderer = CardRenderer();
         using var image = new Image<Rgba32>(Width, Height);
         var logo = Asset("HdLogo_thumb_sm.png");
         await renderer.DrawAsync(image, card, File.Exists(logo) ? logo : Asset("HdLogo.png"), ct);

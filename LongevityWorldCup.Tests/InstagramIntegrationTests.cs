@@ -42,17 +42,21 @@ public sealed class InstagramIntegrationTests
         Assert.Equal(expected, SocialEventSkipPolicy.InstagramSkipReason(item, SocialHeadline.For(type, raw), Now));
     }
 
-    [Theory]
-    [InlineData(true, "?utm_content=donation-gift")]
-    [InlineData(false, "")]
-    public void DonationCaptionThanksTheDonorAndLinksToThePrizePool(bool visible, string query)
+    [Fact]
+    public void DonationCaptionGivesTheAmountAndPrizeSplit()
     {
-        var donation = new EventItem("gift", EventType.DonationReceived, "tx[abc] sats[125000]", Now.UtcDateTime, 1, visible);
+        var donation = new EventItem("gift", EventType.DonationReceived, "tx[abc] sats[125000]", Now.UtcDateTime, 1, true);
         var caption = InstagramPost.HighlightText(donation, slug => slug);
-        Assert.Contains("Someone has donated 0.00125 BTC", caption);
-        var link = new Uri(caption.Split('\n')[^1]);
-        Assert.Equal(query, link.Query);
-        Assert.Equal(DonationReminderPost.Url, link.GetLeftPart(UriPartial.Path) + link.Fragment);
+        Assert.StartsWith("125,000 sats donated", caption);
+        Assert.Contains("90% goes to the prize pool", caption);
+        Assert.DoesNotContain("https://", caption);
+    }
+
+    [Fact]
+    public void AuthorizationFailureBacksOffWithoutDelayingContainerPolls()
+    {
+        Assert.Equal(TimeSpan.FromHours(6), InstagramAnnouncementService.RetryDelay("Http401", 250));
+        Assert.Equal(TimeSpan.FromMinutes(1), InstagramAnnouncementService.RetryDelay("ContainerProcessing", 1));
     }
 
     [Fact]
@@ -511,7 +515,7 @@ public sealed class InstagramIntegrationTests
         await Service(fixture, api, clock).DispatchAsync(false);
         Assert.Equal(1, writes);
         Assert.Contains(topTen ? "first time, at #4" : "personal best", caption);
-        Assert.Contains("/athlete/new-player", caption);
+        Assert.DoesNotContain("https://", caption);
         var path = Path.Combine(fixture.Env.WebRootPath, "generated", "instagram", Path.GetFileName(new Uri(imageUrl!).LocalPath));
         using var image = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(path);
         Assert.Equal((1080, 1350), (image.Width, image.Height));
