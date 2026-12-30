@@ -137,9 +137,9 @@ if (matchMedia('(any-pointer: coarse)').matches) {
         for (const group of document.querySelectorAll('.site-header-actions, .site-sticky-actions')) {
             group.prepend(shortcut.content.cloneNode(true));
         }
-        // Parser-inserted body styles let the header paint while the first
-        // section waits for its own layout. A first visit fetches these later.
-        const styles = ['{{ASSET_HOMEPAGE_CSS}}', '{{ASSET_EVENT_BOARD_CSS}}', '{{ASSET_MERCH_SHELF_CSS}}'];
+        // Let the two sections paint together. Swag decoration can arrive
+        // with the other enhancements, without blocking Highlights.
+        const styles = ['{{ASSET_HOMEPAGE_CSS}}', '{{ASSET_EVENT_BOARD_CSS}}'];
         document.write(styles.map(href => `<link rel="stylesheet" href="${href}">`).join(''));
     }
 })();
