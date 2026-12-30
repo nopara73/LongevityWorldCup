@@ -1259,7 +1259,8 @@ export interface ProofEditPage {
 // back from every page it reached, as one step.
 const proofSpreadSteps = new WeakMap<ProofArea[], Map<ProofEditPage, ProofArea[]>>();
 // Where an area's copies went, so pressing again after moving it moves them too.
-const proofSpreadCopies = new WeakMap<ProofArea, Map<ProofEditPage, ProofArea>>();
+interface ProofSpreadCopy { placed: ProofArea; original: ProofArea; }
+const proofSpreadCopies = new WeakMap<ProofArea, Map<ProofEditPage, ProofSpreadCopy>>();
 
 function proofAreaOverlap(a: ProofArea, b: ProofArea): number {
     const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
@@ -1268,7 +1269,7 @@ function proofAreaOverlap(a: ProofArea, b: ProofArea): number {
 }
 
 function sameProofArea(a: ProofArea, b: ProofArea): boolean {
-    return Math.abs(a.x - b.x) < .5 && Math.abs(a.y - b.y) < .5 && Math.abs(a.width - b.width) < .5 && Math.abs(a.height - b.height) < .5;
+    return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
 // Place a copy of an area on a page. An area already hiding most of the same
@@ -1671,17 +1672,22 @@ export class ProofRedaction {
         if (!page || !area || !this.ready || !this.reach) return;
         const copy = { x: area.x, y: area.y, width: area.width, height: area.height };
         const earlier = proofSpreadCopies.get(area);
-        const copies = new Map<ProofEditPage, ProofArea>();
+        const copies = new Map<ProofEditPage, ProofSpreadCopy>();
         const step = new Map<ProofEditPage, ProofArea[]>();
         for (const other of this.reach(page)) {
             const before = other.areas.map(a => ({ ...a }));
             // Its copy from an earlier press follows the area to its new place.
             const previous = earlier?.get(other);
-            const start = previous ? other.areas.filter(a => !sameProofArea(a, previous)) : other.areas;
+            // Dragging and keyboard edits mutate the copy in place. Only its untouched original can move.
+            const untouched = previous && sameProofArea(previous.placed, previous.original);
+            const start = untouched ? other.areas.filter(a => a !== previous.placed) : other.areas;
             const { areas, placed, merged } = placeProofArea(start, copy);
-            if (!merged) copies.set(other, placed);
             const sorted = (list: readonly ProofArea[]) => JSON.stringify(list.map(a => [a.x, a.y, a.width, a.height]).sort());
-            if (sorted(areas) === sorted(other.areas)) continue;
+            if (sorted(areas) === sorted(other.areas)) {
+                if (untouched && other.areas.includes(previous.placed)) copies.set(other, previous);
+                continue;
+            }
+            if (!merged) copies.set(other, { placed, original: { ...placed } });
             other.undo.push(before);
             step.set(other, before);
             other.areas = areas;
