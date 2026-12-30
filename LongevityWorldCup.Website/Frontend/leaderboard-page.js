@@ -8068,7 +8068,7 @@ function showResultDomain(domain, { keyboard = false, visit = null } = {}) {
     if (!visit) {
         const wrapper = getRuntimeElementById('ageRadarWrapper');
         visit = { athlete: slug, domain, keyboard, clock, day, ordinal: index - labels.indexOf(day),
-            radarOffset: getLayoutTop(wrapper) - modalContent.scrollTop };
+            radarOffset: wrapper.getBoundingClientRect().top - view.top - modalContent.clientTop };
         const state = history.state;
         const depth = state?.athleteDialogDepth ?? 0;
         if (state?.modal === 'details' && state.athlete === slug && Number.isInteger(depth)) {
@@ -8104,7 +8104,12 @@ function restoreResultDomain(state) {
     resultDomainMark?.abort();
     const wrapper = getRuntimeElementById('ageRadarWrapper');
     if (back?.athlete !== state.athlete || back.radarOffset == null || !wrapper?.getClientRects().length) return;
-    scrollAthleteDialog(content, getLayoutTop(wrapper) - back.radarOffset);
+    // Keep the reading where it was, within the space left below the header after a resize.
+    const dial = wrapper.getBoundingClientRect();
+    const top = content.getBoundingClientRect().top + content.clientTop;
+    const cover = getRuntimeElementById('modalStickyHeader')?.getBoundingClientRect().height ?? 0;
+    const offset = Math.max(cover + 1, Math.min(back.radarOffset, content.clientHeight - dial.height - 1));
+    scrollAthleteDialog(content, content.scrollTop + dial.top - top - offset);
     window.markAgeRadarDomain?.(back.domain, !!back.keyboard);
 }
 
