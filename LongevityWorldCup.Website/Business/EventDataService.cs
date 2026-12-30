@@ -541,6 +541,28 @@ public sealed partial class EventDataService : BackgroundService
     internal IReadOnlyList<RankedSocialEvent> GetPendingXEvents(DateTime? fromUtc = null, DateTime? toUtc = null, int? limit = null) =>
         GetPendingSocialEvents("XProcessed", fromUtc, toUtc, limit);
 
+    // Manually announced results aren't in the daily job's own post log.
+    internal HashSet<string> CoveredXLeadersSince(DateTime sinceUtc) => _db.Run(sqlite =>
+    {
+        using var cmd = sqlite.CreateCommand();
+        cmd.CommandText = """
+            SELECT Text FROM Events WHERE Type = @rank AND OccurredAt >= @since
+            AND XProcessed = 1 AND XSkipReason IN ('ManualAnnouncement', 'OwnerRequestedManualAnnouncement', @covered)
+            """;
+        cmd.Parameters.AddWithValue("@rank", (int)EventType.NewRank);
+        cmd.Parameters.AddWithValue("@since", EnsureUtc(sinceUtc).ToString("o"));
+        cmd.Parameters.AddWithValue("@covered", nameof(SocialEventSkipReason.AlreadyCoveredOnX));
+        using var reader = cmd.ExecuteReader();
+        var leaders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (reader.Read())
+        {
+            var text = reader.GetString(0);
+            if (EventHelpers.TryExtractRank(text, out var rank) && rank == 1 && EventHelpers.TryExtractSlug(text, out var slug))
+                leaders.Add(slug);
+        }
+        return leaders;
+    });
+
     internal IReadOnlyList<RankedSocialEvent> GetPendingThreadsEvents(DateTime? fromUtc = null, DateTime? toUtc = null, int? limit = null) =>
         GetPendingSocialEvents("ThreadsProcessed", fromUtc, toUtc, limit);
 

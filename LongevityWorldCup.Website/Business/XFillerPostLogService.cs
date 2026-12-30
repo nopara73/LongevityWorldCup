@@ -20,6 +20,19 @@ public enum FillerType
 public class XFillerPostLogService(DatabaseManager db)
     : FillerPostLogStore(db, "XFillerPostLog", SocialPlatform.X)
 {
+    internal bool HasReported(string? subject, string token) => Database.Run(sqlite =>
+    {
+        using var cmd = sqlite.CreateCommand();
+        cmd.CommandText = """
+            SELECT 1 FROM XFillerPostLog
+            WHERE SubjectSlug IS $subject COLLATE NOCASE AND instr('|' || Text || '|', $token) > 0
+            LIMIT 1
+            """;
+        cmd.Parameters.AddWithValue("$subject", (object?)subject ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$token", $"|{token}|");
+        return cmd.ExecuteScalar() is not null;
+    });
+
     internal int? Finish(string slug, int season) => Database.Run(sqlite =>
     {
         using var cmd = sqlite.CreateCommand();

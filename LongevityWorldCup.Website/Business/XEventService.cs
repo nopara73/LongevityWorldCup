@@ -84,7 +84,7 @@ public class XEventService
 
         if (type == EventType.DonationReceived)
         {
-            var donationMessage = DonationReceivedPost.BuildText(rawText, visibleOnWebsite ? eventId : null);
+            var donationMessage = TryBuildMessage(type, rawText, eventId, visibleOnWebsite);
             return !string.IsNullOrWhiteSpace(donationMessage) && await TrySendPostAsync(donationMessage, null, type.ToString(), eventId);
         }
 
@@ -96,7 +96,7 @@ public class XEventService
     public string? TryBuildMessage(EventType type, string rawText, string? eventId = null, bool visibleOnWebsite = true)
     {
         if (type == EventType.DonationReceived)
-            return DonationReceivedPost.BuildText(rawText, visibleOnWebsite ? eventId : null);
+            return DonationReceivedPost.BuildText(rawText, visibleOnWebsite ? eventId : null, forX: true);
 
         var directory = _directory;
         if (type == EventType.CustomEvent)

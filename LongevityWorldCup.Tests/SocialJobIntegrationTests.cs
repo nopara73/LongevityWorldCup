@@ -512,7 +512,7 @@ public sealed class SocialJobIntegrationTests
             .Where(request => request.Content is not null)
             .Select(request => request.Content!.ReadAsStringAsync()));
         Assert.Contains(bodies, body => WebUtility.UrlDecode(body)
-            .Contains("Someone has donated 0.00008455 BTC", StringComparison.Ordinal));
+            .Contains(platform == "X" ? "0.00008455 BTC donated to the Longevity World Cup." : "Someone has donated 0.00008455 BTC", StringComparison.Ordinal));
         Assert.Contains(bodies, body => WebUtility.UrlDecode(body)
             .Contains($"https://longevityworldcup.com/contribute?utm_content=donation-{receipt.Id}#contribute", StringComparison.Ordinal));
         var requestCount = requests.Count;
@@ -844,6 +844,9 @@ public sealed class SocialJobIntegrationTests
         Assert.DoesNotContain("stale", text, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("utm_campaign=newrank", text);
         Assert.DoesNotContain("🔥", text);
+        var front = field.Order("ultimate").Take(2).Select(a => a.Row.Slug);
+        Assert.Equal($"league[ultimate] slugs[{string.Join(", ", front)}]",
+            fixture.XFillerLog.LastToken(FillerType.Top3Leaderboard, "league[ultimate]"));
 
         fixture.XEvents.History!.Record("988", "CustomEvent", null, custom, null);
         fixture.XFillerLog.LogPost(DateTime.UtcNow, FillerType.Top3Leaderboard, "league[ultimate]");
@@ -955,7 +958,8 @@ public sealed class SocialJobIntegrationTests
         using var fixture = SocialJobFixture.Create(xSendSucceeds: true, seedLeaderboardAssets: true);
         var nowUtc = DateTime.UtcNow;
         BlockPeriodicReminders(fixture);
-        fixture.XFillerLog.LogPost(nowUtc.AddDays(-8), FillerType.Top3Leaderboard, "league[ultimate] slugs[former, second, third]");
+        var runnerUp = fixture.Athletes.GetTop3SlugsForLeague("ultimate")[1];
+        fixture.XFillerLog.LogPost(nowUtc.AddDays(-8), FillerType.Top3Leaderboard, $"league[ultimate] slugs[{runnerUp}, second, third]");
 
         Assert.True(fixture.LeagueImages.TryGetCurrentPayload("ultimate", out var expectedPayload));
         Assert.Equal(3, expectedPayload.Top3Slugs.Count);
@@ -990,7 +994,8 @@ public sealed class SocialJobIntegrationTests
             xMediaUploadSucceeds: false);
         var nowUtc = DateTime.UtcNow;
         BlockPeriodicReminders(fixture);
-        fixture.XFillerLog.LogPost(nowUtc.AddDays(-8), FillerType.Top3Leaderboard, "league[ultimate] slugs[former, second, third]");
+        var runnerUp = fixture.Athletes.GetTop3SlugsForLeague("ultimate")[1];
+        fixture.XFillerLog.LogPost(nowUtc.AddDays(-8), FillerType.Top3Leaderboard, $"league[ultimate] slugs[{runnerUp}, second, third]");
 
         await fixture.CreateXJob().Execute(TestJobExecutionContext.At(XDailyPostSlot()));
 

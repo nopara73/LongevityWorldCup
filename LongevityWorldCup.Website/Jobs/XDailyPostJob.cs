@@ -111,16 +111,16 @@ public class XDailyPostJob : IJob
             var subjectSlug = headline.Subject;
             var leader = type == EventType.NewRank && headline.Place == 1 &&
                 field.Standing(subjectSlug!, "ultimate") is { Rank: 1 };
-            var titles = new List<RankedSocialEvent>();
+            var combined = new List<RankedSocialEvent>();
             if (type == EventType.NewRank || headline.Tier == SocialHeadlineTier.LeagueTitle)
             {
-                titles = eligible.Where(t => t.Id != id && t.Headline.Subject == subjectSlug &&
+                combined = eligible.Where(t => t.Id != id && t.Headline.Subject == subjectSlug &&
                     XRacePosts.LeagueTitle(t) is not null).ToList();
                 if (type == EventType.NewRank && _xEvents.History is { } receipts &&
                     race.AlreadyCovered(item, receipts.PublishedCustomPostsSince(occurredAtUtc)))
                 {
                     skippedEvents.Add((id, SocialEventSkipReason.AlreadyCoveredOnX));
-                    foreach (var title in titles)
+                    foreach (var title in combined)
                         skippedEvents.Add((title.Id, SocialEventSkipReason.AlreadyCoveredOnX));
                     continue;
                 }
@@ -144,7 +144,7 @@ public class XDailyPostJob : IJob
                 }
             }
 
-            var (msg, emptyReason) = race.Caption(item, titles, moves, _xEvents);
+            var (msg, emptyReason) = race.Caption(item, combined, moves, _xEvents);
             if (msg is null && emptyReason == SocialEventSkipReason.None) continue;
 
             if (string.IsNullOrWhiteSpace(msg))
@@ -154,6 +154,17 @@ public class XDailyPostJob : IJob
                 else
                     skippedEvents.Add((id, emptyReason));
                 continue;
+            }
+
+            if (type == EventType.AgeImprovementTop10Change)
+            {
+                foreach (var other in eligible.Where(e => e.Type == type && e.Id != id && e.Headline.Subject == subjectSlug))
+                {
+                    if (skippedEvents.Any(e => e.Id == other.Id) || race.BothClocks(item, other) is not { } pair) continue;
+                    msg = pair;
+                    combined.Add(other);
+                    break;
+                }
             }
 
             FlushSkippedEvents(skippedEvents);
@@ -205,8 +216,8 @@ public class XDailyPostJob : IJob
             if (claimedCustomEvent)
                 _events.FinalizeClaimedCustomEventForDispatch(id, SocialPlatform.X, succeeded: true);
             else
-                _events.MarkEventsXProcessed(titles.Select(t => t.Id).Prepend(id));
-            _fillerLog.LogSubjectPost(nowUtc, $"event[{id}] type[{type}]", subjectSlug);
+                _events.MarkEventsXProcessed(combined.Select(t => t.Id).Prepend(id));
+            _fillerLog.LogSubjectPost(nowUtc, race.EventToken(item, combined), subjectSlug);
             _logger.LogInformation("XDailyPostJob posted event {Id}", id);
             return;
         }
@@ -232,13 +243,24 @@ public class XDailyPostJob : IJob
             return;
         }
 
-        string? variant = null;
+        var posts = new XFallbackPosts(field, _fillerLog);
+        var covered = _events.CoveredXLeadersSince(nowUtc.AddDays(-7));
+        string? coverage = null;
         string? BuildFiller(FillerType type, string payload)
         {
-            variant = null;
+            coverage = null;
+            if (FillerPostOptions.ReminderFor(type) is { } reminder)
+            {
+                var detail = posts.Reminder(reminder, nowUtc);
+                coverage = detail?.Token;
+                return detail?.Message;
+            }
             var message = _xEvents.TryBuildFillerMessage(type, payload);
-            if (type != FillerType.Top3Leaderboard || message is null) return message;
-            return race.League(payload, Random.Shared.Next(2) == 0, out variant);
+            if (message is null) return null;
+            if (type == FillerType.Top3Leaderboard) return race.League(payload, covered);
+            if (type == FillerType.DomainTop && EventHelpers.TryExtractDomain(payload, out var domain) &&
+                _athletes.GetBestDomainWinnerSlug(domain) is { } winner && covered.Contains(winner)) return null;
+            return message;
         }
 
         var filler = DailyFiller.Select(_fillerLog, _athletes, BuildFiller, _logger);
@@ -257,6 +279,16 @@ public class XDailyPostJob : IJob
             return;
         }
 
+        if (filler.Type == FillerType.DomainTop && filler.Subject is { } winner)
+        {
+            var result = posts.Domain(filler.Payload, winner, _athletes.GetBestDomainWinnerSlug,
+                other => _xEvents.TryBuildFillerMessage(FillerType.DomainTop, other) is not null);
+            if (result is null) return;
+            filler = filler with { Message = result.Value.Message, InfoToken = result.Value.Token };
+        }
+        else if (coverage is not null)
+            filler = filler with { InfoToken = coverage };
+
         _logger.LogInformation(
             "XDailyPostJob selected filler {FillerType} subject {SubjectSlug} messageLength {MessageLength} infoToken {InfoToken}",
             filler.Type, filler.Subject, filler.Message.Length, filler.InfoToken);
@@ -271,6 +303,7 @@ public class XDailyPostJob : IJob
             return;
         }
 
+        var variant = filler.Type == FillerType.Top3Leaderboard ? "race" : null;
         if (!await _xEvents.TrySendPostAsync(filler.Message, fillerMediaIds, filler.Type.ToString(), variant: variant))
         {
             _logger.LogWarning("XDailyPostJob send failed for filler {FillerType}; leaving unlogged", filler.Type);

@@ -88,20 +88,28 @@ public abstract class FillerPostLogStore
     internal string? LastToken(FillerType type, string payloadText)
     {
         var matches = FillerPostOptions.TokenMatcher(Platform, type, payloadText ?? "");
+        // An X announcement can cover several leagues, or several scores in one post.
+        var includeEvents = Platform == SocialPlatform.X && type == FillerType.Top3Leaderboard;
         return Database.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
             cmd.CommandText = $"""
                 SELECT Text FROM {TableName}
-                WHERE Type = @type
-                ORDER BY PostedAtUtc DESC
+                WHERE Type = @type OR Type = @other
+                ORDER BY PostedAtUtc DESC, rowid DESC
                 """;
             cmd.Parameters.AddWithValue("@type", (int)type);
+            cmd.Parameters.AddWithValue("@other", includeEvents ? -1 : (int)type);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
                 var text = reader.IsDBNull(0) ? "" : reader.GetString(0);
-                if (matches(text)) return text;
+                if (Platform == SocialPlatform.X && text.Contains('|'))
+                {
+                    foreach (var part in text.Split('|'))
+                        if (matches(part)) return part;
+                }
+                else if (matches(text)) return text;
             }
             return null;
         });

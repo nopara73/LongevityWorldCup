@@ -50,7 +50,7 @@ internal sealed record XInsight(string Topic, int Count, int Total, string Capti
         if (Math.Abs((decimal)Count * size - (decimal)n * Total) * 10 < (decimal)size * Total) return null;
         static string Share(int hits, int all) => FormattableString.Invariant($"{hits} of {all} athletes ({100d * hits / all:0}%)");
         var finding = Topic == "clocks"
-            ? $"On same-day tests, Pheno and Bortz were more than 5 years apart for {Share(Count, Total)}."
+            ? $"For {Share(Count, Total)}, Pheno and Bortz gave ages more than 5 years apart on the same day."
             : $"The median Crowd Age guess was at least 10 years too young for {Share(Count, Total)}.";
         return this with { Caption = $"{finding}\n\nLast time it was {Share(n, size)}." };
     }
@@ -58,18 +58,17 @@ internal sealed record XInsight(string Topic, int Count, int Total, string Capti
     internal static IEnumerable<XInsight> Facts(PublicLeaderboardSnapshot field)
     {
         // One pair per athlete. Same test date needn't mean same vial.
-        var gaps = field.Athletes.Select(a => a.Stats)
+        var pairs = field.Athletes.Select(a => a.Stats)
             .Where(s => s is { PhenoRankResult: { } p, BortzRankResult: { } b } && p.DateUtc == b.DateUtc)
-            .Select(s => s.BortzRankResult!.BiologicalAge - s.PhenoRankResult!.BiologicalAge)
-            .Where(double.IsFinite).Order().ToArray();
-        if (gaps.Length >= XPostPhaseDecider.EarlyUpperBoundExclusive)
+            .Select(s => (Pheno: s.PhenoRankResult!.BiologicalAge, Bortz: s.BortzRankResult!.BiologicalAge))
+            .Where(p => double.IsFinite(p.Bortz - p.Pheno)).ToArray();
+        if (pairs.Length >= XPostPhaseDecider.EarlyUpperBoundExclusive)
         {
-            var n = gaps.Count(g => Math.Abs(g) > 5);
-            var lead = gaps[0] < -5 && gaps[^1] > 5
-                ? FormattableString.Invariant($"Bortz came in {gaps[^1]:0.#} years higher than Pheno for one athlete and {-gaps[0]:0.#} lower for another.")
-                : FormattableString.Invariant($"The biggest gap between Pheno and Bortz was {gaps.Max(Math.Abs):0.#} years.");
+            var widest = pairs.MaxBy(p => Math.Abs(p.Bortz - p.Pheno));
+            var gaps = pairs.Select(p => Math.Abs(p.Bortz - p.Pheno)).OrderDescending().ToArray();
+            var n = gaps.Count(g => g > 5);
             yield return new("clocks", n, gaps.Length,
-                $"{lead}\n\nWe matched each athlete’s results by test date. The gap was over 5 years for {n} of {gaps.Length}.",
+                FormattableString.Invariant($"Pheno put one athlete at {widest.Pheno:0.#} years old. Bortz put them at {widest.Bortz:0.#} on the same day.\n\nOf the {gaps.Length} athletes with same-day results, {n} had a gap of more than 5 years."),
                 "https://longevityworldcup.com/league/pheno", new Differences(gaps));
         }
 

@@ -8,6 +8,21 @@ public sealed class FillerPostLogServiceTests
     private static readonly DateTime PostedAt = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public void XUsesOnlyTheLatestPublishedResultForEachLeagueAndDomain()
+    {
+        using var fixture = new LogFixture("X");
+        var log = fixture.CreateLog();
+        log.LogPost(PostedAt, FillerType.Top3Leaderboard, "league[mens] slugs[ben, jay, tom]");
+        log.LogSubjectPost(PostedAt.AddDays(1), "event[a]|league[ultimate] slugs[jay, ben]|league[mens] slugs[jay, ben]", "jay");
+        Assert.Equal("league[mens] slugs[jay, ben]", log.LastToken(FillerType.Top3Leaderboard, "league[mens]"));
+        log.LogPost(PostedAt.AddDays(2), FillerType.DomainTop, "domain[liver] winner[jay]|domain[immune] winner[jay]", "jay");
+        Assert.True(log.IsUnchangedFromLastForOption(FillerType.DomainTop, "domain[immune]", "domain[immune] winner[jay]"));
+        log.LogPost(PostedAt.AddDays(10), FillerType.DomainTop, "domain[immune] winner[ben]", "ben");
+        Assert.False(log.IsUnchangedFromLastForOption(FillerType.DomainTop, "domain[immune]", "domain[immune] winner[jay]"));
+        Assert.True(log.IsUnchangedFromLastForOption(FillerType.DomainTop, "domain[liver]", "domain[liver] winner[jay]"));
+    }
+
+    [Fact]
     public void XInsightsCompareTheFindingWithTheLastPublishedSampleForThatTopic()
     {
         using var fixture = new LogFixture("X");

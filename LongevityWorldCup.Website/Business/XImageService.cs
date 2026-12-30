@@ -123,7 +123,10 @@ public class XImageService
         if (leaders.Length == 2 && leaders[0].Metric("ultimate") is double first &&
             leaders[1].Metric("ultimate") is double second && first != second)
         {
-            while (digits < 5 && Math.Round(first, digits) == Math.Round(second, digits)) digits++;
+            // Keep the visible scores consistent with the margin in the caption.
+            while (digits < 5 && (Math.Round(first, digits) == Math.Round(second, digits) ||
+                   Math.Round(Math.Round(second, digits) - Math.Round(first, digits), 2) != Math.Round(second - first, 2)))
+                digits++;
         }
         for (var i = 0; i < leaders.Length; i++)
         {

@@ -66,6 +66,8 @@ internal static class FillerPostOptions
             _ => null
         };
         var comparison = platform == SocialPlatform.X ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (platform == SocialPlatform.X && type == FillerType.DomainTop)
+            return token => token.StartsWith(prefix!, comparison) || token.Contains("|" + prefix, comparison);
         return token => prefix is not null && token.StartsWith(prefix, comparison);
     }
 }

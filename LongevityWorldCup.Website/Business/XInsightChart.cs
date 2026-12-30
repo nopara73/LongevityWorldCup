@@ -29,7 +29,8 @@ internal sealed class XInsightChart(IImageProcessingContext ctx, SocialCardFonts
                 break;
             case XInsight.Differences gaps:
                 Text($"{fact.Total} ATHLETES", 1152, 40, 24, Muted, right: true);
-                DrawDifferences(gaps.Years, fact.Topic == "clocks");
+                if (fact.Topic == "clocks") DrawClockGaps(gaps.Years);
+                else DrawCrowdGaps(gaps.Years);
                 break;
         }
     }
@@ -76,13 +77,38 @@ internal sealed class XInsightChart(IImageProcessingContext ctx, SocialCardFonts
         Column(lists.Pheno, right, rightColors);
     }
 
-    private void DrawDifferences(double[] years, bool clocks)
+    private void DrawClockGaps(double[] gaps)
     {
-        Text(clocks ? "Bortz age − Pheno age" : "Crowd age − actual age", 48, 110, 46, Color.White);
+        Text("How far apart were Pheno and Bortz?", 48, 116, 47, Color.White);
+        Text("One bar per athlete", 48, 174, 29, Muted);
+        const float left = 176, width = 976, bottom = 605;
+        var step = width / gaps.Length;
+        var scale = (float)(355 / Math.Max(6, gaps[0]));
+        for (var i = 0; i < gaps.Length; i++)
+        {
+            var h = (float)gaps[i] * scale;
+            if (h > 0) ctx.Fill(gaps[i] > 5 ? Teal : Neutral,
+                new RectangularPolygon(left + (i + .08f) * step, bottom - h, .84f * step, h));
+        }
+        void Line(int years, Color color)
+        {
+            var y = bottom - years * scale;
+            ctx.DrawLine(color, 2, new PointF(left, y), new PointF(1152, y));
+            Text(years == 0 ? "0" : $"{years} years", left - 16, y, 29, color, right: true);
+        }
+        Line(0, Muted);
+        Line(5, Color.White);
+        if (gaps[0] > 5)
+            Text(FormattableString.Invariant($"{gaps[0]:0.#} years"), left, bottom - (float)gaps[0] * scale - 32, 32, Teal);
+    }
+
+    private void DrawCrowdGaps(double[] years)
+    {
+        Text("Crowd age − actual age", 48, 110, 46, Color.White);
         Text("YEARS", 1152, 117, 24, Muted, right: true);
 
         const float zero = 401, left = 118, width = 1034;
-        var range = Math.Max(clocks ? 10 : 15, years.Max(Math.Abs));
+        var range = Math.Max(15, years.Max(Math.Abs));
         float Offset(double value) => (float)(190 * value / range);
         void Line(int value)
         {
@@ -90,14 +116,9 @@ internal sealed class XInsightChart(IImageProcessingContext ctx, SocialCardFonts
             ctx.DrawLine(value == 0 ? Muted : Rule, 2, new PointF(left, y), new PointF(1152, y));
             Text(Signed(value), 100, y, 27, Muted, right: true);
         }
-        var cutoff = clocks ? 5 : 10;
-        if (Offset(cutoff) >= 33)
-        {
-            if (clocks) Line(5);
-            Line(-cutoff);
-        }
+        if (Offset(10) >= 33) Line(-10);
 
-        Color Bar(double g) => (clocks ? Math.Abs(g) > 5 : g <= -10) ? (g < 0 ? Teal : Gold) : Neutral;
+        static Color Bar(double g) => g <= -10 ? Teal : Neutral;
         var step = width / years.Length;
         for (var i = 0; i < years.Length; ++i)
         {
