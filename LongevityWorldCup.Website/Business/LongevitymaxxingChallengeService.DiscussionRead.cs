@@ -1,9 +1,11 @@
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace LongevityWorldCup.Website.Business;
 
 public sealed partial class LongevitymaxxingChallengeService
 {
+    private const int DiscussionReceiptLimit = 100;
     private static readonly string[] DiscussionNotificationTables =
         ["LongevitymaxxingDiscussionNotifications", "LongevitymaxxingDiscussionSystemPostNotifications"];
 
@@ -89,118 +91,196 @@ public sealed partial class LongevitymaxxingChallengeService
         return (reader.GetInt64(0), reader.GetInt64(1));
     }
 
-    private sealed record UnreadNotification(string Id, string ParticipantId, int Day, string? SystemPostId,
-        string? ReplyId, long Revision, long CreatedAt);
-
-    private static List<UnreadNotification> ReadDiscussionNotifications(SqliteConnection sqlite, string participantId,
-        long? snapshot = null, SqliteTransaction? transaction = null)
+    private sealed class ThreadUnreadActivity
     {
-        using var command = sqlite.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            SELECT n.Id AS NotificationId, n.PostParticipantId, n.PostChallengeDay, NULL, n.SourceReplyId, n.CreatedRevision AS Revision, n.CreatedAtUtc
+        public List<LongevitymaxxingDiscussionNotification> Notifications { get; } = [];
+        public long LatestUnreadAt { get; set; }
+        public long? UnreadAtSnapshot { get; set; }
+    }
+
+    // The current view seeks directly to unread rows in the recipient index.
+    private static readonly string CurrentNotificationsSql = NotificationQuery("n.ReadRevision IS NULL");
+    private static readonly string SnapshotNotificationsSql = NotificationQuery(
+        "(n.ReadRevision IS NULL OR (n.CreatedRevision <= @snapshot AND n.ReadRevision > @snapshot))");
+
+    private static string NotificationQuery(string unread)
+        => $"""
+            SELECT n.Id AS NotificationId, n.PostParticipantId, n.PostChallengeDay, NULL, n.SourceReplyId,
+                   n.CreatedRevision AS Revision, n.CreatedAtUtc, n.ReadRevision
             FROM LongevitymaxxingDiscussionNotifications n
             JOIN LongevitymaxxingParticipants p ON p.Id = n.PostParticipantId AND p.ConfirmedAtUtc IS NOT NULL
             LEFT JOIN LongevitymaxxingDiscussionReplies r ON r.Id = n.SourceReplyId
             WHERE n.RecipientParticipantId = @participant
-              AND (@snapshot IS NULL OR n.CreatedRevision <= @snapshot)
-              AND (n.ReadRevision IS NULL OR (@snapshot IS NOT NULL AND n.ReadRevision > @snapshot))
+              AND {unread}
+              AND (@allThreads OR (n.PostParticipantId = @post AND n.PostChallengeDay = @day))
               AND (n.SourceReplyId IS NULL OR (r.AdviceDeleted = 0 AND EXISTS
                   (SELECT 1 FROM LongevitymaxxingParticipants sourceAuthor WHERE sourceAuthor.Id = r.AuthorParticipantId AND sourceAuthor.ConfirmedAtUtc IS NOT NULL)))
             UNION ALL
-            SELECT n.Id, p.ParticipantId, 0, n.PostId, n.SourceReplyId, n.CreatedRevision, n.CreatedAtUtc
+            SELECT n.Id, p.ParticipantId, 0, n.PostId, n.SourceReplyId, n.CreatedRevision, n.CreatedAtUtc, n.ReadRevision
             FROM LongevitymaxxingDiscussionSystemPostNotifications n
             JOIN LongevitymaxxingDiscussionSystemPosts p ON p.Id = n.PostId
             JOIN LongevitymaxxingParticipants author ON author.Id = p.ParticipantId AND author.ConfirmedAtUtc IS NOT NULL
             JOIN LongevitymaxxingDiscussionSystemPostReplies r ON r.Id = n.SourceReplyId
             JOIN LongevitymaxxingParticipants sourceAuthor ON sourceAuthor.Id = r.AuthorParticipantId AND sourceAuthor.ConfirmedAtUtc IS NOT NULL
             WHERE n.RecipientParticipantId = @participant
-              AND (@snapshot IS NULL OR n.CreatedRevision <= @snapshot)
-              AND (n.ReadRevision IS NULL OR (@snapshot IS NOT NULL AND n.ReadRevision > @snapshot))
+              AND {unread}
+              AND (@allThreads OR n.PostId = @systemPost)
             ORDER BY Revision, NotificationId;
             """;
+
+    private static SqliteCommand CreateDiscussionNotificationQuery(SqliteConnection sqlite, string participantId,
+        long? snapshot = null, SqliteTransaction? transaction = null, LongevitymaxxingDiscussionThreadKey? thread = null)
+    {
+        var command = sqlite.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = snapshot is null ? CurrentNotificationsSql : SnapshotNotificationsSql;
         Add(command, "@participant", participantId);
-        Add(command, "@snapshot", snapshot);
-        var notifications = new List<UnreadNotification>();
+        if (snapshot is not null) Add(command, "@snapshot", snapshot);
+        Add(command, "@allThreads", thread is null);
+        Add(command, "@post", thread?.ParticipantId);
+        Add(command, "@day", thread?.ChallengeDay);
+        Add(command, "@systemPost", thread?.SystemPostId);
+        return command;
+    }
+
+    private static LongevitymaxxingDiscussionThreadKey NotificationThread(SqliteDataReader reader)
+        => new(reader.GetString(1), reader.GetInt32(2), reader.IsDBNull(3) ? null : reader.GetString(3));
+
+    private static Dictionary<LongevitymaxxingDiscussionThreadKey, ThreadUnreadActivity> ReadDiscussionNotifications(
+        SqliteConnection sqlite, string participantId, long? snapshot = null,
+        SqliteTransaction? transaction = null, LongevitymaxxingDiscussionThreadKey? thread = null)
+    {
+        using var command = CreateDiscussionNotificationQuery(sqlite, participantId, snapshot, transaction, thread);
+        var byThread = new Dictionary<LongevitymaxxingDiscussionThreadKey, ThreadUnreadActivity>();
         using var reader = command.ExecuteReader();
-        while (reader.Read()) notifications.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2),
-            reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4),
-            reader.GetInt64(5), ParseDateTimeOffset(reader.GetString(6), DateTimeOffset.UnixEpoch).ToUnixTimeMilliseconds()));
-        return notifications;
+        while (reader.Read())
+        {
+            var key = NotificationThread(reader);
+            if (!byThread.TryGetValue(key, out var activity))
+            {
+                activity = new ThreadUnreadActivity();
+                byThread.Add(key, activity);
+            }
+
+            // Older pages keep their original ranking. Only currently unread rows
+            // contribute to the markers and receipts shown on the page.
+            var revision = reader.GetInt64(5);
+            var createdAt = ParseDateTimeOffset(reader.GetString(6), DateTimeOffset.UnixEpoch).ToUnixTimeMilliseconds();
+            if ((snapshot is null || revision <= snapshot) &&
+                (activity.UnreadAtSnapshot is null || createdAt > activity.UnreadAtSnapshot))
+                activity.UnreadAtSnapshot = createdAt;
+            if (!reader.IsDBNull(7)) continue;
+
+            if (activity.Notifications.Count == 0 || createdAt > activity.LatestUnreadAt)
+                activity.LatestUnreadAt = createdAt;
+            activity.Notifications.Add(new(reader.GetString(0), reader.IsDBNull(4) ? null : reader.GetString(4), revision));
+        }
+        return byThread;
     }
 
     private static LongevitymaxxingDiscussionThreadKey ThreadKey(LongevitymaxxingDiscussionThread thread)
         => thread.Note is { } note ? new(note.ParticipantId, note.ChallengeDay) : new(thread.SystemPost!.ParticipantId, 0, thread.SystemPost.Id);
 
-    private static LongevitymaxxingDiscussionThreadKey ThreadKey(UnreadNotification notification)
-        => new(notification.ParticipantId, notification.Day, notification.SystemPostId);
-
-    private static Dictionary<LongevitymaxxingDiscussionThreadKey, long> UnreadPositions(List<UnreadNotification> notifications)
-        => notifications.GroupBy(ThreadKey).ToDictionary(group => group.Key, group => group.Max(item => item.CreatedAt));
-
     private static LongevitymaxxingDiscussionReadContext BuildDiscussionReadContext(SqliteConnection sqlite, string participantId,
         IReadOnlyList<LongevitymaxxingDiscussionThread> threads, SqliteTransaction? transaction = null,
         IReadOnlyList<LongevitymaxxingDiscussionReply>? revealedReplies = null)
     {
-        var byThread = ReadDiscussionNotifications(sqlite, participantId, transaction: transaction).GroupBy(ThreadKey)
-            .ToDictionary(group => group.Key, group => group.ToList());
+        var target = threads.Count == 1 ? ThreadKey(threads[0]) : null;
+        var unread = ReadDiscussionNotifications(sqlite, participantId, transaction: transaction, thread: target);
+        return DescribeUnread(threads, unread, DiscussionVersions(sqlite, transaction).Activity, revealedReplies);
+    }
+
+    private static LongevitymaxxingDiscussionReadContext DescribeUnread(
+        IReadOnlyList<LongevitymaxxingDiscussionThread> threads,
+        IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, ThreadUnreadActivity> byThread, long revision,
+        IReadOnlyList<LongevitymaxxingDiscussionReply>? revealedReplies = null)
+    {
         var summaries = threads.Select(thread => {
             var key = ThreadKey(thread);
-            var rows = byThread.GetValueOrDefault(key) ?? [];
-            var firstUnreadReplyId = rows.FirstOrDefault(row => row.ReplyId is not null)?.ReplyId;
-            var displayedReplyIds = (thread.Note?.Replies ?? thread.SystemPost!.Replies)
-                .Concat(thread.Note?.Advice?.Replies ?? [])
-                .Concat(revealedReplies ?? [])
-                .Select(reply => reply.Id).ToHashSet(StringComparer.Ordinal);
+            if (!byThread.TryGetValue(key, out var activity) || activity.Notifications.Count == 0)
+                return new LongevitymaxxingDiscussionUnreadThread(key.ParticipantId, key.ChallengeDay, key.SystemPostId,
+                    0, null, false, 0, []);
+
+            var rows = activity.Notifications;
+            var firstUnreadReplyId = rows.FirstOrDefault(row => row.SourceReplyId is not null)?.SourceReplyId;
+            // Keep the oldest batch plus the opening and all visible or paged replies.
+            var included = rows;
+            if (rows.Count > DiscussionReceiptLimit)
+            {
+                var displayedReplyIds = (thread.Note?.Replies ?? thread.SystemPost!.Replies)
+                    .Concat(thread.Note?.Advice?.Replies ?? [])
+                    .Concat(revealedReplies ?? [])
+                    .Select(reply => reply.Id).ToHashSet(StringComparer.Ordinal);
+                included = rows.Where((row, index) => index < DiscussionReceiptLimit ||
+                    row.SourceReplyId is null || displayedReplyIds.Contains(row.SourceReplyId)).ToList();
+            }
             return new LongevitymaxxingDiscussionUnreadThread(key.ParticipantId, key.ChallengeDay, key.SystemPostId,
-                rows.Select(row => row.ReplyId ?? "opening").Distinct(StringComparer.Ordinal).Count(),
-                firstUnreadReplyId, rows.Any(row => row.ReplyId is null),
-                rows.Count == 0 ? 0 : rows.Max(row => row.CreatedAt),
-                // Bound hidden history while retaining the opening and every rendered or paged reply.
-                // Receipts still name exact observed IDs and are written in batches of at most 100.
-                rows.Take(100).Concat(rows.Where(row => row.ReplyId is null || displayedReplyIds.Contains(row.ReplyId)))
-                    .DistinctBy(row => row.Id)
-                    .Select(row => new LongevitymaxxingDiscussionNotification(row.Id, row.ReplyId, row.Revision)).ToList());
+                rows.Select(row => row.SourceReplyId).Distinct(StringComparer.Ordinal).Count(),
+                firstUnreadReplyId, rows.Any(row => row.SourceReplyId is null), activity.LatestUnreadAt, included);
         }).ToList();
-        return new(DiscussionVersions(sqlite, transaction).Activity, summaries);
+        return new(revision, summaries);
     }
 
     public LongevitymaxxingDiscussionReadResult MarkDiscussionRead(LongevitymaxxingDiscussionReadRequest request)
         => _db.Run(sqlite => {
             var participantId = RequireParticipantId(sqlite, request.AccessToken);
-            if (request.ObservedRevision < 0 || request.NotificationIds is null || request.NotificationIds.Count > 100 ||
+            if (request.ObservedRevision < 0 || request.NotificationIds is null || request.NotificationIds.Count > DiscussionReceiptLimit ||
                 request.NotificationIds.Any(id => !Guid.TryParseExact(id, "N", out _)))
                 throw new InvalidOperationException("That read receipt is invalid.");
             var thread = GetDiscussionThreadCore(request.PostParticipantId, request.ChallengeDay, request.SystemPostId, false);
             using var transaction = sqlite.BeginTransaction();
-            var systemPost = thread.SystemPost;
             var key = ThreadKey(thread);
+            var table = key.SystemPostId is null ? DiscussionNotificationTables[0] : DiscussionNotificationTables[1];
+            var target = key.SystemPostId is null ? "n.PostParticipantId = @post AND n.PostChallengeDay = @day" : "n.PostId = @post";
             var acknowledged = new List<string>();
-            var revision = DiscussionVersions(sqlite, transaction).Activity;
-            foreach (var table in DiscussionNotificationTables)
+            var unread = new List<string>();
+            using var command = sqlite.CreateCommand();
+            command.Transaction = transaction;
+
+            // Replays still acknowledge the original IDs, in request order. Only
+            // previously unread notifications consume new activity revisions.
+            // CROSS JOIN keeps SQLite looking up each requested ID by primary key.
+            command.CommandText = $"""
+                SELECT n.Id, n.ReadRevision FROM json_each(@ids) AS item
+                CROSS JOIN {table} AS n ON n.Id = item.value
+                WHERE n.RecipientParticipantId = @participant AND n.CreatedRevision <= @observed AND {target}
+                ORDER BY item.key;
+                """;
+            Add(command, "@ids", JsonSerializer.Serialize(request.NotificationIds.Distinct(StringComparer.Ordinal)));
+            Add(command, "@participant", participantId);
+            Add(command, "@observed", request.ObservedRevision);
+            Add(command, "@post", key.SystemPostId ?? key.ParticipantId);
+            Add(command, "@day", key.ChallengeDay);
+            using (var reader = command.ExecuteReader())
             {
-                if ((systemPost is null) != (table == DiscussionNotificationTables[0])) continue;
-                foreach (var id in request.NotificationIds.Distinct(StringComparer.Ordinal))
+                while (reader.Read())
                 {
-                    using var command = sqlite.CreateCommand();
-                    command.Transaction = transaction;
-                    command.CommandText = $"""
-                        SELECT ReadRevision FROM {table} WHERE Id = @id AND RecipientParticipantId = @participant
-                          AND CreatedRevision <= @observed AND {(systemPost is null ? "PostParticipantId = @post AND PostChallengeDay = @day" : "PostId = @post")};
-                        """;
-                    Add(command, "@id", id); Add(command, "@participant", participantId); Add(command, "@observed", request.ObservedRevision);
-                    Add(command, "@post", systemPost?.Id ?? key.ParticipantId); Add(command, "@day", key.ChallengeDay);
-                    var read = command.ExecuteScalar();
-                    if (read is null) continue;
+                    var id = reader.GetString(0);
                     acknowledged.Add(id);
-                    if (read is not DBNull) continue;
-                    command.CommandText = "UPDATE LongevitymaxxingDiscussionVersions SET ActivityRevision = ActivityRevision + 1 WHERE Id = 1 RETURNING ActivityRevision;";
-                    revision = Convert.ToInt64(command.ExecuteScalar());
-                    command.CommandText = $"UPDATE {table} SET ReadRevision = @revision WHERE Id = @id;";
-                    Add(command, "@revision", revision);
-                    command.ExecuteNonQuery();
+                    if (reader.IsDBNull(1)) unread.Add(id);
                 }
             }
+            if (unread.Count > 0)
+            {
+                command.Parameters.Clear();
+                command.CommandText = """
+                    UPDATE LongevitymaxxingDiscussionVersions SET ActivityRevision = ActivityRevision + @count
+                    WHERE Id = 1 RETURNING ActivityRevision;
+                    """;
+                Add(command, "@count", unread.Count);
+                var last = Convert.ToInt64(command.ExecuteScalar());
+
+                command.Parameters.Clear();
+                command.CommandText = $"""
+                    UPDATE {table} AS n SET ReadRevision = @first + item.key
+                    FROM json_each(@unread) AS item
+                    WHERE n.Id = item.value AND n.ReadRevision IS NULL;
+                    """;
+                Add(command, "@first", last - unread.Count + 1);
+                Add(command, "@unread", JsonSerializer.Serialize(unread));
+                command.ExecuteNonQuery();
+            }
+
             var context = BuildDiscussionReadContext(sqlite, participantId, [thread], transaction);
             transaction.Commit();
             return new LongevitymaxxingDiscussionReadResult(acknowledged, context);
