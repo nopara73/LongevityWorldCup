@@ -111,15 +111,14 @@ public sealed class SiteStatisticsTrackingBrowserTests(
         await page.Locator("#name").FillAsync("Private Fixture Name");
         await started;
         await page.Locator("#name").FillAsync("Private Fixture Name Again");
+        var failure = page.WaitForResponseAsync(r => r.Url.EndsWith("/api/site-statistics/event", StringComparison.Ordinal) &&
+            r.Request.PostData?.Contains("\"eventName\":\"api_request_failed\"", StringComparison.Ordinal) == true);
         var response = await page.EvaluateAsync<int>("async () => (await fetch('/api/application/application', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'})).status");
         Assert.Equal(400, response);
-        // Flush all pending client events deterministically with a marker and the dashboard read.
-        var marker = page.WaitForResponseAsync(r => r.Url.EndsWith("/api/site-statistics/event", StringComparison.Ordinal) && (r.Request.PostData?.Contains("journey_finished", StringComparison.Ordinal) ?? false));
-        await page.EvaluateAsync("window.LwcSiteStats.track('journey_finished')");
-        await marker;
+        await failure;
         var statistics = App.Services.GetRequiredService<SiteStatisticsService>();
         var report = await statistics.GetDashboardAsync(new() { Source = "ai:chatgpt", Range = "7d" });
-        var end = Assert.Single(report.Events, e => e.EventName == "journey_finished");
+        var end = Assert.Single(report.Events, e => e.EventName == "api_request_failed" && e.Component == "application");
         var events = report.Events.Where(e => e.SessionHash == end.SessionHash).ToArray();
         Assert.Single(events, e => e.EventName == "calculator_used");
         Assert.Single(events, e => e.EventName == "application_started");
@@ -163,6 +162,8 @@ public sealed class SiteStatisticsTrackingBrowserTests(
             session = await route.Request.HeaderValueAsync("X-LWC-Stats-Session");
             await route.FulfillAsync(new() { Status = 204 });
         });
+        var recorded = page.WaitForRequestAsync(request => request.Url.EndsWith("/api/site-statistics/event", StringComparison.Ordinal)
+            && request.PostData?.Contains("\"eventName\":\"onboarding_entry_viewed\"", StringComparison.Ordinal) == true);
         await page.GotoAsync("/join?utm_source=claude");
         await page.WaitForFunctionAsync("() => !!window.LwcSiteStats");
         await page.EvaluateAsync("async () => { await fetch('/api/first-touch-probe'); }");
@@ -176,9 +177,6 @@ public sealed class SiteStatisticsTrackingBrowserTests(
         Assert.Equal(expectedRoute, header.RootElement.GetProperty("landingRoute").GetString());
         Assert.Equal(expectedSource, header.RootElement.GetProperty("firstUtmSource").GetString());
 
-        var recorded = page.WaitForRequestAsync(request => request.Url.EndsWith("/api/site-statistics/event", StringComparison.Ordinal)
-            && request.PostData?.Contains("\"eventName\":\"restored_visit\"", StringComparison.Ordinal) == true);
-        await page.EvaluateAsync("window.LwcSiteStats.track('restored_visit')");
         var body = (await recorded).PostData!;
         Assert.DoesNotContain("privacyprobe", body);
         using var payload = JsonDocument.Parse(body);
@@ -208,17 +206,12 @@ public sealed class SiteStatisticsTrackingBrowserTests(
             submissionSession.TrySetResult(await route.Request.HeaderValueAsync("X-LWC-Stats-Session"));
             await route.FulfillAsync(new() { Status = 200, ContentType = "application/json", Body = "{}" });
         });
-        await page.GotoAsync("/join?utm_source=newsletter&UTM_SOURCE=ignored&utm_campaign=storage-fallback");
         var recorded = page.WaitForResponseAsync(response =>
             response.Url.EndsWith("/api/site-statistics/event", StringComparison.Ordinal) &&
-            (response.Request.PostData?.Contains("\"eventName\":\"acquisition_test\"", StringComparison.Ordinal) ?? false) &&
+            (response.Request.PostData?.Contains("\"eventName\":\"onboarding_entry_viewed\"", StringComparison.Ordinal) ?? false) &&
             response.Ok);
-        await page.EvaluateAsync("""
-            async () => {
-                await fetch("/api/application/application", { method: "POST" });
-                window.LwcSiteStats.track("acquisition_test");
-            }
-            """);
+        await page.GotoAsync("/join?utm_source=newsletter&UTM_SOURCE=ignored&utm_campaign=storage-fallback");
+        await page.EvaluateAsync("async () => { await fetch('/api/application/application', { method: 'POST' }); }");
         var response = await recorded;
         using var payload = JsonDocument.Parse(response.Request.PostData!);
         Assert.Equal(await submissionSession.Task, payload.RootElement.GetProperty("sessionId").GetString());

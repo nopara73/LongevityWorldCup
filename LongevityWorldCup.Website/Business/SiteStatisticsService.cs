@@ -24,6 +24,37 @@ public sealed partial class SiteStatisticsService : IHostedService
     private const int FlushBatchSize = 250;
     private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(1);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    // Only events sent to our endpoint by site-statistics-tracking, bioage-rank-preview and proof-helpers.
+    // Application and Challenge receipts sent to Google Analytics are recorded locally by the server.
+    private static readonly HashSet<string> ClientEventNames = new(StringComparer.Ordinal)
+    {
+        "site_page_viewed", "homepage_highlight_viewed", "homepage_highlight_clicked",
+        "event_viewed", "event_link_clicked", "athlete_profile_viewed", "league_viewed",
+        "client_error_observed", "api_request_failed",
+
+        "onboarding_entry_viewed", "onboarding_page_viewed", "onboarding_clock_selected",
+        "onboarding_challenge_selected", "onboarding_biomarker_requirements_opened",
+        "calculator_form_visible", "calculator_used", "calculator_started",
+        "calculator_field_touched", "calculator_field_completed", "calculator_required_progress_changed",
+        "calculator_all_required_fields_completed", "calculator_validation_failed",
+        "calculator_result_generated", "calculator_continue_clicked",
+        "rank_preview_requested", "rank_preview_rendered", "rank_preview_failed",
+
+        "biomarker_handoff_stored", "biomarker_handoff_found", "payment_offer_stored",
+        "proof_flow_opened", "proof_flow_missing_handoff", "profile_picture_started",
+        "proof_upload_clicked", "proof_camera_clicked", "proof_files_selected", "proof_file_rejected",
+        "application_started", "application_stage_reached", "application_submit_clicked",
+        "application_review_opened", "application_review_context_found", "application_review_context_missing",
+        "payment_status_checked", "payment_status_failed",
+
+        "challenge_page_viewed", "challenge_public_state_loaded", "challenge_confirmation_link_opened",
+        "challenge_participant_page_opened", "challenge_participant_state_loaded", "challenge_participant_state_failed",
+        "challenge_stop_email_clicked", "challenge_signup_started", "challenge_username_completed",
+        "challenge_email_validation_failed", "challenge_signup_validation_failed", "challenge_identity_selected",
+        "challenge_athlete_search_started", "challenge_athlete_search_result_selected",
+        "challenge_timezone_picker_opened", "challenge_timezone_searched", "challenge_timezone_selected",
+        "challenge_signup_submitted", "challenge_practice_checkin_started", "challenge_scored_checkin_started"
+    };
     private static readonly HashSet<string> InternalReferrerDomains = new(StringComparer.OrdinalIgnoreCase)
     {
         "longevityworldcup.com",
@@ -104,9 +135,8 @@ public sealed partial class SiteStatisticsService : IHostedService
 
     public Task RecordClientEventAsync(SiteStatisticsEventRequest? request, HttpContext context, CancellationToken ct = default)
     {
-        if (request is null || SafeToken(request.EventName, MaxEventNameLength) is not { Length: > 0 } name ||
-            name.StartsWith("leop_", StringComparison.OrdinalIgnoreCase) ||
-            name.ToLowerInvariant() is "application_submit_succeeded" or "application_submit_accepted")
+        // Match the raw name before sanitization can trim or strip it into an allowed name.
+        if (request?.EventName is not { Length: <= MaxEventNameLength } name || !ClientEventNames.Contains(name))
             return Task.CompletedTask;
 
         return RecordEventAsync(request, context, actorId: null, ct);

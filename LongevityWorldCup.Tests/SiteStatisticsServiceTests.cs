@@ -268,7 +268,7 @@ public sealed class SiteStatisticsServiceTests
         var fields = Enumerable.Range(0, 16).ToDictionary(i => $"section{i}", _ => value);
         await service.RecordClientEventAsync(new SiteStatisticsEventRequest
         {
-            EventName = "sections_viewed",
+            EventName = "site_page_viewed",
             Metadata = fields.ToDictionary(pair => pair.Key, pair => JsonSerializer.SerializeToElement(pair.Value))
         }, new DefaultHttpContext());
 
@@ -363,13 +363,13 @@ public sealed class SiteStatisticsServiceTests
 
         var request = new SiteStatisticsEventRequest
         {
-            EventName = "challenge_signup_succeeded",
+            EventName = "challenge_signup_submitted",
             SessionId = "raw-session-id",
             Flow = "challenge",
             Route = "/longevitymaxxing?token=secret-access-token&confirm=secret-confirm&campaign=abc",
             Component = "signup",
             Step = "submit",
-            Outcome = "succeeded",
+            Outcome = "submitted",
             ErrorCode = "private-token-error",
             DeviceClass = "desktop",
             BrowserFamily = "Chrome",
@@ -386,7 +386,6 @@ public sealed class SiteStatisticsServiceTests
         };
 
         await service.RecordClientEventAsync(request, context);
-        await service.RecordClientEventAsync(new SiteStatisticsEventRequest { EventName = " LeOp_probe" }, context);
 
         var dashboard = await service.GetDashboardAsync(new SiteStatisticsDashboardQuery { Range = "30d" });
         var json = JsonSerializer.Serialize(dashboard);
@@ -405,6 +404,55 @@ public sealed class SiteStatisticsServiceTests
         Assert.Equal("/longevitymaxxing?campaign=redacted", ev.Route);
         Assert.Equal("30_39", ev.Metadata["resultBucket"]);
         Assert.Equal("participant", ev.Metadata["identityMode"]);
+    }
+
+    [Fact]
+    public async Task EventEndpoint_AcceptsOnlyExactBrowserNamesBeforeRecordingEventsOrSessions()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var statistics = factory.Services.GetRequiredService<SiteStatisticsService>();
+        async Task Post(string? name, string sessionId)
+        {
+            using var response = await client.PostAsJsonAsync("/api/site-statistics/event", new { eventName = name, sessionId });
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        }
+
+        string?[] rejected =
+        [
+            null, "", " LeOp_probe", "invented", "calculator_invented", "site_page_viewed_extra",
+            "SITE_PAGE_VIEWED", " site_page_viewed", "site_page_viewed!", "site_page_viewed".PadRight(100, '!'),
+            "application_submit_accepted", "application_submit_succeeded", "application_submit_failed",
+            "proof_processing_succeeded", "proof_processing_failed", "payment_unavailable", "checkout_redirect_started",
+            "challenge_signup_succeeded", "challenge_signup_failed", "challenge_checkin_failed",
+            "challenge_practice_checkin_submitted", "challenge_scored_checkin_submitted",
+            "challenge_practice_checkin_failed", "challenge_scored_checkin_failed"
+        ];
+        foreach (var name in rejected)
+            await Post(name, "rejected");
+
+        // A dashboard read flushes the queue. Even a session without an event would affect attribution.
+        Assert.Empty((await statistics.GetDashboardAsync(new())).Events);
+        factory.Services.GetRequiredService<DatabaseManager>().Run(sqlite =>
+        {
+            using var command = sqlite.CreateCommand();
+            command.CommandText = "SELECT (SELECT COUNT(*) FROM SiteStatisticEvents) + (SELECT COUNT(*) FROM SiteStatisticSessions)";
+            Assert.Equal(0L, command.ExecuteScalar());
+        });
+
+        string[] accepted =
+        [
+            "site_page_viewed", "calculator_result_generated", "proof_file_rejected", "rank_preview_failed",
+            "challenge_signup_submitted", "challenge_practice_checkin_started", "challenge_scored_checkin_started",
+            "challenge_participant_state_failed", "payment_status_failed", "api_request_failed"
+        ];
+        foreach (var name in accepted)
+            await Post(name, "browser");
+        await statistics.RecordServerEventAsync("challenge_signup_succeeded", sessionId: "browser");
+
+        var dashboard = await statistics.GetDashboardAsync(new());
+        Assert.Equal(accepted.Append("challenge_signup_succeeded").Order(), dashboard.Events.Select(e => e.EventName).Order());
+        Assert.Equal(1, dashboard.TrafficSummary.Outcomes.ChallengeSignups);
     }
 
     [Fact]

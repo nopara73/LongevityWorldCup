@@ -499,7 +499,9 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     {
         using var client = new HttpClient { BaseAddress = App.BaseAddress };
         await PostEventAsync(client, "calculator_started", "pheno", "calculator-session", "/pheno-age", "calculator", "started");
-        await PostEventAsync(client, "challenge_signup_succeeded", "challenge", "other-session", "/longevitymaxxing", "signup", "succeeded");
+        await App.Services.GetRequiredService<SiteStatisticsService>().RecordServerEventAsync(
+            "challenge_signup_succeeded", sessionId: "other-session", flow: "challenge",
+            route: "/longevitymaxxing", component: "signup", outcome: "succeeded");
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
@@ -956,7 +958,7 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         Assert.DoesNotContain("biomarkers", stageRequest.PostData ?? string.Empty, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task SeedEventsAsync(HttpClient client)
+    private async Task SeedEventsAsync(HttpClient client)
     {
         await PostEventAsync(client, "onboarding_page_viewed", "pheno", "raw-browser-session", "/pheno-age?token=private-token", "calculator", "viewed");
         await PostEventAsync(client, "onboarding_entry_viewed", "onboarding", "raw-browser-session", "/join", "join_game", "viewed");
@@ -991,17 +993,17 @@ public sealed class SiteStatisticsDashboardBrowserTests(
             await PostEventAsync(client, "calculator_result_generated", "pheno", session, "/pheno-age", "calculator", "succeeded");
         }
         await PostEventAsync(client, "challenge_page_viewed", "challenge", "challenge-session", "/longevitymaxxing", "challenge", "viewed");
-        await PostEventAsync(client, "challenge_signup_succeeded", "challenge", "challenge-session", "/longevitymaxxing?token=private-token", "signup", "succeeded",
-            new Dictionary<string, JsonElement>
+        var statistics = App.Services.GetRequiredService<SiteStatisticsService>();
+        await statistics.RecordServerEventAsync("challenge_signup_succeeded", sessionId: "challenge-session",
+            flow: "challenge", route: "/longevitymaxxing?token=private-token", component: "signup", outcome: "succeeded",
+            metadata: new Dictionary<string, object?>
             {
-                ["email"] = JsonSerializer.SerializeToElement("athlete@example.test"),
-                ["identityMode"] = JsonSerializer.SerializeToElement("new_participant")
+                ["email"] = "athlete@example.test",
+                ["identityMode"] = "new_participant"
             });
-        await PostEventAsync(client, "challenge_practice_checkin_submitted", "challenge", "challenge-session", "/longevitymaxxing", "checkin", "succeeded",
-            new Dictionary<string, JsonElement>
-            {
-                ["checkInKind"] = JsonSerializer.SerializeToElement("practice")
-            });
+        await statistics.RecordServerEventAsync("challenge_practice_checkin_submitted", sessionId: "challenge-session",
+            flow: "challenge", route: "/longevitymaxxing", component: "checkin", outcome: "succeeded",
+            metadata: new Dictionary<string, object?> { ["checkInKind"] = "practice" });
         await PostEventAsync(
             client,
             "client_error_observed",
