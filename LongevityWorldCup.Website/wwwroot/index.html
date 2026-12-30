@@ -132,7 +132,7 @@ if (matchMedia('(any-pointer: coarse)').matches) {
     }
     main.dataset.homepageVisitLayout = layout;
     if (layout === 'repeat') {
-        // On narrow screens Highlights and Swag stack above the standings.
+        // Give returning visitors a direct route past Highlights and Swag.
         const shortcut = document.getElementById('homepage-standings-shortcut');
         for (const group of document.querySelectorAll('.site-header-actions, .site-sticky-actions')) {
             group.prepend(shortcut.content.cloneNode(true));
