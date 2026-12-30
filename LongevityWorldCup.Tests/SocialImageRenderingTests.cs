@@ -75,7 +75,7 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
         using var published = await images.RenderToStreamAsync($"{title}\n\n{content}", directory.NameForX);
         Assert.NotNull(published);
 
-        using var client = factory.CreateClient();
+        using var client = factory.CreateOperatorClient();
         using var response = await client.PostAsJsonAsync("/api/custom-event-preview/image", new { title, content, platform = "x" });
         response.EnsureSuccessStatusCode();
         Assert.Equal(published.ToArray(), await response.Content.ReadAsByteArrayAsync());
@@ -246,7 +246,7 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
         Assert.Equal(leader.Stats.BortzRankResult ?? leader.Stats.PhenoRankResult, card.Featured.Result);
         Assert.Equal(leader.IsPro ? "Bortz" : "Pheno", card.Featured.Clock);
 
-        using var client = sharedFactory.CreateClient();
+        using var client = sharedFactory.CreateOperatorClient();
         using var response = await client.PostAsJsonAsync("/api/custom-event-preview/image",
             new { platform = "instagram", instagramResultSlug = leader.Row.RouteSlug });
         response.EnsureSuccessStatusCode();
@@ -266,7 +266,7 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     [Fact]
     public async Task InstagramPreview_UsesThePortraitRendererWithoutPublishingAnEvent()
     {
-        using var client = sharedFactory.CreateClient();
+        using var client = sharedFactory.CreateOperatorClient();
         using var response = await client.PostAsJsonAsync("/api/custom-event-preview/image", new
         {
             title = "LWC is now on [Mastodon](https://mastodon.social/@longevityworldcup)", content = "", platform = "instagram"

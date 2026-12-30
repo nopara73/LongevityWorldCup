@@ -59,6 +59,7 @@ namespace LongevityWorldCup.Website
 
             // Add services to the container.
             builder.Services.AddControllersWithViews();
+            builder.Services.AddInternalTools();
             builder.AddWorldCupPlugin();
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddSwaggerGen(options =>
@@ -444,6 +445,7 @@ namespace LongevityWorldCup.Website
             // Keep limiter rejections outside status-code re-execution so a
             // deliberate 429 cannot be transformed into the static 404 flow.
             app.UseMiddleware<SecurityEvents>();
+            app.UseInternalTools();
             app.UseMiddleware<SubmissionLimits>();
             app.UseRateLimiter();
             app.UseWorldCupPlugin();

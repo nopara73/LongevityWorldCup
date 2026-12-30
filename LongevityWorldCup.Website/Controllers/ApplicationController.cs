@@ -105,6 +105,7 @@ namespace LongevityWorldCup.Website.Controllers
         [RequestTimeout(PublicRequestTimeoutPolicies.ApplicationSubmission)]
         public async Task<IActionResult> Application([FromBody] ApplicantData applicantData, CancellationToken ct)
         {
+            Response.Headers.CacheControl = "no-store";
             var startedAt = Stopwatch.GetTimestamp();
             var submissionKind = "unknown";
             bool? paymentRequiredForStats = null;
@@ -1335,10 +1336,16 @@ namespace LongevityWorldCup.Website.Controllers
         [EnableRateLimiting(PublicWorkLimits.Status)]
         public async Task<IActionResult> PaymentStatus([FromBody] PaymentStatusRequest request, CancellationToken ct)
         {
+            Response.Headers.CacheControl = "no-store";
             if (request == null || string.IsNullOrWhiteSpace(request.InvoiceId))
             {
                 return BadRequest("invoiceId is required.");
             }
+
+            var invoiceId = request.InvoiceId.Trim();
+            if (invoiceId.Length > 128 || request.SubmissionId?.Length > 80 ||
+                !_applicationPayments.MatchesCheckout(invoiceId, request.SubmissionId?.Trim()))
+                return Unauthorized();
 
             Config config;
             try
@@ -1353,7 +1360,7 @@ namespace LongevityWorldCup.Website.Controllers
 
             using var dependencyTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             dependencyTimeout.CancelAfter(PublicRequestTimeoutPolicies.ApplicationExternalDependencyTimeout);
-            var invoiceResult = await _btcpayInvoices.GetInvoiceAsync(config, request.InvoiceId.Trim(), dependencyTimeout.Token);
+            var invoiceResult = await _btcpayInvoices.GetInvoiceAsync(config, invoiceId, dependencyTimeout.Token);
             if (!invoiceResult.Success)
             {
                 return Ok(new
@@ -1362,17 +1369,17 @@ namespace LongevityWorldCup.Website.Controllers
                     isPaid = false,
                     notificationSent = false,
                     alreadyNotified = false,
-                    error = invoiceResult.Error
+                    error = "Payment status unavailable."
                 });
             }
 
-            await TryUpdateDiscountSignupPaymentStatusAsync(request.InvoiceId.Trim(), invoiceResult, ct);
+            await TryUpdateDiscountSignupPaymentStatusAsync(invoiceId, invoiceResult, ct);
 
             // Browser callbacks only report status. The durable worker owns all notifications,
             // including when the applicant never comes back. Client-supplied names/emails cannot
             // enqueue historical invoices or alter the notification identity.
-            var alreadyNotified = _applicationPayments.HasSentNotification(request.InvoiceId.Trim())
-                || await ApplicationPaymentStore.WasLegacyNotificationSentAsync(_environment.ContentRootPath, request.InvoiceId.Trim(), ct);
+            var alreadyNotified = _applicationPayments.HasSentNotification(invoiceId)
+                || await ApplicationPaymentStore.WasLegacyNotificationSentAsync(_environment.ContentRootPath, invoiceId, ct);
 
             return Ok(new
             {
@@ -2218,6 +2225,7 @@ namespace LongevityWorldCup.Website.Controllers
     public sealed class PaymentStatusRequest
     {
         public string? InvoiceId { get; set; }
+        public string? SubmissionId { get; set; }
         public string? ApplicantName { get; set; }
         public string? AccountEmail { get; set; }
         public string? SubmissionType { get; set; }

@@ -4,6 +4,7 @@ using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 using Xunit;
@@ -406,10 +407,54 @@ public sealed class SiteStatisticsServiceTests
     }
 
     [Fact]
+    public async Task OnlyOperatorsCanReadIndividualEventsOrUseDesignerPreviews()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient(new()
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = true
+        });
+        var config = factory.Services.GetRequiredService<Website.Config>();
+        config.CustomEventDesignerSecretHash = Website.Tools.SecretHashVerifier.CreateHash("test-operator");
+        const string dashboard = "/api/site-statistics/dashboard";
+        const string session = "/api/internal-tools/session";
+        using var recorded = await client.PostAsJsonAsync("/api/site-statistics/event",
+            new { eventName = "site_page_viewed", sessionId = "sample", flow = "site", route = "/" });
+        Assert.Equal(HttpStatusCode.NoContent, recorded.StatusCode);
+        using var summary = await client.GetAsync(dashboard + "?includeEvents=true&limit=5000");
+        Assert.True(summary.Headers.CacheControl?.NoStore);
+        var data = await summary.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(data.GetProperty("canViewEvents").GetBoolean());
+        Assert.Equal(1, data.GetProperty("trafficSummary").GetProperty("totals").GetProperty("events").GetInt32());
+        foreach (var name in new[] { "events", "previousEvents", "eventsPage", "previousEventsPage" })
+            Assert.False(data.TryGetProperty(name, out _));
+        Assert.DoesNotContain("sessionHash", data.GetRawText());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(dashboard + "/events")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/custom-event-preview/link")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/custom-event-preview/image", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/internal/custom-event-designer.html")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync(session, new { secret = "wrong" })).StatusCode);
+        using var login = await client.PostAsJsonAsync(session, new { secret = "test-operator" });
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")).ToLowerInvariant();
+        Assert.Contains("secure", cookie);
+        Assert.Contains("httponly", cookie);
+        Assert.Contains("samesite=strict", cookie);
+        using var full = await client.GetAsync(dashboard);
+        Assert.True(full.Headers.CacheControl?.NoStore);
+        var details = await full.Content.ReadFromJsonAsync<SiteStatisticsDashboardResponse>();
+        Assert.Single(details!.Events);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(dashboard + "/events")).StatusCode);
+        using var logout = await client.DeleteAsync(session);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(dashboard + "/events")).StatusCode);
+    }
+
+    [Fact]
     public async Task DashboardEndpoint_ReturnsOnlyRedactedEvents()
     {
         await using var factory = new TestWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = factory.CreateOperatorClient();
 
         var response = await client.PostAsync(
             "/api/site-statistics/event",
@@ -575,7 +620,7 @@ public sealed class SiteStatisticsServiceTests
     public async Task DashboardEventsEndpoint_PagesStableWindowsAndRejectsInvalidRequests()
     {
         await using var factory = new TestWebApplicationFactory();
-        using var client = factory.CreateClient();
+        using var client = factory.CreateOperatorClient();
         foreach (var sessionId in new[] { "endpoint-page-a", "endpoint-page-b" })
         {
             using var response = await client.PostAsync(

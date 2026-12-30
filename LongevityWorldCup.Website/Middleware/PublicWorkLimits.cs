@@ -13,6 +13,7 @@ internal static class PublicWorkLimits
     internal const string Newsletter = "newsletter";
     internal const string Status = "application-status";
     internal const string Analytics = "statistics-read";
+    internal const string AnalyticsPages = "statistics-pages";
     internal const string Operator = "operator-access";
 
     internal static void Register(RateLimiterOptions options)
@@ -24,6 +25,8 @@ internal static class PublicWorkLimits
         Add(Newsletter, 12);
         Add(Status, 60);
         Add(Analytics, 30);
+        // An operator's all-time export can already span more than 30 pages of 5,000 events.
+        Add(AnalyticsPages, 120);
         Add(Operator, 10);
         Add(YouTubePreviewService.RateLimitPolicy, 60);
         Add(BioageResultOgImageService.RateLimitPolicy, 60);

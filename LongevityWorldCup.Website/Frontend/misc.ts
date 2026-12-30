@@ -1751,12 +1751,9 @@ window.createApplicationSubmissionId = function (payloadFingerprint?: string) {
         return storedSubmission.submissionId;
     }
 
-    let submissionId;
-    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
-        submissionId = window.crypto.randomUUID();
-    } else {
-        submissionId = 'submission-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
-    }
+    // The receipt also lets this browser recover its checkout after an interrupted request.
+    const submissionId = window.crypto.randomUUID?.()
+        ?? Array.from(window.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 
     window.__pendingApplicationSubmissionId = submissionId;
     if (normalizedFingerprint === undefined) {

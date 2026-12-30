@@ -2,6 +2,7 @@ using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http.Timeouts;
 using LongevityWorldCup.Website.Middleware;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Net.Http.Headers;
@@ -9,6 +10,7 @@ using Microsoft.Net.Http.Headers;
 namespace LongevityWorldCup.Website.Controllers;
 
 [ApiController]
+[Authorize(Roles = InternalToolsController.Role)]
 [Route("api/custom-event-preview")]
 [RequestTimeout(PublicRequestTimeoutPolicies.PublicWork)]
 public sealed class CustomEventPreviewController(

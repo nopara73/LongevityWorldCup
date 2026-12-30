@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using LongevityWorldCup.Website;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
@@ -33,9 +34,16 @@ public sealed class BrowserTestApp(TestWebApplicationFactory factory, HttpClient
             BaseAddress = BaseAddress
         });
 
-    public static async Task<BrowserTestApp> StartAsync()
+    public static Task<BrowserTestApp> StartAsync() => StartAsync(signedInToTools: true);
+
+    internal static async Task<BrowserTestApp> StartAsync(bool signedInToTools)
     {
-        var factory = new TestWebApplicationFactory();
+        var factory = new TestWebApplicationFactory(builder =>
+        {
+            if (signedInToTools)
+                builder.ConfigureServices(services =>
+                    services.AddSingleton<IStartupFilter, TestWebApplicationFactory.OperatorBrowserSession>());
+        });
         HttpClient? client = null;
         try
         {

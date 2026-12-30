@@ -77,6 +77,21 @@ public sealed class ApplicationPaymentStore
     public ApplicationPayment? GetByInvoice(string invoiceId) => Read("InvoiceId", invoiceId);
     internal ApplicationPayment? GetByOrder(string orderId) => Read("OrderId", orderId);
 
+    // Check the local order before contacting BTCPay. Existing purchases without
+    // a submission ID can still be checked with their original invoice reference.
+    internal bool MatchesCheckout(string invoiceId, string? submissionId) => _database.Run(db =>
+    {
+        using var command = db.CreateCommand();
+        command.CommandText = $"""
+            SELECT 1 FROM ApplicationPayments
+            WHERE InvoiceId = $invoice AND State <> 'Cancelled'
+              AND (({StoredSubmissionId}) IS NULL OR ({StoredSubmissionId}) = $submission);
+            """;
+        command.Parameters.AddWithValue("$invoice", invoiceId);
+        command.Parameters.AddWithValue("$submission", (object?)submissionId ?? DBNull.Value);
+        return command.ExecuteScalar() is not null;
+    });
+
     // A lost checkout response can leave the signup without its invoice ID.
     // Never choose between multiple payment attempts with the same submission.
     internal ApplicationPayment? GetUniqueBySubmission(string submissionId) => _database.Run(db =>

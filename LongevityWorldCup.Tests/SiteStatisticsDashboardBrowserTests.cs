@@ -852,9 +852,12 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         var range = page.Locator("#statsRange");
         const string loadError = "Dashboard data could not be loaded: HTTP 503.";
         await Assertions.Expect(status).ToHaveTextAsync(loadError);
-        await Assertions.Expect(export).ToBeDisabledAsync();
+        // The first response failed before the dashboard could confirm operator access.
+        await Assertions.Expect(page.Locator("#statsExport")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#statsExport")).ToBeDisabledAsync();
 
         await range.SelectOptionAsync("30d");
+        await Assertions.Expect(export).ToBeEnabledAsync();
         var download = await page.RunAndWaitForDownloadAsync(() => export.ClickAsync());
         await Assertions.Expect(status).ToHaveTextAsync("Exported 0 redacted events for last 30 days.");
         Assert.StartsWith("occurredAtUtc,sessionHash,", Assert.Single(await File.ReadAllLinesAsync((await download.PathAsync())!)));

@@ -502,7 +502,7 @@ async function checkPendingPayment() {
             method: 'POST',
             redirect: 'error',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ invoiceId: pending.invoiceId }),
+            body: JSON.stringify({ invoiceId: pending.invoiceId, submissionId }),
             signal: controller.signal
         });
         if (response.status !== 200) throw new Error('Payment status unavailable');

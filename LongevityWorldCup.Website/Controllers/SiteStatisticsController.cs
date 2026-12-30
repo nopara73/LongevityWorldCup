@@ -1,6 +1,7 @@
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
 using LongevityWorldCup.Website.Middleware;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Http.Timeouts;
@@ -24,10 +25,18 @@ public sealed class SiteStatisticsController(SiteStatisticsService statistics) :
     [HttpGet("dashboard")]
     [EnableRateLimiting(PublicWorkLimits.Analytics)]
     public async Task<IActionResult> Dashboard([FromQuery] SiteStatisticsDashboardQuery query, CancellationToken ct)
-        => Ok(await _statistics.GetDashboardAsync(query, ct).ConfigureAwait(false));
+    {
+        var canViewEvents = User.IsInRole(InternalToolsController.Role);
+        var data = await _statistics.GetDashboardAsync(query, ct, includeEvents: canViewEvents).ConfigureAwait(false);
+        if (canViewEvents) return Ok(data);
+
+        // Keep the public response an explicit allowlist, even if diagnostics gain new fields.
+        return Ok(new { data.GeneratedAtUtc, data.Filters, data.TrafficSummary, data.AiReferrals, canViewEvents });
+    }
 
     [HttpGet("dashboard/events")]
-    [EnableRateLimiting(PublicWorkLimits.Analytics)]
+    [Authorize(Roles = InternalToolsController.Role)]
+    [EnableRateLimiting(PublicWorkLimits.AnalyticsPages)]
     public async Task<IActionResult> DashboardEvents(
         [FromQuery] SiteStatisticsDashboardEventsPageQuery query,
         CancellationToken ct)
