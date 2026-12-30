@@ -1191,6 +1191,8 @@ namespace LongevityWorldCup.Website.Controllers
         }
 
         [HttpPost("submission-report")]
+        [EnableRateLimiting(SubmissionLimits.ClientReport)]
+        [RequestSizeLimit(32768)]
         public IActionResult SubmissionReport([FromBody] SubmissionReportData report)
         {
             if (report is null)
@@ -1284,6 +1286,8 @@ namespace LongevityWorldCup.Website.Controllers
         }
 
         [HttpPost("interview-request")]
+        [EnableRateLimiting(SubmissionLimits.InterviewRequest)]
+        [RequestSizeLimit(8192)]
         public async Task<IActionResult> InterviewRequest([FromBody] InterviewRequestData requestData, CancellationToken ct)
         {
             if (!ModelState.IsValid)
@@ -2247,6 +2251,7 @@ namespace LongevityWorldCup.Website.Controllers
     {
         [Required]
         [EmailAddress]
+        [MaxLength(320)]
         public string? Email { get; set; }
     }
 }

@@ -15,7 +15,11 @@ public sealed class PublicPostRateLimitingTests
     {
         using var factory = new TestWebApplicationFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        foreach (var (path, count) in new[] { ("application/application", 10), ("longevitymaxxing/signup", 8), ("longevitymaxxing/check-in", 30) })
+        foreach (var (path, count) in new[]
+        {
+            ("application/application", 10), ("application/interview-request", 6), ("application/submission-report", 30),
+            ("longevitymaxxing/signup", 8), ("longevitymaxxing/check-in", 30)
+        })
         {
             for (var i = 0; i <= count; i++)
             {
@@ -104,8 +108,13 @@ public sealed class PublicPostRateLimitingTests
         foreach (var path in new[] { "/.env", "/.git/config", "/appsettings.json" })
             Assert.Equal(404, await Request(path));
         Assert.Equal(400, await Request(submit, true));
-        Assert.Equal(404, await Request("/.git/HEAD"));
+        Assert.Equal(404, await Request("/AppData/subscriptions.txt"));
         Assert.Equal(429, await Request(submit, true));
+        foreach (var path in new[] { "/api/application/interview-request", "/api/application/submission-report",
+                     "/api/home/subscribe", "/api/web-push/subscribe" })
+            Assert.Equal(429, await Request(path, true));
+        Assert.Equal(400, await Request("/api/home/unsubscribe", true));
+        Assert.Equal(400, await Request("/api/web-push/unsubscribe", true));
         Assert.Equal(200, await Request("/api/data/flags"));
         Assert.Equal(400, await Request(submit, true, "192.0.2.31"));
     }
