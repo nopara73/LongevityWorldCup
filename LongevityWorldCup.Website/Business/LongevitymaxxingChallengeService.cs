@@ -391,6 +391,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     {
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var author = RequireParticipantByAccessToken(request.AccessToken);
+        CheckDiscussionText(author.Id, request.Body, now);
         var systemPostId = NormalizeOptionalSystemDiscussionPostId(request.SystemPostId);
         var postParticipantId = (request.PostParticipantId ?? "").Trim();
         if (systemPostId is null && (string.IsNullOrWhiteSpace(postParticipantId) || request.ChallengeDay < 1))
@@ -563,6 +564,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private LongevitymaxxingDiscussionReply SaveDiscussionReplyEdit(LongevitymaxxingDiscussionReplyEditRequest request,
         string replyId, ParticipantRecord author, DateTimeOffset now, IReadOnlyList<DiscussionPhotoUpload> uploads)
     {
+        CheckDiscussionText(author.Id, request.Body, now);
         var characterLimit = GetCharacterAllowance(author, now).Limit;
         return _db.Run(sqlite =>
         {
@@ -1298,6 +1300,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var settings = BuildSettings();
         var participant = RequireParticipantByAccessToken(request.AccessToken);
+        CheckDiscussionText(participant.Id, request.Note, now);
         var values = ValidateAnswers(request.Sleep, request.Exercise, request.Nutrition, request.Vices);
         var checkIns = GetCheckInsFor([participant.Id]);
         checkIns.TryGetValue(participant.Id, out var byDay);
@@ -1526,6 +1529,7 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private LongevitymaxxingParticipantState SaveDiscussionPostEdit(LongevitymaxxingDiscussionPostEditRequest request, ParticipantRecord author,
         DateTimeOffset now, IReadOnlyList<DiscussionPhotoUpload> uploads)
     {
+        CheckDiscussionText(author.Id, request.Note, now);
         var limit = GetCharacterAllowance(author, now).Limit;
         _db.Run(sqlite =>
         {
@@ -2174,6 +2178,13 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
                     PRIMARY KEY (ParticipantId, ChallengeDay, Kind)
                 );
 
+                CREATE TABLE IF NOT EXISTS LongevitymaxxingHeldText (
+                    Id INTEGER PRIMARY KEY,
+                    ParticipantId TEXT NOT NULL REFERENCES LongevitymaxxingParticipants(Id) ON DELETE CASCADE,
+                    HeldAtUtc TEXT NOT NULL,
+                    Body TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS LongevitymaxxingChallengeStartEmailLog (
                     ParticipantId TEXT PRIMARY KEY,
                     SentAtUtc TEXT NOT NULL
@@ -2765,6 +2776,8 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private static string NormalizeDisplayName(string displayName)
     {
         var normalized = (displayName ?? "").Trim();
+        if (LooksLikeProbe(normalized))
+            throw new InvalidOperationException("Choose a different display name.");
         if (normalized.Length is < 2 or > 80)
             throw new InvalidOperationException("Display name must be 2 to 80 characters.");
         return normalized;

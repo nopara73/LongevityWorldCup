@@ -257,7 +257,7 @@ public sealed partial class LongevitymaxxingChallengeService
         return new LongevitymaxxingSignupResult("Link sent.");
     }
 
-    private static string NormalizeEmail(string email)
+    internal static string NormalizeEmail(string email)
     {
         var normalized = (email ?? "").Trim();
         var bracketStart = normalized.IndexOf("<", StringComparison.Ordinal);

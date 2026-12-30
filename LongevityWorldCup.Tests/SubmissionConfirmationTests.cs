@@ -574,9 +574,11 @@ public sealed class SubmissionConfirmationTests
         applicant.Name = "François - Li";
 
         var controller = fixture.Controller();
+        controller.Request.Host = new HostString("review.example", 8080);
+        controller.Request.Scheme = "http";
         Assert.IsType<OkObjectResult>(await controller.Application(applicant, CancellationToken.None));
         Assert.Equal("francois_-_li.zip", controller.AttachmentName);
-        Assert.Contains("/athlete/francois---li", controller.AuditBody!);
+        Assert.Contains("Profile URL: https://longevityworldcup.com/athlete/francois---li", controller.AuditBody!);
         Assert.Contains("Profile slug: francois---li", controller.AuditBody!);
     }
 

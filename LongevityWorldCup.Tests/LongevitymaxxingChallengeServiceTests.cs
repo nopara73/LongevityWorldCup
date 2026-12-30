@@ -22,6 +22,37 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class LongevitymaxxingChallengeServiceTests
 {
     [Fact]
+    public async Task CombinedProbeTextIsHeldPrivatelyWithoutChangingPostsOrSendingMentions()
+    {
+        using var fixture = TestChallengeFixture.Create();
+        var access = await fixture.ConfirmParticipantAsync("ari@example.com", "Ari Author");
+        var now = DateTimeOffset.Parse("2026-06-20T08:05:00Z");
+        _ = await fixture.ConfirmParticipantAsync("mia@example.com", "Mention Mia");
+        const string probe = "@Mention Mia {{7*7}} ../../example";
+        var checkIn = new LongevitymaxxingCheckInRequest(access, 12, 2, 2, 2, 2, probe);
+        Assert.Throws<InvalidOperationException>(() => fixture.Service.SubmitCheckIn(checkIn, now));
+        const string original = "Training calculations: {{7*7}}";
+        var state = fixture.Service.SubmitCheckIn(checkIn with { Note = original }, now);
+        var post = Assert.Single(state.Notes);
+        Assert.Throws<InvalidOperationException>(() => fixture.Service.EditDiscussionPost(
+            new(access, post.ChallengeDay, original, probe), now));
+        Assert.Throws<InvalidOperationException>(() => fixture.Service.SubmitDiscussionReply(
+            new(access, post.ParticipantId, post.ChallengeDay, probe, Guid.NewGuid().ToString("D")), now));
+        var visible = Assert.Single(fixture.Service.GetPublicState(now).Notes);
+        Assert.Equal(original, visible.Note);
+        Assert.Empty(visible.Replies);
+        fixture.Db.Run(sqlite =>
+        {
+            using var count = sqlite.CreateCommand();
+            count.CommandText = "SELECT COUNT(*) FROM LongevitymaxxingHeldText WHERE Body = @body;";
+            count.Parameters.AddWithValue("@body", probe);
+            Assert.Equal(3L, count.ExecuteScalar());
+            count.CommandText = "SELECT COUNT(*) FROM LongevitymaxxingDiscussionNotifications;";
+            Assert.Equal(0L, count.ExecuteScalar());
+        });
+    }
+
+    [Fact]
     public async Task DiscussionReplyIsStoredUnderItsPostWithoutEditingEitherCheckInPost()
     {
         using var fixture = TestChallengeFixture.Create();

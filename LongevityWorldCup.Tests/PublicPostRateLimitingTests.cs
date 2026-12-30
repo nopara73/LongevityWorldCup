@@ -2,6 +2,8 @@ using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -29,6 +31,53 @@ public sealed class PublicPostRateLimitingTests
         }
         using var status = await client.PostAsync("/api/application/submission-status", new StringContent("{}", Encoding.UTF8, "application/json"));
         Assert.NotEqual(HttpStatusCode.TooManyRequests, status.StatusCode);
+    }
+
+    [Fact]
+    public async Task ChallengePausesOnlyRepeatedDisposableSignupsOrFailuresAcrossMultipleActions()
+    {
+        var clock = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
+        using var factory = new TestWebApplicationFactory(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock)));
+        async Task<int> Post(string ip, string path, string email = "visitor@example.com")
+        {
+            // A one-character name fails validation before any mail can be sent.
+            var body = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new {
+                email, displayName = "X", timeZoneId = "UTC", token = "expired", accessToken = "expired"
+            });
+            var result = await factory.Server.SendAsync(context =>
+            {
+                context.Connection.RemoteIpAddress = IPAddress.Parse(ip);
+                context.Request.Scheme = "https";
+                context.Request.Host = new HostString("localhost");
+                context.Request.Path = "/api/longevitymaxxing/" + path;
+                context.Request.Method = "POST";
+                context.Request.ContentType = "application/json";
+                context.Request.ContentLength = body.Length;
+                context.Request.Body = new MemoryStream(body);
+            });
+            if (result.Response.StatusCode == 429) Assert.NotEmpty(result.Response.Headers.RetryAfter.ToString());
+            return result.Response.StatusCode;
+        }
+
+        const string first = "192.0.2.40", second = "192.0.2.41";
+        foreach (var name in new[] { "one", "two", "three", "ONE" })
+            Assert.Equal(400, await Post(first, "signup", name + "@guerrillamailblock.com"));
+        Assert.Equal(429, await Post(first, "signup", "four@MAILDROP.CC"));
+        Assert.Equal(400, await Post(first, "signup"));
+        Assert.Equal(400, await Post(second, "signup", "four@maildrop.cc"));
+
+        for (var i = 0; i < 6; i++) Assert.Equal(401, await Post(second, "participant"));
+        Assert.Equal(400, await Post(second, "signup"));
+        Assert.Equal(401, await Post(second, "confirm"));
+        Assert.Equal(429, await Post(second, "signup"));
+        Assert.Equal(429, await Post(second, "check-in"));
+        Assert.Equal(401, await Post(second, "participant"));
+        Assert.Equal(400, await Post(first, "signup"));
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        Assert.Equal(400, await Post(first, "signup", "four@maildrop.cc"));
+        Assert.Equal(401, await Post(second, "check-in"));
     }
 
     [Fact]

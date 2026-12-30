@@ -350,6 +350,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<ILongevitymaxxingEmailSender, SmtpLongevitymaxxingEmailSender>();
             ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(LongevitymaxxingChallengeService)));
             builder.Services.AddSingleton<LongevitymaxxingChallengeService>();
+            builder.Services.AddSingleton<ChallengeSubmissionLimits>();
             ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(BtcpayInvoiceClient)));
             builder.Services.AddSingleton<IBtcpayInvoiceClient, BtcpayInvoiceClient>();
             builder.Services.AddSingleton(TimeProvider.System);

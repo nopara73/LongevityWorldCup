@@ -650,7 +650,6 @@ namespace LongevityWorldCup.Website.Controllers
                     chronoPhenoDifference,
                     chronoBortzDifference,
                     kind,
-                    Request,
                     existingAthlete);
                 builder.TextBody = emailBody;
 
@@ -1608,13 +1607,12 @@ namespace LongevityWorldCup.Website.Controllers
             string? chronoPhenoDifference,
             string? chronoBortzDifference,
             SubmissionKind kind,
-            HttpRequest request,
             ExistingApplicationAthlete? existingAthlete)
         {
             // The reviewer publishes the ZIP's folder key. A second pass over
             // the name can collapse separators and point to a different athlete.
             var profileSlug = BuildExpectedAthleteSlug(folderKey).Replace('_', '-');
-            var profileUrl = BuildProfileUrl(request, profileSlug);
+            var profileUrl = $"{SitemapService.SiteBaseUrl}/athlete/{profileSlug}";
             var submittedAtUtc = DateTimeOffset.UtcNow;
             var updateType = kind switch
             {
@@ -2002,14 +2000,6 @@ namespace LongevityWorldCup.Website.Controllers
             return normalized.Length <= maxLength
                 ? normalized
                 : normalized[..maxLength] + "...";
-        }
-
-        private static string BuildProfileUrl(HttpRequest request, string profileSlug)
-        {
-            if (request.Host.HasValue)
-                return $"{request.Scheme}://{request.Host}/athlete/{profileSlug}";
-
-            return $"https://www.longevityworldcup.com/athlete/{profileSlug}";
         }
 
         private static string BuildExpectedAthleteSlug(string folderKey)

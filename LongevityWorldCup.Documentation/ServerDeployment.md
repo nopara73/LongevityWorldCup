@@ -57,6 +57,14 @@ Automatic and manual deployments use the same script and host lock. While the si
 
 Preserve `/var/www/.longevityworldcup/public-content-revisions.json` alongside the database. It stores observed public-content change dates independently of deployment and file timestamps. A missing ledger creates an unknown baseline, so old pages initially omit modification dates instead of acquiring the deployment date. Invalid ledger JSON fails explicitly and should be restored from backup, not silently discarded. See [Content freshness and AI summaries](ContentFreshnessAndAiSummaries.md). Discovery documents are controller endpoints; old `llms.txt`, `llms-full.txt`, `ai/index.md`, and `.well-known/agent-card.json` files left by incremental publish do not take precedence.
 
+### Public origin access
+
+In `/etc/nginx/sites-available/default`, the HTTP-level `geo $realip_remote_addr $lwc_origin_allowed` block checks the original connection peer. Default to 0 and allow only the [Cloudflare IPv4 and IPv6 ranges](https://www.cloudflare.com/ips/), `127.0.0.1` and `::1`. Keep the HTTP and HTTPS public server blocks in sync. Both return 403 for a disallowed peer, trust only those Cloudflare ranges with `set_real_ip_from`, and read the visitor address with `real_ip_header CF-Connecting-IP`. Update both trust lists and the geo block together when the published ranges change.
+
+In every public proxy location, replace `X-Forwarded-For` with `$remote_addr` and clear `CF-Connecting-IP` as shown below. Leave the separate loopback onion listeners in `/etc/nginx/sites-available/tor` unchanged. Keep Kestrel on loopback.
+
+Before a change, back up the active configuration outside `sites-enabled`. Run `sudo nginx -t` before reloading and check that nginx remains active. Verify that both public hostnames serve `/health` over HTTPS through Cloudflare and that direct HTTP and HTTPS connections to the public origin return 403. Check both onion listeners on loopback. Restore and retest the backup if a check fails.
+
 ### Public HTTPS transport
 
 The public HTTPS server in `/etc/nginx/sites-available/default` uses HTTP/2 so Chrome can download the homepage styles and portraits over one TLS connection. On the deployed nginx 1.24, the public listeners are:
@@ -85,7 +93,8 @@ location = /api/application/application {
     proxy_set_header Connection keep-alive;
     proxy_set_header Host $host;
     proxy_cache_bypass $http_upgrade;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header CF-Connecting-IP "";
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_read_timeout 330s;
 
@@ -93,7 +102,7 @@ location = /api/application/application {
 }
 ```
 
-Add the same exact-match location to both onion server blocks in `/etc/nginx/sites-available/tor`, but omit the `Onion-Location` response header. Do not raise `proxy_read_timeout` globally.
+For the exact-match location in both onion server blocks, use `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and omit the two lines for `CF-Connecting-IP` and `Onion-Location`. Keep the longer timeout local to the application submission route.
 
 Before editing, confirm that the enabled symlinks resolve to those two files and create timestamped backups in `sites-available` (never `sites-enabled`, whose wildcard include would load them). After editing:
 
@@ -116,7 +125,7 @@ Probe a missing document, athlete, league, and flag through public HTTPS with GE
 
 ### Reverse proxy CORS ownership
 
-The application processes `X-Forwarded-Proto` and `X-Forwarded-For` from one trusted loopback proxy before HTTPS, origin checks and request limits. Keep nginx's `Host`, `X-Forwarded-Proto $scheme` and `X-Forwarded-For $proxy_add_x_forwarded_for` directives on every proxy location. Host rewriting is not enabled, and headers from non-loopback senders are ignored. This makes same-origin requests and IP-based limits use the public request rather than the internal HTTP hop.
+The application processes `X-Forwarded-Proto` and `X-Forwarded-For` from one trusted loopback proxy before HTTPS, origin checks and request limits. Keep nginx's `Host` and `X-Forwarded-Proto $scheme` directives on every proxy location and set `X-Forwarded-For` as described above for each listener. Host rewriting is not enabled, and headers from non-loopback senders are ignored. This makes same-origin requests and IP-based limits use the public request rather than the internal HTTP hop.
 
 ASP.NET Core owns the route-specific CORS policies. The nginx reverse-proxy location must pass those response headers through unchanged: do not add `Access-Control-Allow-*` or `Access-Control-Expose-Headers` directives at the proxy layer, and do not intercept `OPTIONS` requests. Adding CORS headers in both layers produces duplicate values that browsers reject; applying wildcard headers in nginx also bypasses the application's restricted policy for non-public routes.
 

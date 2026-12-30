@@ -77,9 +77,18 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             row["participantId"] = id;
             roster.Add(row);
         }
+        foreach (var view in new[] { state, board })
+        {
+            var older = view["notes"]![1]!;
+            older["replies"]!.AsArray().Add(JsonSerializer.SerializeToNode(Reply(
+                "stale-reply", "feed-002", "Cam", "Removed reply.", "2026-07-03T11:59:30Z")));
+            older["replyCount"] = 1;
+        }
         var page = await OpenDiscussionFeedAsync(context, state, automatic: false);
         var articles = page.Locator("#lmxNotes > article");
         await Assertions.Expect(articles).ToHaveCountAsync(3);
+        var survivingPost = page.Locator("#lmxNotes > article[data-discussion-post-participant-id='feed-001']");
+        await Assertions.Expect(survivingPost).ToContainTextAsync("Removed reply.");
         roster.RemoveAt(roster.Count - 1);
         // Both posts leave the first page. Only the last author left the Challenge.
         foreach (var view in new[] { state, board })
@@ -95,7 +104,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         if (reload) await page.ReloadAsync();
         else await page.Clock.FastForwardAsync(61_000);
         await Assertions.Expect(articles).ToHaveCountAsync(2);
-        await Assertions.Expect(articles.Last).ToHaveAttributeAsync("data-discussion-post-participant-id", "feed-001");
+        await Assertions.Expect(survivingPost).ToBeVisibleAsync();
+        await Assertions.Expect(survivingPost).Not.ToContainTextAsync("Removed reply.");
     }
 
     [Fact]

@@ -1556,6 +1556,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             // A reply or check-in accepted while this request was pending is newer than its snapshot.
             if (generation !== discussionFeedGeneration || acceptedGeneration !== stateAcceptanceGeneration ||
                 token !== accessToken || discussionMutation) return;
+            const removedReplies = pruneRemovedDiscussionReplies(removed);
             const priorities = new Map(Array.from(discussionFeedNotes, ([key, note]) => [key, discussionUnreadPriority(note)]));
             if (!hasUnpublishedDiscussionWork()) discussionReadHolds.clear();
             readContexts.forEach(acceptDiscussionReadContext);
@@ -1614,7 +1615,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 }
             }
             if (reorder) reconcileAdviceFeedOrder();
-            if (queueDiscussionFeedUpdates(notes) || unavailable.length || reorder) renderNotes(currentDiscussionNotes(), !!participantState);
+            if (queueDiscussionFeedUpdates(notes) || unavailable.length || removedReplies || reorder) renderNotes(currentDiscussionNotes(), !!participantState);
             else updateDiscussionFeedControls();
         } catch { /* A background refresh must not interrupt reading or drafts. */ }
         finally { discussionFeedRefreshing = false; }
@@ -1933,8 +1934,40 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     // A missing thread alone may just have moved to an older page.
     function removedDiscussionAuthor(board: PublicState) {
         const participants = new Set(board.leaderboard.map(row => row.participantId));
-        return (note: ParticipantNote) => !!board.discussionSnapshot && note.kind !== "announcement" &&
-            !participants.has(note.participantId);
+        return (item: ParticipantNote | DiscussionReply) => !!board.discussionSnapshot &&
+            !("kind" in item && item.kind === "announcement") && !participants.has(item.participantId);
+    }
+
+    // An older thread can survive its reply author. Also clear any quoted preview
+    // and earlier reply pages, which have their own cache outside the saved feed.
+    function pruneRemovedDiscussionReplies(removed: (reply: DiscussionReply) => boolean): boolean {
+        const deleted = new Set<string>();
+        const threads = new Set([...discussionFeedNotes.values(), ...discussionFeedUpdates.values(),
+            ...(linkedDiscussionThread ? [linkedDiscussionThread] : [])]);
+        const check = (reply: DiscussionReply) => { if (removed(reply)) deleted.add(reply.id); };
+        for (const note of threads) {
+            note.replies?.forEach(check);
+            note.advice?.replies.forEach(check);
+        }
+        for (const page of discussionReplyCache.values()) page.byId.forEach(check);
+        if (!deleted.size) return false;
+
+        for (const id of deleted) reconcileDiscussionReplyReference(id, null);
+        const keep = (reply: DiscussionReply) => !deleted.has(reply.id);
+        for (const note of threads) {
+            const page = discussionReplyCache.get(discussionThreadKey(note.participantId, note.challengeDay, note.systemPostId));
+            const affected = new Set(note.replies?.filter(removed).map(reply => reply.id));
+            page?.byId.forEach(reply => { if (!keep(reply)) affected.add(reply.id); });
+            if (affected.size) {
+                note.replyCount = Math.max(0, effectiveDiscussionReplyCount(note) - affected.size);
+                if (note.replies) note.replies = note.replies.filter(keep);
+            }
+            if (note.advice) note.advice.replies = note.advice.replies.filter(keep);
+        }
+        for (const page of discussionReplyCache.values()) {
+            for (const id of deleted) if (page.byId.delete(id)) page.latestKnownReplyCount--;
+        }
+        return true;
     }
 
     function restoreDiscussionFeedPosition(owner: string): void {
@@ -1955,6 +1988,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (Array.isArray(saved.updates))
                 for (const note of saved.updates.filter(isParticipantNote))
                     if (!removed(note)) discussionFeedUpdates.set(discussionPermalink(note), note);
+            pruneRemovedDiscussionReplies(removed);
             discussionFeedOrder = saved.order.filter(key => typeof key === "string" && discussionFeedNotes.has(key));
             compactDiscussion = saved.compact === true;
             for (const [key, visible] of Object.entries(saved.replyVisibility || {}))
