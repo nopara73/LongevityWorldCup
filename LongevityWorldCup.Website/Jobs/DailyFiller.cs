@@ -11,10 +11,9 @@ internal sealed record DailyFiller(FillerType Type, string Payload, string Messa
     private static readonly TimeSpan FillerCooldown = TimeSpan.FromDays(7);
 
     internal static DailyFiller? Select(FillerPostLogStore history,
-        Func<FillerType, string, string?> buildMessage, ILogger logger, DateTime now, DailyStandings? standings = null)
+        Func<FillerType, string, string?> buildMessage, ILogger logger, DateTime now, DailyStandings standings)
     {
-        // Facebook posts only reminders, oldest first. The short posts use the
-        // fixed priority before considering any results from the leaderboard.
+        // Keep the Page's oldest-first rotation for explainers.
         var platform = history.Platform;
         var reminders = platform == SocialPlatform.Facebook
             ? history.GetSuggestedFillersOrdered()
@@ -34,11 +33,11 @@ internal sealed record DailyFiller(FillerType Type, string Payload, string Messa
             if (!string.IsNullOrWhiteSpace(message))
                 return new(type, "", message, token, null, now);
         }
-        if (platform == SocialPlatform.Facebook) return null;
 
         foreach (var (type, payload) in history.GetSuggestedFillersOrdered())
         {
             if (FillerPostOptions.ReminderFor(type) is not null) continue;
+            if (platform == SocialPlatform.Facebook && type == FillerType.DomainTop) continue;
 
             if (history.IsOnCooldownForType(type, FillerCooldown, now))
             {
@@ -48,7 +47,7 @@ internal sealed record DailyFiller(FillerType Type, string Payload, string Messa
             }
 
             var message = buildMessage(type, payload);
-            if (string.IsNullOrWhiteSpace(message) || Describe(standings!, type, payload) is not { } details)
+            if (string.IsNullOrWhiteSpace(message) || Describe(standings, type, payload) is not { } details)
                 continue;
 
             var (token, subject) = details;

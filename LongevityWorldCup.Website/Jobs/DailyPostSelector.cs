@@ -37,7 +37,7 @@ internal sealed record DailyPost(string Message, DailyCoverage Coverage, RankedS
     internal string? Subject => Event?.Headline.Subject ?? Filler?.Subject;
 }
 
-// The five short-form feeds use the same editorial decisions. Names, publication
+// The daily feeds use the same editorial decisions. Names, publication
 // receipts, rotations and cooldowns belong to the destination account.
 internal sealed class DailyPostSelector(DailyStandings standings, FillerPostLogStore history, ILogger logger, DateTime now)
 {
@@ -98,7 +98,8 @@ internal sealed class DailyPostSelector(DailyStandings standings, FillerPostLogS
                     continue;
                 }
             }
-            if (!leader && subject is not null && history.IsSubjectOnCooldown(subject, DailyFiller.SubjectCooldown, now))
+            if ((!leader || history.Platform == SocialPlatform.Facebook) && subject is not null &&
+                history.IsSubjectOnCooldown(subject, DailyFiller.SubjectCooldown, now))
                 continue;
 
             // Custom copy and media stay under each network's existing composer and dispatch claim.

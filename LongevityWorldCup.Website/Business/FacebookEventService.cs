@@ -7,16 +7,13 @@ public class FacebookEventService
     private readonly FacebookApiClient _facebook;
     private readonly ILogger<FacebookEventService> _log;
     private readonly CustomEventImageService _customEventImages;
-    private readonly ThreadsEventService? _messageComposer;
     private volatile SocialAthleteDirectory _directory = SocialAthleteDirectory.Empty;
 
-    public FacebookEventService(FacebookApiClient facebook, ILogger<FacebookEventService> log, CustomEventImageService customEventImages,
-        ThreadsEventService? messageComposer = null)
+    public FacebookEventService(FacebookApiClient facebook, ILogger<FacebookEventService> log, CustomEventImageService customEventImages)
     {
         _facebook = facebook;
         _log = log;
         _customEventImages = customEventImages ?? throw new ArgumentNullException(nameof(customEventImages));
-        _messageComposer = messageComposer;
     }
 
     public bool IsConfigured => _facebook.IsConfigured;
@@ -60,7 +57,7 @@ public class FacebookEventService
             return !string.IsNullOrWhiteSpace(message) && await TrySendAsync(message);
         }
 
-        if (type != EventType.CustomEvent || string.IsNullOrWhiteSpace(eventId))
+        if (string.IsNullOrWhiteSpace(eventId))
         {
             _log.LogWarning("Facebook event send skipped because the event type is unsupported or the custom event id is missing. Type: {EventType}, EventIdPresent: {HasEventId}", type, !string.IsNullOrWhiteSpace(eventId));
             return false;
@@ -99,44 +96,23 @@ public class FacebookEventService
             imageAsset.Value.PublicUrl,
             plan.PostText.Length);
 
-        return await SocialPostRetry.TrySendAsync(
-            () => _facebook.SendPhotoPostAsync(plan.PostText, imageAsset.Value.PublicUrl),
-            _log,
-            "Facebook image send",
-            plan.PostText,
-            retryMissingPostId: true);
+        return await TrySendImageAsync(plan.PostText, imageAsset.Value.PublicUrl);
     }
+
+    internal Task<bool> TrySendImageAsync(string text, string imageUrl) =>
+        SocialPostRetry.TrySendAsync(() => _facebook.SendPhotoPostAsync(text, imageUrl),
+            _log, "Facebook image send", text, retryMissingPostId: true);
 
     public string? TryBuildMessage(EventType type, string rawText, string? eventId = null, bool visibleOnWebsite = true)
     {
         if (type == EventType.DonationReceived)
-            return DonationReceivedPost.BuildText(rawText, visibleOnWebsite ? eventId : null);
+            return DonationReceivedPost.BuildText(rawText, visibleOnWebsite ? eventId : null, forX: true);
 
         var directory = _directory;
         if (type != EventType.CustomEvent || string.IsNullOrWhiteSpace(eventId))
-            return type == EventType.CustomEvent ? null
-                : _messageComposer?.TryBuildMessage(type, rawText, eventId, visibleOnWebsite, directory, directory.DisplayName);
+            return null;
 
         return CustomEventSocialComposer.BuildPlan(eventId, rawText, FacebookApiClient.MaxTextLength, directory.DisplayName, visibleOnWebsite).PostText;
-    }
-
-    public string? TryBuildFillerMessage(FillerType fillerType, string payloadText)
-    {
-        _ = payloadText;
-
-        if (fillerType == FillerType.HistoryDocument)
-            return HistoryDocumentReminderPost.BuildText();
-
-        if (fillerType == FillerType.Ruleset)
-            return RulesetReminderPost.BuildText();
-
-        if (fillerType == FillerType.GitHubRepository)
-            return GitHubRepositoryReminderPost.BuildText();
-
-        if (fillerType == FillerType.Donation)
-            return DonationReminderPost.BuildText();
-
-        return null;
     }
 
     public string SlugToName(string slug) => _directory.DisplayName(slug);

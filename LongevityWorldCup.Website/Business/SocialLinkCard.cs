@@ -2,12 +2,26 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace LongevityWorldCup.Website.Business;
 
-// Bluesky expects an uploaded thumbnail in the external embed. Only use images
-// rendered by the site, never fetch an arbitrary URL from third-party metadata.
-public sealed class BlueskyLinkCard(IWebHostEnvironment env, AthleteOgImageService athletes,
+// Use the same standings for the caption and the uploaded image. Only render local links.
+public sealed class SocialLinkCard(IWebHostEnvironment env, AthleteOgImageService athletes,
     LeagueOgImageService leagues, PageOgImageService pages)
 {
     internal sealed record Card(string Title, string Description, string? File);
+
+    internal async Task<Card?> ImprovementRanksAsync(string slug, PublicLeaderboardSnapshot field, CancellationToken ct)
+    {
+        // The profile URL for a two-clock result has no league context. Its default rank is unrelated.
+        if (!athletes.TryGetCurrentPayload(field, slug, "improvement", out var pheno) ||
+            field.ImprovementEntry(slug, "bortz") is not { } bortz) return null;
+        var ranks = pheno with
+        {
+            LeagueSlug = "both-improvements", LeagueName = "Improvement rankings",
+            RankLabel = "Pheno", MetricLabel = "Bortz", MetricValue = $"#{bortz.Rank}",
+            Description = $"Pheno Improvement #{pheno.Rank}. Bortz Improvement #{bortz.Rank}.",
+            Signature = ImageAssetRevision.Signature($"both-improvements|{pheno.Signature}|{bortz.Rank}")
+        };
+        return new(ranks.Name, ranks.Description, await athletes.EnsureRenderedImageAsync(ranks, ct));
+    }
 
     internal async Task<Card?> RenderAsync(string link, PublicLeaderboardSnapshot field, CancellationToken ct)
     {

@@ -24,7 +24,8 @@ internal sealed class XFallbackPosts(PublicLeaderboardSnapshot field, FillerPost
 
     internal (string Message, string Token)? Reminder(FillerPostOptions.Reminder reminder, DateTime now)
     {
-        if (FillerPostOptions.Reminders.Any(r => history.IsOnCooldownForType(r.Type, TimeSpan.FromDays(7), now)))
+        var spacing = TimeSpan.FromDays(history.Platform == SocialPlatform.Facebook ? 28 : 7);
+        if (FillerPostOptions.Reminders.Any(r => history.IsOnCooldownForType(r.Type, spacing, now)))
             return null;
         foreach (var detail in Details.Where(d => d.Type == reminder.Type))
         {

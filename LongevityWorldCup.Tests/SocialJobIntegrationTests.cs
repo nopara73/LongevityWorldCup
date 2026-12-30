@@ -556,7 +556,7 @@ public sealed class SocialJobIntegrationTests
         var receipt = Assert.Single(fixture.Events.GetPendingXEvents());
         Assert.Equal(SocialHeadlineTier.Community, receipt.Headline.Tier);
         Assert.Equal(
-            $"Someone has donated 0.00008455 BTC 🎉\n\nThank you for helping fund the prize pool!\n\nhttps://longevityworldcup.com/contribute?utm_content=donation-{receipt.Id}#contribute",
+            $"0.00008455 BTC donated to the Longevity World Cup.\n\nhttps://longevityworldcup.com/contribute?utm_content=donation-{receipt.Id}#contribute",
             fixture.FacebookEvents.TryBuildMessage(receipt.Type, receipt.Text, receipt.Id));
 
         await DonationJob(fixture, platform).Execute(TestJobExecutionContext.At(XDailyPostSlot()));
@@ -568,7 +568,7 @@ public sealed class SocialJobIntegrationTests
             .Where(request => request.Content is not null)
             .Select(request => request.Content!.ReadAsStringAsync()));
         Assert.Contains(bodies, body => WebUtility.UrlDecode(body)
-            .Contains(platform is "X" or "Threads" ? "0.00008455 BTC donated to the Longevity World Cup." : "Someone has donated 0.00008455 BTC", StringComparison.Ordinal));
+            .Contains("0.00008455 BTC donated to the Longevity World Cup.", StringComparison.Ordinal));
         Assert.Contains(bodies, body => WebUtility.UrlDecode(body)
             .Contains($"https://longevityworldcup.com/contribute?utm_content=donation-{receipt.Id}#contribute", StringComparison.Ordinal));
         var requestCount = requests.Count;
@@ -786,7 +786,7 @@ public sealed class SocialJobIntegrationTests
         var post = Assert.Single(fixture.FacebookRequests);
         Assert.Equal((1, nameof(SocialEventSkipReason.SupersededUltimateRank)), fixture.ReadPlatformState(unranked, "Facebook"));
         Assert.Equal((1, nameof(SocialEventSkipReason.SupersededUltimateRank)), fixture.ReadPlatformState(superseded, "Facebook"));
-        Assert.Contains($"{overallName} climbed from #10 to #6 in the Ultimate League.",
+        Assert.Contains($"{overallName} went from #10 to #6 in the Ultimate League.",
             WebUtility.UrlDecode(await post.Content!.ReadAsStringAsync()));
         Assert.Contains("from #10 to #6", XMessageBuilder.ForEventText(EventType.NewRank, rank, slug => slug));
         Assert.Equal((1, null), fixture.ReadPlatformState(overall, "Facebook"));
@@ -813,30 +813,45 @@ public sealed class SocialJobIntegrationTests
         Assert.Equal((1, SocialEventSkipReason.UnsupportedEventPayload.ToString()), fixture.ReadPlatformState(rankId, "Facebook"));
         Assert.Equal((1, SocialEventSkipReason.YoungestLookingBadge.ToString()), fixture.ReadPlatformState(badgeId, "Facebook"));
         Assert.Equal((1, null), fixture.ReadPlatformState(customId, "Facebook"));
+        Assert.Single(fixture.Events.PublishedCustomPostsSince(SocialPlatform.Facebook, DateTime.UtcNow.AddMinutes(-1)));
         Assert.Single(fixture.FacebookRequests);
     }
 
     [Theory]
-    [InlineData(EventType.NewRank, "slug[benjamin_garden] rank[3] prev[siim_land]")]
-    [InlineData(EventType.CrowdAgeTop10Change, "slug[benjamin_garden] place[3] prevPlace[8] crowdAge[35.2] crowdCount[123]")]
-    [InlineData(EventType.AgeImprovementTop10Change, "slug[benjamin_garden] clock[bortz] place[3] prevPlace[8] improvement[-4.5] ageReduction[-20.4]")]
-    [InlineData(EventType.PhenoAgeTop10Change, "slug[benjamin_garden] place[6] prevPlace[8] ageReduction[-20.4]")]
-    public async Task FacebookJob_PostsEligibleAthleteEventsOnceAndKeepsSubjectCooldown(EventType type, string raw)
+    [InlineData(EventType.NewRank)]
+    [InlineData(EventType.AgeImprovementTop10Change)]
+    [InlineData(EventType.PhenoAgeTop10Change)]
+    public async Task FacebookJob_PostsEligibleAthleteEventsOnceAndKeepsSubjectCooldown(EventType type)
     {
         using var fixture = SocialJobFixture.Create(seedLeaderboardAssets: true, seedMatureRoster: true);
         BlockPeriodicReminders(fixture);
-        if (type == EventType.NewRank)
+        fixture.FacebookFillerLog.LogPost(DateTime.UtcNow, FillerType.Top3Leaderboard, "test cooldown");
+        fixture.FacebookFillerLog.LogPost(DateTime.UtcNow, FillerType.StatisticalInsight, "test cooldown");
+        var field = fixture.Athletes.GetPublicLeaderboard();
+        var slug = type switch
         {
-            var rank = fixture.Athletes.GetLeagueSlugsInRankOrder("ultimate").ToList().IndexOf("benjamin_garden") + 1;
-            Assert.InRange(rank, 1, 10);
-            raw = $"slug[benjamin_garden] rank[{rank}] prev[siim_land]";
-        }
+            EventType.AgeImprovementTop10Change => field.Order("ultimate").First(a =>
+                field.ImprovementEntry(a.Row.Slug, "pheno") is { Rank: <= 3, Improvement: < 0 }).Row.Slug,
+            EventType.PhenoAgeTop10Change => field.Order("pheno")[2].Row.Slug,
+            _ => field.Order("ultimate")[0].Row.Slug
+        };
+        var raw = type switch
+        {
+            EventType.NewRank => $"slug[{slug}] rank[1] prev[siim_land]",
+            EventType.PhenoAgeTop10Change => $"slug[{slug}] place[3] prevPlace[8] ageReduction[-20.4]",
+            _ => $"slug[{slug}] clock[pheno] place[{field.ImprovementEntry(slug, "pheno")!.Rank}] prevPlace[8] improvement[-4.5] ageReduction[-20.4]"
+        };
+        var other = field.Order("ultimate").First(a => a.Row.Slug != slug && field.CrowdEntry(a.Row.Slug) is null);
+        var stale = fixture.InsertEvent(EventType.CrowdAgeTop10Change,
+            $"slug[{other.Row.Slug}] place[3] prevPlace[8] crowdAge[35.2] crowdCount[123]", DateTime.UtcNow.AddMinutes(-1), facebookProcessed: 0);
         var id = fixture.InsertEvent(type, raw, DateTime.UtcNow, facebookProcessed: 0);
         await fixture.CreateFacebookJob().Execute(TestJobExecutionContext.Now());
         Assert.Equal((1, null), fixture.ReadPlatformState(id, "Facebook"));
         var request = Assert.Single(fixture.FacebookRequests);
         var body = WebUtility.UrlDecode(await request.Content!.ReadAsStringAsync());
-        Assert.Contains("Benjamin Garden", body);
+        Assert.EndsWith("/photos", request.RequestUri!.AbsolutePath);
+        Assert.Contains("url=https://", body);
+        Assert.Contains(field.Standings.SocialDirectory.DisplayName(slug), body);
         Assert.DoesNotContain("slug[", body);
         // Force the startup-rescan ordering that used to recreate cleared milestones.
         // This must not queue another post while the athlete is on subject cooldown.
@@ -847,6 +862,7 @@ public sealed class SocialJobIntegrationTests
         await fixture.CreateFacebookJob().Execute(TestJobExecutionContext.Now());
         Assert.Single(fixture.FacebookRequests);
         Assert.Equal((0, null), fixture.ReadPlatformState(duplicateSubject, "Facebook"));
+        Assert.Equal((1, nameof(SocialEventSkipReason.SupersededResult)), fixture.ReadPlatformState(stale, "Facebook"));
     }
 
     [Fact]
@@ -1006,6 +1022,11 @@ public sealed class SocialJobIntegrationTests
             Assert.Equal(!facebook, history.IsOnCooldownForType(FillerType.HistoryDocument, TimeSpan.FromDays(1)));
             Assert.Equal(facebook, history.IsOnCooldownForType(FillerType.Ruleset, TimeSpan.FromDays(1)));
         }
+
+        var page = new XFallbackPosts(fixture.Athletes.GetPublicLeaderboard(), fixture.FacebookFillerLog);
+        var historyDetail = FillerPostOptions.ReminderFor(FillerType.HistoryDocument)!;
+        Assert.Null(page.Reminder(historyDetail, DateTime.UtcNow.AddDays(27)));
+        Assert.NotNull(page.Reminder(historyDetail, DateTime.UtcNow.AddDays(29)));
     }
 
     [Fact]
@@ -1900,7 +1921,7 @@ public sealed class SocialJobIntegrationTests
             var xEvents = new XEventService(xClient, NullLogger<XEventService>.Instance, serviceProvider, customImages,
                 new XPostHistory(database, clock ?? TimeProvider.System));
             var threadsEvents = new ThreadsEventService(threadsClient, NullLogger<ThreadsEventService>.Instance, serviceProvider, customImages);
-            var facebookEvents = new FacebookEventService(facebookClient, NullLogger<FacebookEventService>.Instance, customImages, threadsEvents);
+            var facebookEvents = new FacebookEventService(facebookClient, NullLogger<FacebookEventService>.Instance, customImages);
             var slackEvents = new SlackEventService(
                 new SlackWebhookClient(new HttpClient(new RecordingHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK), [])), config, NullLogger<SlackWebhookClient>.Instance),
                 NullLogger<SlackEventService>.Instance);
@@ -1959,7 +1980,10 @@ public sealed class SocialJobIntegrationTests
 
         public ThreadsDailyPostJob CreateThreadsJob() => new(NullLogger<ThreadsDailyPostJob>.Instance, Events, ThreadsEvents, Athletes, ThreadsFillerLog, DailyMedia);
 
-        public FacebookDailyPostJob CreateFacebookJob() => new(NullLogger<FacebookDailyPostJob>.Instance, Events, Athletes, FacebookEvents, FacebookFillerLog);
+        public FacebookDailyPostJob CreateFacebookJob() => new(NullLogger<FacebookDailyPostJob>.Instance, Events, FacebookEvents, Athletes, FacebookFillerLog, DailyMedia, LinkCards);
+
+        private SocialLinkCard LinkCards => new(Env, new AthleteOgImageService(Env, Athletes, NullLogger<AthleteOgImageService>.Instance),
+            LeagueImages, new PageOgImageService(Env, NullLogger<PageOgImageService>.Instance));
 
         public BlueskyAnnouncementService CreateBlueskyService(TimeProvider time, Func<HttpRequestMessage, HttpResponseMessage> response)
         {
@@ -1968,10 +1992,8 @@ public sealed class SocialJobIntegrationTests
             var images = new CustomEventImageService(Env, NullLogger<CustomEventImageService>.Instance);
             var youtube = new YouTubePreviewService(factory, NullLogger<YouTubePreviewService>.Instance);
             var links = new CustomEventLinkPreviewService(factory, NullLogger<CustomEventLinkPreviewService>.Instance, youtube);
-            var cards = new BlueskyLinkCard(Env, new AthleteOgImageService(Env, Athletes, NullLogger<AthleteOgImageService>.Instance),
-                LeagueImages, new PageOgImageService(Env, NullLogger<PageOgImageService>.Instance));
             return new BlueskyAnnouncementService(Events, new SocialDeliveryStore(Database), api, DailyMedia, Athletes,
-                images, links, cards, time, NullLogger<BlueskyAnnouncementService>.Instance);
+                images, links, LinkCards, time, NullLogger<BlueskyAnnouncementService>.Instance);
         }
 
         public string InsertEvent(

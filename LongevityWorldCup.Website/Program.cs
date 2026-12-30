@@ -299,7 +299,7 @@ namespace LongevityWorldCup.Website
             ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(BlueskyApiClient),
                 client => client.Timeout = TimeSpan.FromSeconds(30)));
             builder.Services.AddSingleton<BlueskyApiClient>();
-            builder.Services.AddSingleton<BlueskyLinkCard>();
+            builder.Services.AddSingleton<SocialLinkCard>();
             builder.Services.AddSingleton<BlueskyAnnouncementService>();
             builder.Services.AddSingleton<SocialDeliveryStore>();
             ConfigurePrivateClient(builder.Services.AddHttpClient(nameof(WebPushTransport),

@@ -8,7 +8,8 @@ internal sealed record DailyImage(byte[] Bytes, string ContentType, string Alt, 
 public sealed class DailyPostMedia(XImageService images, LeagueOgImageService leagues,
     AthleteCountMilestoneMemeService memes, CustomEventImageService files)
 {
-    internal async Task<DailyImage?> RenderAsync(DailyPost post, PublicLeaderboardSnapshot field, CancellationToken ct)
+    internal async Task<DailyImage?> RenderAsync(DailyPost post, PublicLeaderboardSnapshot field, CancellationToken ct,
+        SocialLinkCard? athleteCards = null)
     {
         if (post.Filler is { Type: FillerType.Top3Leaderboard } league)
         {
@@ -36,6 +37,17 @@ public sealed class DailyPostMedia(XImageService images, LeagueOgImageService le
                 return new(await File.ReadAllBytesAsync(meme.FullPath, ct), meme.ContentType, alt, meme.PublicUrl);
             stream = await images.BuildAthleteCountMilestoneImageAsync(count);
         }
+        else if (athleteCards is not null && post.Subject is not null)
+        {
+            // Facebook treats the caption as text. Upload the athlete card with the post.
+            var link = post.Message.Split('\n')[^1];
+            if (!link.StartsWith("https://longevityworldcup.com/athlete/", StringComparison.Ordinal)) return null;
+            var athlete = post.Event?.Type == EventType.AgeImprovementTop10Change && post.Coverage.EventIds.Length == 2
+                ? await athleteCards.ImprovementRanksAsync(post.Subject, field, ct)
+                : await athleteCards.RenderAsync(link, field, ct);
+            if (athlete?.File is not { } file) throw new InvalidOperationException("Athlete image unavailable.");
+            return new(await File.ReadAllBytesAsync(file, ct), "image/png", athlete.Title + ". " + athlete.Description);
+        }
         else return null;
 
         await using var card = stream ?? throw new InvalidOperationException("Daily image unavailable.");
@@ -44,7 +56,7 @@ public sealed class DailyPostMedia(XImageService images, LeagueOgImageService le
         return new(buffer.ToArray(), "image/png", alt);
     }
 
-    // Threads fetches the image later and a signed Nostr note can outlive the standings.
+    // Meta fetches the image later and a signed Nostr note can outlive the standings.
     internal async Task<string> PublishAsync(DailyImage image, CancellationToken ct) =>
         image.PublicUrl ?? (await files.PublishPngAsync("daily", path => File.WriteAllBytesAsync(path, image.Bytes, ct), ct)).PublicUrl;
 }

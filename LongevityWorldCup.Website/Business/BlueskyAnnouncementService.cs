@@ -14,7 +14,7 @@ public sealed class BlueskyAnnouncementService(
     AthleteDataService athletes,
     CustomEventImageService images,
     CustomEventLinkPreviewService links,
-    BlueskyLinkCard cards,
+    SocialLinkCard cards,
     TimeProvider time,
     ILogger<BlueskyAnnouncementService> log)
 {

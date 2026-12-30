@@ -494,13 +494,14 @@ public sealed partial class EventDataService : BackgroundService
                 cmd.Parameters.AddWithValue("@reason", (object?)reason?.ToString() ?? DBNull.Value);
             if (cmd.ExecuteNonQuery() == 0) return false;
 
-            // A disabled target can also have ThreadsProcessed=1. Only a confirmed send covers a rank.
-            if (processedColumn == "ThreadsProcessed" && outcome == CustomEventOutcome.Processed && reason is null)
+            // Disabled targets can also be marked processed. Only a confirmed send covers a rank.
+            if (processedColumn is "ThreadsProcessed" or "FacebookProcessed" && outcome == CustomEventOutcome.Processed && reason is null)
             {
                 cmd.CommandText = """
                     INSERT OR REPLACE INTO SocialDeliveries (EventId, Platform, Status, UpdatedAtUtc)
-                    VALUES (@id, 'threads', 'sent', @now)
+                    VALUES (@id, @platform, 'sent', @now)
                     """;
+                cmd.Parameters.AddWithValue("@platform", processedColumn == "ThreadsProcessed" ? "threads" : "facebook");
                 cmd.Parameters.AddWithValue("@now", _clock.GetUtcNow().UtcDateTime.ToString("o"));
                 cmd.ExecuteNonQuery();
             }
@@ -579,6 +580,7 @@ public sealed partial class EventDataService : BackgroundService
         {
             SocialPlatform.X => "XProcessed = 1 AND XSkipReason",
             SocialPlatform.Threads => "ThreadsProcessed = 1 AND ThreadsSkipReason",
+            SocialPlatform.Facebook => "FacebookProcessed = 1 AND FacebookSkipReason",
             _ => "(SELECT LastErrorCode FROM SocialDeliveries WHERE EventId = Events.Id AND Platform = @platform AND Status = 'skipped')"
         };
         cmd.CommandText = $"""

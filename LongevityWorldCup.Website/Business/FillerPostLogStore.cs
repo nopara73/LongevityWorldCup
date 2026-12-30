@@ -160,7 +160,7 @@ public abstract class FillerPostLogStore
     {
         var matches = FillerPostOptions.TokenMatcher(Platform, type, payloadText ?? "");
         // A race announcement can cover several leagues, or several scores in one post.
-        var includeEvents = Platform != SocialPlatform.Facebook && type == FillerType.Top3Leaderboard;
+        var includeEvents = type == FillerType.Top3Leaderboard;
         return Database.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
@@ -175,7 +175,7 @@ public abstract class FillerPostLogStore
             while (reader.Read())
             {
                 var text = reader.IsDBNull(0) ? "" : reader.GetString(0);
-                if (Platform != SocialPlatform.Facebook && text.Contains('|'))
+                if (text.Contains('|'))
                 {
                     foreach (var part in text.Split('|'))
                         if (matches(part)) return part;
