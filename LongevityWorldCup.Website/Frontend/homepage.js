@@ -82,22 +82,25 @@ window.lwcReadingState?.capture('lwcHomepagePosition', () =>
 
 function stabilizeHomepageFragmentTarget(initialContentReady) {
     const requestedHash = window.location.hash;
-    if (!requestedHash || requestedHash === '#') return;
-    // WebKit can revisit the original fragment even after restoring the scroll position.
-    const position = window.lwcReadingState?.restored?.lwcHomepagePosition;
-    if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward' && position?.hash !== requestedHash) return;
-
-    let targetId;
-    try {
-        targetId = decodeURIComponent(requestedHash.slice(1));
-    } catch (_) {
-        return;
-    }
-
-    const target = document.getElementById(targetId);
+    const restored = window.lwcReadingState?.restored;
+    const returnHref = restored?.lwcHomepageFaq?.focus;
+    const position = restored?.lwcHomepagePosition;
     const main = document.querySelector('main');
-    const section = target ? target.closest('.section-container') : null;
-    if (!target || !main || !section || !main.contains(section)) return;
+    if (!main) return;
+
+    let target;
+    if (!returnHref) {
+        if (!requestedHash || requestedHash === '#') return;
+        // WebKit can revisit the original fragment even after restoring the scroll position.
+        if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward' && position?.hash !== requestedHash) return;
+        try {
+            target = document.getElementById(decodeURIComponent(requestedHash.slice(1)));
+        } catch (_) {
+            return;
+        }
+        const section = target?.closest('.section-container');
+        if (!section || !main.contains(section)) return;
+    }
 
     let stopped = false;
     let firstFrame = 0;
@@ -110,7 +113,12 @@ function stabilizeHomepageFragmentTarget(initialContentReady) {
         secondFrame = 0;
         if (stopped || window.location.hash !== requestedHash) return;
         if (position) window.scrollTo({ top: position.top, behavior: 'instant' });
-        else target.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
+        else target?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
+        // Rotation can put the restored FAQ or Hall of fame link outside the old viewport.
+        const link = document.activeElement;
+        if (returnHref && link?.getAttribute('href') === returnHref) {
+            link.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        }
     };
 
     const queueAlignment = function () {

@@ -102,6 +102,33 @@ public sealed class HomeStoryBrowserTests(
         await Assertions.Expect(join).ToBeFocusedAsync();
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/#faq")]
+    public async Task Faq_BackAfterRotationKeepsTheRestoredLinkInView(string path)
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 320, Height = 640 }, IsMobile = true, HasTouch = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.AddInitScriptAsync("document.addEventListener('DOMContentLoaded', () => document.documentElement.style.fontSize = '175%')");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.Locator("#faq button").Last.TapAsync();
+        var join = page.Locator("#faq a[href='/play']");
+        await join.TapAsync();
+        await page.WaitForURLAsync("**/play");
+
+        await page.SetViewportSizeAsync(640, 320);
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(join).ToBeFocusedAsync();
+        await Assertions.Expect(join).ToBeInViewportAsync(new() { Ratio = 1 });
+    }
+
     [Fact]
     public async Task HallOfFame_TabletsKeepTheFacesBesideTheirNames()
     {
