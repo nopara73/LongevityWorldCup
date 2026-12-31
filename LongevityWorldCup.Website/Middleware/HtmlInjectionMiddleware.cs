@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Globalization;
@@ -595,9 +596,17 @@ namespace LongevityWorldCup.Website.Middleware
         {
             // Compare bytes even when an editor preserved timestamps. Only share
             // static markup, never versioned assets or request-specific content.
-            var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
-            if (_templates.TryGetValue(path, out var template) && bytes.AsSpan().SequenceEqual(template.Bytes))
+            cancellationToken.ThrowIfCancellationRequested();
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, useAsync: true);
+            var length = checked((int)stream.Length);
+            using var buffer = MemoryPool<byte>.Shared.Rent(length);
+            var content = buffer.Memory[..length];
+            await stream.ReadExactlyAsync(content, cancellationToken);
+            if (_templates.TryGetValue(path, out var template) && content.Span.SequenceEqual(template.Bytes))
                 return template.Html;
+
+            // The cache must own its bytes after the pooled buffer is returned.
+            var bytes = content.ToArray();
 
             using var reader = new StreamReader(new MemoryStream(bytes, writable: false));
             var html = reader.ReadToEnd();
