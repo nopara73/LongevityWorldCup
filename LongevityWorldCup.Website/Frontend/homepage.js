@@ -338,10 +338,10 @@ function retryHomepageSections(event) {
     const standings = document.getElementById('athleteLeaderboard');
     const highlights = document.getElementById('events-root-index');
     const section = event.currentTarget.closest('#athleteLeaderboard, #events-root-index');
-    const top = section.getBoundingClientRect().top;
+    const top = section?.getBoundingClientRect().top;
     const directory = standings.querySelector('.leaderboard-recovery') && loadHomepageStandings();
     const events = highlights.querySelector('.events-recovery') && loadHomepageHighlights(homepageHighlightsRows, true);
-    if (!directory || !events) return;
+    if (!section || !directory || !events) return;
 
     // The preceding section can resize once when its error disappears
     // and again when results arrive. Stop on the visitor's next interaction.
@@ -372,6 +372,13 @@ function retryHomepageSections(event) {
 }
 
 window.pageReady.then(function () {
+    // The profile retry button lives in a template until the dialog fails.
+    // Start the shared request before the profile's own click handler looks it up.
+    document.getElementById('athleteLoadError')?.addEventListener('click', event => {
+        if (event.target.closest('#retryAthleteLoad') && document.querySelector('#athleteLeaderboard .leaderboard-recovery')) {
+            retryHomepageSections(event);
+        }
+    }, { capture: true });
     const highlightsReady = fitHomepageHighlights();
     const leaderboardReady = loadHomepageStandings();
     stabilizeHomepageFragmentTarget(Promise.allSettled([highlightsReady, leaderboardReady]));
