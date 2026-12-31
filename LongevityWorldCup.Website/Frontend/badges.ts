@@ -75,10 +75,6 @@ interface RenderedBadgeItem {
     readonly html: string;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function canonicalizeBadgeLabel(label: unknown): string {
     const normalized = String(label || '')
         .replace(/â€“/g, '-')

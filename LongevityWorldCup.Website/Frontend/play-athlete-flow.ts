@@ -992,10 +992,6 @@ function createAthleteSelectionController(
         return true;
     }
 
-    function parentForMatches(): Element {
-        return input.parentElement || input;
-    }
-
     function renderAthleteLoadError(): void {
         closeAllLists();
         clearSearchFeedback();

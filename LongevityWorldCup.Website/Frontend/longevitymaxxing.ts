@@ -687,7 +687,6 @@ declare const EMBEDDED_CHALLENGE_QUOTES: Readonly<Record<string, readonly Challe
     const REQUEST_TIMEOUT_MS = 65000;
     const CHECK_IN_RECOVERY_WINDOW_MS = 30000;
     const CHECK_IN_RECOVERY_DELAYS_MS = [0, 1000, 3000, 6000, 10000];
-    const CALL_ACTIVE_WINDOW_MS = 90 * 60 * 1000;
     const ANSWERS: readonly AnswerOption[] = [
         { tone: "no", label: "No", value: 0 },
         { tone: "somewhat", label: "Somewhat", value: 1 },
@@ -932,14 +931,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     function requiredButton(id: string): HTMLButtonElement {
         return requiredElement(id, HTMLButtonElement);
-    }
-
-    function isHTMLElement(value: EventTarget | null): value is HTMLElement {
-        return value instanceof HTMLElement;
-    }
-
-    function isButton(value: EventTarget | null): value is HTMLButtonElement {
-        return value instanceof HTMLButtonElement;
     }
 
     function isParticipantTab(value: string | undefined): value is ParticipantTab {
@@ -3759,7 +3750,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             <div class="lmx-name lmx-sticky-heading" role="columnheader">Participant</div>
             <div class="lmx-number lmx-sticky-heading" role="columnheader">Score</div>
             <div class="lmx-cell-strip lmx-header-days" role="presentation">${dayHeaders}</div>
-        </div>${rows || emptyBoardRow(visibleDays, leaderboardRows.inactive)}<div id="lmxDayCursor" class="lmx-day-cursor" aria-hidden="true"></div>`;
+        </div>${rows || emptyBoardRow(leaderboardRows.inactive, "board")}<div id="lmxDayCursor" class="lmx-day-cursor" aria-hidden="true"></div>`;
         animateBoardRows(board, before);
     }
 
@@ -3926,7 +3917,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         board.innerHTML = `<div class="lmx-board-row lmx-roster-row header" role="row">
             <div class="lmx-name lmx-sticky-heading" role="columnheader">Participant</div>
             <div class="lmx-cell-strip lmx-header-days" role="presentation">${dayHeaders}</div>
-        </div>${rows || emptyRosterRow(visibleDays, leaderboardRows.inactive)}`;
+        </div>${rows || emptyBoardRow(leaderboardRows.inactive, "roster")}`;
     }
 
     function leaderboardDayWindow(state: PublicState): LeaderboardDayWindow {
@@ -4199,22 +4190,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     // An empty board is one message across the board, not a row of blank day boxes.
-    function emptyBoardRow(days: DaySummary[], hiddenInactive: LeaderboardRow[]): string {
+    function emptyBoardRow(hiddenInactive: LeaderboardRow[], layout: "board" | "roster"): string {
+        const roster = layout === "roster";
         const hasHiddenInactive = hiddenInactive.length > 0 && !showInactiveLeaderboard;
         const message = hasHiddenInactive ? "No active participants" : "No one has joined yet";
-        return `<div class="lmx-board-row lmx-empty-row" role="row">
-            <div class="lmx-name" role="cell" aria-colspan="3">
-                <span class="lmx-empty-name">${esc(message)}</span>
-                ${hasHiddenInactive ? restingFacesHtml(hiddenInactive) : ""}
-            </div>
-        </div>`;
-    }
-
-    function emptyRosterRow(days: DaySummary[], hiddenInactive: LeaderboardRow[]): string {
-        const hasHiddenInactive = hiddenInactive.length > 0 && !showInactiveLeaderboard;
-        const message = hasHiddenInactive ? "No active participants" : "No one has joined yet";
-        return `<div class="lmx-board-row lmx-roster-row lmx-empty-row" role="row">
-            <div class="lmx-name" role="cell" aria-colspan="2">
+        return `<div class="lmx-board-row${roster ? " lmx-roster-row" : ""} lmx-empty-row" role="row">
+            <div class="lmx-name" role="cell" aria-colspan="${roster ? 2 : 3}">
                 <span class="lmx-empty-name">${esc(message)}</span>
                 ${hasHiddenInactive ? restingFacesHtml(hiddenInactive) : ""}
             </div>
@@ -10768,17 +10749,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return input?.dataset.athleteName || input?.value.trim() || "";
     }
 
-    function setAthleteSelectorValue(id: string, value: string): void {
-        const selector = athleteSelectors.get(id);
-        if (selector) {
-            selector.setValue(value);
-            return;
-        }
-
-        const input = optionalInput(id);
-        if (input) input.value = value || "";
-    }
-
     function normalizeAthleteSlug(value: unknown): string {
         let raw = String(value || "").trim();
         if (!raw) return "";
@@ -11726,12 +11696,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return formatDateLabel(value);
     }
 
-    function formatWeekday(value: string): string {
-        const date = parseIsoDate(value);
-        if (!date) return value || "";
-        return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(date);
-    }
-
     function parseIsoDate(value: string | undefined): Date | null {
         const parts = String(value || "").split("-").map(Number);
         if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
@@ -11753,35 +11717,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return date.toISOString().slice(0, 10);
     }
 
-    function formatDateTime(value: string, timeZoneId: string): string {
-        const date = new Date(value);
-        if (Number.isNaN(date.getTime())) return value || "";
-        const options: Intl.DateTimeFormatOptions = {
-            weekday: "short",
-            month: "short",
-            day: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-            timeZoneName: "short"
-        };
-        const timeZone = normalizeDisplayTimeZone(timeZoneId);
-        if (timeZone) options.timeZone = timeZone;
-        return new Intl.DateTimeFormat("en-US", options).format(date);
-    }
-
     function getParticipantTimeZone(): string {
         return participantState?.participant?.timeZoneId || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    }
-
-    function normalizeDisplayTimeZone(timeZoneId: string): string | null {
-        const value = String(timeZoneId || "").trim();
-        if (!value) return null;
-        try {
-            new Intl.DateTimeFormat("en-US", { timeZone: value }).format(new Date());
-            return value;
-        } catch {
-            return null;
-        }
     }
 
     function setStatus(id: string, message: string, isError: boolean): void {

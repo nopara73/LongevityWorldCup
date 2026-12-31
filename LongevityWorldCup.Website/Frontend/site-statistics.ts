@@ -3297,17 +3297,15 @@
     }
 
     function normalizeEvent(event: RawDashboardEvent): DashboardEvent {
-        const referrerDomain = event.referrerDomain || "";
+        const source = event.source || "direct";
         return Object.assign({}, event, {
             eventName: event.eventName || "",
             sessionHash: event.sessionHash || "S-UNKNOWN",
-            referrerDomain,
-            source: effectiveSource(event.source, referrerDomain),
+            referrerDomain: event.referrerDomain || "",
+            source,
             landingRoute: event.landingRoute || "",
             firstReferrerDomain: event.firstReferrerDomain || "",
-            firstSource: event.firstSource
-                ? effectiveSource(event.firstSource, event.firstReferrerDomain)
-                : effectiveSource(event.source, referrerDomain),
+            firstSource: event.firstSource || source,
             firstCampaign: event.firstCampaign || "",
             firstUtmSource: event.firstUtmSource || "",
             firstUtmMedium: event.firstUtmMedium || "",
@@ -3439,10 +3437,6 @@
         return Number.isFinite(numericValue) ? numericValue : 0;
     }
 
-    function effectiveSource(source: string | null | undefined, referrerDomain: string | null | undefined): string {
-        return source || "direct";
-    }
-
     function acquisitionSource(event: DashboardEvent): string {
         return event.firstSource || event.source || "direct";
     }
@@ -3458,12 +3452,6 @@
             || event.firstUtmCampaign
             || event.firstUtmSource
             || "none";
-    }
-
-    function isInternalReferrer(referrerDomain: string | null | undefined): boolean {
-        if (!referrerDomain) return false;
-        const normalized = String(referrerDomain).toLowerCase().replace(/^www\./, "");
-        return normalized === "longevityworldcup.com";
     }
 
     function table(headers: readonly string[], rows: readonly (readonly unknown[])[]): string {
@@ -3529,20 +3517,9 @@
         return `${Math.round((value / total) * 100)}%`;
     }
 
-    function ratio(value: unknown, total: unknown): number {
-        const numericTotal = Number(total) || 0;
-        return numericTotal ? (Number(value) || 0) / numericTotal : 0;
-    }
-
     function formatNumber(value: unknown): string {
         // Match the shared chart counter's grouping and decimal convention.
         return numberValue(value).toLocaleString("en-US");
-    }
-
-    function signedNumber(value: unknown): string {
-        const numericValue = Number(value) || 0;
-        if (numericValue === 0) return "0";
-        return `${numericValue > 0 ? "+" : "-"}${formatNumber(Math.abs(numericValue))}`;
     }
 
     function formatDay(value: string): string {
