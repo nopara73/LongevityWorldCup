@@ -124,10 +124,14 @@ function getSavedSelectedAthleteName(): string {
     return typeof selectedAthleteName === "string" ? selectedAthleteName.trim() : "";
 }
 
-function isValidSelectedAthlete(value: unknown): value is PlayAthlete {
-    if (!isPlayObject(value) || Reflect.get(value, "Disqualification")) return false;
+function isDirectoryAthlete(value: unknown): value is PlayAthlete {
+    if (!isPlayObject(value)) return false;
     const name = Reflect.get(value, "Name");
     return typeof name === "string" && name.trim().length > 0;
+}
+
+function isValidSelectedAthlete(value: unknown): value is PlayAthlete {
+    return isDirectoryAthlete(value) && !value.Disqualification;
 }
 
 function readRequiredSelectedAthlete(): PlayAthlete | null {
@@ -1037,14 +1041,14 @@ function createAthleteSelectionController(
             })
             .then((data: unknown) => {
                 if (controller.signal.aborted) return athletes;
-                if (!Array.isArray(data)) {
+                if (!Array.isArray(data) || !data.every(isDirectoryAthlete)) {
                     throw new Error("Athlete list response was invalid");
                 }
 
                 directory = data;
                 window.LwcResultWait?.reconcile(directory);
-                athletes = directory.filter(isValidSelectedAthlete);
-                searchDirectory = athletes.filter(getAthleteCanonicalName).map(searchEntry);
+                athletes = directory.filter(athlete => !athlete.Disqualification);
+                searchDirectory = athletes.map(searchEntry);
                 window.LwcApplicationWait?.reconcile(directory);
                 const seen = new Set<string>();
                 for (const athlete of athletes) {
@@ -1063,6 +1067,7 @@ function createAthleteSelectionController(
                     renderAthleteMatches();
                 }
 
+                options.onDirectoryLoaded?.(athletes);
                 return athletes;
             })
             .catch((error: unknown) => {

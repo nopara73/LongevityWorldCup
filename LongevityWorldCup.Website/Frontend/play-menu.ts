@@ -716,14 +716,7 @@
         if (panelName === 'selection') {
             const hydrated = athleteSelection.hydrateStoredAthleteSelection(activePlayPanelName === 'start');
             const flags = window.installPlayAssets('playFlags').catch(() => {});
-            const directory = athleteSelection.loadAthletes({ savedSelectionTransition: false }).then(rows => {
-                if (rows.length) {
-                    window.__sharedAthletesRequest = Promise.resolve(rows);
-                    delete window.getPlayProfile;
-                    selected = null;
-                    renderRememberedCrest();
-                }
-            }, () => {});
+            const directory = athleteSelection.loadAthletes({ savedSelectionTransition: false }).catch(() => {});
             void flags.then(athleteSelection.refreshAthleteFlags);
             if (activePlayPanelName !== 'dashboard' && (hydrated || athleteSelection.hasPendingSavedSelection())) {
                 // Let a quick preview settle, but never stack the list and image
@@ -1316,6 +1309,14 @@
                 titleElement: selectionTitle,
                 frameElement: selectionPicture,
                 autocompleteRootSelector: '.play-autocomplete-container',
+                // A retry or a restored page can finish the lookup after the first request failed.
+                onDirectoryLoaded: rows => {
+                    if (!rows.length) return;
+                    window.__sharedAthletesRequest = Promise.resolve(rows);
+                    delete window.getPlayProfile;
+                    selected = null;
+                    renderRememberedCrest();
+                },
                 onAthleteSelected: () => {
                     // A pick the visitor just made turns the card over to the new face.
                     if (!wasRecentPlayInteraction() || prefersReducedPlayMotion()) return;
