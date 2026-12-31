@@ -151,7 +151,15 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         const view = main.querySelector<HTMLInputElement>("input[name='leaderboardView']:checked")?.value || "ultimate";
         const league = main.querySelector(".collapsed-title")?.getAttribute("aria-label") || "Current standings";
         const photo = portrait?.currentSrc || portrait?.src;
-        const contentKey = JSON.stringify([name, displayName, rowLink.href, rank, metric, view, league, photo, athlete]);
+        // Read the displayed columns so the first paint, filters and later
+        // changes to the sort order all show the same units and precision.
+        const selected = Array.from(row.querySelectorAll<HTMLElement>(".leaderboard-order-value"), column => ({
+            label: column.dataset["label"] || "",
+            value: column.querySelector(".order-missing")?.getAttribute("aria-label")
+                || column.textContent?.trim() || "",
+            tested: column.dataset["orderTested"]
+        }));
+        const contentKey = JSON.stringify([name, displayName, rowLink.href, rank, metric, view, league, photo, athlete, selected]);
         if (row === peekRow && contentKey === peekContentKey) return true;
         peekContentKey = contentKey;
         const improvement = view === "improvement" || view === "bortz-improvement";
@@ -192,6 +200,19 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         }
         top.append(cell("lb-peek-id", standing, cell("lb-peek-name", displayName)));
         content.append(top);
+        if (selected.length) {
+            const readings = cell("lb-peek-results");
+            // Two measurements may come from different blood draws.
+            const day = selected[0]?.tested;
+            const sharedDay = day && selected.every(item => item.tested === day);
+            for (const { label, value, tested } of selected) {
+                const reading = cell("lb-peek-value", cell("lb-peek-field", label), " ", cell("lb-peek-result", value));
+                if (tested && !sharedDay) reading.append(cell("lb-peek-tested", `Tested ${tested}`));
+                readings.append(reading);
+            }
+            if (sharedDay) readings.append(cell("lb-peek-tested", `Tested ${day}`));
+            content.append(readings);
+        }
         if (metric) {
             const label = improvement ? `${clock} age improvement` : "Age reduction";
             const estimate = improvement ? `The latest ${clock} age`
@@ -408,11 +429,11 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     table.addEventListener("pointerleave", schedulePeekDismiss);
     peekRegion.addEventListener("pointerenter", cancelPeekTimer);
     peekRegion.addEventListener("pointerleave", schedulePeekDismiss);
-    // A finger can inspect the rank or score directly. The name, portrait and
+    // A tap can inspect the rank, score or selected values. The name, portrait and
     // remaining row area retain their usual one-tap profile action.
-    const previewCells = ".rank-td, .age-reduction-td";
+    const previewCells = ".rank-td, .age-reduction-td, .leaderboard-order-value";
     // The row's name link is stretched over the whole row, so a finger on the
-    // rank or score lands on that link. Find the cell under the finger instead.
+    // result lands on that link. Find the cell under the finger instead.
     function previewCellAt(event: PointerEvent): Element | null {
         if (!(event.target instanceof Element)) return null;
         const link = event.target.closest("a, button");
@@ -427,11 +448,11 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     let pressedOpenRow = false;
     table.addEventListener("pointerup", event => {
         // WebKit can label the click following a finger release as a mouse
-        // click. Only match that release within its original rank or score.
+        // click. Only match that release within its original cell.
         touchRelease = event.pointerType === "touch" && event.isPrimary ? previewCellAt(event) : null;
     }, true);
-    // A finger on the rank or score inspects the row; it does not focus the
-    // row's link, so a re-render after the tap keeps the preview open.
+    // Avoid focusing the link on a tap that inspects the row. That keeps
+    // the preview open if the board renders again after the tap.
     table.addEventListener("mousedown", event => {
         if (touchRelease && event.target instanceof Element && event.target.closest("a.athlete-name")
             && touchRelease.closest(rowSelector)?.contains(event.target)) event.preventDefault();
@@ -485,7 +506,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     });
     document.addEventListener("pointerdown", event => {
         touchRelease = null;
-        // The press dismisses the card. Tapping its rank or score again
+        // The press dismisses the card. Tapping a result in the same row
         // should leave it closed when the matching click arrives.
         pressedOpenRow = event.pointerType === "touch" && openedByTouch && !!peekRow?.contains(event.target as Node);
         if (!peekRegion.contains(event.target as Node | null)) hidePeek();

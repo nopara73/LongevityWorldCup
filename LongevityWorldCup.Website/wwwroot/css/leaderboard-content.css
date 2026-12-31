@@ -6982,6 +6982,15 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 .lb-peek.is-compact .lb-peek-figure{ line-height:1.08; gap:1px; }
 .lb-peek-age{ color:var(--lwc-ink); font-weight:700; }
 .lb-peek-age.is-bio{ color:var(--lwc-accent); }
+.lb-peek-results{
+    display:grid; gap:5px; padding:5px 8px; margin-inline:-5px;
+    background:var(--lwc-surface-muted); border-radius:var(--lwc-radius-sm);
+    color:var(--lwc-muted); font-size:var(--lwc-type-xs); line-height:1.25;
+}
+.lb-peek-value{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:0 6px; overflow-wrap:anywhere; }
+.lb-peek-result{ margin-inline-start:auto; text-align:end; color:var(--lwc-ink); font-weight:700; font-size:var(--lwc-type-sm); }
+.lb-peek-tested{ flex-basis:100%; }
+.lb-peek-results > .lb-peek-tested{ text-align:end; }
 .lb-peek .age-lane{
     --age-lane-height:26px;
     --age-lane-accent:var(--lwc-accent);

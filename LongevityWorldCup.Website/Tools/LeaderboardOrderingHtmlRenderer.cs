@@ -82,7 +82,7 @@ public static class LeaderboardOrderingHtmlRenderer
     {
         var value = LeaderboardOrdering.Value(row, field.Key);
         var description = $"{field.Label}: {LeaderboardOrdering.Format(value, field)} {field.Unit}. Tested {value.TestDate}";
-        var title = value.TestDate is null ? "" : $" title=\"{E(description)}\" aria-label=\"{E(description)}\"";
+        var title = value.TestDate is null ? "" : $" data-order-tested=\"{E(value.TestDate)}\" title=\"{E(description)}\" aria-label=\"{E(description)}\"";
         var content = value.IsMissing ? "<span class=\"order-missing\" role=\"img\" aria-label=\"Not available\">—</span>" : E(LeaderboardOrdering.Format(value, field));
         return $"<td class=\"leaderboard-order-value\" data-order-key=\"{field.Key}\" data-label=\"{E(field.Label + (field.Unit.Length > 0 ? " (" + field.Unit + ")" : ""))}\"{title}>{content}</td>";
     }

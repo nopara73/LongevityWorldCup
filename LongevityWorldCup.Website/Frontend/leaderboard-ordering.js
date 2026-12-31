@@ -262,10 +262,11 @@
                     else cell.textContent = text;
                 }
                 if (item?.date) {
+                    if (cell.dataset.orderTested !== item.date) cell.dataset.orderTested = item.date;
                     const title = `${field.label}: ${text} ${field.unit}. Tested ${item.date}`;
                     if (cell.title !== title) { cell.title = title; cell.setAttribute('aria-label', title); }
                 }
-                else { cell.removeAttribute('title'); cell.removeAttribute('aria-label'); }
+                else { cell.removeAttribute('title'); cell.removeAttribute('aria-label'); cell.removeAttribute('data-order-tested'); }
                 if (previous?.nextElementSibling !== cell) previous?.after(cell);
                 previous = cell;
             }

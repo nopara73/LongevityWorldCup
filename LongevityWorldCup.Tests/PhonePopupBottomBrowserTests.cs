@@ -118,8 +118,10 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         Assert.True(await panel.EvaluateAsync<bool>("e => e.contains(document.activeElement)"));
     }
 
-    [Fact]
-    public async Task TouchRowPreview_LeavesTheGestureAreaClear()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TouchRowPreview_LeavesTheGestureAreaClear(bool ordered)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -128,15 +130,27 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         });
         var page = await context.NewPageAsync();
         await SetBottomInsetAsync(page, 34);
-        await NavigateAndSettleAsync(page, "/leaderboard");
+        await NavigateAndSettleAsync(page, ordered ? "/leaderboard?sort=glucose&then=hba1c" : "/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.AddStyleTagAsync(new() { Content = "html { font-size: 22px; }" });
-        var rank = page.Locator("tbody tr[data-athlete-name='Wen Z'] .rank-td");
-        await StickyHeaderPopupBrowserTests.PositionAsync(rank, 325);
-        await rank.TapAsync(new() { Force = true }); // The row's name link covers the rank.
+        var target = ordered
+            ? page.Locator("tbody td[data-order-key='glucose'][title]").First
+            : page.Locator("tbody tr[data-athlete-name='Wen Z'] .rank-td");
+        await StickyHeaderPopupBrowserTests.PositionAsync(target, 325);
+        await target.TapAsync(new() { Force = true }); // The row's name link covers the cell.
         var preview = page.Locator("#leaderboard-peek");
         await Assertions.Expect(preview).ToBeVisibleAsync();
         await AssertAboveAsync(preview, 568 - 34);
+        if (ordered)
+        {
+            var results = preview.Locator(".lb-peek-results");
+            await Assertions.Expect(results.Locator(".lb-peek-value")).ToHaveCountAsync(2);
+            await Assertions.Expect(results.Locator(".lb-peek-field").First).ToHaveTextAsync((await target.GetAttributeAsync("data-label"))!);
+            await Assertions.Expect(results.Locator(".lb-peek-result").First).ToHaveTextAsync(await target.InnerTextAsync());
+            var tested = (await target.GetAttributeAsync("title"))!.Split("Tested ")[1];
+            await Assertions.Expect(results).ToContainTextAsync($"Tested {tested}");
+            await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+        }
     }
 
     [Fact]
