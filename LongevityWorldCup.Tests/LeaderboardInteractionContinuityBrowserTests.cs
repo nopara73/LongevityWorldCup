@@ -106,6 +106,12 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         {
             ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
+        var script = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/js/leaderboard-page.js*", async route =>
+        {
+            await script.Task;
+            await route.ContinueAsync();
+        });
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await context.RouteAsync("**/api/data/athletes", async route =>
         {
@@ -113,19 +119,31 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
             await route.ContinueAsync();
         });
         var page = await context.NewPageAsync();
+        var search = page.Locator("#athleteSearch");
         var rows = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible");
         try
         {
-            await page.GotoAsync("/flag/sweden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.GotoAsync("/flag/sweden", new() { WaitUntil = WaitUntilState.Commit });
+            await search.FillAsync("mar");
+            script.TrySetResult();
+            await page.WaitForDocumentContentLoadedAsync();
+            await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'mar'");
+            await Assertions.Expect(search).ToBeFocusedAsync();
             var standingCount = await rows.CountAsync();
             Assert.True(standingCount > 0);
-            await page.Locator("#athleteSearch").FillAsync("markus");
+            await search.PressSequentiallyAsync("kus ");
             await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'markus'");
             Assert.Equal("/flag/sweden", new Uri(page.Url).AbsolutePath);
             Assert.Equal(standingCount, await rows.CountAsync());
         }
-        finally { release.TrySetResult(); }
+        finally
+        {
+            script.TrySetResult();
+            release.TrySetResult();
+        }
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await Assertions.Expect(search).ToHaveValueAsync("markus ");
+        await Assertions.Expect(search).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("input[name='flag'][value='Sweden']")).ToBeCheckedAsync();
         await Assertions.Expect(rows).ToHaveCountAsync(1);
         await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Markus Mattiasson");

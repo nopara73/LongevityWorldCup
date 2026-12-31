@@ -1031,7 +1031,8 @@ function applyLeaderboardUrlControls(url) {
         search = decodeURIComponent(searchParam);
     } catch (_) {
     }
-    getRuntimeElementById('athleteSearch').value = search;
+    // The URL trims spaces. Keep a separator and the caret while someone is typing.
+    if (!pendingLeaderboardEdits || searchInput.value.trim() !== search) searchInput.value = search;
     toggleClearIcon();
 
     const filtersParam = searchParams.get('filters');
@@ -10748,6 +10749,20 @@ function updateYourGuess() {
     renderAgeLanes({ guess });
     if (yourGuessContainer.hidden) deferInactiveProfileContent(yourGuessContainer);
     updateAthleteInfoGrouping();
+}
+
+// The server-rendered controls can be used before this script arrives. Handle
+// those edits just like input during the directory download. On back/forward,
+// native form restoration can bring back values from another history entry.
+if (searchInput && clearSearchButton && !isAthleteDialogOnlyRuntime && !getInitialAthleteSlug()) {
+    const group = getRuntimeElementById('group-flags');
+    const view = runtimeRoot.querySelector('input[name="leaderboardView"]:checked');
+    const edited = group && view && (searchInput.value !== searchInput.defaultValue
+        || group.checked !== group.defaultChecked || !view.defaultChecked);
+    if (edited && performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') {
+        toggleClearIcon();
+        performFilter();
+    }
 }
 
 // Keep the small public surface used by page bootstraps, Guess My Age, and
