@@ -532,16 +532,41 @@
         const error = el("statsLoginError");
         const endpoint = "/api/internal-tools/session";
         let designer = window.location.hash === "#designer";
+        let enroll = window.location.hash === "#passkey";
+        let pending = "";
+        let retryAt = 0;
+        const code = el("statsCode") as HTMLInputElement;
+        const recover = el("statsRecover") as HTMLButtonElement;
+        const download = el("statsCodes") as HTMLAnchorElement;
+        function showCode(visible: boolean): void {
+            code.hidden = code.disabled = !visible;
+            code.required = visible;
+            code.placeholder = pending ? "First recovery code" : enroll ? "Setup or recovery code" : "Recovery code";
+            recover.hidden = visible || enroll;
+        }
+        function clearPending(): void {
+            if (download.href) URL.revokeObjectURL(download.href);
+            download.removeAttribute("href");
+            el("statsSaveCodes").hidden = true;
+            secret.hidden = secret.disabled = false;
+            pending = "";
+            form.reset();
+            showCode(enroll);
+            submit.textContent = enroll ? "Create passkey" : "Unlock";
+        }
+        recover.addEventListener("click", () => { showCode(true); code.focus(); });
         function showLogin(): void {
+            clearPending();
             error.hidden = true;
-            el("statsLoginTitle").textContent = designer ? "Unlock Social Post Manager" : "Unlock diagnostics";
+            el("statsLoginTitle").textContent = enroll ? "Set up a passkey" :
+                designer ? "Unlock Social Post Manager" : "Unlock diagnostics";
             dialog.showModal();
         }
-        if (designer) showLogin();
+        if (designer || enroll) showLogin();
         dialog.addEventListener("close", () => {
-            form.reset();
-            if (designer) history.replaceState(history.state, "", location.pathname + location.search);
-            designer = false;
+            if (designer || enroll) history.replaceState(history.state, "", location.pathname + location.search);
+            designer = enroll = false;
+            clearPending();
         });
         el("statsCancel").addEventListener("click", () => dialog.close());
         dialog.addEventListener("cancel", event => { if (submit.disabled) event.preventDefault(); });
@@ -553,28 +578,73 @@
                 location.reload();
             } catch { setStatus("Could not sign out. Try again.", true); }
         });
+        async function send(path: string, body: object): Promise<Response> {
+            const response = await fetch(endpoint + path, {
+                method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
+                body: JSON.stringify(body)
+            });
+            if (response.status === 429 || response.status === 401 && response.headers.has("Retry-After")) {
+                const wait = Math.min(3600, Number(response.headers.get("Retry-After")) || 60);
+                retryAt = Date.now() + wait * 1000;
+                window.setTimeout(() => { submit.disabled = false; }, wait * 1000);
+                throw new Error("cooldown");
+            }
+            if (!response.ok) throw new Error("denied");
+            return response;
+        }
+        async function credential(options: string, create: boolean): Promise<string> {
+            const data = JSON.parse(options);
+            const key = create
+                ? await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(data) })
+                : await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(data) });
+            if (!(key instanceof PublicKeyCredential)) throw new Error();
+            return JSON.stringify(key.toJSON());
+        }
         form.addEventListener("submit", async event => {
             event.preventDefault();
             if (submit.disabled) return;
             const cancel = el("statsCancel") as HTMLButtonElement;
-            submit.disabled = cancel.disabled = true;
+            submit.disabled = cancel.disabled = recover.disabled = true;
             error.hidden = true;
             try {
-                const response = await fetch(endpoint, {
-                    method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
-                    body: JSON.stringify({ secret: secret.value })
-                });
-                if (response.status === 204) {
+                const login = { secret: secret.value, recoveryCode: code.disabled ? null : code.value.trim() };
+                if (enroll && !pending) {
+                    const setup = await (await send("/enroll", login)).json();
+                    const credentialJson = await credential(setup.options, true);
+                    const result = await (await send("/register", { credentialJson })).json();
+                    pending = result.options;
                     form.reset();
-                    if (designer) location.replace("/internal/custom-event-designer.html");
-                    else location.reload();
+                    secret.hidden = secret.disabled = true;
+                    download.href = URL.createObjectURL(new Blob([result.codes.join("\n") + "\n"], { type: "text/plain" }));
+                    el("statsSaveCodes").hidden = false;
+                    showCode(true);
+                    submit.textContent = "Activate";
+                    download.focus();
                     return;
                 }
-                error.textContent = response.status === 429 ? "Try again in a minute." : "Check the designer secret.";
-            } catch { error.textContent = "Could not sign in. Try again."; }
-            finally { submit.disabled = cancel.disabled = false; }
+                const response = pending ? null : await send("", login);
+                if (!response || response.status === 202) {
+                    const options = pending || (await response!.json()).options;
+                    const credentialJson = await credential(options, false);
+                    await send("/verify", { credentialJson, secret: secret.value, code: code.value.trim() });
+                } else if (response.status !== 204) throw new Error();
+                clearPending();
+                if (designer) location.replace("/internal/custom-event-designer.html");
+                else if (enroll) location.replace(location.pathname + location.search);
+                else location.reload();
+                return;
+            } catch (failure) {
+                if (retryAt > Date.now()) error.textContent = "Please wait before trying again.";
+                else if (failure instanceof Error && failure.message === "denied") {
+                    if (pending) clearPending();
+                    error.textContent = code.disabled ? "Check the designer secret." : "Check the secret and code. Try again.";
+                } else error.textContent = "Could not sign in. Try again.";
+            } finally {
+                submit.disabled = retryAt > Date.now();
+                cancel.disabled = recover.disabled = false;
+            }
             error.hidden = false;
-            secret.select();
+            (secret.disabled ? code : secret).select();
         });
         window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
     }

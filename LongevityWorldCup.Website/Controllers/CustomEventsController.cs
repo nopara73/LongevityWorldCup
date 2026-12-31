@@ -12,7 +12,7 @@ namespace LongevityWorldCup.Website.Controllers;
 [Route("api/custom-events")]
 [RequestTimeout(PublicRequestTimeoutPolicies.PublicWork)]
 public sealed class CustomEventsController(EventDataService events, Config config, ILogger<CustomEventsController> log,
-    RedditDeliveryStore? reddit = null, WebPushTransport? webPush = null) : ControllerBase
+    RedditDeliveryStore? reddit = null, WebPushTransport? webPush = null, OperatorPasskeys? keys = null) : ControllerBase
 {
     private const int MaxRequestBytes = 16 * 1024;
     private const int MaxSecretLength = 1024;
@@ -47,6 +47,12 @@ public sealed class CustomEventsController(EventDataService events, Config confi
     {
         if (request is null)
             return BadRequest("Request body is required.");
+
+        // Direct publishing must not remain a password-only path after enrollment.
+        if (keys?.Read() is { } enrolled &&
+            (!User.IsInRole(InternalToolsController.Role) ||
+             User.FindFirst(OperatorPasskeys.VersionClaim)?.Value != enrolled.Version))
+            return Unauthorized("Unlock the Social Post Manager before publishing.");
 
         if (string.IsNullOrEmpty(request.Secret) || request.Secret.Length > MaxSecretLength)
         {

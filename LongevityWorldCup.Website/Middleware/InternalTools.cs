@@ -1,4 +1,6 @@
 using LongevityWorldCup.Website.Controllers;
+using LongevityWorldCup.Website.Business;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 
@@ -8,6 +10,14 @@ internal static class InternalTools
 {
     internal static void AddInternalTools(this IServiceCollection services)
     {
+        services.AddSingleton<OperatorPasskeys>();
+        services.AddIdentityCore<IdentityUser>().AddUserStore<OperatorKeyStore>();
+        services.AddScoped<IPasskeyHandler<IdentityUser>, PasskeyHandler<IdentityUser>>();
+        services.Configure<IdentityPasskeyOptions>(options =>
+        {
+            options.ServerDomain = "longevityworldcup.com";
+            options.UserVerificationRequirement = "required";
+        });
         services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
         {
             options.Cookie.Name = "__Host-LwcOperator";
@@ -19,6 +29,13 @@ internal static class InternalTools
             options.SlidingExpiration = false;
             // A server restart (including a designer secret change) invalidates existing sessions.
             options.DataProtectionProvider = new EphemeralDataProtectionProvider();
+            options.Events.OnValidatePrincipal = context =>
+            {
+                var current = context.HttpContext.RequestServices.GetRequiredService<OperatorPasskeys>().Read();
+                if (current is not null && context.Principal?.FindFirst(OperatorPasskeys.VersionClaim)?.Value != current.Version)
+                    context.RejectPrincipal();
+                return Task.CompletedTask;
+            };
             options.Events.OnRedirectToLogin = context =>
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;

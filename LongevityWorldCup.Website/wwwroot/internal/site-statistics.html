@@ -97,6 +97,12 @@
             <form method="dialog" id="statsLoginForm">
                 <h2 id="statsLoginTitle">Unlock diagnostics</h2>
                 <input type="password" id="statsSecret" aria-label="Designer secret" placeholder="Designer secret" autocomplete="current-password" required maxlength="1024" autofocus>
+                <button type="button" id="statsRecover">Use a recovery code</button>
+                <div id="statsSaveCodes" hidden>
+                    <a id="statsCodes" download="LWC-recovery-codes.txt">Save recovery codes</a>
+                    <p>Store them privately. Enter the first code to activate your passkey. Keep the other seven for recovery.</p>
+                </div>
+                <input type="password" id="statsCode" aria-label="Setup or recovery code" placeholder="Setup or recovery code" autocomplete="off" maxlength="128" hidden disabled>
                 <div id="statsLoginError" role="alert" hidden></div>
                 <div class="stats-access-actions">
                     <button type="button" class="stats-button" id="statsCancel">Cancel</button>
