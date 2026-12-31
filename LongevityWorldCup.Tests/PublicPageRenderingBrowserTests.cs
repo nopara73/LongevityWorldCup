@@ -268,6 +268,10 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         Assert.Equal("/", new Uri(page.Url).AbsolutePath);
         await Assertions.Expect(page.Locator(".podium [data-athlete-name]:visible")).ToHaveCountAsync(3);
+        Assert.True(await page.Locator(".podium").EvaluateAsync<bool>("""
+            podium => podium.querySelector('.first img.podium-portrait').width >
+                      podium.querySelector('.second img.podium-portrait').width
+            """), "The winner should keep the larger portrait after closing a shared profile.");
         await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("Events loaded.");
         await Assertions.Expect(page.Locator(".archive-face[data-champion] img").First).ToBeAttachedAsync();
         // The homepage board behind a profile that opened with the page keeps its

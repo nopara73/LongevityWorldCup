@@ -302,7 +302,8 @@ html body main.homepage-main .podium-score .age-reduction {
 /* Share the first screen with the standings. Tighten the gaps a little
    faster from 768 down to 720px, then stop to protect the tap targets. */
 @media (min-width: 933px) {
-    body.home-page {
+    /* Direct profiles share this podium without the home-page header. */
+    body {
         --home-height-difference: calc(var(--home-height, 100svh) - 768px);
         --home-room: clamp(-6px, min(var(--home-height-difference) / 8, var(--home-height-difference) / 16), 16px);
     }
