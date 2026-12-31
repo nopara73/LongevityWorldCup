@@ -3657,8 +3657,12 @@ const eventsPageAssets = document.currentScript.dataset;
             if (live) return;
             delete loadRoot._chapterSnapshot;
             loadRoot.style.removeProperty('min-height');
-            renderEventsLoadError(loadRoot, options?.story?.retry ?? options?.retry ?? (() => scoped(() =>
-                window.loadEventsTable(maxRows, showViewAll, athleteId, linkNames, options))));
+            const retry = () => scoped(() => {
+                // Keep the same feed if only its athlete directory failed. A live refresh still reads both.
+                const useSharedEvents = !window.__sharedAthletesRequest && window.__sharedEventsRequest === eventsReq;
+                return window.loadEventsTable(maxRows, showViewAll, athleteId, linkNames, { ...options, useSharedEvents });
+            });
+            renderEventsLoadError(loadRoot, options?.story?.retry ?? options?.retry ?? retry);
             clearEventsLoadingState(loadRoot, 'Events could not load.');
             const status = loadRoot.querySelector('#eventsStatus');
             if (status) status.setAttribute('role', 'alert');

@@ -283,22 +283,26 @@ public sealed partial class HighlightsTimelineBrowserTests
     }
 
     [Theory]
-    [InlineData(ColorScheme.Light)]
-    [InlineData(ColorScheme.Dark)]
-    public async Task FailedFeed_EnlargedRetryStaysInsideTheNoticeAndKeyboardRetryRecovers(ColorScheme scheme)
+    [InlineData(ColorScheme.Light, "events")]
+    [InlineData(ColorScheme.Dark, "athletes")]
+    public async Task FailedFeed_EnlargedRetryStaysInsideTheNoticeAndKeyboardRetryRecovers(ColorScheme scheme, string unavailable)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 320, Height = 640 }, ColorScheme = scheme, ReducedMotion = ReducedMotion.Reduce
         });
         var failed = true;
-        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = Athletes }));
-        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        var healthyRequests = 0;
+        Task Respond(IRoute route, string resource, string body)
         {
-            Status = failed ? 503 : 200, ContentType = "application/json", Body = failed ? "{}" : Events
-        }));
+            if (resource != unavailable) Interlocked.Increment(ref healthyRequests);
+            var reject = failed && resource == unavailable;
+            return route.FulfillAsync(new() { Status = reject ? 503 : 200, ContentType = "application/json", Body = reject ? "{}" : body });
+        }
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/ruleset");
+        await page.RouteAsync("**/api/data/athletes", route => Respond(route, "athletes", Athletes));
+        await page.RouteAsync("**/api/events", route => Respond(route, "events", Events));
         await NavigateAndSettleAsync(page, "/events");
         var retry = page.GetByRole(AriaRole.Button, new() { Name = "Retry", Exact = true });
         await retry.WaitForAsync();
@@ -322,6 +326,7 @@ public sealed partial class HighlightsTimelineBrowserTests
         var firstAthlete = page.Locator("tr.main-row[data-event-id='oct-a'] .avatar-link");
         await Assertions.Expect(firstAthlete).ToBeFocusedAsync();
         await Assertions.Expect(firstAthlete).ToBeInViewportAsync();
+        Assert.Equal(1, healthyRequests);
         await page.Locator(".event-board-page .back-button").ClickAsync();
         // History restoration can reuse a ready document without a new DOMContentLoaded.
         await Assertions.Expect(page).ToHaveURLAsync(new Uri(App.BaseAddress, "ruleset").ToString(), new() { Timeout = 30000 });
