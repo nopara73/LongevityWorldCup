@@ -38,12 +38,15 @@ public sealed class PublicPostRateLimitingTests
         using var unsubscribe = await client.PostAsJsonAsync("/api/home/unsubscribe", new { email });
         Assert.Equal(HttpStatusCode.OK, unsubscribe.StatusCode);
         Assert.True(SubmissionEmail.IsBlocked("visitor@maildrop\u3002cc"));
+        Assert.True(SubmissionEmail.IsBlocked("visitor@mailnesia.com"));
+        Assert.True(SubmissionEmail.IsBlocked("visitor@discardmail.com"));
         foreach (var address in new[]
         {
             "leop@example.test", "a82b47@privaterelay.appleid.com", "random.alias@private.icloud.com",
             "words.42@icloud.com", "alias@mozmail.com", "tag+signup@simplelogin.com",
             "maildrop.cc@domain.test", "visitor@notmaildrop.cc", "visitor@maildrop.cc.example.test",
-            "visitor@private.mailinator.com", "visitor@bücher.example"
+            "visitor@private.mailinator.com", "visitor@bücher.example",
+            "visitor@discardmail.de", "visitor@spambog.de"
         })
             Assert.Equal(address, LongevitymaxxingChallengeService.NormalizeEmail(address));
     }

@@ -12,7 +12,11 @@ internal static class SubmissionEmail
     // customer domains and random-looking local parts are legitimate.
     private static readonly HashSet<string> TemporaryInboxDomains = new(StringComparer.OrdinalIgnoreCase)
     {
-        "maildrop.cc", "mailinator.com", "yopmail.com",
+        "harakirimail.com", "inboxkitten.com", "mailcatch.com", "maildrop.cc",
+        "mailforspam.com", "mailinator.com", "mailnesia.com", "yopmail.com",
+        // Tempr.email offers both public and password-protected inboxes. Only public ones here.
+        "tempr.email", "trashmailr.com", "discard.email", "discardmail.com",
+        "spambog.com", "spambog.ru", "0815.ru", "freundin.ru",
         // Public address selector at guerrillamail.com
         "grr.la", "guerrillamail.biz", "guerrillamail.com", "guerrillamail.de",
         "guerrillamail.info", "guerrillamail.net", "guerrillamail.org",
