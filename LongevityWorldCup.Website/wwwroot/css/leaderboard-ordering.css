@@ -67,6 +67,69 @@
 .leaderboard-order-toggle:focus-visible, .leaderboard-order-reset:focus-visible,
 .leaderboard-order-swap:focus-visible, .leaderboard-column-order:focus-visible, .leaderboard-rules-link:focus-visible { outline:2px solid var(--lwc-accent); outline-offset:3px; }
 
+/* Extend the button across its column without covering the rules link. */
+@media screen and (scripting:enabled) {
+    #athleteLeaderboard > table > thead {
+        & .leaderboard-column-order {
+            /* Keep the cell as the containing block even during a press. */
+            position:static; scale:none;
+            &::before { content:""; position:absolute; inset:0; }
+            &:is(:focus-visible, [data-lwc-pressed])::before { background:color-mix(in srgb, var(--lwc-accent) 8%, transparent); }
+        }
+        & .leaderboard-rules-link { position:relative; z-index:1; border-radius:0; }
+        & th[data-order-key] .leaderboard-column-order:is(:hover, :focus-visible, [data-lwc-pressed]) :is(.order-heading-label, .order-indicator) {
+            color:var(--lwc-accent-hover);
+        }
+    }
+    @media (max-width:480px) {
+        /* The sticky phone heading owns the scroll offset. Give each cell
+           a local hit area without giving it a second top position. */
+        #athleteLeaderboard > table > thead th[data-order-key] { contain:layout; }
+        #athleteLeaderboard:not(.leaderboard--ordered) > table > thead { container:sort-headings / inline-size; }
+    }
+    @media (any-hover:hover) {
+        :root:not([data-lwc-input="touch"]) #athleteLeaderboard > table > thead .leaderboard-column-order:hover::before {
+            background:color-mix(in srgb, var(--lwc-accent) 8%, transparent);
+        }
+    }
+    /* Show where to start a sort before a direction has been chosen. */
+    #athleteLeaderboard:not(.leaderboard--ordered) > table > thead {
+        & th[data-order-key="metric"] { padding-inline-start:0; }
+        & :is(th[data-order-key="name"], th[data-order-key="metric"]) .leaderboard-column-order {
+            display:inline-flex; align-items:center; gap:0;
+        }
+        & th[data-order-key="metric"] .order-heading-label { flex:none; max-width:100%; }
+        & th:not([data-order-key="rank"]) .order-indicator:empty {
+            display:grid; place-items:center; align-self:center; margin:0;
+            color:var(--lwc-muted); flex:0 1 auto; width:1.3em; min-width:0; height:1.05em;
+            /* Let the cue shrink away before the label wraps. */
+            container:sort-indicator / inline-size;
+            @container sort-indicator (width >= 1em) {
+                &::before, &::after {
+                    content:""; box-sizing:content-box; width:.36em; height:.36em;
+                    border:max(1.5px, .11em) solid currentColor; border-bottom:0; border-left:0; rotate:-45deg;
+                }
+                &::after { rotate:135deg; }
+            }
+        }
+        /* The score cue uses spare space in the column. Its preferred width
+           must not increase the minimum width of the table cell. */
+        & th[data-order-key="metric"] .leaderboard-metric-heading {
+            display:flex;
+            & .leaderboard-column-order { flex:auto; justify-content:flex-end; }
+            & .order-indicator:empty { order:-1; flex-basis:1.3em; width:auto; }
+        }
+
+        /* Give the labels the entire line when the text grows. */
+        @container sort-headings (width > 17rem) {
+            & th[data-order-key="name"] { flex-grow:1; text-align:left; }
+        }
+        @container sort-headings (width <= 17rem) {
+            & th:not([data-order-key="rank"]) .order-indicator:empty { display:none; }
+        }
+    }
+}
+
 /* Leave room for the underline below a wrapped label or unit. */
 .leaderboard table th.leaderboard-order-column .leaderboard-column-order { padding-bottom:6px; }
 
@@ -80,7 +143,7 @@
 #athleteLeaderboard > table > thead th[data-order-level="2"]::after{ transform:none; opacity:.35; }
 #athleteLeaderboard > table > thead th[data-order-level]:not([data-order-level=""]) .order-heading-label{ color:var(--lwc-accent); }
 @media (max-width:480px){
-    /* The phone sticks the head group; keep its table cells static. */
+    /* On phones the group stays pinned and each control carries its own mark. */
     #athleteLeaderboard > table > thead th[data-order-key]::after{ display:none; }
     /* The score heading carries its help link beside the button; the mark spans both. */
     #athleteLeaderboard > table > thead th[data-order-level="1"] > :is(button,.leaderboard-metric-heading){ box-shadow:inset 0 -3px var(--lwc-accent); }

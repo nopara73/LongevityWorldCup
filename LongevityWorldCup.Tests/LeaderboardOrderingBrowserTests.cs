@@ -1200,10 +1200,12 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         var server = await serverContext.NewPageAsync();
         await NavigateAsync(page, "/?view=pheno");
         await Loaded(page);
+        var heading = page.Locator("th[data-order-key=name]");
         foreach (var direction in new[] { "asc", "desc" })
         {
-            await page.Locator("th[data-order-key=name] button").ClickAsync();
-            await Assertions.Expect(page.Locator("th[data-order-key=name]")).ToHaveAttributeAsync("data-order-direction", direction);
+            // Start from the middle of the wide column, then reverse from its label.
+            await (direction == "asc" ? heading : heading.Locator("button")).ClickAsync();
+            await Assertions.Expect(heading).ToHaveAttributeAsync("data-order-direction", direction);
             await NavigateAsync(server, page.Url, javaScriptEnabled: false);
             Assert.Equal(await Snapshot(server), await Snapshot(page));
         }
