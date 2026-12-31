@@ -1219,7 +1219,7 @@ public sealed class AestheticSystemBrowserTests(
         "css/leaderboard-ordering.css" or "css/leaderboard-podium.css" or "css/leaderboard-feel.css" => ContainerArea.Ordering,
         "css/leaderboard-filters.css" or "css/disclosure.css" => ContainerArea.Controls,
         "css/leaderboard-content.css" => condition.Name == "lwc-bar" ? ContainerArea.Controls : ContainerArea.Leaderboard,
-        "css/bioageform.css" or "css/bioage-dates.css" or "css/badges.css" or "css/apply-card.css"
+        "css/bioageform.css" or "css/bioage-dates.css" or "css/lab-entry.css" or "css/badges.css" or "css/apply-card.css"
             or "css/sub-progress-bar.css" or "onboarding/convergence.html" or "onboarding/application-review.html" => ContainerArea.Application,
         "css/longevitymaxxing.css" or "css/play-menu.css" or "css/play-athlete-flow.css" or "play/edit-profile.html" => ContainerArea.Play,
         // New sources still reach the switch below, where a missing probe fails the test.
@@ -1246,6 +1246,7 @@ public sealed class AestheticSystemBrowserTests(
             "css/flag-field.css" => condition with { Source = "play/edit-profile.html" },
             "css/aesthetic-system.css" when condition.Name == "proof-list" => condition with { Source = "css/proof-desk.css" },
             "css/apply-flow-feel.css" => condition with { Source = "onboarding/convergence.html" },
+            "css/lab-entry.css" when condition.Unit == "em" => condition with { Source = "css/bioage-dates.css" },
             _ => condition
         });
         var selected = renderedConditions.Distinct().Where(condition => AreaFor(condition) == area).ToArray();
@@ -1268,6 +1269,7 @@ public sealed class AestheticSystemBrowserTests(
                     break;
                 case "css/bioageform.css":
                 case "css/bioage-dates.css":
+                case "css/lab-entry.css":
                     foreach (var route in new[] { "/pheno-age", "/bortz-age" })
                     {
                         await AssertCalculatorContainerBoundariesAsync(page, route, source.ToArray());
@@ -2920,7 +2922,7 @@ public sealed class AestheticSystemBrowserTests(
                 Assert.Equal("min", condition.Bound);
                 Assert.Equal("rem", condition.Unit);
                 Assert.Equal(30, condition.Value);
-                await page.SetViewportSizeAsync(1280, 560);
+                await page.SetViewportSizeAsync(1280, 420);
                 await NavigateAndSettleAsync(page, route);
                 var dock = page.Locator("body > #lwcStepOneActions.flow-action-stack--docked");
                 foreach (var delta in condition.BoundaryOffsets)
@@ -2983,9 +2985,20 @@ public sealed class AestheticSystemBrowserTests(
                 continue;
             }
             Assert.Equal("max", condition.Bound);
-            await NavigateAndSettleAsync(page, route);
+            var sheet = condition.Source == "css/lab-entry.css";
+            if (sheet)
+            {
+                Assert.Equal("rem", condition.Unit);
+                Assert.Contains(condition.Value, new[] { 17.0, 46.0 });
+                await page.SetViewportSizeAsync(condition.Value == 17 ? 500 : 1024, 800);
+            }
+            if (condition.Value is 38 or 7)
+                await OpenUpdateCalculatorAsync(page, route);
+            else
+                await NavigateAndSettleAsync(page, route);
             var selector = condition.Value switch
             {
+                17 or 46 when sheet => "#lwc-step-2 .biomarker-card",
                 38 => "#lwc-step-2 .biomarker-card",
                 7 when condition.Unit == "rem" => "#lwc-step-2 .biomarker-card-content",
                 15 => "#dobFieldset",
@@ -2993,8 +3006,7 @@ public sealed class AestheticSystemBrowserTests(
                 _ => throw new InvalidOperationException(
                     $"Add a rendered calculator probe for {condition.Value}{condition.Unit}.")
             };
-            // Open the rows to check their layout at 38rem and their insets at 7rem.
-            if (condition.Value is 38 or 7)
+            if (sheet)
                 await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
             // Em queries use the container's font, not the root font. Give the
             // date probe a distinct font size so a rem/em mix-up cannot pass.
@@ -3018,6 +3030,8 @@ public sealed class AestheticSystemBrowserTests(
                         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                         const style = getComputedStyle(form.querySelector(argument.Selector));
                         let compact = style.display === 'block';
+                        if (argument.Sheet)
+                            compact = style.display === 'grid' && style.gridTemplateColumns.split(' ').length === 1;
                         if (argument.EmDateProbe)
                             compact = form.querySelector('#dob-month-label').getBoundingClientRect().top >= form.querySelector('#dob-year').getBoundingClientRect().bottom;
                         if (argument.InsetProbe)
@@ -3029,7 +3043,7 @@ public sealed class AestheticSystemBrowserTests(
                         };
                     }
                     """,
-                    new { InlineSize = inlineSize, Selector = selector, EmDateProbe = emDateProbe, InsetProbe = condition.Value == 7 });
+                    new { InlineSize = inlineSize, Selector = selector, EmDateProbe = emDateProbe, InsetProbe = condition.Value == 7, Sheet = sheet });
                 Assert.Equal(inlineSize, diagnostics.ContainerWidth, 1);
                 var effectiveThreshold = condition.Value is 14 or 15 ? 19 * containerFontSize : thresholdPixels;
                 Assert.True(diagnostics.IsCompact == (inlineSize <= effectiveThreshold),
@@ -3037,7 +3051,21 @@ public sealed class AestheticSystemBrowserTests(
                 Assert.True(diagnostics.HorizontalOverflow <= 1,
                     $"{route} overflowed by {diagnostics.HorizontalOverflow}px at {inlineSize}px.");
             }
+            if (sheet) await page.SetViewportSizeAsync(1280, 800);
         }
+    }
+
+    // The original single-column marker and unit layouts are used by returning athletes.
+    private static async Task OpenUpdateCalculatorAsync(IPage page, string route)
+    {
+        await page.EvaluateAsync("""
+            sessionStorage.setItem('selectedAthlete', JSON.stringify({
+                Name: 'Browser Test Athlete', DateOfBirth: { Year: 1980, Month: 5, Day: 20 }, Biomarkers: []
+            }))
+            """);
+        await NavigateAndSettleAsync(page, route + "?update=1");
+        await page.Locator(".bioage-update.bioage-biomarker-entry-ready").WaitForAsync();
+        await page.EvaluateAsync("sessionStorage.removeItem('selectedAthlete')");
     }
 
     private static async Task AssertLiveActionBoundaryAsync(
@@ -3081,9 +3109,7 @@ public sealed class AestheticSystemBrowserTests(
         // Check both boundaries before entering values that trigger a unit suggestion.
         var stackAt = conditions.Where(c => c.Bound == "max").Min(c => c.Value) * rootFontSize;
         Assert.Single(conditions, c => c.Bound == "min");
-        await NavigateAndSettleAsync(page, route);
-        await FlowActionDockBrowserTests.FillBioageStepOneAsync(
-            page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
+        await OpenUpdateCalculatorAsync(page, route);
         foreach (var condition in conditions.OrderBy(c => c.Bound == "min"))
         {
             Assert.Equal("rem", condition.Unit);

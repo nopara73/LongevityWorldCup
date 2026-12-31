@@ -58,17 +58,24 @@
 
 /* The choice itself is the introduction. Keep any underlying play-menu
    header available when the user goes back to the menu. */
-body:has(#joinTrackPanel:not([hidden])) :is(#lwc-site-header, #site-sticky-header) {
-    display: none !important;
+@media screen {
+    html[data-play-entry="join"] body.play-route-hydrating :is(#lwc-site-header, #site-sticky-header),
+    body:has(#joinTrackPanel:not([hidden])) :is(#lwc-site-header, #site-sticky-header) {
+        display: none !important;
+    }
 }
 
 @media (max-width: 849px) {
+    html:has(body.entry-journey) { scroll-padding-top: 16px; }
     .entry-journey :is(#lwc-site-header, #site-sticky-header, #site-sticky-progress) {
         display: none !important;
     }
 }
 
 @media (min-width: 850px) {
+    /* Reserve the 44px progress strip and its 12px gap even before
+       scrollIntoView moves the header off screen and the strip appears. */
+    html:has(body.entry-journey) { scroll-padding-top: 56px; }
     body.entry-journey #lwc-site-header {
         display: flex;
         flex-flow: row nowrap;

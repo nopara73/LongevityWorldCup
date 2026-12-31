@@ -73,14 +73,19 @@ public sealed class BioageLiveInstrumentBrowserTests(
                 const card = document.querySelector(cardSelector);
                 const back = stack.querySelector('.back-button');
                 const forward = [...stack.querySelectorAll(':scope > :is(#lwcToStep2Btn, #continueButton, .bioage-live-progress)')].find(e => !e.hidden && e.getClientRects().length);
-                const inset = parseFloat(getComputedStyle(card).paddingLeft) + parseFloat(getComputedStyle(card).borderLeftWidth);
                 const [s, c, b, f] = [stack, card, back, forward].map(e => e.getBoundingClientRect());
+                // The two/three-column marker sheet keeps a single centred score band.
+                const scoreBand = stack.id === 'lwcStepTwoActions';
+                const style = getComputedStyle(scoreBand ? stack : card);
+                const inset = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
+                const gap = scoreBand ? (c.width - parseFloat(style.getPropertyValue('--bioage-card-width'))) / 2 : 0;
+                const edge = stack.classList.contains('flow-action-stack--docked') ? 0 : 1;
                 const near = (a, z) => Math.abs(a - z) <= 1.5;
                 return [
-                    near(s.left, c.left + (stack.classList.contains('flow-action-stack--docked') ? 0 : 1)) && near(s.right, c.right - (stack.classList.contains('flow-action-stack--docked') ? 0 : 1)) ? 1 : 0,
+                    near(s.left, c.left + gap + edge) && near(s.right, c.right - gap - edge) ? 1 : 0,
                     b.right <= f.left ? 1 : 0,
-                    near(b.left - c.left, inset) ? 1 : 0,
-                    near(c.right - f.right, inset) ? 1 : 0
+                    near(b.left - c.left - gap, inset) ? 1 : 0,
+                    near(c.right - gap - f.right, inset) ? 1 : 0
                 ];
             }
             """;
