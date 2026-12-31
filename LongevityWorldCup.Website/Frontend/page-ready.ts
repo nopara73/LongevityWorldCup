@@ -141,10 +141,19 @@ interface PublicJsonOptions {
             if (!refresh && prior) return prior;
             const request = data.fetchPublicJson!(url, { force: refresh, expectRows: key !== '__sharedPrizeFundRequest' });
             data[key] = request;
-            request.catch(() => {
+            const discard = () => {
                 // An older request must not invalidate a later refresh.
                 if (data[key] === request) data[key] = null;
-            });
+            };
+            // An inline prefetch can exhaust both attempts before the page modules load.
+            // Let the initial readers share its failure before offering a fresh Retry.
+            if (!refresh && document.readyState === 'loading') {
+                Promise.allSettled([request, window.pageReady]).then(([result]) => {
+                    if (result.status === 'rejected') discard();
+                });
+            } else {
+                request.catch(discard);
+            }
             return request;
         }
 

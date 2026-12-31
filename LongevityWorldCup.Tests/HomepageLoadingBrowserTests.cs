@@ -406,6 +406,10 @@ public sealed class HomepageLoadingBrowserTests(
         var releaseModule = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var athletesRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var eventsRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var eventRequests = 0;
+        await page.RouteAsync("**/api/events", route => Interlocked.Increment(ref eventRequests) == 1
+            ? route.FulfillAsync(new() { Status = 404, Body = "Unavailable" })
+            : route.ContinueAsync());
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
         page.Request += (_, request) =>
@@ -424,13 +428,20 @@ public sealed class HomepageLoadingBrowserTests(
         {
             await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
             await Task.WhenAll(athletesRequested.Task, eventsRequested.Task).WaitAsync(TimeSpan.FromSeconds(3));
+            // The failed prefetch finishes while the first readers are still waiting for the module.
+            await page.EvaluateAsync("() => Promise.allSettled([window.__sharedEventsRequest])");
         }
         finally
         {
             releaseModule.TrySetResult();
         }
 
+        var retry = page.Locator(".events-retry-button");
+        await Assertions.Expect(retry).ToBeVisibleAsync();
+        Assert.Equal(1, eventRequests);
+        await retry.PressAsync("Enter");
         await ExpectHomepageLoadedAsync(page);
+        Assert.Equal(2, eventRequests);
         Assert.Empty(errors);
     }
 
