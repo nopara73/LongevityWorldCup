@@ -23,8 +23,11 @@ public sealed class BioageEntrySheetBrowserTests(
     {
         var page = await OpenAsync(path, width, height, scheme);
         var stepOne = await MeasureBandsAsync(page, "#lwc-step-1");
+        var hero = page.Locator(".lab-hero");
+        Assert.Equal(width < 850, await hero.IsVisibleAsync());
         await FillBioageStepOneAsync(page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
         var stepTwo = await MeasureBandsAsync(page, "#lwc-step-2");
+        await Assertions.Expect(hero).ToBeVisibleAsync();
 
         Assert.Equal(2, stepOne.Length);
         Assert.True(stepTwo.Length >= 5, $"{path}: expected a band per domain, saw {stepTwo.Length}.");

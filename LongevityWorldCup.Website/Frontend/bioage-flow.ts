@@ -192,7 +192,6 @@ interface LwcBioageFlowApi {
     isValidSelectedAthlete: (value: unknown) => value is BioageSelectedAthlete;
     navigateBack: (isUpdate: boolean) => void;
     prepareInitialView: (clock: BioageClock) => void;
-    placeHero: () => void;
     completeInitialView: () => void;
     readBiomarkerValue: (entry: unknown, fieldNames: string | readonly string[]) => number | null;
     readSelectedAthlete: (getItem?: BioageStorageGetter) => unknown;
@@ -2776,6 +2775,7 @@ interface Window {
 
         const stepTwo = options.form.querySelector<HTMLElement>('#lwc-step-2');
         const stepHeading = stepTwo?.querySelector('h2');
+        if (!options.isUpdate) bindEntryHero(options.form);
         if (options.isUpdate && stepTwo) {
             const bloodDrawDateFieldset = options.form.querySelector<HTMLInputElement>('#blood-draw-date')
                 ?.closest<HTMLFieldSetElement>('fieldset');
@@ -2856,23 +2856,36 @@ interface Window {
     }
 
     const desktopEntry = window.matchMedia('(min-width: 850px)');
-    function placeHero(): void {
+
+    function bindEntryHero(form: HTMLFormElement): void {
         const hero = document.querySelector('.lab-entry .lab-hero');
-        const form = document.querySelector('form[data-bioage-dates]');
-        if (!hero || !form) return;
-        if (!desktopEntry.matches) {
-            if (hero.parentElement !== form.parentElement) form.before(hero);
+        const upload = form.querySelector('#lwc-step-2 .lab-alternative');
+        if (!hero || !upload) return;
+
+        // Mobile shares the banner across steps. On desktop it belongs to Biomarkers.
+        const mobileAnchor = hero.nextElementSibling ?? form;
+        const place = () => (desktopEntry.matches ? upload : mobileAnchor).before(hero);
+        if (desktopEntry.matches) {
+            place();
+            // Warm the hidden panel's background before the first crossfade.
+            const artwork = new Image();
+            artwork.fetchPriority = 'low';
+            artwork.src = '/assets/content-images/apply-bloodwork-1280.webp';
+        }
+        desktopEntry.addEventListener('change', place);
+    }
+
+    function showStep(step: number, shouldFocus: boolean): void {
+        if (shouldFocus && desktopEntry.matches && document.body.classList.contains('lab-entry')
+            && !prefersReducedBioageResultMotion() && document.startViewTransition) {
+            document.startViewTransition(() => paintStep(step, shouldFocus)).types?.add('lwc-lab-steps');
             return;
         }
-        const panel = form.querySelector('.lwc-step--active');
-        if (!panel || hero.parentElement === panel) return;
-        if (panel.id === 'lwc-step-2') panel.querySelector('.lab-alternative')?.before(hero);
-        else panel.prepend(hero);
+        paintStep(step, shouldFocus);
     }
-    desktopEntry.addEventListener('change', placeHero);
 
     let stepFrame = 0;
-    function showStep(step: number, shouldFocus: boolean): void {
+    function paintStep(step: number, shouldFocus: boolean): void {
         window.cancelAnimationFrame(stepFrame);
         for (const index of [1, 2]) {
             const current = step === index;
@@ -2889,7 +2902,6 @@ interface Window {
                 dot.tabIndex = current ? -1 : 0;
             }
         }
-        placeHero();
         const active = document.getElementById('lwc-step-' + step);
         if (!active) return;
         const heading = active.querySelector('h2');
@@ -3966,7 +3978,6 @@ interface Window {
         isValidSelectedAthlete,
         navigateBack,
         prepareInitialView,
-        placeHero,
         completeInitialView,
         readBiomarkerValue,
         readSelectedAthlete,

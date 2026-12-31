@@ -188,6 +188,19 @@ body:not(.lab-entry) :is(.lab-alternative, .lab-hero) { display: none; }
     }
     .lab-entry #lwcStepsShell,
     .lab-entry #lwcStepsShell form[data-bioage-dates] { width: 100%; max-width: none; }
+    .lab-entry #lwcStepsShell > .lab-hero { display: none; }
+
+    /* Fade the complete screens under the fixed header. Fading the inner
+       panel as well would briefly show the wider sheet with nothing in it. */
+    .lab-entry #lwcStepsShell .lwc-step--active { opacity: 1; transform: none; transition: none; }
+    :root:active-view-transition-type(lwc-lab-steps)::view-transition { pointer-events: none; }
+    :root:active-view-transition-type(lwc-lab-steps)::view-transition-old(root) {
+        animation: lwc-page-leave var(--lwc-duration-normal) var(--lwc-ease) both;
+    }
+    :root:active-view-transition-type(lwc-lab-steps)::view-transition-new(root) {
+        animation: lab-step-enter var(--lwc-duration-normal) var(--lwc-ease) both;
+    }
+    @keyframes lab-step-enter { from { opacity: 0; } }
 
     .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) {
         --bioage-pad-x: 16px;
@@ -216,32 +229,12 @@ body:not(.lab-entry) :is(.lab-alternative, .lab-hero) { display: none; }
         & .lwc-wizard-nav > div { min-height: 32px; height: 100%; }
         &:has(#lwc-step-2.lwc-step--active) .lwc-wizard-nav { padding-right: 240px; }
 
+        &:has(#lwc-step-1.lwc-step--active) { max-width: 840px; }
         & #lwc-step-1.lwc-step--active {
-            --date-columns: minmax(0, 1.68fr) minmax(333px, 1.5fr) minmax(222px, 1fr);
-            --date-areas: "scene birth draw";
-            display: grid;
-            grid-template-columns: minmax(0, 1fr);
-            grid-template-areas: "scene" "birth" "draw";
             gap: var(--sheet-gap);
             padding-top: var(--sheet-gap);
-            align-items: stretch;
         }
-        /* Allow the dates to stack at the same text size as the date controls. */
-        @container bioage-form (min-width: 38em) {
-            & #lwc-step-1.lwc-step--active {
-                grid-template-columns: var(--date-columns);
-                grid-template-areas: var(--date-areas);
-            }
-        }
-        & #lwc-step-1 .lab-hero {
-            min-height: 252px;
-            justify-content: flex-end;
-            background-position: center, center, 76% 41%;
-            padding: 16px 24px 23px;
-        }
-        & #dobFieldset { grid-area: birth; }
         & #dobFieldset > #dob-month { padding-left: .3rem; }
-        & #lwc-step-1 > fieldset:nth-of-type(2) { grid-area: draw; }
         & #lwc-step-1 > :is(.flow-action-dock-placeholder, .lwc-step-actions) {
             grid-column: 1 / -1;
             margin: 0 var(--edge);
@@ -351,9 +344,6 @@ body:not(.lab-entry) :is(.lab-alternative, .lab-hero) { display: none; }
         }
     }
     .lab-entry #lwcStepsShell #phenoAgeForm #lwc-step-2 > fieldset:has(#wbc) { border-radius: var(--sheet-radius); }
-    .lab-entry #lwcStepsShell #bortzAgeForm #lwc-step-1.lwc-step--active {
-        --date-columns: minmax(0, 1fr) minmax(333px, 1.18fr) minmax(222px, .82fr);
-    }
     .lab-entry #bortzAgeForm #lwc-step-2 .lab-alternative small { font-size: 13px; }
     .lab-entry #bortzAgeForm #uploadLabs { font-size: 15px; padding-inline: 12px; }
     .lab-entry #bortzAgeForm #lwc-step-2 .lab-hero #mainPageTitleH2 { font-size: clamp(29px, 4vh, 38px); }
@@ -410,15 +400,6 @@ body:not(.lab-entry) :is(.lab-alternative, .lab-hero) { display: none; }
             "immune       metabolic"
             "inflammation hormones";
     }
-    .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-1.lwc-step--active {
-        --date-columns: minmax(0, 1.4fr) minmax(325px, 1.4fr) minmax(180px, .9fr);
-    }
-}
-@media (min-width: 850px) and (max-width: 959px) {
-    .lab-entry #lwcStepsShell :is(#phenoAgeForm, #bortzAgeForm) #lwc-step-1.lwc-step--active {
-        --date-columns: minmax(0, 1fr) minmax(0, 1.25fr);
-        --date-areas: "scene birth" "scene draw";
-    }
 }
 @media (min-width: 850px) and (max-height: 815px) {
     .lab-entry { --sheet-gap: 12px; --sheet-top: 12px; --sheet-band: 42px; }
@@ -438,7 +419,10 @@ body:not(.lab-entry) :is(.lab-alternative, .lab-hero) { display: none; }
     }
 }
 @media (min-width: 1180px) and (max-height: 750px) {
-    .lab-entry[data-clock="bortz"] { --sheet-top: 6px; --sheet-gap: 10px; --sheet-band: 36px; }
+    .lab-entry[data-clock="bortz"]:has(#lwc-step-2.lwc-step--active) { --sheet-top: 6px; --sheet-gap: 10px; --sheet-band: 36px; }
+}
+@media (min-width: 850px) and (max-height: 480px) {
+    .lab-entry:has(#lwc-step-1.lwc-step--active) { --sheet-top: 6px; --sheet-gap: 10px; --sheet-band: 36px; }
 }
 @media (max-width: 849px) {
     .lab-entry #lwcStepsShell form[data-bioage-dates] { width: 100%; }
