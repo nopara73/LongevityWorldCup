@@ -215,6 +215,12 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
             """);
         await page.Keyboard.PressAsync("ArrowUp");
         Assert.True(await check.EvaluateAsync<bool>("test => test()"));
+
+        // A long jump has to reach the last name even when most rows wrap.
+        await page.Keyboard.PressAsync("End");
+        var last = page.Locator(Rows + " a.athlete-name").Last;
+        await Assertions.Expect(last).ToBeFocusedAsync();
+        await Assertions.Expect(last).ToBeInViewportAsync();
     }
 
     [Fact]

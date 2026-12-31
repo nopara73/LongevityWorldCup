@@ -383,6 +383,10 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await page.Touchscreen.TapAsync(rank.X + rank.Width / 2 - 20, rank.Y + rank.Height / 2);
         await Assertions.Expect(page.Locator("th.leaderboard-order-column")).ToHaveCountAsync(0);
         Assert.DoesNotContain("sort=", page.Url);
+        // Restoring the official ranks must leave distant athletes deferred too.
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.False(await Rows(page).Last.Locator(".athlete-name").EvaluateAsync<bool>("el => el.checkVisibility({contentVisibilityAuto:true})"));
+        Assert.Equal(0, await page.EvaluateAsync<int>("distantReads"));
     }
 
     [Theory]
@@ -423,6 +427,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         var before = await Snapshot(page);
         await page.Locator("th[data-order-key=pheno] button").ClickAsync();
         Assert.NotEqual(before, await Snapshot(page));
+        Assert.False(await Rows(page).Nth(100).Locator(".athlete-name").EvaluateAsync<bool>("el => el.checkVisibility({contentVisibilityAuto:true})"));
         await page.Locator("#leaderboardOrderToggle").ClickAsync();
         await page.Locator("#leaderboardOrderSwap").ClickAsync();
         await page.Locator("#leaderboardOrderSecondaryClear").ClickAsync();
@@ -536,7 +541,9 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         var page = await context.NewPageAsync();
         await NavigateAsync(page, Ordered);
         await Loaded(page);
-        var targetName = await Rows(page).Filter(new() { HasText = "Michael Lustgarten" }).Locator(".athlete-name").InnerTextAsync();
+        // A distant row may have no rendered text yet. Search for its full display name.
+        var targetName = await Rows(page).Filter(new() { HasText = "Michael Lustgarten" }).Locator(".athlete-name").TextContentAsync();
+        Assert.NotNull(targetName);
         await page.Locator("#athleteSearch").FillAsync(targetName);
         await page.Locator("#leaderboardOrderReset").ClickAsync();
         await Assertions.Expect(Rows(page)).ToHaveCountAsync(1);

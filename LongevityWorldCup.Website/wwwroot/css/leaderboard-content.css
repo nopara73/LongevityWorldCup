@@ -2522,6 +2522,21 @@
             keeps its layout, including the natural heights of wrapped names. */
          #athleteLeaderboard > table > tbody > tr { vertical-align: middle; }
          #athleteLeaderboard > table > tbody > tr > td { vertical-align: middle; }
+
+         /* Estimate heights only when the score sits beside the name. Stacked
+            rows vary too much to land End on the final athlete. Keep the
+            actual heights around shared ranks and on paper. */
+         @media screen {
+             @container leaderboard (width > 17em) {
+                 main[data-leaderboard-page="full"] #athleteLeaderboard:not(.leaderboard--ordered) > table > tbody > tr[data-athlete-name] {
+                     &:where(:not([aria-hidden="true"], .lb-own, [aria-current], :has(+ tr[aria-current], + .tier-separator + tr[aria-current]))) {
+                         content-visibility: auto;
+                         contain-intrinsic-block-size: auto 44px;
+                     }
+                     & > td { overflow-anchor: none; }
+                 }
+             }
+         }
          #athleteLeaderboard.leaderboard > table > tbody > tr:is([data-athlete-name], .tier-separator)[aria-hidden="true"] {
              content-visibility: hidden;
              overflow: clip;
