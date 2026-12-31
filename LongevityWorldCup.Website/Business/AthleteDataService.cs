@@ -1335,36 +1335,15 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             return (JsonArray)_archivedProfiles.DeepClone();
     }
 
-    internal bool HasPublicProfile(string slug)
+    internal bool HasPublicProfile(string slug) => GetPublicProfileDirectory().Contains(slug);
+
+    internal bool TryResolvePublicFlag(string slug, out FlagRouteInfo flag) =>
+        FlagRouteCatalog.TryResolve(slug, GetPublicProfileDirectory().Flags, out flag);
+
+    internal PublicProfileDirectory GetPublicProfileDirectory()
     {
         lock (_athletesJsonLock)
-            return FindAthleteBySlugLocked(slug) is not null || FindAthleteBySlug(_archivedProfiles, slug) is not null;
-    }
-
-    internal string?[] GetPublicProfileFlags()
-    {
-        lock (_athletesJsonLock)
-            return _athletes.Concat(_archivedProfiles).OfType<JsonObject>().Select(athlete => athlete["Flag"]?.GetValue<string>())
-                .Distinct(StringComparer.Ordinal).ToArray();
-    }
-
-    // Copy only link fields from one publication. No mutable profile, lab or proof data leaves the lock.
-    internal IReadOnlyList<(string Slug, string Name, string? DisplayName, string? Portrait)> GetPublicProfileLinks()
-    {
-        static string? Text(JsonNode? node) =>
-            node is JsonValue value && value.TryGetValue(out string? text) && !string.IsNullOrWhiteSpace(text) ? text : null;
-
-        lock (_athletesJsonLock)
-        {
-            var links = new List<(string, string, string?, string?)>(_athletes.Count + _archivedProfiles.Count);
-            foreach (var athlete in _athletes.Concat(_archivedProfiles).OfType<JsonObject>())
-            {
-                if (Text(athlete["AthleteSlug"]) is not { } slug || Text(athlete["Name"]) is not { } name) continue;
-                links.Add((slug, name, Text(athlete["DisplayName"]),
-                    Text(athlete["ProfilePicThumb"]) ?? Text(athlete["ProfilePicLeaderboardThumb"]) ?? Text(athlete["ProfilePic"])));
-            }
-            return links;
-        }
+            return _publicProfileDirectory ??= new(_athletes.Concat(_archivedProfiles).OfType<JsonObject>());
     }
 
     internal int AthleteCount

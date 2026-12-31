@@ -314,8 +314,8 @@ public sealed class PublicLeaderboardSnapshot
             }
 
             var flags = snapshot.DistinctFlagNames().ToArray();
-            FlagRoutes = FlagRouteCatalog.BuildRoutes(flags).ToDictionary(flag => flag.Slug);
-            FlagNames = flags.ToLookup(FlagKey, StringComparer.Ordinal);
+            FlagRoutes = FlagRouteCatalog.IndexRoutes(flags);
+            FlagNames = flags.ToLookup(FlagRouteCatalog.SlugFor, StringComparer.Ordinal);
         }
     }
 
@@ -324,19 +324,19 @@ public sealed class PublicLeaderboardSnapshot
             : values.Where(value => filters.Contains(value, StringComparer.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     internal bool TryResolveFlag(string value, out FlagRouteInfo flag) =>
-        FlagRoutes.TryGetValue(FlagKey(Uri.UnescapeDataString(value.Trim())), out flag!);
+        FlagRouteCatalog.TryResolve(value, FlagRoutes, out flag);
 
     internal bool IsKnownFilter(string value) =>
         _choices.Value.Categories.Contains(value) || TryResolveFlag(value, out _);
 
-    internal IEnumerable<string> DistinctFlagNames() =>
+    private IEnumerable<string> DistinctFlagNames() =>
         Athletes.Select(a => a.Row.Flag).Concat(Archives.Select(a => a.Flag)).Distinct(StringComparer.Ordinal);
 
     private (HashSet<string>? Names, IReadOnlyList<FlagRouteInfo> Routes) MatchFlags(string[] filters)
     {
         if (filters.Length == 0) return (null, []);
 
-        var requested = filters.Select(FlagKey).ToHashSet(StringComparer.Ordinal);
+        var requested = filters.Select(FlagRouteCatalog.SlugFor).ToHashSet(StringComparer.Ordinal);
         var choices = _choices.Value;
         var selected = choices.FlagRoutes.Values.Where(flag => requested.Contains(flag.Slug)).ToList();
         if (selected.Count == 0) return (null, []);
@@ -345,7 +345,6 @@ public sealed class PublicLeaderboardSnapshot
         return (names, selected.AsReadOnly());
     }
 
-    private static string FlagKey(string value) => FlagRouteCatalog.TryCreate(value, out var route) ? route.Slug : "";
     private static string SelectionKey(HashSet<string> values) => string.Join('|', values.Select(v => v.ToLowerInvariant()).Order(StringComparer.Ordinal));
     private static string GenerationLabel(HashSet<string> values) => values.Count switch
     {

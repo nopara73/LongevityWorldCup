@@ -69,7 +69,7 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
                         canonicalPath = "/athlete/" + athleteSlug.Replace('_', '-');
                     break;
                 case "flag":
-                    if (FlagRouteCatalog.TryResolve(slug, athletes.GetPublicProfileFlags(), out var flag))
+                    if (athletes.TryResolvePublicFlag(slug, out var flag))
                         canonicalPath = flag.Path;
                     break;
                 case "league":

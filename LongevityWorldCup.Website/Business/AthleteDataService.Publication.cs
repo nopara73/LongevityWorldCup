@@ -48,6 +48,7 @@ public partial class AthleteDataService
     private PublicJsonSnapshot? _activeJson;
     private PublicJsonSnapshot? _archivedJson;
     private Func<string, string>? _eventFeedNames;
+    private PublicProfileDirectory? _publicProfileDirectory;
     private (DateTime Day, Lazy<PublicLeaderboardSnapshot> Board)? _leaderboard;
 
     PublicLeaderboardSnapshot IAthleteSnapshotProvider.GetPublicLeaderboard(DateTime? asOfUtc) =>
@@ -224,6 +225,7 @@ public partial class AthleteDataService
                 _activeJson = null;
                 _archivedJson = null;
                 _eventFeedNames = null;
+                _publicProfileDirectory = null;
                 _leaderboard = null;
             }
         }

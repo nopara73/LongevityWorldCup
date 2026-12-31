@@ -231,8 +231,8 @@ namespace LongevityWorldCup.Website.Middleware
                     var seo = GetSeoMeta(context);
                     if (seo.CanonicalPath == "/ruleset")
                     {
-                        var flags = context.RequestServices.GetRequiredService<AthleteDataService>().GetPublicProfileFlags();
-                        bodyContent = bodyContent.Replace("{{RULESET_BOARDS}}", RulesetBoards(flags), StringComparison.Ordinal);
+                        var routes = context.RequestServices.GetRequiredService<AthleteDataService>().GetPublicProfileDirectory().Flags;
+                        bodyContent = bodyContent.Replace("{{RULESET_BOARDS}}", RulesetBoards(routes.Values), StringComparison.Ordinal);
                     }
                     var resultVersion = CalculatorPages.ContainsKey(seo.CanonicalPath)
                         ? context.RequestServices.GetRequiredService<BioageResultOgImageService>().ArtworkVersion()
@@ -1616,11 +1616,11 @@ $@"<div id=""{AthleteDialogRuntimeId}""
 
         // Share the public route and emblem catalogs. No referrer, search or ranking data
         // goes into the document, and the browser never needs to probe a return URL.
-        private static string RulesetBoards(string?[] flags)
+        private static string RulesetBoards(IEnumerable<FlagRouteInfo> flags)
         {
             var boards = LeaderboardViewCatalog.Views.ToDictionary(view => view.HtmlPath, view =>
                 new[] { view.Name, LeagueEmblem.Glyph(PublicLeaderboardSnapshot.LeagueFilters.GetValueOrDefault(view.Slug, "")) });
-            foreach (var flag in FlagRouteCatalog.BuildRoutes(flags))
+            foreach (var flag in flags)
                 boards[flag.Path] = [flag.Name + " League", "fa-flag"];
             return EncodeMeta(JsonSerializer.Serialize(boards));
         }
@@ -1691,8 +1691,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             // Named routes keep their document identity even when a query changes the displayed list.
             if (IsFlagRoute(path))
             {
-                var flags = GetPublicLeaderboardSnapshot(context).DistinctFlagNames();
-                return FlagRouteCatalog.TryResolve(path["/flag/".Length..], flags, out var flag)
+                return GetPublicLeaderboardSnapshot(context).TryResolveFlag(path["/flag/".Length..], out var flag)
                     ? GetFlagSeoMeta(flag) : null;
             }
 

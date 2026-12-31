@@ -54,7 +54,7 @@ public sealed class SiteStatisticsController(SiteStatisticsService statistics, A
         {
             "athlete" => athletes.HasPublicProfile(AthleteSlug.Normalize(Uri.UnescapeDataString(slug))),
             "league" => SitemapService.PublicLeaguePaths.Contains(path),
-            "flag" => athletes.GetPublicLeaderboard().TryResolveFlag(slug, out _),
+            "flag" => athletes.TryResolvePublicFlag(slug, out _),
             "highlights" => events.PublicFeed.Highlights.ContainsKey(slug),
             _ => false
         };

@@ -328,11 +328,20 @@ public sealed class AthletePublicationTests
 
         Assert.Same(directory, athletes.GetSocialDirectory());
         Assert.Same(directory.Athletes, athletes.GetAthletesForX());
+        var profiles = athletes.GetPublicProfileDirectory();
+        Assert.Same(profiles, athletes.GetPublicProfileDirectory());
         athletes.UpdateAthletesJsonInPlace(row =>
         {
-            if (row["AthleteSlug"]?.GetValue<string>() == first.Row.Slug) row["DisplayName"] = "Updated name";
+            if (row["AthleteSlug"]?.GetValue<string>() != first.Row.Slug) return;
+            row["DisplayName"] = "Updated name";
+            row["Flag"] = "Revised Flag";
         });
         var revised = source.GetPublicLeaderboard();
+        var updated = athletes.GetPublicProfileDirectory();
+        Assert.Equal("/flag/revised-flag", updated.Flags["revised-flag"].Path);
+        Assert.DoesNotContain("revised-flag", profiles.Flags.Keys);
+        Assert.Equal("Updated name", updated.Links.Single(p => p.Slug == first.Row.Slug).DisplayName);
+        Assert.NotEqual("Updated name", profiles.Links.Single(p => p.Slug == first.Row.Slug).DisplayName);
         Assert.Same(revised, source.GetLeaderboardIfChanged(tomorrow.AsOf, tag).Board);
         Assert.Equal("Updated name", revised.Athletes.Single(a => a.Row.Slug == first.Row.Slug).Row.DisplayName);
         Assert.NotEqual("Updated name", next.Source["DisplayName"]?.GetValue<string>());
