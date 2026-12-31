@@ -538,6 +538,11 @@ public sealed class AthleteMediaBrowserTests(
         await using var context = await ContextAsync(320);
         var page = await context.NewPageAsync();
         const string catalog = "**/assets/athlete-media.json*";
+        var directoryRequests = 0;
+        page.Request += (_, request) =>
+        {
+            if (new Uri(request.Url).AbsolutePath == "/api/data/athletes") Interlocked.Increment(ref directoryRequests);
+        };
         await page.RouteAsync(catalog, r => r.FulfillAsync(new() { Status = 503 }));
         await page.GotoAsync("/stories");
         var retry = page.Locator("#am-status button");
@@ -549,10 +554,12 @@ public sealed class AthleteMediaBrowserTests(
             Json = new[] { new { id = "incomplete", source = "Test", format = "article", kind = "read",
                 credits = new { martin_helstab = "by" }, url = "https://example.org/report" } }
         }), new() { Times = 1 });
-        await retry.ClickAsync();
-        await Assertions.Expect(retry).ToBeVisibleAsync();
-        await retry.ClickAsync();
+        await retry.PressAsync("Enter");
+        await Assertions.Expect(retry).ToBeFocusedAsync();
+        await retry.PressAsync("Enter");
         await Assertions.Expect(page.Locator(".am-card").First).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#am-directory")).ToBeFocusedAsync();
+        Assert.Equal(1, directoryRequests);
         await Assertions.Expect(page.Locator(".am-dialog")).ToHaveCountAsync(1);
         await page.Locator("#am-filters [data-refine]").ClickAsync();
         await page.Locator("#am-refine [data-filter=by]").ClickAsync();

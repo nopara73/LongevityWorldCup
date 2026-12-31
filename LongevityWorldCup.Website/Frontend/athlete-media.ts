@@ -111,12 +111,16 @@ async function readCatalog(url: string, force = false): Promise<RecordEntry[]> {
     return records;
 }
 
-export async function loadProfileCatalog(assets: DOMStringMap, embedded?: RecordEntry[]) {
-    if (assets.mediaStyle) stylesheet ??= loadStyle(assets.mediaStyle);
-    const source = embedded ?? (catalog ??= readCatalog(assets.catalog!).catch(error => {
+function loadCatalog(url: string, retry = false) {
+    return catalog ??= readCatalog(url, retry).catch(error => {
         catalog = undefined;
         throw error;
-    }));
+    });
+}
+
+export async function loadProfileCatalog(assets: DOMStringMap, embedded?: RecordEntry[]) {
+    if (assets.mediaStyle) stylesheet ??= loadStyle(assets.mediaStyle);
+    const source = embedded ?? loadCatalog(assets.catalog!);
     const [records] = await Promise.all([source, stylesheet]);
     return records;
 }
@@ -1117,19 +1121,34 @@ function browse(root: HTMLElement, stories: Story[]) {
 
 const page = document.getElementById('athlete-media');
 if (page) {
+    const status = select(page, '#am-status');
+    let directory: Promise<Athlete[]> | undefined;
     const start = async (retry = false) => {
-        const status = select(page, '#am-status');
+        if (status.querySelector('button:focus-visible')) {
+            status.tabIndex = -1;
+            status.addEventListener('blur', () => status.removeAttribute('tabindex'), { once: true });
+            status.focus({ preventScroll: true });
+        }
         status.textContent = 'Loading stories…';
         try {
+            // If one request fails, the other can still be loading or already complete.
             const [records, roster] = await Promise.all([
-                readCatalog(page.dataset.catalog!, retry),
-                api.getSharedAthletes(retry)
+                loadCatalog(page.dataset.catalog!, retry),
+                directory ??= api.getSharedAthletes(retry).catch(error => {
+                    directory = undefined;
+                    throw error;
+                })
             ]);
+            // A failure rendering the combined results needs fresh data from both.
+            catalog = directory = undefined;
             browse(page, creditStories(records, roster));
+            if (document.activeElement === status) select(page, '#am-directory').focus();
         } catch (error) {
             console.warn('Athlete media unavailable',error);
             status.innerHTML = 'Stories unavailable. <button type="button">Retry</button>';
-            select(status,'button').onclick = () => start(true);
+            const button = select(status, 'button');
+            button.onclick = () => start(true);
+            if (document.activeElement === status) button.focus();
         }
     };
     void start();
