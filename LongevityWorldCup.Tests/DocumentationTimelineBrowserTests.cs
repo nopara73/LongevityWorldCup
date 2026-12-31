@@ -140,6 +140,8 @@ public sealed class DocumentationTimelineBrowserTests(
         await winner.FocusAsync();
         await Assertions.Expect(winner).ToBeInViewportAsync();
         await page.Locator(".documentation-nav-toggle").ClickAsync();
+        // Reveal the earlier chapter in Contents so Playwright doesn't scroll the article to click it.
+        await page.Keyboard.PressAsync("Home");
         await page.Locator(".documentation-nav a[href='#2023---rejuvenation-olympics']").ClickAsync();
         await Assertions.Expect(page.Locator("[id='2023---rejuvenation-olympics']")).ToBeFocusedAsync();
         await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
