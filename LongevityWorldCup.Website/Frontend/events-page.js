@@ -244,14 +244,20 @@ const eventsPageAssets = document.currentScript.dataset;
         if(diffDays===1) return 'Yesterday';
         return `${diffDays} days ago`;
     }
+    // Keep compact and full dates on the same Gregorian day, using the
+    // reader's language, digits and year placement in both.
+    function listDateFormatter(formats, historical) {
+        const key = historical ? 'historical' : 'current';
+        return formats[key] ??= new Intl.DateTimeFormat(undefined, {
+            calendar: 'gregory', month: 'short', day: 'numeric', ...(historical ? {year: 'numeric'} : {})
+        });
+    }
     function formatListDate(date, formats) {
         if (isNaN(date)) return '';
-        formats.list ??= new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric'});
-        const base = formats.list.format(date).replace(/,/g, '');
-        return date.getFullYear() === formats.currentYear ? base : `${base}, ${date.getFullYear()}`;
+        const historical = date.getFullYear() !== formats.currentYear;
+        const label = listDateFormatter(formats, historical).format(date);
+        return historical ? label : label.replace(/,/g, '');
     }
-    // Chapters use local Gregorian months, with the reader's language and digits.
-    // Keep embedded feeds on their existing date format.
     function formatListDateHtml(iso, compact, formats) {
         const date = new Date(iso);
         if (!iso || isNaN(date)) return '';
@@ -260,11 +266,7 @@ const eventsPageAssets = document.currentScript.dataset;
             html = esc(formatListDate(date, formats));
         } else {
             const historical = date.getFullYear() !== formats.currentYear;
-            const key = historical ? 'historical' : 'current';
-            const formatter = formats[key] ??= new Intl.DateTimeFormat(undefined, {
-                calendar: 'gregory', month: 'short', day: 'numeric', ...(historical ? {year: 'numeric'} : {})
-            });
-            html = formatter.formatToParts(date).map(part => {
+            html = listDateFormatter(formats, historical).formatToParts(date).map(part => {
                 const value = historical ? part.value : part.value.replace(/,/g, '');
                 return `<span class="${part.type === 'day' ? 'event-date-day' : 'event-date-rest'}">${esc(value)}</span>`;
             }).join('');
@@ -281,6 +283,9 @@ const eventsPageAssets = document.currentScript.dataset;
         const [parts,month,full]=stampFormats;
         const day=parts.formatToParts(date).find(part=>part.type==='day')?.value || String(date.getDate());
         return `<time datetime="${esc(iso)}" aria-label="${esc(full.format(date))}"><span class="event-date-day">${esc(day)}</span> <span class="event-date-rest">${esc(month.format(date))}</span></time>`;
+    }
+    function yearsWithUnit(value) {
+        return `<span class="event-amount"><strong class="age-years-accent">${esc(value)}</strong> years</span>`;
     }
     function ordinal(n){const s=["th","st","nd","rd"],v=n%100;return `${n}${s[(v-20)%10]||s[v]||s[0]}`;}
     function podiumIcon(n){
@@ -2395,10 +2400,16 @@ const eventsPageAssets = document.currentScript.dataset;
             // the event's content or its already decoded portrait.
             const { homepageHighlightSelection, ...content } = r;
             const gainScale = chapters && r.type === EVENT_TYPE.BiologicalAgeImproved ? longestGain : null;
-            const signature = JSON.stringify([content, dateLabel, feedRowSlugs(r).map(options.snapshotFor), linkNames, openLinksInNewTab, allowBadgeClicks, gainScale]);
+            // A new local year can change the homepage date without changing
+            // the story. Keep its focused links, disclosure and decoded portrait.
+            const signature = JSON.stringify([content, homepage ? null : dateLabel, feedRowSlugs(r).map(options.snapshotFor), linkNames, openLinksInNewTab, allowBadgeClicks, gainScale]);
             const retained = existingRows.get(String(r.id));
             const flagged = chapters && r.type === EVENT_TYPE.Joined && !r.crowd;
             if (retained?._feedSignature === signature) {
+                if (homepage) {
+                    const cell = retained.querySelector('.col-date');
+                    if (cell.innerHTML !== dateLabel) cell.innerHTML = dateLabel;
+                }
                 setFeedRowIndex(retained, idx);
                 if (homepageHighlightSelection) retained.dataset.highlightSelection = homepageHighlightSelection;
                 else delete retained.dataset.highlightSelection;
@@ -2627,7 +2638,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 const toText = Number.isFinite(r.bioAgeTo)
                     ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(r.bioAgeTo)
                     : "?";
-                msgHtml = `${nameWithRank} improved their ${esc(clockText)} from <strong class="age-years-accent">${esc(fromText)}</strong> to <strong class="age-years-accent">${esc(toText)}</strong> years`;
+                msgHtml = `${nameWithRank} improved their ${esc(clockText)} from <strong class="age-years-accent">${esc(fromText)}</strong> to ${yearsWithUnit(toText)}`;
             } else if (r.type === EVENT_TYPE.CrowdAgeTop10Change && r.primarySlug) {
                 const nameWithRank = renderTextWithSlugLinks(
                     `slug[${r.primarySlug}]`,
@@ -2661,7 +2672,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 } else {
                     const prevText = prevHtml ? `, ahead&nbsp;of ${prevHtml}` : "";
                     msgHtml = `${nameWithRank} ${esc(movementText)} in ${leagueHtml}${prevText}`;
-                    measureHtml = `<strong class="age-years-accent">${esc(crowdAgeText)}</strong> years, ${esc(crowdCountText)} guesses`;
+                    measureHtml = `${yearsWithUnit(crowdAgeText)}, <span class="event-amount">${esc(crowdCountText)} guesses</span>`;
                 }
             } else if ((r.type === EVENT_TYPE.AgeImprovementTop10Change || r.type === EVENT_TYPE.PhenoAgeTop10Change) && r.primarySlug) {
                 const nameWithRank = renderTextWithSlugLinks(
@@ -2699,7 +2710,7 @@ const eventsPageAssets = document.currentScript.dataset;
                         : "";
                     const prevText = prevHtml ? `, ahead&nbsp;of ${prevHtml}` : "";
                     msgHtml = `${nameWithRank} ${esc(movementText)} in ${leagueHtml}${prevText}`;
-                    measureHtml = `${isPhenoRank ? "age reduction: " : ""}<strong class="age-years-accent">${esc(improvementText)}</strong> years`;
+                    measureHtml = `${isPhenoRank ? "age reduction: " : ""}${yearsWithUnit(improvementText)}`;
                 }
             } else if (r.type === EVENT_TYPE.NewRank && r.primarySlug) {
                 const taken = Number.isFinite(r.rank) ? r.rank : getCurrentPlacement(a);
@@ -2776,7 +2787,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 const years = ageDiffN !== null
                     ? new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.abs(ageDiffN))
                     : "?";
-                const yearsHtml = `<strong class="age-years-accent">${esc(years)} years</strong>`;
+                const yearsHtml = `<strong class="event-amount age-years-accent">${esc(years)} years</strong>`;
 
                 msgHtml = seasonText
                     ? `${nameWithRank} finished ${placeHtml} in ${seasonHtml} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`

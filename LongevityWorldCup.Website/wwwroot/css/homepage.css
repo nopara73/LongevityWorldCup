@@ -924,8 +924,9 @@ button:hover {
         white-space: nowrap;
     }
 
-    #events-root-index .events-board td.event-message .event-message-cell .event-measurement {
-        white-space: nowrap;
+    #events-root-index .event-measurement {
+        display: inline-block;
+        max-width: 100%;
     }
 
 /* modifier so we don't mess with the table board */

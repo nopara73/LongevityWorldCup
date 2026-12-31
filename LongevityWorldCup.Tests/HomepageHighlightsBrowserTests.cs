@@ -127,10 +127,16 @@ public sealed class HomepageHighlightsBrowserTests(
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(preview).ToBeHiddenAsync();
         await Assertions.Expect(focusedLink).ToBeFocusedAsync();
+        // The date gains a year. The link beside it should retain focus
+        // through the refresh, including while the new date is painted.
+        var date = page.Locator("tr[data-event-id='pro'] time");
+        await Assertions.Expect(date).ToHaveTextAsync("Nov 17");
+        await page.Clock.SetSystemTimeAsync("2027-01-01T00:01:00Z");
         var response = page.WaitForResponseAsync(r => r.Url.EndsWith("/api/events"));
         await page.EvaluateAsync("() => window.refreshEventsFeed()");
         await response;
         await Assertions.Expect(page.Locator("#events-root")).ToHaveAttributeAsync("aria-busy", "false");
+        await Assertions.Expect(date).ToHaveTextAsync("Nov 17, 2026");
         Assert.True(await page.EvaluateAsync<bool>("""
             () => window.reviewRows.every((row, i) => document.querySelectorAll('#events-root-index tr.main-row')[i] === row)
                 && window.reviewFocus === document.activeElement
