@@ -179,7 +179,7 @@ th[data-order-direction="asc"] .order-heading-label, th[data-order-direction="de
 #leaderboardOrderPanel .leaderboard-order-clear,
 #leaderboardOrderPanel .leaderboard-order-swap,
 .leaderboard table .leaderboard-column-order { transform:none; box-shadow:none; }
-.order-indicator { grid-column:1; grid-row:1; align-self:start; margin-top:.1em; color:var(--lwc-accent); line-height:1; }
+.order-indicator { grid-column:1; grid-row:1; align-self:center; color:var(--lwc-accent); line-height:1; }
 .order-indicator svg { display:block; width:1em; height:1em; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
 th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); }
 .order-indicator:empty { display:none; }
@@ -190,6 +190,7 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
 .leaderboard table th[data-order-key="metric"] { white-space:nowrap; }
 .leaderboard table th.leaderboard-order-column, .leaderboard table td.leaderboard-order-value { text-align:right; font-variant-numeric:tabular-nums; }
 .leaderboard--ordered > table { table-layout:auto; }
+.leaderboard--ordered .leaderboard-metric-heading { gap:3px; }
 #athleteLeaderboard.leaderboard--ordered { container:leaderboard-results / inline-size; }
 .leaderboard--ordered > table td.leaderboard-order-value { color:var(--lwc-ink); white-space:nowrap; }
 .leaderboard--ordered .order-missing { color:var(--lwc-muted); }
@@ -202,7 +203,14 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     #athleteLeaderboard.leaderboard--ordered > table thead th[data-order-key="rank"] { width:clamp(52px,6cqi,4.75rem); }
     /* The empty sponsor column steps aside while ordered, as it does on phones. */
     #athleteLeaderboard.leaderboard--ordered > table :is(.sponsor-th,.sponsor-td) { display:none; }
-    #athleteLeaderboard.leaderboard--ordered > table thead th[data-order-key="metric"] { width:clamp(104px,11cqi,8.5rem); }
+    /* Reserve space for the sort arrow and the rules link. Even without
+       an arrow, "Improvement" needs more room than "Reduction". */
+    #athleteLeaderboard.leaderboard--ordered:not([data-order-metric="0"]) > table { --score-track:10rem; }
+    main:has(input[name="leaderboardView"][value$="improvement"]:checked) #athleteLeaderboard.leaderboard--ordered[data-order-metric="0"] > table { --score-track:8.5rem; }
+    #athleteLeaderboard.leaderboard--ordered > table thead th[data-order-key="metric"] {
+        width:var(--score-track,clamp(104px,11cqi,8.5rem)); padding-inline:.25rem;
+    }
+    #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > td:where(.age-reduction-td) { padding-inline-end:.25rem; }
     #athleteLeaderboard.leaderboard--ordered > table thead th.leaderboard-order-column { width:clamp(96px,calc(22cqi - 7.25rem),9rem); min-width:0; }
     /* Size the column for both the arrow and the label's longest word.
        With an auto track the SVG can shrink all the way to zero. */
@@ -235,7 +243,7 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
         #athleteLeaderboard.leaderboard--ordered[data-order-columns="2"] > table { --extra-tracks:var(--first-extra, 10rem) var(--second-extra, 10rem); }
         main[data-leaderboard-page="full"] #athleteLeaderboard.leaderboard--ordered > table {
             display:block; flex:1 1 0; min-width:0; overflow:clip;
-            --order-tracks:4.5rem minmax(0, 1fr) 8.5rem var(--extra-tracks,) 9rem;
+            --order-tracks:4.5rem minmax(0, 1fr) var(--score-track,8.5rem) var(--extra-tracks,) 9rem;
             /* A place name needs more room than a number, in either sort position. */
             &:has(> thead [data-order-key="metric"] + [data-order-key="flag"]) { --first-extra:14.5rem; }
             &:has(> thead .leaderboard-order-column + [data-order-key="flag"]) { --second-extra:14.5rem; }
@@ -373,13 +381,30 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > :is(th.leaderboard-order-column,th[data-order-key="metric"]) .leaderboard-column-order {
         display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; align-content:center;
     }
-    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th:is(.leaderboard-order-column,[data-order-key="metric"]) .order-indicator { order:-1; margin-top:0; }
+    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th:is(.leaderboard-order-column,[data-order-key="metric"]) .order-indicator { order:-1; }
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th.leaderboard-order-column small { flex-basis:100%; text-align:right; }
+}
+/* On tablets use the gaps between columns for the score heading. Keep
+   the same tracks for headings and values in either sort order. */
+@container ordered-board (width > 32em) {
+    #athleteLeaderboard.leaderboard--ordered[data-order-columns="1"]:not([data-order-metric="0"]) > table > :is(thead,tbody) > tr {
+        --order-column-gap:.4rem;
+        --order-tracks:2.75rem minmax(0,1.6fr) minmax(7.5rem,1fr) minmax(5.5rem,1fr);
+    }
+    #athleteLeaderboard.leaderboard--ordered[data-order-columns="1"][data-order-metric="2"] > table > :is(thead,tbody) > tr {
+        --order-tracks:2.75rem minmax(0,1.6fr) minmax(5.5rem,1fr) minmax(7.5rem,1fr);
+    }
+    #athleteLeaderboard.leaderboard--ordered > table > thead > tr {
+        align-items:stretch;
+        & > th[data-order-key="metric"] { margin-inline-start:-.25rem; }
+    }
 }
 @container ordered-board (max-width:32em) {
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th.leaderboard-order-column .leaderboard-column-order { width:100%; }
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th[data-order-key="metric"] .leaderboard-metric-heading { width:100%; justify-content:flex-end; }
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th:is(.leaderboard-order-column,[data-order-key="metric"]) .order-heading-label { min-width:0; text-align:right; overflow-wrap:anywhere; }
+    /* Move the arrow to its own line only if the longest word needs the room. */
+    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th[data-order-key="metric"] .order-heading-label { flex:1 1 min-content; overflow-wrap:break-word; }
 
     /* Distinguish a tie-breaker from the main result. A score paired with
        the athlete's name is the only number and keeps its normal size. */
@@ -406,7 +431,6 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     }
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th[data-order-key="name"] .leaderboard-column-order {
         display:flex; flex-wrap:wrap; align-items:center;
-        & .order-indicator { align-self:center; margin-top:0; }
     }
 
     /* Keep even three digits beside the portrait and medals within its height. */
