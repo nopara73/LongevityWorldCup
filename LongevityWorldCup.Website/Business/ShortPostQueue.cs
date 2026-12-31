@@ -82,6 +82,7 @@ internal sealed class ShortPostQueue(SocialPlatform network, EventDataService ev
         async Task<bool> Deliver(PendingSocialDelivery pending, DailyPost? post, PublicLeaderboardSnapshot? field = null)
         {
             var item = pending.Event;
+            var firstAttempt = pending.FirstAttemptAtUtc is null;
             var postStarted = false;
             try
             {
@@ -104,7 +105,7 @@ internal sealed class ShortPostQueue(SocialPlatform network, EventDataService ev
 
                 if (deliveries.SuppressIfSuperseded(_platform, item.Id,
                     athletes.SupersededAnnouncementReason(item.Type, item.Text), time.GetUtcNow())) return false;
-                if (!deliveries.BeginAttempt(_platform, item.Id, time.GetUtcNow())) return false;
+                if (!deliveries.BeginAttempt(_platform, item.Id, time.GetUtcNow(), onlyIfUnattempted: firstAttempt)) return false;
                 postStarted = true;
                 var receipt = await send(key!, json, ct);
                 deliveries.Complete(_platform, item.Id, receipt, time.GetUtcNow(), _history);
@@ -119,9 +120,10 @@ internal sealed class ShortPostQueue(SocialPlatform network, EventDataService ev
                     ? TimeSpan.FromMinutes(Math.Min(1440, Math.Pow(2, Math.Min(pending.Attempts + 1, 11))))
                     : TimeSpan.FromMinutes(Math.Min(10, Math.Pow(2, Math.Min(pending.Attempts + 1, 4))));
                 if (error?.RetryAfter is { } retry && retry > delay) delay = retry;
-                var clear = network == SocialPlatform.Mastodon && pending.FirstAttemptAtUtc is null &&
-                    (error is not null ? !error.OutcomeUnknown : !postStarted);
-                deliveries.Fail(_platform, item.Id, code, delay, clear, time.GetUtcNow());
+                // A late preparation failure must not erase another worker's unconfirmed publish.
+                var clear = network == SocialPlatform.Mastodon && firstAttempt && postStarted && error is { OutcomeUnknown: false };
+                deliveries.Fail(_platform, item.Id, code, delay, clear, time.GetUtcNow(),
+                    onlyIfUnattempted: firstAttempt && !postStarted);
                 log.LogWarning("{Platform} event {EventId} remains pending after {Code}, retry {Attempt}",
                     network, item.Id, code, pending.Attempts + 1);
                 return true;

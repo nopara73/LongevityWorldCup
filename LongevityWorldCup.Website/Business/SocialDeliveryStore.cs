@@ -182,10 +182,12 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
     internal bool BeginAttempt(string platform, string id, DateTimeOffset now, bool onlyIfUnattempted = false) => db.RunDurable(sqlite =>
     {
         using var cmd = sqlite.CreateCommand();
+        // Another worker can schedule a retry while this one is preparing the post.
         cmd.CommandText = """
             UPDATE SocialDeliveries SET FirstAttemptAtUtc = COALESCE(FirstAttemptAtUtc, @now)
             WHERE EventId = @id AND Platform = @platform AND Status = 'pending'
-              AND (@firstOnly = 0 OR (FirstAttemptAtUtc IS NULL AND (NextAttemptAtUtc IS NULL OR NextAttemptAtUtc <= @now)));
+              AND (NextAttemptAtUtc IS NULL OR NextAttemptAtUtc <= @now)
+              AND (@firstOnly = 0 OR FirstAttemptAtUtc IS NULL);
             """;
         cmd.Parameters.AddWithValue("@id", id);
         cmd.Parameters.AddWithValue("@platform", platform);
@@ -280,6 +282,7 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
                     UpdatedAtUtc = @now
                 WHERE (@dailyReceipt = 0 OR SocialDeliveries.Status = 'pending')
                   AND (@status NOT IN ('review', 'pending') OR SocialDeliveries.Status = 'pending')
+                  AND (@retry IS NULL OR SocialDeliveries.NextAttemptAtUtc IS NULL OR @retry >= SocialDeliveries.NextAttemptAtUtc)
                   AND (@platform <> 'webpush' OR SocialDeliveries.Status = 'pending')
                   AND (@unattempted = 0 OR (SocialDeliveries.Status = 'pending' AND SocialDeliveries.FirstAttemptAtUtc IS NULL
                       AND (@status = 'skipped' OR SocialDeliveries.NextAttemptAtUtc IS NULL OR SocialDeliveries.NextAttemptAtUtc <= @now)));

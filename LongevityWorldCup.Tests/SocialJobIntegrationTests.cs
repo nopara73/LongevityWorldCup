@@ -518,6 +518,74 @@ public sealed class SocialJobIntegrationTests
         Assert.Equal(1, writes);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task MastodonStaleAccountCheckCannotOverrideANewerAttempt(bool verificationFails, bool replyLost)
+    {
+        var clock = new MastodonClock(DateTimeOffset.UtcNow);
+        using var fixture = SocialJobFixture.Create(clock: clock);
+        fixture.Events.CreateCustomEvent("One announcement", "", clock.Current.UtcDateTime,
+            deliveryTargets: new(true, false, false, false, false, SendToMastodon: true));
+        var checking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delay = TimeSpan.FromMinutes(7);
+        var writes = 0;
+        MastodonAnnouncementService Worker(bool wait) => MastodonService(fixture, MastodonIntegrationTests.Client(async request =>
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                if (wait)
+                {
+                    checking.SetResult();
+                    await release.Task;
+                    if (verificationFails) return MastodonIntegrationTests.Json("{}", HttpStatusCode.ServiceUnavailable);
+                }
+                return MastodonIntegrationTests.Json("""{"id":"account-1"}""");
+            }
+            if (++writes > 1) return MastodonIntegrationTests.Receipt();
+            if (replyLost) throw new HttpRequestException("Response lost after acceptance");
+            var rejection = MastodonIntegrationTests.Json("{}", HttpStatusCode.TooManyRequests);
+            rejection.Headers.RetryAfter = new(delay);
+            return rejection;
+        }, clock), clock);
+
+        var daily = Worker(true).DispatchAsync(false);
+        var minute = Worker(false);
+        var attemptedAt = clock.Current;
+        try
+        {
+            await checking.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await minute.DispatchAsync(true);
+            Assert.Equal(1, writes);
+            clock.Current = attemptedAt.AddSeconds(1);
+        }
+        finally
+        {
+            release.SetResult();
+            await daily;
+        }
+
+        if (replyLost)
+        {
+            clock.Current = attemptedAt.AddHours(2);
+            await Worker(false).DispatchAsync(true);
+            Assert.Equal(1, writes);
+            Assert.Empty(new SocialDeliveryStore(fixture.Database).GetPending(SocialDeliveryStore.Mastodon, true, clock.Current));
+            return;
+        }
+
+        clock.Current = attemptedAt.Add(delay).AddTicks(-1);
+        await minute.DispatchAsync(true);
+        Assert.Equal(1, writes);
+        clock.Current = clock.Current.AddTicks(1);
+        await minute.DispatchAsync(true);
+        Assert.Equal(2, writes);
+        await minute.DispatchAsync(true);
+        Assert.Equal(2, writes);
+    }
+
     [Fact]
     public async Task UnconfiguredMastodon_LeavesSelectedAnnouncementsPending()
     {
