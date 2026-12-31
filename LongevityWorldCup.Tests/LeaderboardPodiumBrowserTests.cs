@@ -38,6 +38,11 @@ public sealed class LeaderboardPodiumBrowserTests(
         var firstPodiumCard = podiumCards.First;
         var podiumName = (await firstPodiumCard.Locator(".athlete-name").InnerTextAsync()).Trim();
 
+        await firstPodiumCard.Locator("button.podium-score").ClickAsync();
+        await Assertions.Expect(page.Locator("#lwc-tip:visible")).ToContainTextAsync("Age at blood test");
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+        await page.Keyboard.PressAsync("Escape");
+
         await firstPodiumCard.Locator(".podium-rank").ClickAsync();
         await AssertDetailsModalShowsAthleteAsync(page, podiumName);
         await CloseDetailsModalAsync(page);

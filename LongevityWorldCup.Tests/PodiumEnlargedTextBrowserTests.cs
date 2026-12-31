@@ -128,19 +128,19 @@ public sealed class PodiumEnlargedTextBrowserTests(
                     window.podiumBeforePrize = [...document.querySelectorAll('.podium-item')];
                 }
                 """);
-            var links = page.Locator(".podium-item a[href]");
-            await links.First.FocusAsync();
-            for (var i = 0; i < await links.CountAsync(); i++)
+            var actions = page.Locator(".podium-item :is(a[href], button.podium-score)");
+            await actions.First.FocusAsync();
+            for (var i = 0; i < await actions.CountAsync(); i++)
             {
-                await Assertions.Expect(links.Nth(i)).ToBeFocusedAsync();
-                await Assertions.Expect(links.Nth(i)).ToBeInViewportAsync();
-                Assert.True(await links.Nth(i).EvaluateAsync<bool>("link => getComputedStyle(link).outlineStyle !== 'none'"));
+                await Assertions.Expect(actions.Nth(i)).ToBeFocusedAsync();
+                await Assertions.Expect(actions.Nth(i)).ToBeInViewportAsync();
+                Assert.True(await actions.Nth(i).EvaluateAsync<bool>("el => getComputedStyle(el).outlineStyle !== 'none'"));
                 if (i == 0)
                 {
                     releasePrize.TrySetResult();
                     await Assertions.Expect(page.Locator(".podium-item-lower[aria-busy=true]")).ToHaveCountAsync(0);
                     Assert.True(await page.EvaluateAsync<bool>("() => window.podiumBeforePrize.every((card, i) => card === document.querySelectorAll('.podium-item')[i])"));
-                    await Assertions.Expect(links.Nth(i)).ToBeFocusedAsync();
+                    await Assertions.Expect(actions.Nth(i)).ToBeFocusedAsync();
                 }
                 await page.Keyboard.PressAsync("Tab");
             }

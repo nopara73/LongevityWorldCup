@@ -249,6 +249,20 @@ html body main .podium .podium-item.first img.podium-portrait{
  }
 
  .podium .athlete-name{ color:var(--lwc-ink); text-decoration-color:color-mix(in srgb, var(--lwc-accent) 40%, transparent); text-decoration-thickness:1px; }
+ /* Keep each result in its original line as the explanation becomes available. */
+ .podium-item button.podium-score {
+     appearance:none; width:auto; min-height:0; min-width:0; text-align:inherit; max-width:100%; padding-inline:0;
+     border:0; background:none; box-shadow:none; border-radius:3px;
+     font-family:inherit; font-weight:400; letter-spacing:normal; text-transform:none;
+     text-rendering:inherit; overflow-wrap:inherit; cursor:help;
+ }
+ .podium-item button.podium-score .age-reduction {
+     text-decoration:underline dotted color-mix(in srgb, currentColor 70%, transparent) 1px;
+     text-underline-offset:.17em; text-decoration-skip-ink:none;
+ }
+ .podium-item button.podium-score:is(:hover, :focus-visible, [aria-describedby]) .age-reduction {
+     text-decoration-color:currentColor;
+ }
  .podium-score{
      display:flex; align-items:baseline; justify-content:center; flex-wrap:wrap; gap:0 .4em;
      padding-block:3px; color:var(--lwc-muted); font-size:var(--lwc-type-sm); line-height:1.2;
@@ -553,6 +567,7 @@ html body main .podium .podium-item.first img.podium-portrait{
 @media (max-width: 640px) and (orientation: portrait) and (max-height: 829px) {
     .homepage-main .podium-item.first .athlete-name,
     .homepage-main .podium-score .age-reduction { font-size: 1.125rem; }
+    .homepage-main .podium-item .podium-score { min-height: 24px; }
     .homepage-main .podium-item.first .podium-score .age-reduction { font-size: 1.5rem; }
 
     @container podium (width > 16em) {

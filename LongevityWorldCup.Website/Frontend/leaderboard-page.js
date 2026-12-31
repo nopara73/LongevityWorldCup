@@ -1568,7 +1568,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     const previous = previousCards[athlete.rank - 1];
                     const profileHref = getAthleteProfileHref(athlete);
                     const podiumPortraitUrl = getAthletePortraitUrl(athlete);
-                    const score = Math.abs(values[index]).toFixed(tiedMetric(rounded, index) ? 2 : 1) + ' years';
+                    const decimals = tiedMetric(rounded, index) ? 2 : 1;
+                    const score = Math.abs(values[index]).toFixed(decimals) + ' years';
                     const keepPortrait = previous?.dataset.athleteName === athlete.name
                         && previous.querySelector('.athlete-profile-link')?.getAttribute('href') === profileHref
                         && previous.querySelector('.podium-portrait')?.getAttribute('src') === podiumPortraitUrl;
@@ -1604,6 +1605,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                         if (previous) previous.replaceWith(podiumItem);
                         else podium.appendChild(podiumItem);
                     }
+                    explainPodiumScore(podiumItem, athlete, decimals);
                     updatePodiumLinks(podiumItem.querySelector('.podium-link-row'), athlete);
                     wirePortraitFallback(podiumItem.querySelector('img.podium-portrait'), athlete);
 
@@ -1955,6 +1957,43 @@ function setLeaderboardLoadingState(includePodium, maxAthletes) {
     // Match the error row on Retry. Ten new placeholders would push
     // the section below it down by a screen.
     tableBody.innerHTML = buildLeaderboardSkeletonRows(previousError ? 1 : skeletonCount);
+}
+
+function explainPodiumScore(card, athlete, decimals) {
+    // The homepage can paint the scores before their non-blocking styles arrive.
+    if (!window.LwcPointer) return;
+    const pending = document.querySelector(
+        'link[rel="stylesheet"][media^="not all"]:is([href^="/css/pointer.css?"], [href^="/css/leaderboard-podium.css?"])');
+    if (pending) {
+        if (document.readyState === 'complete') return;
+        pending.addEventListener('load', () => {
+            if (card.isConnected) explainPodiumScore(card, athlete, decimals);
+        }, { once: true });
+        return;
+    }
+
+    // The ranked draw can differ from the one with the lowest biological age.
+    const result = athlete.bortzRankResult ?? athlete.phenoRankResult;
+    let score = card.querySelector('.podium-score');
+    const tag = result ? 'button' : 'div';
+    if (score.localName !== tag) {
+        const next = document.createElement(tag);
+        if (result) next.type = 'button';
+        next.className = 'podium-score';
+        next.append(...score.childNodes);
+        score.replaceWith(next);
+        score = next;
+    }
+    if (!result) return;
+
+    const clock = athlete.bortzRankResult ? 'bortz' : 'pheno';
+    const age = result.chrono.toFixed(decimals);
+    const estimate = result.bio.toFixed(decimals);
+    const displayedDifference = Math.abs(Number(age) - Number(estimate)).toFixed(decimals);
+    const note = displayedDifference === Math.abs(getDisplayAgeReductionValue(athlete)).toFixed(decimals)
+        ? '' : '\nThe score uses unrounded ages.';
+    score.dataset.lwcTip = `Age at blood test\u00a0${age}\nEstimated biological age\u00a0${estimate}\u00a0(${clock})${note}`;
+    score.setAttribute('aria-description', score.dataset.lwcTip);
 }
 
 function getDisplayAgeReductionValue(athlete) {

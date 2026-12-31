@@ -110,6 +110,7 @@ interface Window {
     tip.append(tipText);
 
     let tipOwner: HTMLElement | null = null;
+    let tipActivationScroll: { x: number; y: number } | null = null;
     let tipShowTimer = 0;
     let tipHideTimer = 0;
     let tipWarmUntil = 0;
@@ -208,7 +209,9 @@ interface Window {
         const height = tip.offsetHeight;
         const centre = rect.left + rect.width / 2;
         const left = Math.min(Math.max(margin, centre - width / 2), viewportWidth - width - margin);
-        const above = bounds.top - gap - height;
+        // Keep a podium score, the athlete’s name and their contact links reachable together.
+        const name = owner.matches(".podium-score") ? owner.parentElement?.querySelector(".name-row") : null;
+        const above = (name?.getBoundingClientRect().top ?? bounds.top) - gap - height;
         // Keep the year buttons above the calendar free for the next click.
         const railGrid = owner.closest(".event-pulse-rail .event-pulse-grid");
         const fitsAbove = above >= Math.max(topEdge, railGrid?.getBoundingClientRect().top ?? 0);
@@ -243,6 +246,7 @@ interface Window {
         if (tipOwner && tipOwner !== owner) detachTipOwner();
         tipOwner = owner;
         tipText.textContent = text;
+        tipText.style.whiteSpace = owner.dataset.lwcTip?.includes("\n") ? "pre-line" : "";
         const wasOpen = !tip.hidden;
         tip.hidden = false;
         if (supportsPopover && !tip.matches(":popover-open")) {
@@ -276,6 +280,7 @@ interface Window {
         tipAddedDescribedBy = false;
         releaseTitle(tipOwner);
         tipOwner = null;
+        tipActivationScroll = null;
     }
 
     function hideTip(immediate = false): void {
@@ -386,7 +391,10 @@ interface Window {
     document.addEventListener("click", event => {
         if (event.defaultPrevented) return;
         const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-lwc-tip]") : null;
-        if (button) scheduleTip(button, 0, modality === "keyboard" ? "keyboard" : "pointer");
+        if (button) {
+            scheduleTip(button, 0, modality === "keyboard" ? "keyboard" : "pointer");
+            tipActivationScroll = { x: window.scrollX, y: window.scrollY };
+        }
     });
 
     document.addEventListener("pointerout", event => {
@@ -418,6 +426,9 @@ interface Window {
     }, true);
     window.addEventListener("scroll", event => {
         if (!tipOwner || (event.target instanceof Node && tip.contains(event.target))) return;
+        // A scroll that brought the button into view can be reported after activation.
+        if (event.target === document && tipActivationScroll
+            && tipActivationScroll.x === window.scrollX && tipActivationScroll.y === window.scrollY) return;
         // A late profile layout adjustment can scroll the focused result by
         // a few pixels. Keep its pending keyboard tip, or refit the open one.
         if (tipSource === "keyboard" && document.activeElement === tipOwner
