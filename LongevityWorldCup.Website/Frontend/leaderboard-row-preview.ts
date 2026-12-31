@@ -132,6 +132,11 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         return lane;
     }
 
+    function ageFigure(label: string, value: string, biological = false): HTMLElement {
+        return cell("lb-peek-figure", cell("lb-peek-label", label),
+            cell(biological ? "lb-peek-age is-bio" : "lb-peek-age", value));
+    }
+
     function fillPeek(row: HTMLTableRowElement): boolean {
         const name = row.dataset["athleteName"] || "";
         const rowLink = row.querySelector<HTMLAnchorElement>("a.athlete-name[href]");
@@ -201,7 +206,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             if (labScore && athlete && !result) {
                 explanation = `The leaderboard assigns ${metric} when there is no eligible ${clock} result.`;
             } else if (labScore && result) {
-                explanation += " The score uses the unrounded ages.";
+                explanation += " The score uses unrounded ages from the test with the best age reduction.";
             }
             content.append(fact("lb-peek-metric", `${label}, ${metric}`, explanation, metric));
         }
@@ -213,14 +218,14 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             if (age != null && Number.isFinite(age)) {
                 const years = age.toFixed(1);
                 const ageText = labScore ? `${displayName} was ${years} years old at the blood draw.` : `${displayName} is ${years} years old today.`;
-                const children = [icon("fa-hourglass-half"), cell("lb-peek-age", years)];
+                const children = [ageFigure(labScore ? "At test" : "Today", years)];
                 if (bio != null && Number.isFinite(bio)) {
                     const estimate = bio.toFixed(1);
-                    children.push(icon("fa-arrow-right-long"), cell("lb-peek-age is-bio", estimate));
+                    children.push(icon("fa-arrow-right-long"), ageFigure(bortz ? "Bortz age" : "Pheno age", estimate, true));
                     facts.append(fact("lb-peek-ages", `Age at test ${years}, ${clock} age ${estimate}`,
                         `${ageText} The ${clock} clock estimated a biological age of ${estimate} years from that sample.`, ...children));
                 } else {
-                    facts.append(fact("lb-peek-ages", `Chronological age ${years}`, ageText, ...children));
+                    facts.append(fact("lb-peek-ages", labScore ? `Age at test ${years}` : `Chronological age today ${years}`, ageText, ...children));
                 }
             }
         }
@@ -229,7 +234,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             const guesses = athlete.crowdCount === 1 ? "one accepted guess" : `${athlete.crowdCount.toLocaleString("en-US")} accepted guesses`;
             facts.append(fact("lb-peek-crowd", `Crowd age ${years}`,
                 `Visitors guessed this athlete’s age from their current profile photo. The median of ${guesses} is ${years} years.`,
-                icon("fa-people-group"), cell("lb-peek-age", years)));
+                ageFigure("Crowd age", years)));
         }
         if (facts.childNodes.length) content.append(facts);
         if (athlete && facts.childNodes.length) {

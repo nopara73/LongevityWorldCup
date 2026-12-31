@@ -39,8 +39,8 @@ public static class LeaderboardOrdering
     public static readonly IReadOnlyList<LeaderboardOrderField> Fields = [
         new("rank", "Official rank", "Ranking", Kind: "text"),
         new("age", "Chronological age", "Ages", "years"),
-        new("bortz", "Bortz Age", "Ages", "years"),
-        new("pheno", "Pheno Age", "Ages", "years"),
+        new("bortz", "Lowest Bortz Age", "Ages", "years"),
+        new("pheno", "Lowest Pheno Age", "Ages", "years"),
         new("crowd", "Crowd Age", "Ages", "years"),
         new("metric", "Competition score", "Age reduction", "years"),
         new("bortzReduction", "Bortz age reduction", "Age reduction", "years"),

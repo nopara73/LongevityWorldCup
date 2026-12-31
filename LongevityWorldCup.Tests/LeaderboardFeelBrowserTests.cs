@@ -532,6 +532,9 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
                 const bortz = view === 'bortz' || (view === 'ultimate' && athlete.bortzRankResult != null);
                 const bio = peek.querySelector('.is-bio');
                 const result = bortz ? athlete.bortzRankResult : athlete.phenoRankResult;
+                const labels = [...peek.querySelectorAll('.lb-peek-ages .lb-peek-label')].map(label => label.textContent);
+                const expected = view === 'crowd' || view.endsWith('improvement') ? ['Today'] : ['At test', bortz ? 'Bortz age' : 'Pheno age'];
+                if (labels.join() !== expected.join()) throw new Error(`Unexpected age labels: ${labels}`);
                 const lane = peek.querySelector('.age-lane');
                 if (lane) {
                     // The lane draws the ages the card shows, on the scale of the oldest.
