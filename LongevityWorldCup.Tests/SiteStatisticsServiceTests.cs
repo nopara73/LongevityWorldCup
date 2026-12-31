@@ -406,6 +406,13 @@ public sealed class SiteStatisticsServiceTests
         Assert.Equal("participant", ev.Metadata["identityMode"]);
     }
 
+    internal static SiteStatisticsEventRequest BrowserPageView(string sessionId) => new()
+    {
+        EventName = "site_page_viewed", SessionId = sessionId, Flow = "site", Route = "/",
+        Component = "site", Outcome = "viewed", DurationMs = 0, DeviceClass = "desktop",
+        BrowserFamily = "Firefox", Source = "direct", LandingRoute = "/", FirstSource = "direct"
+    };
+
     [Fact]
     public async Task EventEndpoint_ValidatesBrowserPayloadsBeforeRecordingEventsOrSessions()
     {
@@ -432,7 +439,9 @@ public sealed class SiteStatisticsServiceTests
         {
             eventName = (string?)"site_page_viewed", sessionId = "browser", flow = "site", route = "/",
             component = (string?)"site", outcome = (string?)"viewed", source = "direct", firstSource = "campaign",
-            firstUtmSource = "newsletter", step = (string?)null, errorCode = (string?)null, metadata = (object?)null
+            durationMs = (long?)0, deviceClass = "mobile", browserFamily = "other",
+            landingRoute = (string?)"/pheno-age?update=1", firstUtmSource = "newsletter",
+            step = (string?)null, errorCode = (string?)null, metadata = (object?)null
         };
         foreach (var name in rejected)
             await Post(view with { eventName = name });
@@ -442,6 +451,12 @@ public sealed class SiteStatisticsServiceTests
         {
             view with { component = null, outcome = null }, view with { component = "custom" },
             view with { outcome = "custom" }, view with { flow = "application" }, view with { route = "invented" },
+            view with { route = "/invented" }, view with { route = "/athlete/invented-profile-000" },
+            view with { route = "/league/unknown" }, view with { route = "/flag/unknown-000" },
+            view with { route = "/highlights/unknown-000" }, view with { route = "/?invented=1" },
+            view with { landingRoute = "/invented" }, view with { landingRoute = null },
+            view with { durationMs = null }, view with { durationMs = -1 }, view with { browserFamily = "invented" },
+            view with { eventName = "calculator_used", route = "/invented" },
             view with { sessionId = "" }, view with { sessionId = "   " }, view with { sessionId = new string('a', 65) },
             view with { step = "extra" }, view with { errorCode = "error" },
             view with { metadata = new { extra = true } }, view with { source = "invented" },
@@ -498,6 +513,13 @@ public sealed class SiteStatisticsServiceTests
         Assert.Equal(accepted.Select(e => e.Name).Append("site_page_viewed").Append("challenge_signup_succeeded").Order(),
             dashboard.Events.Where(e => e.EventName != "client_error_observed").Select(e => e.EventName).Order());
         Assert.Equal(1, dashboard.TrafficSummary.Outcomes.ChallengeSignups);
+
+        var board = factory.Services.GetRequiredService<AthleteDataService>().GetPublicLeaderboard();
+        string[] paths = [board.Athletes.First().Row.AthletePath, board.FlagRoutes.Values.First().Path,
+            "/league/crowd", "/event-board/event-board.html", ""];
+        foreach (var path in paths)
+            await Post(view with { route = path, landingRoute = path });
+        Assert.Equal(paths.Length + 1, (await statistics.GetDashboardAsync(new())).Events.Count(e => e.EventName == "site_page_viewed"));
     }
 
     [Fact]
@@ -512,8 +534,7 @@ public sealed class SiteStatisticsServiceTests
         config.CustomEventDesignerSecretHash = Website.Tools.SecretHashVerifier.CreateHash("test-operator");
         const string dashboard = "/api/site-statistics/dashboard";
         const string session = "/api/internal-tools/session";
-        using var recorded = await client.PostAsJsonAsync("/api/site-statistics/event",
-            new { eventName = "site_page_viewed", sessionId = "sample", flow = "site", route = "/", component = "site", outcome = "viewed", source = "direct" });
+        using var recorded = await client.PostAsJsonAsync("/api/site-statistics/event", BrowserPageView("sample"));
         Assert.Equal(HttpStatusCode.NoContent, recorded.StatusCode);
         using var summary = await client.GetAsync(dashboard + "?includeEvents=true&limit=5000");
         Assert.True(summary.Headers.CacheControl?.NoStore);
@@ -717,19 +738,7 @@ public sealed class SiteStatisticsServiceTests
         using var client = factory.CreateOperatorClient();
         foreach (var sessionId in new[] { "endpoint-page-a", "endpoint-page-b" })
         {
-            using var response = await client.PostAsync(
-                "/api/site-statistics/event",
-                JsonContent.Create(new SiteStatisticsEventRequest
-                {
-                    EventName = "site_page_viewed",
-                    SessionId = sessionId,
-                    Flow = "site",
-                    Component = "site",
-                    Outcome = "viewed",
-                    Route = "/",
-                    DeviceClass = "desktop",
-                    Source = "direct"
-                }));
+            using var response = await client.PostAsJsonAsync("/api/site-statistics/event", BrowserPageView(sessionId));
             response.EnsureSuccessStatusCode();
         }
 

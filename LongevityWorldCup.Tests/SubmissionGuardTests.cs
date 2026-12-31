@@ -90,7 +90,7 @@ public sealed class SubmissionGuardTests
         Assert.False(receipt.GetProperty("paymentRequired").GetBoolean());
         Assert.Equal(JsonValueKind.Null, receipt.GetProperty("invoiceId").ValueKind);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/site-statistics/event",
-            new { eventName = "site_page_viewed", sessionId = "sample", flow = "site", route = "/", component = "site", outcome = "viewed", source = "direct" })).StatusCode);
+            SiteStatisticsServiceTests.BrowserPageView("sample"))).StatusCode);
         var stats = await client.GetFromJsonAsync<JsonElement>("/api/site-statistics/dashboard");
         Assert.Equal(0, stats.GetProperty("trafficSummary").GetProperty("totals").GetProperty("events").GetInt32());
         Assert.Equal(HttpStatusCode.BadRequest, (await other.PostAsJsonAsync("/api/application/application", new { })).StatusCode);
