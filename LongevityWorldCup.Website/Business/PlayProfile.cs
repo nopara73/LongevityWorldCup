@@ -12,7 +12,6 @@ internal static class PlayProfile
         IReadOnlyDictionary<string, AthleteDataService.AthleteStories> stories)
     {
         var row = athlete.Row;
-        var field = board.Athletes;
         var profile = board.ProfileRanksFor(row.Slug);
         var ranks = new Dictionary<string, int>
         {
@@ -30,7 +29,7 @@ internal static class PlayProfile
             ranks["amateur"] = 1 + board.Order("pheno").TakeWhile(a => a != athlete).Count(a => !a.IsPro);
         if (profile.PhenoPace is { } pheno) ranks["pheno-pace"] = pheno;
         if (profile.BortzPace is { } bortz) ranks["bortz-pace"] = bortz;
-        return new { ranks, count = field.Count, peers = RadarSamples(field, athlete), media = Media(board, row.Slug, stories) };
+        return new { ranks, count = board.Athletes.Count, peers = board.Radar.For(athlete), media = Media(board, row.Slug, stories) };
     }
 
     // Shared stories need their other credits, never those athletes' results.
@@ -53,40 +52,83 @@ internal static class PlayProfile
         return new { stories = collection.Items, contributors };
     }
 
-    // age-visualization compares each dated reading with its 100 closest ages.
-    // Preserve Ultimate order for equal distances, including across multiple draws.
-    private static IEnumerable<object> RadarSamples(IReadOnlyList<PublicAthlete> field, PublicAthlete athlete)
+    // The chart compares each dated reading with up to 100 athletes of similar age.
+    // Project only anonymous inputs once per clock and published field.
+    internal sealed class RadarField(IReadOnlyList<PublicAthlete> field)
     {
-        if (athlete.Stats.DobUtc is not { } birth || athlete.Source["Biomarkers"] is not JsonArray draws) yield break;
-        var ages = draws.OfType<JsonObject>().Select(PhenoStatsCalculator.ReadTestDateUtc)
-            .OfType<DateTime>().Where(date => date >= birth).Distinct().Select(date => AthleteBirthDate.AgeAt(birth, date)).ToArray();
-        foreach (var bortz in new[] { false, true })
+        private const int MaxPeers = 100;
+        private readonly record struct Sample(double Age, object Inputs);
+        private readonly Lazy<Sample[]> _pheno = new(() => Project(field, bortz: false));
+        private readonly Lazy<Sample[]> _bortz = new(() => Project(field, bortz: true));
+
+        public IEnumerable<object> For(PublicAthlete athlete)
         {
-            if (bortz && !athlete.IsPro) continue;
-            var samples = field.Select(a => a.Stats)
-                .Select(s => (Stats: s, Date: bortz ? s.LowestBortzAgeDateUtc : s.LowestPhenoAgeDateUtc,
-                    Values: bortz ? s.BestBortzValues : s.BestMarkerValues))
-                .Where(s => s.Stats.DobUtc.HasValue && s.Date.HasValue && s.Values is not null)
-                .Select(s => (Age: AthleteBirthDate.AgeAt(s.Stats.DobUtc!.Value, s.Date!.Value), s.Stats, s.Values)).ToArray();
-            var selected = ages.SelectMany(age => samples.OrderBy(s => Math.Abs(s.Age - age)).Take(100)).ToHashSet();
-            foreach (var sample in samples.Where(selected.Contains))
+            if (athlete.Stats.DobUtc is not { } birth || athlete.Source["Biomarkers"] is not JsonArray draws) yield break;
+            var ages = draws.OfType<JsonObject>().Select(PhenoStatsCalculator.ReadTestDateUtc)
+                .OfType<DateTime>().Where(date => date >= birth).Distinct().Select(date => AthleteBirthDate.AgeAt(birth, date)).ToArray();
+            if (ages.Length == 0) yield break;
+
+            foreach (var peer in Nearest(_pheno.Value, ages)) yield return peer;
+            if (athlete.IsPro)
+                foreach (var peer in Nearest(_bortz.Value, ages)) yield return peer;
+        }
+
+        private static IEnumerable<object> Nearest(Sample[] samples, double[] ages)
+        {
+            if (samples.Length <= MaxPeers)
             {
+                foreach (var sample in samples) yield return sample.Inputs;
+                yield break;
+            }
+
+            // Each draw adds to the same set of peers. Emit them once, in Ultimate order.
+            var selected = new bool[samples.Length];
+            var nearest = new PriorityQueue<int, (double Distance, int Index)>(MaxPeers);
+            foreach (var age in ages)
+            {
+                nearest.Clear();
+                for (var i = 0; i < samples.Length; i++)
+                {
+                    // The smallest priority leaves first. Drop the farthest age,
+                    // then the later Ultimate position when two distances tie.
+                    var priority = (-Math.Abs(samples[i].Age - age), -i);
+                    if (nearest.Count < MaxPeers) nearest.Enqueue(i, priority);
+                    else nearest.EnqueueDequeue(i, priority);
+                }
+                foreach (var pair in nearest.UnorderedItems) selected[pair.Element] = true;
+            }
+            for (var i = 0; i < samples.Length; i++)
+                if (selected[i]) yield return samples[i].Inputs;
+        }
+
+        private static Sample[] Project(IReadOnlyList<PublicAthlete> field, bool bortz)
+        {
+            var samples = new List<Sample>();
+            foreach (var athlete in field)
+            {
+                var stats = athlete.Stats;
+                var date = bortz ? stats.LowestBortzAgeDateUtc : stats.LowestPhenoAgeDateUtc;
+                var values = bortz ? stats.BestBortzValues : stats.BestMarkerValues;
+                if (stats.DobUtc is not { } birth || !date.HasValue || values is null) continue;
+                var age = AthleteBirthDate.AgeAt(birth, date.Value);
+
                 // Send raw inputs for the two conversions whose last bit can differ
                 // across runtimes. Never modify the published scoring vectors.
-                var values = sample.Values!.ToArray();
+                var raw = values.ToArray();
                 if (bortz)
                 {
-                    var cells = sample.Stats.LowestBortzCells;
-                    values[13] = cells.MonocytePc;
-                    values[14] = cells.NeutrophilPc;
-                    yield return new { age = sample.Age, bortz = values, wbc = cells.Wbc };
+                    var cells = stats.LowestBortzCells;
+                    raw[13] = cells.MonocytePc;
+                    raw[14] = cells.NeutrophilPc;
+                    samples.Add(new(age, new { age, bortz = (ReadOnlyMemory<double>)raw, wbc = cells.Wbc }));
                 }
                 else
                 {
-                    values[4] = sample.Stats.BestCrpMgL!.Value;
-                    yield return new { age = sample.Age, pheno = values };
+                    raw[4] = stats.BestCrpMgL!.Value;
+                    samples.Add(new(age, new { age, pheno = (ReadOnlyMemory<double>)raw }));
                 }
             }
+            return samples.ToArray();
         }
     }
 }

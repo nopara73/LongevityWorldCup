@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
@@ -64,6 +65,16 @@ public sealed class AthletePublicationTests
 
             var ranked = Assert.Single(athletes.GetPublicLeaderboard().Athletes);
             Assert.Equal(day, ranked.Stats.BortzRankResult?.DateUtc);
+            // Both charts use the age at this draw and the original inputs.
+            var comparison = JsonSerializer.SerializeToElement(athletes.GetPlayComparison("legacy"));
+            var peers = comparison.GetProperty("peers");
+            Assert.Equal(2, peers.GetArrayLength());
+            Assert.All(peers.EnumerateArray(), peer =>
+                Assert.Equal(ranked.Stats.BortzRankResult!.ChronologicalAge, peer.GetProperty("age").GetDouble()));
+            Assert.Equal(ranked.Stats.BestCrpMgL, peers[0].GetProperty("pheno")[4].GetDouble());
+            Assert.Equal(ranked.Stats.LowestBortzCells.MonocytePc, peers[1].GetProperty("bortz")[13].GetDouble());
+            Assert.Equal(ranked.Stats.LowestBortzCells.NeutrophilPc, peers[1].GetProperty("bortz")[14].GetDouble());
+
             var published = JsonNode.Parse(athletes.GetAthletesJson().Content);
             Assert.Equal("2026-02-01", published![0]!["Biomarkers"]![0]!["Date"]!.GetValue<string>());
             Assert.Equal(athletes.GetAthletesJson().ETag, athletes.GetSelectedAthlete("legacy", null).ETag);
