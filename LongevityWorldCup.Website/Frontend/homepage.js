@@ -459,24 +459,30 @@ window.pageReady.then(function () {
         });
     }
 
-    function slideScrollLeft(index) {
+    function trackEnd() {
+        return track.scrollWidth - track.clientWidth;
+    }
+
+    function slideScrollLeft(slide, end = trackEnd()) {
         // Slides are positioned relative to the track. The final snap point
         // is clamped to the end so the last product remains fully reachable.
-        return Math.min(slides[index].offsetLeft, track.scrollWidth - track.clientWidth);
+        return Math.min(slide.offsetLeft, end);
     }
 
     function scrollToSlide(index, behavior) {
-        const left = slideScrollLeft(index);
+        const left = slideScrollLeft(slides[index]);
         pendingIndex = index;
         track.scrollTo({ left, behavior });
         if (Math.abs(track.scrollLeft - left) <= 1) pendingIndex = null;
     }
 
     function slideNearestScroll() {
+        const position = track.scrollLeft;
+        const end = trackEnd();
         let nearest = 0;
         let nearestDistance = Infinity;
         slides.forEach((slide, slideIndex) => {
-            const distance = Math.abs(slideScrollLeft(slideIndex) - track.scrollLeft);
+            const distance = Math.abs(slideScrollLeft(slide, end) - position);
             if (distance < nearestDistance) {
                 nearest = slideIndex;
                 nearestDistance = distance;
@@ -514,7 +520,7 @@ window.pageReady.then(function () {
 
     function syncScrolledSlide() {
         if (!phone.matches) return;
-        if (pendingIndex !== null && Math.abs(track.scrollLeft - slideScrollLeft(pendingIndex)) > 1) return;
+        if (pendingIndex !== null && Math.abs(track.scrollLeft - slideScrollLeft(slides[pendingIndex])) > 1) return;
         pendingIndex = null;
         const nearest = slideNearestScroll();
         if (nearest !== activeIndex) setActiveSlide(nearest);
@@ -541,8 +547,7 @@ window.pageReady.then(function () {
         const focusedSlide = slides.indexOf(document.activeElement);
         if (focusedSlide >= 0) dots[focusedSlide].focus({ preventScroll: true });
     }, { passive: true });
-    window.addEventListener('touchend', function () { touchScrolling = false; }, { passive: true });
-    window.addEventListener('touchcancel', function () { touchScrolling = false; }, { passive: true });
+
     // A released or interrupted gesture can stop between native snap points
     // without a scrollend event. Finish only after horizontal movement is idle.
     let settleTimer = 0;
@@ -551,14 +556,18 @@ window.pageReady.then(function () {
         settleTimer = window.setTimeout(function () {
             if (!phone.matches || touchScrolling) return;
             syncScrolledSlide();
-            if (pendingIndex === null && Math.abs(track.scrollLeft - slideScrollLeft(activeIndex)) > 1) {
+            if (pendingIndex === null && Math.abs(track.scrollLeft - slideScrollLeft(slides[activeIndex])) > 1) {
                 scrollToSlide(activeIndex, reduceMotion.matches ? 'instant' : 'smooth');
             }
         }, 150);
     };
+    function finishTouch() {
+        touchScrolling = false;
+        queueScrollEnd();
+    }
     track.addEventListener('scroll', queueScrollEnd, { passive: true });
-    window.addEventListener('touchend', queueScrollEnd, { passive: true });
-    window.addEventListener('touchcancel', queueScrollEnd, { passive: true });
+    track.addEventListener('touchend', finishTouch, { passive: true });
+    track.addEventListener('touchcancel', finishTouch, { passive: true });
 
     function interruptScroll() {
         if (pendingIndex === null) return;
