@@ -42,8 +42,6 @@ namespace LongevityWorldCup.Website.Middleware
         private const string LeaderboardSkeletonTbodyOpenTag = "<tbody class=\"loading-skeleton\" aria-busy=\"true\">";
         private const string AthleteDialogStartMarker = "<!--ATHLETE-DIALOG-START-->";
         private const string AthleteDialogEndMarker = "<!--ATHLETE-DIALOG-END-->";
-        private const string AthleteDialogDeferredStartMarker = "<!--ATHLETE-DIALOG-DEFERRED-START-->";
-        private const string AthleteDialogDeferredEndMarker = "<!--ATHLETE-DIALOG-DEFERRED-END-->";
         private const string LeaderboardRuntimeScriptsStartMarker = "<!--LEADERBOARD-RUNTIME-SCRIPTS-START-->";
         private const string LeaderboardStylesStartMarker = "<!--LEADERBOARD-STYLES-START-->";
         private const string LeaderboardStylesEndMarker = "<!--LEADERBOARD-STYLES-END-->";
@@ -628,11 +626,6 @@ namespace LongevityWorldCup.Website.Middleware
                     AthleteDialogStartMarker,
                     AthleteDialogEndMarker,
                     out var dialog) ||
-                !TryExtractMarkedRegion(
-                    leaderboardContent,
-                    AthleteDialogDeferredStartMarker,
-                    AthleteDialogDeferredEndMarker,
-                    out var deferredSections) ||
                 !TryExtractTail(
                     leaderboardContent,
                     LeaderboardRuntimeScriptsStartMarker,
@@ -641,12 +634,7 @@ namespace LongevityWorldCup.Website.Middleware
                 return false;
             }
 
-            var runtimeContents = UseAthleteDialogStylesheets(
-                string.Join(
-                    Environment.NewLine,
-                    styles,
-                    dialog,
-                    deferredSections));
+            var runtimeContents = UseAthleteDialogStylesheets(styles + Environment.NewLine + dialog);
 
             runtime =
 $@"<div id=""{AthleteDialogRuntimeId}""

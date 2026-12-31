@@ -1783,12 +1783,40 @@ function prepareLeaderboardRows(entries, onCreate) {
     });
 }
 
+// Only client-created rows and missing portraits need this pattern.
+let leaderboardRowPrototype;
+function getLeaderboardRowTemplate() {
+    if (leaderboardRowPrototype) return leaderboardRowPrototype;
+    const row = document.createElement('tr');
+    row.innerHTML = `
+        <td class="rank-td">
+            <span class="rank"></span>
+        </td>
+        <td class="athlete-td">
+            <a class="portrait-wrapper athlete-profile-link" aria-label="View athlete profile" tabindex="-1">
+                <img alt="" class="portrait" loading="lazy">
+            </a>
+            <div class="athlete-identity">
+                <a class="athlete-name" title="View stats"><span class="athlete-name-content"></span></a>
+                <span class="athlete-name-links"></span>
+            </div>
+            <div class="badge-section"></div>
+        </td>
+        <td class="sponsor-td"></td>
+        <td data-label="Age reduction" class="age-reduction-td">
+            <span class="age-reduction"></span>
+        </td>
+        <td class="media-contact-td"></td>
+    `;
+    leaderboardRowPrototype = row;
+    return row;
+}
+
 function createLeaderboardRow(athlete, serverRow, guess) {
     const isPro = Number.isFinite(athlete.bortzAgeReduction);
-    const template = getRuntimeElementById('leaderboardRowTemplate');
-    const row = serverRow || template.content.firstElementChild.cloneNode(true);
+    const row = serverRow || getLeaderboardRowTemplate().cloneNode(true);
     if (serverRow && !row.querySelector('.portrait-wrapper')) {
-        row.querySelector('.athlete-td').prepend(template.content.querySelector('.portrait-wrapper').cloneNode(true));
+        row.querySelector('.athlete-td').prepend(getLeaderboardRowTemplate().querySelector('.portrait-wrapper').cloneNode(true));
     }
 
     const athleteCell = row.querySelector('.athlete-td');
@@ -2586,15 +2614,43 @@ function setProfileProBadge(badge, isPro) {
 }
 
 function ensureAthleteModalDeferredSections() {
-    if (getRuntimeElementById('athleteHighlights') && getRuntimeElementById('athlete-biomarkers') && getRuntimeElementById('athlete-proofs')) {
-        return;
-    }
-
-    const modalContent = runtimeRoot.querySelector('.modal-content');
+    // The page supplies the archived identities. Move the host once, keeping
+    // the empty results and proof controls out of the initial document.
     const template = getRuntimeElementById('athleteModalDeferredSectionsTemplate');
-    if (!modalContent || !template) return;
-
-    modalContent.appendChild(template.content.cloneNode(true));
+    const highlights = template?.content.getElementById('athleteHighlights');
+    if (!highlights) return;
+    runtimeRoot.querySelector('.modal-content').append(highlights);
+    template.remove();
+    highlights.insertAdjacentHTML('beforebegin', `
+        <div class="biomarkers-section" id="athlete-biomarkers">
+            <div class="biomarkers-heading">
+                <h3>Results over time</h3>
+                <p class="biomarker-overview-range"></p>
+            </div>
+            <div id="biomarkerResultList">
+                <table class="biomarker-overview-table" role="table">
+                    <caption></caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Result</th>
+                            <th scope="col" class="biomarker-overview-history">History</th>
+                            <th scope="col">Latest</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    `);
+    highlights.insertAdjacentHTML('afterend', `
+        <div class="proofs-section" id="athlete-proofs">
+            <div class="proofs-heading">
+                <h3>Proofs</h3>
+                <button type="button" class="proofs-toggle" hidden aria-expanded="false" aria-controls="proofsGallery">Show all proofs</button>
+            </div>
+            <div class="proofs-gallery" id="proofsGallery"></div>
+        </div>
+    `);
 }
 
 // Only an open profile needs the catalog. Back or reload can already name
@@ -5808,7 +5864,7 @@ function updateFilterCounts(state, getMatchingEntries, currentEntries, phoneSear
 // public profile link or data-athlete-name.
 function createWaitingRow(wait) {
     const href = window.LwcApplicationWait.href;
-    const row = getRuntimeElementById('leaderboardRowTemplate').content.firstElementChild.cloneNode(true);
+    const row = getLeaderboardRowTemplate().cloneNode(true);
     row.classList.add('leaderboard-waiting-row');
     row.querySelector('.rank').innerHTML = '<i class="fas fa-hourglass-half" aria-hidden="true"></i>';
     const portrait = row.querySelector('img.portrait');
