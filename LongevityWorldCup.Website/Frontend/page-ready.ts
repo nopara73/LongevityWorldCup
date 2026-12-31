@@ -41,11 +41,17 @@ interface Window {
     });
 })();
 
+interface PublicJsonOptions {
+    force?: boolean;
+    expectRows?: boolean;
+    validate?: (payload: unknown) => boolean;
+}
+
 // Keep page data inline so prefetch can start before the first module downloads.
 (() => {
     type Key = '__sharedAthletesRequest' | '__sharedArchivedAthletesRequest' | '__sharedEventsRequest' | '__sharedPrizeFundRequest';
     const data: Partial<Record<Key, Promise<unknown> | null>> & {
-        fetchPublicJson?(url: string, options?: { force?: boolean; expectRows?: boolean }): Promise<unknown>;
+        fetchPublicJson?(url: string, options?: PublicJsonOptions): Promise<unknown>;
         getSharedAthletes?(refresh?: boolean): Promise<unknown>;
         getSharedArchivedAthletes?(refresh?: boolean): Promise<unknown>;
         getSharedEvents?(refresh?: boolean): Promise<unknown>;
@@ -119,6 +125,7 @@ interface Window {
                         payload.some(row => !row || typeof row !== 'object' || Array.isArray(row)))) {
                         throw new TypeError('Expected a list of public records');
                     }
+                    if (options.validate && !options.validate(payload)) throw new TypeError('Unexpected public data');
                     return payload;
                 } catch (error) {
                     if (retry || !retryable) throw error;
