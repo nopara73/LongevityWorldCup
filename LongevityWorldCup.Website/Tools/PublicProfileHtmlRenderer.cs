@@ -70,6 +70,7 @@ public static partial class PublicProfileHtmlRenderer
             }
         }
 
+        ProfileRanks? ranks = null;
         if (ruling is not null)
         {
             if (ruling["Deceased"]?.GetValue<bool>() == true)
@@ -91,14 +92,16 @@ public static partial class PublicProfileHtmlRenderer
         }
         else
         {
-            html = PopulateStandings(html, fields, snapshot, row);
+            ranks = snapshot.ProfileRanksFor(row.Slug);
+            html = PopulateStandings(html, fields, snapshot, row, ranks);
         }
 
         var completedAge = stats.DobUtc is DateTime dob ? today.Year - dob.Year - (today.Date < dob.AddYears(today.Year - dob.Year) ? 1 : 0) : 0;
-        return PopulateStats(html, fields, snapshot, athlete, completedAge);
+        return PopulateStats(html, fields, ranks, athlete, completedAge);
     }
 
-    private static string PopulateStandings(string html, ProfileFields fields, PublicLeaderboardSnapshot snapshot, LeaderboardSnapshotRow row)
+    private static string PopulateStandings(string html, ProfileFields fields, PublicLeaderboardSnapshot snapshot,
+        LeaderboardSnapshotRow row, ProfileRanks ranks)
     {
         if (BetterStanding(snapshot, row) is not { } best)
             fields.Set("athleteName", Encode(row.DisplayName) + $"<span class=\"modal-rank-text\"> (#{row.Rank})</span>");
@@ -113,23 +116,18 @@ public static partial class PublicProfileHtmlRenderer
         // The best-rank badge and personalized/chart sections are populated by
         // the existing client. Do not publish a provisional or guessed best rank.
         html = html.Replace("id=\"athleteRankContainer\"", "id=\"athleteRankContainer\" data-profile-pending hidden", StringComparison.Ordinal);
-        // Cohort places use the same ordered snapshot and tie breakers as the league pages.
-        var ahead = snapshot.Athletes.Take(row.Rank - 1);
-        fields.Set("athleteDivision", LeagueStanding(row.Division, ahead.Count(a => a.Row.Division == row.Division) + 1));
+        fields.Set("athleteDivision", LeagueStanding(row.Division, ranks.Division));
         if (!string.IsNullOrWhiteSpace(row.Generation))
         {
             fields.Show("athleteGenerationContainer");
-            fields.Set("athleteGeneration", LeagueStanding(row.Generation, ahead.Count(a => a.Row.Generation == row.Generation) + 1));
+            fields.Set("athleteGeneration", LeagueStanding(row.Generation, ranks.Generation));
         }
-        fields.Set("athleteFlag", FlagRouteCatalog.TryCreate(row.Flag, out var flag)
-            ? Standing(ahead.Count(a => FlagRouteCatalog.TryCreate(a.Row.Flag, out var other) && other.Slug == flag.Slug) + 1,
-                FlagLink(flag)) : "");
+        fields.Set("athleteFlag", ranks.Flag is { } flag ? Standing(flag.Rank, FlagLink(flag.Route)) : "");
         return html;
     }
 
-    private static string PopulateStats(string html, ProfileFields fields, PublicLeaderboardSnapshot snapshot, PublicAthlete athlete, int completedAge)
+    private static string PopulateStats(string html, ProfileFields fields, ProfileRanks? ranks, PublicAthlete athlete, int completedAge)
     {
-        var row = athlete.Row;
         var stats = athlete.Stats;
         fields.Set("chronologicalAge", completedAge.ToString(System.Globalization.CultureInfo.InvariantCulture));
         fields.Set("lowestPhenoAge", PublicHtmlFormat.Fixed(stats.LowestPhenoAge));
@@ -142,9 +140,7 @@ public static partial class PublicProfileHtmlRenderer
             fields.Show("lowestPhenoAgeContainer");
         if (stats.AgeReduction is double phenoReduction && double.IsFinite(phenoReduction))
             fields.Show("ageReductionContainer");
-        PopulatePace(fields, "paceOfAging", stats.PhenoPaceOfAging, snapshot.Athletes
-            .OrderByDescending(a => a.Stats.PhenoPaceOfAging is double pace && double.IsFinite(pace)
-                ? (1 - pace) * 100 : double.NegativeInfinity), row.Slug);
+        PopulatePace(fields, "paceOfAging", stats.PhenoPaceOfAging, ranks?.PhenoPace);
         var effectiveReduction = athlete.Metric("ultimate");
         foreach (var prefix in new[] { "ageRadarCenter", "ageRadarFallback" })
         {
@@ -163,9 +159,7 @@ public static partial class PublicProfileHtmlRenderer
                 html = html.Replace("id=\"bortzAgeReductionShare\"", "id=\"bortzAgeReductionShare\" hidden", StringComparison.Ordinal);
             fields.Set("bortzAgeReductionAccelerationLabel", stats.BortzAgeReduction < 0 ? "Bortz Age reduction" : "Bortz Age acceleration");
         }
-        PopulatePace(fields, "bortzPaceOfAging", stats.BortzPaceOfAging, snapshot.Athletes
-            .Where(a => a.Stats.BortzPaceOfAging is double pace && double.IsFinite(pace))
-            .OrderBy(a => a.Stats.BortzPaceOfAging), row.Slug);
+        PopulatePace(fields, "bortzPaceOfAging", stats.BortzPaceOfAging, ranks?.BortzPace);
         if (stats.CrowdCount > 0 && stats.CrowdAge is double crowdAge && double.IsFinite(crowdAge))
         {
             fields.Show("crowdAgeContainer");
@@ -301,7 +295,7 @@ public static partial class PublicProfileHtmlRenderer
         return best;
     }
 
-    private static int FindRank(IEnumerable<PublicAthlete> order, string slug, int beforeRank = int.MaxValue)
+    private static int FindRank(IEnumerable<PublicAthlete> order, string slug, int beforeRank)
     {
         var rank = 0;
         foreach (var athlete in order)
@@ -312,12 +306,11 @@ public static partial class PublicProfileHtmlRenderer
         return 0;
     }
 
-    private static void PopulatePace(ProfileFields fields, string id, double? pace, IEnumerable<PublicAthlete> order, string slug)
+    private static void PopulatePace(ProfileFields fields, string id, double? pace, int? rank)
     {
         if (pace is not double value || !double.IsFinite(value)) return;
         fields.Show(id + "Container");
         fields.Set(id, PublicHtmlFormat.Fixed(value, 2));
-        var rank = FindRank(order, slug);
         fields.Set(id + "Rank", rank > 0 ? $"#{rank}" : "");
     }
 
