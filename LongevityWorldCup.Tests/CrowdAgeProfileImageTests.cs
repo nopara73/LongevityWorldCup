@@ -168,6 +168,83 @@ public sealed class CrowdAgeProfileImageTests
     }
 
     [Fact]
+    public void SecondGuessInFiveSecondsSilentlyCutsOffTheAddressAcrossRestarts()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.PrepareQualifyingVote();
+        var clock = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
+        var browser = Guid.NewGuid();
+        var first = Guid.NewGuid();
+        const string ip = "203.0.113.7";
+        using (var factory = CreateFactory(workspace, clock: clock))
+        {
+            Assert.True(Vote(factory, AthleteSlug, browser, ip, first));
+            Assert.True(Vote(factory, AthleteSlug, browser, ip, first));
+            Assert.False(Vote(factory, AthleteSlug, browser, "203.0.113.8", Guid.NewGuid()));
+            Assert.Equal(0L, Execute(factory, "SELECT COUNT(*) FROM CrowdAgeIgnoredSources"));
+            clock.Advance(TimeSpan.FromSeconds(5));
+            Assert.False(Vote(factory, "leader", Guid.NewGuid(), "::ffff:" + ip, Guid.NewGuid()));
+            Assert.Equal(1L, Execute(factory, "SELECT COUNT(*) FROM CrowdAgeIgnoredSources WHERE Reason='rapid'"));
+        }
+        clock.Advance(TimeSpan.FromDays(1));
+        using var restarted = CreateFactory(workspace, clock: clock);
+        var ballots = Execute(restarted, "SELECT COUNT(*) FROM CrowdAgeBallots");
+        Assert.False(Vote(restarted, "leader", Guid.NewGuid(), ip, Guid.NewGuid()));
+        Assert.Equal(ballots, Execute(restarted, "SELECT COUNT(*) FROM CrowdAgeBallots"));
+        Assert.True(Vote(restarted, "leader", browser, "203.0.113.8", Guid.NewGuid()));
+        Assert.Equal(101, restarted.Services.GetRequiredService<AthleteDataService>().GetCrowdStats("leader").Count);
+
+        static bool Vote(TestWebApplicationFactory factory, string slug, Guid browser, string ip, Guid id)
+        {
+            var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+            Assert.True(athletes.TryGetProfileImageId(slug, out var image));
+            var controller = ActivatorUtilities.CreateInstance<GuessController>(factory.Services);
+            var http = new DefaultHttpContext();
+            http.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(ip);
+            http.Request.Headers.Cookie = $"LwcGuessBrowser={browser:N}";
+            http.Request.Headers["X-Guess-Ticket"] = factory.Services.GetRequiredService<CrowdAgeTickets>().Issue(http, slug, image);
+            controller.ControllerContext = new ControllerContext { HttpContext = http };
+            var response = Assert.IsType<OkObjectResult>(controller.PostAthleteAgeGuess(slug, 40, image, id));
+            var body = JsonSerializer.SerializeToNode(response.Value)!;
+            Assert.True(body["ActualAge"]!.GetValue<int>() > 0);
+            Assert.False(http.Response.Headers.ContainsKey("Retry-After"));
+            return body["GuessAccepted"]!.GetValue<bool>();
+        }
+    }
+
+    [Fact]
+    public void SimilarGuessesAcrossSourcesRemoveOnlyTheClusterAndRestoreStandings()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.PrepareQualifyingVote();
+        var clock = new ScheduledTimeProvider(DateTimeOffset.UtcNow);
+        using var factory = CreateFactory(workspace, clock: clock);
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        Assert.True(athletes.TryGetProfileImageId(AthleteSlug, out var image));
+        var prior = athletes.GetCrowdStats(AthleteSlug);
+        var first = Guid.NewGuid();
+        AthleteDataService.GuessOutcome Vote(string source, int guess, Guid? id = null, string slug = AthleteSlug)
+            => athletes.SubmitAgeGuess(slug, image, guess, id ?? Guid.NewGuid(), null, out _, new(source, Guid.NewGuid()));
+
+        Assert.Equal(AthleteDataService.GuessOutcome.Recorded, Vote("one", 40, first));
+        Assert.Equal(AthleteDataService.GuessOutcome.Recorded, Vote("two", 42));
+        Assert.Equal(101, athletes.GetCrowdStats(AthleteSlug).Count);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        Assert.Equal(AthleteDataService.GuessOutcome.Corrected, Vote("three", 41));
+        Assert.Equal(prior, athletes.GetCrowdStats(AthleteSlug));
+        Assert.Equal(99, ReadStoredGuesses(factory).Count);
+        Assert.Equal("leader", Execute(factory, "SELECT Key FROM Athletes WHERE CrowdAgeTop10Placement=1;"));
+        Assert.Equal(AthleteDataService.GuessOutcome.Ignored, Vote("one", 40, first));
+        clock.Advance(TimeSpan.FromMinutes(11));
+        foreach (var source in new[] { "one", "two", "three" })
+            Assert.Equal(AthleteDataService.GuessOutcome.Ignored, Vote(source, 39, slug: "leader"));
+        Assert.Equal(AthleteDataService.GuessOutcome.Recorded, Vote("four", 40));
+        Assert.Equal(AthleteDataService.GuessOutcome.Recorded, Vote("five", 43));
+        Assert.Equal(AthleteDataService.GuessOutcome.Recorded, Vote("six", 42));
+        Assert.Equal(102, athletes.GetCrowdStats(AthleteSlug).Count);
+    }
+
+    [Fact]
     public void FailedCrowdAgeDraftLeavesTheQualifyingVoteRetryable()
     {
         using var workspace = new TestWorkspace();
@@ -179,6 +256,10 @@ public sealed class CrowdAgeProfileImageTests
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         Assert.True(athletes.TryGetProfileImageId(AthleteSlug, out var imageId));
         var submission = Guid.NewGuid();
+        var http = controller.HttpContext;
+        http.Request.Headers.Cookie = $"LwcGuessBrowser={Guid.NewGuid():N}";
+        http.Request.Headers["X-Guess-Ticket"] = factory.Services.GetRequiredService<CrowdAgeTickets>()
+            .Issue(http, AthleteSlug, imageId);
         JsonNode Vote(Guid id)
         {
             var result = Assert.IsType<OkObjectResult>(controller.PostAthleteAgeGuess(AthleteSlug, 42, imageId, id));
@@ -697,7 +778,7 @@ public sealed class CrowdAgeProfileImageTests
         }
     }
 
-    private static TestWebApplicationFactory CreateFactory(TestWorkspace workspace, PortraitLog? log = null)
+    private static TestWebApplicationFactory CreateFactory(TestWorkspace workspace, PortraitLog? log = null, TimeProvider? clock = null)
     {
         return new TestWebApplicationFactory(builder =>
         {
@@ -706,6 +787,7 @@ public sealed class CrowdAgeProfileImageTests
             {
                 services.RemoveAll<DatabaseManager>();
                 services.AddSingleton(_ => new DatabaseManager(dbPath: workspace.DatabasePath));
+                if (clock is not null) services.AddSingleton(clock);
                 if (log is not null)
                     services.AddSingleton<ILogger<AthleteDataService>>(log);
             });

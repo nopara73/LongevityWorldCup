@@ -88,9 +88,26 @@ public sealed class GuessControllerProfileImageTests(TestWebApplicationFactory s
         var before = athletes.GetCrowdStats(AthleteSlug);
         using var client = CreateClient(factory);
 
-        using var response = await client.PostAsync(
-            $"/api/Guess/athlete-age?athleteName={AthleteSlug}&ageGuess={actualAge}&profileImageId={currentImageId.ToUpperInvariant()}",
-            new StringContent(""));
+        var query = $"athleteName={AthleteSlug}&profileImageId={currentImageId.ToUpperInvariant()}";
+        var url = $"/api/Guess/athlete-age?{query}&ageGuess={actualAge}";
+        using var direct = await client.PostAsync(url, null);
+        Assert.Equal(HttpStatusCode.OK, direct.StatusCode);
+        Assert.Equal(before, athletes.GetCrowdStats(AthleteSlug));
+        using var issue = await client.PostAsync($"/api/Guess/ticket?{query}", null);
+        Assert.True(issue.Headers.CacheControl?.NoStore);
+        using var ticket = JsonDocument.Parse(await issue.Content.ReadAsStringAsync());
+        var token = ticket.RootElement.GetProperty("ticket").GetString();
+        using var other = CreateClient(factory);
+        other.DefaultRequestHeaders.Add("X-Guess-Ticket", token);
+        using var copied = await other.PostAsync(url, null);
+        Assert.Equal(before, athletes.GetCrowdStats(AthleteSlug));
+        using var invalid = new HttpRequestMessage(HttpMethod.Post, url);
+        invalid.Headers.Add("X-Guess-Ticket", "not-a-ticket");
+        using var tampered = await client.SendAsync(invalid);
+        Assert.Equal(HttpStatusCode.OK, tampered.StatusCode);
+        Assert.Equal(before, athletes.GetCrowdStats(AthleteSlug));
+        client.DefaultRequestHeaders.Add("X-Guess-Ticket", token);
+        using var response = await client.PostAsync(url, null);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -99,6 +116,10 @@ public sealed class GuessControllerProfileImageTests(TestWebApplicationFactory s
             json.RootElement.GetProperty("previousCrowdAge").Deserialize<double?>());
         Assert.Equal(actualAge, json.RootElement.GetProperty("actualAge").GetInt32());
         Assert.Equal(currentImageId, json.RootElement.GetProperty("profileImageId").GetString());
+        using var duplicate = await client.PostAsync(url, null);
+        using var replay = JsonDocument.Parse(await duplicate.Content.ReadAsStringAsync());
+        Assert.False(replay.RootElement.GetProperty("guessAccepted").GetBoolean());
+        Assert.Null(duplicate.Headers.RetryAfter);
         Assert.Equal(before.Item2 + 1, athletes.GetCrowdStats(AthleteSlug).Item2);
     }
 

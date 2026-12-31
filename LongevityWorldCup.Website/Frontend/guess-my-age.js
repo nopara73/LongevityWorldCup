@@ -61,6 +61,33 @@ const gmaMotionEphemera = new Map();
 let gmaSparkController = null;
 let gmaBannerController = null;
 let gmaMiss = null;
+let gmaTicket = null;
+
+// Prefetch while the player looks at the portrait. Keep the ticket in this
+// page only, independent of the retry ID for a possibly completed submission.
+function getGmaTicket(athleteName, profileImageId) {
+    const query = new URLSearchParams({ athleteName, profileImageId }).toString();
+    if (gmaTicket?.query === query && Date.now() < gmaTicket.refreshAt) return gmaTicket.pending;
+    const request = { query, refreshAt: Date.now() + 270000 };
+    request.pending = (async () => {
+        const controller = typeof AbortController === 'undefined' ? null : new AbortController();
+        const timer = setTimeout(() => controller?.abort(), 5000);
+        try {
+            const reply = await fetch(`/api/Guess/ticket?${query}`, {
+                method: 'POST', redirect: 'error', signal: controller?.signal
+            });
+            if (reply.ok) return (await reply.json()).ticket;
+        } catch {
+            // A transient failure while opening the game can be retried on submit.
+        } finally {
+            clearTimeout(timer);
+        }
+        if (gmaTicket === request) gmaTicket = null;
+        return null;
+    })();
+    gmaTicket = request;
+    return request.pending;
+}
 
 function cancelGmaPortraitGlide() {
     gmaPortraitGlide?.cancel();
@@ -157,6 +184,7 @@ const resetObserver = new MutationObserver(mutations => {
     }
 
     if (openedOrChangedAthlete) {
+        if (athleteSlug && profileImageId) void getGmaTicket(athleteSlug, profileImageId);
         document.addEventListener('beforeinput', keepGmaHistoryInGame);
         window.visualViewport?.addEventListener('resize', fitGmaViewport);
         sizeGmaDialog(window.visualViewport);
@@ -2302,8 +2330,9 @@ gmaSubmitBtn.addEventListener('click', async function () {
             ageGuess: String(userGuess)
         });
         const attempt = await window.beginFormSubmission('age-guess', query.toString());
+        const ticket = await getGmaTicket(presentation.athleteSlug, presentation.profileImageId);
         const { response, body: result } = await attempt.post(`/api/Guess/athlete-age?${query}`, null,
-            reply => reply.status === 200 ? reply.json() : null);
+            reply => reply.status === 200 ? reply.json() : null, ticket ? { 'X-Guess-Ticket': ticket } : {});
 
         if (response.status === 409) {
             // The server must not disclose actual age for a portrait that is
