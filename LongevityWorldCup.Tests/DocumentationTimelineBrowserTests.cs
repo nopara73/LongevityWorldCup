@@ -134,6 +134,20 @@ public sealed class DocumentationTimelineBrowserTests(
         await page.AddStyleTagAsync(new() { Content = ".documentation-timeline { padding-top:500px }" });
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         Assert.Equal(0, await page.EvaluateAsync<int>("scrollY"));
+
+        // Visiting a chapter from Contents should not send Back to the original rank.
+        var winner = page.Locator("#season-2025-rank-1 a");
+        await winner.FocusAsync();
+        await Assertions.Expect(winner).ToBeInViewportAsync();
+        await page.Locator(".documentation-nav-toggle").ClickAsync();
+        await page.Locator(".documentation-nav a[href='#2023---rejuvenation-olympics']").ClickAsync();
+        await Assertions.Expect(page.Locator("[id='2023---rejuvenation-olympics']")).ToBeFocusedAsync();
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await Assertions.Expect(row).ToHaveAttributeAsync("aria-current", "location");
+        await Assertions.Expect(page.Locator("#season-2025-rank-1")).ToBeFocusedAsync();
+        await Assertions.Expect(winner).ToBeInViewportAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(winner).ToBeFocusedAsync();
     }
 
     [Theory]
