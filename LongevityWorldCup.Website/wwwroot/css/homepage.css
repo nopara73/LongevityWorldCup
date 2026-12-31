@@ -849,12 +849,14 @@ button:hover {
         --feed-pad-x: 20px;
     }
 
-    #events-root-index .events-board tr.main-row:first-child {
+    #events-root-index .events-board tr.main-row:first-child,
+    #events-root-index .events-board tr.events-skeleton-row:first-child {
         --event-rail-y: 100%;
         --event-rail-h: 50%;
     }
 
-    #events-root-index .events-board tr.main-row:not(:has(~ tr.main-row)) {
+    #events-root-index .events-board tr.main-row:not(:has(~ tr.main-row)),
+    #events-root-index .events-board tr.events-skeleton-row:last-child {
         --event-rail-h: 50%;
     }
 
@@ -1386,7 +1388,99 @@ main > .main-container .leaderboard {
     min-height: 0;
 }
 
+/* Give each loading portrait and headline the space its update will use. */
+#events-root-index .events-board tr.events-skeleton-row {
+    @media (max-width: 991px) {
+        /* Narrower lines and larger type both increase text wrapping. */
+        height: clamp(3rem, 8rem - max(60px, 16vw), 6.5rem);
+    }
+
+    & .events-skeleton-avatar {
+        width: var(--event-avatar-size);
+        height: var(--event-avatar-size);
+    }
+
+    & .event-message-cell {
+        display: flex;
+        flex-flow: column nowrap;
+        justify-content: center;
+        align-items: start;
+        gap: 0.5rem;
+    }
+
+    & .events-skeleton-line,
+    &:nth-child(odd) .event-message-cell::after {
+        flex: none;
+        width: 88%;
+        height: 0.75rem;
+    }
+
+    &:nth-child(even) .events-skeleton-line {
+        width: 66%;
+    }
+
+    &:nth-child(odd) .event-message-cell::after {
+        content: "";
+        width: 44%;
+        border-radius: 999px;
+        background: var(--lwc-surface-muted);
+    }
+}
+
+@media (min-width: 992px) {
+    #events-root-index .events-board table:has(.events-skeleton-row) {
+        height: 100%;
+
+        /* Share the height of the paired Swag card among the rows. */
+        & thead {
+            height: 1px;
+        }
+    }
+}
+
 @media (max-width: 420px) {
+    /* On phones the date shares the headline column. A portrait spans
+       both lines, so the timeline still lines up across days. */
+    #events-root-index .events-board table:has(.main-row) {
+        &, & > thead, & > thead > tr, & > thead th, & > tbody {
+            display: block;
+        }
+
+        & > colgroup {
+            display: none;
+        }
+
+        & tr.main-row {
+            display: grid;
+            grid-template-columns: var(--event-avatar-column) minmax(0, 1fr);
+            align-items: center;
+        }
+
+        & td.col-avatar {
+            grid-area: 1 / 1 / 3 / 2;
+        }
+
+        & td.event-message {
+            grid-area: 2 / 2;
+        }
+
+        & tr.day-start td.col-date:not(:empty) {
+            display: block;
+            grid-area: 1 / 2;
+            width: auto;
+            padding: 0.5rem var(--feed-pad-x) 0.1rem 0;
+            line-height: normal;
+            text-align: left;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+
+        & tr.day-start .event-message-cell {
+            padding-top: 0;
+            min-height: 0;
+        }
+    }
+
     /* WebKit splits the space after the portrait between automatic columns.
        A zero-width date column still takes half the row there. */
     #events-root-index .events-board col.events-col-date {

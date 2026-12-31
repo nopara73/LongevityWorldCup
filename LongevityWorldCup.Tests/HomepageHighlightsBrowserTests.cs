@@ -51,7 +51,8 @@ public sealed class HomepageHighlightsBrowserTests(
                     if (row.classList.contains('day-repeat') !== repeated) problems.push('incorrect day group');
                     const time = row.querySelector('time[datetime]');
                     if (!time?.textContent.trim() || !time.getAttribute('aria-label')) problems.push('missing accessible date');
-                    if (time && getComputedStyle(time).opacity !== (repeated ? '0' : '1')) problems.push('repeated date is visible');
+                    if (time && !repeated && !time.getClientRects().length) problems.push('first date is hidden');
+                    if (time && getComputedStyle(time).opacity !== (repeated ? '0' : '1')) problems.push('incorrect day visibility');
                     previousDay = row.dataset.day;
                 }
                 const board = document.querySelector('#events-root-index .events-board').getBoundingClientRect();
