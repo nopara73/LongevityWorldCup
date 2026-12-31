@@ -15,6 +15,7 @@ internal static class PublicWorkLimits
     internal const string Analytics = "statistics-read";
     internal const string AnalyticsPages = "statistics-pages";
     internal const string Operator = "operator-access";
+    internal static readonly TimeSpan OperatorWindow = TimeSpan.FromMinutes(1);
 
     internal static void Register(RateLimiterOptions options)
     {
@@ -27,7 +28,14 @@ internal static class PublicWorkLimits
         Add(Analytics, 30);
         // An operator's all-time export can already span more than 30 pages of 5,000 events.
         Add(AnalyticsPages, 120);
-        Add(Operator, 10);
+        // Sign-in and publishing share one rolling budget. A minute boundary
+        // must not grant a second burst immediately after the first.
+        options.AddPolicy(Operator, context =>
+            RateLimitPartition.GetSlidingWindowLimiter(ClientIdentifier.From(context),
+                _ => new SlidingWindowRateLimiterOptions
+                {
+                    PermitLimit = 10, Window = OperatorWindow, SegmentsPerWindow = 60, QueueLimit = 0
+                }));
         Add(YouTubePreviewService.RateLimitPolicy, 60);
         Add(BioageResultOgImageService.RateLimitPolicy, 60);
         options.AddPolicy(WebPushTransport.RateLimitPolicy, context => HttpMethods.IsPost(context.Request.Method)

@@ -176,6 +176,14 @@ namespace LongevityWorldCup.Website
                         context.HttpContext.Response.Headers.RetryAfter =
                             Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
                     }
+                    else if (context.HttpContext.GetEndpoint()?.Metadata
+                        .GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()?.PolicyName == PublicWorkLimits.Operator)
+                    {
+                        // The sliding limiter does not supply an estimate. After a full
+                        // quiet window all permits are available again.
+                        context.HttpContext.Response.Headers.RetryAfter =
+                            PublicWorkLimits.OperatorWindow.TotalSeconds.ToString(CultureInfo.InvariantCulture);
+                    }
 
                     return ValueTask.CompletedTask;
                 };

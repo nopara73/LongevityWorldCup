@@ -61,7 +61,7 @@ public sealed class NewsletterRateLimitingTests
             factory.UseKestrel(0);
             using var client = factory.CreateClient();
             Assert.Equal(root.FullName, factory.Services.GetRequiredService<IWebHostEnvironment>().ContentRootPath);
-            client.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.1");
+            client.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.1");
             const string email = "Reader@example.test";
             var path = Path.Combine(root.FullName, "AppData", "subscriptions.txt");
 
@@ -90,7 +90,7 @@ public sealed class NewsletterRateLimitingTests
                 if (i == 4) Assert.True(example.Headers.RetryAfter?.Delta > TimeSpan.Zero);
             }
             using var otherClient = factory.CreateClient();
-            otherClient.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.2");
+            otherClient.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.2");
             using var allowed = await otherClient.PostAsJsonAsync("/api/home/unsubscribe", new { email });
             allowed.EnsureSuccessStatusCode();
             Assert.Equal(["other@example.test"], File.ReadAllLines(path));

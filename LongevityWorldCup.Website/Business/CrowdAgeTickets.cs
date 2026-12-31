@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.DataProtection;
 
 namespace LongevityWorldCup.Website.Business;
@@ -39,10 +40,8 @@ public sealed class CrowdAgeTickets(IDataProtectionProvider protection, Database
         }
         catch (CryptographicException) { return null; }
 
-        // ForwardedHeaders already consumed the one trusted nginx hop. Never trust
-        // extra client headers. The onion listener has one shared loopback address.
-        var ip = context.Connection.RemoteIpAddress;
-        if (ip?.IsIPv4MappedToIPv6 == true) ip = ip.MapToIPv4();
+        // The onion listener has one shared loopback address.
+        var ip = ClientIdentifier.Address(context);
         var source = ip is null || IPAddress.IsLoopback(ip) ? $"browser:{browser:N}" : $"ip:{ip}";
         var digest = HMACSHA256.HashData(_secret.Value, Encoding.UTF8.GetBytes(source));
         return new Voter(Convert.ToHexString(digest), browser);
