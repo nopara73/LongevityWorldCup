@@ -403,6 +403,9 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         var initialCount = await Rows(page).CountAsync();
         Assert.True(initialCount > 1);
         var row = Rows(page).Nth(initialCount / 2);
+        // Read the rendered rank and score of a result well below the fold.
+        await row.ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(row.Locator(".rank")).ToBeInViewportAsync();
         var name = (await row.GetAttributeAsync("data-athlete-name"))!;
         var rank = await row.Locator(".rank").InnerTextAsync();
         var metric = await row.Locator(".age-reduction").InnerTextAsync();

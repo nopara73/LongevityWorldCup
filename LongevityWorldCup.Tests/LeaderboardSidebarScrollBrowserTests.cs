@@ -120,10 +120,11 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
                 const header = q('#site-sticky-header'), tools = q('.leaderboard-toolbar');
                 const panel = q('.sidebar-panel'), label = q('#athleteLeaderboard > table th:nth-child(2)');
                 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-                const hit = el => {
+                const center = el => {
                     const r = el.getBoundingClientRect();
-                    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
                 };
+                const hit = el => el.contains(center(el));
                 const errors = [];
                 for (const rank of [10, 45, 12]) {
                     const row = document.querySelectorAll('#athleteLeaderboard tbody tr[data-athlete-name]')[rank - 1];
@@ -132,7 +133,15 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
                     const layers = [header, tools, panel, label].map(el => el.getBoundingClientRect());
                     if (layers.slice(1).some((r, i) => Math.abs(r.top - layers[i].bottom) > 1))
                         errors.push('Separated or overlapping layers at rank ' + rank + ': ' + layers.map(r => [r.top, r.bottom]));
-                    if (![q('#athleteSearch'), q('.sidebar-toggle'), q('.sidebar-close'), label, row.querySelector('.athlete-name')].every(hit))
+                    const controls = [q('#athleteSearch'), q('.sidebar-toggle'), q('.sidebar-close'), label];
+                    const name = row.querySelector('.athlete-name');
+                    // Before the first paint the row can receive the hit at the name.
+                    // Keep the tools clear throughout and require the painted link itself.
+                    const target = center(name);
+                    if (!controls.every(hit) || (target !== row && !name.contains(target)))
+                        errors.push('Covered tools, column heading or row at rank ' + rank);
+                    await frame();
+                    if (!controls.every(hit) || !hit(name))
                         errors.push('Covered tools, column heading or athlete at rank ' + rank);
                 }
                 for (const animation of label.closest('thead').getAnimations({ subtree: true })) {

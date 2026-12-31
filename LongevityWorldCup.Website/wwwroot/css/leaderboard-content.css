@@ -3382,10 +3382,16 @@
  @media (min-width: 769px) {
      /* The four narrow columns ask only for what they hold; when the table
         narrows, the athlete column gives way before a score or a head wraps. */
-     .leaderboard table thead th:nth-child(1) { width: 4.75rem; }
-     .leaderboard table thead th:nth-child(3) { width: 7rem; }
-     .leaderboard table thead th:nth-child(4) { width: 9.5rem; }
-     .leaderboard table thead th:nth-child(5) { width: 8rem; }
+     .leaderboard table {
+         --rank-column: 4.75rem;
+         --sponsor-column: 7rem;
+         --result-column: 9.5rem;
+         --media-column: 8rem;
+     }
+     .leaderboard table thead th:nth-child(1) { width: var(--rank-column); }
+     .leaderboard table thead th:nth-child(3) { width: var(--sponsor-column); }
+     .leaderboard table thead th:nth-child(4) { width: var(--result-column); }
+     .leaderboard table thead th:nth-child(5) { width: var(--media-column); }
      .leaderboard table tbody tr:not(.no-results):not(.tier-separator) .athlete-td {
          display: grid; grid-template-columns: var(--portrait-size) minmax(min-content, 18.5rem) minmax(min-content, 1fr);
          align-items: center; justify-items: start; column-gap: var(--lwc-space-3);
@@ -3396,6 +3402,48 @@
      /* Before badge hydration, the auto table needs each name's whole-word
         intrinsic width; anywhere can shrink that column to a single letter. */
      .leaderboard table tbody[data-server-rendered] tr .athlete-name { overflow-wrap: break-word; }
+ }
+
+ /* When all five columns fit, the heading and each row can share their
+    widths without laying out hundreds of results below the fold. Keep the
+    table's natural sizing for short lists, tighter spaces and print. */
+ @supports (content-visibility: auto) and selector(&) {
+     @media screen and (min-width: 933px) {
+         @container leaderboard-results (width >= 58rem) {
+             main[data-leaderboard-page="full"] #athleteLeaderboard:not(.leaderboard--ordered) > table:has(> tbody > tr:nth-child(30)) {
+                 display: block;
+                 & > :is(thead, tbody, tfoot):not([hidden]) { display: block; }
+                 & > :is(thead, tbody, tfoot) > tr:not([hidden]) {
+                     display: grid;
+                     grid-template-columns: var(--rank-column) minmax(0, 1fr) var(--sponsor-column) var(--result-column) var(--media-column);
+                 }
+                 & > :is(tbody, tfoot) > tr > td[colspan]:only-child { grid-column: 1 / -1; }
+                 /* Pin the group once. Each heading still bounds its own sort button. */
+                 & > thead {
+                     position: sticky;
+                     top: calc(var(--board-sticky-top) + var(--lb-deck-height, 0px));
+                     z-index: 2;
+                     height: auto !important;
+                     background: var(--lwc-surface-accent);
+                 }
+                 & > thead > tr > th {
+                     position: static; top: auto; contain: layout; align-content: center;
+                     width: auto; height: auto; min-height: var(--board-head-height); min-width: 0; box-sizing: border-box;
+                 }
+                 & > tbody > tr.tier-amateur { border-left: 0; }
+                 & > tbody > tr[data-athlete-name] > td { min-width: 0; width: auto; overflow-anchor: none; align-content: center; }
+                 /* Keep an active link ready even when the pointer lands during a scroll.
+                    Remembered rows and shared ranks also need their real heights. */
+                 & > tbody > tr[data-athlete-name]:where(:not(
+                     :hover, :focus-within, :active, .lb-own,
+                     [aria-hidden="true"], [aria-current], :has(+ tr[aria-current], + .tier-separator + tr[aria-current])
+                 )) {
+                     content-visibility: auto;
+                     contain-intrinsic-block-size: auto 57px;
+                 }
+             }
+         }
+     }
  }
 
  /* Let enlarged headings wrap before they collide with Clear and Close. */
