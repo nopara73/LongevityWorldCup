@@ -257,6 +257,9 @@ public sealed class PublicLeaderboardSnapshot
     // Card artwork can reference a profile without a current placement.
     internal JsonObject? FindProfile(string? slug) => _profiles.GetValueOrDefault(AthleteSlug.Normalize(slug));
 
+    internal JsonObject? FindProfileOrArchive(string slug) =>
+        FindProfile(slug) ?? AthleteDataService.FindAthleteBySlug(ArchivedSource, AthleteSlug.Normalize(slug));
+
     // The profile renderer attaches its copy to a new JSON array.
     internal JsonObject? GetArchivedProfile(string slug) =>
         (JsonObject?)AthleteDataService.FindAthleteBySlug(ArchivedSource, slug)?.DeepClone();

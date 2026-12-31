@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.Website.Middleware
 {
-    public partial class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, BadgeBurstOgImageService badgeImages, IConfiguration configuration, WebPushTransport webPush)
+    public partial class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, BadgeBurstOgImageService badgeImages, IConfiguration configuration, WebPushTransport webPush)
     {
         private readonly RequestDelegate _next = next;
         private sealed record Template(byte[] Bytes, string Html);
@@ -2064,8 +2064,13 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     ["publisher"] = new Dictionary<string, object> { ["@id"] = $"{SiteBaseUrl}/#organization" }
                 });
             }
-            pageStructuredData.AddSubject(graph, webpage, seo.CanonicalPath, seo.CanonicalUrl,
-                GetRequestCanonicalPath(context), context.Request.Query, pageSelection);
+            // The card, dialog and structured data must describe the same roster
+            // even if a profile changes while this page is being rendered.
+            var athlete = IsAthleteRoute(seo.CanonicalPath)
+                ? GetPublicLeaderboardSnapshot(context).FindProfileOrArchive(seo.CanonicalPath["/athlete/".Length..])
+                : null;
+            PageStructuredData.AddSubject(graph, webpage, seo.CanonicalPath, seo.CanonicalUrl,
+                GetRequestCanonicalPath(context), context.Request.Query, pageSelection, athlete);
 
             if (string.Equals(seo.CanonicalPath, "/", StringComparison.Ordinal))
             {

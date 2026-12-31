@@ -4,21 +4,17 @@ using LongevityWorldCup.Website.Tools;
 namespace LongevityWorldCup.Website.Business;
 
 /// <summary>Public page subjects only. Ranking and profile facts come from the published athlete data.</summary>
-public sealed class PageStructuredData(AthleteDataService athletes)
+public static class PageStructuredData
 {
     public const string SiteUrl = "https://longevityworldcup.com";
 
-    public void AddSubject(List<object> graph, Dictionary<string, object> page,
-        string canonicalPath, string canonicalUrl, string requestPath, IQueryCollection query, PublicLeaderboardSelection? selection)
+    public static void AddSubject(List<object> graph, Dictionary<string, object> page,
+        string canonicalPath, string canonicalUrl, string requestPath, IQueryCollection query,
+        PublicLeaderboardSelection? selection, JsonObject? athlete)
     {
         Dictionary<string, object>? subject = null;
-        if (canonicalPath.StartsWith("/athlete/", StringComparison.Ordinal))
+        if (athlete is not null)
         {
-            var slug = canonicalPath["/athlete/".Length..];
-            var normalized = AthleteSlug.Normalize(slug);
-            var athlete = athletes.GetAthleteSnapshot(normalized) ?? athletes.GetArchivedProfile(normalized);
-            if (athlete is null) return;
-
             page["@type"] = "ProfilePage";
             subject = Person(Text(athlete, "AthleteSlug"), DisplayName(athlete));
             subject["mainEntityOfPage"] = Reference(canonicalUrl + "#webpage");
