@@ -138,11 +138,23 @@ public sealed partial class SiteStatisticsService : IHostedService
         // Check the browser's raw values before sanitization and first-touch attribution.
         // Flows come from flowFromPath and the explicit overrides in site-statistics-tracking.ts.
         if (request?.EventName is not { Length: <= MaxEventNameLength } name || !ClientEventNames.Contains(name) ||
-            request.Flow is not (null or "site" or "onboarding" or "pheno" or "bortz" or "application" or "challenge"))
+            request.Flow is not (null or "site" or "onboarding" or "pheno" or "bortz" or "application" or "challenge") ||
+            (name == "client_error_observed" && !IsBrowserError(request)))
             return Task.CompletedTask;
 
         return RecordEventAsync(request, context, actorId: null, ct);
     }
+
+    // Match the window error listener and reportedErrorNames in site-statistics-tracking.ts.
+    // The listener sends a known exception name or "error", never a message or custom fields.
+    private static bool IsBrowserError(SiteStatisticsEventRequest request) => request is
+    {
+        Component: "client", Outcome: "failed", Step: null, Metadata: null or { Count: 0 },
+        ErrorCode: "error" or "Error" or "TypeError" or "RangeError" or "SyntaxError" or "ReferenceError" or
+            "URIError" or "EvalError" or "AggregateError" or "AbortError" or "TimeoutError" or "NetworkError" or
+            "InvalidStateError" or "SecurityError" or "NotAllowedError" or "NotSupportedError" or
+            "QuotaExceededError" or "DataCloneError"
+    };
 
     public Task RecordServerEventAsync(
         string eventName,

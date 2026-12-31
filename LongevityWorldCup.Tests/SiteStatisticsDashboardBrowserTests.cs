@@ -528,7 +528,7 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await PostEventAsync(client, "onboarding_page_viewed", "pheno", "first-session", "/pheno-age", "calculator", "viewed");
         await PostEventAsync(client, "onboarding_entry_viewed", "onboarding", "other-session", "/join", "join_game", "viewed");
         await PostEventAsync(client, "calculator_started", "pheno", "first-session", "/pheno-age", "calculator", "started");
-        await PostEventAsync(client, "client_error_observed", "site", "other-session", "/join", "client", "failed", errorCode: "test-error");
+        await PostEventAsync(client, "client_error_observed", "site", "other-session", "/join", "client", "failed", errorCode: "TypeError");
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), AcceptDownloads = true });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
@@ -1004,14 +1004,9 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await statistics.RecordServerEventAsync("challenge_practice_checkin_submitted", sessionId: "challenge-session",
             flow: "challenge", route: "/longevitymaxxing", component: "checkin", outcome: "succeeded",
             metadata: new Dictionary<string, object?> { ["checkInKind"] = "practice" });
-        await PostEventAsync(
-            client,
-            "client_error_observed",
-            "site",
-            "resize-observer-noise",
-            "/athlete/siim-land",
-            "client",
-            "failed",
+        // Exercise the dashboard's filter for historical raw messages from older clients.
+        await statistics.RecordServerEventAsync("client_error_observed", sessionId: "resize-observer-noise",
+            flow: "site", route: "/athlete/siim-land", component: "client", outcome: "failed",
             errorCode: "ResizeObserver loop completed with undelivered notifications.");
     }
 

@@ -433,6 +433,21 @@ public sealed class SiteStatisticsServiceTests
         foreach (var flow in new[] { "invented", "site!", " site", "SITE", "" })
             await Post("site_page_viewed", "rejected", flow);
 
+        var error = new
+        {
+            eventName = "client_error_observed", sessionId = "browser", flow = "bortz", component = "client",
+            outcome = "failed", errorCode = "TypeError", step = (string?)null, metadata = (object?)null
+        };
+        foreach (var invalid in new[]
+        {
+            error with { component = "custom" }, error with { outcome = "custom" }, error with { step = "extra" },
+            error with { errorCode = "TypeError: private message" }, error with { metadata = new { extra = true } }
+        })
+        {
+            using var response = await client.PostAsJsonAsync("/api/site-statistics/event", invalid);
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        }
+
         // A dashboard read flushes the queue. Even a session without an event would affect attribution.
         Assert.Empty((await statistics.GetDashboardAsync(new())).Events);
         factory.Services.GetRequiredService<DatabaseManager>().Run(sqlite =>
@@ -453,10 +468,18 @@ public sealed class SiteStatisticsServiceTests
         ];
         foreach (var (name, flow) in accepted)
             await Post(name, "browser", flow);
+        foreach (var code in new[] { "TypeError", "error" })
+        {
+            using var response = await client.PostAsJsonAsync("/api/site-statistics/event", error with { errorCode = code });
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        }
         await statistics.RecordServerEventAsync("challenge_signup_succeeded", sessionId: "browser");
 
         var dashboard = await statistics.GetDashboardAsync(new());
-        Assert.Equal(accepted.Select(e => e.Name).Append("challenge_signup_succeeded").Order(), dashboard.Events.Select(e => e.EventName).Order());
+        Assert.Equal(new[] { "TypeError", "error" }.Order(),
+            dashboard.Events.Where(e => e.EventName == "client_error_observed").Select(e => e.ErrorCode).Order());
+        Assert.Equal(accepted.Select(e => e.Name).Append("challenge_signup_succeeded").Order(),
+            dashboard.Events.Where(e => e.EventName != "client_error_observed").Select(e => e.EventName).Order());
         Assert.Equal(1, dashboard.TrafficSummary.Outcomes.ChallengeSignups);
     }
 
