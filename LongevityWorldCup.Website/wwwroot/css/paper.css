@@ -299,7 +299,7 @@
             overflow-wrap: anywhere;
         }
 
-        #detailsModal #athleteName :is(.modal-rank-text, .modal-rank-icon) {
+        #detailsModal #athleteName .modal-rank-text {
             color: var(--paper-muted) !important;
         }
 

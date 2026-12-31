@@ -1593,21 +1593,6 @@
  #detailsModal #retryAthleteLoad:focus-visible{
      box-shadow:var(--athlete-modal-focus);
  }
- #detailsModal .modal-rank-icon{
-     display:inline-flex;
-     align-items:center;
-     justify-content:center;
-     width:1.05em;
-     height:1.05em;
-     margin-left:.25em;
-     border-radius:50%;
-     color:rgba(15,18,18,.9);
-     background:var(--athlete-modal-cream);
-     box-shadow:0 4px 10px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.72);
-     font-size:.7em;
-     vertical-align:.12em;
- }
-
  /* =========================
     11) Proofs & enlarged overlay
     ========================= */

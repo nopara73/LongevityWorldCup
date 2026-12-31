@@ -94,15 +94,9 @@ let renderedStandingsComparable = false;
 let athleteDialogReturnFocus = null;
 const defaultProfilePic = leaderboardPageAssets.defaultProfilePic;
 
-const currentSeasonStartDate = new Date(new Date().getFullYear(), 0, 1);
-
 // Capture this before opening a modal mutates the route. The skip itself is
 // deferred until the athlete snapshot supplies the portrait content ID.
 let initialAthleteSlugToSkipForGuessMyAge = getAthleteSlugToSkipFromURL();
-
-function normalizeFlagKey(flag) {
-    return window.LwcFlags.normalizeFlagKey(flag);
-}
 
 function getCanonicalFlagName(flag) {
     return window.LwcFlags.getCanonicalFlagName(flag);
@@ -2322,8 +2316,6 @@ function renderPersonalLink(link, athleteName) {
 
 const modal = getRuntimeElementById("detailsModal");
 const closeBtn = getRuntimeElementById("closeAthleteDetailsModal");
-const athleteDetails = getRuntimeElementById("athleteDetails");
-let ageChart;
 let savedBodyScroll = 0;
 let savedBodyScrollRestoration = null;
 let savedBodyBackground = '';
@@ -5970,7 +5962,7 @@ searchInput?.addEventListener('focus', () => {
 });
 
 // Select all text on the first click, then just place the cursor where clicked on the second click
-searchInput?.addEventListener('click', (event) => {
+searchInput?.addEventListener('click', () => {
     if (isInitialClick) {
         searchInput.select(); // Select all text
         isInitialClick = false;
@@ -6373,15 +6365,6 @@ function renderFilterIcon(iconClass) {
 function getModalRankText(rank) {
     const numericRank = Number(rank);
     return Number.isFinite(numericRank) && numericRank > 0 ? `#${numericRank}` : '';
-}
-
-function getModalRankMarkup(rank) {
-    const rankText = getModalRankText(rank);
-    if (!rankText) return '';
-    if (Number(rank) === 1) return '<span class="modal-rank-icon" aria-label="1st place"><i class="fa-solid fa-crown" aria-hidden="true"></i></span>';
-    if (Number(rank) === 2) return '<span class="modal-rank-icon" aria-label="2nd place"><i class="fa-solid fa-medal" aria-hidden="true"></i></span>';
-    if (Number(rank) === 3) return '<span class="modal-rank-icon" aria-label="3rd place"><i class="fa-solid fa-award" aria-hidden="true"></i></span>';
-    return ` <span class="modal-rank-text">(${rankText})</span>`;
 }
 
 function getModalTitleRankMarkup(rank) {
@@ -9523,7 +9506,7 @@ function drawResultPlot(state, retryButton) {
 // Paint behind the field on every resize, without adding selectable readings.
 const resultScoreCaps = {
     id: 'resultScoreCaps',
-    beforeDatasetsDraw({ ctx, chartArea, scales }, args, { caps, color }) {
+    beforeDatasetsDraw({ ctx, chartArea, scales }, _args, { caps, color }) {
         ctx.save();
         ctx.strokeStyle = color;
         ctx.lineWidth = 1.5;
