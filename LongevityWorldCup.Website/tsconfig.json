@@ -19,6 +19,7 @@
     "useUnknownInCatchVariables": true,
     "forceConsistentCasingInFileNames": true,
     "erasableSyntaxOnly": true,
+    "removeComments": true,
     "noEmitOnError": true,
     "newLine": "lf"
   },
