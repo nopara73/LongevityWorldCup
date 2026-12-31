@@ -9170,26 +9170,34 @@ function resultPlotLabel(history, measure) {
         : `${measure.name} across LWC: chronological age at the test in years versus ${measure.name} in ${resultUnitText(measure)}. Highlighted points are ${history.athleteName}'s results. Exact dated results are in the table below.`;
 }
 
-function drawResultPlot(state) {
+function drawResultPlot(state, retryButton) {
     const { history, measure, plot, points, caps } = state;
-    const canvas = document.createElement('canvas');
-    canvas.setAttribute('role', 'img');
-    if (!measure.clock) canvas.setAttribute('aria-describedby', state.detail.id + '-scoring');
-    canvas.setAttribute('aria-label', resultPlotLabel(history, measure));
-    canvas.dataset.clock = measure.clock || '';
-    plot.replaceChildren(canvas);
+    // Keep Retry in the tab order so Escape and Tab still work during a slow load.
+    if (plot.hasAttribute('aria-busy')) return;
+    retryButton?.setAttribute('aria-disabled', 'true');
     plot.setAttribute('aria-busy', 'true');
     window.ensureChartJs().then(loaded => {
         if (history.expanded !== state) return;
         plot.removeAttribute('aria-busy');
         if (!loaded) {
+            if (retryButton) {
+                retryButton.removeAttribute('aria-disabled');
+                return;
+            }
             const retry = document.createElement('button');
             retry.type = 'button';
             retry.textContent = 'Retry chart';
-            retry.onclick = () => drawResultPlot(state);
+            retry.onclick = () => drawResultPlot(state, retry);
             plot.replaceChildren(retry);
             return;
         }
+        const focusReading = document.activeElement === retryButton;
+        const canvas = document.createElement('canvas');
+        canvas.setAttribute('role', 'img');
+        if (!measure.clock) canvas.setAttribute('aria-describedby', state.detail.id + '-scoring');
+        canvas.setAttribute('aria-label', resultPlotLabel(history, measure));
+        canvas.dataset.clock = measure.clock || '';
+        plot.replaceChildren(canvas);
         plot.classList.add('is-drawn');
         const style = getComputedStyle(plot);
         const color = token => style.getPropertyValue(token).trim();
@@ -9318,6 +9326,7 @@ function drawResultPlot(state) {
             window.LwcCharts.readout(state.chart, state.head, state.controls, otherReading);
             addResultReadingControls(state, raised.length ? [0, 2, 1] : [0, 1]);
         }
+        if (focusReading) (state.controls.firstElementChild ?? state.button).focus();
     });
 }
 

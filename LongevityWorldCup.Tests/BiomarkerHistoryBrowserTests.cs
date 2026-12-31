@@ -1318,14 +1318,21 @@ public sealed class BiomarkerHistoryBrowserTests(
         await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
         var page = await context.NewPageAsync();
         await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button).ClickAsync();
+        var marker = Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button);
+        await marker.ClickAsync();
         var retry = page.GetByRole(AriaRole.Button, new() { Name = "Retry chart", Exact = true });
         await Expect(retry).ToBeVisibleAsync();
         await Expect(page.Locator(".result-detail-row:not([hidden]) .biomarker-history-table tbody td")).ToHaveTextAsync("44");
+        await retry.PressAsync("Enter");
+        await Expect(retry).ToBeEnabledAsync();
+        await Expect(retry).ToBeFocusedAsync();
         allowChart = true;
-        await retry.ClickAsync();
+        await page.Keyboard.PressAsync("Enter");
         await WaitForChartAsync(page);
         await Expect(retry).ToHaveCountAsync(0);
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(marker).ToBeFocusedAsync();
+        await Expect(marker).ToHaveAttributeAsync("aria-expanded", "false");
     }
 
     private static async Task WaitForChartAsync(IPage page) => await page.WaitForFunctionAsync("""
