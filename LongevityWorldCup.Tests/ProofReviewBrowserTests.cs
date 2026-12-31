@@ -545,7 +545,7 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await page.Keyboard.PressAsync("Tab");
         await Assertions.Expect(page.Locator(".proof-page-remove").First).ToBeFocusedAsync();
         await page.Keyboard.DownAsync("Enter");
-        await page.Keyboard.DownAsync("Enter"); // The held key now repeats on the next page.
+        await page.Keyboard.DownAsync("Enter"); // The held key now repeats on Restore.
         await page.Keyboard.UpAsync("Enter");
         await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
         Assert.Equal(0, await page.Locator(".proof-review-dialog[open]").CountAsync());
@@ -1193,6 +1193,41 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
 
     private static Task<bool> WouldWarnOnExitAsync(IPage page) =>
         page.EvaluateAsync<bool>("!window.dispatchEvent(new Event('beforeunload', {cancelable:true}))");
+
+    [Fact]
+    public async Task Removal_HoldsWrappedRowAndRestoresOnceAcrossReordering()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await PrepareAsync(context, onboarding: false);
+        var files = await CreatePagesAsync(5);
+        files[3].Name = "Detailed synthetic laboratory report including reference ranges and explanatory notes.png";
+        await UploadAsync(page, files);
+        var original = await ReadSourcesAsync(page);
+        var remove = page.Locator(".proof-page-remove");
+        Assert.True(await remove.Nth(3).EvaluateAsync<bool>("""
+            button => {
+                const last = document.querySelector('.proof-page-card:last-child');
+                const top = last.offsetTop;
+                button.click();
+                return last.isConnected && last.offsetTop === top;
+            }
+            """));
+        await page.Locator(".proof-page-move").First.PressAsync("End");
+        await remove.First.PressAsync("Enter");
+        await page.Keyboard.DownAsync("Control");
+        await page.Keyboard.DownAsync("z");
+        await page.Keyboard.DownAsync("z");
+        await page.Keyboard.UpAsync("z");
+        await page.Keyboard.UpAsync("Control");
+        await Assertions.Expect(page.Locator(".proof-page-restore")).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync("Control+z");
+        string[] sorted = [original[1], original[2], original[4], original[3], original[0]];
+        Assert.Equal(sorted, await ReadSourcesAsync(page));
+        Assert.Equal(sorted, await page.EvaluateAsync<string[]>("proofPics"));
+    }
 
     private static async Task<FilePayload[]> CreatePagesAsync(int count)
     {

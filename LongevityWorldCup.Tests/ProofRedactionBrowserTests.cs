@@ -528,6 +528,47 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('proofTrackerTicks')"));
     }
 
+    [Fact]
+    public async Task UndoDuringSave_RestoresOnlyFlattenedPixelsToThePageAndDraft()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding: false);
+        await UploadAsync(page, [(await ReportsAsync(page, false))[0]]);
+        var original = (await SourcesAsync(page)).Single();
+        var preview = page.Locator(".proof-page-preview");
+        await preview.ClickAsync();
+        await ReadyAsync(page);
+        await page.EvaluateAsync("""
+            () => {
+                const encode = HTMLCanvasElement.prototype.toBlob;
+                const gate = new Promise(resolve => window.finishEncoding = resolve);
+                HTMLCanvasElement.prototype.toBlob = async function(...args) {
+                    await gate;
+                    encode.apply(this, args);
+                };
+                const keep = window.keepProofPages;
+                window.snapshots = [];
+                window.keepProofPages = (scope, pages, ...args) => {
+                    window.snapshots.push(...pages);
+                    return keep(scope, pages, ...args);
+                };
+            }
+            """);
+        await DrawAsync(page, 50, 170, 600, 170);
+        await page.Locator(".proof-review-close").ClickAsync();
+        await page.Locator(".proof-page-remove").ClickAsync();
+        await page.Keyboard.PressAsync("Control+z");
+        Assert.Empty(await SourcesAsync(page));
+        Assert.Empty(await page.EvaluateAsync<string[]>("window.snapshots"));
+        await Assertions.Expect(page.Locator("#submitButton")).ToBeDisabledAsync();
+        await page.EvaluateAsync("window.finishEncoding()");
+        await Assertions.Expect(preview).ToBeFocusedAsync();
+        var restored = (await SourcesAsync(page)).Single();
+        AssertFlattened(original, restored);
+        Assert.Equal(restored, await preview.Locator("img").GetAttributeAsync("src"));
+        Assert.Equal([restored], await page.EvaluateAsync<string[]>("window.snapshots"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

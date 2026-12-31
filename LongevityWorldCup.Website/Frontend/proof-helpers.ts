@@ -738,6 +738,16 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
     const save = () => {
         if (completed) return Promise.resolve(false);
         if (images.length) window.proofRecovery.discard();
+        // A removal or a step change can request a snapshot mid-encode.
+        // Never seal the previous pixels while a kept page is being redacted.
+        const edits = proofEdits.get(images);
+        if (edits && images.some(source => {
+            const page = edits.get(source);
+            return page && page.revision !== page.savedRevision;
+        })) {
+            discardProofPages(scope);
+            return Promise.resolve(false);
+        }
         return window.keepProofPages(scope, images, images.map(page => pageLabels.get(page) || ''), application?.portrait() || undefined);
     };
     // A replacement removes the history entry needed for recovery.
@@ -1846,7 +1856,7 @@ interface ProofPageDrag {
     frame: number;
 }
 
-// Removing a page moves focus to the next Remove button or back to Upload.
+// Removing a page moves focus to Restore.
 // Only a new Enter press should activate the control that receives focus.
 function preventRepeatedProofAction(event: KeyboardEvent): void {
     if (event.key === 'Enter' && event.repeat) event.preventDefault();
@@ -1923,7 +1933,7 @@ class ProofReview {
     // Ctrl+Z brings back the latest removed page while focus is in the proof
     // section. A text field and the page editor keep their own undo.
     private undoKey = (event: KeyboardEvent): void => {
-        if (!this.seats.length || event.defaultPrevented || event.isComposing || this.progress || this.container.hidden) return;
+        if (!this.seats.length || event.defaultPrevented || event.isComposing || this.progress || this.drag || this.container.hidden) return;
         if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return;
         if (!this.isActive() || !this.container.getClientRects().length) return;
         const active = document.activeElement ?? document.body;
@@ -1933,7 +1943,7 @@ class ProofReview {
         if ((active !== document.body && !section?.contains(active)) || active.closest('textarea, select, [contenteditable]:not([contenteditable="false"]), '
             + 'input:not([type="checkbox"], [type="radio"], [type="button"], [type="file"])')) return;
         event.preventDefault();
-        this.restore(this.seats[this.seats.length - 1]!);
+        if (!event.repeat) this.restore(this.seats[this.seats.length - 1]!);
     };
 
     get hasSeats(): boolean {
@@ -1946,9 +1956,8 @@ class ProofReview {
         const motion = animate && typeof HTMLElement.prototype.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const before = motion ? this.tiles.map(({ card }) => ({ card, x: card.offsetLeft, y: card.offsetTop })) : [];
         for (const { element } of this.seats.splice(0)) element.remove();
-        this.render();
-        for (const { card, x, y } of before) {
-            const dx = x - card.offsetLeft, dy = y - card.offsetTop;
+        const shifts = before.map(({ card, x, y }) => ({ card, dx: x - card.offsetLeft, dy: y - card.offsetTop }));
+        for (const { card, dx, dy } of shifts) {
             if (dx || dy) card.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
         }
     }
@@ -2064,12 +2073,19 @@ class ProofReview {
     // pages around it never slide under a pointer. The card that holds focus or
     // a drag never leaves the DOM; everything else is placed around it.
     private layout(pinned?: Element | null): void {
-        const seats = new Set<Element>(this.seats.map(seat => seat.element));
+        const seats = new Map<Element, ProofSeat>(this.seats.map(seat => [seat.element, seat]));
         const desired: Element[] = [];
         let next = 0;
         for (const child of Array.from(this.grid.children)) {
-            if (seats.has(child)) desired.push(child);
-            else if (child.classList.contains('proof-page-card') && next < this.tiles.length) desired.push(this.tiles[next++]!.card);
+            const seat = seats.get(child);
+            if (seat) {
+                const name = `Restore proof page ${next + 1}`;
+                if (seat.button.getAttribute('aria-label') !== name) {
+                    seat.button.setAttribute('aria-label', name);
+                    seat.button.title = name;
+                }
+                desired.push(child);
+            } else if (child.classList.contains('proof-page-card') && next < this.tiles.length) desired.push(this.tiles[next++]!.card);
         }
         while (next < this.tiles.length) desired.push(this.tiles[next++]!.card);
         pinned ??= this.drag?.card ?? (this.grid.contains(document.activeElement) ? document.activeElement!.closest('.proof-page-card') : null);
@@ -2082,17 +2098,6 @@ class ProofReview {
                 const after = desired[i - 1]!.nextElementSibling;
                 if (after !== desired[i]) this.grid.insertBefore(desired[i]!, after);
             }
-        }
-        // A seat is named for the place it would return to, and stands as
-        // tall as the pages beside it.
-        const height = this.tiles[0]?.card.offsetHeight;
-        for (const seat of this.seats) {
-            const name = `Restore proof page ${this.seatIndex(seat) + 1}`;
-            if (seat.button.getAttribute('aria-label') !== name) {
-                seat.button.setAttribute('aria-label', name);
-                seat.button.title = name;
-            }
-            if (height) seat.element.style.minHeight = `${height}px`;
         }
     }
 
@@ -2202,6 +2207,8 @@ class ProofReview {
             // Submission state and validation change in this click, before any
             // animation. Only an inert copy of the sheet leaves the seat.
             this.removePage(tile);
+            const page = this.editPages.get(source);
+            if (page && page.revision !== page.savedRevision) return;
             if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof card.animate !== 'function') return;
             const sheet = document.createElement('img');
             sheet.src = source;
@@ -2235,7 +2242,7 @@ class ProofReview {
     private reorder(from: number, to: number): void {
         const moved = this.tiles[from]!;
         const neighbours = to < from ? this.tiles.slice(to, from) : this.tiles.slice(from + 1, to + 1);
-        const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const animate = typeof moved.card.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const before = animate ? neighbours.map(({ card }) => ({ card, x: card.offsetLeft, y: card.offsetTop })) : [];
 
         for (const { card } of neighbours) card.classList.remove('is-arriving');
@@ -2386,7 +2393,7 @@ class ProofReview {
         card.style.translate = '';
         card.classList.remove('is-dragging');
         this.grid.classList.remove('is-sorting');
-        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (typeof card.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
             card.animate([{ translate: from, scale: '1.04' }, { translate: '0 0', scale: '1' }], { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
         }
         if (this.tiles[drag.startIndex]?.card !== card) void this.changed();
@@ -2403,10 +2410,13 @@ class ProofReview {
         this.shown.delete(tile.source);
         this.notice = '';
         const { card } = tile;
+        // Filenames wrap independently in each row. Keep the exact row height,
+        // including fractional pixels, before changing any classes or children.
+        const height = getComputedStyle(card).height;
         card.classList.remove('is-arriving');
         const element = document.createElement('div');
         element.className = 'proof-page-seat';
-        element.style.minHeight = `${card.offsetHeight}px`;
+        element.style.minHeight = height;
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'proof-page-restore';
@@ -2432,26 +2442,39 @@ class ProofReview {
     // The page returns to its seat, with its label and hidden areas.
     private restore(seat: ProofSeat): void {
         const at = this.seats.indexOf(seat);
-        if (at < 0 || this.progress) return;
+        if (at < 0 || this.progress || this.drag || !this.isActive() || this.dialog?.open) return;
+        // A save can outlive the card. Keep the seat until we can restore only
+        // the flattened image. A failed save leaves Retry and the seat intact.
+        const { page, button, element } = seat;
+        if (page && page.revision !== page.savedRevision) {
+            void this.saveTask?.then(() => {
+                if (page.revision === page.savedRevision) this.restore(seat);
+            });
+            return;
+        }
         this.seats.splice(at, 1);
-        const { tile, button, element } = seat;
         const focused = button === document.activeElement;
-        // Saved hidden areas replace a page's pixels, even while it waited here.
-        const source = seat.page?.current ?? tile.source;
+        const source = page?.current ?? seat.tile.source;
         const index = this.seatIndex(seat);
+        this.shown.add(source);
+        const tile = source === seat.tile.source ? seat.tile : this.createTile(source, 0);
         element.replaceWith(tile.card);
         tile.returned = performance.now();
         this.images.splice(index, 0, source);
         this.tiles.splice(index, 0, tile);
-        this.shown.add(source);
         this.notice = '';
         this.render();
         this.changed();
-        const back = this.tiles[index];
-        if (back && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof back.card.animate === 'function') {
-            back.card.animate([{ opacity: 0, scale: '0.94' }, { opacity: 1, scale: '1' }], { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof tile.card.animate === 'function') {
+            tile.card.animate([{ opacity: 0, scale: '0.94' }, { opacity: 1, scale: '1' }], { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
         }
-        if (focused) (back?.preview ?? this.uploadButton).focus({ preventScroll: true });
+        if (focused) {
+            const focusPreview = () => {
+                if (document.activeElement === document.body) tile.preview.focus({ preventScroll: true });
+            };
+            if (tile.preview.disabled) tile.image.addEventListener('load', focusPreview, { once: true });
+            else focusPreview();
+        }
     }
 
     private renderFeedback(pending: ProofEditPage[]): void {
