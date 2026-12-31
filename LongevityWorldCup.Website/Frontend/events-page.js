@@ -231,19 +231,6 @@ const eventsPageAssets = document.currentScript.dataset;
         if(diffDays===1) return withRocket('Yesterday');
         return withRocket(`${diffDays} days ago`);
     }
-    function relativeDayLabelNoIcon(iso,{emptyIfToday=true}={}){
-        const dt=new Date(iso); if(isNaN(dt)) return "";
-        const today=startOfLocalDay(new Date());
-        const thatDay=startOfLocalDay(dt);
-        if(thatDay>=today) return emptyIfToday?"" :"Today";
-        const years=today.getFullYear()-thatDay.getFullYear()-((today.getMonth()<thatDay.getMonth()||(today.getMonth()===thatDay.getMonth()&&today.getDate()<thatDay.getDate()))?1:0);
-        if(years>=1) return years===1?'1 year ago':`${years} years ago`;
-        const months=(today.getFullYear()*12+today.getMonth())-(thatDay.getFullYear()*12+thatDay.getMonth())-(today.getDate()<thatDay.getDate()?1:0);
-        if(months>=1) return months===1?'1 month ago':`${months} months ago`;
-        const diffDays=Math.round((today-thatDay)/86400000);
-        if(diffDays===1) return 'Yesterday';
-        return `${diffDays} days ago`;
-    }
     // Keep compact and full dates on the same Gregorian day, using the
     // reader's language, digits and year placement in both.
     function listDateFormatter(formats, historical) {
@@ -509,22 +496,6 @@ const eventsPageAssets = document.currentScript.dataset;
         return `<span class="event-rival"><img src="${esc(pic)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${esc(lead)}</span>${esc(rest.map(word=>` ${word}`).join(''))}`;
     }
 
-    function findServerBadgeOnAthlete(athlete, label){
-        if(!athlete || !label) return null;
-        const map=lowerKeyMap(athlete);
-        const listKey=map["badges"]||map["athletebadges"]||map["awards"]||map["badge"];
-        const list=listKey?athlete[listKey]:null;
-        if(!Array.isArray(list)) return null;
-        const norm=s=>String(s).trim().toLowerCase();
-        const want=norm(label);
-        for(const b of list){
-            const bm=lowerKeyMap(b);
-            const labKey=bm["badgelabel"]||bm["label"]||bm["name"];
-            if(labKey && norm(b[labKey])===want) return b;
-        }
-        return null;
-    }
-
     function findServerBadgeOnAthleteStrict(athlete,label,cat,val,place){
         if(!athlete || !label) return null;
         const map=lowerKeyMap(athlete);
@@ -563,31 +534,6 @@ const eventsPageAssets = document.currentScript.dataset;
         }
 
         return null;
-    }
-
-    function findServerBadgeOnAthleteEx(athlete,label,cat,val,place){
-        if(!athlete) return null;
-        const map=lowerKeyMap(athlete);
-        const listKey=map["badges"]||map["athletebadges"]||map["awards"]||map["badge"];
-        const list=listKey?athlete[listKey]:null;
-        if(!Array.isArray(list)) return null;
-        const norm=s=>String(s||"").trim().toLowerCase();
-        const wantL=norm(label),wantC=norm(cat),wantV=norm(val),wantP=place==null?null:Number(place);
-        let fallback=null;
-        for(const b of list){
-            const bm=lowerKeyMap(b);
-            const labKey=bm["badgelabel"]||bm["label"]||bm["name"];
-            const catKey=bm["leaguecategory"]||bm["category"]||bm["categoryname"]||bm["cat"];
-            const valKey=bm["leaguevalue"]||bm["league"]||bm["value"]||bm["val"];
-            const plcKey=bm["place"]||bm["rank"]||bm["position"];
-            const labOk=labKey?norm(b[labKey])===wantL:false;
-            const catOk=wantC?catKey&&norm(b[catKey])===wantC:true;
-            const valOk=wantV?valKey&&norm(b[valKey])===wantV:true;
-            const plcOk=wantP!=null?plcKey&&Number(b[plcKey])===wantP:true;
-            if(labOk&&catOk&&valOk&&plcOk) return b;
-            if(labOk&&!fallback) fallback=b;
-        }
-        return fallback;
     }
 
     function renderBadgeBubbleForLabel(label, athlete, leagueCategory=null, leagueValue=null, place=null, links=false){
@@ -2319,37 +2265,33 @@ const eventsPageAssets = document.currentScript.dataset;
 
         // Everyone a row names besides its own athlete carries a face.
         let rivalSubject=null;
-        function renderTextWithSlugLinks(text, linkNames, athletesIndex, afterSlug){
-            const s=String(text);
-            const rx=/slug\[(.+?)\]/g;
-            let out="", last=0, m;
-            while((m=rx.exec(s))!==null){
-                out += esc(s.slice(last, m.index));
-                const raw=m[1];
-                const key=slugifyLocal(normalizeLinkId(raw));
-                const a=athletesIndex.get(key);
-                const name=a?(athleteName(a)||raw):raw;
-                const href=a?makeAthleteUrlFromSlug(raw):"";
+        function renderAthleteName(raw, showRank = true) {
+            const key = slugifyLocal(normalizeLinkId(raw));
+            const athlete = athletesIndex.get(key);
+            const name = athleteName(athlete) || raw;
+            const isSelf = athletePageTargetSlug && key === athletePageTargetSlug;
+            const href = athlete && !isSelf && (linkNames || openLinksInNewTab) ? makeAthleteUrlFromSlug(raw) : "";
+            const label = athlete && rivalSubject && key !== rivalSubject
+                ? withRivalPortrait(name, athletePic(athlete))
+                : esc(name);
+            const attrs = openLinksInNewTab
+                ? ' target="_blank" rel="noopener"'
+                : key ? ` class="event-athlete-link" data-athlete-slug="${esc(key)}"` : "";
+            const piece = href
+                ? `<a href="${href}"${attrs}>${label}</a>`
+                : `<span class="athlete-name-text">${label}</span>`;
+            const rank = showRank ? renderCurrentRank(athlete) : "";
+            return `<span class="name-and-rank${isSelf ? ' is-self' : ''}">${piece}${rank ? "&nbsp;" : ""}${rank}</span>`;
+        }
 
-                const isSelf = athletePageTargetSlug && key===athletePageTargetSlug;
-                const shouldLink = !!href && !isSelf && (linkNames || openLinksInNewTab);
-                const modalAttrs = (!openLinksInNewTab && key)
-                    ? ` class="event-athlete-link" data-athlete-slug="${esc(key)}"`
-                    : "";
-
-                const targetAttrs = openLinksInNewTab ? ` target="_blank" rel="noopener"` : ``;
-                const label=a && rivalSubject && key!==rivalSubject ? withRivalPortrait(name, athletePic(a)) : esc(name);
-                const piece=shouldLink
-                    ? `<a href="${href}"${modalAttrs}${targetAttrs}>${label}</a>`
-                    : `<span class="athlete-name-text">${label}</span>`;
-
-                const extra=typeof afterSlug==="function"?afterSlug(key,a):"";
-                const extraSeparator=extra ? "&nbsp;" : "";
-                out += `<span class="name-and-rank${isSelf ? ' is-self' : ''}">${piece}${extraSeparator}${extra}</span>`;
-                last=rx.lastIndex;
+        function renderTextWithSlugLinks(text, showRank) {
+            const source = String(text);
+            let out = "", last = 0;
+            for (const match of source.matchAll(/slug\[(.+?)\]/g)) {
+                out += esc(source.slice(last, match.index)) + renderAthleteName(match[1], showRank);
+                last = match.index + match[0].length;
             }
-            out += esc(s.slice(last));
-            return out;
+            return out + esc(source.slice(last));
         }
 
         function renderLeagueLink(label, slug){
@@ -2357,17 +2299,15 @@ const eventsPageAssets = document.currentScript.dataset;
             return `<a href="/league/${esc(slug)}" class="event-league-link"${targetAttrs}>${esc(label)}</a>`;
         }
 
-        function renderBadgeWithFrom(label, prevSlug, athletesIndex, linkNames, afterSlugFn, athlete, forceOpen=false, leagueCategory=null, leagueValue=null, place=null){
-            const iconHtml = renderBadgeBubbleForLabel(String(label||"badge"), athlete, leagueCategory, leagueValue, place, allowBadgeClicks);
-            const cls = forceOpen ? "badge-with-from show-from" : "badge-with-from";
-            if(!prevSlug) return `<span class="${cls}">${iconHtml}</span>`;
-            const donorHtml = renderTextWithSlugLinks(`slug[${prevSlug}]`, linkNames, athletesIndex, afterSlugFn);
-            return `<span class="${cls}">${iconHtml}<span class="badge-from"> from ${donorHtml}</span></span>`;
+        function renderSingleBadge(row, athlete, previousSlug) {
+            const icon = renderBadgeBubbleForLabel(String(row.badgeLabel || "badge"), athlete,
+                row.leagueCategory || null, row.leagueValue || null, row.place ?? null, allowBadgeClicks);
+            const from = previousSlug ? `<span class="badge-from"> from ${renderAthleteName(previousSlug)}</span>` : "";
+            return `<span class="badge-with-from show-from">${icon}${from}</span>`;
         }
 
-        const afterNameWithCurrentRankFor = () => (slug, aObj) => {
-            if (!aObj) return "";
-            const placement = getCurrentPlacement(aObj);
+        function renderCurrentRank(athlete) {
+            const placement = getCurrentPlacement(athlete);
             if (!placement) return "";
             const label = `(#${placement})`;
 
@@ -2380,7 +2320,7 @@ const eventsPageAssets = document.currentScript.dataset;
             }
 
             return `<span class="placement-link">${esc(label)}</span>`;
-        };
+        }
 
         // A refresh can pick up a new local year, language, or time zone.
         const dateFormats = { currentYear: new Date().getFullYear() };
@@ -2498,17 +2438,16 @@ const eventsPageAssets = document.currentScript.dataset;
                 const subject = `<span class="event-crowd">${faces}${more}<span class="visually-hidden">${esc(people.map(m => m.name).join(', '))}</span></span>`;
                 msgHtml = `${subject} <span class="event-crowd-what">${r.type === EVENT_TYPE.Joined ? `joined ${rel}` : 'went Pro'}</span>`;
                 // Keep the roster out of both the DOM and the image loader until first opened.
-                const rank = afterNameWithCurrentRankFor();
                 roster = () => `<ul class="event-crowd-roster">${people.map(m => {
                     const flag = chapters && m.flag ? (window.highlightsFigures?.flag(m.flag) || '') : '';
                     const label = `${crowdFace(m, 'loading="lazy"', false)}<span>${esc(m.name)}</span>`;
                     const profile = linkNames && m.athlete
                         ? `<a class="event-athlete-link" href="${makeAthleteUrlFromSlug(m.slug)}" data-athlete-slug="${esc(m.slug)}">${label}</a>`
                         : `<span class="athlete-name-text">${label}</span>`;
-                    return `<li class="event-crowd-member" data-event-id="${esc(m.id)}"><span class="name-and-rank">${profile}${rank(m.slug, m.athlete)}</span>${flag}</li>`;
+                    return `<li class="event-crowd-member" data-event-id="${esc(m.id)}"><span class="name-and-rank">${profile}${renderCurrentRank(m.athlete)}</span>${flag}</li>`;
                 }).join('')}</ul>`;
             } else if (r.rulingId) {
-                const subject = renderTextWithSlugLinks(`slug[${r.primarySlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor());
+                const subject = renderAthleteName(r.primarySlug);
                 const ruling = `<a href="/events?event=${encodeURIComponent(r.rulingId)}" target="_top">the ruling</a>`;
                 if (r.restoredBadges) {
                     const count = r.restoredBadges.length;
@@ -2522,12 +2461,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     msgHtml = `${subject} returned to ${rank} place${league} after ${ruling}`;
                 }
             } else if (r.type === EVENT_TYPE.BadgeAward && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
 
                 const isLost = r.badgeDirection === "lost";
                 const isSolo = !isLost && (r.badgeDirection === "solo" || !!r.isSolo);
@@ -2580,56 +2514,27 @@ const eventsPageAssets = document.currentScript.dataset;
                         if (r.shareable && a) groupShare = shareGroup(r.id, `${name} bagged ${totalCount} new badges`, r.linkedGroup && !!sharedDate, eventHref(r));
                     }
                 } else {
-                    if(isSolo){
-                        const bubble = renderBadgeWithFrom(r.badgeLabel, null, athletesIndex, linkNames, afterNameWithCurrentRankFor(), a, true, r.leagueCategory||null, r.leagueValue||null, r.place??null);
+                    const bubble = renderSingleBadge(r, a, isSolo || isLost ? null : r.prevSlug);
+                    if (isSolo) {
                         msgHtml = `${nameWithRank} now holds ${bubble} alone`;
-                    } else if(isLost){
-                        const bubble = renderBadgeWithFrom(r.badgeLabel, null, athletesIndex, linkNames, afterNameWithCurrentRankFor(), a, true, r.leagueCategory||null, r.leagueValue||null, r.place??null);
-                        if(r.otherSlug){
-                            const toHtml = renderTextWithSlugLinks(
-                                `slug[${r.otherSlug}]`,
-                                linkNames,
-                                athletesIndex,
-                                afterNameWithCurrentRankFor()
-                            );
-                            msgHtml = `${nameWithRank} lost ${bubble} to ${toHtml}`;
-                        }else{
-                            msgHtml = `${nameWithRank} lost ${bubble}`;
-                        }
+                    } else if (isLost) {
+                        const to = r.otherSlug ? ` to ${renderAthleteName(r.otherSlug)}` : "";
+                        msgHtml = `${nameWithRank} lost ${bubble}${to}`;
+                    } else if (r.prevSlug) {
+                        msgHtml = `${nameWithRank} claims ${bubble}`;
                     } else {
-                        if (r.prevSlug) {
-                            const bubbleWithFrom = renderBadgeWithFrom(r.badgeLabel, r.prevSlug, athletesIndex, linkNames, afterNameWithCurrentRankFor(), a, true, r.leagueCategory||null, r.leagueValue||null, r.place??null);
-                            msgHtml = `${nameWithRank} claims ${bubbleWithFrom}`;
-                        } else {
-                            const bubble = renderBadgeWithFrom(r.badgeLabel, null, athletesIndex, linkNames, afterNameWithCurrentRankFor(), a, true, r.leagueCategory||null, r.leagueValue||null, r.place??null);
-                            msgHtml = `${nameWithRank} adds ${bubble} to the collection`;
-                        }
+                        msgHtml = `${nameWithRank} adds ${bubble} to the collection`;
                     }
                 }
             } else if (r.type === EVENT_TYPE.BecamePro && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
                 msgHtml = `${nameWithRank} went Pro`;
             } else if (r.type === EVENT_TYPE.TestResultAccepted && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
                 const testDate = r.resultDate ? ` (${esc(formatListDate(new Date(`${r.resultDate}T00:00:00`), dateFormats))})` : "";
                 msgHtml = `${nameWithRank} submitted a new test${testDate}`;
             } else if (r.type === EVENT_TYPE.BiologicalAgeImproved && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
                 const clockNorm = String(r.clockId || "").toLowerCase().replace(/\s+/g,"");
                 const clockText = clockNorm === "bortz" || clockNorm === "bortzage" ? "Bortz Age" : "pheno age";
                 const fromText = Number.isFinite(r.bioAgeFrom)
@@ -2640,12 +2545,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     : "?";
                 msgHtml = `${nameWithRank} improved their ${esc(clockText)} from <strong class="age-years-accent">${esc(fromText)}</strong> to ${yearsWithUnit(toText)}`;
             } else if (r.type === EVENT_TYPE.CrowdAgeTop10Change && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
                 const placeN = Number.isFinite(r.place) ? r.place : null;
                 const previousPlaceN = Number.isFinite(r.previousPlace) ? r.previousPlace : null;
                 const placeText = placeN ? ordinal(placeN) : "?";
@@ -2653,7 +2553,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     ? (previousPlaceN > placeN ? `climbed from ${ordinal(previousPlaceN)} to ${placeText}` : `moved from ${ordinal(previousPlaceN)} to ${placeText}`)
                     : (placeN === 1 ? `took ${placeText} place` : `entered the top 10 at ${placeText}`);
                 const prevHtml = r.prevSlug
-                    ? renderTextWithSlugLinks(`slug[${r.prevSlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor())
+                    ? renderAthleteName(r.prevSlug)
                     : "";
                 const crowdAgeText = Number.isFinite(r.eventCrowdAge)
                     ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(r.eventCrowdAge)
@@ -2664,7 +2564,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 const leagueHtml = renderLeagueLink("Crowd Age", "crowd");
                 if (r.crowdAgeDirection === "lost") {
                     const toHtml = r.otherSlug
-                        ? renderTextWithSlugLinks(`slug[${r.otherSlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor())
+                        ? renderAthleteName(r.otherSlug)
                         : "";
                     msgHtml = toHtml
                         ? `${nameWithRank} lost the ${esc(placeText)} ${leagueHtml} position to ${toHtml}`
@@ -2675,12 +2575,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     measureHtml = `${yearsWithUnit(crowdAgeText)}, <span class="event-amount">${esc(crowdCountText)} guesses</span>`;
                 }
             } else if ((r.type === EVENT_TYPE.AgeImprovementTop10Change || r.type === EVENT_TYPE.PhenoAgeTop10Change) && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
                 const placeN = Number.isFinite(r.place) ? r.place : null;
                 const previousPlaceN = Number.isFinite(r.previousPlace) ? r.previousPlace : null;
                 const placeText = placeN ? ordinal(placeN) : "?";
@@ -2699,14 +2594,14 @@ const eventsPageAssets = document.currentScript.dataset;
                     : "?";
                 if (r.improvementDirection === "lost") {
                     const toHtml = r.otherSlug
-                        ? renderTextWithSlugLinks(`slug[${r.otherSlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor())
+                        ? renderAthleteName(r.otherSlug)
                         : "";
                     msgHtml = toHtml
                         ? `${nameWithRank} lost the ${esc(placeText)} ${leagueHtml} position to ${toHtml}`
                         : `${nameWithRank} lost the ${esc(placeText)} ${leagueHtml} position`;
                 } else {
                     const prevHtml = r.prevSlug
-                        ? renderTextWithSlugLinks(`slug[${r.prevSlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor())
+                        ? renderAthleteName(r.prevSlug)
                         : "";
                     const prevText = prevHtml ? `, ahead&nbsp;of ${prevHtml}` : "";
                     msgHtml = `${nameWithRank} ${esc(movementText)} in ${leagueHtml}${prevText}`;
@@ -2714,12 +2609,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 }
             } else if (r.type === EVENT_TYPE.NewRank && r.primarySlug) {
                 const taken = Number.isFinite(r.rank) ? r.rank : getCurrentPlacement(a);
-                const nameWithCurrentRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithCurrentRank = renderAthleteName(r.primarySlug);
 
                 const takenText = Number.isFinite(taken) ? ordinal(taken) : "?";
                 const iconHtml  = Number.isFinite(taken) ? podiumIcon(taken) : "";
@@ -2729,12 +2619,7 @@ const eventsPageAssets = document.currentScript.dataset;
 
                 if(r.newRankDirection === "lost"){
                     if(r.otherSlug){
-                        const toHtml = renderTextWithSlugLinks(
-                            `slug[${r.otherSlug}]`,
-                            linkNames,
-                            athletesIndex,
-                            afterNameWithCurrentRankFor()
-                        );
+                        const toHtml = renderAthleteName(r.otherSlug);
                         msgHtml = `${nameWithCurrentRank} lost the ${takenHtml} place to ${toHtml}`;
                     }else{
                         msgHtml = `${nameWithCurrentRank} lost the ${takenHtml} place`;
@@ -2742,12 +2627,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 }else{
                     let prevHtml = "";
                     if (r.prevSlug) {
-                        prevHtml = renderTextWithSlugLinks(
-                            `slug[${r.prevSlug}]`,
-                            linkNames,
-                            athletesIndex,
-                            afterNameWithCurrentRankFor()
-                        );
+                        prevHtml = renderAthleteName(r.prevSlug);
                     }
 
                     msgHtml = prevHtml
@@ -2755,12 +2635,7 @@ const eventsPageAssets = document.currentScript.dataset;
                         : `${nameWithCurrentRank} took the ${takenHtml} place`;
                 }
             } else if (r.type === EVENT_TYPE.SeasonFinalResult && r.primarySlug) {
-                const nameWithRank = renderTextWithSlugLinks(
-                    `slug[${r.primarySlug}]`,
-                    linkNames,
-                    athletesIndex,
-                    afterNameWithCurrentRankFor()
-                );
+                const nameWithRank = renderAthleteName(r.primarySlug);
 
                 const placeN = Number.isFinite(r.place) ? r.place : null;
                 const placeText = placeN ? ordinal(placeN) : "?";
@@ -2794,7 +2669,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     : `${nameWithRank} finished ${placeHtml} with a biological age ${yearsHtml} ${esc(dir)} (${esc(clockText)})`;
             } else if (r.type === EVENT_TYPE.LongevitymaxxingChallengeResult) {
                 const participantHtml = r.primarySlug
-                    ? renderTextWithSlugLinks(`slug[${r.primarySlug}]`, linkNames, athletesIndex, null)
+                    ? renderAthleteName(r.primarySlug, false)
                     : `<span class="athlete-name-text">${esc(r.challengeDisplayName || "A participant")}</span>`;
 
                 const placeN = Number.isFinite(r.place) ? r.place : null;
@@ -2844,12 +2719,7 @@ const eventsPageAssets = document.currentScript.dataset;
                         : ``
                 }${chapters && r.headlineUrl ? permalink(r.headlineUrl) : ''}</span>`;
             } else {
-                const tokenHtml = renderTextWithSlugLinks(
-                    r.text,
-                    linkNames,
-                    athletesIndex,
-                    r.type === EVENT_TYPE.Joined ? afterNameWithCurrentRankFor() : null
-                );
+                const tokenHtml = renderTextWithSlugLinks(r.text, r.type === EVENT_TYPE.Joined);
                 msgHtml = r.type === EVENT_TYPE.Joined ? `${tokenHtml} joined ${rel}` : `${tokenHtml}`;
             }
 
