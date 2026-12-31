@@ -15,6 +15,8 @@ namespace LongevityWorldCup.Website.Middleware
         private readonly RequestDelegate _next = next;
         private sealed record Template(byte[] Bytes, string Html);
         private readonly ConcurrentDictionary<string, Template> _templates = new(StringComparer.Ordinal);
+        private readonly record struct BoardParts(string Leaderboard, string AgeVisualization, string GuessMyAge);
+        private readonly ConcurrentDictionary<(bool DialogOnly, bool Play), (BoardParts Parts, string Html)> _boardTemplates = new();
         private static readonly HashSet<string> PageTemplates = RouteCanonicalization.Pages
             .Select(page => page.TemplatePath.TrimStart('/')).ToHashSet(StringComparer.Ordinal);
         private readonly AthleteOgImageService _athleteOgImages = athleteOgImages;
@@ -185,9 +187,9 @@ namespace LongevityWorldCup.Website.Middleware
                     var progressBar = await ReadPartialAsync("main-progress-bar.html", bodyContent.Contains("<!--MAIN-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var subProgressBar = await ReadPartialAsync("sub-progress-bar.html", bodyContent.Contains("<!--SUB-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var needsAthleteDialogRuntime = !containsLeaderboardContent && ShouldInjectAthleteDialogRuntime(path);
-                    var leaderboardContent = await ReadPartialAsync("leaderboard-content.html", containsLeaderboardContent || needsAthleteDialogRuntime, deferAssets: true);
+                    var boardSource = await ReadPartialAsync("leaderboard-content.html", containsLeaderboardContent || needsAthleteDialogRuntime, deferAssets: true);
                     var guessMyAge = await ReadPartialAsync("guess-my-age.html",
-                        bodyContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal), deferAssets: true);
+                        bodyContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal) || boardSource.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal), deferAssets: true);
                     var homepageMerch = await ReadPartialAsync("homepage-merch.html", bodyContent.Contains("<!--HOMEPAGE-MERCH-->", StringComparison.Ordinal));
                     var eventBoardContent = await ReadPartialAsync("event-board-content.html", homepageMerch.Length > 0 || bodyContent.Contains("<!--EVENT-BOARD-CONTENT-->", StringComparison.Ordinal));
                     // Archived identities do not need live polling. Keep the feed's two refresh
@@ -226,7 +228,7 @@ namespace LongevityWorldCup.Website.Middleware
                         eventBoardContent = events[0];
                     }
                     var ageVisualization = await ReadPartialAsync("age-visualization.html",
-                        bodyContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal), deferAssets: true);
+                        bodyContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal) || boardSource.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal), deferAssets: true);
                     var seo = GetSeoMeta(context);
                     if (seo.CanonicalPath == "/ruleset")
                     {
@@ -288,17 +290,16 @@ namespace LongevityWorldCup.Website.Middleware
                             seo, paymentOffers, BuildStructuredDataJson(seo, context, pageSelection));
                     }
 
-                    // Replace placeholders within leaderboardContent first (since it contains nested placeholders)
-                    leaderboardContent = leaderboardContent.Replace("<!--AGE-VISUALIZATION-->", ageVisualization);
-                    // PLAY opens the selected profile with guessing suppressed. Keep the
-                    // game available for an ordinary profile visit without starting it here.
-                    leaderboardContent = leaderboardContent.Replace("<!--GUESS-MY-AGE-->", path is not null && IsPlayMenu(path)
-                        ? $"<template id=\"playGuess\">{guessMyAge}</template>" : guessMyAge);
+                    var play = path is not null && IsPlayMenu(path);
+                    var boardTemplate = containsLeaderboardContent || needsAthleteDialogRuntime
+                        ? GetBoardTemplate(new(boardSource, ageVisualization, guessMyAge), needsAthleteDialogRuntime, play)
+                        : string.Empty;
+                    var leaderboardContent = string.Empty;
                     string? championPortrait = null;
                     string? rows = null;
                     if (containsLeaderboardContent)
                     {
-                        var board = ApplyPublicContent(AddArchivedIdentities(assets.Replace(leaderboardContent)), context, pageSelection, assets);
+                        var board = ApplyPublicContent(AddArchivedIdentities(assets.Replace(boardTemplate)), context, pageSelection, assets);
                         leaderboardContent = board.Html;
                         championPortrait = board.ChampionPortrait;
                         rows = board.Rows;
@@ -313,17 +314,17 @@ namespace LongevityWorldCup.Website.Middleware
 
                     // Finish the outer template before expanding the large partials.
                     if (usesSharedHead || optsIntoSharedAestheticSystem)
-                        bodyContent = InjectSharedHeadAssets(bodyContent, championPortrait is not null, path is not null && IsPlayMenu(path));
+                        bodyContent = InjectSharedHeadAssets(bodyContent, championPortrait is not null, play);
 
                     var dialogRuntime = string.Empty;
                     if (needsAthleteDialogRuntime)
                     {
-                        if (TryBuildAthleteDialogRuntime(leaderboardContent, out var athleteDialogRuntime))
+                        if (boardTemplate.Length > 0)
                         {
                             // The dialog picks its own stylesheets before versioning.
-                            var runtime = AddArchivedIdentities(assets.Replace(athleteDialogRuntime));
+                            var runtime = AddArchivedIdentities(assets.Replace(boardTemplate));
                             var calculator = CalculatorPages.ContainsKey(seo.CanonicalPath);
-                            if (path is not null && (IsPlayMenu(path) || calculator))
+                            if (path is not null && (play || calculator))
                             {
                                 // Keep the profile assets inert until a link is used.
                                 var bootstrap = BuildAthleteDialogModules(GetHeadAssetConfig(path), startDuringParsing: true);
@@ -626,9 +627,28 @@ namespace LongevityWorldCup.Website.Middleware
         // Keep line breaks between words, attributes and script statements.
         private static string CompactStaticMarkup(string html) => Regex.Replace(html, @"(?m)^[ \t]+", string.Empty);
 
-        private static bool TryBuildAthleteDialogRuntime(string leaderboardContent, out string runtime)
+        private string GetBoardTemplate(BoardParts parts, bool dialogOnly, bool play)
         {
-            runtime = string.Empty;
+            // One entry per layout, keyed only by static partials. Version assets
+            // and insert athlete data after choosing the template.
+            var key = (dialogOnly, play);
+            if (_boardTemplates.TryGetValue(key, out var cached) && cached.Parts == parts)
+                return cached.Html;
+
+            // PLAY opens the selected profile with guessing suppressed. Keep the
+            // game available for an ordinary profile visit without starting it here.
+            var guess = play ? $"<template id=\"playGuess\">{parts.GuessMyAge}</template>" : parts.GuessMyAge;
+            var html = parts.Leaderboard.Replace("<!--AGE-VISUALIZATION-->", parts.AgeVisualization, StringComparison.Ordinal)
+                .Replace("<!--GUESS-MY-AGE-->", guess, StringComparison.Ordinal);
+            if (dialogOnly)
+                html = BuildAthleteDialogRuntime(html);
+
+            _boardTemplates[key] = (parts, html);
+            return html;
+        }
+
+        private static string BuildAthleteDialogRuntime(string leaderboardContent)
+        {
             if (!TryExtractMarkedRegion(leaderboardContent, LeaderboardStylesStartMarker, LeaderboardStylesEndMarker, out var styles) ||
                 !TryExtractMarkedRegion(
                     leaderboardContent,
@@ -640,20 +660,18 @@ namespace LongevityWorldCup.Website.Middleware
                     LeaderboardRuntimeScriptsStartMarker,
                     out var runtimeScripts))
             {
-                return false;
+                return string.Empty;
             }
 
             var runtimeContents = UseAthleteDialogStylesheets(styles + Environment.NewLine + dialog);
 
-            runtime =
-$@"<div id=""{AthleteDialogRuntimeId}""
+            return $@"<div id=""{AthleteDialogRuntimeId}""
      class=""athlete-dialog-runtime""
      data-athlete-dialog-only=""true""
      style=""--athlete-dialog-layer:10020"">
 {runtimeContents}
 </div>
 {runtimeScripts}";
-            return true;
         }
 
         private static Range? MarkedRegion(string html, string startMarker, string endMarker)
