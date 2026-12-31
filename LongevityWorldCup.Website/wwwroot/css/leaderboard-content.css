@@ -3930,12 +3930,12 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switc
     gap:var(--lwc-space-2); padding:0 var(--lwc-space-4); color:var(--lwc-ink); font-size:var(--lwc-type-sm); font-weight:700;
 }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge i{ color:var(--lwc-accent); }
-main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls :is(.leaderboard-order-toggle, .sidebar-toggle){
+main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls :is(.leaderboard-order-toggle, .leaderboard-order-reset, .sidebar-toggle){
     display:inline-grid; place-items:center; width:var(--bar-height); padding:0; font-size:1.1rem;
 }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .sidebar-toggle i{ color:inherit; font-size:1.1rem; }
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .sidebar-toggle{ border-radius:0 var(--lwc-radius-md) var(--lwc-radius-md) 0; }
-main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-reset{ width:var(--bar-height); background:var(--lwc-accent-soft); }
+main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-reset{ background:var(--lwc-accent-soft); }
 
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge:hover,
 main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls :is(.leaderboard-order-toggle, .leaderboard-order-reset, .sidebar-toggle):hover:enabled{
@@ -4047,6 +4047,7 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-toolbar {
         --bar-pad: var(--lwc-space-2);
         & #athleteSearch { padding-inline-start:var(--lwc-space-2); }
+        & .leaderboard-group-switcher .view-badge { padding-inline:.5em; gap:.25em; }
         & #athleteSearch:not(:placeholder-shown) { padding-inline-end:var(--search-clear-size); }
         /* Fit the tint to the icon inside its 44px target. */
         & .clear-icon.visible {
@@ -4055,8 +4056,11 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
             background-clip:content-box;
         }
     }
+}
 
-    /* With a fourth tool, put Search on the line above. */
+/* Stack Search at 17.5rem plus one 2.75rem button when Clear ordering
+   is present. Wider phones can still keep all four tools beside the field. */
+@container lwc-bar (max-width: 20.25rem){
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-toolbar:has(.leaderboard-order-tools:not([hidden]) .leaderboard-order-reset:not([hidden])) {
         grid-template-columns:repeat(4, minmax(0, 1fr)); row-gap:var(--lwc-space-1); padding-bottom:var(--lwc-space-2);
         & .leaderboard-view-switcher { margin-bottom:var(--lwc-space-1); }

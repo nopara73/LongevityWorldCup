@@ -2482,7 +2482,7 @@ public sealed class AestheticSystemBrowserTests(
             Assert.Equal("lwc-bar", condition.Name);
             Assert.Equal("max", condition.Bound);
             Assert.Equal("rem", condition.Unit);
-            Assert.Contains(condition.Value, new[] { 17.5, 25.5, 58.75 });
+            Assert.Contains(condition.Value, new[] { 17.5, 20.25, 25.5, 58.75 });
             var stackedRanking = condition.Value == 58.75;
             await page.SetViewportSizeAsync(stackedRanking ? 2560 : 768, 1024);
             // Clear ordering adds a fourth tool, so Search takes its own line sooner.
@@ -2505,11 +2505,13 @@ public sealed class AestheticSystemBrowserTests(
                             const ranking = bar.querySelector('.leaderboard-view-switcher').getBoundingClientRect();
                             return {
                                 ContainerWidth: parseFloat(getComputedStyle(bar).width),
-                                IsCompact: argument.StackedRanking ? search.top >= ranking.bottom : tools.top >= search.bottom,
+                                IsCompact: argument.TightPadding
+                                    ? parseFloat(getComputedStyle(bar.querySelector('#athleteSearch')).paddingInlineStart) <= argument.FontSize / 2
+                                    : argument.StackedRanking ? search.top >= ranking.bottom : tools.top >= search.bottom,
                                 HorizontalOverflow: Math.max(0, bar.scrollWidth - bar.clientWidth)
                             };
                         }
-                        """, new { Width = width, StackedRanking = stackedRanking });
+                        """, new { Width = width, StackedRanking = stackedRanking, TightPadding = condition.Value == 25.5, FontSize = fontSize });
                     Assert.Equal(width, diagnostics.ContainerWidth, 1);
                     Assert.True(diagnostics.IsCompact == (width <= threshold),
                         $"Control bar did not cross {condition.Value}rem at {width}px with {fontSize}px text.");

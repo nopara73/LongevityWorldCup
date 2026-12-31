@@ -21,7 +21,6 @@
     color:var(--lwc-accent); background:var(--lwc-accent-soft); border:1px solid var(--lwc-accent); border-left:0;
     border-radius:0 var(--lwc-radius-md,8px) var(--lwc-radius-md,8px) 0; box-shadow:none; transform:none; cursor:pointer;
 }
-.leaderboard-order-reset svg { width:1rem; height:1rem; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; }
 .leaderboard-order-reset:hover { background:var(--lwc-surface-muted); }
 .leaderboard-order-panel {
     display:grid; grid-template-columns:44px minmax(0,1fr); align-items:center; gap:.5rem;
