@@ -276,6 +276,7 @@
         if (!eventName || !googleKeyEventNames.has(eventName) || sentGoogleKeyEvents.has(eventName)) return;
 
         safe(() => {
+            if (document.cookie.split("; ").includes("LwcAnalytics=off")) return;
             const googleTag = Reflect.get(window, "gtag");
             if (typeof googleTag !== "function") return;
 
@@ -286,7 +287,7 @@
 
     function track(eventName: string | null, options?: LwcSiteStatisticsTrackOptions): void {
         safe(() => {
-            if (!eventName) return;
+            if (!eventName || document.cookie.split("; ").includes("LwcAnalytics=off")) return;
             trackGoogleKeyEvent(eventName);
             if (!originalFetch) return;
             const firstTouch = getFirstTouch();

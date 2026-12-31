@@ -46,8 +46,9 @@ class LabEntry {
     }
 
     static async post<T>(method: 'submit' | 'progress' | 'resume' | 'result', payload: object): Promise<T> {
+        const ticket = method === 'submit' ? await window.formTicket('/api/labs/submit') : {};
         const response = await fetch('/api/labs/' + method, {
-            method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+            method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...ticket },
             body: JSON.stringify(payload), signal: AbortSignal.timeout(method === 'submit' ? 310000 : 30000)
         });
         if (!response.ok) {

@@ -11171,6 +11171,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     async function requestJson(url: string, options: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<unknown> {
+        if (options.method === "POST" && ["signup", "resend", "edit", "profile-picture", "check-in",
+            "discussion/post/edit", "discussion/replies", "discussion/replies/edit"].some(action => url === API + "/" + action)) {
+            const ticket = await window.formTicket(url);
+            options = { ...options, headers: { ...options.headers, ...ticket } };
+        }
         const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
         const timer = controller
             ? window.setTimeout(() => controller.abort(), timeoutMs)

@@ -5,6 +5,32 @@
  * geometry, hierarchy, interaction states, and contrast stay predictable.
  */
 
+.lwc-form-check {
+    width: min(19rem, calc(100% - 2rem));
+    background: var(--lwc-surface);
+    color: var(--lwc-ink);
+    padding: 1.25rem;
+    border: 1px solid var(--lwc-border);
+    border-radius: 1rem;
+}
+.lwc-form-check::backdrop { background: rgb(15 25 35 / 60%); }
+.lwc-form-check form { display: grid; gap: .65rem; }
+.lwc-form-check label { display: grid; grid-template-columns: 1fr 5rem; align-items: center; gap: .75rem; }
+.lwc-form-check strong { grid-column: 1; font-size: 1.25rem; }
+.lwc-form-check input, .lwc-form-check button {
+    min-width: 0;
+    min-height: 44px;
+    padding: .5rem;
+    border: 1px solid var(--lwc-border);
+    border-radius: .5rem;
+    background: var(--lwc-surface);
+    color: inherit;
+    font: inherit;
+    text-align: center;
+}
+.lwc-form-check button { cursor: pointer; }
+.lwc-form-check button[type=submit] { background: var(--lwc-accent); color: var(--lwc-on-accent); }
+
 :root {
     color-scheme: light;
     --lwc-ink: #17212b;

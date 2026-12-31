@@ -501,6 +501,7 @@ interface ApplicationWaitApi {
 }
 
 interface Window {
+    formTicket(form: string): Promise<Record<string, string>>;
     PhenoAge?: PhenoAgeApi;
     BortzAge?: BortzAgeApi;
     TryGetExclusiveLeagueFaIcon?: ((league: string) => string) | undefined;

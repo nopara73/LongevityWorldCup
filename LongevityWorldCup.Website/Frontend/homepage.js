@@ -652,6 +652,8 @@ function showNewsletterFailure(email, message) {
 }
 
 async function readNewsletterSubscription(email) {
+    await window.modulesReady;
+    const ticket = await window.formTicket('/api/home/subscribe');
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     let deadline;
     try {
@@ -660,7 +662,7 @@ async function readNewsletterSubscription(email) {
                 const response = await fetchWithTimeout('/api/home/subscribe', {
                     method: 'POST',
                     redirect: 'error',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', ...ticket },
                     body: JSON.stringify({ email }),
                     signal: controller?.signal
                 }, 10000);

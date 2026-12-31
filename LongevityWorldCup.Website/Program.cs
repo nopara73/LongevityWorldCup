@@ -59,7 +59,9 @@ namespace LongevityWorldCup.Website
             });
 
             // Add services to the container.
-            builder.Services.AddControllersWithViews();
+            builder.Services.AddControllersWithViews(options => options.Filters.AddService<QuietSubmission>());
+            builder.Services.AddSingleton<SubmissionGuard>();
+            builder.Services.AddSingleton<QuietSubmission>();
             builder.Services.AddInternalTools();
             builder.AddWorldCupPlugin();
             builder.Services.AddEndpointsApiExplorer();
@@ -461,6 +463,7 @@ namespace LongevityWorldCup.Website
             app.UseInternalTools();
             app.UseMiddleware<SubmissionLimits>();
             app.UseRateLimiter();
+            app.UseMiddleware<SubmissionGuard>();
             app.UseWorldCupPlugin();
 
             app.UseStatusCodePagesWithReExecute("/error/{0}.html");
@@ -549,6 +552,9 @@ namespace LongevityWorldCup.Website
             app.UseWebsiteFiles();
 
             app.UseAuthorization();
+
+            app.MapPost(SubmissionGuard.IssuePath, (HttpContext http, SubmissionGuard guard) => guard.Issue(http))
+                .ExcludeFromDescription();
 
             app.MapControllerRoute(
                 name: "default",

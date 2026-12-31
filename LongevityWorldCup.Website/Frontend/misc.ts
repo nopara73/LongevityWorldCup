@@ -1605,6 +1605,50 @@ function storePendingApplicationSubmission(pending: PendingApplicationSubmission
     }
 }
 
+function answerFormCheck(question: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'lwc-form-check';
+        dialog.setAttribute('aria-label', 'Quick check');
+        dialog.innerHTML = '<form method="dialog"><label>Quick check <strong></strong>' +
+            '<input inputmode="numeric" pattern="[0-9]+" required maxlength="3" autocomplete="off" autofocus></label>' +
+            '<button type="submit">Continue</button><button value="cancel" formnovalidate>Cancel</button></form>';
+        dialog.querySelector('strong')!.textContent = question + ' =';
+        dialog.addEventListener('close', () => {
+            clearTimeout(timer);
+            dialog.remove();
+            if (dialog.returnValue === 'cancel' || !dialog.querySelector('input')!.value)
+                reject(new Error('Check canceled.'));
+            else resolve(dialog.querySelector('input')!.value);
+        }, { once: true });
+        const timer = window.setTimeout(() => dialog.close('cancel'), 115000);
+        dialog.addEventListener('cancel', () => { dialog.returnValue = 'cancel'; });
+        document.body.append(dialog);
+        dialog.showModal();
+    });
+}
+
+let formRetryAt = 0;
+window.formTicket = async form => {
+    const retry = () => new Error('Please wait a moment before trying again.');
+    if (Date.now() < formRetryAt) throw retry();
+    const issue = async (answer?: string) => {
+        const response = await fetch('/api/submission-ticket', {
+            method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+            headers: { 'X-Lwc-Form': form, ...(answer && { 'X-Lwc-Answer': answer }) }
+        });
+        const seconds = Number(response.headers.get('Retry-After'));
+        if (seconds > 0) formRetryAt = Date.now() + Math.min(3600, seconds) * 1000;
+        if (response.status === 429) throw retry();
+        if (!response.ok) throw new Error('Please try again.');
+        return response.json();
+    };
+    let result = await issue();
+    if (typeof result.question === 'string') result = await issue(await answerFormCheck(result.question));
+    if (!result.ticket) throw new Error('Please refresh the page and try again.');
+    return { 'X-Lwc-Ticket': result.ticket };
+};
+
 async function fetchWithApplicationTimeout(
     input: RequestInfo | URL,
     init: RequestInit,
@@ -1979,10 +2023,11 @@ window.submitApplicationWithRecovery = async function (applicantData: unknown, t
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt < 2; attempt++) {
+        const ticket = await window.formTicket('/api/application/application');
         try {
             const response = await fetchWithApplicationTimeout(
                 '/api/application/application',
-                requestInit,
+                { ...requestInit, headers: { ...requestInit.headers, ...ticket } },
                 requestTimeout);
             lastResponse = response;
 

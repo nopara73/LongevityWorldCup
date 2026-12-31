@@ -43,7 +43,7 @@ public sealed class BrowserTestApp(TestWebApplicationFactory factory, HttpClient
             if (signedInToTools)
                 builder.ConfigureServices(services =>
                     services.AddSingleton<IStartupFilter, TestWebApplicationFactory.OperatorBrowserSession>());
-        });
+        }) { UseFormTickets = true };
         HttpClient? client = null;
         try
         {

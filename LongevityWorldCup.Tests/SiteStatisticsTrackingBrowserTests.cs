@@ -113,7 +113,13 @@ public sealed class SiteStatisticsTrackingBrowserTests(
         await page.Locator("#name").FillAsync("Private Fixture Name Again");
         var failure = page.WaitForResponseAsync(r => r.Url.EndsWith("/api/site-statistics/event", StringComparison.Ordinal) &&
             r.Request.PostData?.Contains("\"eventName\":\"api_request_failed\"", StringComparison.Ordinal) == true);
-        var response = await page.EvaluateAsync<int>("async () => (await fetch('/api/application/application', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'})).status");
+        var response = await page.EvaluateAsync<int>("""
+            async () => {
+                const action = '/api/application/application';
+                const headers = { 'Content-Type': 'application/json', ...await window.formTicket(action) };
+                return (await fetch(action, { method: 'POST', headers, body: '{}' })).status;
+            }
+            """);
         Assert.Equal(400, response);
         await failure;
         var statistics = App.Services.GetRequiredService<SiteStatisticsService>();

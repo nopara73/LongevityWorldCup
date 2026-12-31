@@ -2,6 +2,8 @@ using System.Runtime.ExceptionServices;
 using LongevityWorldCup.Website;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Controllers;
+using LongevityWorldCup.Website.Middleware;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
@@ -42,6 +44,9 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
     }
 
     internal string WorkingDirectory => _dbRoot;
+    // Raw controller fixtures don't perform a browser handshake. Browser and guard
+    // tests use the real production gate, with no configuration switch in the app.
+    internal bool UseFormTickets { get; init; }
 
     internal HttpClient CreateOperatorClient()
     {
@@ -89,6 +94,9 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
         builder.UseSetting("EnableStartupBadgeRefresh", "false");
         builder.ConfigureTestServices(services =>
         {
+            if (!UseFormTickets)
+                services.AddSingleton(provider => new SubmissionGuard(provider.GetRequiredService<IDataProtectionProvider>(),
+                    provider.GetRequiredService<TimeProvider>()) { RequireTickets = false });
             services.RemoveAll<IHttpClientFactory>();
             services.AddSingleton<DeterministicExternalHttpClientFactory>();
             services.AddSingleton<IHttpClientFactory>(serviceProvider =>
