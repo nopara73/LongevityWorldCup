@@ -38,21 +38,28 @@ public sealed class ApplicationPaymentStore
         });
     }
 
-    public void Register(Config config, BtcpayInvoiceCreateRequest request, DateTimeOffset now, string? labId = null)
+    public bool Register(Config config, BtcpayInvoiceCreateRequest request, DateTimeOffset now, string? labId = null)
     {
         var payment = new ApplicationPayment(
             request.OrderId, null, config.BTCPayBaseUrl!.TrimEnd('/'), config.BTCPayStoreId!,
             request.BuyerName, request.BuyerEmail, request.Metadata["submissionType"]?.ToString(),
             now, now.AddMinutes(1), SubmissionId: request.Metadata.GetValueOrDefault("submissionId")?.ToString(), LabId: labId);
-        _database.RunDurable(db =>
+        // A lab has exactly one application. Reserve its order in the same
+        // write that checks for a previous attempt, including after a restart.
+        return _database.RunDurable(db =>
         {
             using var command = db.CreateCommand();
-            command.CommandText = """
+            command.CommandText = $"""
                 INSERT INTO ApplicationPayments (OrderId, State, NextAttemptUtc, Data)
-                VALUES ($order, $state, $next, $data);
+                SELECT $order, $state, $next, $data
+                WHERE $submission IS NULL OR NOT EXISTS (
+                    SELECT 1 FROM ApplicationPayments WHERE {StoredSubmissionId} = $submission
+                );
                 """;
+            command.Parameters.AddWithValue("$submission", labId is null ? DBNull.Value :
+                payment.SubmissionId ?? throw new InvalidOperationException("Missing lab submission ID."));
             BindPayment(command, payment);
-            command.ExecuteNonQuery();
+            return command.ExecuteNonQuery() == 1;
         });
     }
 

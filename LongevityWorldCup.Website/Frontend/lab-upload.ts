@@ -40,13 +40,14 @@
     const picker = dialog.querySelector<HTMLInputElement>('#lab-files')!;
     const camera = dialog.querySelector<HTMLInputElement>('#lab-camera')!;
     const add = dialog.querySelector<HTMLButtonElement>('.lab-add')!;
-    const reports: { name: string; pages: string[] }[] = [];
+    const reports: { name: string; pages: string[]; row: HTMLLIElement }[] = [];
     let preparing = false, sending = false;
-    let token = '';
     const pages = () => reports.flatMap(report => report.pages);
 
     function update() {
-        send.disabled = sending || preparing || !reports.length || !email.validity.valid;
+        const incomplete = reports.some(report => !report.pages.length);
+        send.disabled = sending || preparing || !reports.length || incomplete || !email.validity.valid;
+        if (!preparing && incomplete) error.textContent = 'Replace or remove the files with errors to continue.';
         close.disabled = sending;
         email.readOnly = sending;
         for (const button of dialog.querySelectorAll<HTMLButtonElement>('.lab-files button'))
@@ -56,25 +57,34 @@
         dialog.classList.toggle('has-files', !!reports.length);
     }
 
-    function append(name: string, images: string[]) {
-        const report = { name, pages: images };
-        reports.push(report);
+    function append(name: string, images: string[], problem?: string) {
         const row = document.createElement('li');
+        const report = { name, pages: images, row };
+        const previous = reports.findIndex(item => item.name === name && !item.pages.length);
+        if (previous >= 0) {
+            reports[previous]!.row.replaceWith(row);
+            reports[previous] = report;
+        } else {
+            reports.push(report);
+            list.append(row);
+        }
         row.innerHTML = `<i class="far fa-file-lines" aria-hidden="true"></i><span dir="auto"></span>
             <button type="button"><i class="fas fa-xmark" aria-hidden="true"></i></button>`;
-        row.querySelector('span')!.textContent = name;
+        if (problem) {
+            row.className = 'lab-file-error';
+            row.querySelector('i')!.className = 'fas fa-triangle-exclamation';
+        }
+        row.querySelector('span')!.textContent = problem ? name + ' · ' + problem : name;
         const remove = row.querySelector('button')!;
         remove.setAttribute('aria-label', 'Remove ' + name);
         remove.onclick = () => {
             reports.splice(reports.indexOf(report), 1);
             row.remove();
             error.textContent = '';
-            token = '';
             update();
             if (add.offsetWidth) add.focus();
             else dialog.querySelector<HTMLButtonElement>('.lab-browse')!.focus();
         };
-        list.append(row);
     }
 
     async function prepare(files: File[]) {
@@ -93,21 +103,21 @@
                     const images = await helpers.prepareLabReport(file, 37 - selected.length, (n, total) => {
                         status.textContent = name + ' · Page ' + n + ' of ' + total;
                     });
-                    const fresh = images.filter(source => !selected.includes(source));
+                    if (!images.length) throw new Error('Choose a readable image or PDF.');
+                    const fresh = [...new Set(images)].filter(source => !selected.includes(source));
                     if (fresh.length) {
                         if ([...selected, ...fresh].reduce((bytes, src) => bytes + src.length, 0) > 50 * 1024 * 1024)
                             throw new Error('The upload exceeds 50 MB. Choose smaller files.');
                         append(name, fresh);
-                        token = '';
-                    } else if (images.length) failed.push(name + ' is already included.');
+                    } else failed.push(name + ' is already included.');
                 } catch (reason) {
                     const message = reason instanceof Error && /^(Choose |The upload exceeds)/.test(reason.message)
                         ? reason.message : LwcUploadPhoto.isHeic(file) ? LwcUploadPhoto.recovery : 'Choose a readable image or PDF.';
-                    failed.push(name + ' · ' + message);
+                    append(name, [], message);
                 }
             }
         } catch {
-            failed.push('Could not load the file reader. Check your connection and try again.');
+            for (const file of files) append(file.name || 'Photo', [], 'Could not load the file reader. Try again.');
         } finally {
             status.textContent = '';
             error.textContent = failed.join(' ');
@@ -152,7 +162,7 @@
         event.preventDefault();
         void prepare(Array.from(event.clipboardData.files));
     };
-    email.oninput = () => { token = ''; error.textContent = ''; update(); };
+    email.oninput = () => { error.textContent = ''; update(); };
     form.onsubmit = async event => {
         event.preventDefault();
         if (send.disabled) return;
@@ -165,17 +175,14 @@
         error.textContent = '';
         const field = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
         try {
-            // A retry of the same upload must resolve to the same application.
-            token ||= LabEntry.newKey();
-            const offer = JSON.parse(sessionStorage.getItem('pendingPaymentOffer') || 'null');
-            await LabEntry.post('submit', {
-                token, clock: document.body.dataset.clock,
+            const offer = JSON.parse(LabEntry.read('pendingPaymentOffer') || 'null');
+            await LabEntry.submit({
+                clock: document.body.dataset.clock,
                 dateOfBirth: { year: Number(field('dob-year')), month: Number(field('dob-month')) || 12, day: Number(field('dob-day')) || 31 },
                 drawDate: field('blood-draw-date'), accountEmail: email.value.trim(), proofPics: pages(),
                 paymentOffer: offer && window.applyPaymentAdjustmentsToPaymentOffer ? window.applyPaymentAdjustmentsToPaymentOffer(offer) : offer,
                 freePass: window.getFreePassValue?.(), discount: window.getDiscountValue?.()
             });
-            LabEntry.remember(token);
             location.replace((window.LwcBioAgeRankPreview?.applicationUrl() || '/apply') + '#labs');
         } catch (reason) {
             error.textContent = reason instanceof LabEntryError ? reason.message : 'Could not submit your labs. Check your connection and try again.';

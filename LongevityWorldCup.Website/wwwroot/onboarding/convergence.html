@@ -2439,8 +2439,8 @@
                 return;
             }
 
-            const pendingSubmission = window.getPendingApplicationSubmission('full-application');
-            if (pendingSubmission && (!lab || pendingSubmission.submissionId === lab.data.applicationId)) {
+            // Uploaded labs already resumed their own receipt from the server.
+            if (!lab && window.getPendingApplicationSubmission('full-application')) {
                 showLoading();
                 try {
                     const recovered = await window.tryRecoverPendingApplicationSubmission('full-application');
@@ -2645,7 +2645,7 @@
                 const submissionPayloadKey = window.createApplicationSubmissionPayloadKey(applicantData);
                 const submissionId = lab?.data.applicationId || window.createApplicationSubmissionId(submissionPayloadKey);
                 applicantData.submissionId = submissionId;
-                window.rememberPendingApplicationSubmission({
+                if (!lab) window.rememberPendingApplicationSubmission({
                     submissionId: submissionId,
                     payloadFingerprint: submissionPayloadKey,
                     submissionKind: submissionKind,

@@ -131,11 +131,20 @@ interface PrivateLabResult {
         }
         // Recheck payment on click. The existing application handoff stores the
         // invoice receipt and can also handle a payment made on another device.
-        link.href = '/apply#labs';
-        link.onclick = event => {
-            try { LabEntry.remember(token); }
+        // A new tab cannot use this tab's private receipt. Make the handoff
+        // an in-tab action, so copying a generic /apply link cannot resume a
+        // different report.
+        const resume = document.createElement('button');
+        resume.type = 'button';
+        resume.id = link.id;
+        resume.append(...link.childNodes);
+        link.replaceWith(resume);
+        resume.onclick = () => {
+            try {
+                LabEntry.remember(token);
+                location.assign('/apply#labs');
+            }
             catch (error) {
-                event.preventDefault();
                 put('.lab-step [role=alert]', (error as Error).message);
             }
         };

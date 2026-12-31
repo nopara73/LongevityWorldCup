@@ -854,7 +854,7 @@ namespace LongevityWorldCup.Website.Controllers
 
                     var paidSubmissionResponse = new ApplicationSubmissionResponse(
                         Success: true,
-                        PaymentRequired: true,
+                        PaymentRequired: invoiceResult.CheckoutLink is not null,
                         CheckoutLink: invoiceResult.CheckoutLink,
                         InvoiceId: invoiceResult.InvoiceId,
                         ProfileImageId: applicationProfileImageId);
@@ -1461,13 +1461,40 @@ namespace LongevityWorldCup.Website.Controllers
                 RedirectAutomatically: true,
                 ExpirationMinutes: BtcpayInvoiceClient.MaximumInvoiceExpirationMinutes);
 
-            _applicationPayments.Register(config, invoiceRequest, DateTimeOffset.UtcNow, labId);
+            var registered = _applicationPayments.Register(config, invoiceRequest, DateTimeOffset.UtcNow, labId);
 
             using var dependencyTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             dependencyTimeout.CancelAfter(PublicRequestTimeoutPolicies.ApplicationExternalDependencyTimeout);
 
             try
             {
+                if (!registered)
+                {
+                    // The provider may already have accepted an order when the server
+                    // stopped before saving its receipt. Never issue a second invoice.
+                    var existing = _applicationPayments.GetUniqueBySubmission(applicantData.SubmissionId!);
+                    if (existing is null || !existing.BelongsToStore(config) ||
+                        (existing.LabId is not null && existing.LabId != labId) ||
+                        !string.Equals(existing.AccountEmail, accountEmail, StringComparison.OrdinalIgnoreCase))
+                        return (false, null, null, "Could not identify the original lab order.");
+
+                    var id = existing.InvoiceId;
+                    if (id is null)
+                    {
+                        var found = await _btcpayInvoices.FindInvoiceByOrderIdAsync(config, existing.OrderId, dependencyTimeout.Token);
+                        if (!found.Success || found.InvoiceId is null)
+                            return (false, null, null, "Could not confirm the original lab invoice.");
+                        id = found.InvoiceId;
+                        _applicationPayments.AttachInvoice(existing.OrderId, id);
+                    }
+                    var original = existing.PaidInvoice ?? await _btcpayInvoices.GetInvoiceAsync(config, id, dependencyTimeout.Token);
+                    if (original.Success && original.IsPaid) return (true, null, id, null);
+                    if (!original.Success || original.Status != "New" || original.Amount != amount ||
+                        !string.Equals(original.Currency, currency, StringComparison.OrdinalIgnoreCase) ||
+                        string.IsNullOrWhiteSpace(original.CheckoutLink))
+                        return (false, null, null, "Original lab checkout unavailable.");
+                    return (true, BtcpayInvoiceClient.PreferDefaultPaymentMethod(original.CheckoutLink), id, null);
+                }
                 var invoiceResult = await _btcpayInvoices.CreateInvoiceAsync(config, invoiceRequest, dependencyTimeout.Token);
                 if (invoiceResult.Success)
                     _applicationPayments.AttachInvoice(orderId, invoiceResult.InvoiceId!);

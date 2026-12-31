@@ -119,6 +119,9 @@ public sealed class LabsController(LabSubmissionStore labs, TimeProvider time,
         if (receipt?.Response.PaymentRequired == false) return "review";
         var payment = payments.GetUniqueBySubmission(entry.ApplicationId);
         if (payment?.PaidInvoice?.IsPaid == true) return "review";
+        if (receipt is null && entry.Application.SubmittedAtUtc is { } started &&
+            started + PublicRequestTimeoutPolicies.ApplicationSubmissionWorkTimeout > time.GetUtcNow())
+            return "checking";
         if (payment?.InvoiceId is not { } invoiceId || !payment.BelongsToStore(config))
             return "follow-up";
 
@@ -168,7 +171,7 @@ public sealed class LabsController(LabSubmissionStore labs, TimeProvider time,
             bortzAge = age + amounts.BortzDifference, rank, count = scores.Count + (own is null ? 1 : 0),
             distribution = scores.Select(a => a.Metric(entry.Clock)),
             state,
-            free = receipt?.Response.PaymentRequired == false, profile = own?.Row.AthletePath, entry.Draft.Stage,
+            free = receipt?.Response is { PaymentRequired: false, InvoiceId: null }, profile = own?.Row.AthletePath, entry.Draft.Stage,
             name = entry.Draft.Name ?? entry.Application?.Data.Name,
             amount = entry.Application?.Data.PaymentOffer?.AmountUsd
         });

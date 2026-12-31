@@ -20,6 +20,7 @@ class LabEntryError extends Error {}
 // separate from the manual calculator and its proof/redaction drafts.
 class LabEntry {
     private static readonly key = 'labEntryToken';
+    private static readonly storageError = 'Allow storage in this tab to continue your application.';
     readonly token: string;
     readonly data: LabResume;
     private savedPortrait: string | null;
@@ -37,19 +38,49 @@ class LabEntry {
         return Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
     }
 
-    static remember(token: string) {
+    static read(key: string) {
+        try { return sessionStorage.getItem(key); }
+        catch { throw new LabEntryError(this.storageError); }
+    }
+
+    static remember(token: string, key = this.key) {
         try {
-            sessionStorage.setItem(this.key, token);
+            sessionStorage.setItem(key, token);
         } catch {
-            throw new LabEntryError('Allow storage in this tab to continue your application.');
+            throw new LabEntryError(this.storageError);
         }
     }
 
+    static async submit(details: object) {
+        // Reserve tab storage before transferring any files. A lost response or
+        // reload can retry identical data without opening another staff case.
+        const pending = this.key + ':pending';
+        const bytes = new TextEncoder().encode(JSON.stringify(details));
+        const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+        const fingerprint = Array.from(hash, b => b.toString(16).padStart(2, '0')).join('');
+        const [last, saved] = (this.read(pending) || '').split(':');
+        const token = last === fingerprint && saved ? saved : this.newKey();
+        this.remember(fingerprint + ':' + token, pending);
+        try {
+            await this.post('submit', { token, ...details });
+        } catch (reason) {
+            if (reason instanceof LabEntryError) throw reason;
+            // Do not retransmit a large report if the server already accepted it.
+            try { await this.post('resume', { token }); }
+            catch { throw reason; }
+        }
+        sessionStorage.removeItem(pending);
+        this.remember(token);
+    }
+
     static async post<T>(method: 'submit' | 'progress' | 'resume' | 'result', payload: object): Promise<T> {
+        const body = JSON.stringify(payload);
+        if (method === 'submit' && new Blob([body]).size > 50 * 1024 * 1024)
+            throw new LabEntryError('The upload exceeds 50 MB. Choose smaller files.');
         const ticket = method === 'submit' ? await window.formTicket('/api/labs/submit') : {};
         const response = await fetch('/api/labs/' + method, {
-            method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...ticket },
-            body: JSON.stringify(payload), signal: AbortSignal.timeout(method === 'submit' ? 310000 : 30000)
+            method: 'POST', cache: 'no-store', redirect: 'error', headers: { 'Content-Type': 'application/json', ...ticket },
+            body, signal: AbortSignal.timeout(method === 'submit' ? 310000 : 30000)
         });
         if (!response.ok) {
             if (response.status === 413) throw new LabEntryError('The upload exceeds 50 MB. Choose smaller files.');
@@ -66,12 +97,13 @@ class LabEntry {
         // Back to an older entry must not pick up another person's later upload
         // in the same tab. Keep credentials out of the URL and history state.
         const key = history.state?.labKey || this.key;
-        const token = sessionStorage.getItem(key);
+        const token = this.read(key);
         if (!token) throw new LabEntryError('Open your private result email to resume your application.');
         const data = await this.post<LabResume>('resume', { token });
         const labKey = this.key + ':' + data.applicationId;
-        sessionStorage.setItem(labKey, token);
+        this.remember(token, labKey);
         history.replaceState({ ...history.state, labKey }, '');
+        if (key === this.key) sessionStorage.removeItem(this.key);
         return new LabEntry(token, data);
     }
 

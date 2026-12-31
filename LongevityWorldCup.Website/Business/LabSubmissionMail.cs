@@ -19,7 +19,7 @@ internal sealed class LabSubmissionMail(Config config, SubmissionConfirmationSto
 
     // One self-contained ZIP per email, with global page numbers and no access
     // tokens. Leave headroom for MIME base64, headers and the second body part.
-    internal static IEnumerable<(int First, int Count)> Batches(IReadOnlyList<ApplicationImage> pages)
+    private static IEnumerable<(int First, int Count)> Batches(IReadOnlyList<ApplicationImage> pages)
     {
         const int limit = 15 * 1024 * 1024;
         int first = 0, size = 0;
@@ -92,7 +92,9 @@ internal sealed class LabSubmissionMail(Config config, SubmissionConfirmationSto
                 var (first, count) = batches[i];
                 var zip = PrivateLabs(lab, originals, first, count);
                 body.Attachments.Add($"private-labs-{lab.Id}{suffix}.zip", zip, new ContentType("application", "zip"));
-                var attached = $"Private lab report attached ({pages}). Blood draw: {lab.DrawDate}.";
+                var range = batches.Length == 1 ? pages : count == 1
+                    ? $"page {first + 1} of {lab.PageCount}" : $"pages {first + 1}–{first + count} of {lab.PageCount}";
+                var attached = $"Private lab report attached ({range}). Blood draw: {lab.DrawDate}.";
                 text.AppendLine(attached);
                 html.Paragraph(attached);
             }

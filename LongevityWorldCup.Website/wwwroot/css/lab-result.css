@@ -94,6 +94,7 @@ body.lab-result { margin: 0; font: 400 15px/1.45 Roboto, sans-serif; color: var(
 .lab-step [aria-current] i { color: white; background: #007483; border-color: #007483; box-shadow: 0 0 0 4px #d4f2f4; }
 #lab-continue, #lab-paid { display: flex; align-items: center; gap: 12px; border-radius: 9px; padding: 12px; min-height: 50px; margin-top: 16px; font-size: 16px; font-weight: 700; }
 #lab-continue { background: #1d773b; justify-content: center; color: white; text-decoration: none; }
+button#lab-continue { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 #lab-continue:hover { background: #166331; }
 #lab-payment { border-top: 1px solid #d0dfe7; margin-top: 13px; padding-top: 8px; font-size: 17px; }
 #lab-payment strong { font-size: 22px; }

@@ -751,6 +751,12 @@ public sealed class SubmissionConfirmationTests
         var payment = new ApplicationPaymentStore(f.Database).GetUniqueBySubmission(entry.ApplicationId)!;
         Assert.Null(payment.PaidInvoice);
         Assert.Equal(entry.Id, payment.LabId);
+        // Replay the invoice step alone, as after a crash before the receipt was saved.
+        var recoveredInvoice = await controller.CreateBtcpayInvoiceAsync(f.Config, applicant, 10m,
+            request.AccountEmail, SubmissionKind.Application, default, entry.Id);
+        Assert.True(recoveredInvoice.Success);
+        Assert.Equal(result.InvoiceId, recoveredInvoice.InvoiceId);
+        Assert.Equal(1, f.Provider.CreateCalls);
         var paid = BtcpayInvoiceClient.ParseInvoiceJson("""{"status":"Settled","paidAmount":"10","currency":"USD"}""");
         using var notification = SmtpApplicationPaymentEmailSender.BuildMessage(f.Config, payment with { PaidInvoice = paid });
         Assert.Contains($"Lab ID: {entry.Id}", notification.TextBody);
@@ -971,7 +977,12 @@ public sealed class SubmissionConfirmationTests
             return Task.FromResult(Unavailable ? new BtcpayInvoiceCreateResult(false, null, null, "offline")
                 : new BtcpayInvoiceCreateResult(true, "https://pay.example.test/i/fixture", "fixture-invoice", null));
         }
-        public Task<BtcpayInvoiceLookupResult> GetInvoiceAsync(Config config, string invoiceId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<BtcpayInvoiceLookupResult> GetInvoiceAsync(Config config, string invoiceId, CancellationToken ct = default)
+        {
+            Assert.Equal("fixture-invoice", invoiceId);
+            return Task.FromResult(BtcpayInvoiceClient.ParseInvoiceJson(
+                """{"status":"New","amount":10,"currency":"USD","checkoutLink":"https://pay.example.test/i/fixture"}"""));
+        }
         public Task<BtcpayInvoiceRecoveryResult> FindInvoiceByOrderIdAsync(Config config, string orderId, CancellationToken ct = default) => throw new NotSupportedException();
     }
 

@@ -571,6 +571,8 @@ dialog.lab-upload {
     & li > i { color: var(--lwc-accent); font-size: 17px; }
     & li + li { border-top: 1px solid var(--sheet-line); }
     & li span { flex: 1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+    & li.lab-file-error, & li.lab-file-error > i { color: var(--lwc-danger, #ab1730); }
+    & li.lab-file-error span { white-space: normal; overflow-wrap: anywhere; padding: 8px 0; }
     & .lab-choices { display: flex; gap: 24px; margin: 6px 0 0; }
     & .lab-choices button { padding: 0 4px; }
     &:not(.has-files) :is(.lab-choices, ul), &.has-files .lab-browse, & .lab-camera { display: none; }

@@ -77,12 +77,26 @@ public sealed class LabSubmissionStore
     {
         lab.Id, lab.Clock, lab.PageCount, lab.ReceivedAt,
         applied = lab.Application is not null, reviewed = lab.Panel is not null,
-        intakeDelivery = _confirmations.DeliveryState($"labs:{lab.Id}:received"),
-        staffApplicationDelivery = _confirmations.DeliveryState($"labs:{lab.Id}:pending"),
+        intakeDelivery = NoticeDelivery($"labs:{lab.Id}:received"),
+        staffApplicationDelivery = NoticeDelivery($"labs:{lab.Id}:pending"),
         applicantReceiptDelivery = lab.Application is null ? null : _confirmations.DeliveryState(lab.ApplicationId),
         resultDelivery = _confirmations.DeliveryState($"labs:{lab.Id}:result"),
         reviewedArchiveDelivery = _confirmations.DeliveryState($"labs:{lab.Id}:application")
     };
+
+    // Multipart private reports commit together. Do not report successful
+    // delivery while a later attachment is still queued or needs attention.
+    private string? NoticeDelivery(string key)
+    {
+        var state = _confirmations.DeliveryState(key);
+        for (int part = 2; state == "Sent" && part <= 37; part++)
+        {
+            var next = _confirmations.DeliveryState($"{key}:{part}");
+            if (next is null) break;
+            state = next;
+        }
+        return state;
+    }
 
     private LabSubmission? Find(SqliteConnection db, string predicate, string value, SqliteTransaction? tx = null)
     {
