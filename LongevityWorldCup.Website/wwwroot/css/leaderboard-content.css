@@ -4197,6 +4197,32 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     main[data-leaderboard-page="full"] .leaderboard table th:nth-child(4),
     main[data-leaderboard-page="full"] .leaderboard table td.age-reduction-td{ width:8.5rem; min-width:0; }
     main[data-leaderboard-page="full"] .leaderboard{ --portrait-size:44px; }
+
+    #athleteLeaderboard:not(.leaderboard--ordered) > table {
+        & :is(th:first-child, .rank-td) { padding-inline: 4px; }
+        & :is(th:nth-child(4), .age-reduction-td) {
+            width: min(8.5rem, 27vw);
+            min-width: 0;
+            padding-inline: 0 8px;
+        }
+        & .leaderboard-metric-heading > .leaderboard-column-order { display: block; min-width: min-content; }
+        & tbody .age-reduction-td { overflow-wrap: break-word; line-height: 1.15; }
+
+        /* Keep one long name from widening the whole table. Each row can
+           put its name below the portrait if a word needs that room. */
+        & tbody td.athlete-td {
+            contain: inline-size;
+            padding-inline: 2px;
+            flex-wrap: wrap;
+            gap: .25rem 8px;
+        }
+        & tbody .athlete-identity { flex: 1 1 min-content; max-width: 100%; }
+        & tbody .athlete-name { padding-inline: 0; overflow-wrap: break-word; word-break: normal; }
+
+        /* The flex cell can be shorter than a wrapped score. */
+        & tbody tr[data-athlete-name] { box-shadow: inset 0 -1px var(--lwc-border); }
+        & tbody tr[data-athlete-name] > td { border-bottom-color: transparent; }
+    }
 }
 @media (max-width: 480px) and (pointer: coarse) {
     main[data-leaderboard-page="full"] #athleteLeaderboard tr[data-athlete-name] > :is(.rank-td, .age-reduction-td) {
