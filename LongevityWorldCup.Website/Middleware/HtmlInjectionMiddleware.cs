@@ -297,14 +297,12 @@ namespace LongevityWorldCup.Website.Middleware
                         ? $"<template id=\"playGuess\">{guessMyAge}</template>" : guessMyAge);
                     string? championPortrait = null;
                     string? rows = null;
-                    string? flagRows = null;
                     if (containsLeaderboardContent)
                     {
                         var board = ApplyPublicContent(AddArchivedIdentities(assets.Replace(leaderboardContent)), context, pageSelection, assets);
                         leaderboardContent = board.Html;
                         championPortrait = board.ChampionPortrait;
                         rows = board.Rows;
-                        flagRows = board.FlagRows;
                         if (!isFullBoard)
                             bodyContent = ApplyHomeStandingsLinks(bodyContent, context.Request.Query, board.Home);
                         // The full board owns the heading. Only the preview needs it inside the shared controls.
@@ -427,10 +425,6 @@ namespace LongevityWorldCup.Website.Middleware
                     if (nearMisses is not null)
                         bodyContent = bodyContent.Replace("<!--NEAR-MISSES-->", nearMisses, StringComparison.Ordinal);
 
-                    // Rows are complete, encoded HTML. Insert them after template processing
-                    // so names stay literal and every replacement avoids copying the full field.
-                    if (flagRows is not null)
-                        bodyContent = bodyContent.Replace("<!--FLAG-LEADERBOARD-->", flagRows, StringComparison.Ordinal);
                     context.Response.ContentType = "text/html";
                     context.Response.Headers["X-Robots-Tag"] = seo.Robots;
                     await WritePageAsync(context, bodyContent, rows);
@@ -751,11 +745,11 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         private readonly record struct HomeStandings(string? Caption, int? ActionCount, bool Filtered, bool Empty = false);
 
         private readonly record struct RenderedLeaderboard(
-            string Html, string? Rows, string? FlagRows, string? ChampionPortrait, string LeagueTitle, HomeStandings Home);
+            string Html, string? Rows, string? ChampionPortrait, string LeagueTitle, HomeStandings Home);
 
         private RenderedLeaderboard ApplyPublicContent(string html, HttpContext context, PublicLeaderboardSelection? pageSelection, HtmlAssetPlaceholders assets)
         {
-            var board = new RenderedLeaderboard(html, null, null, null, pageSelection?.LeagueTitle ?? "", default);
+            var board = new RenderedLeaderboard(html, null, null, pageSelection?.LeagueTitle ?? "", default);
             try
             {
                 var path = GetRequestCanonicalPath(context);
@@ -805,22 +799,24 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         {
             string? championPortrait = null;
             string? rows = null;
-            string? flagRows = null;
             // Search rows need the client badge index. When rows are ready,
             // discard the skeleton before filling the surrounding controls.
             var renderRows = ShouldRenderLeaderboardRows(context);
             var home = new HomeStandings(null, null, Filtered: !renderRows);
-            if (renderRows) html = PrepareLeaderboardRows(html);
+            if (renderRows) html = PrepareLeaderboardRows(html, selection.ByFlag);
             html = LeaderboardOrderingHtmlRenderer.ApplyControls(html, selection);
             if (selection.ByFlag)
             {
+                // Stream the visible team list in place of the hidden individual rows.
+                // The browser builds the individual standings if the reader switches back.
+                html = html.Replace("<!--FLAG-LEADERBOARD-->", RenderedRowsSlot, StringComparison.Ordinal);
                 html = html.Replace("id=\"group-flags\"", "id=\"group-flags\" checked", StringComparison.Ordinal);
                 html = html.Replace("class=\"leaderboard\"", "class=\"leaderboard leaderboard--flags\"", StringComparison.Ordinal);
                 html = html.Replace("id=\"flag-filter-section\"", "id=\"flag-filter-section\" hidden", StringComparison.Ordinal)
                     .Replace("placeholder=\"Search\"", "placeholder=\"Search flags or athletes\"", StringComparison.Ordinal)
                     .Replace("aria-label=\"Search athletes\"", "aria-label=\"Search flags or athletes\"", StringComparison.Ordinal)
                     .Replace(">Search athletes</label>", ">Search flags or athletes</label>", StringComparison.Ordinal);
-                flagRows = "<!--FLAG-LEADERBOARD--><p class=\"flag-empty\" aria-busy=\"true\">Loading flags...</p>";
+                rows = "<!--FLAG-LEADERBOARD--><p class=\"flag-empty\" aria-busy=\"true\">Loading flags...</p>";
             }
             var explanation = selection.ByFlag ? FlagLeaderboard.Explanation(selection.View)
                 : Regex.Match(html, $"<template id=\"ranking-copy-{Regex.Escape(selection.View)}\">(.*?)</template>", RegexOptions.Singleline).Groups[1].Value;
@@ -858,11 +854,6 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 var resetHref = total == 0
                     ? (isPreview ? "/" : "/leaderboard") + StandingsQuery(context.Request.Query, filters: false, ordering: true)
                     : "/leaderboard";
-                if (selection.ByFlag)
-                {
-                    var logo = assets.Replace(FlagLeaderboardHtmlRenderer.DefaultPortrait);
-                    flagRows = FlagLeaderboardHtmlRenderer.Render(selection.FlagTeams, selection.View == "ultimate", isPreview ? 10 : null, logo, resetHref);
-                }
                 if (isPreview)
                 {
                     var matches = total + selection.Archives.Count;
@@ -884,13 +875,19 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 var archivesOnly = table.Rows.Count == 0 && selection.Archives.Count > 0;
                 if (archivesOnly)
                     html = html.Replace("id=\"leaderboardColumns\"", "id=\"leaderboardColumns\" hidden", StringComparison.Ordinal);
-                rows = archivesOnly ? "" : RenderLeaderboardRows(table, selection, isPreview, resetHref);
+                if (selection.ByFlag)
+                {
+                    var logo = assets.Replace(FlagLeaderboardHtmlRenderer.DefaultPortrait);
+                    rows = FlagLeaderboardHtmlRenderer.Render(selection.FlagTeams, selection.View == "ultimate", isPreview ? 10 : null, logo, resetHref);
+                }
+                else
+                    rows = archivesOnly ? "" : RenderLeaderboardRows(table, selection, isPreview, resetHref);
                 // Keep the existing "loaded" signal reserved for the fully
                 // initialized controls, even though the rows are readable now.
                 html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardStatus", "Leaderboard available.");
             }
 
-            return new(html, rows, flagRows, championPortrait, selection.LeagueTitle, home);
+            return new(html, rows, championPortrait, selection.LeagueTitle, home);
         }
 
         private PublicLeaderboardSnapshot GetPublicLeaderboardSnapshot(HttpContext context)
@@ -926,7 +923,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         {
             if (isPreview || !selection.IsDefault)
                 return LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, selection.View == "ultimate",
-                    selection.DisplayOrdering, scoreField: selection.ByFlag ? null : selection.Snapshot, resetHref: resetHref);
+                    selection.DisplayOrdering, scoreField: selection.Snapshot, resetHref: resetHref);
 
             // Only the complete Ultimate field shares a row list across requests.
             // Its identity changes on every publication and at the UTC day boundary.
@@ -937,10 +934,10 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             return html;
         }
 
-        private static string PrepareLeaderboardRows(string html)
+        private static string PrepareLeaderboardRows(string html, bool byFlag)
         {
             if (MarkedRegion(html, LeaderboardRowsStartMarker, LeaderboardRowsEndMarker) is not { } rows) return html;
-            var shell = string.Concat(html.AsSpan(..rows.Start), RenderedRowsSlot, html.AsSpan(rows.End..));
+            var shell = string.Concat(html.AsSpan(..rows.Start), byFlag ? "" : RenderedRowsSlot, html.AsSpan(rows.End..));
             return shell.Replace(
                 LeaderboardSkeletonTbodyOpenTag,
                 $"<tbody {LeaderboardHtmlRenderer.ServerRenderedTbodyAttributes}>",

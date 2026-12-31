@@ -39,6 +39,7 @@ public sealed class FlagLeaderboardBrowserTests(PlaywrightBrowserFixture browser
                     Title: doc.title,
                     Heading: heading.textContent.trim(),
                     Label: heading.getAttribute('aria-label'),
+                    HasIndividualRows: !!doc.querySelector('#athleteLeaderboard tbody tr[data-athlete-name]'),
                     Explanation: doc.querySelector('#rankingExplanation').textContent,
                     Teams: texts('.flag-team summary'),
                     Sections: texts('.flag-section-heading')
@@ -48,6 +49,7 @@ public sealed class FlagLeaderboardBrowserTests(PlaywrightBrowserFixture browser
         Assert.Equal($"{title} | Longevity World Cup", initial.Title);
         Assert.Equal(title.ToUpperInvariant(), initial.Heading);
         Assert.Equal(title, initial.Label);
+        Assert.False(initial.HasIndividualRows);
         if (path.Contains("hungary")) Assert.True(initial.Teams.Length > 1, "An old flag selection must not restrict the competition.");
 
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
@@ -69,6 +71,7 @@ public sealed class FlagLeaderboardBrowserTests(PlaywrightBrowserFixture browser
         public string Title { get; init; } = "";
         public string Heading { get; init; } = "";
         public string Label { get; init; } = "";
+        public bool HasIndividualRows { get; init; }
         public string Explanation { get; init; } = "";
         public string[] Teams { get; init; } = [];
         public string[] Sections { get; init; } = [];
