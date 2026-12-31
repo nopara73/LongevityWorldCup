@@ -78,6 +78,34 @@ public sealed class GuessControllerProfileImageTests(TestWebApplicationFactory s
     }
 
     [Fact]
+    public async Task OnionRoundsRevealTheAgeWithoutCreatingABallotOrATransferableTicket()
+    {
+        var athletes = sharedFactory.Services.GetRequiredService<AthleteDataService>();
+        Assert.True(athletes.TryGetProfileImageId(AthleteSlug, out var image));
+        var before = athletes.GetCrowdStats(AthleteSlug);
+        var actual = athletes.GetActualAge(AthleteSlug);
+        using var client = CreateClient(sharedFactory);
+        client.DefaultRequestHeaders.Remove("X-Forwarded-For");
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "192.0.2.34, 127.0.0.1");
+        client.DefaultRequestHeaders.Add("CF-Connecting-IP", "192.0.2.34");
+        var query = $"athleteName={AthleteSlug}&profileImageId={image}";
+        using var issue = await client.PostAsync($"/api/Guess/ticket?{query}", null);
+        using var ticket = JsonDocument.Parse(await issue.Content.ReadAsStringAsync());
+        client.DefaultRequestHeaders.Add("X-Guess-Ticket", ticket.RootElement.GetProperty("ticket").GetString());
+        foreach (var address in new[] { "127.0.0.1", "203.0.113.117" })
+        {
+            client.DefaultRequestHeaders.Remove("X-Forwarded-For");
+            client.DefaultRequestHeaders.Add("X-Forwarded-For", address);
+            using var result = await client.PostAsync($"/api/Guess/athlete-age?{query}&ageGuess={actual}", null);
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            using var json = JsonDocument.Parse(await result.Content.ReadAsStringAsync());
+            Assert.False(json.RootElement.GetProperty("guessAccepted").GetBoolean());
+            Assert.Equal(actual, json.RootElement.GetProperty("actualAge").GetInt32());
+            Assert.Equal(before, athletes.GetCrowdStats(AthleteSlug));
+        }
+    }
+
+    [Fact]
     public async Task AthleteAgeGuess_WithUppercaseCurrentProfileImageId_IsAcceptedAndNormalized()
     {
         var factory = sharedFactory;
@@ -107,6 +135,14 @@ public sealed class GuessControllerProfileImageTests(TestWebApplicationFactory s
         Assert.Equal(HttpStatusCode.OK, tampered.StatusCode);
         Assert.Equal(before, athletes.GetCrowdStats(AthleteSlug));
         client.DefaultRequestHeaders.Add("X-Guess-Ticket", token);
+        using var exit = new HttpRequestMessage(HttpMethod.Post, url);
+        exit.Headers.Add("CF-IPCountry", "T1");
+        using var preview = await client.SendAsync(exit);
+        using var reveal = JsonDocument.Parse(await preview.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        Assert.Equal(actualAge, reveal.RootElement.GetProperty("actualAge").GetInt32());
+        Assert.False(reveal.RootElement.GetProperty("guessAccepted").GetBoolean());
+        Assert.Equal(before, athletes.GetCrowdStats(AthleteSlug));
         using var response = await client.PostAsync(url, null);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
@@ -124,5 +160,9 @@ public sealed class GuessControllerProfileImageTests(TestWebApplicationFactory s
     }
 
     private static HttpClient CreateClient(TestWebApplicationFactory factory)
-        => factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+    {
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.42");
+        return client;
+    }
 }

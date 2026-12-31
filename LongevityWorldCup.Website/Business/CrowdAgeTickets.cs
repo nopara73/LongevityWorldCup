@@ -25,13 +25,18 @@ public sealed class CrowdAgeTickets(IDataProtectionProvider protection, Database
             });
         }
 
-        return _tickets.Protect(Binding(browser, slug, imageId), TimeSpan.FromMinutes(5));
+        // Preview tickets give the same game experience, but cannot be moved
+        // to a different connection and redeemed for a counted vote.
+        var binding = Binding(browser, slug, imageId);
+        if (VotingAddress(context) is null) binding = "preview:" + binding;
+        return _tickets.Protect(binding, TimeSpan.FromMinutes(5));
     }
 
     internal readonly record struct Voter(string Source, Guid Browser);
 
     internal Voter? Verify(HttpContext context, string slug, string imageId)
     {
+        if (VotingAddress(context) is not { } ip) return null;
         var ticket = context.Request.Headers["X-Guess-Ticket"].ToString();
         if (ticket.Length is 0 or > 1024 || !ReadBrowser(context, out var browser)) return null;
         try
@@ -40,11 +45,20 @@ public sealed class CrowdAgeTickets(IDataProtectionProvider protection, Database
         }
         catch (CryptographicException) { return null; }
 
-        // The onion listener has one shared loopback address.
-        var ip = ClientIdentifier.Address(context);
-        var source = ip is null || IPAddress.IsLoopback(ip) ? $"browser:{browser:N}" : $"ip:{ip}";
-        var digest = HMACSHA256.HashData(_secret.Value, Encoding.UTF8.GetBytes(source));
+        var digest = HMACSHA256.HashData(_secret.Value, Encoding.UTF8.GetBytes($"ip:{ip}"));
         return new Voter(Convert.ToHexString(digest), browser);
+    }
+
+    private static IPAddress? VotingAddress(HttpContext context)
+    {
+        // The onion listeners always forward a loopback address. Cloudflare
+        // reports Tor exits visiting the public site with country code T1.
+        var ip = ClientIdentifier.Address(context);
+        if (ip is null || IPAddress.IsLoopback(ip) ||
+            context.Request.Host.Host.TrimEnd('.').EndsWith(".onion", StringComparison.OrdinalIgnoreCase) ||
+            context.Request.Headers["CF-IPCountry"].Any(value => string.Equals(value?.Trim(), "T1", StringComparison.OrdinalIgnoreCase)))
+            return null;
+        return ip;
     }
 
     private static bool ReadBrowser(HttpContext context, out Guid browser)

@@ -38,7 +38,8 @@ public sealed class GuessMyAgeBrowserTests(
     {
         await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
         {
-            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 1440, Height = 1000 }
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 1440, Height = 1000 },
+            ExtraHTTPHeaders = new Dictionary<string, string> { ["X-Forwarded-For"] = "203.0.113.42" }
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();

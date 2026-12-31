@@ -257,6 +257,7 @@ public sealed class CrowdAgeProfileImageTests
         Assert.True(athletes.TryGetProfileImageId(AthleteSlug, out var imageId));
         var submission = Guid.NewGuid();
         var http = controller.HttpContext;
+        http.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("203.0.113.58");
         http.Request.Headers.Cookie = $"LwcGuessBrowser={Guid.NewGuid():N}";
         http.Request.Headers["X-Guess-Ticket"] = factory.Services.GetRequiredService<CrowdAgeTickets>()
             .Issue(http, AthleteSlug, imageId);
