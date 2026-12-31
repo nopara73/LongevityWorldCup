@@ -22,6 +22,7 @@ interface LwcPointerApi {
     readonly modality: () => "pointer" | "keyboard" | "touch";
     readonly isStationary: (event: PointerEvent) => boolean;
     readonly refreshRing: () => void;
+    readonly refitResult: (active: HTMLElement) => boolean;
     readonly hideTip: () => void;
     readonly hasTextSelection: (scope: Node) => boolean;
     readonly followEnd: (panel: HTMLElement, deferredContent?: Element | null) => void;
@@ -658,8 +659,8 @@ interface Window {
     const arrivals = new Map<HTMLElement, number>();
     const resultLink = "#athleteLeaderboard :is(a.athlete-name, a.archive-profile, .flag-team > summary)";
 
-    function settleFocus(next: HTMLElement, direction: number): void {
-        next.focus({ preventScroll: true });
+    function settleFocus(next: HTMLElement, direction: number, refit = false): void {
+        if (!refit) next.focus({ preventScroll: true });
         if (document.activeElement !== next) return;
         const row = next.closest<HTMLElement>("tr");
         const rect = next.getBoundingClientRect();
@@ -673,7 +674,7 @@ interface Window {
         // Leave room on the edge where a remembered athlete will be held.
         const top = header + Math.max(4, margin) + (window.LwcOwnRow?.clearance(next) ?? 0);
         const bottom = window.innerHeight - 12 - (window.LwcOwnRow?.clearance(next, "bottom") ?? 0);
-        const behavior = reduced.matches ? "auto" : "smooth";
+        const behavior = refit ? "instant" : reduced.matches ? "auto" : "smooth";
         if (search || next.matches(resultLink)) {
             // A name can be fully visible while its rank or score is cut off.
             // Move only the missing distance, prioritizing focus in a tall row.
@@ -689,7 +690,7 @@ interface Window {
             const scroller = next.closest<HTMLElement>("[data-lwc-scroller], .view-switcher-chips, .leaderboard-selection-chips, .table-wrapper, .archive-table-wrapper");
             if (scroller) next.scrollIntoView({ block: "nearest", inline: "nearest", behavior });
         }
-        if (row && !reduced.matches && !row.closest(".archive-table")) {
+        if (!refit && row && !reduced.matches && !row.closest(".archive-table")) {
             window.clearTimeout(arrivals.get(row));
             row.classList.add("lwc-key-arrive");
             arrivals.set(row, window.setTimeout(() => {
@@ -727,22 +728,29 @@ interface Window {
         else if (current !== input) pulseRing("bump", 1);
     }
 
-    function moveInSearch(current: HTMLElement, up: boolean): boolean {
+    function moveInSearch(current: HTMLElement, event: KeyboardEvent): boolean {
+        const { key } = event;
+        const up = key === "ArrowUp";
         const input = document.getElementById("athleteSearch");
         if (!(input instanceof HTMLInputElement) || !input.value.trim()) return false;
         if (current === input) {
             const query = input.value;
-            const atEnd = () => input.selectionStart === query.length && input.selectionEnd === query.length;
-            if (up || !atEnd()) return false;
+            // Enter submits the whole query. Leave arrow keys to the editor
+            // until the caret is at the end.
+            const canLeave = () => key === "Enter" || (input.selectionStart === query.length && input.selectionEnd === query.length);
+            if (up || !canLeave()) return false;
             // Filtering runs on the next frame. Do not follow a stale result
-            // if the reader has kept typing, moved the caret or left.
+            // if the reader has kept typing or left.
             requestAnimationFrame(() => {
-                if (document.activeElement !== input || input.value !== query || !atEnd()) return;
+                if (document.activeElement !== input || input.value !== query || !canLeave()) return;
                 if (document.querySelector("#athleteLeaderboard > table > tbody:is([data-server-rendered], [aria-busy=true])")) return;
                 stepSearch(input, input, false);
             });
         } else {
-            if (!current.matches(resultLink) || !window.getSelection()?.isCollapsed || hasTextSelection(current)) return false;
+            if (!current.matches(resultLink)) return false;
+            // Holding Enter must not open the newly focused profile or expand a team.
+            if (key === "Enter") return event.repeat;
+            if (!window.getSelection()?.isCollapsed || hasTextSelection(current)) return false;
             stepSearch(input, current, up);
         }
         return true;
@@ -869,7 +877,7 @@ interface Window {
         const current = event.target;
         if (!(current instanceof HTMLElement)) return;
         const filterJump = edge && current.matches(".sidebar-panel[aria-modal=true] input[type=checkbox]");
-        if ((event.key === "ArrowDown" || event.key === "ArrowUp") && moveInSearch(current, event.key === "ArrowUp")) {
+        if ((event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter") && moveInSearch(current, event)) {
             event.preventDefault();
             return;
         }
@@ -966,6 +974,11 @@ interface Window {
         modality: () => modality,
         isStationary: event => stationaryMoves.has(event),
         refreshRing,
+        refitResult: active => {
+            if (!active.matches(resultLink)) return false;
+            settleFocus(active, 0, true);
+            return true;
+        },
         hideTip: () => hideTip(true),
         hasTextSelection,
         followEnd,

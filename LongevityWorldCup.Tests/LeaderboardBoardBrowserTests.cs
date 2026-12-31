@@ -190,7 +190,7 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         // Some keyboards report 229 without setting isComposing.
         await search.EvaluateAsync("""
             input => {
-                for (const key of ['ArrowDown', 'Escape'])
+                for (const key of ['ArrowDown', 'Enter', 'Escape'])
                     input.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode: 229, bubbles: true, cancelable: true }));
             }
             """);
@@ -217,6 +217,14 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         await page.Keyboard.PressAsync("ArrowUp");
         await Assertions.Expect(search).ToBeFocusedAsync();
         await Assertions.Expect(search).ToHaveCSSAsync("outline-style", "solid");
+
+        // Submit a selected query without opening an athlete.
+        await search.SelectTextAsync();
+        await search.PressAsync("Enter");
+        await Assertions.Expect(names.First).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+        await page.Keyboard.PressAsync("ArrowUp");
+        await Assertions.Expect(search).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(search).ToHaveValueAsync("");
     }

@@ -328,7 +328,9 @@ window.addEventListener('resize', () => {
     if (!active?.closest('table, [role="table"], .am-card, .am-lead, .lmx-discussion-video') ||
         active.closest('dialog, [role="dialog"]') || !active.matches(':focus-visible')) return;
     requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (document.activeElement === active) {
+        // Closing a phone keyboard can interrupt the scroll to a result.
+        // Finish revealing its score and rank along with the focused name.
+        if (document.activeElement === active && !window.LwcPointer?.refitResult?.(active)) {
             active.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
         }
     }));

@@ -192,7 +192,8 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await page.SetViewportSizeAsync(1440, 900);
         await NavigateAsync(page, Ordered + "#rank-1");
         await Loaded(page);
-        var name = Rows(page).Nth(13).Locator("a.athlete-name");
+        var result = Rows(page).Nth(13);
+        var name = result.Locator("a.athlete-name");
         await name.EvaluateAsync("a => a.scrollIntoView({ block: 'center', behavior: 'instant' })");
         await name.FocusAsync();
         await page.Keyboard.PressAsync("Tab");
@@ -204,6 +205,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
             await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
             await Assertions.Expect(name).ToBeFocusedAsync();
             await Assertions.Expect(name).ToBeInViewportAsync(new() { Ratio = 0.99f });
+            await Assertions.Expect(result).ToBeInViewportAsync(new() { Ratio = 0.99f });
             Assert.True(await name.EvaluateAsync<bool>("""
                 a => {
                     const { left, right, top, bottom } = a.getBoundingClientRect();
