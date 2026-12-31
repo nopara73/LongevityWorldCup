@@ -3079,6 +3079,14 @@ const eventsPageAssets = document.currentScript.dataset;
                     if (!target) return;
                     target.focus({ preventScroll: true });
                     target.scrollIntoView({ block: sharedDate ? 'start' : 'center', behavior: 'instant' });
+                    // On reload the browser can restore an old scroll offset after pageshow,
+                    // leaving the focused highlight off screen if the layout changed.
+                    if (document.readyState !== 'complete' && performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+                        window.addEventListener('pageshow', () => requestAnimationFrame(() => {
+                            if (current() && document.activeElement === target)
+                                target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+                        }), { once: true });
+                    }
                 });
             }
         } else {

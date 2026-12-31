@@ -222,6 +222,13 @@ public sealed class HighlightArticleBrowserTests(
         await Assertions.Expect(member).ToBeInViewportAsync();
         await Assertions.Expect(member).ToBeFocusedAsync();
 
+        // Let the feed land before the browser restores the old scroll position from 200% text.
+        await page.AddInitScriptAsync("document.addEventListener('DOMContentLoaded', () => new Image().src = '/late.svg')");
+        await page.RouteAsync("**/late.svg", async route =>
+        {
+            await page.WaitForFunctionAsync("() => document.activeElement?.id === 'linked-highlight'");
+            await route.FulfillAsync(new() { ContentType = "image/svg+xml", Body = "<svg xmlns='http://www.w3.org/2000/svg'/>" });
+        });
         await page.ReloadAsync();
         await Assertions.Expect(member).ToBeFocusedAsync();
         await Assertions.Expect(member).ToBeInViewportAsync();
