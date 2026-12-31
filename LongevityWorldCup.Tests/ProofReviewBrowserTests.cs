@@ -1212,9 +1212,13 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
                 const last = document.querySelector('.proof-page-card:last-child');
                 const top = last.offsetTop;
                 button.click();
-                return last.isConnected && last.offsetTop === top;
+                if (!last.isConnected || last.offsetTop !== top) return false;
+                const restore = document.querySelector('.proof-page-restore');
+                restore.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+                return button.isConnected && last.offsetTop === top;
             }
             """));
+        await remove.Nth(3).ClickAsync();
         await page.Locator(".proof-page-move").First.PressAsync("End");
         await remove.First.PressAsync("Enter");
         await page.Keyboard.DownAsync("Control");

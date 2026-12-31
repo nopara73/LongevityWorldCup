@@ -1838,8 +1838,8 @@ interface ProofSeat {
     at: number;
 }
 
-// A second press of the same quick gesture, a double click or Enter twice,
-// lands on the seat. It must neither remove the next page nor bring this one back.
+// Focus moves to Restore after removal. Guard the next keyboard activation
+// and the preview under a double click on Restore.
 const proofSeatSettle = 500;
 const proofUndoIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12"/></svg>';
 
@@ -2423,8 +2423,9 @@ class ProofReview {
         button.innerHTML = proofUndoIcon;
         const seat: ProofSeat = { tile, page: this.editPages.get(tile.source), element, button, at: performance.now() };
         button.addEventListener('keydown', preventRepeatedProofAction);
-        button.addEventListener('click', () => {
-            if (performance.now() - seat.at >= proofSeatSettle) this.restore(seat);
+        button.addEventListener('click', event => {
+            // A pointer must move away from the X to reach the centered arrow.
+            if (event.detail > 0 || performance.now() - seat.at >= proofSeatSettle) this.restore(seat);
         });
         // A press on the empty seat keeps focus on its way back.
         element.addEventListener('mousedown', event => {
