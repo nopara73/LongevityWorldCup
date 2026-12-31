@@ -262,8 +262,15 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
     }
 }
 
-/* Leave the ranking choices in reach on short phones. */
+/* Keep the ranking choices in reach on short phones. The shared layout
+   lets touch.ts keep the podium in place until a press ends. */
+body.home-page { --home-layout: regular; }
 @media (max-width: 640px) and (orientation: portrait) and (max-height: 829px) {
+    body.home-page { --home-layout: compact; }
+    @media (max-height: 709px) { body.home-page { --home-layout: short; } }
+}
+
+@container style(--home-layout: compact) or style(--home-layout: short) {
     body.home-page header[role="banner"] {
         padding-top: max(var(--lwc-space-2), env(safe-area-inset-top, 0px));
         padding-bottom: var(--lwc-space-2);

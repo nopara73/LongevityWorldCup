@@ -31,6 +31,19 @@ public sealed class PhoneViewportTapBrowserTests(PlaywrightBrowserFixture browse
             await AssertDockFollowsViewportAsync(target);
     }
 
+    [Theory]
+    [InlineData(".podium-item.first .podium-rank", 844, 780)]
+    [InlineData("label[for=view-pheno]", 844, 780)]
+    [InlineData("#athleteSearch", 780, 844)]
+    public async Task Homepage_KeepsThePressedTargetWhenThePodiumResizes(string selector, int from, int to)
+    {
+        await using var context = await PhoneAsync(from);
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await ExpectClickAcrossResizeAsync(page.Locator(selector), to);
+    }
+
     [Fact]
     public async Task BrowserControls_KeepTopEdgeOfButtonWhenPageSpacingAlsoGrows()
     {

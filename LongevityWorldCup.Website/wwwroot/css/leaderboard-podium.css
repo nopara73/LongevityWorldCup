@@ -568,7 +568,7 @@ html body main .podium .podium-item.first img.podium-portrait{
     }
 }
 
-@media (max-width: 640px) and (orientation: portrait) and (max-height: 829px) {
+@container style(--home-layout: compact) or style(--home-layout: short) {
     .homepage-main .podium-item.first .athlete-name,
     .homepage-main .podium-score .age-reduction { font-size: 1.125rem; }
     .homepage-main .podium-item .podium-score { min-height: 24px; }
@@ -585,12 +585,12 @@ html body main .podium .podium-item.first img.podium-portrait{
         .homepage-main .podium-item:is(.second, .third) .podium-item-lower { padding-block: .375rem; }
         .homepage-main .podium-score { display: flex; column-gap: var(--lwc-space-1); }
 
-        @media (max-height: 709px) {
+        @container style(--home-layout: short) {
             .homepage-main .podium .name-row .athlete-name { padding-block: .125rem; }
             .homepage-main .podium-item:is(.second, .third) .podium-item-lower { padding-block: var(--lwc-space-1); }
             @container podium (min-width: 300px) {
                 .homepage-main .podium-item:is(.second, .third) {
-                    --podium-portrait-size: clamp(48px, min(50cqi - 100px, 100svh - 37rem), 64px);
+                    --podium-portrait-size: clamp(48px, min(50cqi - 100px, var(--home-height, 100svh) - 37rem), 64px);
                     .podium-rank {
                         top: calc(var(--lwc-space-3) + var(--podium-portrait-size) - 11px);
                     }
