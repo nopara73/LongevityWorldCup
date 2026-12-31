@@ -1893,16 +1893,18 @@ function renderLeaderboardLoadError(tableBody, retry) {
 
     recovery.append(message, retryButton);
     const flags = getRuntimeElementById('flagLeaderboard');
-    if (getSelectedLeaderboardState().byFlag && flags) {
+    // A change to By Flag while loading is pending until the directory arrives.
+    // Keep Retry with the standings that are still visible.
+    if (flags && tableBody.closest('.leaderboard--flags')) {
         flags.querySelector('.leaderboard-recovery')?.remove();
         flags.querySelector('.flag-empty')?.remove();
-        flags.appendChild(recovery);
+        flags.prepend(recovery);
         return;
     }
     cell.appendChild(recovery);
     row.appendChild(cell);
     if (hasServerRenderedLeaderboardRows(tableBody)) {
-        tableBody.appendChild(row);
+        tableBody.prepend(row);
     } else {
         tableBody.replaceChildren(row);
     }
