@@ -419,6 +419,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             .find(element => element.matches(previewCells) && row.contains(element)) ?? null;
     }
     let touchRelease: Element | null = null;
+    let pressedOpenRow = false;
     table.addEventListener("pointerup", event => {
         // WebKit can label the click following a finger release as a mouse
         // click. Only match that release within its original rank or score.
@@ -432,7 +433,9 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     }, true);
     table.addEventListener("click", event => {
         const released = touchRelease;
+        const dismiss = pressedOpenRow;
         touchRelease = null;
+        pressedOpenRow = false;
         if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
             || !(event.target instanceof Element)) return;
         const input = event instanceof PointerEvent && event.pointerType
@@ -446,7 +449,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (!row?.contains(event.target) || (input === "mouse" && cell !== released)) return;
         event.preventDefault();
         event.stopPropagation();
-        showPeek(row, "touch");
+        if (!dismiss) showPeek(row, "touch");
     }, true);
     // Restoring focus after a profile or unfolding ranks should leave the
     // board readable. Normal Tab navigation still shows previews.
@@ -477,6 +480,9 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     });
     document.addEventListener("pointerdown", event => {
         touchRelease = null;
+        // The press dismisses the card. Tapping its rank or score again
+        // should leave it closed when the matching click arrives.
+        pressedOpenRow = event.pointerType === "touch" && openedByTouch && !!peekRow?.contains(event.target as Node);
         if (!peekRegion.contains(event.target as Node | null)) hidePeek();
     }, true);
     function refitTouchPeek(): void {

@@ -61,10 +61,12 @@ public sealed partial class LeaderboardFeelBrowserTests
             Assert.InRange(Math.Abs(edges.LabelCenterOffset), 0, 1);
             foreach (var y in new[] { edges.Top, edges.Bottom })
             {
-                await cell.TapAsync(new() { Position = new() { X = edges.X, Y = y }, Force = true });
+                var tap = new LocatorTapOptions { Position = new() { X = edges.X, Y = y }, Force = true };
+                await cell.TapAsync(tap);
                 await Assertions.Expect(preview).ToBeVisibleAsync();
                 await Assertions.Expect(preview).ToHaveAccessibleNameAsync($"{displayName} leaderboard preview");
-                await page.Keyboard.PressAsync("Escape");
+                if (y == edges.Top) await cell.TapAsync(tap);
+                else await page.Keyboard.PressAsync("Escape");
                 await Assertions.Expect(preview).ToBeHiddenAsync();
             }
         }
