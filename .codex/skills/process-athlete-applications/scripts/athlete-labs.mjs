@@ -11,8 +11,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const idPattern = /^[0-9a-f]{32}$/;
 // On an older deployment an unknown flag would start another copy of the website.
-const ssh = 'cd /var/www/LongevityWorldCup/publish && grep -aFq LabProcessorCommand LongevityWorldCup.Website.dll'
-  + ' && sudo -n -H -u www-data dotnet LongevityWorldCup.Website.dll --athlete-labs';
+const ssh = "sudo -n -H -u www-data sh -c 'cd /var/www/LongevityWorldCup/publish && grep -aFq LabProcessorCommand LongevityWorldCup.Website.dll && exec dotnet LongevityWorldCup.Website.dll --athlete-labs'";
 
 function request(input) {
   const payload = JSON.stringify(input);
