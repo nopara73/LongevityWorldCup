@@ -23,6 +23,7 @@ public sealed class PublicPostRateLimitingTests
         {
             ("home/subscribe", new { email }, "Enter a deliverable email address."),
             ("longevitymaxxing/signup", new { email = wrapped, displayName = "Test", timeZoneId = "UTC" }, "Valid email is required."),
+            ("longevitymaxxing/signup", new { email = "visitor@BwMyGa.com.", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required."),
             ("longevitymaxxing/resend", new { email = "test@YOPmail.com" }, "Valid email is required."),
             ("application/application", new { name = "Test", accountEmail = wrapped }, "Account email is invalid."),
             ("application/application", new { name = "Test", mediaContact = "mailto:test@MAILINATOR.com" }, "Media contact is invalid."),
@@ -46,7 +47,7 @@ public sealed class PublicPostRateLimitingTests
             "words.42@icloud.com", "alias@mozmail.com", "tag+signup@simplelogin.com",
             "maildrop.cc@domain.test", "visitor@notmaildrop.cc", "visitor@maildrop.cc.example.test",
             "visitor@private.mailinator.com", "visitor@bücher.example",
-            "visitor@discardmail.de", "visitor@spambog.de"
+            "visitor@discardmail.de", "visitor@spambog.de", "visitor@bwmyga.com.example.test"
         })
             Assert.Equal(address, LongevitymaxxingChallengeService.NormalizeEmail(address));
     }

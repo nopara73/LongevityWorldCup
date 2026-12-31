@@ -22,7 +22,9 @@ internal static class SubmissionEmail
         "guerrillamail.info", "guerrillamail.net", "guerrillamail.org",
         "guerrillamailblock.com", "pokemail.net", "sharklasers.com", "spam4.me",
         // Expiring inboxes at fex.plus
-        "mailto.plus", "fexpost.com", "fexbox.org", "mailbox.in.ua"
+        "mailto.plus", "fexpost.com", "fexbox.org", "mailbox.in.ua",
+        // Expiring inboxes at temp-mail.io
+        "bwmyga.com"
     };
 
     internal static string? Normalize(string? input)
