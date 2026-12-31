@@ -559,11 +559,12 @@ public sealed class HomepageLoadingBrowserTests(
     }
 
     [Theory]
-    [InlineData("/api/bitcoin/total-received")]
-    [InlineData("/api/bitcoin/btcusd")]
-    public async Task Podium_ShowsAthletesBeforePrizeData_ThenUpdatesAmountsWithoutReplacingCards(string slowPath)
+    [InlineData("/api/bitcoin/total-received", 1440, 100)]
+    [InlineData("/api/bitcoin/total-received", 390, 200)]
+    [InlineData("/api/bitcoin/btcusd", 1440, 100)]
+    public async Task Podium_ShowsAthletesBeforePrizeData_ThenUpdatesAmountsWithoutReplacingCards(string slowPath, int width, int textPercent)
     {
-        await using var context = await NewContextAsync(1440);
+        await using var context = await NewContextAsync(width);
         var releasePrize = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var prizeRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var totalRequests = 0;
@@ -590,6 +591,8 @@ public sealed class HomepageLoadingBrowserTests(
             });
         });
         var page = await context.NewPageAsync();
+        var firstPrize = page.Locator(".podium-item.first .podium-item-lower");
+        float pendingHeight;
         try
         {
             await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
@@ -597,8 +600,10 @@ public sealed class HomepageLoadingBrowserTests(
             await ExpectHomepageLoadedAsync(page);
             if (slowPath == "/api/bitcoin/btcusd")
                 await Assertions.Expect(page.Locator(".podium-item.first .btc-amount")).ToHaveTextAsync("(0.54000000 BTC)");
+            if (textPercent != 100) await page.SetRootFontSizeAsync(textPercent);
             await page.Locator(".podium-item.first .athlete-name").FocusAsync();
             await page.EvaluateAsync("window.originalPodiumCard = document.querySelector('.podium-item.first')");
+            pendingHeight = (await firstPrize.BoundingBoxAsync())!.Height;
         }
         finally
         {
@@ -609,7 +614,8 @@ public sealed class HomepageLoadingBrowserTests(
         await Assertions.Expect(page.Locator(".podium-item.first .btc-amount")).ToHaveTextAsync("(0.54000000 BTC)");
         await Assertions.Expect(page.Locator(".podium-item.second .prize-money")).ToHaveTextAsync("$11,250.00");
         await Assertions.Expect(page.Locator(".podium-item.third .prize-money")).ToHaveTextAsync("$6,750.00");
-        await Assertions.Expect(page.Locator(".podium-item.first .podium-item-lower")).ToHaveAccessibleDescriptionAsync("$27,000.00 (0.54000000 BTC)");
+        await Assertions.Expect(firstPrize).ToHaveAccessibleDescriptionAsync("$27,000.00 (0.54000000 BTC)");
+        Assert.InRange(Math.Abs((await firstPrize.BoundingBoxAsync())!.Height - pendingHeight), 0, 1);
         await Assertions.Expect(page.Locator(".podium-item.first .athlete-name")).ToBeFocusedAsync();
         Assert.True(await page.EvaluateAsync<bool>("window.originalPodiumCard === document.querySelector('.podium-item.first')"));
         Assert.Equal(1, totalRequests);
