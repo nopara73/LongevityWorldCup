@@ -2195,9 +2195,10 @@ public sealed class AestheticSystemBrowserTests(
     private static async Task AssertOrderingBoundaryAsync(
         IPage page, ResponsiveContainerCondition condition, bool results, double fontSize)
     {
-        Assert.Equal("max", condition.Bound);
+        // Both compact and wide boards use a grid, with native table layout in between.
+        Assert.Equal(results && condition.Value == 65 ? "min" : "max", condition.Bound);
         Assert.Equal("em", condition.Unit);
-        if (results) Assert.Equal(55, condition.Value);
+        if (results) Assert.Contains(condition.Value, new[] { 55d, 65d });
         else Assert.Contains(condition.Value, new[] { 10d, 18.75d, 32d });
         var threshold = condition.Value * fontSize;
         foreach (var delta in condition.BoundaryOffsets)
@@ -2228,7 +2229,8 @@ public sealed class AestheticSystemBrowserTests(
                     DeepStack = !results && condition.Value == 32,
                     IdentityStack = !results && condition.Value == 10 });
             Assert.Equal(width, diagnostics.ContainerWidth, 1);
-            Assert.True(diagnostics.IsCompact == (width <= threshold),
+            var expected = condition.Bound == "min" ? width >= threshold : width <= threshold;
+            Assert.True(diagnostics.IsCompact == expected,
                 $"Ordering {condition.Name} did not cross {condition.Value}em at {width}px.");
             Assert.True(diagnostics.HorizontalOverflow <= 1,
                 $"Ordering {condition.Name} overflowed by {diagnostics.HorizontalOverflow}px at {width}px.");
