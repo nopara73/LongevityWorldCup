@@ -138,6 +138,30 @@ public sealed class AthleteBrowseMotionBrowserTests(
         Assert.Equal(top, await link.EvaluateAsync<double>("e => e.getBoundingClientRect().top"), 1.0);
     }
 
+    [Theory]
+    [InlineData("/leaderboard", "#rank-37")]
+    [InlineData("/leaderboard?group=flags", "#flag-team-sweden")]
+    public async Task SharedStandings_BackFromAnAthleteKeepsTheVisibleLinkInPlace(string path, string fragment)
+    {
+        await using var context = await NewContextAsync(390, 844, dark: false, reducedMotion: true);
+        var page = await context.NewPageAsync();
+        await NavigateToLeaderboardAsync(page, path + fragment);
+        var target = page.Locator(fragment);
+        var link = target.Locator("a.athlete-name, a.flag-athlete-link").First;
+        await link.EvaluateAsync("link => link.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        var top = await link.EvaluateAsync<double>("link => link.getBoundingClientRect().top");
+        await link.TapAsync();
+        await WaitForProfileAsync(page);
+
+        // WebKit can follow the fragment in the locked background on Back.
+        await target.EvaluateAsync("row => row.scrollIntoView({ block: 'start', behavior: 'instant' })");
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+        await Assertions.Expect(link).ToBeFocusedAsync();
+        Assert.EndsWith(fragment, page.Url);
+        Assert.Equal(top, await link.EvaluateAsync<double>("link => link.getBoundingClientRect().top"), 1.0);
+    }
+
     [Fact]
     public async Task ClosingAfterRotation_KeepsTheOriginalNameInView()
     {

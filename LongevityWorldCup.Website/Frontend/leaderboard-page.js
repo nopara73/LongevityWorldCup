@@ -1107,8 +1107,21 @@ function normalizeLeaderboardUrl() {
 }
 
 
+function landOnSharedRank() {
+    const signal = window.lwcInitialJump;
+    syncLeaderboardRankTarget({ scroll: !signal?.aborted });
+    if (!signal || !currentRankRow) return;
+    // A rotation can rewrap hundreds of names. Follow this rank as the
+    // dock and rows settle until the reader scrolls or navigates.
+    window.addEventListener('resize', () => {
+        document.addEventListener('lwc:standings-layout', () => {
+            syncLeaderboardRankTarget({ scroll: true, refit: true });
+        }, { signal });
+    }, { once: true, signal });
+}
+
 let currentRankRow = null;
-function syncLeaderboardRankTarget({ scroll = false } = {}) {
+function syncLeaderboardRankTarget({ scroll = false, refit = false } = {}) {
     const hash = window.location.hash;
     const fragment = /^#rank-[1-9]\d*$/.test(hash);
     // A late pageshow can reconcile the controls just after a quick close.
@@ -1142,7 +1155,7 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
     const contextHeight = previous && !(held && previous.classList.contains('lb-own'))
         ? Math.min((slot ?? box.top) - previous.getBoundingClientRect().top, roomAbove) : 0;
     const margin = toolsHeight + headHeight + contextHeight + held;
-    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    const behavior = refit || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
     if (slot != null) {
         window.scrollTo({ top: window.scrollY + slot - sitePadding - margin, behavior });
         return;
@@ -1708,7 +1721,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     const traversal = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
                     if (traversal && history.state?.flagReturn?.url === location.href) restoreFlagLink();
                     else if (!window.lwcInitialJump?.aborted) revealFlagTeam();
-                    if (!traversal) syncLeaderboardRankTarget({ scroll: !window.lwcInitialJump?.aborted });
+                    if (!traversal) landOnSharedRank();
                 }
             }
             setLeaderboardStatus('Leaderboard loaded.');
@@ -3577,6 +3590,12 @@ function closeModal(options) {
         clearTimeout(modal._closeTimer);
     }
     modal._closeTimer = finishAfterTransition(modal, 'opacity', finishClose);
+
+    // Back can follow a rank or team fragment inside the fixed body.
+    // Restore the reading position before checking the return link.
+    if (/^#(?:rank-|flag-team-)/.test(location.hash) && document.body.scrollTop !== savedBodyScroll) {
+        document.body.scrollTo({ top: savedBodyScroll, behavior: 'instant' });
+    }
 
     // Read the locked board after the fade has resolved styles. The row and
     // transition then share one layout pass, even on a cold profile visit.
