@@ -319,6 +319,9 @@ public sealed partial class HighlightsTimelineBrowserTests
         await Assertions.Expect(page.Locator("#events-root")).ToHaveAttributeAsync("aria-busy", "false");
         await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("Events loaded.");
         await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveAttributeAsync("role", "status");
+        var firstAthlete = page.Locator("tr.main-row[data-event-id='oct-a'] .avatar-link");
+        await Assertions.Expect(firstAthlete).ToBeFocusedAsync();
+        await Assertions.Expect(firstAthlete).ToBeInViewportAsync();
         await page.Locator(".event-board-page .back-button").ClickAsync();
         // History restoration can reuse a ready document without a new DOMContentLoaded.
         await Assertions.Expect(page).ToHaveURLAsync(new Uri(App.BaseAddress, "ruleset").ToString(), new() { Timeout = 30000 });

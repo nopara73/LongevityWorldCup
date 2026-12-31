@@ -350,6 +350,12 @@ function retryHomepageSections(event) {
     const stop = new AbortController();
     const keepPosition = () => {
         if (stop.signal.aborted) return;
+        // A keyboard retry can already have reached its next target when the other section settles.
+        const focused = section.querySelector(':focus-visible:not([aria-busy="true"])');
+        if (focused) {
+            focused.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+            return;
+        }
         const delta = section.getBoundingClientRect().top - top;
         if (Math.abs(delta) >= 1) window.scrollBy({ top: delta, behavior: 'instant' });
     };

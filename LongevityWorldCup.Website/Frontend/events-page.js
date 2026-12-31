@@ -21,6 +21,18 @@ const eventsPageAssets = document.currentScript.dataset;
         `).join("");
     }
 
+    // Loading rows replace Retry. Keep focus in the feed until a result
+    // arrives or the reader moves elsewhere, without adding a tab stop.
+    function focusFeedItem(target, keepPosition = false) {
+        if (!target) return;
+        if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) {
+            target.tabIndex = -1;
+            target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+        }
+        target.focus({ preventScroll: true });
+        if (!keepPosition) target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    }
+
     function setEventsLoadingState(root, preserveExistingRows=false){
         if (root) root.setAttribute('aria-busy', 'true');
         const status = root.querySelector('#eventsStatus');
@@ -32,6 +44,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const tbody = root.querySelector('table tbody');
         if (!tbody) return;
         if (preserveExistingRows && tbody.querySelector('tr.main-row')) return;
+        if (tbody.querySelector('.events-retry-button:focus-visible')) focusFeedItem(root, true);
         if (tbody.closest('.event-board-page')) window.highlightsCalendar?.showLoading();
         if (!root.closest('#events-embed-root')) rowObserver?.disconnect();
         resetFeedMore(tbody.closest('table'));
@@ -52,6 +65,11 @@ const eventsPageAssets = document.currentScript.dataset;
         }
         const status = root.querySelector('#eventsStatus');
         if (status) status.textContent = message;
+        if (document.activeElement === root) {
+            const row = root.querySelector('tr.main-row, .events-empty-row');
+            focusFeedItem(row?.querySelector('a[href]:not([tabindex="-1"]), button:not([disabled])')
+                ?? row ?? root.querySelector('.events-retry-button'));
+        }
     }
 
     function renderEventsLoadError(root, retry){
@@ -3639,11 +3657,11 @@ const eventsPageAssets = document.currentScript.dataset;
             if (live) return;
             delete loadRoot._chapterSnapshot;
             loadRoot.style.removeProperty('min-height');
+            renderEventsLoadError(loadRoot, options?.story?.retry ?? options?.retry ?? (() => scoped(() =>
+                window.loadEventsTable(maxRows, showViewAll, athleteId, linkNames, options))));
             clearEventsLoadingState(loadRoot, 'Events could not load.');
             const status = loadRoot.querySelector('#eventsStatus');
             if (status) status.setAttribute('role', 'alert');
-            renderEventsLoadError(loadRoot, options?.story?.retry ?? options?.retry ?? (() => scoped(() =>
-                window.loadEventsTable(maxRows, showViewAll, athleteId, linkNames, options))));
         }));
     };
 
