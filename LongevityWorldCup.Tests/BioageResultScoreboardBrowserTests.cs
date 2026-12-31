@@ -145,18 +145,21 @@ public sealed partial class BioageResultScoreboardBrowserTests(
         await context.AddInitScriptAsync("""
             window.__rankGate = new Promise(resolve => window.__releaseRank = resolve);
             window.getSharedAthletes = () => window.__rankGate.then(() => fetch('/api/data/athletes').then(response => response.json()));
+            // Chromium can ignore an opposing wheel gesture until the smooth scroll ends,
+            // even when two consecutive frames report the same rounded position.
+            document.addEventListener('scrollend', () => {
+                if (document.querySelector('[data-bioage-result-rank][aria-busy="true"]')
+                    && scrollY + innerHeight >= document.scrollingElement.scrollHeight - 1)
+                    window.__rankScrollComplete = true;
+            });
             """);
         var page = await context.NewPageAsync();
         await CalculateAsync(page, "/pheno-age");
         await WaitForManagedActionStacksSettledAsync(page);
-        await page.WaitForFunctionAsync("() => { const age = document.querySelector('#animatedAge').getBoundingClientRect(); return age.top >= 0 && age.bottom <= innerHeight; }");
-        // The age can enter the viewport mid-animation on a compact desktop sheet.
-        // Wait for the initial scroll to finish before simulating the reader.
         await page.WaitForFunctionAsync("""
-            async () => {
-                const y = scrollY;
-                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                return y > 20 && scrollY === y;
+            () => {
+                const age = document.querySelector('#animatedAge').getBoundingClientRect();
+                return window.__rankScrollComplete && age.top >= 0 && age.bottom <= innerHeight;
             }
             """);
         var initialY = await page.EvaluateAsync<double>("scrollY");
