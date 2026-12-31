@@ -416,6 +416,13 @@ type View = {
     credit?: { path: string; offset: number; focusVisible: boolean };
 };
 
+// Reading controls can change faster than WebKit allows URL replacements.
+// Copy the latest selection into the reader's entry when actually navigating.
+function mediaState() {
+    const entry = window.navigation?.currentEntry?.getState() as { mediaPage?: unknown } | undefined;
+    return entry?.mediaPage ? { ...history.state, mediaPage: entry.mediaPage } : history.state;
+}
+
 // One history entry per layer. Moving between stories stays on that layer,
 // so a trip to a panel guest's profile and Back restores the very same story.
 function viewer(parent: HTMLElement, stories: Story[], profile?: {
@@ -585,7 +592,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
     }
     function navigate(view: View, replace = false) {
         const story = view.url && pool.find(s => s.url === view.url);
-        const snapshot = { ...history.state, mediaView: story ? { ...view, storyId: story.id } : view };
+        const snapshot = { ...mediaState(), mediaView: story ? { ...view, storyId: story.id } : view };
         const href = !person && story && story.id ? link(story) : location.href;
         if (replace) history.replaceState(snapshot, '', href);
         else history.pushState(snapshot, '', href);
@@ -623,7 +630,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
         if (closing) return;
         closing = { focusVisible };
         if (state?.direct) {
-            history.replaceState({ ...history.state, mediaView: undefined }, '', '/stories');
+            history.replaceState({ ...mediaState(), mediaView: undefined }, '', '/stories');
             render();
             return;
         }
@@ -639,7 +646,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             if (!link || !followsProfile(event)) return;
             const offset = link.getBoundingClientRect().top - storyScroller().getBoundingClientRect().top;
             const credit = { path: link.pathname, offset, focusVisible: link.matches(':focus-visible') };
-            history.replaceState({ ...history.state, mediaView: { ...state, credit } }, '');
+            history.replaceState({ ...mediaState(), mediaView: { ...state, credit } }, '');
             rememberProfile(link);
             return;
         }
@@ -652,7 +659,7 @@ function viewer(parent: HTMLElement, stories: Story[], profile?: {
             navigate({owner, filter: filter as Filter, scroll: 0}, true);
         } else if (row !== undefined) {
             const current = { ...state, scroll: select(dialog,'.am-items').scrollTop };
-            history.replaceState({ ...history.state, mediaView: current }, '');
+            history.replaceState({ ...mediaState(), mediaView: current }, '');
             navigate({ ...current, url: list[Number(row)]!.url });
         }
     });
@@ -815,9 +822,14 @@ function browse(root: HTMLElement, stories: Story[]) {
     field.disabled = false;
     directory.hidden = false;
     root.addEventListener('error', onImageError, true);
-    const save = () => history.replaceState({ ...history.state, mediaPage: {
-        section, filter, collection, recent, language, limit, featured, search: field.value, expanded: !refine.hidden
-    } }, '');
+    function save() {
+        const mediaPage = {
+            section, filter, collection, recent, language, limit, featured, search: field.value, expanded: !refine.hidden
+        };
+        const entry = window.navigation?.currentEntry;
+        if (entry) window.navigation.updateCurrentEntry({ state: { ...entry.getState() as object, mediaPage } });
+        else history.replaceState({ ...history.state, mediaPage }, '');
+    }
     function publicationDate(s: Story) {
         return s.date ? `<time datetime="${escape(s.date)}">${dateLabel.format(new Date(s.date))}</time>` : '';
     }
@@ -963,7 +975,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         save();
     }
     function restore() {
-        const page = history.state?.mediaPage;
+        const page = mediaState()?.mediaPage;
         const direct = location.hash.startsWith('#story/');
         const target = direct ? page?.section || '' : location.hash;
         const saved = page?.section === target ? page : undefined;
@@ -1016,7 +1028,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         if (!via || history.state.mediaView) return;
         const link = selection.querySelector<HTMLAnchorElement>('a[href^="/athlete/"]');
         if (!link || link.pathname !== via.path) return;
-        history.replaceState({ ...history.state, storyVia: undefined }, '');
+        history.replaceState({ ...mediaState(), storyVia: undefined }, '');
         link.focus({ preventScroll: true, focusVisible: via.focusVisible });
     }
     restore();
@@ -1027,7 +1039,7 @@ function browse(root: HTMLElement, stories: Story[]) {
         const profile = event.target.closest<HTMLAnchorElement>('a[href^="/athlete/"]');
         if (!profile) return;
         const storyVia = { path: profile.pathname, focusVisible: profile.matches(':focus-visible') };
-        history.replaceState({ ...history.state, storyVia }, '');
+        history.replaceState({ ...mediaState(), storyVia }, '');
         rememberProfile(profile);
     });
     root.addEventListener('click', e => {
