@@ -10,6 +10,16 @@ main[data-leaderboard-page="full"] #athleteLeaderboard{
 #leaderboardBackAction{ margin-top:var(--lwc-space-5); }
 #leaderboardBackAction > .back-button{ margin:0 auto; width:min(100%, 11rem); }
 
+@media screen {
+    /* The small arrow above Rank returns to the start of this selection. */
+    #athleteLeaderboard > table > thead th[data-order-key="rank"] [data-lwc-tip] .order-indicator:empty {
+        display:block; position:absolute; left:50%; top:max(4px, calc(50% - .65em - 7px));
+        margin:0; box-sizing:border-box; width:8px; height:8px; color:inherit;
+        border-top:2px solid currentColor; border-left:2px solid currentColor;
+        translate:-50% -50%; rotate:45deg;
+    }
+}
+
 /* Column heads condense once they stick under the site header. */
 main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th{
     transition-property:height, padding, font-size, letter-spacing, background-color, box-shadow;

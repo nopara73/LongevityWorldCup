@@ -267,10 +267,12 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await page.WaitForFunctionAsync("() => document.querySelector('#athleteLeaderboard').dataset.headStuck === 'true'");
         await WaitForHeadingMotionAsync(page);
         Assert.InRange(Math.Abs(await page.EvaluateAsync<double>(rowDocumentTop) - before), 0, 0.5);
-        await page.EvaluateAsync("scrollTo(0, 0)");
+        var rank = page.GetByRole(AriaRole.Button, new() { Name = "Rank, back to first result", Exact = true });
+        await rank.ClickAsync();
         await page.WaitForFunctionAsync("() => document.querySelector('#athleteLeaderboard').dataset.headStuck === 'false'");
         await WaitForHeadingMotionAsync(page);
         Assert.InRange(Math.Abs(await page.EvaluateAsync<double>(rowDocumentTop) - before), 0, 0.5);
+        await Assertions.Expect(page.Locator(Rows).First.Locator(".athlete-name")).ToBeInViewportAsync(new() { Ratio = 1 });
     }
 
     private static Task WaitForHeadingMotionAsync(IPage page) => WaitForFiniteAnimationsAsync(

@@ -325,6 +325,7 @@
             commit({ ...current, then: null });
         });
         document.addEventListener('click', event => {
+            if (event.defaultPrevented) return;
             const header = event.target.closest('.leaderboard-column-order')?.closest('th[data-order-key]');
             if (!header) return;
             const key = header.dataset.orderKey;

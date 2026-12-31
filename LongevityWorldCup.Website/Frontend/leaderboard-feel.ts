@@ -34,6 +34,16 @@ function initializeLeaderboardFeel(): void {
         return parseFloat(getComputedStyle(root).getPropertyValue("--site-sticky-height")) || 52;
     }
 
+    // In official order, the pinned rank heading can take the reader
+    // back to the first match without resetting any controls.
+    const rankButton = head.querySelector<HTMLButtonElement>('th[data-order-key="rank"] button');
+    const rankLabel = rankButton?.getAttribute("aria-label");
+    rankButton?.addEventListener("click", event => {
+        if (event.defaultPrevented || board.dataset["headStuck"] !== "true" || board.classList.contains("leaderboard--ordered")) return;
+        event.preventDefault();
+        window.scrollBy({ top: Math.floor(table.getBoundingClientRect().top - stickyTop()), behavior: "instant" });
+    });
+
     // Condense the column headings only while they are pinned.
     let headFrame = 0;
 
@@ -48,6 +58,13 @@ function initializeLeaderboardFeel(): void {
             // is a block and must grow when the score wraps onto a second line.
             head.style.height = stuck && getComputedStyle(head).display === "table-header-group" ? `${headHeight}px` : "";
             board!.dataset["headStuck"] = String(stuck);
+        }
+        if (rankButton && rankLabel) {
+            const jump = stuck && !board!.classList.contains("leaderboard--ordered");
+            if (jump && !rankButton.dataset.lwcTip) rankButton.dataset.lwcTip = "Back to first result";
+            if (!jump && rankButton.dataset.lwcTip) delete rankButton.dataset.lwcTip;
+            const label = jump ? "Rank, back to first result" : rankLabel;
+            if (rankButton.getAttribute("aria-label") !== label) rankButton.setAttribute("aria-label", label);
         }
     }
 
