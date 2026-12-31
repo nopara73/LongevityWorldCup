@@ -38,35 +38,35 @@ public static partial class PublicProfileHtmlRenderer
         // Populate the same inert fragments the client activates. Unavailable
         // facts remain templates, rather than contradictory CSS-hidden text.
         html = RestoreInactiveContent(html);
-        var fields = new ProfileFields();
         var row = athlete.Row;
         var stats = athlete.Stats;
-        html = html.Replace("id=\"detailsModal\" class=\"modal\"", "id=\"detailsModal\" class=\"modal\" style=\"display: block;\"", StringComparison.Ordinal);
-        html = html.Replace("<div class=\"modal-content\">", $"<div class=\"modal-content\" data-server-rendered-profile=\"{Encode(row.RouteSlug)}\" data-athlete-slug=\"{Encode(row.RouteSlug)}\">", StringComparison.Ordinal);
+        var fields = new ProfileFields(html);
+        fields.Replace("id=\"detailsModal\" class=\"modal\"", "id=\"detailsModal\" class=\"modal\" style=\"display: block;\"");
+        fields.Replace("<div class=\"modal-content\">", $"<div class=\"modal-content\" data-server-rendered-profile=\"{Encode(row.RouteSlug)}\" data-athlete-slug=\"{Encode(row.RouteSlug)}\">");
         fields.Set("athleteName", Encode(row.DisplayName));
         fields.Set("stickyAthleteName", Encode(row.DisplayName));
         var why = athlete.Source["Why"]?.GetValue<string>() ?? "";
         fields.Set("athleteBio", Encode(why));
         var trimmedWhy = why.TrimStart();
         if (trimmedWhy.Length == 0)
-            html = html.Replace("id=\"athleteBio\"", "id=\"athleteBio\" hidden", StringComparison.Ordinal);
+            fields.Replace("id=\"athleteBio\"", "id=\"athleteBio\" hidden");
         if (trimmedWhy.Length > 0 && "\"'“‘„«‹「『".Contains(trimmedWhy[0]))
-            html = html.Replace("id=\"athleteBio\"", "id=\"athleteBio\" data-leading-quote", StringComparison.Ordinal);
-        html = html.Replace("id=\"shareAthleteProfile\" type=\"button\"", "id=\"shareAthleteProfile\" type=\"button\" disabled", StringComparison.Ordinal);
-        html = PopulateLink(html, "personalLink", athlete.Source["PersonalLink"]?.GetValue<string>());
-        html = PopulateLink(html, "mediaContact", row.MediaContact);
+            fields.Replace("id=\"athleteBio\"", "id=\"athleteBio\" data-leading-quote");
+        fields.Replace("id=\"shareAthleteProfile\" type=\"button\"", "id=\"shareAthleteProfile\" type=\"button\" disabled");
+        PopulateLink(fields, "personalLink", athlete.Source["PersonalLink"]?.GetValue<string>());
+        PopulateLink(fields, "mediaContact", row.MediaContact);
         var profilePic = row.LeaderboardThumbnailUrl ?? "";
-        html = Regex.Replace(html, "(<img id=\"modalProfilePic\"\\s+src=\")[^\"]*(\"\\s+alt=\")[^\"]*", match =>
-            match.Groups[1].Value + Encode(profilePic) + match.Groups[2].Value + Encode(row.DisplayName + " Profile Picture"));
+        foreach (Match match in Regex.Matches(html, "(<img id=\"modalProfilePic\"\\s+src=\")[^\"]*(\"\\s+alt=\")[^\"]*"))
+            fields.Replace(match, match.Groups[1].Value + Encode(profilePic) + match.Groups[2].Value + Encode(row.DisplayName + " Profile Picture"));
         var ruling = athlete.Source["Disqualification"];
         if (athlete.IsPro && ruling is null)
         {
-            html = html.Replace("class=\"athlete-profile\" id=\"athlete-profile\"", "class=\"athlete-profile is-pro\" id=\"athlete-profile\"", StringComparison.Ordinal);
-            html = html.Replace("class=\"modal-sticky-header\"", "class=\"modal-sticky-header is-pro\"", StringComparison.Ordinal);
+            fields.Replace("class=\"athlete-profile\" id=\"athlete-profile\"", "class=\"athlete-profile is-pro\" id=\"athlete-profile\"");
+            fields.Replace("class=\"modal-sticky-header\"", "class=\"modal-sticky-header is-pro\"");
             foreach (var id in new[] { "profileProBadge", "stickyProBadge" })
             {
                 fields.Set(id, "PRO");
-                html = html.Replace($"id=\"{id}\"", $"id=\"{id}\" aria-label=\"Pro track\" title=\"Professional longevity athlete\"", StringComparison.Ordinal);
+                fields.Replace($"id=\"{id}\"", $"id=\"{id}\" aria-label=\"Pro track\" title=\"Professional longevity athlete\"");
             }
         }
 
@@ -79,11 +79,11 @@ public static partial class PublicProfileHtmlRenderer
                 fields.Set("athleteName", name);
                 fields.Set("stickyAthleteName", name);
             }
-            html = html.Replace("id=\"athleteRuling\" hidden", "id=\"athleteRuling\"", StringComparison.Ordinal)
-                .Replace(" data-ruling-link", $" data-ruling-link href=\"{Encode(ruling["Ruling"]!.GetValue<string>())}\"", StringComparison.Ordinal)
-                .Replace("class=\"ruling-evidence\"", $"class=\"ruling-evidence\" href=\"{Encode(ruling["Evidence"]!.GetValue<string>())}\"", StringComparison.Ordinal)
-                .Replace("id=\"athleteRankContainer\"", "id=\"athleteRankContainer\" hidden", StringComparison.Ordinal)
-                .Replace("<strong>Chronological age</strong>", "<strong>Age at last test</strong>", StringComparison.Ordinal);
+            fields.Replace("id=\"athleteRuling\" hidden", "id=\"athleteRuling\"");
+            fields.Replace(" data-ruling-link", $" data-ruling-link href=\"{Encode(ruling["Ruling"]!.GetValue<string>())}\"");
+            fields.Replace("class=\"ruling-evidence\"", $"class=\"ruling-evidence\" href=\"{Encode(ruling["Evidence"]!.GetValue<string>())}\"");
+            fields.Replace("id=\"athleteRankContainer\"", "id=\"athleteRankContainer\" hidden");
+            fields.Replace("<strong>Chronological age</strong>", "<strong>Age at last test</strong>");
             fields.Set("athleteDivision", Encode(row.Division));
             fields.Show("athleteGenerationContainer");
             fields.Set("athleteGeneration", LeagueLink(row.Generation));
@@ -93,14 +93,16 @@ public static partial class PublicProfileHtmlRenderer
         else
         {
             ranks = snapshot.ProfileRanksFor(row.Slug);
-            html = PopulateStandings(html, fields, snapshot, row, ranks);
+            PopulateStandings(fields, snapshot, row, ranks);
         }
 
         var completedAge = stats.DobUtc is DateTime dob ? today.Year - dob.Year - (today.Date < dob.AddYears(today.Year - dob.Year) ? 1 : 0) : 0;
-        return PopulateStats(html, fields, ranks, athlete, completedAge);
+        PopulateStats(fields, ranks, athlete, completedAge);
+        PopulateAgeLanes(html, fields, stats);
+        return DeferHiddenContent(fields.Apply());
     }
 
-    private static string PopulateStandings(string html, ProfileFields fields, PublicLeaderboardSnapshot snapshot,
+    private static void PopulateStandings(ProfileFields fields, PublicLeaderboardSnapshot snapshot,
         LeaderboardSnapshotRow row, ProfileRanks ranks)
     {
         if (BetterStanding(snapshot, row) is not { } best)
@@ -110,12 +112,12 @@ public static partial class PublicProfileHtmlRenderer
             fields.Set("athleteRankings",
                 RankingLink("ultimate", "Ultimate League", row.Rank, "/leaderboard") +
                 RankingLink(best.View == "improvement" ? "pheno-improvement" : best.View, best.Label, best.Rank, $"/league/{best.View}"));
-            html = html.Replace("id=\"athleteRankings\" aria-label=\"Competition rankings\" hidden", "id=\"athleteRankings\" aria-label=\"Competition rankings\"", StringComparison.Ordinal);
+            fields.Replace("id=\"athleteRankings\" aria-label=\"Competition rankings\" hidden", "id=\"athleteRankings\" aria-label=\"Competition rankings\"");
         }
 
         // The best-rank badge and personalized/chart sections are populated by
         // the existing client. Do not publish a provisional or guessed best rank.
-        html = html.Replace("id=\"athleteRankContainer\"", "id=\"athleteRankContainer\" data-profile-pending hidden", StringComparison.Ordinal);
+        fields.Replace("id=\"athleteRankContainer\"", "id=\"athleteRankContainer\" data-profile-pending hidden");
         fields.Set("athleteDivision", LeagueStanding(row.Division, ranks.Division));
         if (!string.IsNullOrWhiteSpace(row.Generation))
         {
@@ -123,10 +125,9 @@ public static partial class PublicProfileHtmlRenderer
             fields.Set("athleteGeneration", LeagueStanding(row.Generation, ranks.Generation));
         }
         fields.Set("athleteFlag", ranks.Flag is { } flag ? Standing(flag.Rank, FlagLink(flag.Route)) : "");
-        return html;
     }
 
-    private static string PopulateStats(string html, ProfileFields fields, ProfileRanks? ranks, PublicAthlete athlete, int completedAge)
+    private static void PopulateStats(ProfileFields fields, ProfileRanks? ranks, PublicAthlete athlete, int completedAge)
     {
         var stats = athlete.Stats;
         fields.Set("chronologicalAge", completedAge.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -134,7 +135,7 @@ public static partial class PublicProfileHtmlRenderer
         fields.Set("ageReduction", SignedProfile(stats.AgeReduction));
         fields.Set("ageReductionPercent", PublicHtmlFormat.Fixed(stats.PhenoRankResult?.AgeReductionPercent));
         if (stats.PhenoPaceOfAging is not double phenoPace || !double.IsFinite(phenoPace))
-            html = html.Replace("id=\"ageReductionShare\"", "id=\"ageReductionShare\" hidden", StringComparison.Ordinal);
+            fields.Replace("id=\"ageReductionShare\"", "id=\"ageReductionShare\" hidden");
         fields.Set("ageReductionAccelerationLabel", stats.AgeReduction < 0 ? "Pheno Age reduction" : "Pheno Age acceleration");
         if (stats.LowestPhenoAge is double phenoAge && double.IsFinite(phenoAge))
             fields.Show("lowestPhenoAgeContainer");
@@ -156,7 +157,7 @@ public static partial class PublicProfileHtmlRenderer
             fields.Set("bortzAgeReduction", SignedProfile(stats.BortzAgeReduction));
             fields.Set("bortzAgeReductionPercent", PublicHtmlFormat.Fixed(stats.BortzRankResult?.AgeReductionPercent));
             if (stats.BortzPaceOfAging is not double bortzPace || !double.IsFinite(bortzPace))
-                html = html.Replace("id=\"bortzAgeReductionShare\"", "id=\"bortzAgeReductionShare\" hidden", StringComparison.Ordinal);
+                fields.Replace("id=\"bortzAgeReductionShare\"", "id=\"bortzAgeReductionShare\" hidden");
             fields.Set("bortzAgeReductionAccelerationLabel", stats.BortzAgeReduction < 0 ? "Bortz Age reduction" : "Bortz Age acceleration");
         }
         PopulatePace(fields, "bortzPaceOfAging", stats.BortzPaceOfAging, ranks?.BortzPace);
@@ -167,11 +168,10 @@ public static partial class PublicProfileHtmlRenderer
             fields.Set("crowdAge", PublicHtmlFormat.Fixed(crowdAge, 0));
             fields.Set("crowdCount", stats.CrowdCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
-        return DeferHiddenContent(fields.Apply(PopulateAgeLanes(html, stats)));
     }
 
     // The same scale the client draws: every lane runs from birth to the oldest age shown.
-    private static string PopulateAgeLanes(string html, PhenoStatsCalculator.Result stats)
+    private static void PopulateAgeLanes(string html, ProfileFields fields, PhenoStatsCalculator.Result stats)
     {
         var ages = new List<double> { 1 };
         var board = "";
@@ -197,10 +197,11 @@ public static partial class PublicProfileHtmlRenderer
             ages.AddRange([low, from, to]);
             var lane = $"<td class=\"age-lane\" aria-hidden=\"true\"{(from > to ? " data-older" : "")} style=\"--age-low:{PublicHtmlFormat.Fixed(low, 3)};--age-from:{PublicHtmlFormat.Fixed(from, 3)};--age-to:{PublicHtmlFormat.Fixed(to, 3)}\">" +
                 string.Concat(new[] { "reduction", "chronological", "crowd", "guess", "biological" }.Select(mark => $"<span class=\"age-lane-{mark}\"></span>"));
-            html = Regex.Replace(html, $"(id=\"{row}\"[^>]*>.*?)<td class=\"age-lane\"[^>]*>", match => match.Groups[1].Value + lane, RegexOptions.Singleline);
+            foreach (Match match in Regex.Matches(html, $"id=\"{row}\"[^>]*>.*?(?<lane><td class=\"age-lane\"[^>]*>)", RegexOptions.Singleline))
+                fields.Replace(match.Groups["lane"], lane);
         }
-        return html.Replace("<tbody class=\"athlete-age-board\"",
-            $"<tbody class=\"athlete-age-board\" style=\"--age-max:{PublicHtmlFormat.Fixed(ages.Max(), 3)}{board}\"", StringComparison.Ordinal);
+        fields.Replace("<tbody class=\"athlete-age-board\"",
+            $"<tbody class=\"athlete-age-board\" style=\"--age-max:{PublicHtmlFormat.Fixed(ages.Max(), 3)}{board}\"");
     }
 
     private static string RestoreInactiveContent(string html) => Regex.Replace(html,
@@ -243,35 +244,50 @@ public static partial class PublicProfileHtmlRenderer
 
     // Fill the profile in document order. Each edit refers to the original
     // template, so athlete text can never become a later replacement target.
-    private sealed class ProfileFields
+    private sealed class ProfileFields(string html)
     {
+        private readonly List<(int Index, int Length, string Content)> _edits = [];
         private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
         private readonly HashSet<string> _shown = new(StringComparer.Ordinal);
 
         public void Set(string id, string content) => _values[id] = content;
         public void Show(string id) => _shown.Add(id);
 
-        public string Apply(string html)
+        public void Replace(string marker, string content)
         {
-            var result = new StringBuilder(html.Length);
-            var offset = 0;
+            var index = html.IndexOf(marker, StringComparison.Ordinal);
+            while (index >= 0)
+            {
+                _edits.Add((index, marker.Length, content));
+                index = html.IndexOf(marker, index + marker.Length, StringComparison.Ordinal);
+            }
+        }
+
+        public void Replace(Capture part, string content) => _edits.Add((part.Index, part.Length, content));
+
+        public string Apply()
+        {
             foreach (Match attribute in TemplateId().Matches(html))
             {
-                if (attribute.Index < offset) continue;
                 var id = attribute.Groups["id"].Value;
                 if (_shown.Contains(id) && attribute.Groups["hidden"] is { Success: true } hidden)
-                {
-                    result.Append(html, offset, hidden.Index - offset);
-                    offset = hidden.Index + hidden.Length;
-                }
+                    Replace(hidden, "");
 
                 if (!_values.TryGetValue(id, out var content)) continue;
                 var opening = html.LastIndexOf('<', attribute.Index);
                 if (opening < 0) continue;
                 var body = TemplateElement().Match(html, opening).Groups["body"];
-                if (!body.Success || body.Index < offset) continue;
-                result.Append(html, offset, body.Index - offset).Append(content);
-                offset = body.Index + body.Length;
+                if (body.Success) Replace(body, content);
+            }
+
+            _edits.Sort(static (left, right) => left.Index.CompareTo(right.Index));
+            var result = new StringBuilder(html.Length);
+            var offset = 0;
+            foreach (var (index, length, content) in _edits)
+            {
+                if (index < offset) continue;
+                result.Append(html, offset, index - offset).Append(content);
+                offset = index + length;
             }
             return result.Append(html, offset, html.Length - offset).ToString();
         }
@@ -331,15 +347,15 @@ public static partial class PublicProfileHtmlRenderer
         return $"<span class=\"standing-rank\"{podium}>#{rank}</span> {label}";
     }
 
-    private static string PopulateLink(string html, string id, string? value)
+    private static void PopulateLink(ProfileFields fields, string id, string? value)
     {
         var candidate = value?.Trim() ?? "";
         if (!candidate.Contains("://", StringComparison.Ordinal)) candidate = "https://" + candidate;
         var valid = !string.IsNullOrWhiteSpace(value) && !value.TrimStart().StartsWith('@') &&
             Uri.TryCreate(candidate, UriKind.Absolute, out var url) && (url.Scheme == "https" || url.Scheme == "http");
-        return html.Replace($"id=\"{id}\" href=\"#\"", valid
+        fields.Replace($"id=\"{id}\" href=\"#\"", valid
             ? $"id=\"{id}\" href=\"{Encode(candidate)}\""
-            : $"id=\"{id}\" href=\"#\" style=\"display:none;\"", StringComparison.Ordinal);
+            : $"id=\"{id}\" href=\"#\" style=\"display:none;\"");
     }
 
     private static string RankingLink(string view, string name, int rank, string path) =>

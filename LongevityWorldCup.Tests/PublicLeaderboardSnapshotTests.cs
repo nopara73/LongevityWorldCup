@@ -86,6 +86,23 @@ public sealed class PublicLeaderboardSnapshotTests
         Assert.DoesNotContain("DateOfBirth", html);
     }
 
+    [Fact]
+    public void ArchivedProfile_OnlyAddsRulingLinksToTheTemplate()
+    {
+        var profile = Athlete("example", 1980);
+        profile["DisplayName"] = "Example data-ruling-link";
+        profile["Disqualification"] = new JsonObject { ["Ruling"] = "/ruling", ["Evidence"] = "/evidence" };
+        const string template = """
+            <img id="modalProfilePic" src="" alt="">
+            <a data-ruling-link></a><a data-ruling-link></a>
+            """;
+
+        var html = PublicProfileHtmlRenderer.RenderArchive(template, new PublicLeaderboardSnapshot([], Today), profile, Today);
+
+        Assert.Contains("alt=\"Example data-ruling-link Profile Picture\"", html);
+        Assert.Contains("""<a data-ruling-link href="/ruling"></a><a data-ruling-link href="/ruling"></a>""", html);
+    }
+
     [Theory]
     [InlineData("\"Already quoted\"", true)]
     [InlineData("  “Already quoted”", true)]
