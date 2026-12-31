@@ -1,6 +1,13 @@
 // Group history screenshots and keep linked standings in view as the page loads.
 
+interface SeasonReading {
+    readonly id: string;
+    readonly top: number;
+    readonly row: string | undefined;
+}
+
 interface LwcHistoryTimelineApi {
+    readonly reading: () => SeasonReading | null;
     readonly refresh: () => void;
 }
 
@@ -85,13 +92,13 @@ interface Window {
         });
         // Late font and image layout may move a linked result.
         new ResizeObserver(alignStanding).observe(timeline, { box: "border-box" });
-        window.LwcHistoryTimeline = { refresh: () => markStanding(false) };
+        window.LwcHistoryTimeline = { reading, refresh: () => markStanding(false) };
         const visit = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
         markStanding(visit?.type !== "back_forward" && !window.lwcInitialJump?.aborted);
         window.addEventListener("load", alignStanding, { once: true });
         window.addEventListener("hashchange", () => {
             markStanding(true);
-            if (markedStanding && readingTop !== null) requestAnimationFrame(focusRestoredStanding);
+            if (markedStanding && restored !== null) requestAnimationFrame(focusRestoredStanding);
         });
         // The reader can move again between Back, Forward and reload. Capture
         // their latest position before the browser switches entries.
@@ -101,31 +108,35 @@ interface Window {
         window.addEventListener("pagehide", rememberReading);
     }
 
+    function reading(): SeasonReading | null {
+        return markedStanding && { id: markedStanding.id, top: scrollY, row: visibleStanding()?.id };
+    }
+
     function rememberReading(): void {
         const key = window.navigation?.currentEntry?.key;
         if (!key || !markedStanding) return;
-        try { sessionStorage.setItem("seasonReading", JSON.stringify({ key, top: scrollY })); }
+        try { sessionStorage.setItem("seasonReading", JSON.stringify({ key, ...reading() })); }
         catch { /* The Contents link also saves the position in history. */ }
     }
 
-    function readingPosition(id: string): number | null {
+    function readingPosition(id: string): SeasonReading | null {
         const key = window.navigation?.currentEntry?.key;
         if (key) {
             try {
                 const visit = JSON.parse(sessionStorage.getItem("seasonReading") || "null");
                 if (visit?.key === key && Number.isFinite(visit.top)) {
                     sessionStorage.removeItem("seasonReading");
-                    return visit.top;
+                    return visit;
                 }
             } catch { /* Storage is optional. */ }
         }
         const saved = history.state?.seasonReading;
-        return saved?.id === id && Number.isFinite(saved.top) ? saved.top : null;
+        return saved?.id === id && Number.isFinite(saved.top) ? saved : null;
     }
 
     let markedStanding: HTMLElement | null = null;
     let landing: AbortController | null = null;
-    let readingTop: number | null = null;
+    let restored: SeasonReading | null = null;
     function markStanding(arriving: boolean): void {
         let id = "";
         try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* invalid fragment */ }
@@ -138,8 +149,8 @@ interface Window {
         if (!row) return;
         row.setAttribute("aria-current", "location");
         if (!arriving) return;
-        readingTop = readingPosition(id);
-        if (readingTop === null && !reduced.matches) row.classList.add("is-landing");
+        restored = readingPosition(id);
+        if (restored === null && !reduced.matches) row.classList.add("is-landing");
         const controller = new AbortController();
         landing = controller;
         for (const type of ["wheel", "touchstart", "pointerdown", "keydown", "beforeinput", "input", "pagehide"]) {
@@ -148,18 +159,28 @@ interface Window {
         alignStanding();
     }
 
-    // Without a focus target, Page Up can stay in Contents and Tab jumps
-    // back to the original rank even when it is several screens away.
-    function focusRestoredStanding(): void {
+    function visibleStanding(): HTMLElement | undefined {
         const row = markedStanding;
-        if (!row?.parentElement || landing?.signal.aborted ||
-            !document.activeElement?.matches("body, .documentation-timeline-heading")) return;
+        if (!row?.parentElement) return;
         const inset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--documentation-anchor-offset")) || 0;
         const visible = (item: HTMLElement) => {
             const box = item.getBoundingClientRect();
-            return box.top >= inset && box.bottom <= innerHeight;
+            // Native scroll alignment can leave a fractional pixel at either edge.
+            return Math.round(box.top) >= Math.round(inset) && Math.round(box.bottom) <= innerHeight;
         };
-        const target = visible(row) ? row : Array.from(row.parentElement.querySelectorAll("tr")).find(visible);
+        return visible(row) ? row : Array.from(row.parentElement.querySelectorAll("tr")).find(visible);
+    }
+
+    function restoredStanding(): HTMLElement | null {
+        const row = restored?.row && document.getElementById(restored.row);
+        return row && row.parentElement === markedStanding?.parentElement ? row : null;
+    }
+
+    // Without a focus target, Page Up can stay in Contents and Tab jumps
+    // back to the original rank even when it is several screens away.
+    function focusRestoredStanding(): void {
+        if (landing?.signal.aborted || !document.activeElement?.matches("body, .documentation-timeline-heading")) return;
+        const target = restoredStanding() ?? visibleStanding();
         if (!target) return;
         target.tabIndex = -1;
         target.focus({ preventScroll: true });
@@ -175,8 +196,10 @@ interface Window {
             pending = false;
             const row = markedStanding;
             if (!row || landing?.signal.aborted || !row.matches(":target")) return;
-            if (readingTop !== null) {
-                window.scrollTo({ top: readingTop, behavior: "instant" });
+            if (restored !== null) {
+                window.scrollTo({ top: restored.top, behavior: "instant" });
+                // After rotation the same scroll position can be in another chapter.
+                restoredStanding()?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
                 return;
             }
             const box = row.getBoundingClientRect();
