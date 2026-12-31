@@ -679,7 +679,7 @@ body .leaderboard-recovery {
 #athleteLoadError:not([hidden]),
 body .bioage-rank-error,
 body .events-recovery,
-body .leaderboard-recovery {
+body .leaderboard-recovery[role="alert"] {
     --lwc-feedback-tone: var(--lwc-danger);
     --lwc-feedback-soft: var(--lwc-danger-soft);
     --lwc-feedback-glyph: "\2715";

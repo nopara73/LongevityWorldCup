@@ -1372,8 +1372,9 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
     includePodiumGlobal = includePodium;
     maxAthletesGlobal = maxAthletes;
     athleteResultsReady = false;
+    const recovery = runtimeRoot.querySelector('#athleteLeaderboard .leaderboard-recovery');
     if (!refresh) {
-        setLeaderboardLoadingState(includePodium, maxAthletes);
+        setLeaderboardLoadingState(includePodium, maxAthletes, recovery);
         // Published web contacts already have a destination. Show their network
         // while the directory loads, keeping the original link and focus.
         for (const link of runtimeRoot.querySelectorAll('a[data-contact-glyph]:not(:active)')) {
@@ -1636,6 +1637,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             tableBody.classList.remove('loading-skeleton');
             tableBody.setAttribute('aria-busy', 'false');
             const fromServer = hasServerRenderedLeaderboardRows(tableBody);
+            const focusResult = recovery?.contains(document.activeElement) && window.LwcPointer?.modality() === 'keyboard';
+            if (recovery) (recovery.closest('.leaderboard-load-error-row') ?? recovery).remove();
             tableBody.removeAttribute('data-server-rendered');
             tableBody.removeAttribute('data-hydrating');
             // The ranked and search result groups move cells between them.
@@ -1709,6 +1712,15 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 }
             }
             setLeaderboardStatus('Leaderboard loaded.');
+            if (focusResult) requestAnimationFrame(() => {
+                // Let the empty-state artwork settle before focusing its action.
+                if (document.activeElement !== document.body) return;
+                window.LwcPointer.focusFirstResult?.(searchInput);
+                if (document.activeElement === document.body) {
+                    const board = getRuntimeElementById('athleteLeaderboard');
+                    (board.querySelector('.show-all-athletes-btn') ?? getRuntimeElementById('group-flags'))?.focus();
+                }
+            });
             if (refreshFocus && !refreshFocus.isConnected) {
                 const replacement = Array.from(runtimeRoot.querySelectorAll('.sidebar input, .leaderboard a')).find(element =>
                     refreshFocus instanceof HTMLInputElement
@@ -1728,9 +1740,9 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 tableBody.classList.remove('loading-skeleton');
                 tableBody.setAttribute('aria-busy', 'false');
                 tableBody.removeAttribute('data-hydrating');
-                renderLeaderboardLoadError(tableBody, retry);
             }
-            setLeaderboardStatus('Leaderboard could not load.', true);
+            const errorRow = recovery?.isConnected ? recovery : tableBody && renderLeaderboardLoadError(tableBody, retry);
+            setLeaderboardStatus('Leaderboard could not load.', true, errorRow);
             updateLeaderboardStructuredData(null);
             const podium = runtimeRoot.querySelector('.podium');
             if (podium && podium.dataset.serverRendered !== 'true') {
@@ -1864,17 +1876,21 @@ function hasServerRenderedLeaderboardRows(tableBody) {
         tableBody.getAttribute('data-server-rendered') === 'true';
 }
 
-function setLeaderboardStatus(message, isError = false) {
+function setLeaderboardStatus(message, isError = false, recovery = null) {
+    const role = isError ? 'alert' : 'status';
+    if (recovery) {
+        recovery.setAttribute('role', role);
+        recovery.querySelector('p').textContent = message;
+        recovery.querySelector('button').setAttribute('aria-disabled', String(!isError));
+    }
     const status = getRuntimeElementById('leaderboardStatus');
     if (!status) return;
-    status.setAttribute('role', isError ? 'alert' : 'status');
+    status.setAttribute('role', role);
     status.textContent = message;
     if (!athleteResultsReady && filterSearch?.value) filterSidebarChoices();
 }
 
 function renderLeaderboardLoadError(tableBody, retry) {
-    tableBody.querySelector('.leaderboard-load-error-row')?.remove();
-
     const row = document.createElement('tr');
     const cell = document.createElement('td');
     const recovery = document.createElement('div');
@@ -1882,24 +1898,25 @@ function renderLeaderboardLoadError(tableBody, retry) {
     const retryButton = document.createElement('button');
 
     row.className = 'no-results leaderboard-load-error-row';
-    cell.colSpan = 5;
+    cell.colSpan = tableBody.parentElement.tHead.rows[0].cells.length;
     recovery.className = 'leaderboard-recovery';
-    recovery.setAttribute('role', 'alert');
-    message.textContent = 'Leaderboard could not load.';
     retryButton.type = 'button';
     retryButton.className = 'leaderboard-retry-button';
     retryButton.textContent = 'Retry';
-    retryButton.addEventListener('click', retry ?? (() => LoadLeaderboard(includePodiumGlobal, maxAthletesGlobal)));
+    retryButton.addEventListener('click', event => {
+        if (retryButton.getAttribute('aria-disabled') === 'true') return;
+        if (retry) retry(event);
+        else LoadLeaderboard(includePodiumGlobal, maxAthletesGlobal);
+    });
 
     recovery.append(message, retryButton);
     const flags = getRuntimeElementById('flagLeaderboard');
     // A change to By Flag while loading is pending until the directory arrives.
     // Keep Retry with the standings that are still visible.
     if (flags && tableBody.closest('.leaderboard--flags')) {
-        flags.querySelector('.leaderboard-recovery')?.remove();
         flags.querySelector('.flag-empty')?.remove();
         flags.prepend(recovery);
-        return;
+        return recovery;
     }
     cell.appendChild(recovery);
     row.appendChild(cell);
@@ -1908,10 +1925,11 @@ function renderLeaderboardLoadError(tableBody, retry) {
     } else {
         tableBody.replaceChildren(row);
     }
+    return recovery;
 }
 
-function setLeaderboardLoadingState(includePodium, maxAthletes) {
-    setLeaderboardStatus('Loading leaderboard.');
+function setLeaderboardLoadingState(includePodium, maxAthletes, recovery) {
+    setLeaderboardStatus('Loading leaderboard.', false, recovery);
     const podium = runtimeRoot.querySelector('.podium');
     if (podium) {
         if (includePodium) {
@@ -1937,13 +1955,12 @@ function setLeaderboardLoadingState(includePodium, maxAthletes) {
 
     const tableBody = runtimeRoot.querySelector('.leaderboard table tbody');
     if (!tableBody) return;
-    getRuntimeElementById('flagLeaderboard')?.querySelector('.leaderboard-recovery')?.remove();
-    const previousError = tableBody.querySelector('.leaderboard-load-error-row');
-    previousError?.remove();
-    if (hasServerRenderedLeaderboardRows(tableBody)) {
+    // Keep both the published standings and the focused Retry control in place.
+    const published = hasServerRenderedLeaderboardRows(tableBody);
+    if (published || recovery) {
         tableBody.classList.remove('loading-skeleton');
         tableBody.setAttribute('aria-busy', 'true');
-        tableBody.setAttribute('data-hydrating', 'true');
+        if (published) tableBody.setAttribute('data-hydrating', 'true');
         return;
     }
 
@@ -1956,9 +1973,7 @@ function setLeaderboardLoadingState(includePodium, maxAthletes) {
 
     tableBody.classList.add('loading-skeleton');
     tableBody.setAttribute('aria-busy', 'true');
-    // Match the error row on Retry. Ten new placeholders would push
-    // the section below it down by a screen.
-    tableBody.innerHTML = buildLeaderboardSkeletonRows(previousError ? 1 : skeletonCount);
+    tableBody.innerHTML = buildLeaderboardSkeletonRows(skeletonCount);
 }
 
 function explainPodiumScore(card, athlete, decimals) {

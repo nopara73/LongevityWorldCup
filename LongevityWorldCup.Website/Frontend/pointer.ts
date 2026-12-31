@@ -22,6 +22,7 @@ interface LwcPointerApi {
     readonly modality: () => "pointer" | "keyboard" | "touch";
     readonly isStationary: (event: PointerEvent) => boolean;
     readonly refreshRing: () => void;
+    readonly focusFirstResult: (input: HTMLInputElement) => void;
     readonly refitResult: (active: HTMLElement) => boolean;
     readonly hideTip: () => void;
     readonly hasTextSelection: (scope: Node) => boolean;
@@ -974,6 +975,7 @@ interface Window {
         modality: () => modality,
         isStationary: event => stationaryMoves.has(event),
         refreshRing,
+        focusFirstResult: input => stepSearch(input, input, false),
         refitResult: active => {
             if (!active.matches(resultLink)) return false;
             settleFocus(active, 0, true);

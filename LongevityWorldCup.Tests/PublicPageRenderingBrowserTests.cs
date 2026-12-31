@@ -311,9 +311,9 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         var retry = page.Locator(".leaderboard-retry-button");
         await Assertions.Expect(retry).ToBeInViewportAsync();
         await context.UnrouteAsync("**/api/data/athletes");
-        await retry.ClickAsync();
+        await retry.PressAsync("Enter");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        await Assertions.Expect(page.Locator(".flag-team").First).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".flag-team > summary").First).ToBeFocusedAsync();
     }
 
     [Theory]
