@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.AspNetCore.Http;
@@ -2792,10 +2791,10 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
     private static string PublicDisplayName(string displayName)
         => HasEmailShapedDisplayName(displayName) ? "Participant" : displayName;
 
-    private string ResolveSignupDisplayName(string? requestedDisplayName, string? athleteSlug, AthleteProfile? athleteProfile)
+    private string ResolveSignupDisplayName(string? requestedDisplayName, string? athleteSlug)
     {
-        if (!string.IsNullOrWhiteSpace(athleteSlug) && athleteProfile is not null)
-            return NormalizeDisplayName(athleteProfile.DisplayName);
+        if (FindAthleteDisplayName(athleteSlug) is { } athleteName)
+            return NormalizeDisplayName(athleteName);
 
         var name = NormalizeDisplayName(requestedDisplayName ?? "");
         if (HasEmailShapedDisplayName(name))
@@ -2889,59 +2888,32 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
 
     private void EnsureDisplayNameDoesNotMatchAthlete(string displayName)
     {
+        if (_athletes is null) return;
         var canonical = CanonicalDisplayName(displayName);
-        var athletes = _athletes?.GetAthletesSnapshot();
-        if (athletes is null)
-            return;
-
-        foreach (var athlete in athletes.OfType<JsonObject>())
+        foreach (var athlete in _athletes.GetActiveIdentities())
         {
-            if (IsAthleteNameMatch(athlete, canonical))
+            if (CanonicalDisplayName(athlete.DisplayName) == canonical || CanonicalDisplayName(athlete.Name) == canonical)
                 throw new InvalidOperationException("That username is already used by a Longevity athlete.");
         }
     }
 
-    private AthleteProfile? ResolveAthleteProfile(string? athleteSlug)
+    private string? FindAthleteDisplayName(string? normalizedSlug)
     {
-        if (string.IsNullOrWhiteSpace(athleteSlug))
-            return null;
+        if (_athletes is null || normalizedSlug is null) return null;
 
-        var athletes = _athletes?.GetAthletesSnapshot();
-        if (athletes is null)
-            return null;
-
-        foreach (var athlete in athletes.OfType<JsonObject>())
+        foreach (var athlete in _athletes.GetActiveIdentities())
         {
-            var candidateSlug = GetJsonString(athlete, "AthleteSlug");
-            if (string.IsNullOrWhiteSpace(candidateSlug) || !AthleteSlugMatches(candidateSlug, athleteSlug))
-                continue;
-
-            var displayName = GetAthleteDisplayName(athlete, athleteSlug);
-            return new AthleteProfile(athleteSlug, displayName);
+            if (!AthleteSlugMatches(athlete.Slug, normalizedSlug)) continue;
+            if (!string.IsNullOrWhiteSpace(athlete.DisplayName)) return athlete.DisplayName.Trim();
+            if (!string.IsNullOrWhiteSpace(athlete.Name)) return athlete.Name.Trim();
+            return AthleteSlugToDisplayName(normalizedSlug);
         }
 
         return null;
     }
 
-    private static bool IsAthleteNameMatch(JsonObject athlete, string canonicalDisplayName)
-        => string.Equals(CanonicalDisplayName(GetJsonString(athlete, "DisplayName")), canonicalDisplayName, StringComparison.Ordinal)
-           || string.Equals(CanonicalDisplayName(GetJsonString(athlete, "Name")), canonicalDisplayName, StringComparison.Ordinal);
-
-    private static bool AthleteSlugMatches(string? left, string? right)
-        => string.Equals(TryNormalizeAthleteSlug(left), TryNormalizeAthleteSlug(right), StringComparison.Ordinal);
-
-    private static string GetAthleteDisplayName(JsonObject athlete, string athleteSlug)
-    {
-        var displayName = GetJsonString(athlete, "DisplayName");
-        if (!string.IsNullOrWhiteSpace(displayName))
-            return displayName.Trim();
-
-        var name = GetJsonString(athlete, "Name");
-        if (!string.IsNullOrWhiteSpace(name))
-            return name.Trim();
-
-        return AthleteSlugToDisplayName(athleteSlug);
-    }
+    private static bool AthleteSlugMatches(string? candidate, string normalizedSlug)
+        => TryNormalizeAthleteSlug(candidate) == normalizedSlug;
 
     private static string AthleteSlugToDisplayName(string slug)
     {
@@ -2952,9 +2924,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
             ? "Longevity athlete"
             : string.Join(" ", parts.Select(CultureInfo.InvariantCulture.TextInfo.ToTitleCase));
     }
-
-    private static string? GetJsonString(JsonObject obj, string propertyName)
-        => obj.TryGetPropertyValue(propertyName, out var node) ? node?.GetValue<string>() : null;
 
     private static string CanonicalDisplayName(string? value)
     {
@@ -3342,9 +3311,6 @@ public sealed partial class LongevitymaxxingChallengeService : IDisposable, IAsy
         int ReplyCount,
         DateTimeOffset LastActivityAtUtc,
         LongevitymaxxingDiscussionAnnouncement? Announcement);
-
-    private sealed record AthleteProfile(string Slug, string DisplayName);
-
 
     private sealed record ValidatedCheckIn(
         LongevitymaxxingCheckInRequest Request,

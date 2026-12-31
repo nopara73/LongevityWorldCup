@@ -94,6 +94,8 @@ public sealed class AthletePublicationTests
             var first = athletes.GetSelectedAthlete("one", null);
             Assert.Equal("one", JsonNode.Parse(first.Content)![0]!["AthleteSlug"]!.GetValue<string>());
             Assert.Same(first, athletes.GetSelectedAthlete(null, "photo-one"));
+            IAthleteSnapshotProvider roster = athletes;
+            var before = roster.GetActiveIdentities();
 
             void ChangeOther(string name, string portrait) => athletes.UpdateAthletesJsonInPlace(row =>
             {
@@ -108,6 +110,8 @@ public sealed class AthletePublicationTests
             Assert.Equal(first.ETag, athletes.GetSelectedAthlete("one", null).ETag);
 
             ChangeOther("one", "photo-two");
+            Assert.Equal("two", before.Single(a => a.Slug == "two").Name);
+            Assert.Equal("one", roster.GetActiveIdentities().Single(a => a.Slug == "two").Name);
             Assert.Empty(JsonNode.Parse(athletes.GetSelectedAthlete("one", null).Content)!.AsArray());
             Assert.Empty(JsonNode.Parse(athletes.GetSelectedAthlete(null, "photo-one").Content)!.AsArray());
         }

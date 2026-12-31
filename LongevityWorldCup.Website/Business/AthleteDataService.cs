@@ -13,6 +13,9 @@ public interface IAthleteSnapshotProvider
 {
     JsonArray GetAthletesSnapshot();
 
+    internal IReadOnlyList<ActiveAthleteIdentity> GetActiveIdentities() =>
+        ActiveAthleteIdentity.ReadAll(GetAthletesSnapshot());
+
     // Read-only views may share the scored field. Callers that change a result
     // panel or any other source data must use a detached roster instead.
     internal PublicLeaderboardSnapshot GetPublicLeaderboard(DateTime? asOfUtc = null) =>
@@ -40,6 +43,15 @@ public interface IAthleteSnapshotProvider
     JsonArray GetArchivedProfiles() => [];
 
     JsonObject? GetArchivedProfile(string slug) => AthleteDataService.FindAthleteBySlug(GetArchivedProfiles(), slug);
+}
+
+internal readonly record struct ActiveAthleteIdentity(string? Slug, string? Name, string? DisplayName)
+{
+    internal static ActiveAthleteIdentity[] ReadAll(JsonArray athletes) =>
+        athletes.OfType<JsonObject>().Select(athlete => new ActiveAthleteIdentity(
+            athlete["AthleteSlug"]?.GetValue<string>(),
+            athlete["Name"]?.GetValue<string>(),
+            athlete["DisplayName"]?.GetValue<string>())).ToArray();
 }
 
 public sealed record CrowdAgeLeaderboardEntry(
@@ -1296,6 +1308,13 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     {
         lock (_athletesJsonLock)
             return (JsonArray)_athletes.DeepClone();
+    }
+
+    // Signup and acceptance reports need both names, without copying labs or proofs.
+    IReadOnlyList<ActiveAthleteIdentity> IAthleteSnapshotProvider.GetActiveIdentities()
+    {
+        lock (_athletesJsonLock)
+            return ActiveAthleteIdentity.ReadAll(_athletes);
     }
 
     public JsonObject? GetAthleteSnapshot(string slug)

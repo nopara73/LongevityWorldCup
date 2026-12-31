@@ -62,8 +62,7 @@ public sealed partial class LongevitymaxxingChallengeService
             var email = NormalizeEmail(request.Email);
             var timeZoneId = NormalizeTimeZone(request.TimeZoneId);
             var athleteSlug = TryNormalizeAthleteSlug(request.AthleteLink);
-            var athleteProfile = ResolveAthleteProfile(athleteSlug);
-            var displayName = ResolveSignupDisplayName(request.DisplayName, athleteSlug, athleteProfile);
+            var displayName = ResolveSignupDisplayName(request.DisplayName, athleteSlug);
             var participant = _db.Run(sqlite => SaveSignup(sqlite, email, displayName, timeZoneId, athleteSlug, now));
             await SendParticipantLinkAsync(participant, ct).ConfigureAwait(false);
 
