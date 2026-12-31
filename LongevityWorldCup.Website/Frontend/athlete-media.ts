@@ -49,8 +49,8 @@ interface Contributor {
 
 type Story = RecordEntry & { people: Contributor[] };
 type MediaWindow = Window & {
-    getSharedAthletes(): Promise<Athlete[]>;
-    fetchPublicJson(url: string): Promise<RecordEntry[]>;
+    getSharedAthletes(refresh?: boolean): Promise<Athlete[]>;
+    fetchPublicJson(url: string, options?: { force: boolean }): Promise<RecordEntry[]>;
     trapFocusWithin(container: HTMLElement, event: KeyboardEvent): void;
 };
 const api = window as unknown as MediaWindow;
@@ -96,17 +96,31 @@ function rememberProfile(link: HTMLAnchorElement) {
     } catch { /* Keep ordinary profile navigation when tab storage is unavailable. */ }
 }
 
-// Use current public names and portraits. A withdrawn profile cannot leave a
-// broken profile link in a panel, even with an older cached catalog.
+async function readCatalog(url: string, force = false): Promise<RecordEntry[]> {
+    const records = await api.fetchPublicJson(url, { force });
+    // Reject unusable responses before caching them or mounting a partial reader.
+    if (!Array.isArray(records) || records.some(s =>
+        !s?.credits || typeof s.credits !== 'object' || Array.isArray(s.credits) ||
+        ![s.id, s.title, s.source, s.format, s.url].every(value => typeof value === 'string' && value.length > 0) ||
+        (s.date && Number.isNaN(Date.parse(s.date)))))
+        throw new Error('Invalid story catalog');
+    return records;
+}
+
 export async function loadStories(assets: DOMStringMap, roster: Athlete[],
     profile?: { stories: RecordEntry[]; contributors: Athlete[] }): Promise<Story[]> {
     if (assets.mediaStyle) stylesheet ??= loadStyle(assets.mediaStyle);
-    const source = profile?.stories ?? (catalog ??= api.fetchPublicJson(assets.catalog!).catch(error => {
+    const source = profile?.stories ?? (catalog ??= readCatalog(assets.catalog!).catch(error => {
         catalog = undefined;
         throw error;
     }));
     const [records] = await Promise.all([source, stylesheet]);
-    if (profile) roster = roster.concat(profile.contributors);
+    return creditStories(records, profile ? roster.concat(profile.contributors) : roster);
+}
+
+// Use current public names and portraits. A withdrawn profile cannot leave a
+// broken profile link in a panel, even with an older cached catalog.
+function creditStories(records: RecordEntry[], roster: Athlete[]): Story[] {
     const bySlug = new Map(roster.map(a => [a.AthleteSlug, a]));
     const safe = (address: string) => {
         if (!URL.canParse(address) || /\s/.test(address)) return false;
@@ -1082,15 +1096,19 @@ function browse(root: HTMLElement, stories: Story[]) {
 
 const page = document.getElementById('athlete-media');
 if (page) {
-    const start = async () => {
+    const start = async (retry = false) => {
         const status = select(page, '#am-status');
         status.textContent = 'Loading stories…';
         try {
-            browse(page, await loadStories(page.dataset, await api.getSharedAthletes()));
+            const [records, roster] = await Promise.all([
+                readCatalog(page.dataset.catalog!, retry),
+                api.getSharedAthletes(retry)
+            ]);
+            browse(page, creditStories(records, roster));
         } catch (error) {
             console.warn('Athlete media unavailable',error);
             status.innerHTML = 'Stories unavailable. <button type="button">Retry</button>';
-            select(status,'button').onclick = start;
+            select(status,'button').onclick = () => start(true);
         }
     };
     void start();
