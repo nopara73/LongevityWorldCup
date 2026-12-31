@@ -19,13 +19,18 @@ public sealed class PublicPostRateLimitingTests
         using var client = factory.CreateClient();
         const string email = "LeOp123+signup@Maildrop.CC";
         const string wrapped = "Test <mailto:" + email + ".?subject=Test>";
+        const string rotatingMailbox = "visitor@Maildrop.CC";
+        const string probeName = " LeOp  abc123  PROBE ";
         var requests = new (string path, object body, string error)[]
         {
             ("home/subscribe", new { email }, "Enter a deliverable email address."),
             ("longevitymaxxing/signup", new { email = wrapped, displayName = "Test", timeZoneId = "UTC" }, "Valid email is required."),
             ("longevitymaxxing/resend", new { email }, "Valid email is required."),
             ("application/application", new { name = "Test", accountEmail = wrapped }, "Account email is invalid."),
-            ("application/application", new { name = "Test", mediaContact = email }, "Media contact is invalid.")
+            ("application/application", new { name = "Test", mediaContact = email }, "Media contact is invalid."),
+            ("application/application", new { name = probeName, accountEmail = rotatingMailbox }, "Account email is invalid."),
+            ("application/application", new { name = "Test", displayName = probeName, mediaContact = rotatingMailbox }, "Media contact is invalid."),
+            ("longevitymaxxing/signup", new { email = rotatingMailbox, displayName = probeName, timeZoneId = "UTC" }, "Valid email is required.")
         };
         foreach (var (path, body, error) in requests)
         {
@@ -37,6 +42,9 @@ public sealed class PublicPostRateLimitingTests
         Assert.Equal(HttpStatusCode.OK, unsubscribe.StatusCode);
         Assert.False(SubmissionEmail.IsBlocked("leop@example.test"));
         Assert.False(SubmissionEmail.IsBlocked("visitor@maildrop.cc"));
+        Assert.False(SubmissionEmail.IsBlocked(rotatingMailbox, "Leopold Probe"));
+        Assert.False(SubmissionEmail.IsBlocked(rotatingMailbox, "Leop Smith"));
+        Assert.False(SubmissionEmail.IsBlocked("visitor@example.test", probeName));
     }
 
     [Fact]

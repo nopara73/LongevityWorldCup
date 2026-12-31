@@ -21,9 +21,23 @@ internal static class SubmissionEmail
         return Validator.IsValid(email) ? email : null;
     }
 
-    // Limit the block to the recurring submission pattern, including tagged aliases.
-    internal static bool IsBlocked(string? normalized) =>
-        normalized is not null &&
-        normalized.TrimStart('"').StartsWith("leop", StringComparison.OrdinalIgnoreCase) &&
-        normalized.TrimEnd('.').EndsWith("@maildrop.cc", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsBlocked(string? normalized, string? name = null, string? displayName = null)
+    {
+        if (normalized is null || !normalized.TrimEnd('.').EndsWith("@maildrop.cc", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        // The same submissions also use a rotating mailbox with the marker in the name.
+        return normalized.TrimStart('"').StartsWith("leop", StringComparison.OrdinalIgnoreCase) ||
+            IsProbeName(name) || IsProbeName(displayName);
+    }
+
+    private static bool IsProbeName(string? name)
+    {
+        const string prefix = "leop";
+        const string suffix = "probe";
+        var text = name.AsSpan().Trim();
+        return text.Length > prefix.Length + suffix.Length &&
+            text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && char.IsWhiteSpace(text[prefix.Length]) &&
+            text.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && char.IsWhiteSpace(text[^(suffix.Length + 1)]);
+    }
 }
