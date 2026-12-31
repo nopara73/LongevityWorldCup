@@ -280,7 +280,7 @@
 
         /* Focal positions belong to the image, independently of banner size.
            A stage may also set --convergence-banner-position-phone. */
-        body[data-convergence-stage="1"] { --convergence-banner-position: center 35%; --convergence-banner-aspect: 2170 / 725; }
+        body[data-convergence-stage="1"] { --convergence-banner-position: center 35%; --convergence-banner-aspect: 2168 / 725; }
         body[data-convergence-stage="2"] { --convergence-banner-position: center 35%; }
         body[data-convergence-stage="3"] { --convergence-banner-position: center 35%; }
         body[data-convergence-stage="4"] { --convergence-banner-position: center top; }
@@ -1034,10 +1034,10 @@
             <form id="descriptionForm" class="bioageform">
                 <div class="convergence-visual">
                     <picture id="illustrationPicture" style="display:''">
-                        <source type="image/webp" srcset="../assets/content-images/apply-arena-640.webp 640w, ../assets/content-images/apply-arena-1280.webp 1280w, ../assets/content-images/apply-arena.webp 2170w"
+                        <source type="image/webp" srcset="../assets/content-images/apply-arena-640.webp 640w, ../assets/content-images/apply-arena-1280.webp 1280w, ../assets/content-images/apply-arena.webp 2168w"
                                 sizes="(max-width: 240px) calc(100vw - 6px), (max-width: 640px) calc(100vw - 2rem - 2px), min(638px, 100vw - 3rem - 2px)">
                         <source type="image/jpeg" srcset="../assets/content-images/apply-arena.jpg">
-                        <img id="illustrationImage" src="../assets/content-images/apply-arena.jpg" alt="Hooded applicant enters a sunlit stadium with longevity athletes" class="illustration" width="2170" height="725" loading="eager" fetchpriority="high" decoding="async">
+                        <img id="illustrationImage" src="../assets/content-images/apply-arena.jpg" alt="Hooded applicant enters a sunlit stadium with longevity athletes" class="illustration" width="2168" height="725" loading="eager" fetchpriority="high" decoding="async">
                     </picture>
                     <img style="display:none" id="profileImage" src="" alt="Profile picture" class="illustration" loading="lazy">
                 </div>
@@ -2175,7 +2175,7 @@
                 case 1:
                     // Stage 1: Enter the Arena
                     document.querySelector('h1').textContent = "Enter the arena";
-                    updateIllustration(2170, 725);
+                    updateIllustration(2168, 725);
                     illustrationImage.alt = "Hooded applicant enters a sunlit stadium with longevity athletes";
                     document.getElementById('personalDetails').style.display = '';
                     nextButton.innerHTML = '<span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>';
@@ -2196,7 +2196,7 @@
                 case 2:
                     // Stage 2: Finding Your Why
                     document.querySelector('h1').textContent = "Finding your why";
-                    updateIllustration();
+                    updateIllustration(1530, 510);
                     illustrationImage.alt = "Dave Pascoe offers a helping hand to the hooded applicant";
                     document.getElementById('whyField').style.display = 'block';
                     nextButton.innerHTML = '<span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>';
@@ -2215,7 +2215,7 @@
                 case 3:
                     // Stage 3: The price of glory
                     document.querySelector('h1').textContent = "The price of glory";
-                    updateIllustration();
+                    updateIllustration(1524, 508);
                     illustrationImage.alt = "Siim Land and Wong join the hooded applicant for a press interview";
                     document.getElementById('privacyText').style.display = '';
                     document.getElementById('privacyDetails').style.display = '';
@@ -2229,7 +2229,7 @@
                 case 4:
                     // Stage 4: Almost There
                     document.querySelector('h1').textContent = "Almost there";
-                    updateIllustration();
+                    updateIllustration(1527, 509);
                     illustrationImage.alt = "The applicant lifts their hood to reveal their identity";
                     document.getElementById('profilePicText').style.display = '';
                     document.getElementById('profileUploadSection').style.display = '';
