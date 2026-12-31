@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 RUNTIME_PATHS = ("config.json", "config.json.bak*", "AppData", "wwwroot/generated")
-OWNED_WEB_DIRS = ("athletes", "js", "css", "onboarding", "research", "helstab-kihivas")
+OWNED_WEB_DIRS = ("athletes", "js", "css", "internal", "onboarding", "research", "helstab-kihivas")
 SERVICE = "longevityworldcup.service"
 
 
