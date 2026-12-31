@@ -421,7 +421,7 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Removal_PreservesPageOrderAndReturnsFocusToUploadWhenEmpty(bool onboarding)
+    public async Task Removal_PreservesPageOrderAndKeepsTheWayBackWhenEmpty(bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 320, Height = 844 } });
         var page = await PrepareAsync(context, onboarding);
@@ -432,11 +432,14 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         var secondCard = (await page.Locator(".proof-page-card").Nth(1).BoundingBoxAsync())!;
         Assert.InRange(Math.Abs(firstCard.Y - secondCard.Y), 0, 1);
         Assert.True(secondCard.X >= firstCard.X + firstCard.Width);
+        // The removed page leaves its seat, so the page after it stays put and focus waits on the way back.
         await page.Locator(".proof-page-remove").Nth(1).ClickAsync();
-        await Assertions.Expect(page.Locator(".proof-page-remove").Nth(1)).ToBeFocusedAsync();
+        var restore = page.Locator(".proof-page-restore");
+        await Assertions.Expect(restore).ToBeFocusedAsync();
+        await Assertions.Expect(restore).ToHaveAccessibleNameAsync("Restore proof page 2");
         Assert.Equal(0, await page.Locator(".proof-review-dialog[open]").CountAsync());
         await page.Locator(".proof-page-remove").First.ClickAsync();
-        await Assertions.Expect(page.Locator(".proof-page-remove").First).ToBeFocusedAsync();
+        await Assertions.Expect(restore.First).ToBeFocusedAsync();
         Assert.Equal(original.Skip(2), await ReadSourcesAsync(page));
         Assert.Equal(original.Skip(2), await page.EvaluateAsync<string[]>("proofPics"));
         await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Undo removal" })).ToHaveCountAsync(0);
@@ -444,10 +447,12 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
 
         while (await page.Locator(".proof-page-remove").CountAsync() > 0)
             await page.Locator(".proof-page-remove").First.ClickAsync();
-        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
-        await Assertions.Expect(page.Locator("#proofImageContainer")).ToBeHiddenAsync();
+        await Assertions.Expect(restore.Last).ToBeFocusedAsync();
+        await Assertions.Expect(restore).ToHaveCountAsync(original.Length);
+        Assert.Empty(await page.EvaluateAsync<string[]>("proofPics"));
         Assert.True(await page.Locator(onboarding ? "#nextButton" : "#submitButton").IsDisabledAsync());
         await UploadAsync(page, [files[0]]);
+        await Assertions.Expect(restore).ToHaveCountAsync(0);
         Assert.Single(await ReadSourcesAsync(page));
         Assert.True(await page.Locator(onboarding ? "#nextButton" : "#submitButton").IsEnabledAsync());
     }
@@ -540,13 +545,13 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await page.Keyboard.PressAsync("Tab");
         await Assertions.Expect(page.Locator(".proof-page-remove").First).ToBeFocusedAsync();
         await page.Keyboard.DownAsync("Enter");
-        await page.Keyboard.DownAsync("Enter"); // The held key now repeats on the next page.
+        await page.Keyboard.DownAsync("Enter"); // The held key now repeats on Restore.
         await page.Keyboard.UpAsync("Enter");
         await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
         Assert.Equal(0, await page.Locator(".proof-review-dialog[open]").CountAsync());
         Assert.Equal(original.Skip(1), await ReadSourcesAsync(page));
-        await Assertions.Expect(page.Locator(".proof-page-remove").First).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(page.Locator(".proof-page-restore")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
         await Assertions.Expect(page.Locator(".proof-page-preview").First).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Space");
         await Assertions.Expect(page.Locator(".proof-review-dialog")).ToBeVisibleAsync();
@@ -1188,6 +1193,45 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
 
     private static Task<bool> WouldWarnOnExitAsync(IPage page) =>
         page.EvaluateAsync<bool>("!window.dispatchEvent(new Event('beforeunload', {cancelable:true}))");
+
+    [Fact]
+    public async Task Removal_HoldsWrappedRowAndRestoresOnceAcrossReordering()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await PrepareAsync(context, onboarding: false);
+        var files = await CreatePagesAsync(5);
+        files[3].Name = "Detailed synthetic laboratory report including reference ranges and explanatory notes.png";
+        await UploadAsync(page, files);
+        var original = await ReadSourcesAsync(page);
+        var remove = page.Locator(".proof-page-remove");
+        Assert.True(await remove.Nth(3).EvaluateAsync<bool>("""
+            button => {
+                const last = document.querySelector('.proof-page-card:last-child');
+                const top = last.offsetTop;
+                button.click();
+                if (!last.isConnected || last.offsetTop !== top) return false;
+                const restore = document.querySelector('.proof-page-restore');
+                restore.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+                return button.isConnected && last.offsetTop === top;
+            }
+            """));
+        await remove.Nth(3).ClickAsync();
+        await page.Locator(".proof-page-move").First.PressAsync("End");
+        await remove.First.PressAsync("Enter");
+        await page.Keyboard.DownAsync("Control");
+        await page.Keyboard.DownAsync("z");
+        await page.Keyboard.DownAsync("z");
+        await page.Keyboard.UpAsync("z");
+        await page.Keyboard.UpAsync("Control");
+        await Assertions.Expect(page.Locator(".proof-page-restore")).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync("Control+z");
+        string[] sorted = [original[1], original[2], original[4], original[3], original[0]];
+        Assert.Equal(sorted, await ReadSourcesAsync(page));
+        Assert.Equal(sorted, await page.EvaluateAsync<string[]>("proofPics"));
+    }
 
     private static async Task<FilePayload[]> CreatePagesAsync(int count)
     {
