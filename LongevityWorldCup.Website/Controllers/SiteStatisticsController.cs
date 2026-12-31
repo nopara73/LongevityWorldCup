@@ -18,9 +18,23 @@ public sealed class SiteStatisticsController(SiteStatisticsService statistics) :
     [HttpPost("event")]
     public async Task<IActionResult> RecordEvent([FromBody] SiteStatisticsEventRequest? request, CancellationToken ct)
     {
+        // Check the raw beacon before it can create a session or affect first-touch attribution.
+        if (request is null || !SiteStatisticsService.IsBrowserSource(request.Source) ||
+            !SiteStatisticsService.IsBrowserSource(request.FirstSource) ||
+            (request.EventName == "site_page_viewed" && !IsSitePageView(request)))
+            return NoContent();
+
         await _statistics.RecordClientEventAsync(request, HttpContext, ct).ConfigureAwait(false);
         return NoContent();
     }
+
+    // setupPageViews in site-statistics-tracking.ts sends a path or an empty redacted path.
+    private static bool IsSitePageView(SiteStatisticsEventRequest request) => request is
+    {
+        Flow: "site", Component: "site", Outcome: "viewed", Step: null, ErrorCode: null,
+        Metadata: null or { Count: 0 }, SessionId: { Length: > 0 and <= 64 }, Source: { Length: > 0 }
+    } && request.SessionId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')
+      && (request.Route == "" || request.Route?.StartsWith('/') == true);
 
     [HttpGet("dashboard")]
     [EnableRateLimiting(PublicWorkLimits.Analytics)]

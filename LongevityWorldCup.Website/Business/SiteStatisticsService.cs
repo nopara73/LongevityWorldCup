@@ -145,6 +145,10 @@ public sealed partial class SiteStatisticsService : IHostedService
         return RecordEventAsync(request, context, actorId: null, ct);
     }
 
+    // Match source() in site-statistics-tracking.ts. Campaign tags are separate and AI attribution is server-side.
+    internal static bool IsBrowserSource(string? source) => source is
+        null or "" or "direct" or "campaign" or "internal" or "email" or "search" or "social" or "referral";
+
     // Match the window error listener and reportedErrorNames in site-statistics-tracking.ts.
     // The listener sends a known exception name or "error", never a message or custom fields.
     private static bool IsBrowserError(SiteStatisticsEventRequest request) => request is
@@ -195,7 +199,7 @@ public sealed partial class SiteStatisticsService : IHostedService
             try
             {
                 var touch = JsonSerializer.Deserialize<SiteStatisticsEventRequest>(Uri.UnescapeDataString(touchHeader), JsonOptions);
-                if (touch is not null)
+                if (touch is not null && IsBrowserSource(touch.FirstSource))
                 {
                     request.LandingRoute = touch.LandingRoute;
                     request.FirstReferrerDomain = touch.FirstReferrerDomain;

@@ -407,14 +407,14 @@ public sealed class SiteStatisticsServiceTests
     }
 
     [Fact]
-    public async Task EventEndpoint_AcceptsOnlyExactBrowserNamesAndFlowsBeforeRecordingEventsOrSessions()
+    public async Task EventEndpoint_ValidatesBrowserPayloadsBeforeRecordingEventsOrSessions()
     {
         await using var factory = new TestWebApplicationFactory();
         using var client = factory.CreateClient();
         var statistics = factory.Services.GetRequiredService<SiteStatisticsService>();
-        async Task Post(string? name, string sessionId, string? flow = null)
+        async Task Post(object payload)
         {
-            using var response = await client.PostAsJsonAsync("/api/site-statistics/event", new { eventName = name, sessionId, flow });
+            using var response = await client.PostAsJsonAsync("/api/site-statistics/event", payload);
             Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         }
 
@@ -428,10 +428,26 @@ public sealed class SiteStatisticsServiceTests
             "challenge_practice_checkin_submitted", "challenge_scored_checkin_submitted",
             "challenge_practice_checkin_failed", "challenge_scored_checkin_failed"
         ];
+        var view = new
+        {
+            eventName = (string?)"site_page_viewed", sessionId = "browser", flow = "site", route = "/",
+            component = (string?)"site", outcome = (string?)"viewed", source = "direct", firstSource = "campaign",
+            firstUtmSource = "newsletter", step = (string?)null, errorCode = (string?)null, metadata = (object?)null
+        };
         foreach (var name in rejected)
-            await Post(name, "rejected");
+            await Post(view with { eventName = name });
         foreach (var flow in new[] { "invented", "site!", " site", "SITE", "" })
-            await Post("site_page_viewed", "rejected", flow);
+            await Post(new { eventName = "calculator_used", sessionId = "rejected", flow });
+        foreach (var invalid in new[]
+        {
+            view with { component = null, outcome = null }, view with { component = "custom" },
+            view with { outcome = "custom" }, view with { flow = "application" }, view with { route = "invented" },
+            view with { sessionId = "" }, view with { sessionId = "   " }, view with { sessionId = new string('a', 65) },
+            view with { step = "extra" }, view with { errorCode = "error" },
+            view with { metadata = new { extra = true } }, view with { source = "invented" },
+            view with { firstSource = "invented" }, view with { eventName = "calculator_used", source = "ai" }
+        })
+            await Post(invalid);
 
         var error = new
         {
@@ -443,10 +459,7 @@ public sealed class SiteStatisticsServiceTests
             error with { component = "custom" }, error with { outcome = "custom" }, error with { step = "extra" },
             error with { errorCode = "TypeError: private message" }, error with { metadata = new { extra = true } }
         })
-        {
-            using var response = await client.PostAsJsonAsync("/api/site-statistics/event", invalid);
-            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        }
+            await Post(invalid);
 
         // A dashboard read flushes the queue. Even a session without an event would affect attribution.
         Assert.Empty((await statistics.GetDashboardAsync(new())).Events);
@@ -459,26 +472,30 @@ public sealed class SiteStatisticsServiceTests
 
         (string Name, string? Flow)[] accepted =
         [
-            ("site_page_viewed", "site"), ("onboarding_entry_viewed", "onboarding"),
+            ("onboarding_entry_viewed", "onboarding"),
             ("calculator_result_generated", "pheno"), ("rank_preview_failed", "bortz"),
             ("proof_file_rejected", "application"), ("payment_status_failed", "application"),
             ("challenge_signup_submitted", "challenge"), ("challenge_practice_checkin_started", "challenge"),
             ("challenge_scored_checkin_started", "challenge"), ("challenge_participant_state_failed", "challenge"),
             ("api_request_failed", null)
         ];
+        await Post(view);
         foreach (var (name, flow) in accepted)
-            await Post(name, "browser", flow);
+            await Post(new { eventName = name, sessionId = "browser", flow });
         foreach (var code in new[] { "TypeError", "error" })
-        {
-            using var response = await client.PostAsJsonAsync("/api/site-statistics/event", error with { errorCode = code });
-            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-        }
-        await statistics.RecordServerEventAsync("challenge_signup_succeeded", sessionId: "browser");
+            await Post(error with { errorCode = code });
+        var context = new DefaultHttpContext();
+        context.Request.Headers["X-LWC-Stats-First-Touch"] = """{"firstSource":"invented","landingRoute":"/forged"}""";
+        await statistics.RecordServerEventAsync("challenge_signup_succeeded", context, sessionId: "server");
 
         var dashboard = await statistics.GetDashboardAsync(new());
+        var signup = Assert.Single(dashboard.Events, e => e.EventName == "challenge_signup_succeeded");
+        Assert.NotEqual("invented", signup.FirstSource);
+        Assert.NotEqual("/forged", signup.LandingRoute);
         Assert.Equal(new[] { "TypeError", "error" }.Order(),
             dashboard.Events.Where(e => e.EventName == "client_error_observed").Select(e => e.ErrorCode).Order());
-        Assert.Equal(accepted.Select(e => e.Name).Append("challenge_signup_succeeded").Order(),
+        Assert.Equal("newsletter", Assert.Single(dashboard.Events, e => e.EventName == "site_page_viewed").FirstUtmSource);
+        Assert.Equal(accepted.Select(e => e.Name).Append("site_page_viewed").Append("challenge_signup_succeeded").Order(),
             dashboard.Events.Where(e => e.EventName != "client_error_observed").Select(e => e.EventName).Order());
         Assert.Equal(1, dashboard.TrafficSummary.Outcomes.ChallengeSignups);
     }
@@ -496,7 +513,7 @@ public sealed class SiteStatisticsServiceTests
         const string dashboard = "/api/site-statistics/dashboard";
         const string session = "/api/internal-tools/session";
         using var recorded = await client.PostAsJsonAsync("/api/site-statistics/event",
-            new { eventName = "site_page_viewed", sessionId = "sample", flow = "site", route = "/" });
+            new { eventName = "site_page_viewed", sessionId = "sample", flow = "site", route = "/", component = "site", outcome = "viewed", source = "direct" });
         Assert.Equal(HttpStatusCode.NoContent, recorded.StatusCode);
         using var summary = await client.GetAsync(dashboard + "?includeEvents=true&limit=5000");
         Assert.True(summary.Headers.CacheControl?.NoStore);
@@ -707,6 +724,8 @@ public sealed class SiteStatisticsServiceTests
                     EventName = "site_page_viewed",
                     SessionId = sessionId,
                     Flow = "site",
+                    Component = "site",
+                    Outcome = "viewed",
                     Route = "/",
                     DeviceClass = "desktop",
                     Source = "direct"
