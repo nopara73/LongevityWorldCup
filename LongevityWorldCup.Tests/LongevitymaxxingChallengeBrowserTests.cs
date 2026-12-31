@@ -138,11 +138,21 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
         await toggle.ClickAsync();
         var history = page.Locator(".lmx-dashboard-scroll");
         await page.WaitForFunctionAsync("() => document.querySelector('.lmx-dashboard-scroll').scrollLeft > 0");
-        var initial = await history.EvaluateAsync<double>("e => e.scrollLeft");
         await history.FocusAsync();
+        // The page clock advances timers, but Chromium can still be scrolling when we reset the strip.
+        var initial = await history.EvaluateAsync<double>("""
+            e => {
+                const start = e.scrollLeft;
+                e.addEventListener('scrollend', function finished() {
+                    if (e.scrollLeft >= start) return;
+                    e.removeEventListener('scrollend', finished);
+                    e.dataset.keyScrollEnded = 'true';
+                });
+                return start;
+            }
+            """);
         await page.Keyboard.PressAsync("ArrowLeft");
-        await page.WaitForFunctionAsync("start => document.querySelector('.lmx-dashboard-scroll').scrollLeft < start", initial);
-        // Exercise delayed positioning after the keyboard has moved the timeline.
+        await Assertions.Expect(history).ToHaveAttributeAsync("data-key-scroll-ended", "true");
         await page.Clock.FastForwardAsync(700);
         Assert.True(await history.EvaluateAsync<double>("e => e.scrollLeft") < initial,
             "Opening history must not pull a reader back after manual scrolling.");
