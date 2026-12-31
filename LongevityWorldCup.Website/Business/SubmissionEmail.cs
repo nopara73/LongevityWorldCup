@@ -1,10 +1,25 @@
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 
 namespace LongevityWorldCup.Website.Business;
 
 internal static class SubmissionEmail
 {
     private static readonly EmailAddressAttribute Validator = new();
+    private static readonly IdnMapping Idn = new();
+
+    // Only exact domains offered as public or self-destructing inboxes. Private relays,
+    // customer domains and random-looking local parts are legitimate.
+    private static readonly HashSet<string> TemporaryInboxDomains = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "maildrop.cc", "mailinator.com", "yopmail.com",
+        // Public address selector at guerrillamail.com
+        "grr.la", "guerrillamail.biz", "guerrillamail.com", "guerrillamail.de",
+        "guerrillamail.info", "guerrillamail.net", "guerrillamail.org",
+        "guerrillamailblock.com", "pokemail.net", "sharklasers.com", "spam4.me",
+        // Expiring inboxes at fex.plus
+        "mailto.plus", "fexpost.com", "fexbox.org", "mailbox.in.ua"
+    };
 
     internal static string? Normalize(string? input)
     {
@@ -21,23 +36,19 @@ internal static class SubmissionEmail
         return Validator.IsValid(email) ? email : null;
     }
 
-    internal static bool IsBlocked(string? normalized, string? name = null, string? displayName = null)
+    internal static bool IsBlocked(string? normalized)
     {
-        if (normalized is null || !normalized.TrimEnd('.').EndsWith("@maildrop.cc", StringComparison.OrdinalIgnoreCase))
-            return false;
+        if (normalized is null) return false;
+        var at = normalized.LastIndexOf('@');
+        if (at <= 0) return false;
 
-        // The same submissions also use a rotating mailbox with the marker in the name.
-        return normalized.TrimStart('"').StartsWith("leop", StringComparison.OrdinalIgnoreCase) ||
-            IsProbeName(name) || IsProbeName(displayName);
-    }
-
-    private static bool IsProbeName(string? name)
-    {
-        const string prefix = "leop";
-        const string suffix = "probe";
-        var text = name.AsSpan().Trim();
-        return text.Length > prefix.Length + suffix.Length &&
-            text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && char.IsWhiteSpace(text[prefix.Length]) &&
-            text.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && char.IsWhiteSpace(text[^(suffix.Length + 1)]);
+        var domain = normalized[(at + 1)..].Trim();
+        if (!System.Text.Ascii.IsValid(domain))
+        {
+            // Match equivalent internationalized spellings without changing the address we store.
+            try { domain = Idn.GetAscii(domain); }
+            catch (ArgumentException) { return false; }
+        }
+        return TemporaryInboxDomains.Contains(domain.TrimEnd('.'));
     }
 }

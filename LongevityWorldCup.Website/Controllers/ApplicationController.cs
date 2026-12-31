@@ -230,13 +230,13 @@ namespace LongevityWorldCup.Website.Controllers
             string? accountEmail = SubmissionEmail.Normalize(submittedAccountEmail);
             string? chronoPhenoDifference = applicantData.ChronoPhenoDifference?.Trim();
             string? chronoBortzDifference = applicantData.ChronoBortzDifference?.Trim();
-            if (SubmissionEmail.IsBlocked(accountEmail, applicantData.Name, applicantData.DisplayName) ||
+            if (SubmissionEmail.IsBlocked(accountEmail) ||
                 (kind != SubmissionKind.EditRequest && !string.IsNullOrWhiteSpace(submittedAccountEmail) && accountEmail is null))
             {
                 return await BadRequestWithStatsAsync("invalid_account_email", "Account email is invalid.").ConfigureAwait(false);
             }
 
-            if (SubmissionEmail.IsBlocked(SubmissionEmail.Normalize(applicantData.MediaContact), applicantData.Name, applicantData.DisplayName))
+            if (SubmissionEmail.IsBlocked(SubmissionEmail.Normalize(applicantData.MediaContact)))
             {
                 return await BadRequestWithStatsAsync("invalid_media_contact", "Media contact is invalid.").ConfigureAwait(false);
             }

@@ -56,14 +56,9 @@ internal sealed class ChallengeSubmissionLimits(IMemoryCache cache, TimeProvider
     private int? RetryAfter(IPAddress ip, string? email)
     {
         int? mailbox = null;
-        if (email is not null)
-        {
-            try { email = LongevitymaxxingChallengeService.NormalizeEmail(email); }
-            catch (InvalidOperationException) { return null; } // Let the form report the invalid address.
-            if (email.EndsWith("@guerrillamailblock.com", StringComparison.OrdinalIgnoreCase) ||
-                email.EndsWith("@maildrop.cc", StringComparison.OrdinalIgnoreCase))
-                mailbox = StringComparer.OrdinalIgnoreCase.GetHashCode(email);
-        }
+        var normalized = SubmissionEmail.Normalize(email);
+        if (normalized is not null && SubmissionEmail.IsBlocked(normalized))
+            mailbox = StringComparer.OrdinalIgnoreCase.GetHashCode(normalized);
 
         lock (_gate)
         {

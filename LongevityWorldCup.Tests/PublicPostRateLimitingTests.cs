@@ -17,20 +17,17 @@ public sealed class PublicPostRateLimitingTests
     {
         using var factory = new TestWebApplicationFactory();
         using var client = factory.CreateClient();
-        const string email = "LeOp123+signup@Maildrop.CC";
+        const string email = "visitor+signup@Maildrop.CC";
         const string wrapped = "Test <mailto:" + email + ".?subject=Test>";
-        const string rotatingMailbox = "visitor@Maildrop.CC";
-        const string probeName = " LeOp  abc123  PROBE ";
         var requests = new (string path, object body, string error)[]
         {
             ("home/subscribe", new { email }, "Enter a deliverable email address."),
             ("longevitymaxxing/signup", new { email = wrapped, displayName = "Test", timeZoneId = "UTC" }, "Valid email is required."),
-            ("longevitymaxxing/resend", new { email }, "Valid email is required."),
+            ("longevitymaxxing/resend", new { email = "test@YOPmail.com" }, "Valid email is required."),
             ("application/application", new { name = "Test", accountEmail = wrapped }, "Account email is invalid."),
-            ("application/application", new { name = "Test", mediaContact = email }, "Media contact is invalid."),
-            ("application/application", new { name = probeName, accountEmail = rotatingMailbox }, "Account email is invalid."),
-            ("application/application", new { name = "Test", displayName = probeName, mediaContact = rotatingMailbox }, "Media contact is invalid."),
-            ("longevitymaxxing/signup", new { email = rotatingMailbox, displayName = probeName, timeZoneId = "UTC" }, "Valid email is required.")
+            ("application/application", new { name = "Test", mediaContact = "mailto:test@MAILINATOR.com" }, "Media contact is invalid."),
+            ("application/application", new { name = "Test", accountEmail = "test@sharklasers.com", biomarkers = Array.Empty<object>(), proofPics = Array.Empty<string>() }, "Account email is invalid."),
+            ("longevitymaxxing/signup", new { email = "test@mailto.plus", displayName = "Visitor", timeZoneId = "UTC" }, "Valid email is required.")
         };
         foreach (var (path, body, error) in requests)
         {
@@ -40,11 +37,15 @@ public sealed class PublicPostRateLimitingTests
         }
         using var unsubscribe = await client.PostAsJsonAsync("/api/home/unsubscribe", new { email });
         Assert.Equal(HttpStatusCode.OK, unsubscribe.StatusCode);
-        Assert.False(SubmissionEmail.IsBlocked("leop@example.test"));
-        Assert.False(SubmissionEmail.IsBlocked("visitor@maildrop.cc"));
-        Assert.False(SubmissionEmail.IsBlocked(rotatingMailbox, "Leopold Probe"));
-        Assert.False(SubmissionEmail.IsBlocked(rotatingMailbox, "Leop Smith"));
-        Assert.False(SubmissionEmail.IsBlocked("visitor@example.test", probeName));
+        Assert.True(SubmissionEmail.IsBlocked("visitor@maildrop\u3002cc"));
+        foreach (var address in new[]
+        {
+            "leop@example.test", "a82b47@privaterelay.appleid.com", "random.alias@private.icloud.com",
+            "words.42@icloud.com", "alias@mozmail.com", "tag+signup@simplelogin.com",
+            "maildrop.cc@domain.test", "visitor@notmaildrop.cc", "visitor@maildrop.cc.example.test",
+            "visitor@private.mailinator.com", "visitor@bücher.example"
+        })
+            Assert.Equal(address, LongevitymaxxingChallengeService.NormalizeEmail(address));
     }
 
     [Fact]
@@ -102,9 +103,9 @@ public sealed class PublicPostRateLimitingTests
         }
 
         const string first = "192.0.2.40", second = "192.0.2.41";
-        foreach (var name in new[] { "one", "two", "three", "ONE" })
-            Assert.Equal(400, await Post(first, "signup", name + "@guerrillamailblock.com"));
-        Assert.Equal(429, await Post(first, "signup", "four@MAILDROP.CC"));
+        foreach (var email in new[] { "one@guerrillamailblock.com", "two@sharklasers.com", "three@yopmail.com", "ONE@guerrillamailblock.com" })
+            Assert.Equal(400, await Post(first, "signup", email));
+        Assert.Equal(429, await Post(first, "signup", "Visitor <mailto:four@MAILDROP.CC>"));
         Assert.Equal(400, await Post(first, "signup"));
         Assert.Equal(400, await Post(second, "signup", "four@maildrop.cc"));
 

@@ -59,7 +59,7 @@ public sealed partial class LongevitymaxxingChallengeService
         {
             var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
 
-            var email = NormalizeEmail(request.Email, request.DisplayName);
+            var email = NormalizeEmail(request.Email);
             var timeZoneId = NormalizeTimeZone(request.TimeZoneId);
             var athleteSlug = TryNormalizeAthleteSlug(request.AthleteLink);
             var athleteProfile = ResolveAthleteProfile(athleteSlug);
@@ -165,7 +165,7 @@ public sealed partial class LongevitymaxxingChallengeService
             var current = FindParticipantByConfirmationToken(sqlite, token, transaction)
                 ?? throw new UnauthorizedAccessException("Invalid confirmation link.");
 
-            if (SubmissionEmail.IsBlocked(current.Email, current.DisplayName))
+            if (SubmissionEmail.IsBlocked(current.Email))
                 throw new UnauthorizedAccessException("Invalid confirmation link.");
 
             var firstConfirmation = current.ConfirmedAtUtc is null;
@@ -254,17 +254,14 @@ public sealed partial class LongevitymaxxingChallengeService
         var participant = _db.Run(sqlite => FindParticipantByEmail(sqlite, normalizedEmail))
             ?? throw new InvalidOperationException("No challenge signup was found for that email.");
 
-        if (SubmissionEmail.IsBlocked(participant.Email, participant.DisplayName))
-            throw new InvalidOperationException("Valid email is required.");
-
         await SendParticipantLinkAsync(participant, ct).ConfigureAwait(false);
         return new LongevitymaxxingSignupResult("Link sent.");
     }
 
-    internal static string NormalizeEmail(string email, string? displayName = null)
+    internal static string NormalizeEmail(string email)
     {
         var normalized = SubmissionEmail.Normalize(email);
-        if (normalized is null || SubmissionEmail.IsBlocked(normalized, displayName))
+        if (normalized is null || SubmissionEmail.IsBlocked(normalized))
             throw new InvalidOperationException("Valid email is required.");
         return normalized;
     }
